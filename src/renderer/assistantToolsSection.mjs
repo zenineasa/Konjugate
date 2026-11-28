@@ -10,7 +10,7 @@
 // (the web edition).
 //
 // A tool that keeps several accounts in Konjugate (Claude: a work and a personal one, say, each signed in to separately) lists
-// them under its row, each named by its email ("Claude (me@work.example)", with the plan where two share an email), with its
+// them (on its card in Your models), each named by its email ("Claude (me@work.example)", with the plan where two share an email), with its
 // own plan meters, Sign in when it is signed out, and Remove. Add another account signs in a new one. The models stay the
 // tool's, not an account's: which account a request runs as is chosen in the assistant's panel, and with two or more accounts,
 // "Confidential projects use" picks the one for projects marked confidential (`choices()` are the app's choices,
@@ -32,7 +32,10 @@ export function toolAccountName(tool, account, accounts = tool.accounts ?? []) {
     return `${short} (${account.account}${shared && account.plan ? ` · ${account.plan}` : ''})`;
 }
 
-export function createAssistantToolsSection({ root, api, providers = () => [], configurations = () => [], activeUuid = () => null, use, choices = () => ({}), changed = async () => {} }) {
+// In Settings' tabs: the tools' rows are on Sign in (to install, sign in and add an account; `manage(provider)` is Manage ›), and
+// each tool's accounts, limits, Remove and confidential choice are built by `manageRows(provider)` for its card in Your models.
+// `rendered()` is told whenever they change, so the card is drawn again; messages go to every `statusLines()` element too.
+export function createAssistantToolsSection({ root, api, providers = () => [], configurations = () => [], activeUuid = () => null, use, choices = () => ({}), changed = async () => {}, manage = () => {}, rendered = () => {}, statusLines = () => [] }) {
     const find = (selector) => root.querySelector(selector);
     let tools = [];
     let checking = null;
@@ -74,7 +77,7 @@ export function createAssistantToolsSection({ root, api, providers = () => [], c
         } else if (tool.signedIn === true) return `Signed in${tool.account ? ` as ${tool.account}` : ''}${tool.plan ? ` · ${tool.plan} plan` : ''}`;
         if (tool.signedIn === false && tool.elsewhere) return `Not signed in for Konjugate yet (your terminal's Claude Code is signed in as ${tool.elsewhere}; Konjugate signs in on its own).`;
         // A tool whose sign-in Konjugate cannot ask (Copilot) and that has no account of Konjugate's own: the terminal's is used.
-        if (several(tool) && tool.signedIn === null && !accountsOf(tool).length) return 'Installed. Konjugate uses the one signed in in your terminal until you sign in here.';
+        if (several(tool) && tool.signedIn === null && !accountsOf(tool).length) return 'Installed. Konjugate uses your terminal\'s sign-in until you sign in here.';
         if (tool.signedIn === false) return 'Installed, not signed in';
         return 'Installed on this computer';
     };
@@ -199,9 +202,13 @@ export function createAssistantToolsSection({ root, api, providers = () => [], c
             if (used) text.append(planUsageMeters(used));
         }
         if (!tool.installed || !several(tool)) return [row];
-        const shown = [row, ...accounts.map((account) => accountRow(tool, account))];
+        const shown = [row];
         if (accounts.length) {
-            if (accounts.filter((account) => account.signedIn === true).length > 1) shown.push(confidentialRow(tool));
+            // Its accounts are managed on its card in Your models; here, the way there, and adding another.
+            const manageButton = button('Manage ›', { toolManage: tool.provider });
+            manageButton.title = 'Its accounts, limits and Remove, under Your models';
+            manageButton.addEventListener('click', () => manage(tool.provider));
+            control.append(manageButton);
             const add = item('assistantToolAddAccount');
             const addText = element('div', 'settingsItemText');
             addText.append(element('small', 'settingsItemHint', 'A work and a personal account, say: each is signed in to separately.'));
@@ -227,7 +234,9 @@ export function createAssistantToolsSection({ root, api, providers = () => [], c
         const data = (key) => ({ [key]: tool.provider, toolAccount: account.id });
         const hint = account.signedIn === true ? (account.plan ? `${account.plan} plan` : 'Signed in')
             : account.signedIn === false ? 'Signed out: sign in again, or remove it' : 'Konjugate could not ask who this is';
-        text.append(element('span', 'settingsItemLabel', toolAccountName(tool, account)), element('small', 'settingsItemHint', hint));
+        // On the tool's own card, an account goes by its email (and plan where two share it); the tool is named above.
+        const label = account.signedIn === true && account.account ? toolAccountName(tool, account).replace(/^[^(]*\((.*)\)$/, '$1') : 'An account signed out';
+        text.append(element('span', 'settingsItemLabel', label), element('small', 'settingsItemHint', hint));
         if (task?.provider === tool.provider && task.account === account.id) progress(text, control);
         else {
             if (account.signedIn === false) {
@@ -284,9 +293,12 @@ export function createAssistantToolsSection({ root, api, providers = () => [], c
             console.warn(`[assistant] ${message.text}`);
             render.lastLogged = message.text;
         }
-        line.textContent = message.text;
-        line.className = `settingsNote assistantConfigurationStatus ${message.tone}`;
-        line.hidden = !message.text;
+        for (const each of [line, ...statusLines()].filter(Boolean)) {
+            each.textContent = message.text;
+            each.className = `settingsNote assistantConfigurationStatus ${message.tone}`;
+            each.hidden = !message.text;
+        }
+        rendered();
     }
 
     // Asks the main process what is installed. An ask while one is under way (asking Claude Code takes a few seconds) asks
@@ -331,6 +343,19 @@ export function createAssistantToolsSection({ root, api, providers = () => [], c
         }
     }
 
+    // A tool's accounts (each with its limits and Remove, or Sign in when signed out) and, with two or more signed in, which
+    // confidential projects use: for its card in Your models. Empty for a tool with no accounts of Konjugate's own.
+    function manageRows(provider) {
+        const tool = tools.find((item) => item.provider === provider);
+        if (!tool?.installed || !several(tool)) return [];
+        const accounts = accountsOf(tool);
+        const shown = accounts.map((account) => accountRow(tool, account));
+        if (accounts.filter((account) => account.signedIn === true).length > 1) shown.push(confidentialRow(tool));
+        return shown;
+    }
+
     // The tools as last found, for the panel's account choice.
-    return Object.freeze({ check, render, tools: () => tools });
+    // Use it, from a card in Your models for a tool signed in that no model uses yet.
+    const useProvider = (provider) => { const tool = tools.find((item) => item.provider === provider); return tool ? useTool(tool) : null; };
+    return Object.freeze({ check, render, tools: () => tools, manageRows, useProvider });
 }

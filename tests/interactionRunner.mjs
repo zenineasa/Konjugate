@@ -1032,7 +1032,10 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('#manageAssistantConfigurations').click()`);
         await waitFor(window, `document.querySelector('#settingsDialog').open && !document.querySelector('[data-settings-page="assistant"]').hidden`, 'The assistant\'s settings button did not open Settings › Model assistant.');
         await waitFor(window, `Boolean(document.querySelector('[data-sign-in="openRouter"]'))`, 'OpenRouter was not offered for signing in.');
-        assert.equal(await isRenderedVisible(window, '#assistantSignInSection'), true, 'Signing in is shown first on the page.');
+        // With a model set up, Settings opens on Your models; signing in is its own tab.
+        assert.equal(await evaluate(window, `document.querySelector('.assistantListView').dataset.assistantTabShown`), 'your', 'Settings did not open on Your models.');
+        await evaluate(window, `document.querySelector('#assistantTabSignIn').click()`);
+        assert.equal(await evaluate(window, `document.querySelector('#assistantSignInSection').checkVisibility()`), true, 'The Sign in tab did not show signing in.');
         assert.match(await evaluate(window, `document.querySelector('[data-sign-in-row="openRouter"]').textContent`), /OpenRouter.*Claude, GPT, Gemini.*Sign in with OpenRouter/);
         const before = (await evaluate(window, `window.aiProviders.listConfigurations()`)).configurations.length;
 
@@ -1070,7 +1073,8 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `Boolean(document.querySelector('[data-sign-in="chatGpt"]'))`, 'Cancel did not end the ChatGPT sign-in.');
 
         // A key has a way in of its own, beside signing in and running a model here, naming the providers that take one.
-        assert.equal(await evaluate(window, `document.querySelector('#assistantKeySection').checkVisibility()`), true, 'Use an API key was not shown.');
+        await evaluate(window, `document.querySelector('#assistantTabKeys').click()`);
+        assert.equal(await evaluate(window, `document.querySelector('#assistantKeySection').checkVisibility()`), true, 'Use an API key was not shown on its tab.');
         assert.equal(await evaluate(window, `document.querySelector('#assistantKeyProviders').textContent`), 'Paste a key from Anthropic (Claude), OpenAI, Google Gemini, OpenRouter, NVIDIA or Hugging Face.');
         assert.equal(await evaluate(window, `document.querySelector('#assistantYourModelsTitle').textContent`), 'Your models');
         // Add API key… starts on the first provider that takes one, named after it, and the name follows the provider until typed.
@@ -1129,11 +1133,12 @@ export async function runInteractionTests(driver) {
         try {
             await evaluate(window, `document.querySelector('#assistantButton').click(); document.querySelector('#manageAssistantConfigurations').click()`);
             await waitFor(window, `Boolean(document.querySelector('[data-tool-row="copilotCli"]'))`, 'The Copilot CLI on this computer was not offered.');
-            assert.equal(await isRenderedVisible(window, '#assistantToolsSection'), true);
-            // After the line saying which model is in use, what the person already has comes first.
-            assert.equal(await evaluate(window, `[...document.querySelector('.assistantListView').children].find((item) => item.id !== 'assistantInUseSummary').id`), 'assistantToolsSection', 'What the person already has is not shown first.');
+            // The tools are on Sign in, the first way of adding a model, next to Your models.
+            assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('[data-assistant-tab-target]')].map((tab) => tab.dataset.assistantTabTarget)`), ['your', 'signIn', 'keys', 'local', 'history']);
+            await evaluate(window, `document.querySelector('#assistantTabSignIn').click()`);
+            assert.equal(await evaluate(window, `document.querySelector('#assistantToolsSection').checkVisibility()`), true);
             await waitFor(window, `/Installed/.test(document.querySelector('[data-tool-row="copilotCli"]').textContent)`, 'The installed Copilot CLI was not found.');
-            assert.match(await evaluate(window, `document.querySelector('[data-tool-row="copilotCli"]').textContent`), /GitHub Copilot.*Installed\. Konjugate uses the one signed in in your terminal.*Use it.*Sign in/);
+            assert.match(await evaluate(window, `document.querySelector('[data-tool-row="copilotCli"]').textContent`), /GitHub Copilot.*Installed\. Konjugate uses your terminal's sign-in until you sign in here.*Use it.*Sign in/);
             // Use it is the main step; Sign in, beside it, is not.
             assert.deepEqual(await evaluate(window, `['toolUse', 'toolSignIn'].map((key) => document.querySelector('[data-tool-row="copilotCli"] [data-' + key.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase()) + ']').classList.contains('primary'))`), [true, false]);
             // The person's own Claude Code is offered too: found and signed in, found and not signed in, or ready to install.
@@ -1229,7 +1234,7 @@ export async function runInteractionTests(driver) {
             // Signed in: an account of its own, named by its email, with its plan's limits.
             await evaluate(window, `document.querySelector('[data-tool-sign-in="claudeCode"]').click()`);
             await waitFor(window, `/Signed in to Claude \\(through Claude Code\\) as person@example\\.com/.test(document.querySelector('#assistantToolStatus').textContent)`, 'Signing in did not say who as.');
-            assert.equal(await evaluate(window, `document.querySelector('[data-tool-account="${personal}"] .settingsItemLabel').textContent`), 'Claude (person@example.com)');
+            assert.equal(await evaluate(window, `document.querySelector('[data-tool-account="${personal}"] .settingsItemLabel').textContent`), 'person@example.com');
             await waitFor(window, `Boolean(document.querySelector('[data-tool-account="${personal}"] .planUsage'))`, 'The account showed no plan limits.');
             assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('[data-tool-account="${personal}"] .planUsageWindow')].map((item) => [item.dataset.planWindow, item.querySelector('[role="meter"]').getAttribute('aria-valuenow'), item.querySelector('.planUsageValue').textContent])`),
                 [['session', '16', '16% · resets Nov 28 at 11:50pm'], ['week', '81', '81% · resets Dec 2 at 3:30am']]);
@@ -1239,7 +1244,7 @@ export async function runInteractionTests(driver) {
             await evaluate(window, `document.querySelector('[data-tool-add-account="claudeCode"]').click()`);
             await waitFor(window, `document.querySelectorAll('.assistantToolAccount').length === 2`, 'Adding an account gave it no row.');
             assert.match(await status(), /as me@work\.example/);
-            assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('.assistantToolAccount .settingsItemLabel')].map((item) => item.textContent)`), ['Claude (person@example.com)', 'Claude (me@work.example)']);
+            assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('.assistantToolAccount .settingsItemLabel')].map((item) => item.textContent)`), ['person@example.com', 'me@work.example']);
             await waitFor(window, `Boolean(document.querySelector('[data-tool-account="${work}"] .planUsage'))`, 'The new account showed no limits of its own.');
             assert.ok(usageAsked.includes(work), 'The new account\'s limits were not asked of it.');
             await evaluate(window, `(() => { const select = document.querySelector('[data-tool-confidential="claudeCode"]'); select.value = ${JSON.stringify(work)}; select.dispatchEvent(new Event('change')); })()`);
@@ -1249,13 +1254,14 @@ export async function runInteractionTests(driver) {
             await evaluate(window, `document.querySelector('#settingsClose').click()`);
             await openSettings();
             await waitFor(window, `Boolean(document.querySelector('[data-tool-sign-in][data-tool-account="${personal}"]'))`, 'A signed-out account offered no Sign in.');
-            assert.equal(await evaluate(window, `document.querySelector('[data-tool-account="${personal}"] .settingsItemLabel').textContent`), 'Claude (signed out)');
+            assert.equal(await evaluate(window, `document.querySelector('[data-tool-account="${personal}"] .settingsItemLabel').textContent`), 'An account signed out');
             await evaluate(window, `document.querySelector('[data-tool-sign-in][data-tool-account="${personal}"]').click()`);
             await waitFor(window, `!document.querySelector('[data-tool-sign-in][data-tool-account="${personal}"]')`, 'Signing in again did not sign the account in.');
             // One model for Claude, whichever account asks.
             await evaluate(window, `document.querySelector('[data-tool-use="claudeCode"]').click()`);
             await waitFor(window, `Boolean(document.querySelector('[data-tool-row="claudeCode"] .settingsBadge'))`, 'Claude was not put in use.');
-            await waitFor(window, `document.querySelector('#assistantInUseSummary')?.checkVisibility() && /The assistant uses Claude \\(through Claude Code\\)/.test(document.querySelector('#assistantInUseSummary').textContent)`, 'Settings did not say which model the assistant uses.');
+            // Your models: Claude first, in use, with its accounts on its card.
+            await waitFor(window, `(() => { const card = document.querySelector('#assistantConfigurationList .assistantModelCard'); return card?.classList.contains('inUse') && /Claude \\(through Claude Code\\)/.test(card.textContent) && card.querySelectorAll('.assistantToolAccount').length === 2; })()`, 'Your models did not show Claude in use, with its accounts.');
             await evaluate(window, `document.querySelector('#settingsClose').click()`);
 
             // In the panel: which account asks, chosen on the line with its limits; the first to begin with, then the one chosen.
@@ -1327,7 +1333,7 @@ export async function runInteractionTests(driver) {
             // Removed, after asking: its row goes, and it is no one's choice.
             await openSettings();
             // Copilot's account is listed by its login; removing it says where GitHub keeps the sign-in.
-            await waitFor(window, `document.querySelector('[data-tool-account="${copilotAccount}"] .settingsItemLabel')?.textContent === 'GitHub Copilot (octocat)'`, 'The Copilot account was not listed by its login.');
+            await waitFor(window, `document.querySelector('[data-tool-account="${copilotAccount}"] .settingsItemLabel')?.textContent === 'octocat'`, 'The Copilot account was not listed by its login.');
             await evaluate(window, `(() => { window.confirm = (text) => { window.__lastConfirm = text; return true; }; document.querySelector('[data-tool-remove-account][data-tool-account="${copilotAccount}"]').click(); })()`);
             await waitFor(window, `/revoke it in your GitHub settings/.test(document.querySelector('#assistantToolStatus').textContent)`, 'Removing the Copilot account did not say where to revoke its sign-in.');
             const confirmText = await evaluate(window, `window.__lastConfirm ?? ''`);
@@ -1642,6 +1648,7 @@ export async function runInteractionTests(driver) {
         // Settings › Model assistant › History says how much is kept.
         await evaluate(window, `document.querySelector('#manageAssistantConfigurations').click()`);
         await waitFor(window, `document.querySelector('#assistantHistoryUsage').textContent === 'None yet'`, 'Settings did not say the history is empty.');
+        await evaluate(window, `document.querySelector('#assistantTabHistory').click()`);
         assert.equal(await isRenderedVisible(window, '#assistantHistorySettings'), true);
         await evaluate(window, `document.querySelector('#settingsClose').click()`);
         await evaluate(window, `document.querySelector('#closeAssistantPanel').click()`);

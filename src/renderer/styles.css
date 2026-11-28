@@ -3036,3 +3036,39 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .assistantErrorDetail { margin-top: 6px; color: #b98d8d; }
 .assistantErrorDetail summary { cursor: pointer; font-size: var(--assistant-caption); }
 .assistantErrorDetail p { margin: 4px 0 0; font-family: var(--mono, ui-monospace, monospace); font-size: var(--assistant-caption); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Settings › Model assistant, in tabs: Your models (everything set up, managed), then one tab for each way of adding one
+   (Sign in, API keys, On this computer), and History. The list view shows the sections of the tab chosen. */
+.assistantTabs { display: flex; flex-wrap: wrap; gap: 2px; margin: 0 0 14px; border-bottom: 1px solid #263842; }
+.assistantTab { position: relative; padding: 8px 12px 9px; color: #7d929c; background: transparent; border: 0; font: inherit; font-size: 10px; font-weight: 650; cursor: pointer; }
+.assistantTab:hover { color: #c3d3d9; }
+.assistantTab[aria-selected="true"] { color: #e0ecef; }
+.assistantTab[aria-selected="true"]::after { content: ''; position: absolute; right: 8px; bottom: -1px; left: 8px; height: 2px; background: var(--accent); border-radius: 2px; }
+.assistantTab:focus-visible { outline: none; box-shadow: inset 0 0 0 2px rgb(66 201 188 / 35%); border-radius: 4px; }
+.assistantTabCount { margin-left: 3px; padding: 0 5px; color: #9fd9d2; background: rgb(102 200 191 / 12%); border-radius: 8px; font-size: 8.5px; }
+.assistantTabCount:empty { display: none; }
+.assistantListView[data-assistant-tab-shown] [data-assistant-tab] { display: none; }
+.assistantListView[data-assistant-tab-shown="your"] [data-assistant-tab="your"],
+.assistantListView[data-assistant-tab-shown="signIn"] [data-assistant-tab="signIn"]:not([hidden]),
+.assistantListView[data-assistant-tab-shown="keys"] [data-assistant-tab="keys"]:not([hidden]),
+.assistantListView[data-assistant-tab-shown="local"] [data-assistant-tab="local"]:not([hidden]),
+.assistantListView[data-assistant-tab-shown="history"] [data-assistant-tab="history"]:not([hidden]) { display: block; }
+/* Your models: a card for each, the one in use first. */
+.assistantConfigurationList { display: grid; gap: 8px; }
+.assistantModelCard { overflow: hidden; background: var(--settings-card, #0f1c24); border: 1px solid #263842; border-radius: 6px; }
+.assistantModelCard.inUse { border-color: rgb(102 200 191 / 40%); }
+.assistantModelCard > .settingsItem { border: 0; }
+.assistantModelCardBody { display: grid; gap: 0; border-top: 1px solid #1f2f38; }
+.assistantModelCardBody:empty { display: none; }
+.assistantModelCardBody > .settingsItem { border: 0; border-top: 1px solid #1a2932; }
+.assistantModelCardBody > .settingsItem:first-child { border-top: 0; }
+.assistantModelCardActions { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 10px; }
+.assistantModelCardActions:empty { display: none; }
+.assistantRouteModels .settingsItem { cursor: default; }
+.settingsInlineLink { padding: 0; color: #7fd3ca; background: none; border: 0; font: inherit; text-decoration: underline; cursor: pointer; }
+.assistantYourModelsEmpty { display: grid; gap: 10px; padding: 16px; text-align: center; }
+.assistantYourModelsEmpty div { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+/* Said to a screen reader, not shown: a heading the tab above already says. */
+.visuallyHidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.assistantModelCardHead { display: flex; align-items: center; }
+.assistantModelCardHead > .settingsItemLink { flex: 1; min-width: 0; border: 0; }
+.assistantModelCardHead > .assistantModelCardActions { flex: none; padding: 0 12px 0 0; }

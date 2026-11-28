@@ -15197,24 +15197,105 @@ function confirmAssistantConfigurationNavigation() {
 }
 
 // Settings › Model assistant's configurations, one row each, the one in use marked; a row opens its configuration on a page of its own.
-// At the top of Settings › Model assistant: which model the assistant uses now, and a way down to Your models.
-function renderAssistantInUseSummary() {
-    const configuration = assistantConfigurationCatalog.configurations?.find((item) => item.uuid === activeAssistantConfigurationUuid);
-    $('#assistantInUseSummary').hidden = !configuration;
-    if (configuration) $('#assistantInUseName').textContent = assistantConfigurationLabel(configuration);
+// ---- Settings › Model assistant, in tabs: Your models, every model set up, managed there (in use, its accounts and limits,
+// Use, edit); then one tab for each way of adding one, Sign in (a vendor's tool, or the browser), API keys and On this computer,
+// each showing what is already set up that way, briefly, with Manage ›; and History.
+const assistantTabs = ['your', 'signIn', 'keys', 'local', 'history'];
+let assistantTabWanted = null;
+// Which way a model was set up: signed in (a vendor's tool, or the browser), with an API key, or on this computer.
+function assistantRouteOf(configuration) {
+    const provider = assistantConfigurationCatalog.providers?.find((item) => item.id === configuration.provider);
+    if (provider?.vendorTool || configuration.credentialSource === 'signIn') return 'signIn';
+    return provider?.locality === 'local' ? 'local' : 'keys';
 }
-$('#showAssistantYourModels').addEventListener('click', () => $('#assistantYourModelsTitle').scrollIntoView({ block: 'start', behavior: 'smooth' }));
+function showAssistantTab(tab) {
+    const shown = assistantTabs.includes(tab) ? tab : 'your';
+    $('.assistantListView').dataset.assistantTabShown = shown;
+    for (const button of document.querySelectorAll('[data-assistant-tab-target]')) {
+        const selected = button.dataset.assistantTabTarget === shown;
+        button.setAttribute('aria-selected', String(selected));
+        button.tabIndex = selected ? 0 : -1;
+    }
+}
+// The tab the page opens on: one asked for, or the one whose text a search in Settings matched, or Your models when there is a
+// model, Sign in when there is none yet (the shortest way to a good one).
+function assistantTabToOpen() {
+    const wanted = assistantTabWanted;
+    assistantTabWanted = null;
+    if (wanted) return wanted;
+    const query = $('#settingsSearch')?.value.trim().toLowerCase();
+    if (query) {
+        const matched = assistantTabs.find((tab) => [...document.querySelectorAll(`[data-assistant-tab="${tab}"]`)].some((section) => section.textContent.toLowerCase().includes(query)));
+        if (matched) return matched;
+    }
+    return assistantConfigurationCatalog.configurations?.length ? 'your' : 'signIn';
+}
+// Opens Settings › Model assistant on a tab.
+function openAssistantSettings(tab) {
+    assistantTabWanted = tab;
+    return openSettings('assistant');
+}
+// Manage ›: the model's card in Your models.
+function manageAssistantModel({ provider = null, uuid = null } = {}) {
+    showAssistantTab('your');
+    const configuration = assistantConfigurationCatalog.configurations.find((item) => item.uuid === uuid || (provider && item.provider === provider));
+    const card = (configuration && document.querySelector(`.assistantModelCard[data-model-card="${configuration.uuid}"]`)) ?? (provider && document.querySelector(`.assistantModelCard[data-model-card="tool:${provider}"]`));
+    card?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+for (const button of document.querySelectorAll('[data-assistant-tab-target]')) {
+    button.addEventListener('click', () => showAssistantTab(button.dataset.assistantTabTarget));
+}
+// Left and right move along the tabs, as in a tab list.
+$('.assistantTabs').addEventListener('keydown', (event) => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    const buttons = [...document.querySelectorAll('[data-assistant-tab-target]')];
+    const at = buttons.indexOf(document.activeElement);
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (at + (event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length;
+    buttons[next].focus();
+    showAssistantTab(buttons[next].dataset.assistantTabTarget);
+    event.preventDefault();
+});
+document.addEventListener('click', (event) => {
+    const link = event.target.closest('[data-assistant-tab-link]');
+    if (link) showAssistantTab(link.dataset.assistantTabLink);
+});
+
+// How a model was set up, said on its card: "Signed in · through Claude Code", "API key · Anthropic", "On this computer · Ollama".
+function assistantRouteTag(configuration, provider) {
+    const route = assistantRouteOf(configuration);
+    if (route === 'signIn' && provider?.vendorTool) return `Signed in · ${(/\((through [^)]*)\)/.exec(provider.name)?.[1]) ?? provider.name}`;
+    if (route === 'signIn') return `Signed in${configuration.account ? ` as ${configuration.account}` : ''} · ${provider?.name ?? configuration.provider}`;
+    return `${route === 'local' ? 'On this computer' : 'API key'} · ${provider?.name ?? configuration.provider}`;
+}
+// What a model asks: the model the panel chose for a tool that has a choice (with the version it last turned out to be), or
+// the configuration's own.
+function assistantModelLine(configuration, provider) {
+    const models = assistantProviderModels(configuration);
+    if (models) {
+        const chosen = models.find((item) => item.id === assistantChosenModel(configuration));
+        return chosen ? `model chosen in the panel: ${assistantModelOptionLabel(configuration, chosen)}` : '';
+    }
+    if (provider?.vendorTool && configuration.model === 'default') return 'its default model';
+    return configuration.model || 'no model chosen';
+}
 
 function renderAssistantConfigurationList() {
-    renderAssistantInUseSummary();
     const configurations = assistantConfigurationCatalog.configurations;
-    $('#assistantConfigurationList').replaceChildren(...configurations.map((configuration) => {
+    // The one in use first, then as they were set up.
+    const ordered = [...configurations].sort((a, b) => (b.uuid === activeAssistantConfigurationUuid) - (a.uuid === activeAssistantConfigurationUuid));
+    $('#assistantConfigurationList').replaceChildren(...ordered.map((configuration) => {
+        const inUse = configuration.uuid === activeAssistantConfigurationUuid;
+        const provider = assistantConfigurationCatalog.providers.find((item) => item.id === configuration.provider);
+        const card = document.createElement('div');
+        card.className = `assistantModelCard${inUse ? ' inUse' : ''}`;
+        card.dataset.modelCard = configuration.uuid;
+        card.setAttribute('role', 'listitem');
+        // Its heading opens its settings (edit), as before.
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'settingsItem settingsItemLink';
         button.dataset.configurationUuid = configuration.uuid;
-        button.setAttribute('role', 'listitem');
-        const provider = assistantConfigurationCatalog.providers.find((item) => item.id === configuration.provider);
+        button.title = 'Change its settings';
         const text = document.createElement('span');
         text.className = 'settingsItemText';
         const title = document.createElement('strong');
@@ -15222,37 +15303,108 @@ function renderAssistantConfigurationList() {
         title.textContent = configuration.name;
         const details = document.createElement('small');
         details.className = 'settingsItemHint';
-        const signedIn = configuration.credentialSource === 'signIn' ? ` · signed in${configuration.account ? ` as ${configuration.account}` : ''}` : '';
-        const model = provider?.vendorTool && configuration.model === 'default' ? 'its default model' : configuration.model || 'No model chosen';
-        // The provider is named only when the configuration's own name does not already say it.
-        const providerName = provider?.name ?? configuration.provider;
-        const named = providerName === configuration.name ? '' : providerName;
-        const line = `${[named + signedIn, model].filter(Boolean).join(' · ').replace(/^ · /, '')}${configuration.think === true ? ' · reasons first, slow' : ''}`;
-        details.textContent = line.charAt(0).toUpperCase() + line.slice(1);
+        const line = [assistantRouteTag(configuration, provider), assistantModelLine(configuration, provider)].filter(Boolean).join(' · ') + (configuration.think === true ? ' · reasons first, slow' : '');
+        details.textContent = line;
         text.append(title, details);
         const control = document.createElement('span');
         control.className = 'settingsItemControl';
-        if (configuration.uuid === activeAssistantConfigurationUuid) {
-            const active = document.createElement('i');
-            active.className = 'settingsBadge';
-            active.textContent = 'In use';
-            control.append(active);
-        }
-        const chevron = document.createElement('span');
-        chevron.className = 'settingsChevron';
-        chevron.ariaHidden = 'true';
-        chevron.textContent = '›';
-        control.append(chevron);
+        if (inUse) control.append(Object.assign(document.createElement('i'), { className: 'settingsBadge', textContent: 'In use' }));
+        control.append(Object.assign(document.createElement('span'), { className: 'settingsChevron', ariaHidden: 'true', textContent: '›' }));
         button.append(text, control);
-        return button;
+        // Use, for one not in use.
+        const actions = document.createElement('div');
+        actions.className = 'assistantModelCardActions';
+        if (!inUse) {
+            const use = Object.assign(document.createElement('button'), { type: 'button', className: 'settingsButton', textContent: 'Use' });
+            use.dataset.useConfiguration = configuration.uuid;
+            use.addEventListener('click', () => useAssistantConfiguration(configuration.uuid).catch((error) => renderAssistantGenerationError(error.message)));
+            actions.append(use);
+        }
+        // A vendor tool's accounts, limits and Remove, and which account confidential projects use.
+        const body = document.createElement('div');
+        body.className = 'assistantModelCardBody';
+        body.append(...assistantToolsSection.manageRows(configuration.provider));
+        // Use beside its name, not under it.
+        const head = document.createElement('div');
+        head.className = 'assistantModelCardHead';
+        head.append(button, actions);
+        card.append(head, body);
+        return card;
     }));
-    if (!configurations.length) {
-        $('#assistantConfigurationList').replaceChildren(Object.assign(document.createElement('div'), {
-            className: 'settingsItem settingsEmpty', textContent: 'None yet. Choose one of the ways above.'
-        }));
+    // A subscription signed in to that no model uses yet is something the person has too: its card, with its accounts and Use it.
+    const unused = assistantToolsSection.tools().filter((tool) => tool.installed && tool.multipleAccounts && tool.accounts?.length && !configurations.some((item) => item.provider === tool.provider));
+    $('#assistantConfigurationList').append(...unused.map((tool) => {
+        const card = document.createElement('div');
+        card.className = 'assistantModelCard';
+        card.dataset.modelCard = `tool:${tool.provider}`;
+        card.setAttribute('role', 'listitem');
+        const head = document.createElement('div');
+        head.className = 'settingsItem';
+        const text = document.createElement('span');
+        text.className = 'settingsItemText';
+        const provider = assistantConfigurationCatalog.providers.find((item) => item.id === tool.provider);
+        text.append(Object.assign(document.createElement('strong'), { className: 'settingsItemLabel', textContent: tool.name }),
+            Object.assign(document.createElement('small'), { className: 'settingsItemHint', textContent: `${provider?.vendorTool ? `Signed in · ${(/\((through [^)]*)\)/.exec(tool.name)?.[1]) ?? tool.name}` : 'Signed in'} · not used yet` }));
+        const control = document.createElement('span');
+        control.className = 'settingsItemControl';
+        const use = Object.assign(document.createElement('button'), { type: 'button', className: 'settingsButton primary', textContent: 'Use it' });
+        use.dataset.toolUseCard = tool.provider;
+        use.addEventListener('click', () => { use.disabled = true; assistantToolsSection.useProvider(tool.provider); });
+        control.append(use);
+        head.append(text, control);
+        const body = document.createElement('div');
+        body.className = 'assistantModelCardBody';
+        body.append(...assistantToolsSection.manageRows(tool.provider));
+        card.append(head, body);
+        return card;
+    }));
+    if (!configurations.length && !unused.length) {
+        const empty = document.createElement('div');
+        empty.className = 'settingsCard assistantYourModelsEmpty';
+        empty.append(Object.assign(document.createElement('p'), { className: 'settingsItemHint', textContent: 'No models yet. Choose a way to add one:' }));
+        const ways = document.createElement('div');
+        for (const [tab, label] of [['signIn', 'Sign in'], ['keys', 'Use an API key'], ['local', 'Run one on this computer']]) {
+            const way = Object.assign(document.createElement('button'), { type: 'button', className: 'settingsButton', textContent: label });
+            way.dataset.assistantTabLink = tab;
+            ways.append(way);
+        }
+        empty.append(ways);
+        $('#assistantConfigurationList').replaceChildren(empty);
     }
-    // The four ways above set up a first model; Add another… is for a second of the same kind, set up by hand.
-    $('#newAssistantConfiguration').hidden = !configurations.length;
+    renderAssistantRouteModels();
+}
+
+// Each way's tab shows what is set up that way, briefly, with the way to its card (API keys here; Sign in's tools and On this
+// computer's models show theirs in their own rows); and the count on each tab.
+function renderAssistantRouteModels() {
+    const configurations = assistantConfigurationCatalog.configurations ?? [];
+    const counts = { your: configurations.length, signIn: 0, keys: 0, local: 0 };
+    for (const configuration of configurations) counts[assistantRouteOf(configuration)] += 1;
+    const unusedTools = assistantToolsSection.tools().filter((tool) => tool.installed && tool.multipleAccounts && tool.accounts?.length && !configurations.some((item) => item.provider === tool.provider)).length;
+    counts.your += unusedTools;
+    counts.signIn += unusedTools;
+    for (const badge of document.querySelectorAll('[data-assistant-tab-count]')) badge.textContent = counts[badge.dataset.assistantTabCount] ? String(counts[badge.dataset.assistantTabCount]) : '';
+    const keyed = configurations.filter((configuration) => assistantRouteOf(configuration) === 'keys');
+    $('#assistantKeyModels').hidden = !keyed.length;
+    $('#assistantKeyModels').replaceChildren(...keyed.map((configuration) => {
+        const provider = assistantConfigurationCatalog.providers.find((item) => item.id === configuration.provider);
+        const row = document.createElement('div');
+        row.className = 'settingsItem';
+        row.setAttribute('role', 'listitem');
+        const text = document.createElement('div');
+        text.className = 'settingsItemText';
+        text.append(Object.assign(document.createElement('span'), { className: 'settingsItemLabel', textContent: configuration.name }),
+            Object.assign(document.createElement('small'), { className: 'settingsItemHint', textContent: [provider?.name, configuration.model].filter(Boolean).join(' · ') }));
+        const control = document.createElement('div');
+        control.className = 'settingsItemControl';
+        if (configuration.uuid === activeAssistantConfigurationUuid) control.append(Object.assign(document.createElement('i'), { className: 'settingsBadge', textContent: 'In use' }));
+        const manage = Object.assign(document.createElement('button'), { type: 'button', className: 'settingsButton', textContent: 'Manage ›' });
+        manage.dataset.manageConfiguration = configuration.uuid;
+        manage.addEventListener('click', () => manageAssistantModel({ uuid: configuration.uuid }));
+        control.append(manage);
+        row.append(text, control);
+        return row;
+    }));
 }
 
 // The page shows the list (the suggested models and the configurations), or one configuration's form with a way back to the list.
@@ -15370,6 +15522,7 @@ async function prepareAssistantConfigurationPage() {
     assistantConfigurationBaseline = '';
     renderAssistantConfigurationList();
     showAssistantView('list');
+    showAssistantTab(assistantTabToOpen());
     localModelsSection.check();
     assistantSignInSection.render();
     renderAssistantKeySection();
@@ -15431,6 +15584,9 @@ const assistantToolsSection = createAssistantToolsSection({
     use: useAssistantConfiguration,
     choices: () => assistantConfigurationCatalog.toolAccountChoices ?? {},
     // An account removed, or the confidential projects' account chosen: the lists and the panel's account choice are read again.
+    manage: (provider) => manageAssistantModel({ provider }),
+    rendered: () => { if ($('#settingsDialog').open) renderAssistantConfigurationList(); },
+    statusLines: () => [$('#assistantYourModelsStatus')],
     changed: async () => {
         assistantTools.at = 0;
         await refreshAssistantConfigurations();
@@ -15611,7 +15767,7 @@ $('#assistantAnotherModelForm').addEventListener('submit', async (event) => {
 $('#signInAgainAssistant').addEventListener('click', async () => {
     const configuration = assistantConfigurationCatalog.configurations.find((item) => item.uuid === assistantFailure?.configurationUuid);
     // A vendor tool's account signs in again here; anything else, in Settings.
-    if (!assistantAccountsOf(configuration).length) { openSettings('assistant'); return; }
+    if (!assistantAccountsOf(configuration).length) { openAssistantSettings('your'); return; }
     const button = $('#signInAgainAssistant');
     button.disabled = true;
     $('#assistantFailureNote').hidden = false;
@@ -16148,7 +16304,7 @@ $('#assistantConfiguration').addEventListener('change', async () => {
     assistantGenerationController?.abort();
     await window.aiProviders.setActiveConfiguration(activeAssistantConfigurationUuid).catch((error) => renderAssistantGenerationError(error.message));
 });
-$('#manageAssistantConfigurations').addEventListener('click', () => openSettings('assistant'));
+$('#manageAssistantConfigurations').addEventListener('click', () => openAssistantSettings('your'));
 $('#assistantKeyPage').addEventListener('click', () => { window.aiProviders.openKeyPage($('#assistantConfigurationProvider').value).catch(() => {}); });
 $('#assistantConfigurationProvider').addEventListener('change', () => {
     // A name Konjugate gave follows the provider; one the person typed stays.
@@ -16166,7 +16322,7 @@ $('#assistantConfigurationProvider').addEventListener('change', () => {
 });
 $('#assistantConfigurationModel').addEventListener('change', syncAssistantCustomModel);
 $('#assistantConfigurationThink').addEventListener('change', syncAssistantThinkNote);
-$('#assistantSetUpModel').addEventListener('click', () => openSettings('assistant'));
+$('#assistantSetUpModel').addEventListener('click', () => openAssistantSettings('signIn'));
 $('#newAssistantConfiguration').addEventListener('click', () => {
     populateAssistantConfiguration();
     showAssistantView('detail');

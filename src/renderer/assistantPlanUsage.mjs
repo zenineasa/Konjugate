@@ -25,7 +25,9 @@ export function planUsageMeters(usage, { compact = false } = {}) {
         const fill = document.createElement('span');
         fill.style.width = `${window.percent}%`;
         bar.append(fill);
-        const said = `${Math.round(window.percent)}%${!compact && window.resets ? ` · resets ${window.resets}` : ''}`;
+        // The person's own time zone ("(Asia/Calcutta)") goes without saying on the line; the tooltip keeps it.
+        const resets = String(window.resets ?? '').replace(/\s*\([A-Za-z_]+\/[A-Za-z_/]+\)\s*$/, '');
+        const said = `${Math.round(window.percent)}%${!compact && resets ? ` · resets ${resets}` : ''}`;
         const value = Object.assign(document.createElement('span'), { className: 'planUsageValue', textContent: said });
         item.title = `${window.label}: ${Math.round(window.percent)}% used${window.resets ? `, resets ${window.resets}` : ''}`;
         item.append(label, bar, value);

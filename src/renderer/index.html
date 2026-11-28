@@ -516,25 +516,39 @@
                     </section>
                     <section class="settingsPage" data-settings-page="assistant" data-assistant-view="list" role="tabpanel" aria-labelledby="settingsPageTitle" hidden>
                         <div class="assistantListView">
-                            <div id="assistantInUseSummary" class="settingsCard assistantInUseSummary" hidden><div class="settingsItem"><div class="settingsItemText"><span class="settingsItemLabel">The assistant uses <b id="assistantInUseName"></b></span><small class="settingsItemHint">Choose another in the assistant's panel, or set one up below.</small></div><div class="settingsItemControl"><button id="showAssistantYourModels" class="settingsButton" type="button">Your models ↓</button></div></div></div>
-                            <section id="assistantToolsSection" class="settingsSection assistantToolsSection" aria-labelledby="assistantToolsTitle" hidden>
+                            <div class="assistantTabs" role="tablist" aria-label="Model assistant">
+                                <button id="assistantTabYour" class="assistantTab" type="button" role="tab" data-assistant-tab-target="your" aria-selected="true">Your models <span class="assistantTabCount" data-assistant-tab-count="your"></span></button>
+                                <button id="assistantTabSignIn" class="assistantTab" type="button" role="tab" data-assistant-tab-target="signIn" aria-selected="false">Sign in <span class="assistantTabCount" data-assistant-tab-count="signIn"></span></button>
+                                <button id="assistantTabKeys" class="assistantTab" type="button" role="tab" data-assistant-tab-target="keys" aria-selected="false">API keys <span class="assistantTabCount" data-assistant-tab-count="keys"></span></button>
+                                <button id="assistantTabLocal" class="assistantTab" type="button" role="tab" data-assistant-tab-target="local" aria-selected="false">On this computer <span class="assistantTabCount" data-assistant-tab-count="local"></span></button>
+                                <button id="assistantTabHistory" class="assistantTab" type="button" role="tab" data-assistant-tab-target="history" aria-selected="false">History</button>
+                            </div>
+                            <section class="settingsSection assistantYourModels" data-assistant-tab="your" role="tabpanel" aria-labelledby="assistantTabYour">
+                                <h3 id="assistantYourModelsTitle" class="settingsSectionTitle visuallyHidden">Your models</h3>
+                                <div id="assistantConfigurationList" class="assistantConfigurationList" role="list" aria-label="Your models"></div>
+                                <p id="assistantYourModelsStatus" class="settingsNote assistantConfigurationStatus" role="status" hidden></p>
+                                <p class="settingsNote">The assistant asks the one marked In use; another can be chosen in the assistant's panel. To add one, choose a way in the tabs above.</p>
+                            </section>
+                            <section id="assistantToolsSection" class="settingsSection assistantToolsSection" data-assistant-tab="signIn" role="tabpanel" aria-labelledby="assistantToolsTitle" hidden>
                                 <h3 id="assistantToolsTitle" class="settingsSectionTitle">Use a model you have</h3>
                                 <div id="assistantToolList" class="settingsCard" role="list" aria-label="Model tools found on this computer"></div>
                                 <p id="assistantToolStatus" class="settingsNote assistantConfigurationStatus" role="status" hidden></p>
                                 <p class="settingsNote">For a subscription you already have. Konjugate runs the vendor's own tool as it is, signed in as you, within your subscription's limits.</p>
                             </section>
-                            <section id="assistantSignInSection" class="settingsSection assistantSignInSection" aria-labelledby="assistantSignInTitle" hidden>
+                            <section id="assistantSignInSection" data-assistant-tab="signIn" role="tabpanel" class="settingsSection assistantSignInSection" aria-labelledby="assistantSignInTitle" hidden>
                                 <h3 id="assistantSignInTitle" class="settingsSectionTitle">Sign in to a provider</h3>
                                 <div id="assistantSignInList" class="settingsCard" role="list" aria-label="Providers you can sign in to"></div>
                                 <p id="assistantSignInStatus" class="settingsNote assistantConfigurationStatus" role="status" hidden></p>
-                                <p class="settingsNote">Your browser opens on the provider's own page, so Konjugate never sees your password. The key it gives Konjugate is kept encrypted on this computer.</p>
+                                <p class="settingsNote">Your browser opens on the provider's own page, so Konjugate never sees your password. The key it gives Konjugate is kept encrypted on this computer. Prefer free and private? <button class="settingsInlineLink" type="button" data-assistant-tab-link="local">Run a model on this computer</button>.</p>
                             </section>
-                            <section id="assistantKeySection" class="settingsSection assistantKeySection" aria-labelledby="assistantKeyTitle" hidden>
+                            <section id="assistantKeySection" data-assistant-tab="keys" role="tabpanel" class="settingsSection assistantKeySection" aria-labelledby="assistantKeyTitle" hidden>
                                 <h3 id="assistantKeyTitle" class="settingsSectionTitle">Use an API key</h3>
+                                <div id="assistantKeyModels" class="settingsCard assistantRouteModels" role="list" aria-label="Your models with an API key" hidden></div>
                                 <div class="settingsCard"><div class="settingsItem"><div class="settingsItemText"><span class="settingsItemLabel">Have an API key?</span><small id="assistantKeyProviders" class="settingsItemHint"></small></div><div class="settingsItemControl"><button id="addAssistantApiKey" class="settingsButton primary" type="button">Add API key…</button></div></div></div>
-                                <p class="settingsNote">You pay the provider for what you use. The key is kept encrypted on this computer.</p>
+                                <div class="settingsSectionActions"><button id="newAssistantConfiguration" class="settingsButton" type="button" title="Another configuration, of any provider: another model, endpoint or timeout">Another provider or endpoint…</button></div>
+                                <p class="settingsNote">You pay the provider for what you use. The key is kept encrypted on this computer. No key? You can <button class="settingsInlineLink" type="button" data-assistant-tab-link="signIn">sign in instead</button>.</p>
                             </section>
-                            <section id="localModelsSection" class="settingsSection localModelsSection" aria-labelledby="localModelsTitle">
+                            <section id="localModelsSection" data-assistant-tab="local" role="tabpanel" class="settingsSection localModelsSection" aria-labelledby="localModelsTitle">
                                 <div class="settingsSectionHeader"><h3 id="localModelsTitle" class="settingsSectionTitle">Run a model on this computer</h3><span id="localModelsState" class="localModelsState" role="status"></span></div>
                                 <p id="localModelsDesktopOnly" class="settingsNote" hidden>Running a model on this computer needs the desktop app. Here, use an API key above.</p>
                                 <div id="localModelsMissing" class="settingsCard" hidden>
@@ -551,14 +565,8 @@
                                     </div>
                                 </details>
                             </section>
-                            <section class="settingsSection" aria-labelledby="assistantYourModelsTitle">
-                                <h3 id="assistantYourModelsTitle" class="settingsSectionTitle">Your models</h3>
-                                <div id="assistantConfigurationList" class="settingsCard assistantConfigurationList" role="list" aria-label="Your models"></div>
-                                <div class="settingsSectionActions"><button id="newAssistantConfiguration" class="settingsButton" type="button" title="Another configuration, of any provider: another model, endpoint or timeout">Add another…</button></div>
-                                <p class="settingsNote">The assistant uses the one marked In use. Another can be chosen in the assistant's panel.</p>
-                            </section>
-                            <section id="assistantHistorySettings" class="settingsSection" aria-labelledby="assistantHistorySettingsTitle" hidden>
-                                <h3 id="assistantHistorySettingsTitle" class="settingsSectionTitle">History</h3>
+                            <section id="assistantHistorySettings" data-assistant-tab="history" role="tabpanel" class="settingsSection" aria-labelledby="assistantHistorySettingsTitle" hidden>
+                                <h3 id="assistantHistorySettingsTitle" class="settingsSectionTitle visuallyHidden">History</h3>
                                 <div class="settingsCard"><div class="settingsItem"><div class="settingsItemText"><span class="settingsItemLabel">Conversations kept on this computer</span><small id="assistantHistoryUsage" class="settingsItemHint"></small></div><div class="settingsItemControl"><button id="clearAssistantHistory" class="settingsButton danger" type="button">Clear history…</button></div></div></div>
                                 <p class="settingsNote">Every conversation with the assistant is kept for you, whichever project it was about, with the proposals it made. Open one from History in the assistant's panel. Deleting removes it from Konjugate's history.</p>
                             </section>

@@ -216,6 +216,10 @@ If you don't like a proposal, choose **Regenerate…** beside **Discard**. You c
 
 Each answer is another version of the same turn, not a new turn. The arrows beside the proposal's summary (‹ 2 of 3 ›) move between versions, and **Apply changes** applies the one on screen. That version is also what the model is told about the turn later. Every version is kept in the history, and the exported conversation lists them with the note each was asked with and which one was applied. Each regenerate is a request to the model, so it costs what a request costs; the line under the turn adds them up.
 
+If you have more than one model set up, **Try with** under the note picks which one gives the other answer, so you can ask, say, a hosted model when the local one's proposal falls short. The panel's own model stays as it was. When a turn's versions came from different models, each version says which model gave it, under the summary and in the line under the turn, and the export lists it too.
+
+To ask again for an earlier request, not the last one, choose **Regenerate…** under that turn (under **More** when the turn has many actions). Say what should be different, or leave it empty, and choose where: **In this window** or **In a new window**. Konjugate forks the conversation from the turn before it, puts the model back as it was then (one undoable step, asked first), and asks again there. The fork's turn keeps the earlier answers as its first versions, so you can still go back to them. The original conversation is left as it was.
+
 A turn with many actions shows the two most used ones and puts the rest under **More**.
 
 ## The same request again

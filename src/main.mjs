@@ -3615,11 +3615,18 @@ ipcMain.handle('assistantHistoryFork', async (event, id, turnId, options) => {
 });
 // A fork continued in a new window: a new, unsaved project holding the model at the fork point (`snapshot`, when the conversation
 // kept one), with the fork open in its assistant panel and, for a turn to edit and send again, its request in the prompt.
-ipcMain.handle('assistantForkInNewWindow', async (event, { conversationId, snapshot = null, prompt = '' } = {}) => {
+ipcMain.handle('assistantForkInNewWindow', async (event, { conversationId, snapshot = null, prompt = '', regenerate = null } = {}) => {
     requireProjectWindow(event);
     await assistantHistory.get(conversationId);
     if (snapshot !== null && !/^[0-9a-f]{64}$/.test(snapshot)) throw new Error('That checkpoint does not exist.');
-    createProjectWindow(Promise.resolve({ assistantFork: { conversationId, snapshot, prompt: typeof prompt === 'string' ? prompt.slice(0, 8000) : '' } }));
+    // A fork made to ask a turn again names that turn; the new window reads it from the history.
+    let again = null;
+    if (regenerate) {
+        const source = await assistantHistory.get(String(regenerate.conversationId ?? ''));
+        if (!source.turns.some((turn) => turn.id === regenerate.turnId)) throw new Error('That turn is no longer kept.');
+        again = { conversationId: source.id, turnId: regenerate.turnId, note: typeof regenerate.note === 'string' ? regenerate.note.slice(0, 1000) : '' };
+    }
+    createProjectWindow(Promise.resolve({ assistantFork: { conversationId, snapshot, prompt: typeof prompt === 'string' ? prompt.slice(0, 8000) : '', regenerate: again } }));
     return true;
 });
 

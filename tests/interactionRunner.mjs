@@ -411,7 +411,7 @@ export async function runInteractionTests(driver) {
             'a proposal the engine rejects goes back to the model to fix before it is shown',
             'a conversation is kept in the history, reopened from it, and deleted with everything it kept',
             'the same request to the same model is answered from its earlier answer, with nothing sent, unless the person asks the model instead',
-            "a proposal is regenerated with a note as another version of its turn, either version shown and applied, and a busy turn's actions fold under More",
+            "a proposal is regenerated with a note, or by another of the person's models, as another version of its turn, an earlier turn is regenerated as a fork, and a busy turn's actions fold under More",
             'an applied proposal keeps checkpoints, to see what it changed and restore the model before or after it',
             'an earlier proposal is applied again, with a warning when it was made for another project, or referred to in a new request',
             'a conversation forks from a turn, in this window or a new one, each fork its own copy',
@@ -1479,9 +1479,13 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('#discardAssistantProposal').click(); document.querySelector('#newAssistantConversation').click(); document.querySelector('#closeAssistantPanel').click(); window.assistantHistory.clear()`);
     }, { skip: !driver.capabilities.aiAssistant && 'AI-assisted authoring has no web-edition equivalent yet' });
 
-    await run("a proposal is regenerated with a note as another version of its turn, either version shown and applied, and a busy turn's actions fold under More", async () => {
+    await run("a proposal is regenerated with a note, or by another of the person's models, as another version of its turn, an earlier turn is regenerated as a fork, and a busy turn's actions fold under More", async () => {
         await evaluate(window, `window.assistantHistory.clear()`);
         await freshExample();
+        // A second model of the person's, for Try with…; the same fake Ollama, under another model name.
+        const second = await evaluate(window, `window.aiProviders.saveConfiguration({ name: 'Second model', provider: 'ollama', endpoint: ${JSON.stringify(fakeOllama?.endpoint)}, model: 'second:1b', timeoutSeconds: 120, think: false })`);
+        await evaluate(window, `(() => { if (!document.querySelector('#assistantPanel').hidden) document.querySelector('#closeAssistantPanel').click(); })()`);
+        try {
         // Rendered, in an open menu and a shown form, not only display other than none.
         const shown = (selector) => evaluate(window, `document.querySelector(${JSON.stringify(selector)})?.checkVisibility() ?? false`);
         const chats = () => fakeOllama.requests.filter((request) => request.path === '/api/chat');
@@ -1498,10 +1502,17 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('#regenerateAssistantProposal').click()`);
         assert.equal(await shown('#assistantRegenerateNote'), true, 'Regenerate asked nothing of what should be different.');
         const before = chats().length;
-        await evaluate(window, `(() => { document.querySelector('#assistantRegenerateNote').value = 'a stronger coupling'; document.querySelector('#assistantRegenerateForm').requestSubmit(); })()`);
+        // Try with…: the person's other model gives this answer.
+        assert.equal(await shown('#assistantRegenerateModel'), true, 'Regenerate offered no other model to try.');
+        const firstModel = await evaluate(window, `document.querySelector('#assistantConfiguration').value`);
+        assert.equal(await evaluate(window, `document.querySelector('#assistantRegenerateModel').value`), firstModel, 'Try with did not begin with the panel\'s model.');
+        await evaluate(window, `(() => { document.querySelector('#assistantRegenerateNote').value = 'a stronger coupling'; document.querySelector('#assistantRegenerateModel').value = ${JSON.stringify(second.uuid)}; document.querySelector('#assistantRegenerateForm').requestSubmit(); })()`);
         await waitFor(window, `!document.querySelector('#applyAssistantProposal').disabled && /twice as strongly/.test(document.querySelector('#assistantProposalSummary').textContent)`, 'Regenerating gave no other proposal.', 20000);
         const asked = chats().slice(before);
         assert.ok(asked.length >= 1, 'Regenerate sent nothing to the model.');
+        assert.ok(asked.every((request) => request.body.model === 'second:1b'), `Try with did not ask the model chosen: ${asked.map((request) => request.body.model).join(', ')}`);
+        assert.equal(await evaluate(window, `document.querySelector('#assistantConfiguration').value`), firstModel, 'Try with changed the panel\'s own model.');
+        assert.match(await evaluate(window, `document.querySelector('#assistantProposalVersionModel').checkVisibility() && document.querySelector('#assistantProposalVersionModel').textContent`), /^From Second model/);
         const prompt = asked[0].body.messages.at(-1).content;
         assert.match(prompt, /ANOTHER ANSWER WANTED:/);
         assert.match(prompt, /Add a heat sink with a temperature state\./, 'The proposal not taken was not sent with it.');
@@ -1510,7 +1521,7 @@ export async function runInteractionTests(driver) {
         assert.match(await evaluate(window, `document.querySelector('#assistantProposalSummary').textContent`), /coupled twice as strongly \(a stronger coupling\)/);
         assert.equal(await evaluate(window, `document.querySelector('#assistantProposalVersionText').textContent`), '2 of 2');
         assert.equal(await evaluate(window, `document.querySelectorAll('.assistantTranscriptTurn').length`), 1, 'Regenerating added a turn instead of a version.');
-        assert.match(await evaluate(window, `document.querySelector('.assistantTranscriptTurn .assistantTranscriptUsage').textContent`), /version 2 of 2 · .*tokens in/);
+        assert.match(await evaluate(window, `document.querySelector('.assistantTranscriptTurn .assistantTranscriptUsage').textContent`), /version 2 of 2, from Second model · .*tokens in/);
 
         // Back to the first version, then forward again, and the one on screen is applied.
         await evaluate(window, `document.querySelector('#previousAssistantVersion').click()`);
@@ -1532,7 +1543,38 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `document.querySelector('.assistantTranscriptTurn .assistantTurnMore [data-turn-action="restoreBefore"]')?.checkVisibility()`, 'Opening More did not show its actions.');
         await new Promise((resolve) => setTimeout(resolve, 400));
         assert.equal(await shown('.assistantTranscriptTurn .assistantTurnMore [data-turn-action="restoreBefore"]'), true, 'More closed by itself.');
-        await evaluate(window, `document.querySelector('.assistantTranscriptTurn .assistantTurnMore summary').click(); document.querySelector('#newAssistantConversation').click(); document.querySelector('#closeAssistantPanel').click(); window.assistantHistory.clear()`);
+
+        // The applied turn is regenerated, as a fork from the turn before it: the model goes back to before it, and the fork's
+        // turn has both earlier answers as versions and a third, asked of the panel's model with what should be different.
+        await evaluate(window, `document.querySelector('.assistantTranscriptTurn [data-turn-action="regenerate"]').click()`);
+        await waitFor(window, `document.querySelector('.assistantForkChoice [data-fork-note]')?.checkVisibility() && document.activeElement === document.querySelector('.assistantForkChoice [data-fork-note]')`, 'Regenerating an earlier turn asked nothing of what should be different.');
+        assert.match(await evaluate(window, `document.querySelector('.assistantForkChoice').textContent`), /Regenerate, as a fork:/);
+        const beforeFork = chats().length;
+        await evaluate(window, `(() => {
+            window.confirm = () => true;
+            const note = document.querySelector('.assistantForkChoice [data-fork-note]');
+            note.value = 'a weaker coupling';
+            note.dispatchEvent(new Event('input'));
+            note.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        })()`);
+        await waitFor(window, `!document.querySelector('#applyAssistantProposal').disabled && document.querySelector('#assistantProposalVersionText').textContent === '3 of 3'`, 'Regenerating the earlier turn gave no third version.', 20000);
+        const forkAsked = chats().slice(beforeFork);
+        const forkPrompt = forkAsked[0].body.messages.at(-1).content;
+        assert.match(forkPrompt, /What should be different: a weaker coupling/);
+        assert.match(forkPrompt, /temperature state\./, 'The first answer was not sent as one not to repeat.');
+        assert.match(forkPrompt, /twice as strongly/, 'The second answer was not sent as one not to repeat.');
+        assert.ok(forkAsked.every((request) => request.body.model !== 'second:1b'), 'Regenerating the earlier turn did not ask the panel\'s model.');
+        assert.equal(await evaluate(window, `document.querySelectorAll('.assistantTranscriptTurn').length`), 1);
+        assert.equal(await evaluate(window, `!document.querySelector('#assistantForkNote').hidden`), true, 'The regenerated turn was not in a fork.');
+        assert.equal(await evaluate(window, `[...document.querySelectorAll('.node-label-container')].some((label) => label.textContent.includes('Heat sink'))`), false, 'The model was not put back to before the turn.');
+        assert.equal((await evaluate(window, `window.assistantHistory.list()`)).length, 2, 'The conversation regenerated from was not kept beside the fork.');
+        // The earlier answers are still there to go back to.
+        await evaluate(window, `document.querySelector('#previousAssistantVersion').click()`);
+        await waitFor(window, `!document.querySelector('#applyAssistantProposal').disabled && document.querySelector('#assistantProposalVersionText').textContent === '2 of 3'`, 'The fork\'s earlier version did not come back.');
+        await evaluate(window, `document.querySelector('#discardAssistantProposal').click(); document.querySelector('#newAssistantConversation').click(); document.querySelector('#closeAssistantPanel').click(); window.assistantHistory.clear()`);
+        } finally {
+            await evaluate(window, `window.aiProviders.removeConfiguration(${JSON.stringify(second.uuid)})`);
+        }
     }, { skip: !driver.capabilities.aiAssistant && 'AI-assisted authoring has no web-edition equivalent yet' });
 
     await run('an applied proposal keeps checkpoints, to see what it changed and restore the model before or after it', async () => {

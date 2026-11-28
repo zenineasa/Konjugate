@@ -37,3 +37,15 @@ test('A regenerated turn lists its versions in the export, with the note each wa
     }] }, { exportedAt: 0, formatTime: () => 'then' });
     assert.match(markdown, /Regenerated: 2 versions, version 2 applied\.\n\n1\. Ten cells\n2\. Five cells \(asked: “use five cells”\) ← this one\n/);
 });
+
+test('A turn whose versions came from different models names the model of each in the export', () => {
+    const markdown = conversationMarkdown({ title: 'Cells', turns: [{
+        request: 'Add cells', createdAt: 0, outcome: { kind: 'proposed', text: 'Proposed: Five cells' }, version: 1,
+        reply: { responseKind: 'proposal', summary: 'Five cells', operations: [] },
+        versions: [
+            { reply: { summary: 'Ten cells' }, note: '', model: { configuration: 'Qwen3.5 4B', provider: 'ollama', model: 'qwen3.5:4b' } },
+            { reply: { summary: 'Five cells' }, note: '', model: { configuration: 'Claude', provider: 'claudeCode', model: 'default' } }
+        ]
+    }] }, { exportedAt: 0, formatTime: () => 'then' });
+    assert.match(markdown, /1\. Ten cells — Qwen3\.5 4B\n2\. Five cells — Claude ← this one\n/);
+});

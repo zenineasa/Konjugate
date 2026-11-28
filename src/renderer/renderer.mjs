@@ -11705,7 +11705,8 @@ function assistantTurnCheckpoints(turn, index) {
         ...(applied ? [['changes', turn.diffLines ? 'Hide what changed' : 'Show what changed', 'List what this changed, and select it on the canvas']] : []),
         ...(proposal ? [
             ['applyAgain', 'Apply again', 'Prepare this proposal again against the model open now, to review and apply'],
-            ['askAbout', 'Ask about this', 'Refer the next request to this proposal, so the model adapts it to the model open now']
+            ['askAbout', 'Ask about this', 'Refer the next request to this proposal, so the model adapts it to the model open now'],
+            ...(forkable && !/^Apply again: /.test(turn.request) ? [['regenerate', 'Regenerate…', 'Ask for another answer to this request, as a fork from the turn before it; this answer stays a version you can go back to']] : [])
         ] : []),
         ...(applied ? [
             ['restoreBefore', 'Restore before', 'Put the model back as it was before this change (undoable)'],
@@ -11739,7 +11740,23 @@ function assistantTurnCheckpoints(turn, index) {
     if (assistantForkChoice?.index === index) {
         const choice = document.createElement('div');
         choice.className = 'assistantForkChoice';
-        choice.append(Object.assign(document.createElement('span'), { textContent: assistantForkChoice.including ? 'Fork from here:' : 'Edit and resend, as a fork:' }));
+        choice.append(Object.assign(document.createElement('span'), { textContent: assistantForkChoice.regenerate ? 'Regenerate, as a fork:' : assistantForkChoice.including ? 'Fork from here:' : 'Edit and resend, as a fork:' }));
+        if (assistantForkChoice.regenerate) {
+            const note = Object.assign(document.createElement('input'), { type: 'text', maxLength: 1000, placeholder: 'What should be different? (optional)' });
+            note.className = 'assistantForkNote';
+            note.ariaLabel = 'What should be different in another proposal (optional)';
+            note.dataset.forkNote = '';
+            note.value = assistantForkChoice.note ?? '';
+            note.addEventListener('input', () => { if (assistantForkChoice) assistantForkChoice.note = note.value; });
+            // Enter regenerates in this window; Escape puts the choice away.
+            note.addEventListener('keydown', (event) => {
+                if (event.key !== 'Enter' && event.key !== 'Escape') return;
+                event.preventDefault();
+                event.stopPropagation();
+                choice.querySelector(`[data-fork-where="${event.key === 'Enter' ? 'here' : 'cancel'}"]`)?.click();
+            });
+            choice.append(note);
+        }
         for (const [where, text, primary] of [['here', 'In this window', true], ['window', 'In a new window', false], ['cancel', 'Cancel', false]]) {
             const button = Object.assign(document.createElement('button'), { type: 'button', textContent: text, className: primary ? 'primary' : '' });
             button.dataset.forkWhere = where;
@@ -11804,7 +11821,8 @@ function renderAssistantTranscript() {
         } else {
             item.append(you, outcome);
         }
-        const versionText = turn.versions?.length > 1 ? `version ${(turn.version ?? 0) + 1} of ${turn.versions.length}` : '';
+        const versionModel = turn.versions?.length > 1 && assistantVersionsMixModels(turn) ? assistantVersionModelLabel(turn.versions[turn.version ?? 0]) : '';
+        const versionText = turn.versions?.length > 1 ? `version ${(turn.version ?? 0) + 1} of ${turn.versions.length}${versionModel ? `, from ${versionModel}` : ''}` : '';
         if (turn.reusedFrom) item.append(assistantReusedCaption(turn, index));
         else if (turn.usage || versionText) item.append(Object.assign(document.createElement('p'), { className: 'assistantTranscriptUsage', textContent: [versionText, describeUsage(turn.usage, turn.provider)].filter(Boolean).join(' · ') }));
         const reply = assistantTurnReply(turn);
@@ -11834,8 +11852,7 @@ const assistantOutcomeKind = (outcome) => {
         ?? (/did not answer/i.test(outcome ?? '') ? 'unanswered' : 'pending');
 };
 
-function assistantTurnContext() {
-    const configuration = activeConfigurationRecord();
+function assistantTurnContext(configuration = activeConfigurationRecord()) {
     return {
         model: { configuration: configuration?.name ?? '', provider: configuration?.provider ?? '', model: configuration?.model ?? '' },
         project: { title: $('.documentTitle').textContent || 'Untitled', path: currentProjectPath ?? '' }
@@ -12038,16 +12055,19 @@ function assistantForkSnapshot(turns, count) {
     return turns.slice(count).find((turn) => turn.before && turn.after)?.before ?? null;
 }
 
-async function forkAssistantConversation(index, including, where) {
+// `regenerate` ({ note }): instead of leaving the request in the prompt to edit, the turn is asked again in the fork, its answer
+// kept as the first version (docs/aiAssistantGuide.md, "Another proposal for an earlier request").
+async function forkAssistantConversation(index, including, where, { regenerate = null } = {}) {
     const turn = assistantTurnHistory[index];
     await assistantTurnWrites.get(turn);
     if (!turn?.turnId || !assistantConversationId) throw new Error('This turn is not kept in the history yet.');
     const snapshot = assistantForkSnapshot(assistantTurnHistory, including ? index + 1 : index);
-    const prompt = including ? '' : turn.request;
+    const prompt = including || regenerate ? '' : turn.request;
+    const source = { conversationId: assistantConversationId, turnId: turn.turnId };
     assistantForkChoice = null;
     if (where === 'window') {
         const fork = await historyStore.fork(assistantConversationId, turn.turnId, { including, startingFrom: snapshot });
-        await historyStore.forkInNewWindow({ conversationId: fork.id, snapshot, prompt });
+        await historyStore.forkInNewWindow({ conversationId: fork.id, snapshot, prompt, ...(regenerate ? { regenerate: { ...source, note: regenerate.note } } : {}) });
         renderAssistantTranscript();
         return fork;
     }
@@ -12064,6 +12084,10 @@ async function forkAssistantConversation(index, including, where) {
     }
     const fork = await historyStore.fork(assistantConversationId, turn.turnId, { including, startingFrom: snapshot });
     await openAssistantConversation(fork.id);
+    if (regenerate) {
+        await regenerateAssistantTurnInFork(turn, regenerate.note);
+        return fork;
+    }
     if (prompt) {
         $('#assistantPrompt').value = prompt;
         fitAssistantPrompt();
@@ -12072,11 +12096,34 @@ async function forkAssistantConversation(index, including, where) {
     return fork;
 }
 
+// In a fork that ends just before `source`: the turn again, with its answer (all its versions) as it was, and then another
+// answer asked for, as Regenerate does for the last turn. A cancel or a failure leaves the earlier answer under review.
+async function regenerateAssistantTurnInFork(source, note = '') {
+    const versions = assistantVersions(source).filter((version) => version.reply?.responseKind === 'proposal');
+    if (!versions.length) throw new Error('That turn has no proposal to regenerate.');
+    if (activeResult) throw new Error('Close simulation results before regenerating.');
+    const index = Math.min(Math.max(source.version ?? versions.length - 1, 0), versions.length - 1);
+    const reply = versions[index].reply;
+    const outcome = `Proposed: ${reply.summary?.trim() || 'model changes'}`;
+    const record = pushAssistantTurn(source.request, outcome, reply, null, null);
+    updateAssistantTurnOutcome(record, outcome, { versions, version: index });
+    pendingAssistantTurnRecord = record;
+    $('#assistantPrompt').value = '';
+    fitAssistantPrompt();
+    return regenerateAssistantProposal(note);
+}
+
 // A window opened to continue a fork: the model at the fork point, then the fork in the assistant's panel.
-async function openAssistantForkWindow({ conversationId, snapshot, prompt }) {
+async function openAssistantForkWindow({ conversationId, snapshot, prompt, regenerate = null }) {
     if (snapshot) replaceModelContents(structuredClone(await historyStore.getSnapshot(conversationId, snapshot)));
     showAssistantPanel();
     await openAssistantConversation(conversationId);
+    if (regenerate) {
+        const kept = (await historyStore.get(regenerate.conversationId)).turns.find((turn) => turn.id === regenerate.turnId);
+        if (!kept) throw new Error('The turn to regenerate is no longer kept.');
+        await regenerateAssistantTurnInFork({ request: kept.request, reply: kept.reply, versions: kept.versions ?? null, version: kept.version ?? 0, model: kept.model ?? null, usage: kept.usage ?? null, createdAt: kept.createdAt }, regenerate.note);
+        return;
+    }
     if (prompt) {
         $('#assistantPrompt').value = prompt;
         fitAssistantPrompt();
@@ -15331,9 +15378,8 @@ window.aiProviders.onProgress((progress) => {
 // project opened in this window. A local model never leaves the computer, so it is never asked about. Asking does not block: the person
 // may be the owner, and may choose to send it.
 let confidentialHostedAssistantConfirmed = false;
-function confirmConfidentialHostedAssistant() {
+function confirmConfidentialHostedAssistant(configuration = activeConfigurationRecord()) {
     if (projectOwnership?.confidential !== true || confidentialHostedAssistantConfirmed) return true;
-    const configuration = activeConfigurationRecord();
     const provider = assistantConfigurationCatalog.providers.find((item) => item.id === configuration?.provider);
     if (!provider || provider.locality === 'local') return true;
     const confirmed = window.confirm(`This project is marked confidential. Your request and a description of the model (its names, parameters and equations) will be sent to ${provider.name}, an online provider that handles it under its own terms.\n\nSend it anyway?`);
@@ -15460,8 +15506,13 @@ function syncAssistantVersions() {
     const turn = assistantRegenerableTurn();
     const count = turn?.versions?.length ?? 0;
     $('#assistantProposalVersions').hidden = count < 2;
+    if (count < 2) $('#assistantProposalVersionModel').hidden = true;
     if (count > 1) {
+        const model = assistantVersionsMixModels(turn) ? assistantVersionModelLabel(turn.versions[turn.version]) : '';
         $('#assistantProposalVersionText').textContent = `${turn.version + 1} of ${count}`;
+        $('#assistantProposalVersionText').title = model ? `Version ${turn.version + 1} of ${count}, from ${model}` : '';
+        $('#assistantProposalVersionModel').textContent = model ? `From ${model}` : '';
+        $('#assistantProposalVersionModel').hidden = !model;
         $('#previousAssistantVersion').disabled = turn.version === 0 || Boolean(assistantGenerationController);
         $('#nextAssistantVersion').disabled = turn.version === count - 1 || Boolean(assistantGenerationController);
     }
@@ -15471,9 +15522,28 @@ function syncAssistantVersions() {
 
 function showAssistantRegenerate(visible) {
     $('#assistantRegenerateForm').hidden = !visible;
-    if (visible) { $('#assistantRegenerateNote').value = ''; $('#assistantRegenerateNote').focus(); }
+    if (visible) {
+        // Try with…: any of the person's models can give the other answer; the one the panel uses is chosen to begin with.
+        const choice = $('#assistantRegenerateModel');
+        choice.replaceChildren(...assistantConfigurationCatalog.configurations.map((configuration) => new Option(assistantConfigurationLabel(configuration), configuration.uuid)));
+        choice.value = $('#assistantConfiguration').value;
+        $('#assistantRegenerateModelRow').hidden = assistantConfigurationCatalog.configurations.length < 2;
+        $('#assistantRegenerateNote').value = '';
+        $('#assistantRegenerateNote').focus();
+    }
     syncAssistantVersions();
 }
+
+// Which of the person's models gave a version, as the panel names it; the configuration's name, or its provider and model.
+function assistantVersionModelLabel(version) {
+    const model = version?.model;
+    if (!model) return '';
+    const configuration = assistantConfigurationCatalog.configurations.find((item) => item.name === model.configuration && item.provider === model.provider);
+    return configuration ? assistantConfigurationLabel(configuration) : (model.configuration || [model.provider, model.model].filter(Boolean).join(' · '));
+}
+
+// A turn's versions came from more than one model: each version then says which.
+const assistantVersionsMixModels = (turn) => new Set((turn.versions ?? []).map((version) => assistantVersionModelLabel(version))).size > 1;
 
 // Puts one of a turn's versions on screen as the turn's reply, and keeps that with the turn.
 function setAssistantTurnVersion(turn, index, { usage = null } = {}) {
@@ -15490,10 +15560,11 @@ async function showAssistantTurnVersion(step) {
     return previewAssistantProposal(turn.reply);
 }
 
-async function regenerateAssistantProposal(note = '') {
+async function regenerateAssistantProposal(note = '', configurationUuid = $('#assistantConfiguration').value) {
     const turn = assistantRegenerableTurn();
     if (!turn || assistantGenerationController || activeResult) return { valid: false };
-    if (!confirmConfidentialHostedAssistant()) return { valid: false, cancelled: true };
+    const chosen = assistantConfigurationCatalog.configurations.find((item) => item.uuid === configurationUuid) ?? activeConfigurationRecord();
+    if (!confirmConfidentialHostedAssistant(chosen)) return { valid: false, cancelled: true };
     const controller = new AbortController();
     assistantGenerationController = controller;
     const requestUuid = crypto.randomUUID();
@@ -15512,7 +15583,7 @@ async function regenerateAssistantProposal(note = '') {
     const onUsage = (value) => { used = addUsage(used, value); };
     const summary = assistantModelSummary();
     const history = assistantModelHistory(assistantTurnHistory.slice(0, assistantTurnHistory.indexOf(turn)));
-    const configuration = $('#assistantConfiguration').value;
+    const configuration = chosen?.uuid ?? configurationUuid;
     const alternatives = { earlier: versions.map((version) => version.reply).filter((reply) => reply?.responseKind === 'proposal'), note: note.trim() };
     const ask = (uuid, repair) => window.aiProviders.generateProposal(uuid, configuration, turn.request, summary, history, repair, turn.referenceSource ?? undefined, { onUsage, alternatives });
     // Back to the version that was on screen, after a cancel or a failure, with what went wrong said under it.
@@ -15542,7 +15613,7 @@ async function regenerateAssistantProposal(note = '') {
             if (fixed.responseKind === 'proposal') reply = fixed;
         }
         stopAssistantProgress();
-        turn.versions = [...versions, { reply, usage: used, note: note.trim(), model: assistantTurnContext().model, createdAt: Date.now() }];
+        turn.versions = [...versions, { reply, usage: used, note: note.trim(), model: assistantTurnContext(chosen).model, createdAt: Date.now() }];
         setAssistantTurnVersion(turn, turn.versions.length - 1, { usage: addUsage(turn.usage ?? null, used) });
         finished = true;
         return { ...(await previewAssistantProposal(reply)), regenerated: true };
@@ -15570,7 +15641,7 @@ $('#cancelAssistantRegenerate').addEventListener('click', () => showAssistantReg
 $('#assistantRegenerateNote').addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.stopPropagation(); showAssistantRegenerate(false); } });
 $('#assistantRegenerateForm').addEventListener('submit', (event) => {
     event.preventDefault();
-    regenerateAssistantProposal($('#assistantRegenerateNote').value).catch((error) => renderAssistantGenerationError(error.message));
+    regenerateAssistantProposal($('#assistantRegenerateNote').value, $('#assistantRegenerateModel').value).catch((error) => renderAssistantGenerationError(error.message));
 });
 $('#previousAssistantVersion').addEventListener('click', () => showAssistantTurnVersion(-1));
 $('#nextAssistantVersion').addEventListener('click', () => showAssistantTurnVersion(1));
@@ -15618,7 +15689,9 @@ $('#assistantTranscript').addEventListener('click', (event) => {
     const where = event.target.closest('[data-fork-where]')?.dataset.forkWhere;
     if (!where || !assistantForkChoice) return;
     if (where === 'cancel') { assistantForkChoice = null; renderAssistantTranscript(); return; }
-    forkAssistantConversation(assistantForkChoice.index, assistantForkChoice.including, where).catch((error) => renderAssistantGenerationError(error.message));
+    const { index, including, regenerate } = assistantForkChoice;
+    const note = event.target.closest('.assistantForkChoice')?.querySelector('[data-fork-note]')?.value ?? assistantForkChoice.note ?? '';
+    forkAssistantConversation(index, including, where, { regenerate: regenerate ? { note } : null }).catch((error) => renderAssistantGenerationError(error.message));
 });
 $('#openForkSource').addEventListener('click', () => {
     openAssistantConversation($('#openForkSource').dataset.conversation).catch((error) => renderAssistantGenerationError(error.message));
@@ -15632,10 +15705,11 @@ $('#assistantTranscript').addEventListener('click', (event) => {
     button.closest('details')?.removeAttribute('open');
     if (action === 'askAbout') { setAssistantReference(turn); return; }
     if (action === 'askModel') { askAssistantModelInstead(turn); return; }
-    if (action === 'forkHere' || action === 'editResend') {
+    if (action === 'forkHere' || action === 'editResend' || action === 'regenerate') {
         const index = Number(button.closest('[data-turn-index]').dataset.turnIndex);
-        assistantForkChoice = { index, including: action === 'forkHere' };
+        assistantForkChoice = { index, including: action === 'forkHere', regenerate: action === 'regenerate', note: '' };
         renderAssistantTranscript();
+        $('#assistantTranscript [data-fork-note]')?.focus();
         return;
     }
     const done = action === 'applyAgain' ? reapplyAssistantProposal(turn)

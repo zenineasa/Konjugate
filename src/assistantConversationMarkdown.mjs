@@ -41,9 +41,13 @@ export function conversationMarkdown(conversation, { exportedAt = Date.now(), fo
         if (turn.versions?.length > 1) {
             const chosen = (turn.version ?? 0) + 1;
             lines.push(`Regenerated: ${turn.versions.length} versions, version ${chosen} ${kind === 'applied' ? 'applied' : 'kept'}.`, '');
+            // Which model gave each, when more than one did (Try with…).
+            const modelOf = (version) => inline(version.model?.configuration || [version.model?.provider, version.model?.model].filter(Boolean).join(' · '));
+            const mixed = new Set(turn.versions.map(modelOf)).size > 1;
             turn.versions.forEach((version, at) => {
                 const said = version.note ? ` (asked: “${inline(version.note)}”)` : '';
-                lines.push(`${at + 1}. ${inline(version.reply?.summary) || 'A proposal'}${said}${at + 1 === chosen ? ' ← this one' : ''}`);
+                const from = mixed && modelOf(version) ? ` — ${modelOf(version)}` : '';
+                lines.push(`${at + 1}. ${inline(version.reply?.summary) || 'A proposal'}${from}${said}${at + 1 === chosen ? ' ← this one' : ''}`);
             });
             lines.push('');
         }

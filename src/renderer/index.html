@@ -1002,7 +1002,7 @@
                     <footer><button id="dismissAssistantClarification" type="button">Dismiss</button></footer>
                 </div>
                 <div id="assistantProposal" hidden>
-                    <section class="assistantSummary"><div class="assistantSummaryHeading"><strong id="assistantProposalSummary">Proposed model changes</strong><span id="assistantProposalVersions" class="assistantVersions" hidden><button id="previousAssistantVersion" type="button" aria-label="Previous version" title="Previous version">‹</button><span id="assistantProposalVersionText"></span><button id="nextAssistantVersion" type="button" aria-label="Next version" title="Next version">›</button></span></div><p id="assistantProposalStatus">Checking the proposal…</p></section>
+                    <section class="assistantSummary"><div class="assistantSummaryHeading"><strong id="assistantProposalSummary">Proposed model changes</strong><span id="assistantProposalVersions" class="assistantVersions" hidden><button id="previousAssistantVersion" type="button" aria-label="Previous version" title="Previous version">‹</button><span id="assistantProposalVersionText"></span><button id="nextAssistantVersion" type="button" aria-label="Next version" title="Next version">›</button></span></div><p id="assistantProposalVersionModel" class="assistantVersionModel" hidden></p><p id="assistantProposalStatus">Checking the proposal…</p></section>
                     <p id="assistantProposalNote" class="assistantProposalNote" hidden></p>
                     <section id="assistantProblemsSection" class="assistantProblems" hidden><h3>Problems to fix</h3><ul id="assistantProblems"></ul></section>
                     <section id="assistantAssumptionsSection" hidden><h3>Assumptions</h3><ul id="assistantAssumptions"></ul></section>
@@ -1010,8 +1010,9 @@
                     <div id="assistantError" class="assistantError" role="alert" hidden></div>
                     <form id="assistantRegenerateForm" class="assistantRegenerate" hidden>
                         <input id="assistantRegenerateNote" type="text" maxlength="1000" placeholder="What should be different? (optional)" aria-label="What should be different in another proposal (optional)">
-                        <button id="confirmAssistantRegenerate" class="primary" type="submit">Regenerate</button>
-                        <button id="cancelAssistantRegenerate" type="button">Cancel</button>
+                        <label id="assistantRegenerateModelRow" class="assistantRegenerateModel">Try with <select id="assistantRegenerateModel" aria-label="Model to ask for another proposal"></select></label>
+                        <span class="assistantRegenerateButtons"><button id="confirmAssistantRegenerate" class="primary" type="submit">Regenerate</button>
+                        <button id="cancelAssistantRegenerate" type="button">Cancel</button></span>
                     </form>
                     <footer><button id="discardAssistantProposal" type="button">Discard</button><button id="regenerateAssistantProposal" type="button" title="Ask the model for a different proposal for this same request, kept as another version" hidden>Regenerate…</button><button id="applyAssistantProposal" class="doneButton" type="button" disabled>Apply changes</button></footer>
                 </div>

@@ -41,6 +41,10 @@ function normalizeConfiguration(input, existing, uuidFactory) {
     // Whether the model reasons before it answers: true, false, or null for the model's own default. Only providers
     // that can be told send it (Ollama's `think`).
     const think = input.think === true || input.think === false ? input.think : null;
+    // Which of a vendor tool's accounts kept in Konjugate the configuration uses (Claude's: 'default' or an added account's
+    // UUID); '' for the first, or a provider without accounts.
+    const toolAccount = typeof input.toolAccount === 'string' && /^(default|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.test(input.toolAccount)
+        ? input.toolAccount : typeof input.toolAccount === 'string' || input.toolAccount === null ? '' : existing?.toolAccount ?? '';
     return {
         uuid,
         name,
@@ -49,6 +53,7 @@ function normalizeConfiguration(input, existing, uuidFactory) {
         model,
         timeoutSeconds,
         think,
+        toolAccount,
         // 'signIn' when the saved key came from signing in to the provider in the browser, null when it was typed in, and
         // `account` the account signed in to, as the provider named it (an email), for showing who is signed in.
         credentialSource: existing?.credentialSource ?? null,

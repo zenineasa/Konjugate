@@ -14,7 +14,8 @@
 // Claude Code as the model behind one of its features), the maintainer chose to offer it (docs/proposals/assistantSignIn.md).
 
 import { spawn as spawnProcess } from 'node:child_process';
-import { access, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { access, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
@@ -179,18 +180,57 @@ export function claudeCodeSchema(operationSchema) {
     };
 }
 
+// An account's id: 'default' for the first (configDirectory), a UUID for each added one (a folder of accountsDirectory).
+export const defaultToolAccount = 'default';
+const accountIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const accountFile = 'konjugateAccount.json';
+
 // `configDirectory`: Konjugate's own Claude Code sign-in (CLAUDE_CONFIG_DIR); without one, the Claude Code of the terminal.
-function claudeCodeProvider({ runner, configDirectory = null }) {
+// `accountsDirectory`: where further accounts are kept, each a CLAUDE_CONFIG_DIR of its own (a work and a personal account,
+// say); a configuration names the one it uses (`toolAccount`), and without one it uses the first.
+function claudeCodeProvider({ runner, configDirectory = null, accountsDirectory = null, uuidFactory = randomUUID }) {
     const notInstalled = () => new AssistantProviderError('Claude Code is not installed on this computer.', 'toolNotInstalled');
     const notSignedIn = () => new AssistantProviderError(configDirectory
-        ? 'Claude is not signed in for Konjugate. Sign in in Settings › Model assistant, then try again.'
+        ? 'This Claude account is not signed in for Konjugate. Sign in in Settings › Model assistant, then try again.'
         : 'Claude Code is not signed in. Open a terminal, run “claude auth login”, then try again.', 'toolNotSignedIn');
     const executable = async () => (await runner.find('claude')) ?? Promise.reject(notInstalled());
-    // The environment every run of Konjugate's Claude Code gets, its folder made first (private to the person).
-    const ownEnv = async () => {
+    const unknownAccount = () => new AssistantProviderError('That Claude account is no longer kept in Konjugate. Choose another in Settings › Model assistant.', 'toolAccountNotFound');
+    // The folder of an account; the first one's for an empty or unknown-shaped id.
+    const folderOf = (account) => {
+        if (!account || account === defaultToolAccount || !accountsDirectory) return configDirectory;
+        if (!accountIdPattern.test(account)) throw unknownAccount();
+        return join(accountsDirectory, account);
+    };
+    // The environment every run of Konjugate's Claude Code gets, its folder made first (private to the person). An added
+    // account's folder must exist: it is made by addAccount, and gone once removed.
+    const ownEnv = async (account) => {
         if (!configDirectory) return {};
-        await mkdir(configDirectory, { recursive: true, mode: 0o700 });
-        return { CLAUDE_CONFIG_DIR: configDirectory };
+        const folder = folderOf(account);
+        if (folder === configDirectory) await mkdir(folder, { recursive: true, mode: 0o700 });
+        else await access(folder).catch(() => { throw unknownAccount(); });
+        return { CLAUDE_CONFIG_DIR: folder };
+    };
+    const readLabel = async (folder) => {
+        try {
+            const said = JSON.parse(await readFile(join(folder, accountFile), 'utf8'));
+            return { label: typeof said.label === 'string' ? said.label.slice(0, 80) : '', createdAt: Number(said.createdAt) || 0 };
+        } catch {
+            return { label: '', createdAt: 0 };
+        }
+    };
+    const writeLabel = async (folder, value) => writeFile(join(folder, accountFile), JSON.stringify(value), { mode: 0o600 });
+    // Every account kept: the first, then those added, oldest first.
+    const accountFolders = async () => {
+        if (!configDirectory) return [];
+        const added = [];
+        if (accountsDirectory) {
+            const entries = await readdir(accountsDirectory, { withFileTypes: true }).catch(() => []);
+            for (const entry of entries) {
+                if (entry.isDirectory() && accountIdPattern.test(entry.name)) added.push({ id: entry.name, folder: join(accountsDirectory, entry.name) });
+            }
+        }
+        const described = await Promise.all([{ id: defaultToolAccount, folder: configDirectory }, ...added].map(async (item) => ({ ...item, ...(await readLabel(item.folder)) })));
+        return [described[0], ...described.slice(1).sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))];
     };
     // Who is signed in, from Claude Code itself (`claude auth status`, JSON, exit 1 when signed out). Reads no file.
     const status = async (path, extraEnv) => {
@@ -207,18 +247,50 @@ function claudeCodeProvider({ runner, configDirectory = null }) {
         installNotice: 'Konjugate will run Anthropic\'s installer for Claude Code. It installs into your own folders (~/.local), without administrator rights, and keeps itself up to date. Claude Code is Anthropic\'s software, under Anthropic\'s terms.',
         async install({ signal, onOutput }) { return runInstaller({ runner, installer: claudeInstaller, signal, onOutput }); },
         ownSignIn: Boolean(configDirectory),
-        async signInWithTool({ signal, onOutput }) { return runToolSignIn({ runner, path: await executable(), args: ['auth', 'login'], signal, onOutput, extraEnv: await ownEnv() }); },
-        // Signs Konjugate's Claude Code out (only Konjugate's, with its own folder); to switch account, sign in again after.
-        async signOutOfTool({ signal } = {}) {
-            const { code, stderr } = await runner.run(await executable(), ['auth', 'logout'], { signal, extraEnv: await ownEnv(), timeoutMilliseconds: 30_000 });
+        multipleAccounts: Boolean(configDirectory && accountsDirectory),
+        async signInWithTool({ signal, onOutput, account } = {}) { return runToolSignIn({ runner, path: await executable(), args: ['auth', 'login'], signal, onOutput, extraEnv: await ownEnv(account) }); },
+        // Signs one of Konjugate's Claude Code accounts out (only Konjugate's, each with its own folder); to switch the account
+        // it is signed in as, sign in again after.
+        async signOutOfTool({ signal, account } = {}) {
+            const { code, stderr } = await runner.run(await executable(), ['auth', 'logout'], { signal, extraEnv: await ownEnv(account), timeoutMilliseconds: 30_000 });
             if (code !== 0) throw new AssistantProviderError(`Signing out did not finish${lastLine(stderr) ? `: ${lastLine(stderr)}` : ` (exit code ${code})`}.`, 'toolSignOutFailed');
+            return true;
+        },
+        // Another account: a folder of its own, signed in to separately. `label` names it ("Work"); empty, it goes by its email.
+        async addAccount({ label = '' } = {}) {
+            if (!configDirectory || !accountsDirectory) throw new AssistantProviderError('Konjugate keeps one Claude account here.', 'toolAccountsUnavailable');
+            const id = uuidFactory();
+            if (!accountIdPattern.test(id)) throw new Error('An account id must be a UUID.');
+            const folder = join(accountsDirectory, id);
+            await mkdir(folder, { recursive: true, mode: 0o700 });
+            await writeLabel(folder, { label: String(label).trim().slice(0, 80), createdAt: Date.now() });
+            return { id };
+        },
+        async renameAccount({ account, label = '' }) {
+            const folder = folderOf(account);
+            if (!folder) throw unknownAccount();
+            if (folder !== configDirectory) await access(folder).catch(() => { throw unknownAccount(); });
+            else await mkdir(folder, { recursive: true, mode: 0o700 });
+            const { createdAt } = await readLabel(folder);
+            await writeLabel(folder, { label: String(label).trim().slice(0, 80), createdAt });
+            return true;
+        },
+        // Forgets an added account: signed out first (the sign-in may be kept outside its folder, in the system's keychain),
+        // then its folder removed. The first account is signed out, never removed.
+        async removeAccount({ account, signal }) {
+            if (!account || account === defaultToolAccount) throw new AssistantProviderError('The first Claude account can be signed out, not removed.', 'toolAccountNotRemovable');
+            const folder = folderOf(account);
+            await access(folder).catch(() => { throw unknownAccount(); });
+            const path = await runner.find('claude');
+            if (path) await runner.run(path, ['auth', 'logout'], { signal, extraEnv: { CLAUDE_CONFIG_DIR: folder }, timeoutMilliseconds: 30_000 }).catch(() => null);
+            await rm(folder, { recursive: true, force: true });
             return true;
         },
         // How much of the plan's limits is used, from Claude Code's own /usage: a local command that asks the model nothing and
         // costs nothing, so Konjugate never needs the sign-in's token to show it.
-        async planUsage({ signal } = {}) {
+        async planUsage({ signal, account } = {}) {
             const path = await executable();
-            const extraEnv = await ownEnv();
+            const extraEnv = await ownEnv(account);
             const { code, stdout } = await inEmptyFolder((cwd) => runner.run(path, ['-p', '/usage', '--output-format', 'json'], { cwd, signal, extraEnv, timeoutMilliseconds: 30_000 }));
             if (code !== 0) return null;
             let said;
@@ -227,16 +299,24 @@ function claudeCodeProvider({ runner, configDirectory = null }) {
         },
         // Who is signed in for Konjugate; and, when no one is, who is signed in to the terminal's Claude Code (`elsewhere`), so
         // the person knows signing in here is a step of its own.
+        // With more than one account kept, `accounts` lists each: { id, label, signedIn, account, plan }; the first's status is
+        // also the tool's own, as before.
         async detect() {
             const path = await runner.find('claude');
             if (!path) return { installed: false };
             try {
                 const own = await status(path, await ownEnv());
+                const folders = accountsDirectory ? await accountFolders() : [];
+                const accounts = await Promise.all(folders.map(async (item) => ({
+                    id: item.id, label: item.label,
+                    ...(item.id === defaultToolAccount ? own : await status(path, { CLAUDE_CONFIG_DIR: item.folder }).catch(() => ({ signedIn: null, account: '', plan: '' })))
+                })));
+                const listed = accounts.length ? { accounts } : {};
                 if (configDirectory && !own.signedIn) {
                     const terminal = await status(path, {}).catch(() => null);
-                    if (terminal?.signedIn) return { installed: true, ...own, elsewhere: terminal.account || 'an account' };
+                    if (terminal?.signedIn) return { installed: true, ...own, ...listed, elsewhere: terminal.account || 'an account' };
                 }
-                return { installed: true, ...own };
+                return { installed: true, ...own, ...listed };
             } catch {
                 return { installed: true, signedIn: null };
             }
@@ -252,10 +332,11 @@ function claudeCodeProvider({ runner, configDirectory = null }) {
             ];
         },
         suggestModel: () => 'default',
-        async testConnection() {
-            const status = await this.detect();
-            if (!status.installed) throw notInstalled();
-            if (status.signedIn === false) throw notSignedIn();
+        async testConnection({ configuration } = {}) {
+            const path = await runner.find('claude');
+            if (!path) throw notInstalled();
+            const said = await status(path, await ownEnv(configuration?.toolAccount)).catch(() => ({ signedIn: null }));
+            if (said.signedIn === false) throw notSignedIn();
             return { connected: true, provider: 'claudeCode', modelCount: 4 };
         },
         async generateProposal({ configuration, context, request, history, repair, signal, operationSchema, onEvent }) {
@@ -295,7 +376,7 @@ function claudeCodeProvider({ runner, configDirectory = null }) {
                     if (used) onEvent?.({ type: 'usage', usage: used });
                 } else onEvent?.({ type: 'activity' });
             };
-            const extraEnv = await ownEnv();
+            const extraEnv = await ownEnv(configuration.toolAccount);
             const { code, stderr } = await inEmptyFolder((cwd) => runner.run(path, args, {
                 cwd, signal, onLine, extraEnv, stdin: historyText(history) + requestPrompt(context, request, repair), timeoutMilliseconds: 20 * 60_000
             }));
@@ -390,10 +471,11 @@ function copilotProvider({ runner }) {
 
 // The vendor-tool providers: the person's own Claude Code and GitHub Copilot CLI.
 // `claudeConfigDirectory`: the folder that holds Konjugate's own Claude Code sign-in.
-export function createVendorToolProviders({ runner = createVendorToolRunner(), operationSchema, claudeConfigDirectory = null } = {}) {
+// `claudeAccountsDirectory`: where further Claude accounts are kept, one folder each.
+export function createVendorToolProviders({ runner = createVendorToolRunner(), operationSchema, claudeConfigDirectory = null, claudeAccountsDirectory = null, uuidFactory } = {}) {
     if (!operationSchema) throw new Error('Vendor tool providers require an operation schema.');
     return [
-        claudeCodeProvider({ runner, configDirectory: claudeConfigDirectory }),
+        claudeCodeProvider({ runner, configDirectory: claudeConfigDirectory, accountsDirectory: claudeAccountsDirectory, ...(uuidFactory ? { uuidFactory } : {}) }),
         copilotProvider({ runner })
     ].map((provider) => Object.freeze({ ...provider, generateProposal: (input) => provider.generateProposal({ ...input, operationSchema }) }));
 }

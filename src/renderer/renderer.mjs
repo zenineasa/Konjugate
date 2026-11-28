@@ -14942,7 +14942,8 @@ async function refreshAssistantPlanUsage({ force = false } = {}) {
     const fresh = assistantPlanUsageRead.configuration === configuration.uuid && Date.now() - assistantPlanUsageRead.at < 60_000;
     if (assistantPlanUsageRead.pending || (fresh && !force)) return;
     assistantPlanUsageRead.pending = true;
-    const value = await window.aiProviders.planUsage(configuration.provider).catch(() => null);
+    // The limits of the account this model uses (Claude keeps one sign-in for each account).
+    const value = await window.aiProviders.planUsage(configuration.provider, configuration.toolAccount || undefined).catch(() => null);
     assistantPlanUsageRead = { configuration: configuration.uuid, at: Date.now(), pending: false };
     if (activeConfigurationRecord()?.uuid !== configuration.uuid) return;
     box.hidden = !value;
@@ -15250,7 +15251,13 @@ const assistantToolsSection = createAssistantToolsSection({
     providers: () => assistantConfigurationCatalog.providers ?? [],
     configurations: () => assistantConfigurationCatalog.configurations ?? [],
     activeUuid: () => activeAssistantConfigurationUuid,
-    use: useAssistantConfiguration
+    use: useAssistantConfiguration,
+    // An account removed with the models that used it: the lists are read again.
+    changed: async () => {
+        await refreshAssistantConfigurations();
+        renderAssistantConfigurationList();
+        assistantSignInSection.render();
+    }
 });
 
 const assistantSignInSection = createAssistantSignInSection({

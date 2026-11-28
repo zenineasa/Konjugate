@@ -22,7 +22,7 @@ const mode = process.env.FAKE_MODE;
 const say = (value) => process.stdout.write(JSON.stringify(value) + '\\n');
 // With CLAUDE_CONFIG_DIR, a sign-in of its own, kept in that folder; without, the terminal's (signed in unless FAKE_MODE says not).
 const own = process.env.CLAUDE_CONFIG_DIR ? require('path').join(process.env.CLAUDE_CONFIG_DIR, 'signedIn') : null;
-if (args[0] === 'auth' && args[1] === 'login') { if (own) fs.writeFileSync(own, 'x'); process.exit(0); }
+if (args[0] === 'auth' && args[1] === 'login') { if (own) fs.writeFileSync(own, process.env.FAKE_EMAIL || 'person@example.com'); process.exit(0); }
 if (args[0] === 'auth' && args[1] === 'logout') { if (own) fs.rmSync(own, { force: true }); process.exit(0); }
 if (args[0] === '-p' && args[1] === '/usage') {
     say({ type: 'result', subtype: 'success', is_error: false, num_turns: 0, total_cost_usd: 0, local_command: 'usage',
@@ -31,7 +31,7 @@ if (args[0] === '-p' && args[1] === '/usage') {
 }
 if (args[0] === 'auth') {
     if (mode === 'signedOut' || (own && !fs.existsSync(own))) { say({ loggedIn: false, authMethod: 'none' }); process.exit(1); }
-    say({ loggedIn: true, authMethod: 'claude.ai', email: 'person@example.com', subscriptionType: 'pro', planTier: 'pro' });
+    say({ loggedIn: true, authMethod: 'claude.ai', email: own ? fs.readFileSync(own, 'utf8') : 'person@example.com', subscriptionType: 'pro', planTier: 'pro' });
     process.exit(0);
 }
 say({ type: 'system', subtype: 'init', tools: ['StructuredOutput'], model: 'claude-opus-5-5' });
@@ -82,8 +82,8 @@ async function withFakes(task) {
     }
 }
 
-const providersFor = (env, home, claudeConfigDirectory = null) => createVendorToolProviders({
-    operationSchema: schema, claudeConfigDirectory,
+const providersFor = (env, home, claudeConfigDirectory = null, claudeAccountsDirectory = null) => createVendorToolProviders({
+    operationSchema: schema, claudeConfigDirectory, claudeAccountsDirectory,
     runner: createVendorToolRunner({ env, home, platform: 'linux' })
 });
 
@@ -227,6 +227,39 @@ test('Konjugate\'s Claude Code is signed in on its own, in its own folder, apart
     const [terminal] = providersFor(env(), root);
     await terminal.generateProposal(input());
     assert.equal((await logged()).configDirectory, null);
+}));
+
+test('Further Claude accounts each have a folder and a sign-in of their own, are named, used by the configuration that names them, and removed signed out', unixOnly, () => withFakes(async ({ env, root, logged }) => {
+    const first = join(root, 'konjugate', 'claudeCode');
+    const others = join(root, 'konjugate', 'claudeAccounts');
+    const [claude] = providersFor(env(), root, first, others);
+    assert.equal(claude.multipleAccounts, true);
+    await claude.signInWithTool({});
+    // One account so far, listed with its status.
+    assert.deepEqual((await claude.detect()).accounts, [{ id: 'default', label: '', signedIn: true, account: 'person@example.com', plan: 'pro' }]);
+    const { id } = await claude.addAccount({ label: 'Work' });
+    assert.match(id, /^[0-9a-f-]{36}$/);
+    const [work] = providersFor({ ...env(), FAKE_EMAIL: 'me@work.example' }, root, first, others);
+    await work.signInWithTool({ account: id });
+    assert.equal((await logged()).configDirectory, join(others, id), 'The new account was not signed in in its own folder.');
+    const accounts = (await claude.detect()).accounts;
+    assert.deepEqual(accounts.map((item) => [item.id, item.label, item.signedIn, item.account]), [['default', '', true, 'person@example.com'], [id, 'Work', true, 'me@work.example']]);
+    // A configuration naming the account runs as it; one naming none runs as the first.
+    await claude.generateProposal(input({ configuration: { name: 'Claude · Work', provider: 'claudeCode', model: 'default', toolAccount: id } }));
+    assert.equal((await logged()).configDirectory, join(others, id));
+    await claude.generateProposal(input());
+    assert.equal((await logged()).configDirectory, first);
+    await claude.planUsage({ account: id });
+    assert.equal((await logged()).configDirectory, join(others, id));
+    await claude.renameAccount({ account: 'default', label: 'Personal' });
+    assert.equal((await claude.detect()).accounts[0].label, 'Personal');
+    // Removed: signed out first, then forgotten; the first account cannot be.
+    await claude.removeAccount({ account: id });
+    assert.deepEqual((await logged()).args, ['auth', 'logout']);
+    assert.equal((await claude.detect()).accounts.length, 1);
+    await assert.rejects(claude.removeAccount({ account: 'default' }), { code: 'toolAccountNotRemovable' });
+    await assert.rejects(claude.generateProposal(input({ configuration: { name: 'Gone', provider: 'claudeCode', model: 'default', toolAccount: id } })), { code: 'toolAccountNotFound' });
+    await assert.rejects(claude.signInWithTool({ account: '../elsewhere' }), { code: 'toolAccountNotFound' });
 }));
 
 test('The plan\'s session and weekly limits come from Claude Code\'s own /usage, which asks the model nothing', unixOnly, () => withFakes(async ({ env, root, logged }) => {

@@ -406,12 +406,17 @@ contextBridge.exposeInMainWorld('aiProviders', {
     detectTools: () => invokePlainly('aiDetectTools'),
     // Installing a vendor's tool (after the person agrees in a dialog), or signing in with it: { ok, tools } or { ok: false, error }.
     installTool: (provider) => invokePlainly('aiInstallTool', provider),
-    signInWithTool: (provider) => invokePlainly('aiSignInWithTool', provider),
+    signInWithTool: (provider, options = {}) => invokePlainly('aiSignInWithTool', provider, options?.account ? { account: options.account } : {}),
     cancelToolTask: () => invokePlainly('aiCancelToolTask'),
     // Signing Konjugate's own sign-in of a tool out; `{ thenSignIn: true }` signs in again at once, to switch account.
-    signOutOfTool: (provider, options = {}) => invokePlainly('aiSignOutOfTool', provider, { thenSignIn: Boolean(options?.thenSignIn) }),
+    signOutOfTool: (provider, options = {}) => invokePlainly('aiSignOutOfTool', provider, { thenSignIn: Boolean(options?.thenSignIn), ...(options?.account ? { account: options.account } : {}) }),
+    // A tool's further accounts (Claude's, each signed in to separately): added and signed in to, renamed, or removed with the
+    // configurations that used it. `account` in the options above picks one; the first when not given.
+    addToolAccount: (provider, options = {}) => invokePlainly('aiAddToolAccount', provider, { label: options?.label ?? '' }),
+    renameToolAccount: (provider, account, label) => invokePlainly('aiRenameToolAccount', provider, account, label),
+    removeToolAccount: (provider, account) => invokePlainly('aiRemoveToolAccount', provider, account),
     // How much of a subscription's limits is used: { windows: [{ label, percent, resets }], summary } or null.
-    planUsage: (provider) => invokePlainly('aiPlanUsage', provider),
+    planUsage: (provider, account) => invokePlainly('aiPlanUsage', provider, account),
     // What an install or a sign-in is printing: { provider, line }.
     onToolProgress: (callback) => ipcRenderer.on('aiToolProgress', (_event, progress) => callback(progress)),
     // `repair` ({ error, proposal }), when given, asks the model to fix a proposal the engine rejected.

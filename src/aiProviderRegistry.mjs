@@ -50,7 +50,7 @@ export function createAIProviderRegistry(providers = []) {
             return Promise.all(tools.map(async (provider) => ({
                 provider: provider.id, name: provider.name, account: '', plan: '', signedIn: null,
                 description: provider.toolDescription ?? '', installable: typeof provider.install === 'function',
-                ownSignIn: provider.ownSignIn === true, signOutable: typeof provider.signOutOfTool === 'function', planUsage: typeof provider.planUsage === 'function',
+                ownSignIn: provider.ownSignIn === true, multipleAccounts: provider.multipleAccounts === true, signOutable: typeof provider.signOutOfTool === 'function', planUsage: typeof provider.planUsage === 'function',
                 ...(await provider.detect().catch(() => ({ installed: false })))
             })));
         },
@@ -67,22 +67,39 @@ export function createAIProviderRegistry(providers = []) {
             if (typeof provider?.install !== 'function') throw new AIProviderRegistryError('That tool cannot be installed from Konjugate.', 'installUnavailable');
             return provider.install({ signal, onOutput });
         },
-        async signInWithTool({ provider: id, signal, onOutput }) {
+        // `account`: which of a tool's accounts kept in Konjugate (Claude's), the first when not given.
+        async signInWithTool({ provider: id, signal, onOutput, account }) {
             const provider = registry.get(id);
             if (typeof provider?.signInWithTool !== 'function') throw new AIProviderRegistryError('That tool cannot be signed in to from Konjugate.', 'signInUnavailable');
-            return provider.signInWithTool({ signal, onOutput });
+            return provider.signInWithTool({ signal, onOutput, account });
         },
         // Signs a vendor tool out (Konjugate's own sign-in of it), for signing out or switching account.
-        async signOutOfTool({ provider: id, signal }) {
+        async signOutOfTool({ provider: id, signal, account }) {
             const provider = registry.get(id);
             if (typeof provider?.signOutOfTool !== 'function') throw new AIProviderRegistryError('That tool cannot be signed out of from Konjugate.', 'signOutUnavailable');
-            return provider.signOutOfTool({ signal });
+            return provider.signOutOfTool({ signal, account });
+        },
+        // Another account for a tool that keeps several (Claude's): { id }; renamed; or forgotten, signed out first.
+        async addToolAccount({ provider: id, label }) {
+            const provider = registry.get(id);
+            if (typeof provider?.addAccount !== 'function') throw new AIProviderRegistryError('That tool keeps one account in Konjugate.', 'accountsUnavailable');
+            return provider.addAccount({ label });
+        },
+        async renameToolAccount({ provider: id, account, label }) {
+            const provider = registry.get(id);
+            if (typeof provider?.renameAccount !== 'function') throw new AIProviderRegistryError('That tool keeps one account in Konjugate.', 'accountsUnavailable');
+            return provider.renameAccount({ account, label });
+        },
+        async removeToolAccount({ provider: id, account, signal }) {
+            const provider = registry.get(id);
+            if (typeof provider?.removeAccount !== 'function') throw new AIProviderRegistryError('That tool keeps one account in Konjugate.', 'accountsUnavailable');
+            return provider.removeAccount({ account, signal });
         },
         // How much of a subscription's limits is used (Claude's session and week), as the vendor's tool says; null where it cannot.
-        async planUsage({ provider: id, signal }) {
+        async planUsage({ provider: id, signal, account }) {
             const provider = registry.get(id);
             if (typeof provider?.planUsage !== 'function') return null;
-            return provider.planUsage({ signal });
+            return provider.planUsage({ signal, account });
         },
         // Ends a sign-in at the provider as well, where it can; false where there is nothing to end.
         async signOut({ provider: id, credential, signal }) {

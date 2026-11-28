@@ -3674,23 +3674,56 @@ ipcMain.handle('aiInstallTool', async (event, provider) => {
     if (response !== 1) return { ok: false, error: { message: '', code: 'installCancelled' } };
     return runAIToolTask(event, provider, ({ signal, onOutput }) => aiProviderRegistry.installTool({ provider, signal, onOutput }));
 });
-ipcMain.handle('aiSignInWithTool', async (event, provider) => {
+// `account`: which of the tool's accounts kept in Konjugate (Claude's), the first when not given.
+const toolAccountOf = (options) => (typeof options?.account === 'string' ? options.account.slice(0, 64) : undefined);
+ipcMain.handle('aiSignInWithTool', async (event, provider, options = {}) => {
     requireProjectWindow(event);
-    return runAIToolTask(event, provider, ({ signal, onOutput }) => aiProviderRegistry.signInWithTool({ provider, signal, onOutput }));
+    const account = toolAccountOf(options);
+    return runAIToolTask(event, provider, ({ signal, onOutput }) => aiProviderRegistry.signInWithTool({ provider, signal, onOutput, account }));
 });
 // Signing out, or switching account (signed out, then signed in again): Konjugate's own sign-in of the tool, never the terminal's.
-ipcMain.handle('aiSignOutOfTool', async (event, provider, { thenSignIn = false } = {}) => {
+ipcMain.handle('aiSignOutOfTool', async (event, provider, { thenSignIn = false, account } = {}) => {
     requireProjectWindow(event);
+    const which = toolAccountOf({ account });
     return runAIToolTask(event, provider, async ({ signal, onOutput }) => {
-        await aiProviderRegistry.signOutOfTool({ provider, signal });
-        if (thenSignIn) await aiProviderRegistry.signInWithTool({ provider, signal, onOutput });
+        await aiProviderRegistry.signOutOfTool({ provider, signal, account: which });
+        if (thenSignIn) await aiProviderRegistry.signInWithTool({ provider, signal, onOutput, account: which });
+    });
+});
+// Another account for a tool that keeps several (Claude's), signed in to at once: { ok, tools, account } or { ok: false, error }.
+// An account whose sign-in did not finish is kept, signed out, to sign in to later or remove.
+ipcMain.handle('aiAddToolAccount', async (event, provider, { label = '' } = {}) => {
+    requireProjectWindow(event);
+    let added = null;
+    const result = await runAIToolTask(event, provider, async ({ signal, onOutput }) => {
+        added = await aiProviderRegistry.addToolAccount({ provider, label: String(label ?? '').slice(0, 80) });
+        await aiProviderRegistry.signInWithTool({ provider, signal, onOutput, account: added.id });
+    });
+    if (!result.ok && added) result.tools = await aiProviderRegistry.detectTools().catch(() => undefined);
+    return { ...result, account: added?.id ?? null };
+});
+ipcMain.handle('aiRenameToolAccount', async (event, provider, account, label) => {
+    requireProjectWindow(event);
+    await aiProviderRegistry.renameToolAccount({ provider: String(provider ?? ''), account: toolAccountOf({ account }), label: String(label ?? '').slice(0, 80) });
+    return aiProviderRegistry.detectTools();
+});
+// Forgets an added account, signed out first; the configurations that used it are removed with it.
+ipcMain.handle('aiRemoveToolAccount', async (event, provider, account) => {
+    requireProjectWindow(event);
+    const which = toolAccountOf({ account });
+    return runAIToolTask(event, provider, async ({ signal }) => {
+        await aiProviderRegistry.removeToolAccount({ provider, account: which, signal });
+        const { configurations } = await aiConfigurationStore.list();
+        for (const configuration of configurations) {
+            if (configuration.provider === provider && configuration.toolAccount === which) await aiConfigurationStore.remove(configuration.uuid);
+        }
     });
 });
 // How much of the plan's limits is used, as the tool says (Claude Code's /usage, which asks the model nothing).
-ipcMain.handle('aiPlanUsage', async (event, provider) => {
+ipcMain.handle('aiPlanUsage', async (event, provider, account) => {
     requireProjectWindow(event);
     try {
-        return await aiProviderRegistry.planUsage({ provider: String(provider ?? ''), signal: AbortSignal.timeout(30_000) });
+        return await aiProviderRegistry.planUsage({ provider: String(provider ?? ''), account: toolAccountOf({ account }), signal: AbortSignal.timeout(30_000) });
     } catch (error) {
         logAIIssue(`reading ${provider}'s plan usage`, error);
         return null;
@@ -4491,7 +4524,7 @@ app.whenReady().then(async () => {
         return;
     }
     const operationSchema = JSON.parse(await readFile(join(currentDir, '..', 'schemas', 'assistantOperations.schema.json'), 'utf8'));
-    aiProviderRegistry = createAIProviderRegistry([...createRemoteAIProviders({ operationSchema }), ...createVendorToolProviders({ operationSchema, claudeConfigDirectory: join(app.getPath('userData'), 'claudeCode') })]);
+    aiProviderRegistry = createAIProviderRegistry([...createRemoteAIProviders({ operationSchema }), ...createVendorToolProviders({ operationSchema, claudeConfigDirectory: join(app.getPath('userData'), 'claudeCode'), claudeAccountsDirectory: join(app.getPath('userData'), 'claudeAccounts') })]);
     // Every assistant conversation, kept for the person (docs/proposals/assistantHistory.md).
     assistantHistory = createAssistantHistory({ directory: join(app.getPath('userData'), 'assistantHistory') });
     aiConfigurationStore = createAIConfigurationStore({

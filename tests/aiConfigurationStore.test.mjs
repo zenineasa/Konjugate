@@ -71,6 +71,17 @@ test('whether a model reasons before answering is kept: on, off, or the model\'s
     assert.equal((await store.resolve(unset.uuid)).configuration.think, null, 'Anything but true or false leaves it to the model.');
 }));
 
+test('the vendor tool account a configuration uses is kept, kept across edits that leave it out, and refused when malformed', () => withStore(async (store) => {
+    const id = '0f8e2c1a-3b4d-4e5f-8a9b-0c1d2e3f4a5b';
+    const work = await store.save({ name: 'Claude · Work', provider: 'claudeCode', model: 'default', toolAccount: id });
+    assert.equal(work.toolAccount, id);
+    const edited = await store.save({ uuid: work.uuid, name: 'Claude at work', provider: 'claudeCode', model: 'opus' });
+    assert.equal(edited.toolAccount, id, 'An edit that left the account out dropped it.');
+    const odd = await store.save({ name: 'Odd', provider: 'claudeCode', model: 'default', toolAccount: '../elsewhere' });
+    assert.equal(odd.toolAccount, '');
+    assert.equal((await store.save({ name: 'Plain', provider: 'ollama', model: 'qwen3.5:4b' })).toolAccount, '');
+}));
+
 test('stores only encrypted credentials and never returns them from public configuration methods', () => withStore(async (store, directory) => {
     const saved = await store.save({ name: 'Hosted model', provider: 'openAi', endpoint: 'https://example.test', model: 'model-a' }, 'secret-key');
     assert.equal(saved.credentialConfigured, true);

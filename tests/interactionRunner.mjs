@@ -402,7 +402,7 @@ export async function runInteractionTests(driver) {
             'with no model set up the assistant offers Settings, which finds Ollama, downloads the suggested model and uses it',
             'signing in to OpenRouter opens its page in the browser, waits for it to come back, and can be cancelled; a key\'s provider says where keys are made',
             'a model tool found on this computer is offered first and used in one click',
-            "Claude has a sign-in of its own in Konjugate, with Switch account and Sign out, and its plan's session and weekly limits shown in Settings and the panel",
+            "Claude has a sign-in of its own in Konjugate, with Switch account and Sign out, further accounts added, named, used and removed, and each account's session and weekly limits shown in Settings and the panel",
             'local assistant prepares, validates and applies one undoable transaction',
             'local assistant can disable and enable a node and a relationship',
             'local assistant asks a clarifying question for an ambiguous request and resolves it from a suggestion',
@@ -1139,17 +1139,31 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('#closeAssistantPanel').click()`);
     }, { skip: (!driver.capabilities.aiAssistant && 'AI-assisted authoring has no web-edition equivalent yet') || (process.platform === 'win32' && 'The fake tool is a script') });
 
-    await run("Claude has a sign-in of its own in Konjugate, with Switch account and Sign out, and its plan's session and weekly limits shown in Settings and the panel", async () => {
+    await run("Claude has a sign-in of its own in Konjugate, with Switch account and Sign out, further accounts added, named, used and removed, and each account's session and weekly limits shown in Settings and the panel", async () => {
         // What the tool says, stood in for in the main process (this runs there), and put back afterwards.
         const { ipcMain } = await import('electron');
         const handlers = ipcMain._invokeHandlers;
         assert.ok(handlers instanceof Map, 'Electron keeps its invoke handlers elsewhere now; this scenario needs another way in.');
-        const saved = new Map(['aiDetectTools', 'aiPlanUsage', 'aiSignOutOfTool'].map((channel) => [channel, handlers.get(channel)]));
+        const saved = new Map(['aiDetectTools', 'aiPlanUsage', 'aiSignOutOfTool', 'aiAddToolAccount', 'aiRenameToolAccount', 'aiRemoveToolAccount'].map((channel) => [channel, handlers.get(channel)]));
         const claude = { provider: 'claudeCode', name: 'Claude (through Claude Code)', description: '', installable: true, installed: true, ownSignIn: true, signOutable: true, planUsage: true, signedIn: false, account: '', plan: '', elsewhere: 'person@example.com' };
         const signOuts = [];
         for (const channel of saved.keys()) ipcMain.removeHandler(channel);
         ipcMain.handle('aiDetectTools', async () => [claude]);
-        ipcMain.handle('aiPlanUsage', async () => ({ windows: [
+        const usageAsked = [];
+        const workId = '0f8e2c1a-3b4d-4e5f-8a9b-0c1d2e3f4a5b';
+        ipcMain.handle('aiAddToolAccount', async () => {
+            claude.accounts.push({ id: workId, label: '', signedIn: true, account: 'me@work.example', plan: 'max' });
+            return { ok: true, tools: [claude], account: workId };
+        });
+        ipcMain.handle('aiRenameToolAccount', async (_event, provider, account, label) => {
+            claude.accounts.find((item) => item.id === account).label = label;
+            return [claude];
+        });
+        ipcMain.handle('aiRemoveToolAccount', async (_event, provider, account) => {
+            claude.accounts = claude.accounts.filter((item) => item.id !== account);
+            return { ok: true, tools: [claude] };
+        });
+        ipcMain.handle('aiPlanUsage', async (_event, provider, account) => (usageAsked.push(account ?? 'default'), { windows: [
             { kind: 'session', label: 'Session (5 h)', percent: 16, resets: 'Nov 28 at 11:50pm' },
             { kind: 'week', label: 'Week', percent: 81, resets: 'Dec 2 at 3:30am' }
         ] }));
@@ -1182,6 +1196,33 @@ export async function runInteractionTests(driver) {
             await evaluate(window, `document.querySelector('[data-tool-sign-out="claudeCode"]').click()`);
             await waitFor(window, `/Claude Code in your terminal is not affected/.test(document.querySelector('#assistantToolStatus').textContent)`, 'Sign out did not say the terminal is not affected.');
             assert.deepEqual(signOuts, [{ provider: 'claudeCode', thenSignIn: true }, { provider: 'claudeCode', thenSignIn: false }]);
+            await evaluate(window, `document.querySelector('#settingsClose').click()`);
+
+            // Another account beside the first: added and signed in to at once, each with its own row, sign-in and limits.
+            Object.assign(claude, { signedIn: true, account: 'person@example.com', plan: 'pro', multipleAccounts: true, accounts: [{ id: 'default', label: '', signedIn: true, account: 'person@example.com', plan: 'pro' }] });
+            await openSettings();
+            await waitFor(window, `Boolean(document.querySelector('[data-tool-add-account="claudeCode"]'))`, 'Settings offered no Add another account.');
+            assert.equal(await evaluate(window, `document.querySelector('[data-tool-row="claudeCode"] .settingsItemLabel').textContent`), 'Claude (through Claude Code)', 'One account was named as though there were several.');
+            assert.equal(await evaluate(window, `Boolean(document.querySelector('.assistantToolMore'))`), false, 'One account offered Rename and Remove.');
+            await evaluate(window, `document.querySelector('[data-tool-add-account="claudeCode"]').click()`);
+            await waitFor(window, `/Another account added: signed in to Claude \\(through Claude Code\\) as me@work\\.example/.test(document.querySelector('#assistantToolStatus').textContent)`, 'Adding an account did not say who it is signed in as.');
+            assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('[data-tool-account] .settingsItemLabel')].map((item) => item.textContent)`),
+                ['Claude (through Claude Code) · person@example.com', 'Claude (through Claude Code) · me@work.example']);
+            await waitFor(window, `Boolean(document.querySelector('[data-tool-account="${workId}"] .planUsage'))`, 'The new account showed no limits of its own.');
+            assert.ok(usageAsked.includes(workId), 'The new account\'s limits were not asked of it.');
+            // Named: under More, Rename…, and Enter keeps the name.
+            await evaluate(window, `(() => { document.querySelector('[data-tool-account="${workId}"] .assistantToolMore summary').click(); document.querySelector('[data-tool-rename][data-tool-account="${workId}"]').click(); })()`);
+            await waitFor(window, `document.activeElement?.dataset.toolAccountName === '${workId}'`, 'Rename gave no field to type the name in.');
+            await evaluate(window, `(() => { const field = document.activeElement; field.value = 'Work'; field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
+            await waitFor(window, `document.querySelector('[data-tool-account="${workId}"] .settingsItemLabel')?.textContent === 'Claude (through Claude Code) · Work'`, 'The account was not renamed.');
+            // Used: a model of its own, naming the account, put in use.
+            await evaluate(window, `document.querySelector('[data-tool-use][data-tool-account="${workId}"]').click()`);
+            await waitFor(window, `Boolean(document.querySelector('[data-tool-account="${workId}"] .settingsBadge'))`, 'The account\'s model was not put in use.');
+            const workModel = (await evaluate(window, `window.aiProviders.listConfigurations()`)).configurations.find((item) => item.toolAccount === workId);
+            assert.equal(workModel?.name, 'Claude (through Claude Code) · Work');
+            // Removed, after asking: its row goes.
+            await evaluate(window, `(() => { window.confirm = () => true; document.querySelector('[data-tool-account="${workId}"] .assistantToolMore summary').click(); document.querySelector('[data-tool-remove-account][data-tool-account="${workId}"]').click(); })()`);
+            await waitFor(window, `!document.querySelector('[data-tool-account="${workId}"]') && /removed from Konjugate, with the models that used it/.test(document.querySelector('#assistantToolStatus').textContent)`, 'The account was not removed.');
             await evaluate(window, `document.querySelector('#settingsClose').click()`);
 
             // In the panel, while Claude answers: the limits in one line under the prompt.

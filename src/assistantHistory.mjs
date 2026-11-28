@@ -37,6 +37,12 @@ export class AssistantHistoryError extends Error {
 const text = (value, limit) => (typeof value === 'string' ? value.slice(0, limit) : '');
 
 // What a turn may hold, from what the window sent: anything else is dropped, and each part is bounded.
+// The model a turn or version was asked of, and, for a tool with several accounts, the account (its email) it asked as.
+const modelOf = (model) => ({
+    configuration: text(model?.configuration, 200), provider: text(model?.provider, 100), model: text(model?.model, 200),
+    ...(typeof model?.account === 'string' && model.account ? { account: text(model.account, 200) } : {})
+});
+
 function cleanTurn(input = {}) {
     const turn = {
         request: text(input.request, 8000),
@@ -46,13 +52,13 @@ function cleanTurn(input = {}) {
         },
         reply: input.reply && typeof input.reply === 'object' ? input.reply : null,
         problems: Array.isArray(input.problems) ? input.problems.filter((item) => typeof item === 'string').slice(0, 50).map((item) => item.slice(0, 1000)) : [],
-        model: { configuration: text(input.model?.configuration, 200), provider: text(input.model?.provider, 100), model: text(input.model?.model, 200) },
+        model: modelOf(input.model),
         project: input.project && typeof input.project === 'object' ? { title: text(input.project.title, 300), path: text(input.project.path, 2000) } : null,
         // Every answer to this request when it was regenerated (the reply is the one chosen, `version`), each with what it used,
         // the note it was asked with, and the model that gave it.
         versions: Array.isArray(input.versions) && input.versions.length > 1 ? input.versions.slice(0, maximumVersions).filter((item) => item?.reply && typeof item.reply === 'object').map((item) => ({
             reply: item.reply, usage: item.usage && typeof item.usage === 'object' ? usage(item.usage) : null, note: text(item.note, 1000),
-            model: { configuration: text(item.model?.configuration, 200), provider: text(item.model?.provider, 100), model: text(item.model?.model, 200) },
+            model: modelOf(item.model),
             createdAt: Number(item.createdAt) || 0
         })) : null,
         version: Number.isInteger(input.version) && input.version >= 0 ? input.version : 0,

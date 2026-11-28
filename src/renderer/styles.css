@@ -3010,3 +3010,10 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .assistantToolMoreMenu { position: absolute; z-index: 5; top: calc(100% + 4px); right: 0; display: grid; gap: 4px; min-width: 110px; padding: 6px; background: #0c1a22; border: 1px solid #2c4048; border-radius: 6px; box-shadow: 0 8px 22px rgb(0 0 0 / 35%); }
 .assistantToolAccountName { width: 100%; max-width: 280px; height: 28px; padding: 0 8px; color: #d4e1e5; background: #0a161d; border: 1px solid #31444f; border-radius: 4px; font: inherit; }
 .assistantToolAccountName:focus { border-color: var(--accent); outline: none; }
+/* The account the assistant asks with (a tool with several accounts, Claude's), on the line with its plan's limits. */
+.assistantAccountChoice { display: flex; flex: 0 1 auto; min-width: 0; align-items: center; gap: 6px; color: #8aa0aa; font-weight: 600; white-space: nowrap; }
+.assistantAccountChoice[hidden], .assistantAccountNote[hidden] { display: none; }
+.assistantAccountChoice select { min-width: 0; max-width: 220px; height: 24px; padding: 0 4px; color: #d4e1e5; background: #0a161d; border: 1px solid #31444f; border-radius: 4px; font: inherit; font-weight: 500; }
+.assistantAccountNote { flex: none; color: #6f8792; }
+.assistantPlanMeters { display: flex; flex: 1; min-width: 0; align-items: center; gap: 10px; }
+.assistantPlanUsage { flex-wrap: wrap; }

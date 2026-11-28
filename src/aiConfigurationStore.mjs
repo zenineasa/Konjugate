@@ -9,6 +9,7 @@ import { join } from 'node:path';
 export const aiConfigurationStoreVersion = 2;
 const retiredProviders = new Set(['localDemonstration']);
 const providerPattern = /^[a-z][A-Za-z0-9]*$/;
+const toolAccountPattern = /^(default|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export class AIConfigurationError extends Error {
@@ -41,10 +42,6 @@ function normalizeConfiguration(input, existing, uuidFactory) {
     // Whether the model reasons before it answers: true, false, or null for the model's own default. Only providers
     // that can be told send it (Ollama's `think`).
     const think = input.think === true || input.think === false ? input.think : null;
-    // Which of a vendor tool's accounts kept in Konjugate the configuration uses (Claude's: 'default' or an added account's
-    // UUID); '' for the first, or a provider without accounts.
-    const toolAccount = typeof input.toolAccount === 'string' && /^(default|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.test(input.toolAccount)
-        ? input.toolAccount : typeof input.toolAccount === 'string' || input.toolAccount === null ? '' : existing?.toolAccount ?? '';
     return {
         uuid,
         name,
@@ -53,7 +50,6 @@ function normalizeConfiguration(input, existing, uuidFactory) {
         model,
         timeoutSeconds,
         think,
-        toolAccount,
         // 'signIn' when the saved key came from signing in to the provider in the browser, null when it was typed in, and
         // `account` the account signed in to, as the provider named it (an email), for showing who is signed in.
         credentialSource: existing?.credentialSource ?? null,
@@ -138,8 +134,35 @@ export function createAIConfigurationStore({ directory, credentialVault, uuidFac
             return {
                 activeConfigurationUuid: state.activeConfigurationUuid,
                 configurations: state.configurations.map(publicConfiguration),
-                credentialStorage: credentialVault.kind()
+                credentialStorage: credentialVault.kind(),
+                toolAccountChoices: structuredClone(state.toolAccountChoices ?? {})
             };
+        },
+        // Which of a vendor tool's accounts the person asks with, kept by the app (never in a project): `last`, the one last
+        // chosen, and `confidential`, the one confidential projects use. `account` null forgets that choice.
+        async setToolAccountChoice(provider, kind, account) {
+            await initialize();
+            if (!providerPattern.test(provider ?? '') || !['last', 'confidential'].includes(kind)) throw new AIConfigurationError('That account choice is not one Konjugate keeps.');
+            if (account !== null && !toolAccountPattern.test(account ?? '')) throw new AIConfigurationError('That account is not one Konjugate keeps.');
+            const choices = { ...(state.toolAccountChoices ?? {}) };
+            const forProvider = { ...(choices[provider] ?? {}) };
+            if (account === null) delete forProvider[kind];
+            else forProvider[kind] = account;
+            if (Object.keys(forProvider).length) choices[provider] = forProvider;
+            else delete choices[provider];
+            state.toolAccountChoices = choices;
+            await persist();
+            return structuredClone(choices);
+        },
+        // A removed account is no one's choice any more.
+        async forgetToolAccount(provider, account) {
+            await initialize();
+            const forProvider = { ...(state.toolAccountChoices?.[provider] ?? {}) };
+            for (const kind of Object.keys(forProvider)) if (forProvider[kind] === account) delete forProvider[kind];
+            const choices = { ...(state.toolAccountChoices ?? {}), [provider]: forProvider };
+            if (!Object.keys(forProvider).length) delete choices[provider];
+            state.toolAccountChoices = choices;
+            await persist();
         },
         async save(input, credential) {
             await initialize();

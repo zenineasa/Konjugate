@@ -186,51 +186,54 @@ const accountIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
 const accountFile = 'konjugateAccount.json';
 
 // `configDirectory`: Konjugate's own Claude Code sign-in (CLAUDE_CONFIG_DIR); without one, the Claude Code of the terminal.
-// `accountsDirectory`: where further accounts are kept, each a CLAUDE_CONFIG_DIR of its own (a work and a personal account,
-// say); a configuration names the one it uses (`toolAccount`), and without one it uses the first.
+// `accountsDirectory`: with it, Konjugate keeps any number of Claude accounts (a work and a personal one, say), each a
+// CLAUDE_CONFIG_DIR of its own in a folder there, named by the email it is signed in as; `configDirectory` is then the account
+// Konjugate kept before there could be several (id `default`), listed while its folder is there. A request names the account
+// it runs as (`configuration.toolAccount`, which the main process sets from the person's choice); without one, the first.
 function claudeCodeProvider({ runner, configDirectory = null, accountsDirectory = null, uuidFactory = randomUUID }) {
+    const several = Boolean(configDirectory && accountsDirectory);
     const notInstalled = () => new AssistantProviderError('Claude Code is not installed on this computer.', 'toolNotInstalled');
     const notSignedIn = () => new AssistantProviderError(configDirectory
-        ? 'This Claude account is not signed in for Konjugate. Sign in in Settings › Model assistant, then try again.'
+        ? 'This Claude account is not signed in for Konjugate. Sign in again, or choose another account, then try again.'
         : 'Claude Code is not signed in. Open a terminal, run “claude auth login”, then try again.', 'toolNotSignedIn');
+    const noAccount = () => new AssistantProviderError('No Claude account is signed in for Konjugate. Sign in in Settings › Model assistant, then try again.', 'toolNotSignedIn');
     const executable = async () => (await runner.find('claude')) ?? Promise.reject(notInstalled());
-    const unknownAccount = () => new AssistantProviderError('That Claude account is no longer kept in Konjugate. Choose another in Settings › Model assistant.', 'toolAccountNotFound');
-    // The folder of an account; the first one's for an empty or unknown-shaped id.
+    const unknownAccount = () => new AssistantProviderError('That Claude account is no longer kept in Konjugate. Choose another, or sign in again in Settings › Model assistant.', 'toolAccountNotFound');
+    const exists = (folder) => access(folder).then(() => true, () => false);
     const folderOf = (account) => {
-        if (!account || account === defaultToolAccount || !accountsDirectory) return configDirectory;
-        if (!accountIdPattern.test(account)) throw unknownAccount();
+        if (!several || account === defaultToolAccount) return configDirectory;
+        if (!accountIdPattern.test(account ?? '')) throw unknownAccount();
         return join(accountsDirectory, account);
     };
-    // The environment every run of Konjugate's Claude Code gets, its folder made first (private to the person). An added
-    // account's folder must exist: it is made by addAccount, and gone once removed.
+    // Every account kept, oldest first: the one from before (when its folder is there), then each added.
+    const accountFolders = async () => {
+        if (!several) return [];
+        const entries = await readdir(accountsDirectory, { withFileTypes: true }).catch(() => []);
+        const added = await Promise.all(entries.filter((entry) => entry.isDirectory() && accountIdPattern.test(entry.name)).map(async (entry) => {
+            const folder = join(accountsDirectory, entry.name);
+            let createdAt = 0;
+            try { createdAt = Number(JSON.parse(await readFile(join(folder, accountFile), 'utf8')).createdAt) || 0; } catch { /* made before the file */ }
+            return { id: entry.name, folder, createdAt };
+        }));
+        added.sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+        return [...(await exists(configDirectory) ? [{ id: defaultToolAccount, folder: configDirectory, createdAt: 0 }] : []), ...added];
+    };
+    // The environment a run gets: the account's folder (private to the person). With one folder only, it is made when missing;
+    // with several, an account must be there (made by a sign-in, gone once removed), and with none named, the first kept.
     const ownEnv = async (account) => {
         if (!configDirectory) return {};
+        if (!several) {
+            await mkdir(configDirectory, { recursive: true, mode: 0o700 });
+            return { CLAUDE_CONFIG_DIR: configDirectory };
+        }
+        if (!account) {
+            const [first] = await accountFolders();
+            if (!first) throw noAccount();
+            return { CLAUDE_CONFIG_DIR: first.folder };
+        }
         const folder = folderOf(account);
-        if (folder === configDirectory) await mkdir(folder, { recursive: true, mode: 0o700 });
-        else await access(folder).catch(() => { throw unknownAccount(); });
+        if (!(await exists(folder))) throw unknownAccount();
         return { CLAUDE_CONFIG_DIR: folder };
-    };
-    const readLabel = async (folder) => {
-        try {
-            const said = JSON.parse(await readFile(join(folder, accountFile), 'utf8'));
-            return { label: typeof said.label === 'string' ? said.label.slice(0, 80) : '', createdAt: Number(said.createdAt) || 0 };
-        } catch {
-            return { label: '', createdAt: 0 };
-        }
-    };
-    const writeLabel = async (folder, value) => writeFile(join(folder, accountFile), JSON.stringify(value), { mode: 0o600 });
-    // Every account kept: the first, then those added, oldest first.
-    const accountFolders = async () => {
-        if (!configDirectory) return [];
-        const added = [];
-        if (accountsDirectory) {
-            const entries = await readdir(accountsDirectory, { withFileTypes: true }).catch(() => []);
-            for (const entry of entries) {
-                if (entry.isDirectory() && accountIdPattern.test(entry.name)) added.push({ id: entry.name, folder: join(accountsDirectory, entry.name) });
-            }
-        }
-        const described = await Promise.all([{ id: defaultToolAccount, folder: configDirectory }, ...added].map(async (item) => ({ ...item, ...(await readLabel(item.folder)) })));
-        return [described[0], ...described.slice(1).sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))];
     };
     // Who is signed in, from Claude Code itself (`claude auth status`, JSON, exit 1 when signed out). Reads no file.
     const status = async (path, extraEnv) => {
@@ -247,40 +250,40 @@ function claudeCodeProvider({ runner, configDirectory = null, accountsDirectory 
         installNotice: 'Konjugate will run Anthropic\'s installer for Claude Code. It installs into your own folders (~/.local), without administrator rights, and keeps itself up to date. Claude Code is Anthropic\'s software, under Anthropic\'s terms.',
         async install({ signal, onOutput }) { return runInstaller({ runner, installer: claudeInstaller, signal, onOutput }); },
         ownSignIn: Boolean(configDirectory),
-        multipleAccounts: Boolean(configDirectory && accountsDirectory),
-        async signInWithTool({ signal, onOutput, account } = {}) { return runToolSignIn({ runner, path: await executable(), args: ['auth', 'login'], signal, onOutput, extraEnv: await ownEnv(account) }); },
-        // Signs one of Konjugate's Claude Code accounts out (only Konjugate's, each with its own folder); to switch the account
-        // it is signed in as, sign in again after.
+        multipleAccounts: several,
+        // Signs an account in again (`account`), or, with none named and several kept, signs in a new account in a folder of
+        // its own: { account } is the one signed in. A new account whose sign-in does not finish is not kept.
+        async signInWithTool({ signal, onOutput, account } = {}) {
+            const path = await executable();
+            if (!several || account) {
+                await runToolSignIn({ runner, path, args: ['auth', 'login'], signal, onOutput, extraEnv: await ownEnv(account) });
+                return { account: account ?? (several ? null : defaultToolAccount) };
+            }
+            const id = uuidFactory();
+            if (!accountIdPattern.test(id)) throw new Error('An account id must be a UUID.');
+            const folder = join(accountsDirectory, id);
+            await mkdir(folder, { recursive: true, mode: 0o700 });
+            await writeFile(join(folder, accountFile), JSON.stringify({ createdAt: Date.now() }), { mode: 0o600 });
+            try {
+                await runToolSignIn({ runner, path, args: ['auth', 'login'], signal, onOutput, extraEnv: { CLAUDE_CONFIG_DIR: folder } });
+            } catch (error) {
+                await rm(folder, { recursive: true, force: true });
+                throw error;
+            }
+            return { account: id };
+        },
+        // Signs one of Konjugate's Claude Code accounts out (only Konjugate's, each with its own folder).
         async signOutOfTool({ signal, account } = {}) {
             const { code, stderr } = await runner.run(await executable(), ['auth', 'logout'], { signal, extraEnv: await ownEnv(account), timeoutMilliseconds: 30_000 });
             if (code !== 0) throw new AssistantProviderError(`Signing out did not finish${lastLine(stderr) ? `: ${lastLine(stderr)}` : ` (exit code ${code})`}.`, 'toolSignOutFailed');
             return true;
         },
-        // Another account: a folder of its own, signed in to separately. `label` names it ("Work"); empty, it goes by its email.
-        async addAccount({ label = '' } = {}) {
-            if (!configDirectory || !accountsDirectory) throw new AssistantProviderError('Konjugate keeps one Claude account here.', 'toolAccountsUnavailable');
-            const id = uuidFactory();
-            if (!accountIdPattern.test(id)) throw new Error('An account id must be a UUID.');
-            const folder = join(accountsDirectory, id);
-            await mkdir(folder, { recursive: true, mode: 0o700 });
-            await writeLabel(folder, { label: String(label).trim().slice(0, 80), createdAt: Date.now() });
-            return { id };
-        },
-        async renameAccount({ account, label = '' }) {
-            const folder = folderOf(account);
-            if (!folder) throw unknownAccount();
-            if (folder !== configDirectory) await access(folder).catch(() => { throw unknownAccount(); });
-            else await mkdir(folder, { recursive: true, mode: 0o700 });
-            const { createdAt } = await readLabel(folder);
-            await writeLabel(folder, { label: String(label).trim().slice(0, 80), createdAt });
-            return true;
-        },
-        // Forgets an added account: signed out first (the sign-in may be kept outside its folder, in the system's keychain),
-        // then its folder removed. The first account is signed out, never removed.
+        // Forgets an account: signed out first (the sign-in may be kept outside its folder, in the system's keychain), then its
+        // folder removed. Any account can be; signing in again later makes a new one.
         async removeAccount({ account, signal }) {
-            if (!account || account === defaultToolAccount) throw new AssistantProviderError('The first Claude account can be signed out, not removed.', 'toolAccountNotRemovable');
+            if (!several) throw new AssistantProviderError('Konjugate keeps one Claude account here; sign it out instead.', 'toolAccountsUnavailable');
             const folder = folderOf(account);
-            await access(folder).catch(() => { throw unknownAccount(); });
+            if (!(await exists(folder))) throw unknownAccount();
             const path = await runner.find('claude');
             if (path) await runner.run(path, ['auth', 'logout'], { signal, extraEnv: { CLAUDE_CONFIG_DIR: folder }, timeoutMilliseconds: 30_000 }).catch(() => null);
             await rm(folder, { recursive: true, force: true });
@@ -299,19 +302,25 @@ function claudeCodeProvider({ runner, configDirectory = null, accountsDirectory 
         },
         // Who is signed in for Konjugate; and, when no one is, who is signed in to the terminal's Claude Code (`elsewhere`), so
         // the person knows signing in here is a step of its own.
-        // With more than one account kept, `accounts` lists each: { id, label, signedIn, account, plan }; the first's status is
-        // also the tool's own, as before.
+        // With several accounts possible, `accounts` lists each kept: { id, signedIn, account (the email), plan }, and the tool is
+        // signed in when any of them is, as the first of those (`account`, `plan`). When none is, who is signed in to the
+        // terminal's Claude Code (`elsewhere`), so the person knows signing in here is a step of its own.
         async detect() {
             const path = await runner.find('claude');
             if (!path) return { installed: false };
             try {
-                const own = await status(path, await ownEnv());
-                const folders = accountsDirectory ? await accountFolders() : [];
-                const accounts = await Promise.all(folders.map(async (item) => ({
-                    id: item.id, label: item.label,
-                    ...(item.id === defaultToolAccount ? own : await status(path, { CLAUDE_CONFIG_DIR: item.folder }).catch(() => ({ signedIn: null, account: '', plan: '' })))
-                })));
-                const listed = accounts.length ? { accounts } : {};
+                let own;
+                let listed = {};
+                if (several) {
+                    const accounts = await Promise.all((await accountFolders()).map(async (item) => ({
+                        id: item.id, ...(await status(path, { CLAUDE_CONFIG_DIR: item.folder }).catch(() => ({ signedIn: null, account: '', plan: '' })))
+                    })));
+                    const signed = accounts.find((item) => item.signedIn === true);
+                    own = signed ? { signedIn: true, account: signed.account, plan: signed.plan } : { signedIn: false, account: '', plan: '' };
+                    listed = { accounts };
+                } else {
+                    own = await status(path, await ownEnv());
+                }
                 if (configDirectory && !own.signedIn) {
                     const terminal = await status(path, {}).catch(() => null);
                     if (terminal?.signedIn) return { installed: true, ...own, ...listed, elsewhere: terminal.account || 'an account' };

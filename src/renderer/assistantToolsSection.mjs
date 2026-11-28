@@ -9,26 +9,35 @@
 // `activeUuid()` the configuration in use, and `use(uuid)` puts a configuration in use. Hidden when there is no tool at all
 // (the web edition).
 //
-// A tool that keeps several accounts in Konjugate (Claude: a work and a personal account, say, each signed in to separately)
-// has a row for each, each with its own sign-in, plan meters and Use it (a configuration of its own, naming the account), and
-// Add another account under them. Rename and Remove are under More while there is more than one. `changed()` is told when
-// configurations were removed with an account.
+// A tool that keeps several accounts in Konjugate (Claude: a work and a personal one, say, each signed in to separately) lists
+// them under its row, each named by its email ("Claude (me@work.example)", with the plan where two share an email), with its
+// own plan meters, Sign in when it is signed out, and Remove. Add another account signs in a new one. The models stay the
+// tool's, not an account's: which account a request runs as is chosen in the assistant's panel, and with two or more accounts,
+// "Confidential projects use" picks the one for projects marked confidential (`choices()` are the app's choices,
+// `changed()` is told when an account was signed in, signed out or removed, or a choice changed).
 
 import { planUsageMeters } from './assistantPlanUsage.mjs';
 
 const shownLines = 4;
-// How long a tool's plan usage is shown before it is asked again (each ask runs the tool once; it costs nothing).
+// How long an account's plan usage is shown before it is asked again (each ask runs the tool once; it costs nothing).
 const planUsageSeconds = 60;
-
 const firstAccount = 'default';
 
-export function createAssistantToolsSection({ root, api, providers = () => [], configurations = () => [], activeUuid = () => null, use, changed = async () => {} }) {
+// What an account is called wherever it is chosen: the tool's short name and the email, with the plan where another account
+// has the same email (a personal and a company plan, say). Shared with the panel.
+export function toolAccountName(tool, account, accounts = tool.accounts ?? []) {
+    const short = tool.shortName ?? tool.name.replace(/\s*\(.*\)\s*$/, '');
+    if (account.signedIn !== true || !account.account) return `${short} (signed out)`;
+    const shared = accounts.filter((item) => item.account === account.account).length > 1;
+    return `${short} (${account.account}${shared && account.plan ? ` · ${account.plan}` : ''})`;
+}
+
+export function createAssistantToolsSection({ root, api, providers = () => [], configurations = () => [], activeUuid = () => null, use, choices = () => ({}), changed = async () => {} }) {
     const find = (selector) => root.querySelector(selector);
     let tools = [];
     let checking = null;
     let message = { text: '', tone: 'neutral' };
-    let task = null; // { provider, account, kind: 'install' | 'signIn' | 'switch' | 'signOut' | 'add' | 'remove', lines: [] }
-    let renaming = null; // { provider, account }: the account whose name is being edited
+    let task = null; // { provider, account, kind: 'install' | 'signIn' | 'add' | 'signOut' | 'remove', lines: [] }
     // Each signed-in account's plan usage, as last read: "provider|account" → { value, at }.
     const planUsage = new Map();
     const usageKey = (provider, account) => `${provider}|${account ?? firstAccount}`;
@@ -54,30 +63,28 @@ export function createAssistantToolsSection({ root, api, providers = () => [], c
         return node;
     }
 
-    // The configuration that uses a tool's account (the first account for one that names none).
-    const configurationFor = (provider, account = firstAccount) => configurations().find((configuration) => configuration.provider === provider
-        && (configuration.toolAccount || firstAccount) === account);
-    // The tool's accounts, or the tool itself as its one account when it keeps no others.
-    const accountsOf = (tool) => (tool.multipleAccounts && tool.accounts?.length ? tool.accounts : [{ id: firstAccount, label: '', signedIn: tool.signedIn, account: tool.account, plan: tool.plan }]);
-    const accountName = (tool, account) => account.label || account.account || `Account ${accountsOf(tool).indexOf(account) + 1}`;
-    const rowLabel = (tool, account) => (accountsOf(tool).length > 1 || account.label ? `${tool.name} · ${accountName(tool, account)}` : tool.name);
+    const configurationFor = (provider) => configurations().find((configuration) => configuration.provider === provider);
+    const several = (tool) => tool.multipleAccounts === true;
+    const accountsOf = (tool) => (several(tool) ? tool.accounts ?? [] : []);
     const describe = (tool) => {
         if (!tool.installed) return tool.description || 'Not installed';
-        if (tool.signedIn === true) return `Signed in${tool.account ? ` as ${tool.account}` : ''}${tool.plan ? ` · ${tool.plan} plan` : ''}`;
+        if (several(tool)) {
+            const signedIn = accountsOf(tool).filter((account) => account.signedIn === true).length;
+            if (signedIn) return signedIn === 1 ? 'Signed in with one account' : `Signed in with ${signedIn} accounts; choose which one asks in the assistant's panel`;
+        } else if (tool.signedIn === true) return `Signed in${tool.account ? ` as ${tool.account}` : ''}${tool.plan ? ` · ${tool.plan} plan` : ''}`;
         if (tool.signedIn === false && tool.elsewhere) return `Not signed in for Konjugate. Your terminal's Claude Code is signed in as ${tool.elsewhere}; Konjugate keeps a sign-in of its own.`;
         if (tool.signedIn === false) return 'Installed, not signed in';
         return 'Installed on this computer';
     };
 
-    async function useTool(tool, account = accountsOf(tool)[0]) {
+    async function useTool(tool) {
         message = { text: '', tone: 'neutral' };
         try {
-            let configuration = configurationFor(tool.provider, account.id);
+            let configuration = configurationFor(tool.provider);
             if (!configuration) {
                 const descriptor = providers().find((provider) => provider.id === tool.provider);
                 configuration = await api.saveConfiguration({
-                    name: rowLabel(tool, account), provider: tool.provider, model: 'default', timeoutSeconds: descriptor?.defaultTimeoutSeconds ?? 180,
-                    ...(tool.multipleAccounts ? { toolAccount: account.id } : {})
+                    name: tool.name, provider: tool.provider, model: 'default', timeoutSeconds: descriptor?.defaultTimeoutSeconds ?? 180
                 });
             }
             await use(configuration.uuid);
@@ -87,40 +94,38 @@ export function createAssistantToolsSection({ root, api, providers = () => [], c
         render();
     }
 
-    // Installing or signing in; afterwards the tools are as the main process found them again.
-    // `account`: which of the tool's accounts, for a tool that keeps several.
-    async function runTask(tool, kind, account = firstAccount) {
-        task = { provider: tool.provider, account: kind === 'add' ? null : account, kind, lines: [] };
+    // Installing, signing in (an account again, or a new one), signing out or removing an account; afterwards the tools are as
+    // the main process found them again.
+    async function runTask(tool, kind, account = null) {
+        task = { provider: tool.provider, account, kind, lines: [] };
         message = { text: '', tone: 'neutral' };
         render();
-        const which = tool.multipleAccounts ? { account } : {};
         try {
             const result = kind === 'install' ? await api.installTool(tool.provider)
-                : kind === 'signIn' ? await api.signInWithTool(tool.provider, which)
-                    : kind === 'add' ? await api.addToolAccount(tool.provider)
-                        : kind === 'remove' ? await api.removeToolAccount(tool.provider, account)
-                            : await api.signOutOfTool(tool.provider, { thenSignIn: kind === 'switch', ...which });
-            planUsage.delete(usageKey(tool.provider, kind === 'add' ? result?.account : account));
+                : kind === 'signIn' || kind === 'add' ? await api.signInWithTool(tool.provider, account ? { account } : {})
+                    : kind === 'remove' ? await api.removeToolAccount(tool.provider, account)
+                        : await api.signOutOfTool(tool.provider, account ? { account } : {});
+            const which = result?.account ?? account;
+            planUsage.delete(usageKey(tool.provider, which));
             if (result?.tools) tools = result.tools;
             const now = tools.find((item) => item.provider === tool.provider);
-            const nowAccount = now && accountsOf(now).find((item) => item.id === (kind === 'add' ? result?.account : account));
+            const nowAccount = now && several(now) ? accountsOf(now).find((item) => item.id === which) : now;
             if (result?.ok) {
                 const signedInAs = nowAccount?.account ? ` as ${nowAccount.account}` : '';
+                const twice = now && several(now) && nowAccount?.account && accountsOf(now).filter((item) => item.account === nowAccount.account).length > 1;
                 message = kind === 'install'
                     ? { text: now?.installed ? `${tool.name} is installed.${now.signedIn === true ? '' : ' Sign in to use it.'}` : `The installer finished, but Konjugate cannot find ${tool.name} yet.`, tone: now?.installed ? 'success' : 'warning' }
                     : kind === 'signOut'
                         ? { text: `Signed out of ${tool.name} in Konjugate.${tool.ownSignIn ? ' Claude Code in your terminal is not affected.' : ''}`, tone: 'success' }
                         : kind === 'remove'
-                            ? { text: `That ${tool.name} account was removed from Konjugate, with the models that used it.`, tone: 'success' }
-                            : kind === 'add'
-                                ? { text: `Another account added: signed in to ${tool.name}${signedInAs}. Choose Use it on its row to ask with it.`, tone: 'success' }
+                            ? { text: `That account was signed out and removed from Konjugate.${tool.ownSignIn ? ' Claude Code in your terminal is not affected.' : ''}`, tone: 'success' }
+                            : twice && !nowAccount.plan
+                                ? { text: `Signed in to ${tool.name}${signedInAs}, which Konjugate already had. Remove one of them.`, tone: 'warning' }
                                 : { text: `Signed in to ${tool.name}${signedInAs}.`, tone: 'success' };
-            } else if (kind === 'add' && result?.account && result?.error?.code !== 'installCancelled') {
-                message = { text: `The new account was added, but not signed in${result?.error?.code === 'taskCancelled' ? '' : `: ${result?.error?.message || 'the sign-in did not finish'}`}. Sign in on its row, or remove it.`, tone: 'warning' };
+                if (kind !== 'install') await changed();
             } else if (!['installCancelled', 'taskCancelled'].includes(result?.error?.code)) {
                 message = { text: result?.error?.message || 'That did not finish.', tone: 'error' };
             }
-            if (kind === 'remove' && result?.ok) await changed();
         } catch (error) {
             message = { text: error.message, tone: 'error' };
         } finally {
@@ -130,56 +135,7 @@ export function createAssistantToolsSection({ root, api, providers = () => [], c
         }
     }
 
-    async function rename(tool, account, label) {
-        renaming = null;
-        try {
-            tools = await api.renameToolAccount(tool.provider, account.id, label);
-        } catch (error) {
-            message = { text: error.message, tone: 'error' };
-        }
-        render();
-    }
-
-    // A tool's row: for a tool not installed, the tool; installed, one row for each of its accounts (one for most tools).
-    function rows(tool) {
-        if (!tool.installed) {
-            const item = element('div', 'settingsItem assistantToolRow');
-            item.dataset.toolRow = tool.provider;
-            item.setAttribute('role', 'listitem');
-            const text = element('div', 'settingsItemText');
-            text.append(element('span', 'settingsItemLabel', tool.name), element('small', 'settingsItemHint', describe(tool)));
-            const control = element('div', 'settingsItemControl');
-            if (task?.provider === tool.provider) appendProgress(text, control);
-            else if (tool.installable) {
-                const install = button('Install…', { toolInstall: tool.provider });
-                install.addEventListener('click', () => runTask(tool, 'install'));
-                control.append(install);
-            }
-            item.append(text, control);
-            return [item];
-        }
-        const accounts = accountsOf(tool);
-        const shown = accounts.map((account, index) => accountRow(tool, account, index));
-        if (tool.multipleAccounts) {
-            const item = element('div', 'settingsItem assistantToolRow assistantToolAddAccount');
-            item.setAttribute('role', 'listitem');
-            const text = element('div', 'settingsItemText');
-            text.append(element('small', 'settingsItemHint', 'A work and a personal account, say: each is signed in to separately, and each of your models uses one.'));
-            const control = element('div', 'settingsItemControl');
-            if (task?.provider === tool.provider && task.kind === 'add') appendProgress(text, control);
-            else {
-                const add = button('Add another account…', { toolAddAccount: tool.provider });
-                add.title = `Sign in to ${tool.name} with another account, kept beside this one`;
-                add.addEventListener('click', () => runTask(tool, 'add'));
-                control.append(add);
-            }
-            item.append(text, control);
-            shown.push(item);
-        }
-        return shown;
-    }
-
-    function appendProgress(text, control) {
+    function progress(text, control) {
         text.append(element('small', 'assistantToolProgress', task.lines.join('\n') || (task.kind === 'install' ? 'Installing…' : task.kind === 'signOut' ? 'Signing out…' : task.kind === 'remove' ? 'Removing…' : 'Waiting for your browser…')));
         const stop = element('button', 'settingsButton', 'Stop');
         stop.type = 'button';
@@ -188,88 +144,132 @@ export function createAssistantToolsSection({ root, api, providers = () => [], c
         control.append(stop);
     }
 
-    function accountRow(tool, account, index) {
-        const several = accountsOf(tool).length > 1;
-        const item = element('div', 'settingsItem assistantToolRow');
-        // The first account's row is the tool's row, as it is for a tool with one account.
-        if (index === 0) item.dataset.toolRow = tool.provider;
-        item.dataset.toolAccount = account.id;
-        item.setAttribute('role', 'listitem');
+    function item(className) {
+        const node = element('div', `settingsItem assistantToolRow ${className}`.trim());
+        node.setAttribute('role', 'listitem');
+        return node;
+    }
+
+    // The tool's own row, then, for a tool that keeps several accounts, one row for each, Confidential projects use, and Add
+    // another account.
+    function rows(tool) {
+        const row = item('');
+        row.dataset.toolRow = tool.provider;
+        const text = element('div', 'settingsItemText');
+        text.append(element('span', 'settingsItemLabel', tool.name), element('small', 'settingsItemHint', describe(tool)));
+        const control = element('div', 'settingsItemControl');
+        row.append(text, control);
+        const accounts = accountsOf(tool);
+        if (task?.provider === tool.provider && (!task.account || !several(tool)) && task.kind !== 'add') progress(text, control);
+        else if (!tool.installed) {
+            if (tool.installable) {
+                const install = button('Install…', { toolInstall: tool.provider });
+                install.addEventListener('click', () => runTask(tool, 'install'));
+                control.append(install);
+            }
+        } else {
+            const existing = configurationFor(tool.provider);
+            if (existing && existing.uuid === activeUuid()) control.append(element('i', 'settingsBadge', 'In use'));
+            else if (tool.signedIn !== false) {
+                const useIt = button('Use it', { toolUse: tool.provider }, { primary: true });
+                useIt.addEventListener('click', async () => { useIt.disabled = true; await useTool(tool); });
+                control.append(useIt);
+            }
+            if (several(tool)) {
+                // With no account yet, signing in adds the first.
+                if (!accounts.length && task?.provider !== tool.provider) {
+                    const signIn = button('Sign in', { toolSignIn: tool.provider }, { primary: true });
+                    signIn.addEventListener('click', () => runTask(tool, 'add'));
+                    control.append(signIn);
+                }
+            } else if (tool.signedIn !== true) {
+                const signIn = button('Sign in', { toolSignIn: tool.provider }, { primary: tool.signedIn === false });
+                signIn.addEventListener('click', () => runTask(tool, 'signIn'));
+                control.append(signIn);
+            } else if (tool.signOutable) {
+                const out = button('Sign out', { toolSignOut: tool.provider });
+                out.title = tool.ownSignIn ? 'Sign Konjugate out of this account (your terminal stays signed in)' : 'Sign out of this account';
+                out.addEventListener('click', () => runTask(tool, 'signOut'));
+                control.append(out);
+            }
+            const used = !several(tool) && tool.signedIn === true && planUsage.get(usageKey(tool.provider))?.value;
+            if (used) text.append(planUsageMeters(used));
+        }
+        if (!tool.installed || !several(tool)) return [row];
+        const shown = [row, ...accounts.map((account) => accountRow(tool, account))];
+        if (accounts.length) {
+            if (accounts.filter((account) => account.signedIn === true).length > 1) shown.push(confidentialRow(tool));
+            const add = item('assistantToolAddAccount');
+            const addText = element('div', 'settingsItemText');
+            addText.append(element('small', 'settingsItemHint', 'A work and a personal account, say: each is signed in to separately.'));
+            const addControl = element('div', 'settingsItemControl');
+            if (task?.provider === tool.provider && task.kind === 'add') progress(addText, addControl);
+            else {
+                const another = button('Add another account…', { toolAddAccount: tool.provider });
+                another.title = `Sign in to ${tool.name} with another account, kept beside the others`;
+                another.addEventListener('click', () => runTask(tool, 'add'));
+                addControl.append(another);
+            }
+            add.append(addText, addControl);
+            shown.push(add);
+        } else if (task?.provider === tool.provider && task.kind === 'add') progress(text, control);
+        return shown;
+    }
+
+    function accountRow(tool, account) {
+        const row = item('assistantToolAccount');
+        row.dataset.toolAccount = account.id;
         const text = element('div', 'settingsItemText');
         const control = element('div', 'settingsItemControl');
         const data = (key) => ({ [key]: tool.provider, toolAccount: account.id });
-        if (renaming?.provider === tool.provider && renaming.account === account.id) {
-            const field = element('input', 'settingsInput assistantToolAccountName');
-            Object.assign(field, { type: 'text', maxLength: 80, value: account.label, placeholder: account.account || 'Work, Personal…' });
-            field.ariaLabel = 'Name of this account';
-            field.dataset.toolAccountName = account.id;
-            const save = button('Save', data('toolRenameSave'), { primary: true });
-            save.addEventListener('click', () => rename(tool, account, field.value));
-            field.addEventListener('keydown', (event) => {
-                if (event.key === 'Enter') { event.preventDefault(); rename(tool, account, field.value); }
-                if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); renaming = null; render(); }
-            });
-            const cancel = button('Cancel', data('toolRenameCancel'));
-            cancel.addEventListener('click', () => { renaming = null; render(); });
-            text.append(field);
-            control.append(save, cancel);
-            item.append(text, control);
-            queueMicrotask(() => field.focus());
-            return item;
-        }
-        const hint = describe({ ...tool, signedIn: account.signedIn, account: account.account, plan: account.plan, elsewhere: index === 0 ? tool.elsewhere : '' });
-        text.append(element('span', 'settingsItemLabel', rowLabel(tool, account)), element('small', 'settingsItemHint', hint));
-        if (task?.provider === tool.provider && task.account === account.id) {
-            appendProgress(text, control);
-            item.append(text, control);
-            return item;
-        }
-        const existing = configurationFor(tool.provider, account.id);
-        if (existing && existing.uuid === activeUuid()) control.append(element('i', 'settingsBadge', 'In use'));
-        else if (account.signedIn !== false) {
-            const useIt = button('Use it', data('toolUse'), { primary: true });
-            useIt.addEventListener('click', async () => { useIt.disabled = true; await useTool(tool, account); });
-            control.append(useIt);
-        }
-        if (account.signedIn !== true) {
-            const signIn = button('Sign in', data('toolSignIn'), { primary: account.signedIn === false });
-            signIn.addEventListener('click', () => runTask(tool, 'signIn', account.id));
-            control.append(signIn);
-        } else if (tool.signOutable) {
-            // Konjugate's own sign-in of the tool: another account, or none.
-            const change = button('Switch account…', data('toolSwitch'));
-            change.title = 'Sign out, then sign in with another account in your browser';
-            change.addEventListener('click', () => runTask(tool, 'switch', account.id));
-            const out = button('Sign out', data('toolSignOut'));
-            out.title = tool.ownSignIn ? 'Sign Konjugate out of this account (your terminal stays signed in)' : 'Sign out of this account';
-            out.addEventListener('click', () => runTask(tool, 'signOut', account.id));
-            control.append(change, out);
-        }
-        if (several) {
-            const more = element('details', 'assistantToolMore');
-            const summary = element('summary', 'settingsButton', 'More');
-            summary.title = 'Rename or remove this account';
-            const menu = element('div', 'assistantToolMoreMenu');
-            const renameButton = button('Rename…', data('toolRename'));
-            renameButton.addEventListener('click', () => { renaming = { provider: tool.provider, account: account.id }; render(); });
-            menu.append(renameButton);
-            if (account.id !== firstAccount) {
-                const remove = button('Remove', data('toolRemoveAccount'));
-                remove.title = 'Sign this account out and forget it here; the models that use it are removed too';
-                remove.addEventListener('click', () => {
-                    const used = configurations().filter((configuration) => configuration.provider === tool.provider && configuration.toolAccount === account.id);
-                    const models = used.length ? ` The ${used.length === 1 ? 'model that uses it' : `${used.length} models that use it`} will be removed too.` : '';
-                    if (window.confirm(`Remove ${rowLabel(tool, account)} from Konjugate? It is signed out here first.${models}`)) runTask(tool, 'remove', account.id);
-                });
-                menu.append(remove);
+        const hint = account.signedIn === true ? (account.plan ? `${account.plan} plan` : 'Signed in')
+            : account.signedIn === false ? 'Signed out: sign in again, or remove it' : 'Konjugate could not ask who this is';
+        text.append(element('span', 'settingsItemLabel', toolAccountName(tool, account)), element('small', 'settingsItemHint', hint));
+        if (task?.provider === tool.provider && task.account === account.id) progress(text, control);
+        else {
+            if (account.signedIn === false) {
+                const signIn = button('Sign in', data('toolSignIn'), { primary: true });
+                signIn.addEventListener('click', () => runTask(tool, 'signIn', account.id));
+                control.append(signIn);
             }
-            more.append(summary, menu);
-            control.append(more);
+            const remove = button('Remove', data('toolRemoveAccount'));
+            remove.title = tool.ownSignIn ? 'Sign this account out of Konjugate and forget it (your terminal stays signed in)' : 'Sign this account out and forget it';
+            remove.addEventListener('click', () => {
+                if (window.confirm(`Remove ${toolAccountName(tool, account)} from Konjugate? It is signed out here first.`)) runTask(tool, 'remove', account.id);
+            });
+            control.append(remove);
+            const used = account.signedIn === true && planUsage.get(usageKey(tool.provider, account.id))?.value;
+            if (used) text.append(planUsageMeters(used));
         }
-        const used = account.signedIn === true && planUsage.get(usageKey(tool.provider, account.id))?.value;
-        if (used) text.append(planUsageMeters(used));
-        item.append(text, control);
-        return item;
+        row.append(text, control);
+        return row;
+    }
+
+    // Which account projects marked confidential ask with, whatever was chosen last: kept by the app, not in the projects.
+    function confidentialRow(tool) {
+        const row = item('assistantToolConfidential');
+        const text = element('div', 'settingsItemText');
+        text.append(element('span', 'settingsItemLabel', 'Confidential projects use'), element('small', 'settingsItemHint', 'For projects marked confidential, the assistant asks with this account.'));
+        const control = element('div', 'settingsItemControl');
+        const select = element('select', 'settingsSelect');
+        select.dataset.toolConfidential = tool.provider;
+        select.ariaLabel = 'Account confidential projects use';
+        select.append(new Option('The account chosen last', ''), ...accountsOf(tool).filter((account) => account.signedIn === true).map((account) => new Option(toolAccountName(tool, account), account.id)));
+        select.value = choices()?.[tool.provider]?.confidential ?? '';
+        if (select.value !== (choices()?.[tool.provider]?.confidential ?? '')) select.value = '';
+        select.disabled = task !== null;
+        select.addEventListener('change', async () => {
+            try {
+                await api.setToolAccountChoice(tool.provider, 'confidential', select.value || null);
+                await changed();
+            } catch (error) {
+                message = { text: error.message, tone: 'error' };
+                render();
+            }
+        });
+        control.append(select);
+        row.append(text, control);
+        return row;
     }
 
     function render() {
@@ -313,13 +313,14 @@ export function createAssistantToolsSection({ root, api, providers = () => [], c
     function readPlanUsage() {
         for (const tool of tools) {
             if (!tool.planUsage || !tool.installed) continue;
-            for (const account of accountsOf(tool)) {
+            const accounts = several(tool) ? accountsOf(tool) : tool.signedIn === true ? [{ id: null, signedIn: true }] : [];
+            for (const account of accounts) {
                 if (account.signedIn !== true) continue;
                 const key = usageKey(tool.provider, account.id);
                 const last = planUsage.get(key);
                 if (last && (last.pending || Date.now() - last.at < planUsageSeconds * 1000)) continue;
                 planUsage.set(key, { ...last, pending: true });
-                (tool.multipleAccounts ? api.planUsage?.(tool.provider, account.id) : api.planUsage?.(tool.provider))
+                (account.id ? api.planUsage?.(tool.provider, account.id) : api.planUsage?.(tool.provider))
                     ?.then((value) => { planUsage.set(key, { value, at: Date.now() }); })
                     .catch(() => { planUsage.set(key, { value: null, at: Date.now() }); })
                     .finally(render);
@@ -327,5 +328,6 @@ export function createAssistantToolsSection({ root, api, providers = () => [], c
         }
     }
 
-    return Object.freeze({ check, render });
+    // The tools as last found, for the panel's account choice.
+    return Object.freeze({ check, render, tools: () => tools });
 }

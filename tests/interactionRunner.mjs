@@ -402,7 +402,7 @@ export async function runInteractionTests(driver) {
             'with no model set up the assistant offers Settings, which finds Ollama, downloads the suggested model and uses it',
             'signing in to OpenRouter opens its page in the browser, waits for it to come back, and can be cancelled; a key\'s provider says where keys are made',
             'a model tool found on this computer is offered first and used in one click',
-            "Claude has a sign-in of its own in Konjugate, with Switch account and Sign out, further accounts added, named, used and removed, and each account's session and weekly limits shown in Settings and the panel",
+            "Claude keeps accounts of its own in Konjugate, each named by its email with its limits, signed in, added and removed in Settings, chosen in the panel, and one for confidential projects",
             'local assistant prepares, validates and applies one undoable transaction',
             'local assistant can disable and enable a node and a relationship',
             'local assistant asks a clarifying question for an ambiguous request and resolves it from a suggestion',
@@ -1139,102 +1139,109 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('#closeAssistantPanel').click()`);
     }, { skip: (!driver.capabilities.aiAssistant && 'AI-assisted authoring has no web-edition equivalent yet') || (process.platform === 'win32' && 'The fake tool is a script') });
 
-    await run("Claude has a sign-in of its own in Konjugate, with Switch account and Sign out, further accounts added, named, used and removed, and each account's session and weekly limits shown in Settings and the panel", async () => {
+    await run("Claude keeps accounts of its own in Konjugate, each named by its email with its limits, signed in, added and removed in Settings, chosen in the panel, and one for confidential projects", async () => {
         // What the tool says, stood in for in the main process (this runs there), and put back afterwards.
         const { ipcMain } = await import('electron');
         const handlers = ipcMain._invokeHandlers;
         assert.ok(handlers instanceof Map, 'Electron keeps its invoke handlers elsewhere now; this scenario needs another way in.');
-        const saved = new Map(['aiDetectTools', 'aiPlanUsage', 'aiSignOutOfTool', 'aiAddToolAccount', 'aiRenameToolAccount', 'aiRemoveToolAccount'].map((channel) => [channel, handlers.get(channel)]));
-        const claude = { provider: 'claudeCode', name: 'Claude (through Claude Code)', description: '', installable: true, installed: true, ownSignIn: true, signOutable: true, planUsage: true, signedIn: false, account: '', plan: '', elsewhere: 'person@example.com' };
-        const signOuts = [];
-        for (const channel of saved.keys()) ipcMain.removeHandler(channel);
-        ipcMain.handle('aiDetectTools', async () => [claude]);
+        const saved = new Map(['aiDetectTools', 'aiPlanUsage', 'aiSignInWithTool', 'aiRemoveToolAccount', 'aiGenerateProposal'].map((channel) => [channel, handlers.get(channel)]));
+        const personal = '1a2b3c4d-0000-4000-8000-000000000001';
+        const work = '1a2b3c4d-0000-4000-8000-000000000002';
+        const claude = { provider: 'claudeCode', name: 'Claude (through Claude Code)', description: '', installable: true, installed: true, ownSignIn: true, multipleAccounts: true, signOutable: true, planUsage: true,
+            signedIn: false, account: '', plan: '', elsewhere: 'person@example.com', accounts: [] };
+        const toSignIn = [{ id: personal, account: 'person@example.com', plan: 'pro' }, { id: work, account: 'me@work.example', plan: 'team' }];
         const usageAsked = [];
-        const workId = '0f8e2c1a-3b4d-4e5f-8a9b-0c1d2e3f4a5b';
-        ipcMain.handle('aiAddToolAccount', async () => {
-            claude.accounts.push({ id: workId, label: '', signedIn: true, account: 'me@work.example', plan: 'max' });
-            return { ok: true, tools: [claude], account: workId };
-        });
-        ipcMain.handle('aiRenameToolAccount', async (_event, provider, account, label) => {
-            claude.accounts.find((item) => item.id === account).label = label;
-            return [claude];
+        const asked = [];
+        for (const channel of saved.keys()) ipcMain.removeHandler(channel);
+        const signedInNow = () => Object.assign(claude, { signedIn: claude.accounts.some((item) => item.signedIn), elsewhere: undefined });
+        ipcMain.handle('aiDetectTools', async () => [claude]);
+        // Signing in naming an account signs it in again; naming none adds the next.
+        ipcMain.handle('aiSignInWithTool', async (_event, provider, options = {}) => {
+            if (options.account) claude.accounts.find((item) => item.id === options.account).signedIn = true;
+            else claude.accounts.push({ ...toSignIn.shift(), signedIn: true });
+            signedInNow();
+            return { ok: true, tools: [claude], account: options.account ?? claude.accounts.at(-1).id };
         });
         ipcMain.handle('aiRemoveToolAccount', async (_event, provider, account) => {
             claude.accounts = claude.accounts.filter((item) => item.id !== account);
+            signedInNow();
             return { ok: true, tools: [claude] };
         });
-        ipcMain.handle('aiPlanUsage', async (_event, provider, account) => (usageAsked.push(account ?? 'default'), { windows: [
+        ipcMain.handle('aiPlanUsage', async (_event, provider, account) => (usageAsked.push(account ?? null), { windows: [
             { kind: 'session', label: 'Session (5 h)', percent: 16, resets: 'Nov 28 at 11:50pm' },
             { kind: 'week', label: 'Week', percent: 81, resets: 'Dec 2 at 3:30am' }
         ] }));
-        ipcMain.handle('aiSignOutOfTool', async (_event, provider, options) => {
-            signOuts.push({ provider, ...options });
-            Object.assign(claude, options?.thenSignIn ? { account: 'other@example.com' } : { signedIn: false, account: '', plan: '', elsewhere: undefined });
-            return { ok: true, tools: [claude] };
+        ipcMain.handle('aiGenerateProposal', async (_event, payload) => {
+            asked.push(payload.account ?? null);
+            return { ok: false, error: { message: 'Not asked in this test.', code: 'providerHttpError' }, usage: null };
         });
         const before = await evaluate(window, `window.aiProviders.listConfigurations()`);
         const openSettings = async () => {
             await evaluate(window, `(() => { if (document.querySelector('#assistantPanel').hidden) document.querySelector('#assistantButton').click(); document.querySelector('#manageAssistantConfigurations').click(); })()`);
             await waitFor(window, `Boolean(document.querySelector('[data-tool-row="claudeCode"]'))`, 'Settings did not offer Claude.');
         };
+        const status = () => evaluate(window, `document.querySelector('#assistantToolStatus').textContent`);
         try {
             // Signed in only in the terminal: Konjugate says so, and offers its own sign-in.
             await openSettings();
             await waitFor(window, `/Your terminal's Claude Code is signed in as person@example\\.com; Konjugate keeps a sign-in of its own/.test(document.querySelector('[data-tool-row="claudeCode"]').textContent)`, 'Claude did not say its sign-in in Konjugate is its own.');
-            assert.ok(await evaluate(window, `Boolean(document.querySelector('[data-tool-sign-in="claudeCode"]'))`), 'Claude offered no Sign in.');
-            await evaluate(window, `document.querySelector('#settingsClose').click()`);
-
-            // Signed in: Switch account and Sign out, and the plan's limits as meters.
-            Object.assign(claude, { signedIn: true, account: 'person@example.com', plan: 'pro', elsewhere: undefined });
-            await openSettings();
-            await waitFor(window, `Boolean(document.querySelector('[data-tool-row="claudeCode"] .planUsage'))`, 'Settings showed no plan limits.');
-            assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('[data-tool-row="claudeCode"] .planUsageWindow')].map((item) => [item.dataset.planWindow, item.querySelector('[role="meter"]').getAttribute('aria-valuenow'), item.querySelector('.planUsageValue').textContent])`),
+            assert.equal(await evaluate(window, `Boolean(document.querySelector('[data-tool-switch], [data-tool-add-account]'))`), false, 'With no account yet, Settings offered more than Sign in.');
+            // Signed in: an account of its own, named by its email, with its plan's limits.
+            await evaluate(window, `document.querySelector('[data-tool-sign-in="claudeCode"]').click()`);
+            await waitFor(window, `/Signed in to Claude \\(through Claude Code\\) as person@example\\.com/.test(document.querySelector('#assistantToolStatus').textContent)`, 'Signing in did not say who as.');
+            assert.equal(await evaluate(window, `document.querySelector('[data-tool-account="${personal}"] .settingsItemLabel').textContent`), 'Claude (person@example.com)');
+            await waitFor(window, `Boolean(document.querySelector('[data-tool-account="${personal}"] .planUsage'))`, 'The account showed no plan limits.');
+            assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('[data-tool-account="${personal}"] .planUsageWindow')].map((item) => [item.dataset.planWindow, item.querySelector('[role="meter"]').getAttribute('aria-valuenow'), item.querySelector('.planUsageValue').textContent])`),
                 [['session', '16', '16% · resets Nov 28 at 11:50pm'], ['week', '81', '81% · resets Dec 2 at 3:30am']]);
-            assert.match(await evaluate(window, `document.querySelector('[data-plan-window="week"]').className`), /raised/, 'A limit over three quarters used was not marked.');
-            await evaluate(window, `document.querySelector('[data-tool-switch="claudeCode"]').click()`);
-            await waitFor(window, `/Signed in to Claude \\(through Claude Code\\) as other@example\\.com/.test(document.querySelector('#assistantToolStatus').textContent)`, 'Switch account did not say who is signed in now.');
-            await evaluate(window, `document.querySelector('[data-tool-sign-out="claudeCode"]').click()`);
-            await waitFor(window, `/Claude Code in your terminal is not affected/.test(document.querySelector('#assistantToolStatus').textContent)`, 'Sign out did not say the terminal is not affected.');
-            assert.deepEqual(signOuts, [{ provider: 'claudeCode', thenSignIn: true }, { provider: 'claudeCode', thenSignIn: false }]);
-            await evaluate(window, `document.querySelector('#settingsClose').click()`);
-
-            // Another account beside the first: added and signed in to at once, each with its own row, sign-in and limits.
-            Object.assign(claude, { signedIn: true, account: 'person@example.com', plan: 'pro', multipleAccounts: true, accounts: [{ id: 'default', label: '', signedIn: true, account: 'person@example.com', plan: 'pro' }] });
-            await openSettings();
-            await waitFor(window, `Boolean(document.querySelector('[data-tool-add-account="claudeCode"]'))`, 'Settings offered no Add another account.');
-            assert.equal(await evaluate(window, `document.querySelector('[data-tool-row="claudeCode"] .settingsItemLabel').textContent`), 'Claude (through Claude Code)', 'One account was named as though there were several.');
-            assert.equal(await evaluate(window, `Boolean(document.querySelector('.assistantToolMore'))`), false, 'One account offered Rename and Remove.');
+            assert.match(await evaluate(window, `document.querySelector('[data-tool-account="${personal}"] [data-plan-window="week"]').className`), /raised/, 'A limit over three quarters used was not marked.');
+            assert.equal(await evaluate(window, `Boolean(document.querySelector('[data-tool-switch], [data-tool-rename], [data-tool-confidential]'))`), false, 'One account offered Switch, Rename or a confidential choice.');
+            // Another account beside it: its own row, its own limits, and which one confidential projects use.
             await evaluate(window, `document.querySelector('[data-tool-add-account="claudeCode"]').click()`);
-            await waitFor(window, `/Another account added: signed in to Claude \\(through Claude Code\\) as me@work\\.example/.test(document.querySelector('#assistantToolStatus').textContent)`, 'Adding an account did not say who it is signed in as.');
-            assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('[data-tool-account] .settingsItemLabel')].map((item) => item.textContent)`),
-                ['Claude (through Claude Code) · person@example.com', 'Claude (through Claude Code) · me@work.example']);
-            await waitFor(window, `Boolean(document.querySelector('[data-tool-account="${workId}"] .planUsage'))`, 'The new account showed no limits of its own.');
-            assert.ok(usageAsked.includes(workId), 'The new account\'s limits were not asked of it.');
-            // Named: under More, Rename…, and Enter keeps the name.
-            await evaluate(window, `(() => { document.querySelector('[data-tool-account="${workId}"] .assistantToolMore summary').click(); document.querySelector('[data-tool-rename][data-tool-account="${workId}"]').click(); })()`);
-            await waitFor(window, `document.activeElement?.dataset.toolAccountName === '${workId}'`, 'Rename gave no field to type the name in.');
-            await evaluate(window, `(() => { const field = document.activeElement; field.value = 'Work'; field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
-            await waitFor(window, `document.querySelector('[data-tool-account="${workId}"] .settingsItemLabel')?.textContent === 'Claude (through Claude Code) · Work'`, 'The account was not renamed.');
-            // Used: a model of its own, naming the account, put in use.
-            await evaluate(window, `document.querySelector('[data-tool-use][data-tool-account="${workId}"]').click()`);
-            await waitFor(window, `Boolean(document.querySelector('[data-tool-account="${workId}"] .settingsBadge'))`, 'The account\'s model was not put in use.');
-            const workModel = (await evaluate(window, `window.aiProviders.listConfigurations()`)).configurations.find((item) => item.toolAccount === workId);
-            assert.equal(workModel?.name, 'Claude (through Claude Code) · Work');
-            // Removed, after asking: its row goes.
-            await evaluate(window, `(() => { window.confirm = () => true; document.querySelector('[data-tool-account="${workId}"] .assistantToolMore summary').click(); document.querySelector('[data-tool-remove-account][data-tool-account="${workId}"]').click(); })()`);
-            await waitFor(window, `!document.querySelector('[data-tool-account="${workId}"]') && /removed from Konjugate, with the models that used it/.test(document.querySelector('#assistantToolStatus').textContent)`, 'The account was not removed.');
+            await waitFor(window, `document.querySelectorAll('.assistantToolAccount').length === 2`, 'Adding an account gave it no row.');
+            assert.match(await status(), /as me@work\.example/);
+            assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('.assistantToolAccount .settingsItemLabel')].map((item) => item.textContent)`), ['Claude (person@example.com)', 'Claude (me@work.example)']);
+            await waitFor(window, `Boolean(document.querySelector('[data-tool-account="${work}"] .planUsage'))`, 'The new account showed no limits of its own.');
+            assert.ok(usageAsked.includes(work), 'The new account\'s limits were not asked of it.');
+            await evaluate(window, `(() => { const select = document.querySelector('[data-tool-confidential="claudeCode"]'); select.value = ${JSON.stringify(work)}; select.dispatchEvent(new Event('change')); })()`);
+            await waitFor(window, `window.aiProviders.listConfigurations().then((list) => list.toolAccountChoices?.claudeCode?.confidential === ${JSON.stringify(work)})`, 'The account for confidential projects was not kept.');
+            // Signed out, an account offers Sign in again on its own row.
+            claude.accounts[0].signedIn = false;
+            await evaluate(window, `document.querySelector('#settingsClose').click()`);
+            await openSettings();
+            await waitFor(window, `Boolean(document.querySelector('[data-tool-sign-in][data-tool-account="${personal}"]'))`, 'A signed-out account offered no Sign in.');
+            assert.equal(await evaluate(window, `document.querySelector('[data-tool-account="${personal}"] .settingsItemLabel').textContent`), 'Claude (signed out)');
+            await evaluate(window, `document.querySelector('[data-tool-sign-in][data-tool-account="${personal}"]').click()`);
+            await waitFor(window, `!document.querySelector('[data-tool-sign-in][data-tool-account="${personal}"]')`, 'Signing in again did not sign the account in.');
+            // One model for Claude, whichever account asks.
+            await evaluate(window, `document.querySelector('[data-tool-use="claudeCode"]').click()`);
+            await waitFor(window, `Boolean(document.querySelector('[data-tool-row="claudeCode"] .settingsBadge'))`, 'Claude was not put in use.');
             await evaluate(window, `document.querySelector('#settingsClose').click()`);
 
-            // In the panel, while Claude answers: the limits in one line under the prompt.
-            Object.assign(claude, { signedIn: true, account: 'person@example.com' });
-            const made = await evaluate(window, `window.aiProviders.saveConfiguration({ name: 'Claude (through Claude Code)', provider: 'claudeCode', model: 'default', timeoutSeconds: 180 })`);
-            await evaluate(window, `window.aiProviders.setActiveConfiguration(${JSON.stringify(made.uuid)})`);
+            // In the panel: which account asks, chosen on the line with its limits; the first to begin with, then the one chosen.
+            const made = (await evaluate(window, `window.aiProviders.listConfigurations()`)).configurations.find((item) => item.provider === 'claudeCode');
             await evaluate(window, `(() => { document.querySelector('#closeAssistantPanel').click(); document.querySelector('#assistantButton').click(); })()`);
-            await waitFor(window, `[...document.querySelector('#assistantConfiguration').options].some((option) => option.value === ${JSON.stringify(made.uuid)})`, 'The panel did not list Claude.');
             await evaluate(window, `(() => { const select = document.querySelector('#assistantConfiguration'); select.value = ${JSON.stringify(made.uuid)}; select.dispatchEvent(new Event('change')); })()`);
-            await waitFor(window, `!document.querySelector('#assistantPlanUsage').hidden && document.querySelectorAll('#assistantPlanUsage .planUsageWindow').length === 2`, 'The panel showed no plan limits while Claude answers.');
+            await waitFor(window, `document.querySelector('#assistantAccountChoice')?.checkVisibility() && document.querySelectorAll('#assistantAccount option').length === 2`, 'The panel offered no choice of account.');
+            assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#assistantAccount option')].map((option) => option.textContent)`), ['Claude (person@example.com)', 'Claude (me@work.example)']);
+            assert.equal(await evaluate(window, `document.querySelector('#assistantAccount').value`), personal);
+            await waitFor(window, `document.querySelectorAll('#assistantPlanUsage .planUsageWindow').length === 2`, 'The panel showed no plan limits while Claude answers.');
+            await evaluate(window, `(() => { const select = document.querySelector('#assistantAccount'); select.value = ${JSON.stringify(work)}; select.dispatchEvent(new Event('change')); })()`);
+            await waitFor(window, `window.aiProviders.listConfigurations().then((list) => list.toolAccountChoices?.claudeCode?.last === ${JSON.stringify(work)})`, 'The account chosen was not kept.');
+            assert.ok(usageAsked.includes(work));
+            // A request asks as the account chosen.
+            await evaluate(window, `(() => { document.querySelector('#assistantPrompt').value = 'Add a heat sink connected to the battery.'; document.querySelector('#assistantPromptForm').requestSubmit(); })()`);
+            await waitFor(window, `!document.querySelector('#assistantError').hidden || document.querySelector('#generateAssistantProposal').textContent === 'Generate proposal'`, 'The request did not finish.');
+            assert.deepEqual(asked.slice(-1), [work], 'The request did not ask as the account chosen.');
+
+            // Removed, after asking: its row goes, and it is no one's choice.
+            await openSettings();
+            await waitFor(window, `Boolean(document.querySelector('[data-tool-remove-account][data-tool-account="${work}"]'))`, 'The account offered no Remove.');
+            await evaluate(window, `(() => { window.confirm = () => true; document.querySelector('[data-tool-remove-account][data-tool-account="${work}"]').click(); })()`);
+            await waitFor(window, `!document.querySelector('[data-tool-account="${work}"]') && /signed out and removed from Konjugate/.test(document.querySelector('#assistantToolStatus').textContent)`, 'The account was not removed.');
+            await evaluate(window, `document.querySelector('#settingsClose').click()`);
         } finally {
             for (const [channel, handler] of saved) { ipcMain.removeHandler(channel); handlers.set(channel, handler); }
+            for (const kind of ['last', 'confidential']) await evaluate(window, `window.aiProviders.setToolAccountChoice('claudeCode', '${kind}', null)`).catch(() => {});
             const after = await evaluate(window, `window.aiProviders.listConfigurations()`);
             for (const configuration of after.configurations) {
                 if (!before.configurations.some((item) => item.uuid === configuration.uuid)) await evaluate(window, `window.aiProviders.removeConfiguration(${JSON.stringify(configuration.uuid)})`);
@@ -1244,7 +1251,7 @@ export async function runInteractionTests(driver) {
                 // And the panel's own choice back, as the person had it.
                 await evaluate(window, `(async () => { const select = document.querySelector('#assistantConfiguration'); select.value = ${JSON.stringify(before.activeConfigurationUuid)}; select.dispatchEvent(new Event('change')); })()`);
             }
-            await evaluate(window, `(() => { if (document.querySelector('#settingsDialog').open) document.querySelector('#settingsClose').click(); document.querySelector('#closeAssistantPanel').click(); })()`);
+            await evaluate(window, `(() => { if (document.querySelector('#settingsDialog').open) document.querySelector('#settingsClose').click(); document.querySelector('#closeAssistantPanel').click(); document.querySelector('#assistantPrompt').value = ''; })()`);
         }
     }, { skip: !driver.capabilities.aiAssistant && 'AI-assisted authoring has no web-edition equivalent yet' });
 

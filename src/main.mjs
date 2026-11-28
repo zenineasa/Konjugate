@@ -3674,14 +3674,19 @@ ipcMain.handle('aiInstallTool', async (event, provider) => {
     if (response !== 1) return { ok: false, error: { message: '', code: 'installCancelled' } };
     return runAIToolTask(event, provider, ({ signal, onOutput }) => aiProviderRegistry.installTool({ provider, signal, onOutput }));
 });
-// `account`: which of the tool's accounts kept in Konjugate (Claude's), the first when not given.
-const toolAccountOf = (options) => (typeof options?.account === 'string' ? options.account.slice(0, 64) : undefined);
+// `account`: which of the tool's accounts kept in Konjugate (Claude's). Signing in without one adds an account, where the tool
+// keeps several: { ok, tools, account } names the account signed in.
+const toolAccountOf = (options) => (typeof options?.account === 'string' && options.account ? options.account.slice(0, 64) : undefined);
 ipcMain.handle('aiSignInWithTool', async (event, provider, options = {}) => {
     requireProjectWindow(event);
     const account = toolAccountOf(options);
-    return runAIToolTask(event, provider, ({ signal, onOutput }) => aiProviderRegistry.signInWithTool({ provider, signal, onOutput, account }));
+    let signedIn = null;
+    const result = await runAIToolTask(event, provider, async ({ signal, onOutput }) => {
+        signedIn = await aiProviderRegistry.signInWithTool({ provider, signal, onOutput, account });
+    });
+    return { ...result, account: signedIn?.account ?? account ?? null };
 });
-// Signing out, or switching account (signed out, then signed in again): Konjugate's own sign-in of the tool, never the terminal's.
+// Signing out: Konjugate's own sign-in of the tool, never the terminal's.
 ipcMain.handle('aiSignOutOfTool', async (event, provider, { thenSignIn = false, account } = {}) => {
     requireProjectWindow(event);
     const which = toolAccountOf({ account });
@@ -3690,34 +3695,19 @@ ipcMain.handle('aiSignOutOfTool', async (event, provider, { thenSignIn = false, 
         if (thenSignIn) await aiProviderRegistry.signInWithTool({ provider, signal, onOutput, account: which });
     });
 });
-// Another account for a tool that keeps several (Claude's), signed in to at once: { ok, tools, account } or { ok: false, error }.
-// An account whose sign-in did not finish is kept, signed out, to sign in to later or remove.
-ipcMain.handle('aiAddToolAccount', async (event, provider, { label = '' } = {}) => {
-    requireProjectWindow(event);
-    let added = null;
-    const result = await runAIToolTask(event, provider, async ({ signal, onOutput }) => {
-        added = await aiProviderRegistry.addToolAccount({ provider, label: String(label ?? '').slice(0, 80) });
-        await aiProviderRegistry.signInWithTool({ provider, signal, onOutput, account: added.id });
-    });
-    if (!result.ok && added) result.tools = await aiProviderRegistry.detectTools().catch(() => undefined);
-    return { ...result, account: added?.id ?? null };
-});
-ipcMain.handle('aiRenameToolAccount', async (event, provider, account, label) => {
-    requireProjectWindow(event);
-    await aiProviderRegistry.renameToolAccount({ provider: String(provider ?? ''), account: toolAccountOf({ account }), label: String(label ?? '').slice(0, 80) });
-    return aiProviderRegistry.detectTools();
-});
-// Forgets an added account, signed out first; the configurations that used it are removed with it.
+// Forgets one of a tool's accounts, signed out first; it stops being anyone's choice.
 ipcMain.handle('aiRemoveToolAccount', async (event, provider, account) => {
     requireProjectWindow(event);
     const which = toolAccountOf({ account });
     return runAIToolTask(event, provider, async ({ signal }) => {
         await aiProviderRegistry.removeToolAccount({ provider, account: which, signal });
-        const { configurations } = await aiConfigurationStore.list();
-        for (const configuration of configurations) {
-            if (configuration.provider === provider && configuration.toolAccount === which) await aiConfigurationStore.remove(configuration.uuid);
-        }
+        await aiConfigurationStore.forgetToolAccount(provider, which);
     });
+});
+// Which account the person asks with (`kind` 'last'), or confidential projects use ('confidential'); kept by the app.
+ipcMain.handle('aiSetToolAccountChoice', async (event, provider, kind, account) => {
+    requireProjectWindow(event);
+    return aiConfigurationStore.setToolAccountChoice(String(provider ?? ''), String(kind ?? ''), account === null ? null : toolAccountOf({ account }) ?? null);
 });
 // How much of the plan's limits is used, as the tool says (Claude Code's /usage, which asks the model nothing).
 ipcMain.handle('aiPlanUsage', async (event, provider, account) => {
@@ -3764,7 +3754,7 @@ function requestWithAlternatives(request, alternatives) {
     return `${request}${text}`;
 }
 
-ipcMain.handle('aiGenerateProposal', async (event, { requestUuid, configurationUuid, request, context, history, repair, reference, alternatives }) => {
+ipcMain.handle('aiGenerateProposal', async (event, { requestUuid, configurationUuid, request, context, history, repair, reference, alternatives, account }) => {
     requireProjectWindow(event);
     if (typeof requestUuid !== 'string' || requestUuid.length > 100) throw new Error('A valid AI request identifier is required.');
     if (typeof request !== 'string' || !request.trim() || request.length > 8000) throw new Error('The AI request must contain between 1 and 8,000 characters.');
@@ -3782,6 +3772,9 @@ ipcMain.handle('aiGenerateProposal', async (event, { requestUuid, configurationU
     const key = aiRequestKey(event.sender, requestUuid);
     activeAIRequests.get(key)?.controller.abort();
     const resolved = await resolveAIConfiguration(configurationUuid);
+    // The account of the tool this request runs as (Claude's), as the panel chose it; the provider refuses one it does not keep.
+    const toolAccount = toolAccountOf({ account });
+    if (toolAccount) resolved.configuration = { ...resolved.configuration, toolAccount };
     const controller = new AbortController();
     let expiredBecause = null;
     // The configuration's timeout is how long the model may stay silent, not how long the whole request

@@ -29,7 +29,7 @@ import { editProjectProperties, editSaveOwnership, showOwnershipDefaults } from 
 import { createSettingsSheet } from './settingsSheet.mjs';
 import { createLocalModelsSection } from './localModelsSection.mjs';
 import { createAssistantSignInSection } from './assistantSignInSection.mjs';
-import { createAssistantToolsSection } from './assistantToolsSection.mjs';
+import { createAssistantToolsSection, toolAccountName } from './assistantToolsSection.mjs';
 import { createAssistantPanelLayout } from './assistantPanelLayout.mjs';
 import { describeModelDiff, diffModels } from '../modelDiff.mjs';
 import { addUsage, describeUsage, shortUsage } from '../assistantUsage.mjs';
@@ -11825,9 +11825,11 @@ function renderAssistantTranscript() {
         const versionText = turn.versions?.length > 1 ? `version ${(turn.version ?? 0) + 1} of ${turn.versions.length}${versionModel ? `, from ${versionModel}` : ''}` : '';
         // A large model described in part says so, and how to have more of it described in full.
         const describedText = turn.described ? `${turn.described.nodesInFull} of ${turn.described.nodes} nodes described in full` : '';
+        // Which account answered, for a tool with several (the version says it, when versions came from more than one).
+        const accountText = turn.model?.account && !versionModel ? `as ${turn.model.account}` : '';
         if (turn.reusedFrom) item.append(assistantReusedCaption(turn, index));
-        else if (turn.usage || versionText || describedText) {
-            const caption = Object.assign(document.createElement('p'), { className: 'assistantTranscriptUsage', textContent: [versionText, describedText, describeUsage(turn.usage, turn.provider)].filter(Boolean).join(' · ') });
+        else if (turn.usage || versionText || describedText || accountText) {
+            const caption = Object.assign(document.createElement('p'), { className: 'assistantTranscriptUsage', textContent: [versionText, accountText, describedText, describeUsage(turn.usage, turn.provider)].filter(Boolean).join(' · ') });
             if (describedText) caption.title = 'This model is large, so the assistant was told in full only about the nodes this request names or that are selected on the canvas, and those next to them; the rest by name. Name or select what a request is about to have it described in full.';
             item.append(caption);
         }
@@ -11859,8 +11861,10 @@ const assistantOutcomeKind = (outcome) => {
 };
 
 function assistantTurnContext(configuration = activeConfigurationRecord()) {
+    // The account it asked as, for a tool with several (its email), so the conversation says which answered.
+    const account = assistantAccountsOf(configuration).length > 1 ? assistantChosenAccount(configuration)?.account ?? '' : '';
     return {
-        model: { configuration: configuration?.name ?? '', provider: configuration?.provider ?? '', model: configuration?.model ?? '' },
+        model: { configuration: configuration?.name ?? '', provider: configuration?.provider ?? '', model: configuration?.model ?? '', ...(account ? { account } : {}) },
         project: { title: $('.documentTitle').textContent || 'Untitled', path: currentProjectPath ?? '' }
     };
 }
@@ -11887,7 +11891,9 @@ async function assistantRequestKey(request, summary, history, reference) {
     const configuration = activeConfigurationRecord();
     const asked = JSON.stringify({
         request, summary, history, reference: reference ? { summary: reference.summary, assumptions: reference.assumptions, operations: reference.operations } : null,
-        configuration: $('#assistantConfiguration').value, provider: configuration?.provider ?? '', model: configuration?.model ?? ''
+        configuration: $('#assistantConfiguration').value, provider: configuration?.provider ?? '', model: configuration?.model ?? '',
+        // An answer given to one account is not shown again for another (each may be under other terms).
+        account: assistantChosenAccount(configuration)?.id ?? ''
     });
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(asked));
     return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -14934,21 +14940,87 @@ async function refreshAssistantConfigurations() {
 // How much of the plan's limits is used, under the prompt, while a tool that can say (Claude through Claude Code) answers:
 // read when the panel opens, when the model changes, and after each request, at most once a minute unless `force`d (a request
 // just used some). Reading runs the tool's own /usage, which asks the model nothing.
-let assistantPlanUsageRead = { configuration: '', at: 0, pending: false };
+let assistantPlanUsageRead = { key: '', at: 0, pending: false };
 async function refreshAssistantPlanUsage({ force = false } = {}) {
     const box = $('#assistantPlanUsage');
     const configuration = activeConfigurationRecord();
     if (!configuration || !window.aiProviders?.planUsage || !assistantVendorToolProviders.has(configuration.provider)) { box.hidden = true; return; }
-    const fresh = assistantPlanUsageRead.configuration === configuration.uuid && Date.now() - assistantPlanUsageRead.at < 60_000;
+    await assistantToolsFound();
+    renderAssistantAccountChoice();
+    // The limits of the account the panel asks with (Claude keeps one sign-in for each account).
+    const account = assistantChosenAccount(configuration)?.id;
+    const key = `${configuration.uuid}|${account ?? ''}`;
+    const fresh = assistantPlanUsageRead.key === key && Date.now() - assistantPlanUsageRead.at < 60_000;
     if (assistantPlanUsageRead.pending || (fresh && !force)) return;
     assistantPlanUsageRead.pending = true;
-    // The limits of the account this model uses (Claude keeps one sign-in for each account).
-    const value = await window.aiProviders.planUsage(configuration.provider, configuration.toolAccount || undefined).catch(() => null);
-    assistantPlanUsageRead = { configuration: configuration.uuid, at: Date.now(), pending: false };
-    if (activeConfigurationRecord()?.uuid !== configuration.uuid) return;
-    box.hidden = !value;
-    if (value) box.replaceChildren(Object.assign(document.createElement('span'), { className: 'assistantPlanUsageTitle', textContent: 'Your plan' }), planUsageMeters(value, { compact: true }));
+    const value = await (account ? window.aiProviders.planUsage(configuration.provider, account) : window.aiProviders.planUsage(configuration.provider)).catch(() => null);
+    assistantPlanUsageRead = { key, at: Date.now(), pending: false };
+    if (activeConfigurationRecord()?.uuid !== configuration.uuid || (assistantChosenAccount(configuration)?.id ?? undefined) !== account) return;
+    const meters = $('#assistantPlanMeters');
+    meters.replaceChildren(...(value ? [Object.assign(document.createElement('span'), { className: 'assistantPlanUsageTitle', textContent: 'Your plan' }), planUsageMeters(value, { compact: true })] : []));
+    box.hidden = !value && $('#assistantAccountChoice').hidden;
 }
+
+// ---- Which account the assistant asks with, for a tool that keeps several (Claude's): chosen on the line under the prompt,
+// kept by the app, never in a project. Chosen in this window it stays chosen; otherwise a project marked confidential asks
+// with the account Settings names for those, and any other with the account chosen last, or the first signed in.
+let assistantTools = { tools: [], at: 0, pending: null };
+async function assistantToolsFound({ force = false } = {}) {
+    if (!window.aiProviders?.detectTools) return [];
+    if (!force && Date.now() - assistantTools.at < 60_000) return assistantTools.tools;
+    assistantTools.pending ??= window.aiProviders.detectTools().catch(() => [])
+        .then((tools) => { assistantTools = { tools: Array.isArray(tools) ? tools : [], at: Date.now(), pending: null }; return assistantTools.tools; });
+    return assistantTools.pending;
+}
+let assistantAccountPicked = null; // { provider, account }: chosen in this window
+const assistantToolOf = (configuration) => assistantTools.tools.find((tool) => tool.provider === configuration?.provider && tool.multipleAccounts);
+const assistantAccountsOf = (configuration) => assistantToolOf(configuration)?.accounts ?? [];
+function assistantChosenAccount(configuration = activeConfigurationRecord()) {
+    const accounts = assistantAccountsOf(configuration).filter((account) => account.signedIn === true);
+    if (!accounts.length) return null;
+    const choices = assistantConfigurationCatalog.toolAccountChoices?.[configuration.provider] ?? {};
+    const candidates = [
+        assistantAccountPicked?.provider === configuration.provider ? assistantAccountPicked.account : null,
+        projectOwnership?.confidential === true ? choices.confidential : null,
+        choices.last
+    ];
+    return candidates.map((id) => accounts.find((account) => account.id === id)).find(Boolean) ?? accounts[0];
+}
+// Whether the account asked with is the one confidential projects use, by that rule rather than chosen here.
+const assistantAccountByConfidentialRule = (configuration, chosen) => projectOwnership?.confidential === true && !(assistantAccountPicked?.provider === configuration?.provider)
+    && assistantConfigurationCatalog.toolAccountChoices?.[configuration.provider]?.confidential === chosen?.id;
+function renderAssistantAccountChoice() {
+    const configuration = activeConfigurationRecord();
+    const tool = assistantToolOf(configuration);
+    const accounts = assistantAccountsOf(configuration);
+    const label = $('#assistantAccountChoice');
+    label.hidden = accounts.length < 2;
+    $('#assistantAccountNote').hidden = true;
+    if (label.hidden) return;
+    const chosen = assistantChosenAccount(configuration);
+    const select = $('#assistantAccount');
+    select.replaceChildren(...accounts.map((account) => {
+        const option = new Option(toolAccountName(tool, account, accounts), account.id);
+        option.disabled = account.signedIn !== true;
+        return option;
+    }));
+    select.value = chosen?.id ?? '';
+    select.disabled = Boolean(assistantGenerationController);
+    const byRule = assistantAccountByConfidentialRule(configuration, chosen);
+    $('#assistantAccountNote').hidden = !byRule;
+    $('#assistantAccountNote').textContent = byRule ? 'for confidential projects' : '';
+    $('#assistantPlanUsage').hidden = false;
+}
+$('#assistantAccount').addEventListener('change', async () => {
+    const configuration = activeConfigurationRecord();
+    const account = $('#assistantAccount').value;
+    if (!configuration || !account) return;
+    // Another account from the next request on; the conversation goes on as it is.
+    assistantAccountPicked = { provider: configuration.provider, account };
+    const choices = await window.aiProviders.setToolAccountChoice(configuration.provider, 'last', account).catch(() => null);
+    if (choices) assistantConfigurationCatalog = { ...assistantConfigurationCatalog, toolAccountChoices: choices };
+    refreshAssistantPlanUsage({ force: true });
+});
 // The providers whose own tool can say how much of the plan is used.
 const assistantVendorToolProviders = new Set(['claudeCode']);
 
@@ -15252,11 +15324,14 @@ const assistantToolsSection = createAssistantToolsSection({
     configurations: () => assistantConfigurationCatalog.configurations ?? [],
     activeUuid: () => activeAssistantConfigurationUuid,
     use: useAssistantConfiguration,
-    // An account removed with the models that used it: the lists are read again.
+    choices: () => assistantConfigurationCatalog.toolAccountChoices ?? {},
+    // An account removed, or the confidential projects' account chosen: the lists and the panel's account choice are read again.
     changed: async () => {
+        assistantTools.at = 0;
         await refreshAssistantConfigurations();
         renderAssistantConfigurationList();
         assistantSignInSection.render();
+        refreshAssistantPlanUsage({ force: true });
     }
 });
 
@@ -15448,7 +15523,7 @@ async function requestAssistantProposal() {
         if (controller.signal.aborted) return { valid: false, cancelled: true };
         const reusedFrom = earlier ? { conversationId: earlier.conversationId, turnId: earlier.turnId, createdAt: earlier.createdAt } : null;
         const response = earlier ? structuredClone(earlier.reply) : await window.aiProviders.generateProposal(
-            requestUuid, $('#assistantConfiguration').value, request, summary, history, undefined, reference ?? undefined, { onUsage }
+            requestUuid, $('#assistantConfiguration').value, request, summary, history, undefined, reference ?? undefined, { onUsage, account: assistantChosenAccount()?.id }
         );
         if (controller.signal.aborted) return { valid: false, cancelled: true };
         // Clear the prompt only once a response has actually arrived, not before sending --
@@ -15479,7 +15554,7 @@ async function requestAssistantProposal() {
         startAssistantProgress(repairUuid, request);
         const fixed = await window.aiProviders.generateProposal(
             repairUuid, $('#assistantConfiguration').value, request, assistantModelSummary({ request, reference }), assistantModelHistory(assistantTurnHistory.slice(0, -1)),
-            { error: preview.error.slice(0, 4000), proposal: response }, reference ?? undefined, { onUsage }
+            { error: preview.error.slice(0, 4000), proposal: response }, reference ?? undefined, { onUsage, account: assistantChosenAccount()?.id }
         );
         if (controller.signal.aborted) return { valid: false, cancelled: true };
         stopAssistantProgress();
@@ -15565,7 +15640,8 @@ function assistantVersionModelLabel(version) {
     const model = version?.model;
     if (!model) return '';
     const configuration = assistantConfigurationCatalog.configurations.find((item) => item.name === model.configuration && item.provider === model.provider);
-    return configuration ? assistantConfigurationLabel(configuration) : (model.configuration || [model.provider, model.model].filter(Boolean).join(' · '));
+    const name = configuration ? assistantConfigurationLabel(configuration) : (model.configuration || [model.provider, model.model].filter(Boolean).join(' · '));
+    return model.account ? `${name} (${model.account})` : name;
 }
 
 // A turn's versions came from more than one model: each version then says which.
@@ -15611,7 +15687,7 @@ async function regenerateAssistantProposal(note = '', configurationUuid = $('#as
     const history = assistantModelHistory(assistantTurnHistory.slice(0, assistantTurnHistory.indexOf(turn)));
     const configuration = chosen?.uuid ?? configurationUuid;
     const alternatives = { earlier: versions.map((version) => version.reply).filter((reply) => reply?.responseKind === 'proposal'), note: note.trim() };
-    const ask = (uuid, repair) => window.aiProviders.generateProposal(uuid, configuration, turn.request, summary, history, repair, turn.referenceSource ?? undefined, { onUsage, alternatives });
+    const ask = (uuid, repair) => window.aiProviders.generateProposal(uuid, configuration, turn.request, summary, history, repair, turn.referenceSource ?? undefined, { onUsage, alternatives, account: assistantChosenAccount(chosen)?.id });
     // Back to the version that was on screen, after a cancel or a failure, with what went wrong said under it.
     const restore = async (message = '') => {
         if (used) updateAssistantTurnOutcome(turn, turn.outcome, { usage: addUsage(turn.usage ?? null, used) });

@@ -79,17 +79,7 @@ export function createAIProviderRegistry(providers = []) {
             if (typeof provider?.signOutOfTool !== 'function') throw new AIProviderRegistryError('That tool cannot be signed out of from Konjugate.', 'signOutUnavailable');
             return provider.signOutOfTool({ signal, account });
         },
-        // Another account for a tool that keeps several (Claude's): { id }; renamed; or forgotten, signed out first.
-        async addToolAccount({ provider: id, label }) {
-            const provider = registry.get(id);
-            if (typeof provider?.addAccount !== 'function') throw new AIProviderRegistryError('That tool keeps one account in Konjugate.', 'accountsUnavailable');
-            return provider.addAccount({ label });
-        },
-        async renameToolAccount({ provider: id, account, label }) {
-            const provider = registry.get(id);
-            if (typeof provider?.renameAccount !== 'function') throw new AIProviderRegistryError('That tool keeps one account in Konjugate.', 'accountsUnavailable');
-            return provider.renameAccount({ account, label });
-        },
+        // Forgets one of a tool's accounts (Claude's), signed out first.
         async removeToolAccount({ provider: id, account, signal }) {
             const provider = registry.get(id);
             if (typeof provider?.removeAccount !== 'function') throw new AIProviderRegistryError('That tool keeps one account in Konjugate.', 'accountsUnavailable');

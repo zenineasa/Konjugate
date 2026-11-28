@@ -24,7 +24,7 @@ export function conversationMarkdown(conversation, { exportedAt = Date.now(), fo
     lines.push('');
     conversation.turns.forEach((turn, index) => {
         lines.push(`## ${index + 1}. ${inline(turn.request).slice(0, 120) || 'Request'}`, '');
-        const model = [turn.model?.configuration, turn.model?.model && turn.model.model !== 'default' ? turn.model.model : ''].filter(Boolean).join(', ');
+        const model = [turn.model?.configuration, turn.model?.model && turn.model.model !== 'default' ? turn.model.model : '', turn.model?.account ? `as ${inline(turn.model.account)}` : ''].filter(Boolean).join(', ');
         lines.push(`*${[formatTime(turn.createdAt), turn.project?.title ? `project “${inline(turn.project.title)}”` : '', model].filter(Boolean).join(' · ')}*`, '');
         if (turn.request && inline(turn.request).length > 120) lines.push(escapeText(turn.request), '');
         if (turn.reference?.summary) lines.push(`About an earlier proposal: ${inline(turn.reference.summary)}`, '');
@@ -42,7 +42,7 @@ export function conversationMarkdown(conversation, { exportedAt = Date.now(), fo
             const chosen = (turn.version ?? 0) + 1;
             lines.push(`Regenerated: ${turn.versions.length} versions, version ${chosen} ${kind === 'applied' ? 'applied' : 'kept'}.`, '');
             // Which model gave each, when more than one did (Try with…).
-            const modelOf = (version) => inline(version.model?.configuration || [version.model?.provider, version.model?.model].filter(Boolean).join(' · '));
+            const modelOf = (version) => inline([version.model?.configuration || [version.model?.provider, version.model?.model].filter(Boolean).join(' · '), version.model?.account ? `(${version.model.account})` : ''].filter(Boolean).join(' '));
             const mixed = new Set(turn.versions.map(modelOf)).size > 1;
             turn.versions.forEach((version, at) => {
                 const said = version.note ? ` (asked: “${inline(version.note)}”)` : '';

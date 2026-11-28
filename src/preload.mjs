@@ -410,11 +410,10 @@ contextBridge.exposeInMainWorld('aiProviders', {
     cancelToolTask: () => invokePlainly('aiCancelToolTask'),
     // Signing Konjugate's own sign-in of a tool out; `{ thenSignIn: true }` signs in again at once, to switch account.
     signOutOfTool: (provider, options = {}) => invokePlainly('aiSignOutOfTool', provider, { thenSignIn: Boolean(options?.thenSignIn), ...(options?.account ? { account: options.account } : {}) }),
-    // A tool's further accounts (Claude's, each signed in to separately): added and signed in to, renamed, or removed with the
-    // configurations that used it. `account` in the options above picks one; the first when not given.
-    addToolAccount: (provider, options = {}) => invokePlainly('aiAddToolAccount', provider, { label: options?.label ?? '' }),
-    renameToolAccount: (provider, account, label) => invokePlainly('aiRenameToolAccount', provider, account, label),
+    // A tool's accounts (Claude's, each signed in to separately): signInWithTool without `account` adds one; this forgets one.
     removeToolAccount: (provider, account) => invokePlainly('aiRemoveToolAccount', provider, account),
+    // The account the person asks with ('last') or confidential projects use ('confidential'), or null to forget it.
+    setToolAccountChoice: (provider, kind, account) => invokePlainly('aiSetToolAccountChoice', provider, kind, account),
     // How much of a subscription's limits is used: { windows: [{ label, percent, resets }], summary } or null.
     planUsage: (provider, account) => invokePlainly('aiPlanUsage', provider, account),
     // What an install or a sign-in is printing: { provider, line }.
@@ -423,7 +422,7 @@ contextBridge.exposeInMainWorld('aiProviders', {
     // `reference` ({ summary, assumptions, operations }), when given, is an earlier proposal for the model to adapt (Ask about this).
     // `options.onUsage(usage)` is told what the request used (src/assistantUsage.mjs), whether it is answered or fails.
     generateProposal: async (requestUuid, configurationUuid, request, context, history, repair, reference, options = {}) => {
-        const result = await invokePlainly('aiGenerateProposal', { requestUuid, configurationUuid, request, context, history, repair, reference, alternatives: options?.alternatives ?? null });
+        const result = await invokePlainly('aiGenerateProposal', { requestUuid, configurationUuid, request, context, history, repair, reference, alternatives: options?.alternatives ?? null, ...(options?.account ? { account: options.account } : {}) });
         options?.onUsage?.(result.usage ?? null);
         if (result.ok) return result.proposal;
         if (result.error?.code === 'requestCancelled') throw new DOMException(result.error.message, 'AbortError');

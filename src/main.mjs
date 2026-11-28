@@ -3707,7 +3707,7 @@ ipcMain.handle('aiRemoveToolAccount', async (event, provider, account) => {
 // Which account the person asks with (`kind` 'last'), or confidential projects use ('confidential'); kept by the app.
 ipcMain.handle('aiSetToolAccountChoice', async (event, provider, kind, account) => {
     requireProjectWindow(event);
-    return aiConfigurationStore.setToolAccountChoice(String(provider ?? ''), String(kind ?? ''), account === null ? null : toolAccountOf({ account }) ?? null);
+    return aiConfigurationStore.setToolAccountChoice(String(provider ?? ''), String(kind ?? ''), account === null ? null : kind === 'model' ? String(account ?? '').slice(0, 80) : toolAccountOf({ account }) ?? null);
 });
 // How much of the plan's limits is used, as the tool says (Claude Code's /usage, which asks the model nothing).
 ipcMain.handle('aiPlanUsage', async (event, provider, account) => {
@@ -3754,7 +3754,7 @@ function requestWithAlternatives(request, alternatives) {
     return `${request}${text}`;
 }
 
-ipcMain.handle('aiGenerateProposal', async (event, { requestUuid, configurationUuid, request, context, history, repair, reference, alternatives, account }) => {
+ipcMain.handle('aiGenerateProposal', async (event, { requestUuid, configurationUuid, request, context, history, repair, reference, alternatives, account, model }) => {
     requireProjectWindow(event);
     if (typeof requestUuid !== 'string' || requestUuid.length > 100) throw new Error('A valid AI request identifier is required.');
     if (typeof request !== 'string' || !request.trim() || request.length > 8000) throw new Error('The AI request must contain between 1 and 8,000 characters.');
@@ -3775,6 +3775,8 @@ ipcMain.handle('aiGenerateProposal', async (event, { requestUuid, configurationU
     // The account of the tool this request runs as (Claude's), as the panel chose it; the provider refuses one it does not keep.
     const toolAccount = toolAccountOf({ account });
     if (toolAccount) resolved.configuration = { ...resolved.configuration, toolAccount };
+    // The model chosen in the panel for a vendor tool (Claude's), in place of the configuration's, for this request.
+    if (typeof model === 'string' && /^[a-z0-9][a-z0-9.\-]{0,79}$/.test(model)) resolved.configuration = { ...resolved.configuration, model };
     const controller = new AbortController();
     let expiredBecause = null;
     // The configuration's timeout is how long the model may stay silent, not how long the whole request

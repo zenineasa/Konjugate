@@ -10,6 +10,7 @@ import { renameRetrying } from './renameRetrying.mjs';
 export const aiConfigurationStoreVersion = 2;
 const retiredProviders = new Set(['localDemonstration']);
 const providerPattern = /^[a-z][A-Za-z0-9]*$/;
+const toolModelPattern = /^[a-z0-9][a-z0-9.\-]{0,79}$/;
 const toolAccountPattern = /^(default|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -170,8 +171,10 @@ export function createAIConfigurationStore({ directory, credentialVault, uuidFac
         // chosen, and `confidential`, the one confidential projects use. `account` null forgets that choice.
         async setToolAccountChoice(provider, kind, account) {
             await initialize();
-            if (!providerPattern.test(provider ?? '') || !['last', 'confidential'].includes(kind)) throw new AIConfigurationError('That account choice is not one Konjugate keeps.');
-            if (account !== null && !toolAccountPattern.test(account ?? '')) throw new AIConfigurationError('That account is not one Konjugate keeps.');
+            if (!providerPattern.test(provider ?? '') || !['last', 'confidential', 'model'].includes(kind)) throw new AIConfigurationError('That account choice is not one Konjugate keeps.');
+            // `model`: the vendor tool's model chosen in the panel (Claude's 'fable', 'opus'…), in place of the configuration's.
+            const pattern = kind === 'model' ? toolModelPattern : toolAccountPattern;
+            if (account !== null && !pattern.test(account ?? '')) throw new AIConfigurationError(kind === 'model' ? 'That model name is not one Konjugate can pass on.' : 'That account is not one Konjugate keeps.');
             const choices = { ...(state.toolAccountChoices ?? {}) };
             const forProvider = { ...(choices[provider] ?? {}) };
             if (account === null) delete forProvider[kind];

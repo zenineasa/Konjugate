@@ -212,6 +212,10 @@ A large model is not described whole with every request. The assistant is told i
 
 The instructions Konjugate sends are the same for every request and come first, so providers that cache a repeated start of a prompt (Anthropic, OpenAI, Gemini) charge less for them after the first request; where the provider enforces the response's format, the format's description is not sent a second time.
 
+## Choosing the Claude model
+
+When Claude answers, the line under the prompt starts with **Model**: Default for your plan, Fable, Opus, Sonnet or Haiku. Each name is passed to Claude Code, which runs the latest model of that kind, so the list does not need updating with each release. Your plan decides which models it offers. The model chosen asks from the next request on and is remembered by the app. It begins as the model set in that Claude model's settings. Choosing another model, or another of your models in the panel's menu, does not end the conversation: the next request goes to the new model, and the line under each turn names the model that answered whenever a conversation has more than one.
+
 ## Choosing the account
 
 When Claude answers and Konjugate keeps more than one Claude account, the line under the prompt shows **As** and a menu of the accounts, next to that account's plan limits. The request goes to the account shown. It begins as the account you chose last. In a project marked confidential, it begins as the account Settings names under **Confidential projects use**, and says "for confidential projects". You can change it at any time, even partway through a conversation: the next request goes to the other account, and the conversation carries on, because each request sends the recent turns with it. The line under each turn says which account answered ("as me@work.example"), and so does the exported conversation. An earlier answer is reused only for the same account. The first request after changing account is not helped by the provider's cache, which belongs to each account. An account that is signed out is listed but cannot be chosen; sign it in again in Settings.

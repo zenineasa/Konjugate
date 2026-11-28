@@ -1194,8 +1194,10 @@ export async function runInteractionTests(driver) {
             { kind: 'week', label: 'Week', percent: 81, resets: 'Dec 2 at 3:30am' }
         ] }));
         // The work account's plan has reached its limit; the personal one answers (with a question, which needs no engine).
+        const modelsAsked = [];
         ipcMain.handle('aiGenerateProposal', async (_event, payload) => {
             asked.push(payload.account ?? null);
+            modelsAsked.push(payload.model ?? null);
             if (payload.account === work) return { ok: false, error: { message: 'This Claude account\'s usage limit is reached; it resets Dec 2 at 3:30am.', code: 'planLimitReached' }, usage: null };
             return { ok: true, proposal: { responseKind: 'clarification', question: 'Which battery should the heat sink connect to?', suggestions: ['Battery module'] }, usage: null };
         });
@@ -1252,6 +1254,11 @@ export async function runInteractionTests(driver) {
             await evaluate(window, `(() => { const select = document.querySelector('#assistantAccount'); select.value = ${JSON.stringify(work)}; select.dispatchEvent(new Event('change')); })()`);
             await waitFor(window, `window.aiProviders.listConfigurations().then((list) => list.toolAccountChoices?.claudeCode?.last === ${JSON.stringify(work)})`, 'The account chosen was not kept.');
             assert.ok(usageAsked.includes(work));
+            // Which Claude model asks is chosen on the same line, Fable among them.
+            await waitFor(window, `document.querySelector('#assistantModelChoice')?.checkVisibility()`, 'The panel offered no choice of Claude model.');
+            assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#assistantModel option')].map((option) => option.value)`), ['default', 'fable', 'opus', 'sonnet', 'haiku']);
+            await evaluate(window, `(() => { const select = document.querySelector('#assistantModel'); select.value = 'fable'; select.dispatchEvent(new Event('change')); })()`);
+            await waitFor(window, `window.aiProviders.listConfigurations().then((list) => list.toolAccountChoices?.claudeCode?.model === 'fable')`, 'The model chosen was not kept.');
             // A request asks as the account chosen. Its plan's limit is reached: when it resets is said, Try again waits for
             // it, and Ask with another model offers the other account, which answers and asks from then on.
             await evaluate(window, `(() => { document.querySelector('#assistantPrompt').value = 'Add a heat sink connected to the battery.'; document.querySelector('#assistantPromptForm').requestSubmit(); })()`);
@@ -1267,10 +1274,22 @@ export async function runInteractionTests(driver) {
             await evaluate(window, `(() => { document.querySelector('#assistantAnotherModel').value = ${JSON.stringify(`account:${personal}`)}; document.querySelector('#assistantAnotherModelForm').requestSubmit(); })()`);
             await waitFor(window, `!document.querySelector('#assistantClarification').hidden`, 'The other account was not asked.');
             assert.deepEqual(asked.slice(-1), [personal]);
+            assert.deepEqual(modelsAsked.slice(-1), ['fable'], 'The request did not ask the model chosen.');
             assert.equal(await evaluate(window, `document.querySelector('#assistantFailureActions').hidden`), true);
             await waitFor(window, `document.querySelector('#assistantAccount').value === ${JSON.stringify(personal)}`, 'The account asked with was not the panel\'s from then on.');
             assert.match(await evaluate(window, `document.querySelector('.assistantTranscriptTurn:last-child .assistantTranscriptUsage')?.textContent ?? ''`), /as person@example\.com/);
             await evaluate(window, `document.querySelector('#dismissAssistantClarification')?.click()`);
+            // Another model in the panel's menu: the conversation goes on.
+            const turns = await evaluate(window, `document.querySelectorAll('.assistantTranscriptTurn').length`);
+            assert.ok(turns >= 1);
+            const otherModel = before.activeConfigurationUuid;
+            if (otherModel) {
+                await evaluate(window, `(() => { const select = document.querySelector('#assistantConfiguration'); select.value = ${JSON.stringify(otherModel)}; select.dispatchEvent(new Event('change')); })()`);
+                await new Promise((resolve) => setTimeout(resolve, 300));
+                assert.equal(await evaluate(window, `document.querySelectorAll('.assistantTranscriptTurn').length`), turns, 'Changing model ended the conversation.');
+                assert.equal(await evaluate(window, `document.querySelector('#assistantModelChoice').hidden`), true, 'A model with no choice of its own showed one.');
+                await evaluate(window, `(() => { const select = document.querySelector('#assistantConfiguration'); select.value = ${JSON.stringify(made.uuid)}; select.dispatchEvent(new Event('change')); })()`);
+            }
 
             // Removed, after asking: its row goes, and it is no one's choice.
             await openSettings();
@@ -1280,7 +1299,7 @@ export async function runInteractionTests(driver) {
             await evaluate(window, `document.querySelector('#settingsClose').click()`);
         } finally {
             for (const [channel, handler] of saved) { ipcMain.removeHandler(channel); handlers.set(channel, handler); }
-            for (const kind of ['last', 'confidential']) await evaluate(window, `window.aiProviders.setToolAccountChoice('claudeCode', '${kind}', null)`).catch(() => {});
+            for (const kind of ['last', 'confidential', 'model']) await evaluate(window, `window.aiProviders.setToolAccountChoice('claudeCode', '${kind}', null)`).catch(() => {});
             const after = await evaluate(window, `window.aiProviders.listConfigurations()`);
             for (const configuration of after.configurations) {
                 if (!before.configurations.some((item) => item.uuid === configuration.uuid)) await evaluate(window, `window.aiProviders.removeConfiguration(${JSON.stringify(configuration.uuid)})`);

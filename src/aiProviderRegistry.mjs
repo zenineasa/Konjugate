@@ -26,10 +26,13 @@ export function createAIProviderRegistry(providers = []) {
             // `signIn`: whether a person can sign in to it in their browser instead of pasting a key, described by
             // `vendorTool`: the vendor's own tool it runs ('claude', 'copilot'), which signs in by itself and has no endpoint or key.
             // `signInDescription`; `signInOnly` when a key cannot be typed in for it (ChatGPT plan usage). `keyPage`: where its keys are made, for a person who will paste one, offered as `keyPageLabel`.
-            return [...registry.values()].map(({ id, name, defaultEndpoint = '', defaultTimeoutSeconds = 60, credentialRequired = false, locality = 'local', reasoningSetting = false, signIn, signInOnly = false, signInDescription = '', keyPage = '', keyPageLabel = '', vendorTool = '' }) => ({
+            return [...registry.values()].map(({ id, name, defaultEndpoint = '', defaultTimeoutSeconds = 60, credentialRequired = false, locality = 'local', reasoningSetting = false, signIn, signInOnly = false, signInDescription = '', keyPage = '', keyPageLabel = '', vendorTool = '', knownModels = null }) => ({
                 id, name, defaultEndpoint, defaultTimeoutSeconds, credentialRequired, locality, reasoningSetting,
                 signIn: typeof signIn === 'function', signInOnly, signInDescription, keyPage, keyPageLabel: keyPage ? keyPageLabel || `Get a key from ${name} ›` : '',
-                vendorTool
+                vendorTool,
+                // A provider's own fixed list of models ({ id, name }), to choose from where the model is asked (Claude's); null when
+                // its models are only known by asking it.
+                models: Array.isArray(knownModels) ? knownModels.map(({ id: model, name: label }) => ({ id: model, name: label })) : null
             }));
         },
         // Signs in to a provider in the person's browser; resolves to { credential, account? }. `openExternal` opens the browser,

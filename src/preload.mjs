@@ -422,7 +422,7 @@ contextBridge.exposeInMainWorld('aiProviders', {
     // `reference` ({ summary, assumptions, operations }), when given, is an earlier proposal for the model to adapt (Ask about this).
     // `options.onUsage(usage)` is told what the request used (src/assistantUsage.mjs), whether it is answered or fails.
     generateProposal: async (requestUuid, configurationUuid, request, context, history, repair, reference, options = {}) => {
-        const result = await invokePlainly('aiGenerateProposal', { requestUuid, configurationUuid, request, context, history, repair, reference, alternatives: options?.alternatives ?? null, ...(options?.account ? { account: options.account } : {}) });
+        const result = await invokePlainly('aiGenerateProposal', { requestUuid, configurationUuid, request, context, history, repair, reference, alternatives: options?.alternatives ?? null, ...(options?.account ? { account: options.account } : {}), ...(options?.model ? { model: options.model } : {}) });
         options?.onUsage?.(result.usage ?? null);
         if (result.ok) return result.proposal;
         // What went wrong, as data: an error's own fields do not cross into the page, only its message.

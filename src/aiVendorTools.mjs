@@ -181,6 +181,14 @@ export function claudeCodeSchema(operationSchema) {
     };
 }
 
+const claudeCodeModels = Object.freeze([
+    { id: 'default', name: 'Default for your plan' },
+    { id: 'fable', name: 'Claude Fable' },
+    { id: 'opus', name: 'Claude Opus' },
+    { id: 'sonnet', name: 'Claude Sonnet' },
+    { id: 'haiku', name: 'Claude Haiku' }
+]);
+
 // An account's id: 'default' for the first (configDirectory), a UUID for each added one (a folder of accountsDirectory).
 export const defaultToolAccount = 'default';
 const accountIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -331,15 +339,12 @@ function claudeCodeProvider({ runner, configDirectory = null, accountsDirectory 
                 return { installed: true, signedIn: null };
             }
         },
-        // Claude Code's own model names; "default" leaves the choice to Claude Code and the plan.
+        // Claude Code's own model names (`--model`), each the latest of its kind, so the list does not age with each release;
+        // "default" leaves the choice to Claude Code and the plan. Which a plan offers is the plan's.
+        knownModels: claudeCodeModels,
         async listModels() {
             await executable();
-            return [
-                { id: 'default', name: 'Default for your plan' },
-                { id: 'opus', name: 'Claude Opus' },
-                { id: 'sonnet', name: 'Claude Sonnet' },
-                { id: 'haiku', name: 'Claude Haiku' }
-            ];
+            return claudeCodeModels.map((model) => ({ ...model }));
         },
         suggestModel: () => 'default',
         async testConnection({ configuration } = {}) {

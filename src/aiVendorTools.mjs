@@ -411,10 +411,54 @@ function claudeCodeProvider({ runner, configDirectory = null, accountsDirectory 
     };
 }
 
-function copilotProvider({ runner }) {
+// The GitHub login a Copilot CLI folder (COPILOT_HOME) is signed in as, from its config.json (`lastLoggedInUser.login`; the file
+// starts with // comments). The token itself is in the system's credential store, which Konjugate does not read. Empty when the
+// folder names none.
+export async function copilotLogin(folder) {
+    try {
+        const text = await readFile(join(folder, 'config.json'), 'utf8');
+        const said = JSON.parse(text.split('\n').filter((line) => !line.trimStart().startsWith('//')).join('\n'));
+        const login = said?.lastLoggedInUser?.login;
+        return typeof login === 'string' && /^[A-Za-z0-9-]{1,39}$/.test(login) ? login : '';
+    } catch {
+        return '';
+    }
+}
+
+// `accountsDirectory`: Konjugate's own Copilot accounts, each a COPILOT_HOME of its own, listed once its sign-in has named a
+// GitHub login. Observed with Copilot CLI 1.0.117: a folder signed in as one login runs as that login, while a folder that
+// names none runs as some login the credential store holds, so an account is only offered once it names one. Without any, the
+// Copilot CLI of the terminal is used, as before. The CLI has no command to sign out, so Remove forgets the folder and the
+// login stays in the credential store until it is revoked at GitHub.
+function copilotProvider({ runner, accountsDirectory = null, uuidFactory = randomUUID }) {
     const notInstalled = () => new AssistantProviderError('The GitHub Copilot CLI is not installed on this computer.', 'toolNotInstalled');
     const notSignedIn = () => new AssistantProviderError('GitHub Copilot is not signed in. Open a terminal, run “copilot login”, then try again.', 'toolNotSignedIn');
     const executable = async () => (await runner.find('copilot')) ?? Promise.reject(notInstalled());
+    const unknownAccount = () => new AssistantProviderError('That GitHub Copilot account is no longer kept in Konjugate. Choose another, or sign in again in Settings › Model assistant.', 'toolAccountNotFound');
+    const folderOf = (account) => {
+        if (!accountIdPattern.test(account ?? '')) throw unknownAccount();
+        return join(accountsDirectory, account);
+    };
+    // Every account kept that names a login, oldest first.
+    const accounts = async () => {
+        if (!accountsDirectory) return [];
+        const entries = await readdir(accountsDirectory, { withFileTypes: true }).catch(() => []);
+        const found = await Promise.all(entries.filter((entry) => entry.isDirectory() && accountIdPattern.test(entry.name)).map(async (entry) => {
+            const folder = join(accountsDirectory, entry.name);
+            let createdAt = 0;
+            try { createdAt = Number(JSON.parse(await readFile(join(folder, accountFile), 'utf8')).createdAt) || 0; } catch { /* made before the file */ }
+            return { id: entry.name, folder, createdAt, login: await copilotLogin(folder) };
+        }));
+        return found.filter((item) => item.login).sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+    };
+    // The environment a request runs with: the account named, or the first kept; none kept, the terminal's Copilot CLI.
+    const ownEnv = async (account) => {
+        if (!accountsDirectory) return {};
+        const kept = await accounts();
+        const chosen = account ? kept.find((item) => item.id === account) : kept[0];
+        if (account && !chosen) throw unknownAccount();
+        return chosen ? { COPILOT_HOME: chosen.folder } : {};
+    };
     return {
         id: 'copilotCli', name: 'GitHub Copilot', defaultEndpoint: '', defaultTimeoutSeconds: 180,
         credentialRequired: false, locality: 'online', vendorTool: 'copilot',
@@ -422,12 +466,59 @@ function copilotProvider({ runner }) {
         installer: (platform) => copilotInstaller(platform, runner.home),
         installNotice: 'Konjugate will run GitHub\'s installer for the Copilot CLI. It installs into your own folders (~/.local/bin, or through WinGet on Windows), without administrator rights. The Copilot CLI is GitHub\'s software, under GitHub\'s terms, and needs a Copilot subscription.',
         async install({ signal, onOutput }) { return runInstaller({ runner, installer: (platform) => copilotInstaller(platform, runner.home), signal, onOutput }); },
-        async signInWithTool({ signal, onOutput }) { return runToolSignIn({ runner, path: await executable(), args: ['login', '--web-flow'], signal, onOutput }); },
+        multipleAccounts: Boolean(accountsDirectory),
+        removalNote: 'GitHub keeps the sign-in on this computer until you revoke it in your GitHub settings, under Applications.',
+        // With accounts of its own, a sign-in naming none adds one in a folder of its own ({ account }); one that does not
+        // finish, or names no login, or a login Konjugate already has, is not kept. Naming one signs it in again.
+        async signInWithTool({ signal, onOutput, account } = {}) {
+            const path = await executable();
+            if (!accountsDirectory) {
+                await runToolSignIn({ runner, path, args: ['login', '--web-flow'], signal, onOutput });
+                return { account: null };
+            }
+            if (account) {
+                const folder = folderOf(account);
+                await access(folder).catch(() => { throw unknownAccount(); });
+                await runToolSignIn({ runner, path, args: ['login', '--web-flow'], signal, onOutput, extraEnv: { COPILOT_HOME: folder } });
+                return { account };
+            }
+            const kept = await accounts();
+            const id = uuidFactory();
+            if (!accountIdPattern.test(id)) throw new Error('An account id must be a UUID.');
+            const folder = join(accountsDirectory, id);
+            await mkdir(folder, { recursive: true, mode: 0o700 });
+            await writeFile(join(folder, accountFile), JSON.stringify({ createdAt: Date.now() }), { mode: 0o600 });
+            try {
+                await runToolSignIn({ runner, path, args: ['login', '--web-flow'], signal, onOutput, extraEnv: { COPILOT_HOME: folder } });
+                const login = await copilotLogin(folder);
+                if (!login) throw new AssistantProviderError('GitHub Copilot did not say which account signed in. Try again.', 'toolSignInFailed');
+                if (kept.some((item) => item.login === login)) throw new AssistantProviderError(`Konjugate already has GitHub Copilot signed in as ${login}.`, 'toolAccountAlreadyKept');
+            } catch (error) {
+                await rm(folder, { recursive: true, force: true });
+                throw error;
+            }
+            return { account: id };
+        },
+        // Forgets an account: its folder removed. The CLI has no command to sign out, so its login stays in the credential store
+        // (removalNote says where to revoke it).
+        async removeAccount({ account }) {
+            if (!accountsDirectory) throw new AssistantProviderError('Konjugate keeps no GitHub Copilot accounts of its own here.', 'toolAccountsUnavailable');
+            const folder = folderOf(account);
+            await access(folder).catch(() => { throw unknownAccount(); });
+            await rm(folder, { recursive: true, force: true });
+            return true;
+        },
         // The Copilot CLI has no status command and keeps its login in the system's credential store, which Konjugate does not
-        // read; whether it is signed in shows when it is first used.
+        // read; Konjugate's own accounts are listed by the login their folders name. With none, whether the terminal's is signed
+        // in shows when it is first used.
         async detect() {
             const path = await runner.find('copilot');
             if (!path) return { installed: false };
+            if (accountsDirectory) {
+                const kept = (await accounts()).map((item) => ({ id: item.id, signedIn: true, account: item.login, plan: '' }));
+                if (kept.length) return { installed: true, signedIn: true, account: kept[0].account, plan: '', accounts: kept };
+                return { installed: true, signedIn: null, accounts: [] };
+            }
             return { installed: true, signedIn: null };
         },
         async listModels() {
@@ -474,7 +565,8 @@ function copilotProvider({ runner }) {
             };
             // The instructions (with the schema: nothing enforces it here) first, then the turns and the request.
             const prompt = `${assistantInstructions(operationSchema)}\n\n${historyText(history)}${requestPrompt(context, request, repair)}`;
-            const { code, stderr } = await inEmptyFolder((cwd) => runner.run(path, args, { cwd, signal, onLine, stdin: prompt, timeoutMilliseconds: 20 * 60_000 }));
+            const extraEnv = await ownEnv(configuration.toolAccount);
+            const { code, stderr } = await inEmptyFolder((cwd) => runner.run(path, args, { cwd, signal, onLine, extraEnv, stdin: prompt, timeoutMilliseconds: 20 * 60_000 }));
             if (/no authentication information|not (?:logged|signed) in|authenticate/i.test(`${stderr} ${failure}`)) throw notSignedIn();
             const exitCode = result?.exitCode ?? code;
             if (exitCode !== 0) {
@@ -489,10 +581,11 @@ function copilotProvider({ runner }) {
 // The vendor-tool providers: the person's own Claude Code and GitHub Copilot CLI.
 // `claudeConfigDirectory`: the folder that holds Konjugate's own Claude Code sign-in.
 // `claudeAccountsDirectory`: where further Claude accounts are kept, one folder each.
-export function createVendorToolProviders({ runner = createVendorToolRunner(), operationSchema, claudeConfigDirectory = null, claudeAccountsDirectory = null, uuidFactory } = {}) {
+// `copilotAccountsDirectory`: where Konjugate's own GitHub Copilot accounts are kept, one COPILOT_HOME each.
+export function createVendorToolProviders({ runner = createVendorToolRunner(), operationSchema, claudeConfigDirectory = null, claudeAccountsDirectory = null, copilotAccountsDirectory = null, uuidFactory } = {}) {
     if (!operationSchema) throw new Error('Vendor tool providers require an operation schema.');
     return [
         claudeCodeProvider({ runner, configDirectory: claudeConfigDirectory, accountsDirectory: claudeAccountsDirectory, ...(uuidFactory ? { uuidFactory } : {}) }),
-        copilotProvider({ runner })
+        copilotProvider({ runner, accountsDirectory: copilotAccountsDirectory, ...(uuidFactory ? { uuidFactory } : {}) })
     ].map((provider) => Object.freeze({ ...provider, generateProposal: (input) => provider.generateProposal({ ...input, operationSchema }) }));
 }

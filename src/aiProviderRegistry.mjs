@@ -50,7 +50,7 @@ export function createAIProviderRegistry(providers = []) {
             return Promise.all(tools.map(async (provider) => ({
                 provider: provider.id, name: provider.name, account: '', plan: '', signedIn: null,
                 description: provider.toolDescription ?? '', installable: typeof provider.install === 'function',
-                ownSignIn: provider.ownSignIn === true, multipleAccounts: provider.multipleAccounts === true, signOutable: typeof provider.signOutOfTool === 'function', planUsage: typeof provider.planUsage === 'function',
+                ownSignIn: provider.ownSignIn === true, multipleAccounts: provider.multipleAccounts === true, removalNote: provider.removalNote ?? '', signOutable: typeof provider.signOutOfTool === 'function', planUsage: typeof provider.planUsage === 'function',
                 ...(await provider.detect().catch(() => ({ installed: false })))
             })));
         },

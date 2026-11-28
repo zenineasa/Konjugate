@@ -14947,9 +14947,15 @@ let assistantPlanUsageRead = { key: '', at: 0, pending: false };
 async function refreshAssistantPlanUsage({ force = false } = {}) {
     const box = $('#assistantPlanUsage');
     const configuration = activeConfigurationRecord();
-    if (!configuration || !window.aiProviders?.planUsage || !assistantVendorToolProviders.has(configuration.provider)) { box.hidden = true; return; }
+    if (!configuration || !assistantIsVendorTool(configuration)) { box.hidden = true; return; }
     await assistantToolsFound();
     renderAssistantAccountChoice();
+    // A tool that cannot say how much of its plan is used (Copilot) shows only its account choice.
+    if (!window.aiProviders?.planUsage || !assistantVendorToolProviders.has(configuration.provider)) {
+        $('#assistantPlanMeters').replaceChildren();
+        box.hidden = $('#assistantAccountChoice').hidden;
+        return;
+    }
     // The limits of the account the panel asks with (Claude keeps one sign-in for each account).
     const account = assistantChosenAccount(configuration)?.id;
     const key = `${configuration.uuid}|${account ?? ''}`;
@@ -15024,6 +15030,8 @@ $('#assistantAccount').addEventListener('change', async () => {
     if (choices) assistantConfigurationCatalog = { ...assistantConfigurationCatalog, toolAccountChoices: choices };
     refreshAssistantPlanUsage({ force: true });
 });
+// Whether a configuration is answered by a vendor's own tool (Claude Code, the Copilot CLI), which may keep several accounts.
+const assistantIsVendorTool = (configuration) => Boolean(assistantConfigurationCatalog.providers?.find((item) => item.id === configuration?.provider)?.vendorTool);
 // The providers whose own tool can say how much of the plan is used.
 const assistantVendorToolProviders = new Set(['claudeCode']);
 
@@ -15435,7 +15443,7 @@ function renderAssistantFailureActions(message = '') {
     retry.title = actions.retry ? 'Send the same request again, to the same model' : actions.retryReason;
     retry.classList.toggle('primary', !actions.signIn);
     $('#signInAgainAssistant').hidden = !actions.signIn;
-    $('#signInAgainAssistant').title = assistantVendorToolProviders.has(configuration?.provider) ? 'Sign this account in again, in your browser' : 'Open Settings › Model assistant to sign in again';
+    $('#signInAgainAssistant').title = assistantAccountsOf(configuration).length ? 'Sign this account in again, in your browser' : 'Open Settings › Model assistant to sign in again';
     $('#askAnotherAssistantModel').hidden = !actions.anotherModel || !assistantAnotherModelChoices().length;
     $('#assistantFailureNote').hidden = actions.kind !== 'limit';
     $('#assistantFailureNote').textContent = actions.kind === 'limit' ? `${actions.retryReason}. Meanwhile you can ask with another of your models${assistantAccountsOf(configuration).length > 1 ? ' or accounts' : ''}.` : '';
@@ -15494,7 +15502,8 @@ $('#assistantAnotherModelForm').addEventListener('submit', async (event) => {
 });
 $('#signInAgainAssistant').addEventListener('click', async () => {
     const configuration = assistantConfigurationCatalog.configurations.find((item) => item.uuid === assistantFailure?.configurationUuid);
-    if (!assistantVendorToolProviders.has(configuration?.provider)) { openSettings('assistant'); return; }
+    // A vendor tool's account signs in again here; anything else, in Settings.
+    if (!assistantAccountsOf(configuration).length) { openSettings('assistant'); return; }
     const button = $('#signInAgainAssistant');
     button.disabled = true;
     $('#assistantFailureNote').hidden = false;

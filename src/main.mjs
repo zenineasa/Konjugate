@@ -4517,7 +4517,7 @@ app.whenReady().then(async () => {
         return;
     }
     const operationSchema = JSON.parse(await readFile(join(currentDir, '..', 'schemas', 'assistantOperations.schema.json'), 'utf8'));
-    aiProviderRegistry = createAIProviderRegistry([...createRemoteAIProviders({ operationSchema }), ...createVendorToolProviders({ operationSchema, claudeConfigDirectory: join(app.getPath('userData'), 'claudeCode'), claudeAccountsDirectory: join(app.getPath('userData'), 'claudeAccounts') })]);
+    aiProviderRegistry = createAIProviderRegistry([...createRemoteAIProviders({ operationSchema }), ...createVendorToolProviders({ operationSchema, claudeConfigDirectory: join(app.getPath('userData'), 'claudeCode'), claudeAccountsDirectory: join(app.getPath('userData'), 'claudeAccounts'), copilotAccountsDirectory: join(app.getPath('userData'), 'copilotAccounts') })]);
     // Every assistant conversation, kept for the person (docs/proposals/assistantHistory.md).
     assistantHistory = createAssistantHistory({ directory: join(app.getPath('userData'), 'assistantHistory') });
     aiConfigurationStore = createAIConfigurationStore({

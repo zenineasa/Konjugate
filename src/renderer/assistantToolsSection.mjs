@@ -118,7 +118,7 @@ export function createAssistantToolsSection({ root, api, providers = () => [], c
                     : kind === 'signOut'
                         ? { text: `Signed out of ${tool.name} in Konjugate.${tool.ownSignIn ? ' Claude Code in your terminal is not affected.' : ''}`, tone: 'success' }
                         : kind === 'remove'
-                            ? { text: `That account was signed out and removed from Konjugate.${tool.ownSignIn ? ' Claude Code in your terminal is not affected.' : ''}`, tone: 'success' }
+                            ? { text: tool.removalNote ? `That account was removed from Konjugate. ${tool.removalNote}` : `That account was signed out and removed from Konjugate.${tool.ownSignIn ? ' Claude Code in your terminal is not affected.' : ''}`, tone: 'success' }
                             : twice && !nowAccount.plan
                                 ? { text: `Signed in to ${tool.name}${signedInAs}, which Konjugate already had. Remove one of them.`, tone: 'warning' }
                                 : { text: `Signed in to ${tool.name}${signedInAs}.`, tone: 'success' };
@@ -233,9 +233,9 @@ export function createAssistantToolsSection({ root, api, providers = () => [], c
                 control.append(signIn);
             }
             const remove = button('Remove', data('toolRemoveAccount'));
-            remove.title = tool.ownSignIn ? 'Sign this account out of Konjugate and forget it (your terminal stays signed in)' : 'Sign this account out and forget it';
+            remove.title = tool.removalNote ? 'Forget this account in Konjugate' : tool.ownSignIn ? 'Sign this account out of Konjugate and forget it (your terminal stays signed in)' : 'Sign this account out and forget it';
             remove.addEventListener('click', () => {
-                if (window.confirm(`Remove ${toolAccountName(tool, account)} from Konjugate? It is signed out here first.`)) runTask(tool, 'remove', account.id);
+                if (window.confirm(`Remove ${toolAccountName(tool, account)} from Konjugate? ${tool.removalNote || 'It is signed out here first.'}`)) runTask(tool, 'remove', account.id);
             });
             control.append(remove);
             const used = account.signedIn === true && planUsage.get(usageKey(tool.provider, account.id))?.value;

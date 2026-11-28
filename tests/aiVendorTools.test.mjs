@@ -54,8 +54,17 @@ const fakeCopilot = `
 const fs = require('fs');
 const args = process.argv.slice(2);
 const stdin = fs.readFileSync(0, 'utf8');
-fs.writeFileSync(process.env.FAKE_LOG, JSON.stringify({ args, stdin, cwd: process.cwd() }));
+fs.writeFileSync(process.env.FAKE_LOG, JSON.stringify({ args, stdin, cwd: process.cwd(), copilotHome: process.env.COPILOT_HOME ?? null }));
 const mode = process.env.FAKE_MODE;
+// Signing in writes the login into COPILOT_HOME's config.json, under // comments, as the real CLI does.
+if (args[0] === 'login') {
+    if (process.env.FAKE_LOGIN === 'fail') process.exit(1);
+    if (process.env.COPILOT_HOME && process.env.FAKE_GITHUB_LOGIN !== '') {
+        const login = process.env.FAKE_GITHUB_LOGIN || 'octocat';
+        fs.writeFileSync(require('path').join(process.env.COPILOT_HOME, 'config.json'), '// User settings belong in settings.json.\\n// This file is managed automatically.\\n' + JSON.stringify({ loggedInUsers: [{ host: 'https://github.com', login }], lastLoggedInUser: { host: 'https://github.com', login } }));
+    }
+    process.exit(0);
+}
 const say = (value) => process.stdout.write(JSON.stringify(value) + '\\n');
 if (mode === 'signedOut') {
     process.stderr.write('Error: No authentication information found.\\n');
@@ -86,8 +95,8 @@ async function withFakes(task) {
     }
 }
 
-const providersFor = (env, home, claudeConfigDirectory = null, claudeAccountsDirectory = null) => createVendorToolProviders({
-    operationSchema: schema, claudeConfigDirectory, claudeAccountsDirectory,
+const providersFor = (env, home, claudeConfigDirectory = null, claudeAccountsDirectory = null, copilotAccountsDirectory = null) => createVendorToolProviders({
+    operationSchema: schema, claudeConfigDirectory, claudeAccountsDirectory, copilotAccountsDirectory,
     runner: createVendorToolRunner({ env, home, platform: 'linux' })
 });
 
@@ -277,6 +286,35 @@ test('Claude accounts each have a folder and a sign-in of their own: a sign-in n
 test('A Claude plan\'s limit reached is said plainly, with when it resets', unixOnly, () => withFakes(async ({ env, root }) => {
     const [claude] = providersFor({ ...env(), FAKE_MODE: 'limit' }, root);
     await assert.rejects(claude.generateProposal(input()), (error) => error.code === 'planLimitReached' && /resets 3pm/.test(error.message));
+}));
+
+test('GitHub Copilot accounts each have a COPILOT_HOME, are listed by the login it names, run as the account named, and the same login is not kept twice', unixOnly, () => withFakes(async ({ env, root, logged }) => {
+    const folder = join(root, 'konjugate', 'copilotAccounts');
+    const [, copilot] = providersFor({ ...env(), FAKE_GITHUB_LOGIN: 'octocat' }, root, null, null, folder);
+    assert.equal(copilot.multipleAccounts, true);
+    assert.match(copilot.removalNote, /revoke it in your GitHub settings/);
+    // None yet: the terminal's Copilot CLI answers, as before.
+    assert.deepEqual(await copilot.detect(), { installed: true, signedIn: null, accounts: [] });
+    await copilot.generateProposal(input());
+    assert.equal((await logged()).copilotHome, null);
+    const { account: first } = await copilot.signInWithTool({});
+    assert.equal((await logged()).copilotHome, join(folder, first));
+    const [, other] = providersFor({ ...env(), FAKE_GITHUB_LOGIN: 'hubot' }, root, null, null, folder);
+    const { account: second } = await other.signInWithTool({});
+    assert.deepEqual((await copilot.detect()).accounts.map((item) => [item.id, item.account]), [[first, 'octocat'], [second, 'hubot']]);
+    await copilot.generateProposal(input({ configuration: { name: 'Copilot', provider: 'copilotCli', model: 'default', toolAccount: second } }));
+    assert.equal((await logged()).copilotHome, join(folder, second));
+    await copilot.generateProposal(input());
+    assert.equal((await logged()).copilotHome, join(folder, first), 'With none named, the first account did not answer.');
+    // The same login again is refused, and its folder not kept; nor is a sign-in that names no login.
+    await assert.rejects(copilot.signInWithTool({}), { code: 'toolAccountAlreadyKept' });
+    const [, nameless] = providersFor({ ...env(), FAKE_GITHUB_LOGIN: '' }, root, null, null, folder);
+    await assert.rejects(nameless.signInWithTool({}), { code: 'toolSignInFailed' });
+    assert.equal((await copilot.detect()).accounts.length, 2);
+    // Removed: forgotten here (the CLI cannot sign out).
+    await copilot.removeAccount({ account: second });
+    assert.deepEqual((await copilot.detect()).accounts.map((item) => item.account), ['octocat']);
+    await assert.rejects(copilot.generateProposal(input({ configuration: { name: 'Copilot', provider: 'copilotCli', model: 'default', toolAccount: second } })), { code: 'toolAccountNotFound' });
 }));
 
 test('A new Claude account whose sign-in does not finish is not kept', unixOnly, () => withFakes(async ({ env, root }) => {

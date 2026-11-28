@@ -1213,7 +1213,7 @@ export async function runInteractionTests(driver) {
             modelsAsked.push(payload.model ?? null);
             if (signedOutOnce) { signedOutOnce = false; return { ok: false, error: { message: 'This Claude account is not signed in for Konjugate. Sign in again, or choose another account, then try again.', code: 'toolNotSignedIn' }, usage: null }; }
             if (payload.account === work) return { ok: false, error: { message: 'This Claude account\'s usage limit is reached; it resets Dec 2 at 3:30am.', code: 'planLimitReached' }, usage: null };
-            return { ok: true, proposal: { responseKind: 'clarification', question: 'Which battery should the heat sink connect to?', suggestions: ['Battery module'] }, usage: null };
+            return { ok: true, proposal: { responseKind: 'clarification', question: 'Which battery should the heat sink connect to?', suggestions: ['Battery module'] }, usage: null, answeredBy: payload.model === 'fable' ? 'claude-fable-5-2' : 'claude-sonnet-5-5' };
         });
         const before = await evaluate(window, `window.aiProviders.listConfigurations()`);
         const openSettings = async () => {
@@ -1263,7 +1263,7 @@ export async function runInteractionTests(driver) {
             await evaluate(window, `(() => { document.querySelector('#closeAssistantPanel').click(); document.querySelector('#assistantButton').click(); })()`);
             await evaluate(window, `(() => { const select = document.querySelector('#assistantConfiguration'); select.value = ${JSON.stringify(made.uuid)}; select.dispatchEvent(new Event('change')); })()`);
             await waitFor(window, `document.querySelector('#assistantAccountChoice')?.checkVisibility() && document.querySelectorAll('#assistantAccount option').length === 2`, 'The panel offered no choice of account.');
-            assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#assistantAccount option')].map((option) => option.textContent)`), ['Claude (person@example.com)', 'Claude (me@work.example)']);
+            assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#assistantAccount option')].map((option) => option.textContent)`), ['person@example.com', 'me@work.example']);
             assert.equal(await evaluate(window, `document.querySelector('#assistantAccount').value`), personal);
             await waitFor(window, `document.querySelectorAll('#assistantPlanUsage .planUsageWindow').length === 2`, 'The panel showed no plan limits while Claude answers.');
             await evaluate(window, `(() => { const select = document.querySelector('#assistantAccount'); select.value = ${JSON.stringify(work)}; select.dispatchEvent(new Event('change')); })()`);
@@ -1288,12 +1288,15 @@ export async function runInteractionTests(driver) {
             await evaluate(window, `document.querySelector('#askAnotherAssistantModel').click()`);
             await waitFor(window, `document.querySelector('#assistantAnotherModel')?.checkVisibility()`, 'Ask with another model offered no choice.');
             const offered = await evaluate(window, `[...document.querySelectorAll('#assistantAnotherModel option')].map((option) => [option.value, option.textContent])`);
-            assert.deepEqual(offered[0], [`account:${personal}`, 'Claude (person@example.com) · Claude (through Claude Code)'], JSON.stringify(offered));
+            assert.deepEqual(offered[0], [`account:${personal}`, 'Claude as person@example.com'], JSON.stringify(offered));
             assert.ok(!offered.some(([value]) => value === `account:${work}`), 'The account whose limit was reached was offered again.');
             await evaluate(window, `(() => { document.querySelector('#assistantAnotherModel').value = ${JSON.stringify(`account:${personal}`)}; document.querySelector('#assistantAnotherModelForm').requestSubmit(); })()`);
             await waitFor(window, `!document.querySelector('#assistantClarification').hidden`, 'The other account was not asked.');
             assert.deepEqual(asked.slice(-1), [personal]);
             assert.deepEqual(modelsAsked.slice(-1), ['fable'], 'The request did not ask the model chosen.');
+            // Which model "Fable" turned out to be: under the turn, and in the Model menu from then on.
+            await waitFor(window, `/Claude Fable 5\\.2/.test(document.querySelector('.assistantTranscriptTurn:last-child .assistantTranscriptUsage')?.textContent ?? '')`, 'The turn did not say which exact model answered.');
+            await waitFor(window, `document.querySelector('#assistantModel option[value="fable"]')?.textContent === 'Fable 5.2'`, 'The Model menu did not say which version Fable is.');
             assert.equal(await evaluate(window, `document.querySelector('#assistantFailureActions').hidden`), true);
             await waitFor(window, `document.querySelector('#assistantAccount').value === ${JSON.stringify(personal)}`, 'The account asked with was not the panel\'s from then on.');
             assert.match(await evaluate(window, `document.querySelector('.assistantTranscriptTurn:last-child .assistantTranscriptUsage')?.textContent ?? ''`), /person@example\.com/);
@@ -1336,6 +1339,7 @@ export async function runInteractionTests(driver) {
         } finally {
             for (const [channel, handler] of saved) { ipcMain.removeHandler(channel); handlers.set(channel, handler); }
             for (const kind of ['last', 'confidential', 'model']) await evaluate(window, `window.aiProviders.setToolAccountChoice('claudeCode', '${kind}', null)`).catch(() => {});
+            await evaluate(window, `localStorage.removeItem('konjugate.assistant.resolvedModels')`).catch(() => {});
             const after = await evaluate(window, `window.aiProviders.listConfigurations()`);
             for (const configuration of after.configurations) {
                 if (!before.configurations.some((item) => item.uuid === configuration.uuid)) await evaluate(window, `window.aiProviders.removeConfiguration(${JSON.stringify(configuration.uuid)})`);

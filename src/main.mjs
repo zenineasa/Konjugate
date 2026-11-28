@@ -3795,9 +3795,10 @@ ipcMain.handle('aiGenerateProposal', async (event, { requestUuid, configurationU
     activeAIRequests.set(key, { owner: event.sender, controller });
     // What the request used, all its attempts together, returned with the answer or the failure (src/assistantUsage.mjs).
     let used = null;
+    let answeredBy = '';
     try {
         const proposal = await aiProviderRegistry.generate({
-            onUsage: (value) => { used = value; },
+            onUsage: (value, said = {}) => { used = value; answeredBy = said.answeredBy ?? ''; },
             ...resolved, context, request: requestWithAlternatives(requestWithReference(request.trim(), reference), alternatives), history, initialRepair: repair ?? null, signal: controller.signal,
             vary: Boolean(alternatives),
             onProgress: (progress) => {
@@ -3805,7 +3806,7 @@ ipcMain.handle('aiGenerateProposal', async (event, { requestUuid, configurationU
                 progressToPanel.push(progress);
             }
         });
-        return { ok: true, proposal, usage: used };
+        return { ok: true, proposal, usage: used, answeredBy };
     } catch (error) {
         const message = expiredBecause === 'idle'
             ? `The model sent nothing for ${resolved.configuration.timeoutSeconds} seconds. This timeout counts silence, not total time: increase it in this model configuration, or choose a faster model.`
@@ -3814,7 +3815,7 @@ ipcMain.handle('aiGenerateProposal', async (event, { requestUuid, configurationU
                 : error.name === 'AbortError' ? 'Proposal generation was cancelled.' : error.message;
         const code = expiredBecause ? 'requestTimedOut' : error.name === 'AbortError' ? 'requestCancelled' : error.code ?? 'providerError';
         if (code !== 'requestCancelled') logAIIssue(`generating a proposal with ${resolved.configuration.provider} (${resolved.configuration.model || 'no model'})`, { message, code, status: error.status, providerCode: error.providerCode }, resolved.credential);
-        return { ok: false, error: { message, code }, usage: used };
+        return { ok: false, error: { message, code }, usage: used, answeredBy };
     } finally {
         watchdog.stop();
         progressToPanel.stop();

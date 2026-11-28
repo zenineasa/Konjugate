@@ -424,6 +424,8 @@ contextBridge.exposeInMainWorld('aiProviders', {
     generateProposal: async (requestUuid, configurationUuid, request, context, history, repair, reference, options = {}) => {
         const result = await invokePlainly('aiGenerateProposal', { requestUuid, configurationUuid, request, context, history, repair, reference, alternatives: options?.alternatives ?? null, ...(options?.account ? { account: options.account } : {}), ...(options?.model ? { model: options.model } : {}) });
         options?.onUsage?.(result.usage ?? null);
+        // The exact model that answered (an alias such as Claude's "fable" made exact), when the provider said.
+        if (result.answeredBy) options?.onModel?.(result.answeredBy);
         if (result.ok) return result.proposal;
         // What went wrong, as data: an error's own fields do not cross into the page, only its message.
         options?.onFailure?.({ code: result.error?.code ?? '', message: result.error?.message ?? '' });

@@ -241,6 +241,16 @@ GitHub Copilot accounts. Each account Konjugate keeps for the Copilot CLI is a `
 
 Choosing a vendor tool's model. A provider with a fixed list of models (`knownModels`, Claude Code's `default`, `fable`, `opus`, `sonnet`, `haiku`, each an alias Claude Code resolves to the latest of its kind) lists them in its descriptor's `models`. The panel offers them as **Model** on the line under the prompt. The choice is kept by the app (`toolAccountChoices[provider].model`, through `aiSetToolAccountChoice(provider, 'model', name)`), the renderer passes `model` with `generateProposal`, and the main process sets `configuration.model` from it for that request. The configuration's own model is where the choice begins. The turn's `model.model` and the reuse key follow the chosen model. Changing the panel's model, or its configuration, no longer starts a new conversation, since each request carries its recent turns. When a conversation's turns came from more than one model, each turn says which.
 
+
+The model that answered. A request may name an alias (Claude Code's `fable`, `default`) or a model whose replies name a dated version. Every adapter reports the exact model it was answered by as an `onEvent` of type `model`:
+- Claude Code: the `model` of its first stream line (`system`/`init`).
+- OpenAI-compatible APIs and Ollama: a chunk's `model`.
+- Gemini: `modelVersion`.
+- Anthropic: the final message's `model`.
+- ChatGPT: the completed response's `model`.
+
+The registry tells it with what the request used (`onUsage(used, { answeredBy })`), the main process returns it as `answeredBy`, and the preload's `generateProposal` tells `options.onModel`. The turn keeps it as `model.answeredBy` (and each version its own), shown through `modelDisplayName` in `src/assistantModelNames.mjs` ("claude-fable-5-2" reads "Claude Fable 5.2"). The line under a turn shows it whenever it says more than the model asked for. What each short name last became is kept on the computer (`localStorage` `konjugate.assistant.resolvedModels`), so the Model menu reads "Fable 5.2" without a hard-coded list that would go stale. In the panel, models are named shortly ("Claude · Online", without "(through Claude Code)"), the account menu by email, and the account under a turn only when the conversation has more than one.
+
 ### When a request fails
 
 `assistantFailureActions({ code, message })` in `src/assistantFailure.mjs` decides what the panel offers after a failed request:

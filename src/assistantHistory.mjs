@@ -41,7 +41,9 @@ const text = (value, limit) => (typeof value === 'string' ? value.slice(0, limit
 // The model a turn or version was asked of, and, for a tool with several accounts, the account (its email) it asked as.
 const modelOf = (model) => ({
     configuration: text(model?.configuration, 200), provider: text(model?.provider, 100), model: text(model?.model, 200),
-    ...(typeof model?.account === 'string' && model.account ? { account: text(model.account, 200) } : {})
+    ...(typeof model?.account === 'string' && model.account ? { account: text(model.account, 200) } : {}),
+    // The exact model that answered, as the provider named it (an alias such as "fable" made exact).
+    ...(typeof model?.answeredBy === 'string' && model.answeredBy ? { answeredBy: text(model.answeredBy, 200) } : {})
 });
 
 function cleanTurn(input = {}) {

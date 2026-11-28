@@ -34,6 +34,7 @@ import { createAssistantPanelLayout } from './assistantPanelLayout.mjs';
 import { describeModelDiff, diffModels } from '../modelDiff.mjs';
 import { addUsage, describeUsage, shortUsage } from '../assistantUsage.mjs';
 import { assistantFailureActions, plainAssistantError } from '../assistantFailure.mjs';
+import { modelDisplayName } from '../assistantModelNames.mjs';
 import { planUsageMeters } from './assistantPlanUsage.mjs';
 import { reasoningCostNote } from '../suggestedLocalModels.mjs';
 import { constraintRows, measuredDataObjectiveLatex, objectivePayload, objectiveVocabulary, reportedNames, runSettingsError } from './tuningObjective.mjs';
@@ -11839,8 +11840,12 @@ function renderAssistantTranscript() {
         const describedText = turn.described ? `${turn.described.nodesInFull} of ${turn.described.nodes} nodes described in full` : '';
         // Which model answered, when the conversation's turns came from more than one (the version says it, when versions did);
         // otherwise which account, for a tool with several.
-        const mixed = new Set(assistantTurnHistory.filter((item) => item.model).map((item) => assistantVersionModelLabel({ model: item.model }))).size > 1;
-        const accountText = versionModel ? '' : mixed && turn.model ? `from ${assistantVersionModelLabel({ model: turn.model })}` : turn.model?.account ? `as ${turn.model.account}` : '';
+        const modelled = assistantTurnHistory.filter((item) => item.model);
+        const mixedAccounts = new Set(modelled.map((item) => item.model.account ?? '')).size > 1;
+        const mixed = new Set(modelled.map((item) => assistantVersionModelLabel({ model: item.model }, { withAccount: mixedAccounts }))).size > 1;
+        // The exact model that answered, when an alias or a default stood for it, is worth saying under every turn.
+        const exactly = turn.model?.answeredBy && turn.model.answeredBy !== turn.model.model;
+        const accountText = versionModel ? '' : (mixed || exactly) && turn.model ? `${mixed ? 'from ' : ''}${assistantVersionModelLabel({ model: turn.model }, { withAccount: mixedAccounts })}` : turn.model?.account && mixedAccounts ? `as ${turn.model.account}` : '';
         if (turn.reusedFrom) item.append(assistantReusedCaption(turn, index));
         else if (turn.usage || versionText || describedText || accountText) {
             const caption = Object.assign(document.createElement('p'), { className: 'assistantTranscriptUsage', textContent: [versionText, accountText, describedText, describeUsage(turn.usage, turn.provider)].filter(Boolean).join(' · ') });
@@ -14942,7 +14947,12 @@ async function refreshAssistantConfigurations() {
         const result = await window.aiProviders.listConfigurations();
         assistantConfigurationCatalog = result;
         const previous = activeAssistantConfigurationUuid || select.value;
-        select.replaceChildren(...result.configurations.map((configuration) => new Option(assistantConfigurationLabel(configuration), configuration.uuid)));
+        // In the panel, a model is named shortly ("Claude · Online"): how it is reached is Settings' to say.
+        select.replaceChildren(...result.configurations.map((configuration) => {
+            const option = new Option(assistantConfigurationLabel(configuration, { short: true }), configuration.uuid);
+            option.title = assistantConfigurationLabel(configuration);
+            return option;
+        }));
         activeAssistantConfigurationUuid = result.configurations.some((item) => item.uuid === previous)
             ? previous : result.activeConfigurationUuid;
         if (!result.configurations.length) select.replaceChildren(new Option('No model set up', ''));
@@ -15032,7 +15042,8 @@ function renderAssistantAccountChoice() {
     const chosen = assistantChosenAccount(configuration);
     const select = $('#assistantAccount');
     select.replaceChildren(...accounts.map((account) => {
-        const option = new Option(toolAccountName(tool, account, accounts), account.id);
+        // The tool is chosen just above: the account goes by its email (with the plan where two share it).
+        const option = new Option(toolAccountName(tool, account, accounts).replace(/^[^(]*\((.*)\)$/, '$1'), account.id);
         option.disabled = account.signedIn !== true;
         return option;
     }));
@@ -15043,6 +15054,26 @@ function renderAssistantAccountChoice() {
     $('#assistantAccountNote').textContent = byRule ? 'for confidential projects' : '';
     $('#assistantPlanUsage').hidden = false;
 }
+// What each of a provider's short model names (Claude's "fable", "default") last turned out to be, as the provider said when it
+// answered: kept on this computer, so the Model menu can say "Fable 5.2" before anything is asked again.
+const assistantResolvedModelsKey = 'konjugate.assistant.resolvedModels';
+const assistantResolvedModels = () => { try { return JSON.parse(localStorage.getItem(assistantResolvedModelsKey) ?? '{}') ?? {}; } catch { return {}; } };
+function rememberAssistantResolvedModel(configuration, alias, answeredBy) {
+    if (!answeredBy || !alias || !assistantProviderModels(configuration)) return;
+    const known = assistantResolvedModels();
+    known[configuration.provider] = { ...(known[configuration.provider] ?? {}), [alias]: answeredBy };
+    try { localStorage.setItem(assistantResolvedModelsKey, JSON.stringify(known)); } catch { /* storage full: the menu says less */ }
+    renderAssistantModelChoice();
+}
+// A menu entry: its name, and what it last turned out to be ("Fable 5.2", "Default · Sonnet 5.5").
+function assistantModelOptionLabel(configuration, item) {
+    const short = item.name.replace(/^Claude /, '');
+    const resolved = assistantResolvedModels()[configuration.provider]?.[item.id];
+    if (!resolved) return short;
+    const exact = modelDisplayName(resolved).replace(/^Claude /, '');
+    return item.id === 'default' ? `Default · ${exact}` : exact.toLowerCase().startsWith(short.toLowerCase()) ? exact : `${short} · ${exact}`;
+}
+
 // ---- Which of a vendor tool's models asks (Claude's Fable, Opus, Sonnet…): chosen on the same line as the account, kept by the
 // app, in place of the configuration's own model, which is where it begins. Changing it does not end the conversation.
 const assistantProviderModels = (configuration) => assistantConfigurationCatalog.providers?.find((item) => item.id === configuration?.provider)?.models ?? null;
@@ -15059,8 +15090,9 @@ function renderAssistantModelChoice() {
     label.hidden = !models;
     if (!models) return;
     const select = $('#assistantModel');
-    select.replaceChildren(...models.map((item) => new Option(item.name.replace(/^Claude /, ''), item.id)));
+    select.replaceChildren(...models.map((item) => new Option(assistantModelOptionLabel(configuration, item), item.id)));
     select.value = assistantChosenModel(configuration);
+    select.title = 'Each name runs the newest model of its kind your plan offers; the version shown is the one that answered last.';
     $('#assistantPlanUsage').hidden = false;
 }
 $('#assistantModel').addEventListener('change', async () => {
@@ -15087,10 +15119,12 @@ const assistantIsVendorTool = (configuration) => Boolean(assistantConfigurationC
 const assistantVendorToolProviders = new Set(['claudeCode']);
 
 // How a configuration is named in the assistant's list: its name, whether it runs on this computer, and whether it reasons first.
-function assistantConfigurationLabel(configuration) {
+// `short`: for the panel's menu, without a name's "(through …)" and with "reasons first" for a model that does.
+function assistantConfigurationLabel(configuration, { short = false } = {}) {
     const provider = assistantConfigurationCatalog.providers.find((item) => item.id === configuration.provider);
     const locality = provider?.locality === 'local' ? 'Local' : 'Online';
-    return `${configuration.name} · ${locality}${configuration.think === true ? ' · Reasons before answering: slow' : ''}`;
+    const name = short ? configuration.name.replace(/\s*\(through [^)]*\)\s*/i, ' ').replace(/\s+/g, ' ').trim() : configuration.name;
+    return `${name} · ${locality}${configuration.think === true ? (short ? ' · reasons first' : ' · Reasons before answering: slow') : ''}`;
 }
 
 // With no model set up, the panel says so and offers Settings › Model assistant, and nothing can be asked.
@@ -15531,9 +15565,9 @@ function assistantAnotherModelChoices() {
     const accounts = assistantAccountsOf(configuration);
     return [
         ...accounts.filter((item) => item.signedIn === true && item.id !== assistantFailure.account)
-            .map((item) => ({ value: `account:${item.id}`, account: item.id, label: `${toolAccountName(tool, item, accounts)}${configuration ? ` · ${configuration.name}` : ''}` })),
+            .map((item) => ({ value: `account:${item.id}`, account: item.id, label: `${configuration ? assistantConfigurationLabel(configuration, { short: true }).replace(/ · (Online|Local).*$/, '') : tool?.name ?? ''} as ${toolAccountName(tool, item, accounts).replace(/^[^(]*\((.*)\)$/, '$1')}` })),
         ...assistantConfigurationCatalog.configurations.filter((item) => item.uuid !== assistantFailure.configurationUuid)
-            .map((item) => ({ value: `model:${item.uuid}`, configurationUuid: item.uuid, label: assistantConfigurationLabel(item) }))
+            .map((item) => ({ value: `model:${item.uuid}`, configurationUuid: item.uuid, label: assistantConfigurationLabel(item, { short: true }) }))
     ];
 }
 
@@ -15708,6 +15742,9 @@ async function requestAssistantProposal({ configurationUuid = $('#assistantConfi
     try {
         const onUsage = (value) => { requestUsage = addUsage(requestUsage, value); };
         const onFailure = (value) => { failedWith = value; };
+        // The exact model that answered, kept with the turn and remembered for the Model menu.
+        const askedModel = assistantChosenModel(configuration);
+        const onModel = (id) => { context.model.answeredBy = id; rememberAssistantResolvedModel(configuration, askedModel, id); };
         const summary = assistantModelSummary({ request, reference, configuration });
         const described = assistantDescribed(summary);
         const history = assistantModelHistory();
@@ -15720,7 +15757,7 @@ async function requestAssistantProposal({ configurationUuid = $('#assistantConfi
         if (controller.signal.aborted) return { valid: false, cancelled: true };
         const reusedFrom = earlier ? { conversationId: earlier.conversationId, turnId: earlier.turnId, createdAt: earlier.createdAt } : null;
         const response = earlier ? structuredClone(earlier.reply) : await window.aiProviders.generateProposal(
-            requestUuid, configuration?.uuid ?? configurationUuid, request, summary, history, undefined, reference ?? undefined, { onUsage, onFailure, account: askAs ?? undefined, model: assistantChosenModel(configuration) ?? undefined }
+            requestUuid, configuration?.uuid ?? configurationUuid, request, summary, history, undefined, reference ?? undefined, { onUsage, onFailure, onModel, account: askAs ?? undefined, model: askedModel ?? undefined }
         );
         if (controller.signal.aborted) return { valid: false, cancelled: true };
         // Clear the prompt only once a response has actually arrived, not before sending --
@@ -15751,7 +15788,7 @@ async function requestAssistantProposal({ configurationUuid = $('#assistantConfi
         startAssistantProgress(repairUuid, request);
         const fixed = await window.aiProviders.generateProposal(
             repairUuid, configuration?.uuid ?? configurationUuid, request, assistantModelSummary({ request, reference, configuration }), assistantModelHistory(assistantTurnHistory.slice(0, -1)),
-            { error: preview.error.slice(0, 4000), proposal: response }, reference ?? undefined, { onUsage, onFailure, account: askAs ?? undefined, model: assistantChosenModel(configuration) ?? undefined }
+            { error: preview.error.slice(0, 4000), proposal: response }, reference ?? undefined, { onUsage, onFailure, onModel, account: askAs ?? undefined, model: askedModel ?? undefined }
         );
         if (controller.signal.aborted) return { valid: false, cancelled: true };
         stopAssistantProgress();
@@ -15825,7 +15862,7 @@ function showAssistantRegenerate(visible) {
     if (visible) {
         // Try with…: any of the person's models can give the other answer; the one the panel uses is chosen to begin with.
         const choice = $('#assistantRegenerateModel');
-        choice.replaceChildren(...assistantConfigurationCatalog.configurations.map((configuration) => new Option(assistantConfigurationLabel(configuration), configuration.uuid)));
+        choice.replaceChildren(...assistantConfigurationCatalog.configurations.map((configuration) => new Option(assistantConfigurationLabel(configuration, { short: true }), configuration.uuid)));
         choice.value = $('#assistantConfiguration').value;
         $('#assistantRegenerateModelRow').hidden = assistantConfigurationCatalog.configurations.length < 2;
         $('#assistantRegenerateNote').value = '';
@@ -15835,15 +15872,18 @@ function showAssistantRegenerate(visible) {
 }
 
 // Which of the person's models gave a version, as the panel names it; the configuration's name, or its provider and model.
-function assistantVersionModelLabel(version) {
+// `withAccount`: say the account too (when the turns or versions compared came from more than one).
+function assistantVersionModelLabel(version, { withAccount = true } = {}) {
     const model = version?.model;
     if (!model) return '';
     const configuration = assistantConfigurationCatalog.configurations.find((item) => item.name === model.configuration && item.provider === model.provider);
     const base = configuration?.name || model.configuration || [model.provider, model.model].filter(Boolean).join(' · ');
-    // A vendor tool's model chosen in the panel (Claude's Fable, Opus…), when it is not the plan's default.
+    // The exact model that answered, where it says more than what was asked for (Claude's "fable" became Claude Fable 5.2);
+    // otherwise a vendor tool's model chosen in the panel, when it is not the plan's default.
+    const exact = model.answeredBy && model.answeredBy !== model.model ? modelDisplayName(model.answeredBy) : '';
     const listed = assistantProviderModels({ provider: model.provider })?.find((item) => item.id === model.model && item.id !== 'default');
-    const name = listed ? `${base} · ${listed.name.replace(/^Claude /, '')}` : base;
-    return model.account ? `${name} (${model.account})` : name;
+    const name = exact || (listed ? `${base} · ${listed.name.replace(/^Claude /, '')}` : base);
+    return model.account && withAccount ? `${name} (${model.account})` : name;
 }
 
 // A turn's versions came from more than one model: each version then says which.
@@ -15885,11 +15925,13 @@ async function regenerateAssistantProposal(note = '', configurationUuid = $('#as
     startAssistantProgress(requestUuid, turn.request);
     let used = null;
     const onUsage = (value) => { used = addUsage(used, value); };
+    let answeredBy = '';
+    const onModel = (id) => { answeredBy = id; rememberAssistantResolvedModel(chosen, assistantChosenModel(chosen), id); };
     const summary = assistantModelSummary({ request: `${turn.request} ${note}`, reference: turn.referenceSource ?? null, configuration: chosen });
     const history = assistantModelHistory(assistantTurnHistory.slice(0, assistantTurnHistory.indexOf(turn)));
     const configuration = chosen?.uuid ?? configurationUuid;
     const alternatives = { earlier: versions.map((version) => version.reply).filter((reply) => reply?.responseKind === 'proposal'), note: note.trim() };
-    const ask = (uuid, repair) => window.aiProviders.generateProposal(uuid, configuration, turn.request, summary, history, repair, turn.referenceSource ?? undefined, { onUsage, alternatives, account: assistantChosenAccount(chosen)?.id, model: assistantChosenModel(chosen) ?? undefined });
+    const ask = (uuid, repair) => window.aiProviders.generateProposal(uuid, configuration, turn.request, summary, history, repair, turn.referenceSource ?? undefined, { onUsage, alternatives, onModel, account: assistantChosenAccount(chosen)?.id, model: assistantChosenModel(chosen) ?? undefined });
     // Back to the version that was on screen, after a cancel or a failure, with what went wrong said under it.
     const restore = async (message = '') => {
         if (used) updateAssistantTurnOutcome(turn, turn.outcome, { usage: addUsage(turn.usage ?? null, used) });
@@ -15917,7 +15959,7 @@ async function regenerateAssistantProposal(note = '', configurationUuid = $('#as
             if (fixed.responseKind === 'proposal') reply = fixed;
         }
         stopAssistantProgress();
-        turn.versions = [...versions, { reply, usage: used, note: note.trim(), model: assistantTurnContext(chosen).model, createdAt: Date.now() }];
+        turn.versions = [...versions, { reply, usage: used, note: note.trim(), model: { ...assistantTurnContext(chosen).model, ...(answeredBy ? { answeredBy } : {}) }, createdAt: Date.now() }];
         setAssistantTurnVersion(turn, turn.versions.length - 1, { usage: addUsage(turn.usage ?? null, used) });
         finished = true;
         return { ...(await previewAssistantProposal(reply)), regenerated: true };

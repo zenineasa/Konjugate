@@ -131,8 +131,11 @@ export function createAIProviderRegistry(providers = []) {
             const redact = (text) => (credential ? text.replaceAll(credential, '[redacted]') : text);
             if (initialRepair) progress.repairReason = redact(String(initialRepair.error ?? '')).slice(0, repairReasonCharacters);
             let used = null;
+            // The exact model that answered, as the provider named it (the last attempt's).
+            let answeredBy = '';
             const onEvent = (event) => {
                 if (event.type === 'usage') { used = addUsage(used, event.usage); return; }
+                if (event.type === 'model') { answeredBy = String(event.id ?? '').slice(0, 200); return; }
                 if (event.type === 'thinking') {
                     progress.phase = 'receiving';
                     progress.thinking = tail(progress.thinking + event.text, thinkingTailCharacters);
@@ -192,7 +195,7 @@ export function createAIProviderRegistry(providers = []) {
                 if (message === error.message) throw error;
                 throw new AIProviderRegistryError(message, error.code);
             } finally {
-                onUsage?.(used);
+                onUsage?.(used, { answeredBy });
             }
         }
     });

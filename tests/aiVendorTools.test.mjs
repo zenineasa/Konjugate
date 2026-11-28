@@ -283,6 +283,13 @@ test('Claude accounts each have a folder and a sign-in of their own: a sign-in n
     await assert.rejects(claude.signInWithTool({ account: '../elsewhere' }), { code: 'toolAccountNotFound' });
 }));
 
+test('Claude Code\'s first line says which model its alias became, and that is told', unixOnly, () => withFakes(async ({ env, root }) => {
+    const [claude] = providersFor(env(), root);
+    const models = [];
+    await claude.generateProposal(input({ configuration: { provider: 'claudeCode', model: 'opus' }, onEvent: (event) => { if (event.type === 'model') models.push(event.id); } }));
+    assert.deepEqual(models, ['claude-opus-5-5']);
+}));
+
 test('A Claude plan\'s limit reached is said plainly, with when it resets', unixOnly, () => withFakes(async ({ env, root }) => {
     const [claude] = providersFor({ ...env(), FAKE_MODE: 'limit' }, root);
     await assert.rejects(claude.generateProposal(input()), (error) => error.code === 'planLimitReached' && /resets 3pm/.test(error.message));

@@ -1,5 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
+import { modelDisplayName } from './assistantModelNames.mjs';
+
 // An assistant conversation as Markdown (docs/proposals/assistantHistory.md): a record of what was asked, what the model
 // assumed and proposed, what came of it and when, with which model, for a report or a design review. From the conversation as
 // the history keeps it (src/assistantHistory.mjs); plain data in, text out.
@@ -13,6 +15,8 @@ const outcomeLabels = {
 const escapeLine = (line) => line.replace(/^(\s*)([#>*+-]|\d+\.)(\s)/, '$1\\$2$3');
 const escapeText = (text) => String(text ?? '').split('\n').map(escapeLine).join('\n');
 const inline = (text) => String(text ?? '').replace(/\s+/g, ' ').trim();
+// The exact model that answered, as people read it, when it says more than the model asked for (an alias made exact).
+const answered = (model) => (model?.answeredBy && model.answeredBy !== model.model ? modelDisplayName(model.answeredBy) : '');
 
 // The outcome's own words without the prefix it was kept with ("Applied: …" says Applied already).
 const outcomeText = (outcome) => inline(String(outcome?.text ?? '').replace(/^(Proposed|Applied|Discarded|Rejected|Asked|Error):\s*/, ''));
@@ -24,7 +28,7 @@ export function conversationMarkdown(conversation, { exportedAt = Date.now(), fo
     lines.push('');
     conversation.turns.forEach((turn, index) => {
         lines.push(`## ${index + 1}. ${inline(turn.request).slice(0, 120) || 'Request'}`, '');
-        const model = [turn.model?.configuration, turn.model?.model && turn.model.model !== 'default' ? turn.model.model : '', turn.model?.account ? `as ${inline(turn.model.account)}` : ''].filter(Boolean).join(', ');
+        const model = [turn.model?.configuration, answered(turn.model) || (turn.model?.model && turn.model.model !== 'default' ? turn.model.model : ''), turn.model?.account ? `as ${inline(turn.model.account)}` : ''].filter(Boolean).join(', ');
         lines.push(`*${[formatTime(turn.createdAt), turn.project?.title ? `project “${inline(turn.project.title)}”` : '', model].filter(Boolean).join(' · ')}*`, '');
         if (turn.request && inline(turn.request).length > 120) lines.push(escapeText(turn.request), '');
         if (turn.reference?.summary) lines.push(`About an earlier proposal: ${inline(turn.reference.summary)}`, '');
@@ -42,7 +46,7 @@ export function conversationMarkdown(conversation, { exportedAt = Date.now(), fo
             const chosen = (turn.version ?? 0) + 1;
             lines.push(`Regenerated: ${turn.versions.length} versions, version ${chosen} ${kind === 'applied' ? 'applied' : 'kept'}.`, '');
             // Which model gave each, when more than one did (Try with…).
-            const modelOf = (version) => inline([version.model?.configuration || [version.model?.provider, version.model?.model].filter(Boolean).join(' · '), version.model?.account ? `(${version.model.account})` : ''].filter(Boolean).join(' '));
+            const modelOf = (version) => inline([answered(version.model) || version.model?.configuration || [version.model?.provider, version.model?.model].filter(Boolean).join(' · '), version.model?.account ? `(${version.model.account})` : ''].filter(Boolean).join(' '));
             const mixed = new Set(turn.versions.map(modelOf)).size > 1;
             turn.versions.forEach((version, at) => {
                 const said = version.note ? ` (asked: “${inline(version.note)}”)` : '';

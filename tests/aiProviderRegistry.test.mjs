@@ -280,3 +280,14 @@ test('What every attempt of a request used is added up and told once, whether it
     await assert.rejects(failing.generate({ configuration: { provider: 'failing' }, context: { nodes: [], edges: [] }, request: 'x', onUsage: (value) => toldFailing.push(value) }));
     assert.equal(toldFailing[0].inputTokens, 500, 'What a failed request used was not told.');
 });
+
+test('The exact model that answered is told with what the request used', async () => {
+    const { createAIProviderRegistry } = await import('../src/aiProviderRegistry.mjs');
+    const registry = createAIProviderRegistry([{ id: 'aliasing', name: 'Aliasing', async generateProposal({ onEvent }) {
+        onEvent({ type: 'model', id: 'claude-fable-5-2' });
+        return { responseKind: 'clarification', question: 'Which one?' };
+    } }]);
+    const told = [];
+    await registry.generate({ configuration: { provider: 'aliasing', model: 'fable' }, context: { nodes: [], edges: [] }, request: 'x', onUsage: (value, said) => told.push(said) });
+    assert.deepEqual(told, [{ answeredBy: 'claude-fable-5-2' }]);
+});

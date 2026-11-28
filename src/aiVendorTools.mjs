@@ -373,6 +373,8 @@ function claudeCodeProvider({ runner, configDirectory = null, accountsDirectory 
                 if (!line.trim()) return;
                 let event;
                 try { event = JSON.parse(line); } catch { return; }
+                // The run's first line names the exact model the alias (or the plan's default) became.
+                if (event.type === 'system' && event.subtype === 'init' && typeof event.model === 'string') onEvent?.({ type: 'model', id: event.model.slice(0, 200) });
                 if (event.type === 'stream_event') {
                     const delta = event.event?.type === 'content_block_delta' ? event.event.delta : null;
                     const text = delta?.type === 'text_delta' ? delta.text : delta?.type === 'input_json_delta' ? delta.partial_json : '';

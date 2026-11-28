@@ -730,3 +730,10 @@ test('Each adapter reports what a request used, once, as its provider says it', 
     await anthropic.generateProposal(input('anthropic', { onEvent: fromAnthropic.onEvent }));
     assert.equal(fromAnthropic.events.filter((event) => event.type === 'usage').length, 1, 'Anthropic\'s usage was not reported once.');
 });
+
+test('The model a provider says answered is told, from Ollama\'s and OpenAI-compatible replies alike', async () => {
+    const told = [];
+    const adapter = provider('ollama', async () => jsonResponse({ model: 'qwen3.5:4b-q4', message: { content: JSON.stringify(proposal) } }));
+    await adapter.generateProposal(input('ollama', { onEvent: (event) => { if (event.type === 'model') told.push(event.id); } }));
+    assert.deepEqual(told, ['qwen3.5:4b-q4']);
+});

@@ -80,6 +80,12 @@ function streamError(chunk) {
 // can show what is happening and the idle clock can see the model is alive; one that answers with a
 // plain JSON body (a proxy that buffers, an older server) still works, reporting everything at the end.
 // `fromChunk` and `fromWhole` read one provider's own shapes and return { output, thinking }.
+// The model a reply says answered it: OpenAI-compatible chunks and Ollama's carry `model`, Gemini's `modelVersion`.
+export const answeringModel = (body) => {
+    const named = body?.model ?? body?.modelVersion ?? body?.message?.model ?? body?.response?.model;
+    return typeof named === 'string' && named.length <= 200 ? named : '';
+};
+
 async function generateText(fetchImpl, url, options, { protocol, fromChunk, fromWhole, unauthorizedHint }, onEvent) {
     const response = await responseOk(fetchImpl, url, options, { unauthorizedHint });
     let output = '';
@@ -87,6 +93,8 @@ async function generateText(fetchImpl, url, options, { protocol, fromChunk, from
         const whole = await jsonBody(response);
         streamError(whole);
         const read = fromWhole(whole);
+        const named = answeringModel(whole);
+        if (named) onEvent?.({ type: 'model', id: named });
         if (read.thinking) onEvent?.({ type: 'thinking', text: read.thinking });
         if (read.output) onEvent?.({ type: 'output', text: read.output });
         if (read.usage) onEvent?.({ type: 'usage', usage: read.usage });
@@ -95,9 +103,12 @@ async function generateText(fetchImpl, url, options, { protocol, fromChunk, from
     const events = protocol === 'sse' ? serverSentEvents : newlineDelimitedJson;
     // What the request used, as the stream last said it (some providers repeat running totals in every chunk): told once, at the end.
     let lastUsage = null;
+    // The exact model that answered, as the provider names it in its reply (a request may name an alias, or a default).
+    let lastModel = '';
     try {
         output = await readStream();
     } finally {
+        if (lastModel) onEvent?.({ type: 'model', id: lastModel });
         if (lastUsage) onEvent?.({ type: 'usage', usage: lastUsage });
     }
     return output === '' ? undefined : output;
@@ -107,6 +118,7 @@ async function generateText(fetchImpl, url, options, { protocol, fromChunk, from
     for await (const chunk of events(streamLines(response, () => onEvent?.({ type: 'activity' })))) {
         streamError(chunk);
         const read = fromChunk(chunk);
+        lastModel = answeringModel(chunk) || lastModel;
         if (read.usage) lastUsage = read.usage;
         if (read.thinking) onEvent?.({ type: 'thinking', text: read.thinking });
         if (read.output) {
@@ -509,6 +521,7 @@ function anthropicProvider() {
                     }
                 }
                 const message = await stream.finalMessage();
+                if (answeringModel(message)) onEvent?.({ type: 'model', id: answeringModel(message) });
                 const used = usageFrom.anthropic(message.usage);
                 if (used) onEvent?.({ type: 'usage', usage: used });
                 if (message.stop_reason === 'refusal') {
@@ -759,6 +772,7 @@ function chatGptProvider() {
                         onEvent?.({ type: 'thinking', text: event.delta });
                     } else if (event.type === 'response.completed') {
                         completed = true;
+                        if (answeringModel(event.response)) onEvent?.({ type: 'model', id: answeringModel(event.response) });
                         const used = usageFrom.responses(event.response?.usage);
                         if (used) onEvent?.({ type: 'usage', usage: used });
                     } else if (event.type === 'response.failed' || event.type === 'error') {

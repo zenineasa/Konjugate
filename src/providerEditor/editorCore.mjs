@@ -30,7 +30,7 @@
 import { EditorView, basicSetup } from 'codemirror';
 import { hoverTooltip } from '@codemirror/view';
 import { snippetCompletion } from '@codemirror/autocomplete';
-import { Compartment, EditorSelection, EditorState } from '@codemirror/state';
+import { Compartment, EditorSelection, EditorState, StateEffect } from '@codemirror/state';
 import { cpp, cppLanguage } from '@codemirror/lang-cpp';
 import { python, pythonLanguage } from '@codemirror/lang-python';
 import { forceLinting, linter, lintGutter } from '@codemirror/lint';
@@ -43,6 +43,12 @@ import { formatPortValue, portsTable } from './portsTable.mjs';
 import { portBindingChoices } from '../programBinding.mjs';
 import { sourceMemory, sourcePorts } from './sourcePorts.mjs';
 import { programCompletions, programHover } from './completions.mjs';
+
+// Asks the linter to check again although the code has not changed (Test's or the model's problems to underline). CodeMirror's
+// forceLinting alone runs only a check already waiting: once the check of the last keystroke has run, it does nothing, so Test's problem
+// was underlined only when Test answered within the linter's delay (a slow computer, GitHub's Windows runner in 2.1.4, missed it).
+const relintEffect = StateEffect.define();
+const asksToRelint = (update) => update.transactions.some((transaction) => transaction.effects.some((effect) => effect.is(relintEffect)));
 import { programExamples } from '../programExamples.mjs';
 import { formatCell, nudgedValue, outputsUnmoved, plotPath, tableText, testInputs, testSummary, traceTable } from './testTable.mjs';
 import { lintHash } from '../lintScheduler.mjs';
@@ -158,6 +164,17 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
     let context = { program: false, checkInputs: {} };
     let diagnostics = [];
     let validationSequence = 0;
+    // The marks the last check drew, with the code they are for: what a superseded check gives back, so one answering late never wipes
+    // the marks of the check after it.
+    let lastMarks = { doc: null, marks: [] };
+    // On the next microtask: it may be asked for from inside an update of the editor (a keystroke's ports), where dispatching is refused.
+    function relint() {
+        queueMicrotask(() => {
+            if (!view) return;
+            view.dispatch({ effects: relintEffect.of(null) });
+            forceLinting(view);
+        });
+    }
     let lastDirty = false;
     let blankTemplates = [];
     let programKind = 'relationship';
@@ -292,7 +309,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         portProblems = rows.filter((row) => row.state === 'problem' && row.line).map((row) => ({ line: row.line, message: `${row.key}: ${row.note}` }));
         if (underlined !== lastPortProblems) {
             lastPortProblems = underlined;
-            if (view) forceLinting(view);
+            relint();
         }
         const note = $('#programEditorPortsNote');
         const noteText = [bindingNote, portsNote].filter(Boolean).join(' ');
@@ -572,7 +589,8 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         const sequence = ++validationSequence;
         let result;
         try { result = await host.validate(source, kind); } catch (error) { result = { valid: null, message: `Could not check: ${error?.message ?? error}` }; }
-        if (sequence !== validationSequence || result?.superseded) return []; // A newer keystroke superseded this request.
+        // A newer keystroke or check superseded this request: what is drawn stays.
+        if (sequence !== validationSequence || result?.superseded) return lastMarks.doc === editorView.state.doc ? lastMarks.marks : [];
         const lineCount = editorView.state.doc.lines;
         // Test's problems for this exact source, underlined where they are.
         const wholeLine = (number) => {
@@ -591,6 +609,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
             diagnostics = [];
             showProblemCount(result?.message ?? '', 'unknown');
             shownMarks = fromTest.map((mark) => ({ line: editorView.state.doc.lineAt(mark.from).number, severity: mark.severity, message: mark.message }));
+            lastMarks = { doc: editorView.state.doc, marks: fromTest };
             return fromTest;
         }
         diagnostics = result.diagnostics ?? [];
@@ -608,6 +627,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
                 return { from, to, severity: diagnostic.severity ?? 'error', message: diagnostic.message };
             }), ...fromTest];
         shownMarks = marks.map((mark) => ({ line: editorView.state.doc.lineAt(mark.from).number, severity: mark.severity, message: mark.message }));
+        lastMarks = { doc: editorView.state.doc, marks };
         return marks;
     }
     // The problem count moves the cursor to the first problem.
@@ -894,7 +914,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
             $('#programEditorObjectiveProblems').replaceChildren(item);
             testResult = { source, ok: false, problems: [{ line: answer.line ?? null, message: answer.message ?? '' }] };
             testDiagnostics = answer.line ? [{ line: answer.line, message: answer.message ?? '' }] : [];
-            if (view) forceLinting(view);
+            relint();
             return;
         }
         summary.className = 'testSummary passed';
@@ -909,7 +929,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         }));
         testResult = { source, ok: true, problems: [] };
         testDiagnostics = [];
-        if (view) forceLinting(view);
+        relint();
     }
     $('#programEditorRunObjective').addEventListener('click', () => runObjectiveTest());
     $('#programEditorObjectiveProblems').addEventListener('click', (event) => {
@@ -973,7 +993,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         testResult = { source, ok: summary.passed, problems: summary.problems.length ? summary.problems.map(({ line, message }) => ({ line, message })) : (summary.passed ? [] : [{ line: null, message: 'Test found a problem.' }]) };
         // The same problems, underlined in the code.
         testDiagnostics = summary.problems.filter((problem) => problem.line);
-        if (view) forceLinting(view);
+        relint();
         reportStatus();
         // The inputs the engine says the program declares (whatever the panel had read of it), at the values Test ran them.
         const declared = Object.fromEntries((answer.inputs ?? []).map((port) => [port.key, port.key in inputs ? inputs[port.key] : Number(port.default) || 0]));
@@ -1082,7 +1102,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
                 themeCompartment.of(buildThemeExtensions(activeTheme())),
                 lintGutter(),
                 // C++ waits longer for a pause than Python: its check starts a compiler.
-                linter(sourceLinter, { delay: kind === 'cpp' ? 800 : 500 }),
+                linter(sourceLinter, { delay: kind === 'cpp' ? 800 : 500, needsRefresh: asksToRelint }),
                 EditorView.updateListener.of((update) => {
                     if (!update.docChanged) return;
                     session.edit(update.state.doc.toString());

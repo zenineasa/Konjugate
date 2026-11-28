@@ -543,12 +543,27 @@ export async function runInteractionTests(driver) {
     // An empty project in the window, for a scenario to leave before it uninstalls what its project used (an FMU): the scenario after it
     // then starts from nothing that refers to what is gone, whichever runs next (KONJUGATE_INTERACTION_ONLY, a retry).
     const leaveCleanProject = () => evaluate(window, `window.__debugProject.load(${JSON.stringify({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, nodes: [], edges: [], subsystems: [], edgeGroups: [], sharedParameters: [] })}, 'Untitled.kjt')`).catch(() => {});
+    // A code editor left with unsaved changes (a scenario that failed after editing) asks before it closes, in a card of its own that
+    // nobody answers here, so it stayed open and every later scenario that opens the editor failed for want of a new window (2.1.4's
+    // Windows run lost ten that way): its changes are discarded first, by its Cancel, or by "Don't apply" when it is already asking.
+    const discardProgramEditor = `(() => setTimeout(() => {
+        const leave = document.querySelector('#programEditorLeave');
+        if (leave && !leave.hidden) document.querySelector('#programEditorLeaveDiscard')?.click();
+        else document.querySelector('#programEditorCancel')?.click();
+    }, 0))()`;
     const putAwayLeftovers = async () => {
         for (const handle of driver.allHandles?.() ?? []) {
             if (handle === window || handle._raw === window._raw) continue;
-            try { if (!await handle.isDestroyed()) await handle.close(); } catch { /* already gone */ }
+            try {
+                if (await handle.isDestroyed()) continue;
+                await handle.evaluate(discardProgramEditor).catch(() => {});
+                for (let wait = 0; wait < 20 && !await handle.isDestroyed(); wait += 1) await new Promise((resolve) => setTimeout(resolve, 50));
+                if (!await handle.isDestroyed()) await handle.close();
+            } catch { /* already gone */ }
         }
         try {
+            // The web edition's code editor is a panel of the project window.
+            if (!driver.capabilities.multiWindow) await evaluate(window, discardProgramEditor);
             await evaluate(window, `(() => {
                 window.confirm = () => true;
                 for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
@@ -3650,7 +3665,7 @@ export async function runInteractionTests(driver) {
         await evaluate(editor, `document.querySelector('#programEditorTestProblems .testLineLink').click()`);
         assert.equal(await evaluate(editor, `window.__providerEditorView.state.doc.lineAt(window.__providerEditorView.state.selection.main.head).number`), line);
         await waitFor(editor, `[...document.querySelectorAll('.cm-lintRange-error')].some((mark) => mark.closest('.cm-line') === document.querySelectorAll('.cm-content .cm-line')[${line - 1}])`,
-            'Test\'s problem was not underlined on its line.');
+            'Test\'s problem was not underlined on its line.', 30000);
         await clickToClose(editor, '#programEditorCancel');
         await programEditorClosed(editor);
     });

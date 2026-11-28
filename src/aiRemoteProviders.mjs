@@ -277,11 +277,14 @@ function ollamaProvider() {
         },
         async generateProposal({ configuration, context, request, history, repair, signal, fetchImpl, operationSchema, onEvent, vary = false }) {
             if (!configuration.model) throw new AssistantProviderError('Select an installed Ollama model before generating a proposal.', 'modelRequired');
-            const text = await generateText(fetchImpl, `${baseUrl({ ...configuration, provider: 'ollama' })}/api/chat`, {
+            // `constrained`: the response's format given to Ollama as the schema itself (structured outputs), which shows it to the
+            // model, so the instructions leave it out, about 1,500 tokens of an 8,192-token window. An Ollama or model that cannot
+            // take the schema is asked again the older way: any JSON, with the schema in the instructions.
+            const ask = (constrained) => generateText(fetchImpl, `${baseUrl({ ...configuration, provider: 'ollama' })}/api/chat`, {
                 method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     model: configuration.model, stream: true,
-                    format: 'json',
+                    format: constrained ? claudeOutputSchema(operationSchema) : 'json',
                     // Only when set: models that cannot think reject `think`, and the default is the model's own.
                     ...(typeof configuration.think === 'boolean' ? { think: configuration.think } : {}),
                     // Edits should repeat for the same request, and Ollama's default window (4096 tokens) is barely larger than this prompt. A proposal is a few hundred tokens, so the cap only ever stops a model that has started to loop.
@@ -289,7 +292,7 @@ function ollamaProvider() {
                     options: { temperature: vary ? 0.8 : 0, num_ctx: 8192, num_predict: 4096 },
                     // The instructions first: Ollama keeps a loaded model's work on an unchanged prompt start, so requests start sooner.
                     messages: [
-                        { role: 'system', content: assistantInstructions(operationSchema) },
+                        { role: 'system', content: assistantInstructions(operationSchema, { includeSchema: !constrained }) },
                         { role: 'user', content: historyText(history) + requestPrompt(context, request, repair) }
                     ]
                 })
@@ -298,6 +301,14 @@ function ollamaProvider() {
                 fromChunk: (chunk) => ({ output: chunk.message?.content ?? '', thinking: chunk.message?.thinking ?? '', usage: chunk.done ? usageFrom.ollama(chunk) : null }),
                 fromWhole: (body) => ({ output: body.message?.content, thinking: body.message?.thinking ?? '', usage: usageFrom.ollama(body) })
             }, onEvent);
+            let text;
+            try {
+                text = await ask(true);
+            } catch (error) {
+                const refusedFormat = error.code === 'providerHttpError' && (error.status === 400 || error.status === 500) && /format|schema|grammar|json/i.test(error.message);
+                if (!refusedFormat) throw error;
+                text = await ask(false);
+            }
             return parseProposal(text);
         }
     };

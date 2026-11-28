@@ -25,9 +25,28 @@ test('Ollama adapter discovers models and requests portable JSON output', async 
     assert.deepEqual(await adapter.listModels(input('ollama')), [{ id: 'small-model', name: 'small-model' }]);
     assert.deepEqual(await adapter.generateProposal(input('ollama')), proposal);
     const body = JSON.parse(calls[1].options.body);
-    assert.equal(body.format, 'json');
-    assert.match(body.messages[0].content, /OPERATION SCHEMA/);
+    // The schema as Ollama's format (structured outputs), and so not again in the instructions.
+    assert.equal(typeof body.format, 'object');
+    assert.ok(body.format.properties || body.format.anyOf || body.format.oneOf, 'The format was not the schema.');
+    assert.doesNotMatch(body.messages[0].content, /OPERATION SCHEMA/);
     assert.equal(calls[1].url, 'http://127.0.0.1:11434/api/chat');
+});
+
+test('Ollama is asked again with any JSON and the schema in the instructions when it cannot take the schema as its format', async () => {
+    const bodies = [];
+    const adapter = provider('ollama', async (url, options = {}) => {
+        bodies.push(JSON.parse(options.body));
+        if (bodies.length === 1) return jsonResponse({ error: 'failed to load model vocabulary required for format' }, 500);
+        return jsonResponse({ message: { content: JSON.stringify(proposal) } });
+    });
+    assert.deepEqual(await adapter.generateProposal(input('ollama')), proposal);
+    assert.equal(bodies[1].format, 'json');
+    assert.match(bodies[1].messages[0].content, /OPERATION SCHEMA/);
+    // Any other failure is not asked again.
+    const calls = [];
+    const busy = provider('ollama', async () => { calls.push(1); return jsonResponse({ error: 'model is loading' }, 503); });
+    await assert.rejects(busy.generateProposal(input('ollama')), { code: 'providerHttpError' });
+    assert.equal(calls.length, 1);
 });
 
 test('Ollama adapter fixes sampling and widens the context', async () => {
@@ -125,7 +144,7 @@ test('Ollama and Gemini adapters send the fixed instructions first, then the con
     });
     await ollamaAdapter.generateProposal(input('ollama', { history }));
     assert.equal(ollamaBody.messages[0].role, 'system');
-    assert.match(ollamaBody.messages[0].content, /^You are the Konjugate modelling assistant[\s\S]*OPERATION SCHEMA:/);
+    assert.match(ollamaBody.messages[0].content, /^You are the Konjugate modelling assistant[\s\S]*The response must match the JSON schema this request enforces\./);
     assert.match(ollamaBody.messages[1].content, /^CONVERSATION SO FAR:\nUser: Earlier request\nAssistant: Applied something\.[\s\S]*MODEL CONTEXT:[\s\S]*USER REQUEST:\nAdd a node$/);
 
     let geminiBody;

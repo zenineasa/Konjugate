@@ -11854,6 +11854,10 @@ function renderAssistantTranscript() {
         return item;
     }));
     if (openMore !== undefined) transcript.querySelector(`[data-turn-index="${openMore}"] .assistantTurnMore`)?.setAttribute('open', '');
+    // The header names the conversation, by its first request, once it has one.
+    const first = assistantTurnHistory[0]?.request?.replace(/\s+/g, ' ').trim();
+    $('#assistantPanelTitle').textContent = first ? (first.length > 70 ? `${first.slice(0, 69)}…` : first) : 'Describe a model change';
+    $('#assistantPanelTitle').title = first ?? '';
     syncAssistantEmpty();
     syncAssistantVersions();
     scrollAssistantToEnd();
@@ -16158,6 +16162,9 @@ $('#deleteAssistantConfiguration').addEventListener('click', async () => {
     assistantSignInSection.render();
     assistantToolsSection.render();
 });
+// The shortcut that sends, as this computer writes it.
+$('#assistantSendShortcut').textContent = isMac ? '⌘↩ to send' : 'Ctrl+Enter to send';
+$('#generateAssistantProposal').title = isMac ? 'Send (⌘↩)' : 'Send (Ctrl+Enter)';
 $('#assistantPrompt').addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
         event.preventDefault();

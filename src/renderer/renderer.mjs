@@ -33,6 +33,7 @@ import { createAssistantToolsSection, toolAccountName } from './assistantToolsSe
 import { createAssistantPanelLayout } from './assistantPanelLayout.mjs';
 import { describeModelDiff, diffModels } from '../modelDiff.mjs';
 import { addUsage, describeUsage, shortUsage } from '../assistantUsage.mjs';
+import { assistantFailureActions } from '../assistantFailure.mjs';
 import { planUsageMeters } from './assistantPlanUsage.mjs';
 import { reasoningCostNote } from '../suggestedLocalModels.mjs';
 import { constraintRows, measuredDataObjectiveLatex, objectivePayload, objectiveVocabulary, reportedNames, runSettingsError } from './tuningObjective.mjs';
@@ -11860,9 +11861,11 @@ const assistantOutcomeKind = (outcome) => {
         ?? (/did not answer/i.test(outcome ?? '') ? 'unanswered' : 'pending');
 };
 
-function assistantTurnContext(configuration = activeConfigurationRecord()) {
+function assistantTurnContext(configuration = activeConfigurationRecord(), accountId = null) {
     // The account it asked as, for a tool with several (its email), so the conversation says which answered.
-    const account = assistantAccountsOf(configuration).length > 1 ? assistantChosenAccount(configuration)?.account ?? '' : '';
+    const accounts = assistantAccountsOf(configuration);
+    const asked = accountId ? accounts.find((item) => item.id === accountId) : assistantChosenAccount(configuration);
+    const account = accounts.length > 1 ? asked?.account ?? '' : '';
     return {
         model: { configuration: configuration?.name ?? '', provider: configuration?.provider ?? '', model: configuration?.model ?? '', ...(account ? { account } : {}) },
         project: { title: $('.documentTitle').textContent || 'Untitled', path: currentProjectPath ?? '' }
@@ -11887,13 +11890,12 @@ const assistantModelHistory = (turns = assistantTurnHistory) => turns.filter((tu
 // What exactly is asked, as a SHA-256: the request, the model summary, the turns sent with it, the proposal it is about, and the
 // model configuration that would answer. The same key later means the same question to the same model, which an earlier
 // answer can answer at no cost (docs/aiProviderArchitecture.md, "Reusing an exact earlier answer").
-async function assistantRequestKey(request, summary, history, reference) {
-    const configuration = activeConfigurationRecord();
+async function assistantRequestKey(request, summary, history, reference, { configuration = activeConfigurationRecord(), account = assistantChosenAccount(configuration)?.id } = {}) {
     const asked = JSON.stringify({
         request, summary, history, reference: reference ? { summary: reference.summary, assumptions: reference.assumptions, operations: reference.operations } : null,
-        configuration: $('#assistantConfiguration').value, provider: configuration?.provider ?? '', model: configuration?.model ?? '',
+        configuration: configuration?.uuid ?? '', provider: configuration?.provider ?? '', model: configuration?.model ?? '',
         // An answer given to one account is not shown again for another (each may be under other terms).
-        account: assistantChosenAccount(configuration)?.id ?? ''
+        account: account ?? ''
     });
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(asked));
     return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -11901,8 +11903,7 @@ async function assistantRequestKey(request, summary, history, reference) {
 // Set by Ask the model instead, for the one request it sends.
 let assistantAskModelNext = false;
 
-function pushAssistantTurn(request, outcome, reply = null, reference = null, used = null, { key = null, reusedFrom = null, described = null } = {}) {
-    const context = assistantTurnContext();
+function pushAssistantTurn(request, outcome, reply = null, reference = null, used = null, { key = null, reusedFrom = null, described = null, context = assistantTurnContext() } = {}) {
     const record = {
         request, outcome, reply, turnId: null, project: context.project, provider: context.model.provider, usage: used, reference: reference ? { summary: reference.summary } : null,
         key, reusedFrom, referenceSource: reference, model: context.model, createdAt: Date.now(), described
@@ -12376,6 +12377,8 @@ async function previewAssistantProposal(proposal, { recordOutcome = true } = {})
 // whatever the panel was showing -- proposal or clarification -- without assuming which.
 function discardAssistantProposal() {
     assistantPreviewRevision += 1;
+    assistantFailure = null;
+    $('#assistantFailureActions').hidden = true;
     pendingAssistantProposal = null;
     pendingAssistantTurnRecord = null;
     // Nothing is pending any more, so Apply must not look available until the next proposal has
@@ -15392,8 +15395,11 @@ async function discoverAssistantModels() {
     }
 }
 
-function renderAssistantGenerationError(message) {
+// `failure` ({ code, request, configurationUuid, account }), for a request that failed: what can be done about it, under the error.
+function renderAssistantGenerationError(message, failure = null) {
     console.warn(`[assistant] ${message}`);
+    assistantFailure = failure;
+    renderAssistantFailureActions(message);
     pendingAssistantProposal = null;
     updateAssistantTurnOutcome(pendingAssistantTurnRecord, `Error: ${message}`);
     pendingAssistantTurnRecord = null;
@@ -15411,6 +15417,105 @@ function renderAssistantGenerationError(message) {
     $('#applyAssistantProposal').disabled = true;
     updateAssistantCollapsedStatus('Request needs attention');
 }
+
+// ---- When a request fails (docs/aiAssistantGuide.md, "When a request fails"): Try again with the same model and account; Sign
+// in again where the sign-in is no longer accepted; Ask with another model, which lists the tool's other accounts and the
+// person's other models. A plan's limit reached says when it resets, and Try again waits. Nothing is retried or moved on its own.
+let assistantFailure = null;
+function renderAssistantFailureActions(message = '') {
+    const box = $('#assistantFailureActions');
+    $('#assistantAnotherModelForm').hidden = true;
+    box.hidden = !assistantFailure;
+    if (!assistantFailure) return;
+    const actions = assistantFailureActions({ code: assistantFailure.code, message });
+    assistantFailure.actions = actions;
+    const configuration = assistantConfigurationCatalog.configurations.find((item) => item.uuid === assistantFailure.configurationUuid);
+    const retry = $('#retryAssistantRequest');
+    retry.disabled = !actions.retry;
+    retry.title = actions.retry ? 'Send the same request again, to the same model' : actions.retryReason;
+    retry.classList.toggle('primary', !actions.signIn);
+    $('#signInAgainAssistant').hidden = !actions.signIn;
+    $('#signInAgainAssistant').title = assistantVendorToolProviders.has(configuration?.provider) ? 'Sign this account in again, in your browser' : 'Open Settings › Model assistant to sign in again';
+    $('#askAnotherAssistantModel').hidden = !actions.anotherModel || !assistantAnotherModelChoices().length;
+    $('#assistantFailureNote').hidden = actions.kind !== 'limit';
+    $('#assistantFailureNote').textContent = actions.kind === 'limit' ? `${actions.retryReason}. Meanwhile you can ask with another of your models${assistantAccountsOf(configuration).length > 1 ? ' or accounts' : ''}.` : '';
+}
+
+// What Ask with another model offers: the failed model's other accounts signed in, then the person's other models.
+function assistantAnotherModelChoices() {
+    if (!assistantFailure) return [];
+    const configuration = assistantConfigurationCatalog.configurations.find((item) => item.uuid === assistantFailure.configurationUuid);
+    const tool = assistantToolOf(configuration);
+    const accounts = assistantAccountsOf(configuration);
+    return [
+        ...accounts.filter((item) => item.signedIn === true && item.id !== assistantFailure.account)
+            .map((item) => ({ value: `account:${item.id}`, account: item.id, label: `${toolAccountName(tool, item, accounts)}${configuration ? ` · ${configuration.name}` : ''}` })),
+        ...assistantConfigurationCatalog.configurations.filter((item) => item.uuid !== assistantFailure.configurationUuid)
+            .map((item) => ({ value: `model:${item.uuid}`, configurationUuid: item.uuid, label: assistantConfigurationLabel(item) }))
+    ];
+}
+
+// The same request again, as it was typed, to the model (and account) given, or the one that failed.
+function askAssistantAgain({ configurationUuid = assistantFailure?.configurationUuid, account = assistantFailure?.account ?? null } = {}) {
+    if (!assistantFailure || assistantGenerationController) return null;
+    if (!$('#assistantPrompt').value.trim()) $('#assistantPrompt').value = assistantFailure.request;
+    fitAssistantPrompt();
+    return requestAssistantProposal({ configurationUuid, account });
+}
+
+$('#retryAssistantRequest').addEventListener('click', () => askAssistantAgain());
+// The choices Ask with another model shows, by their option value.
+let assistantAnotherModelOffered = new Map();
+$('#askAnotherAssistantModel').addEventListener('click', () => {
+    const select = $('#assistantAnotherModel');
+    const choices = assistantAnotherModelChoices();
+    assistantAnotherModelOffered = new Map(choices.map((choice) => [choice.value, choice]));
+    select.replaceChildren(...choices.map((choice) => new Option(choice.label, choice.value)));
+    $('#assistantAnotherModelForm').hidden = false;
+    select.focus();
+});
+$('#cancelAssistantAnotherModel').addEventListener('click', () => { $('#assistantAnotherModelForm').hidden = true; });
+$('#assistantAnotherModelForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const choice = assistantAnotherModelOffered.get($('#assistantAnotherModel').value);
+    if (choice?.account) {
+        const id = choice.account;
+        // Another account of the same tool: it asks from now on, as though chosen on the line under the prompt.
+        const configuration = assistantConfigurationCatalog.configurations.find((item) => item.uuid === assistantFailure.configurationUuid);
+        assistantAccountPicked = { provider: configuration.provider, account: id };
+        window.aiProviders.setToolAccountChoice(configuration.provider, 'last', id)
+            .then((choices) => { assistantConfigurationCatalog = { ...assistantConfigurationCatalog, toolAccountChoices: choices }; refreshAssistantPlanUsage({ force: true }); })
+            .catch(() => {});
+        askAssistantAgain({ account: id });
+    } else if (choice?.configurationUuid) {
+        // Another model, for this request; the panel's own stays as it is, as with Try with.
+        askAssistantAgain({ configurationUuid: choice.configurationUuid, account: null });
+    }
+});
+$('#signInAgainAssistant').addEventListener('click', async () => {
+    const configuration = assistantConfigurationCatalog.configurations.find((item) => item.uuid === assistantFailure?.configurationUuid);
+    if (!assistantVendorToolProviders.has(configuration?.provider)) { openSettings('assistant'); return; }
+    const button = $('#signInAgainAssistant');
+    button.disabled = true;
+    $('#assistantFailureNote').hidden = false;
+    $('#assistantFailureNote').textContent = 'Waiting for your browser…';
+    const result = await window.aiProviders.signInWithTool(configuration.provider, assistantFailure.account ? { account: assistantFailure.account } : {}).catch((error) => ({ ok: false, error }));
+    button.disabled = false;
+    assistantTools.at = 0;
+    await assistantToolsFound({ force: true });
+    refreshAssistantPlanUsage({ force: true });
+    if (result?.ok) {
+        // Signed in again: the request can go as it was.
+        assistantFailure = { ...assistantFailure, account: result.account ?? assistantFailure.account, code: '' };
+        $('#signInAgainAssistant').hidden = true;
+        $('#retryAssistantRequest').disabled = false;
+        $('#retryAssistantRequest').classList.add('primary');
+        $('#assistantFailureNote').textContent = 'Signed in again. Try again to send the request.';
+    } else {
+        $('#assistantFailureNote').textContent = result?.error?.code === 'taskCancelled' ? '' : `Signing in did not finish${result?.error?.message ? `: ${result.error.message}` : '.'}`;
+        $('#assistantFailureNote').hidden = !$('#assistantFailureNote').textContent;
+    }
+});
 
 // What the panel shows while a request is under way: the registry's latest progress snapshot (stage,
 // attempt, the model's reasoning and output so far) and a once-a-second elapsed-time tick. Everything
@@ -15487,9 +15592,14 @@ function confirmConfidentialHostedAssistant(configuration = activeConfigurationR
     return confirmed;
 }
 
-async function requestAssistantProposal() {
+// `configurationUuid` and `account`: another model, or another of its tool's accounts, for this one request (Ask with another
+// model, after a failure); the panel's own otherwise.
+async function requestAssistantProposal({ configurationUuid = $('#assistantConfiguration').value, account = null } = {}) {
     if (activeResult) return { valid: false, error: 'Close simulation results before preparing model changes.' };
-    if (!confirmConfidentialHostedAssistant()) return { valid: false, cancelled: true };
+    const configuration = assistantConfigurationCatalog.configurations.find((item) => item.uuid === configurationUuid) ?? activeConfigurationRecord();
+    const askAs = account ?? assistantChosenAccount(configuration)?.id ?? null;
+    if (!confirmConfidentialHostedAssistant(configuration)) return { valid: false, cancelled: true };
+    $('#assistantFailureActions').hidden = true;
     assistantGenerationController?.abort();
     const controller = new AbortController();
     assistantGenerationController = controller;
@@ -15506,24 +15616,28 @@ async function requestAssistantProposal() {
     $('#assistantClarification').hidden = true;
     $('#assistantRegenerateForm').hidden = true;
     startAssistantProgress(requestUuid, request);
+    // How the request failed, as the provider said it (its code: a plan's limit, a sign-in no longer accepted…).
+    let failedWith = null;
     try {
         const reference = assistantReference;
         // What the request used, its repair round included, kept with its turn.
         let requestUsage = null;
         const onUsage = (value) => { requestUsage = addUsage(requestUsage, value); };
-        const summary = assistantModelSummary({ request, reference });
+        const onFailure = (value) => { failedWith = value; };
+        const summary = assistantModelSummary({ request, reference, configuration });
         const described = assistantDescribed(summary);
         const history = assistantModelHistory();
+        const context = assistantTurnContext(configuration, askAs);
         // The same request, about the same model, after the same turns, to the same model: its earlier answer is shown again and
         // nothing is sent, unless the person asked the model instead.
         const askModel = assistantAskModelNext;
         assistantAskModelNext = false;
-        const key = historyStore ? await assistantRequestKey(request, summary, history, reference).catch(() => null) : null;
+        const key = historyStore ? await assistantRequestKey(request, summary, history, reference, { configuration, account: askAs }).catch(() => null) : null;
         const earlier = key && !askModel ? await historyStore.findAnswer(key).catch(() => null) : null;
         if (controller.signal.aborted) return { valid: false, cancelled: true };
         const reusedFrom = earlier ? { conversationId: earlier.conversationId, turnId: earlier.turnId, createdAt: earlier.createdAt } : null;
         const response = earlier ? structuredClone(earlier.reply) : await window.aiProviders.generateProposal(
-            requestUuid, $('#assistantConfiguration').value, request, summary, history, undefined, reference ?? undefined, { onUsage, account: assistantChosenAccount()?.id }
+            requestUuid, configuration?.uuid ?? configurationUuid, request, summary, history, undefined, reference ?? undefined, { onUsage, onFailure, account: askAs ?? undefined }
         );
         if (controller.signal.aborted) return { valid: false, cancelled: true };
         // Clear the prompt only once a response has actually arrived, not before sending --
@@ -15534,12 +15648,12 @@ async function requestAssistantProposal() {
         fitAssistantPrompt();
         setAssistantReference(null);
         if (response.responseKind === 'clarification') {
-            pendingAssistantTurnRecord = pushAssistantTurn(request, `Asked: ${response.question}`, response, reference, requestUsage, { key, reusedFrom, described });
+            pendingAssistantTurnRecord = pushAssistantTurn(request, `Asked: ${response.question}`, response, reference, requestUsage, { key, reusedFrom, described, context });
             renderAssistantTranscript();
             renderAssistantClarification(response);
             return { valid: false, clarification: response };
         }
-        pendingAssistantTurnRecord = pushAssistantTurn(request, `Proposed: ${response.summary?.trim() || 'model changes'}`, response, reference, requestUsage, { key, reusedFrom, described });
+        pendingAssistantTurnRecord = pushAssistantTurn(request, `Proposed: ${response.summary?.trim() || 'model changes'}`, response, reference, requestUsage, { key, reusedFrom, described, context });
         const preview = await previewAssistantProposal(response, { recordOutcome: false });
         if (preview.valid || preview.superseded || controller.signal.aborted) return preview;
         if (!preview.repairable) {
@@ -15553,8 +15667,8 @@ async function requestAssistantProposal() {
         controller.signal.addEventListener('abort', () => { window.aiProviders.cancelRequest(repairUuid).catch(() => {}); }, { once: true });
         startAssistantProgress(repairUuid, request);
         const fixed = await window.aiProviders.generateProposal(
-            repairUuid, $('#assistantConfiguration').value, request, assistantModelSummary({ request, reference }), assistantModelHistory(assistantTurnHistory.slice(0, -1)),
-            { error: preview.error.slice(0, 4000), proposal: response }, reference ?? undefined, { onUsage, account: assistantChosenAccount()?.id }
+            repairUuid, configuration?.uuid ?? configurationUuid, request, assistantModelSummary({ request, reference, configuration }), assistantModelHistory(assistantTurnHistory.slice(0, -1)),
+            { error: preview.error.slice(0, 4000), proposal: response }, reference ?? undefined, { onUsage, onFailure, account: askAs ?? undefined }
         );
         if (controller.signal.aborted) return { valid: false, cancelled: true };
         stopAssistantProgress();
@@ -15570,7 +15684,7 @@ async function requestAssistantProposal() {
             if (assistantGenerationController === controller) updateAssistantCollapsedStatus('Request cancelled');
             return { valid: false, cancelled: true };
         }
-        renderAssistantGenerationError(error.message);
+        renderAssistantGenerationError(error.message, { code: failedWith?.code ?? error.code ?? '', request, configurationUuid: configuration?.uuid ?? configurationUuid, account: askAs });
         return { valid: false, error: error.message };
     } finally {
         if (assistantGenerationController === controller) {

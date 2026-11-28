@@ -216,6 +216,16 @@ The instructions Konjugate sends are the same for every request and come first, 
 
 When Claude answers and Konjugate keeps more than one Claude account, the line under the prompt shows **As** and a menu of the accounts, next to that account's plan limits. The request goes to the account shown. It begins as the account you chose last. In a project marked confidential, it begins as the account Settings names under **Confidential projects use**, and says "for confidential projects". You can change it at any time, even partway through a conversation: the next request goes to the other account, and the conversation carries on, because each request sends the recent turns with it. The line under each turn says which account answered ("as me@work.example"), and so does the exported conversation. An earlier answer is reused only for the same account. The first request after changing account is not helped by the provider's cache, which belongs to each account. An account that is signed out is listed but cannot be chosen; sign it in again in Settings.
 
+## When a request fails
+
+When a request fails, the panel shows what went wrong and what you can do about it, under the error:
+
+- **Try again** sends the same request to the same model and account. Use it when the connection dropped, the provider was busy, or the answer stalled.
+- **Sign in again** appears when the sign-in is no longer accepted. For a Claude account, it signs that account in again right there, in your browser, and then **Try again** sends the request. For a provider you signed in to in the browser, it opens Settings.
+- **Ask with another model…** sends the request to another of your models, or, for Claude, to another of your accounts. A different model answers this one request, and the panel's own model stays as it was, as with **Try with**. A different account answers from then on, as though you had chosen it on the line under the prompt.
+
+When a plan's limit is reached, the panel says when it resets, as the provider reports it, and **Try again** waits until then. Konjugate never retries on its own, and never moves to another model or account unless you choose one.
+
 ## Another proposal
 
 If you don't like a proposal, choose **Regenerate…** beside **Discard**. You can say what should be different ("use five cells, not ten") or leave it empty, then choose **Regenerate**. Konjugate sends the same request again, with the proposals you didn't take and your note, and asks for a different approach. A local model is asked to vary its answer for that request, since it otherwise gives the same answer every time. The new proposal is checked like any other, and if the checks find problems, the model gets one round to fix them.

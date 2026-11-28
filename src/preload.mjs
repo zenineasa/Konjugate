@@ -425,6 +425,8 @@ contextBridge.exposeInMainWorld('aiProviders', {
         const result = await invokePlainly('aiGenerateProposal', { requestUuid, configurationUuid, request, context, history, repair, reference, alternatives: options?.alternatives ?? null, ...(options?.account ? { account: options.account } : {}) });
         options?.onUsage?.(result.usage ?? null);
         if (result.ok) return result.proposal;
+        // What went wrong, as data: an error's own fields do not cross into the page, only its message.
+        options?.onFailure?.({ code: result.error?.code ?? '', message: result.error?.message ?? '' });
         if (result.error?.code === 'requestCancelled') throw new DOMException(result.error.message, 'AbortError');
         const error = new Error(result.error?.message ?? 'The model provider could not generate a proposal.');
         error.code = result.error?.code;

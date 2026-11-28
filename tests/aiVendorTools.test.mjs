@@ -35,6 +35,10 @@ if (args[0] === 'auth') {
     process.exit(0);
 }
 say({ type: 'system', subtype: 'init', tools: ['StructuredOutput'], model: 'claude-opus-5-5' });
+if (mode === 'limit') {
+    say({ type: 'result', subtype: 'success', is_error: true, result: '5-hour limit reached ∙ resets 3pm' });
+    process.exit(1);
+}
 if (mode === 'signedOut' || (own && !fs.existsSync(own))) {
     say({ type: 'assistant', message: { content: [{ type: 'text', text: 'Not logged in · Please run /login' }] }, error: 'authentication_failed' });
     say({ type: 'result', subtype: 'success', is_error: true, result: 'Not logged in · Please run /login' });
@@ -268,6 +272,11 @@ test('Claude accounts each have a folder and a sign-in of their own: a sign-in n
     assert.deepEqual((await claude.detect()).accounts.map((item) => item.id), [personal]);
     await assert.rejects(claude.generateProposal(input({ configuration: { name: 'Gone', provider: 'claudeCode', model: 'default', toolAccount: company } })), { code: 'toolAccountNotFound' });
     await assert.rejects(claude.signInWithTool({ account: '../elsewhere' }), { code: 'toolAccountNotFound' });
+}));
+
+test('A Claude plan\'s limit reached is said plainly, with when it resets', unixOnly, () => withFakes(async ({ env, root }) => {
+    const [claude] = providersFor({ ...env(), FAKE_MODE: 'limit' }, root);
+    await assert.rejects(claude.generateProposal(input()), (error) => error.code === 'planLimitReached' && /resets 3pm/.test(error.message));
 }));
 
 test('A new Claude account whose sign-in does not finish is not kept', unixOnly, () => withFakes(async ({ env, root }) => {

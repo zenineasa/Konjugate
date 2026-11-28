@@ -3017,3 +3017,12 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .assistantAccountNote { flex: none; color: #6f8792; }
 .assistantPlanMeters { display: flex; flex: 1; min-width: 0; align-items: center; gap: 10px; }
 .assistantPlanUsage { flex-wrap: wrap; }
+/* What can be done after a request failed: Try again, Sign in again, Ask with another model. */
+.assistantFailureActions { display: grid; gap: 8px; padding: 10px 12px 0; }
+.assistantFailureActions[hidden], .assistantFailureNote[hidden], .assistantFailureActions [hidden] { display: none; }
+.assistantFailureButtons { display: flex; flex-wrap: wrap; gap: 6px; }
+.assistantFailureButtons button { height: 30px; padding: 0 12px; color: #8aa0aa; background: transparent; border: 1px solid #31444f; border-radius: 4px; font-size: var(--assistant-caption); font-weight: 600; cursor: pointer; }
+.assistantFailureButtons button.primary { color: #09201e; background: var(--accent); border-color: transparent; font-weight: 700; }
+.assistantFailureButtons button:disabled { opacity: .45; cursor: default; }
+.assistantFailureNote { margin: 0; color: #8aa0aa; font-size: var(--assistant-caption); }
+.assistantFailureActions .assistantRegenerate { padding: 0; }

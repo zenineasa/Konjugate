@@ -1171,9 +1171,11 @@ export async function runInteractionTests(driver) {
             { kind: 'session', label: 'Session (5 h)', percent: 16, resets: 'Nov 28 at 11:50pm' },
             { kind: 'week', label: 'Week', percent: 81, resets: 'Dec 2 at 3:30am' }
         ] }));
+        // The work account's plan has reached its limit; the personal one answers (with a question, which needs no engine).
         ipcMain.handle('aiGenerateProposal', async (_event, payload) => {
             asked.push(payload.account ?? null);
-            return { ok: false, error: { message: 'Not asked in this test.', code: 'providerHttpError' }, usage: null };
+            if (payload.account === work) return { ok: false, error: { message: 'This Claude account\'s usage limit is reached; it resets Dec 2 at 3:30am.', code: 'planLimitReached' }, usage: null };
+            return { ok: true, proposal: { responseKind: 'clarification', question: 'Which battery should the heat sink connect to?', suggestions: ['Battery module'] }, usage: null };
         });
         const before = await evaluate(window, `window.aiProviders.listConfigurations()`);
         const openSettings = async () => {
@@ -1228,10 +1230,25 @@ export async function runInteractionTests(driver) {
             await evaluate(window, `(() => { const select = document.querySelector('#assistantAccount'); select.value = ${JSON.stringify(work)}; select.dispatchEvent(new Event('change')); })()`);
             await waitFor(window, `window.aiProviders.listConfigurations().then((list) => list.toolAccountChoices?.claudeCode?.last === ${JSON.stringify(work)})`, 'The account chosen was not kept.');
             assert.ok(usageAsked.includes(work));
-            // A request asks as the account chosen.
+            // A request asks as the account chosen. Its plan's limit is reached: when it resets is said, Try again waits for
+            // it, and Ask with another model offers the other account, which answers and asks from then on.
             await evaluate(window, `(() => { document.querySelector('#assistantPrompt').value = 'Add a heat sink connected to the battery.'; document.querySelector('#assistantPromptForm').requestSubmit(); })()`);
-            await waitFor(window, `!document.querySelector('#assistantError').hidden || document.querySelector('#generateAssistantProposal').textContent === 'Generate proposal'`, 'The request did not finish.');
+            await waitFor(window, `document.querySelector('#assistantFailureActions')?.checkVisibility()`, 'A failed request offered nothing to do about it.');
             assert.deepEqual(asked.slice(-1), [work], 'The request did not ask as the account chosen.');
+            assert.match(await evaluate(window, `document.querySelector('#assistantFailureNote').textContent`), /The limit resets Dec 2 at 3:30am/);
+            assert.equal(await evaluate(window, `document.querySelector('#retryAssistantRequest').disabled`), true, 'Try again did not wait for the limit to reset.');
+            await evaluate(window, `document.querySelector('#askAnotherAssistantModel').click()`);
+            await waitFor(window, `document.querySelector('#assistantAnotherModel')?.checkVisibility()`, 'Ask with another model offered no choice.');
+            const offered = await evaluate(window, `[...document.querySelectorAll('#assistantAnotherModel option')].map((option) => [option.value, option.textContent])`);
+            assert.deepEqual(offered[0], [`account:${personal}`, 'Claude (person@example.com) · Claude (through Claude Code)'], JSON.stringify(offered));
+            assert.ok(!offered.some(([value]) => value === `account:${work}`), 'The account whose limit was reached was offered again.');
+            await evaluate(window, `(() => { document.querySelector('#assistantAnotherModel').value = ${JSON.stringify(`account:${personal}`)}; document.querySelector('#assistantAnotherModelForm').requestSubmit(); })()`);
+            await waitFor(window, `!document.querySelector('#assistantClarification').hidden`, 'The other account was not asked.');
+            assert.deepEqual(asked.slice(-1), [personal]);
+            assert.equal(await evaluate(window, `document.querySelector('#assistantFailureActions').hidden`), true);
+            await waitFor(window, `document.querySelector('#assistantAccount').value === ${JSON.stringify(personal)}`, 'The account asked with was not the panel\'s from then on.');
+            assert.match(await evaluate(window, `document.querySelector('.assistantTranscriptTurn:last-child .assistantTranscriptUsage')?.textContent ?? ''`), /as person@example\.com/);
+            await evaluate(window, `document.querySelector('#dismissAssistantClarification')?.click()`);
 
             // Removed, after asking: its row goes, and it is no one's choice.
             await openSettings();

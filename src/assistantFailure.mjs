@@ -1,0 +1,41 @@
+/* Copyright © 2026 Zenin Easa Panthakkalakath */
+
+// What the assistant's panel offers when a request fails (docs/aiAssistantGuide.md, "When a request fails"), from the failure's
+// code and message: Try again (the same request, the same model and account), Ask with another model (another of the person's
+// models, or another of the tool's accounts), and Sign in again (the account or provider no longer signed in). A plan's limit
+// reached says when it resets, where the provider said, and Try again waits for that; it is never retried on its own, and
+// Konjugate never moves to another account or model unasked.
+
+const signInCodes = new Set(['toolNotSignedIn', 'signInExpired', 'credentialRequired', 'toolAccountNotFound']);
+const limitCodes = new Set(['planLimitReached', 'usageLimitReached']);
+// Failures where asking again, unchanged, may well work: the connection, the provider busy or briefly unavailable, a stalled
+// or malformed answer.
+const passingCodes = new Set(['connectionFailed', 'requestTimedOut', 'planTemporarilyUnavailable', 'invalidProviderResponse', 'responseTooLarge', 'providerError']);
+// Failures that asking again, unchanged, will not mend.
+const lastingCodes = new Set(['planNotEligible', 'unsupportedCapability', 'toolNotInstalled', 'emptyRequest']);
+
+// `{ kind: 'signIn' | 'limit' | 'passing' | 'other', retry, retryReason, signIn, anotherModel, resets }`.
+export function assistantFailureActions({ code = '', message = '' } = {}) {
+    const text = String(message ?? '');
+    const status = Number(/\bHTTP (\d{3})\b/.exec(text)?.[1]) || 0;
+    if (signInCodes.has(code)) return { kind: 'signIn', retry: false, retryReason: 'Sign in first', signIn: true, anotherModel: true, resets: '' };
+    if (limitCodes.has(code)) {
+        const resets = /\breset(?:s)?\s+(?:at\s+|on\s+)?([^.;\n]+)/i.exec(text)?.[1]?.trim() ?? '';
+        return { kind: 'limit', retry: false, retryReason: resets ? `The limit resets ${resets}` : 'The limit has not reset yet', signIn: false, anotherModel: true, resets };
+    }
+    if (lastingCodes.has(code) || status === 400 || status === 404) return { kind: 'other', retry: code !== 'planNotEligible' && code !== 'toolNotInstalled', retryReason: '', signIn: false, anotherModel: true, resets: '' };
+    if (passingCodes.has(code) || status === 429 || status >= 500) return { kind: 'passing', retry: true, retryReason: '', signIn: false, anotherModel: true, resets: '' };
+    if (status === 401 || status === 403) return { kind: 'signIn', retry: false, retryReason: 'Sign in first', signIn: true, anotherModel: true, resets: '' };
+    return { kind: 'other', retry: true, retryReason: '', signIn: false, anotherModel: true, resets: '' };
+}
+
+// Claude Code's own words for a plan's limit reached ("Claude AI usage limit reached|1764417600", "5-hour limit reached ∙
+// resets 3pm", "You've hit your limit · resets Dec 2 at 3:30am"): when it resets, in the person's time where Claude Code gave
+// a moment, or in its own words; null when the text is not about a limit.
+export function claudeLimitReached(text, { formatTime = (date) => date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) } = {}) {
+    const said = String(text ?? '');
+    if (!/\b(usage limit|limit reached|hit your limit|rate limit)\b/i.test(said)) return null;
+    const epoch = /\|(\d{10})\b/.exec(said)?.[1];
+    if (epoch) return { resets: formatTime(new Date(Number(epoch) * 1000)) };
+    return { resets: /\bresets?\s+(?:at\s+)?([^·∙|\n.]+)/i.exec(said)?.[1]?.trim() ?? '' };
+}

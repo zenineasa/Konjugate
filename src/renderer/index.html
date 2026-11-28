@@ -1008,6 +1008,14 @@
                     <section id="assistantAssumptionsSection" hidden><h3>Assumptions</h3><ul id="assistantAssumptions"></ul></section>
                     <section><h3>Changes</h3><ol id="assistantChanges"></ol></section>
                     <div id="assistantError" class="assistantError" role="alert" hidden></div>
+                    <div id="assistantFailureActions" class="assistantFailureActions" hidden>
+                        <div class="assistantFailureButtons"><button id="retryAssistantRequest" class="primary" type="button" title="Send the same request again, to the same model">Try again</button><button id="signInAgainAssistant" class="primary" type="button" hidden>Sign in again</button><button id="askAnotherAssistantModel" type="button" title="Send this request to another of your models, or another of its accounts">Ask with another model…</button></div>
+                        <p id="assistantFailureNote" class="assistantFailureNote" hidden></p>
+                        <form id="assistantAnotherModelForm" class="assistantRegenerate" hidden>
+                            <label class="assistantRegenerateModel">Ask <select id="assistantAnotherModel" aria-label="Model or account to ask instead"></select></label>
+                            <span class="assistantRegenerateButtons"><button id="confirmAssistantAnotherModel" class="primary" type="submit">Ask</button><button id="cancelAssistantAnotherModel" type="button">Cancel</button></span>
+                        </form>
+                    </div>
                     <form id="assistantRegenerateForm" class="assistantRegenerate" hidden>
                         <input id="assistantRegenerateNote" type="text" maxlength="1000" placeholder="What should be different? (optional)" aria-label="What should be different in another proposal (optional)">
                         <label id="assistantRegenerateModelRow" class="assistantRegenerateModel">Try with <select id="assistantRegenerateModel" aria-label="Model to ask for another proposal"></select></label>

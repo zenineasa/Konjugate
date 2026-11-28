@@ -21,6 +21,7 @@ import { homedir, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { AssistantProviderError } from './assistantProviders.mjs';
 import { usageFrom } from './assistantUsage.mjs';
+import { claudeLimitReached } from './assistantFailure.mjs';
 import { assistantInstructions, claudeOutputSchema, parseProposalText, requestPrompt, historyText } from './aiRemoteProviders.mjs';
 
 const maximumOutputCharacters = 2_000_000;
@@ -390,9 +391,16 @@ function claudeCodeProvider({ runner, configDirectory = null, accountsDirectory 
                 cwd, signal, onLine, extraEnv, stdin: historyText(history) + requestPrompt(context, request, repair), timeoutMilliseconds: 20 * 60_000
             }));
             if (failure === 'authentication_failed') throw notSignedIn();
-            if (!result) throw new AssistantProviderError(`Claude Code stopped without an answer${lastLine(stderr) ? `: ${lastLine(stderr)}` : ` (exit code ${code})`}.`, 'providerHttpError');
+            // The plan's limit reached, said plainly with when it resets, so the panel can offer what can be done meanwhile.
+            const limited = (said) => {
+                const limit = claudeLimitReached(said) ?? (failure === 'rate_limit' ? { resets: '' } : null);
+                return limit && new AssistantProviderError(`This Claude account's usage limit is reached${limit.resets ? `; it resets ${limit.resets}` : ''}.`, 'planLimitReached');
+            };
+            if (!result) throw limited(stderr) ?? new AssistantProviderError(`Claude Code stopped without an answer${lastLine(stderr) ? `: ${lastLine(stderr)}` : ` (exit code ${code})`}.`, 'providerHttpError');
             if (result.is_error || result.subtype !== 'success') {
                 const said = typeof result.result === 'string' ? result.result : (result.errors ?? []).join(' ');
+                const limit = limited(said);
+                if (limit) throw limit;
                 throw new AssistantProviderError(`Claude Code could not answer: ${String(said || result.subtype).slice(0, 300)}`, 'providerHttpError');
             }
             // The schema-checked answer when Claude Code gives one (inside `response`, see claudeCodeSchema); its text otherwise.

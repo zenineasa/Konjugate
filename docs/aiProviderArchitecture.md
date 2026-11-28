@@ -230,6 +230,20 @@ Before a request is sent, the panel computes a key for it: the SHA-256 of the re
 
 A large model is described to the model only in part, so that it fits a local model's small window (Ollama runs with 8,192 tokens, and the instructions take most of it) and a hosted model is not charged for nodes the request is not about. `focusAssistantSummary(summary, { request, selectedIds, referenceIds, budget })` in `src/assistantOperations.mjs` leaves a summary under its budget as it is: 6,000 characters for a local model and 30,000 for a hosted one (`assistantContextBudget`), so every example model goes whole. Over the budget, the nodes in focus are described in full, with their states: those the request names (the whole name, all its words, or a word that at most two nodes' names have, such as "battery" but not "segment"; or a node type, as in "every water segment"), those selected on the canvas, and those the referred proposal (**Ask about this**) touched, by node, relationship or state id. The relationships touching them are described in full too, along with the nodes at their other ends, since a relationship's equation reads its endpoints' states. Every other node is listed by id, name and type, and every other relationship by id and endpoints. If that is still over the budget, the other relationships are left out, then the other nodes' types, then the neighbours, and finally everything is listed briefly. The summary then carries `abridged`, which tells the model what was left out and that it should ask a clarification rather than guess a node's states, and gives the counts. The turn keeps `described: { nodesInFull, nodes }`, and the panel shows it under the turn ("3 of 84 nodes described in full"). Measured on the 40-segment counterflow heat exchanger (84 nodes, 162 relationships, 35,000 characters whole), a request naming one segment sends about 4,500 characters to a local model and 14,000 to a hosted one. A request about much of the model sends about 5,300 and 13,000.
 
+### When a request fails
+
+`assistantFailureActions({ code, message })` in `src/assistantFailure.mjs` decides what the panel offers after a failed request:
+- a sign-in no longer accepted (`toolNotSignedIn`, `signInExpired`, `credentialRequired`, `toolAccountNotFound`, HTTP 401 or 403) offers **Sign in again**;
+- a plan's limit reached (`planLimitReached`) holds **Try again**, with when the limit resets taken from the message;
+- a failure that may pass (connection, timeout, HTTP 429 or 5xx, a malformed answer) offers **Try again**;
+- **Ask with another model** is always offered.
+
+Claude Code's limit messages ("Claude AI usage limit reached|<epoch>", "5-hour limit reached ∙ resets 3pm") are recognised by `claudeLimitReached` and reported as `planLimitReached`, with the reset in the person's time where Claude Code gave a moment.
+
+An error's own fields do not cross Electron's context bridge, only its message. So the preload's `generateProposal` tells `options.onFailure({ code, message })` before it throws.
+
+`requestAssistantProposal({ configurationUuid, account })` asks another model or account for one request. The turn records that model and account, and the reuse key and the model description follow it.
+
 ## Conversation history
 
 The renderer keeps a bounded window of the last five exchanges, each a compact `{ request, outcome }` summary rather than the full proposal JSON, and sends it with every `generateProposal` call as `history`. Adapters fold it in however suits their API: `openAICompatibleProvider` expands it into real alternating `user`/`assistant` messages ahead of the current turn; `ollamaProvider` and `geminiProvider`, which only ever send one text blob, prepend a `CONVERSATION SO FAR:` block instead.

@@ -47,7 +47,7 @@ test('closing the assistant panel cancels the request without dropping the contr
     const hide = renderer.slice(renderer.indexOf('function hideAssistantPanel()'), renderer.indexOf('function visibleModelInspector'));
     assert.match(hide, /assistantGenerationController\?\.abort\(\)/);
     assert.ok(!/assistantGenerationController = null/.test(hide), 'the request cleanup only restores the button for the current controller');
-    const request = renderer.slice(renderer.indexOf('async function requestAssistantProposal()'), renderer.indexOf("$('#cancelAssistantRequest')"));
+    const request = renderer.slice(renderer.indexOf('async function requestAssistantProposal('), renderer.indexOf("$('#cancelAssistantRequest')"));
     assert.match(request, /if \(assistantGenerationController === controller\) \{[\s\S]*button\.disabled = false/);
 });
 

@@ -15163,7 +15163,16 @@ function confirmAssistantConfigurationNavigation() {
 }
 
 // Settings › Model assistant's configurations, one row each, the one in use marked; a row opens its configuration on a page of its own.
+// At the top of Settings › Model assistant: which model the assistant uses now, and a way down to Your models.
+function renderAssistantInUseSummary() {
+    const configuration = assistantConfigurationCatalog.configurations?.find((item) => item.uuid === activeAssistantConfigurationUuid);
+    $('#assistantInUseSummary').hidden = !configuration;
+    if (configuration) $('#assistantInUseName').textContent = assistantConfigurationLabel(configuration);
+}
+$('#showAssistantYourModels').addEventListener('click', () => $('#assistantYourModelsTitle').scrollIntoView({ block: 'start', behavior: 'smooth' }));
+
 function renderAssistantConfigurationList() {
+    renderAssistantInUseSummary();
     const configurations = assistantConfigurationCatalog.configurations;
     $('#assistantConfigurationList').replaceChildren(...configurations.map((configuration) => {
         const button = document.createElement('button');

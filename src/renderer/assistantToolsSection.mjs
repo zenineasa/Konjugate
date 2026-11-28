@@ -72,7 +72,9 @@ export function createAssistantToolsSection({ root, api, providers = () => [], c
             const signedIn = accountsOf(tool).filter((account) => account.signedIn === true).length;
             if (signedIn) return signedIn === 1 ? 'Signed in with one account' : `Signed in with ${signedIn} accounts; choose which one asks in the assistant's panel`;
         } else if (tool.signedIn === true) return `Signed in${tool.account ? ` as ${tool.account}` : ''}${tool.plan ? ` · ${tool.plan} plan` : ''}`;
-        if (tool.signedIn === false && tool.elsewhere) return `Not signed in for Konjugate. Your terminal's Claude Code is signed in as ${tool.elsewhere}; Konjugate keeps a sign-in of its own.`;
+        if (tool.signedIn === false && tool.elsewhere) return `Not signed in for Konjugate yet (your terminal's Claude Code is signed in as ${tool.elsewhere}; Konjugate signs in on its own).`;
+        // A tool whose sign-in Konjugate cannot ask (Copilot) and that has no account of Konjugate's own: the terminal's is used.
+        if (several(tool) && tool.signedIn === null && !accountsOf(tool).length) return 'Installed. Konjugate uses the one signed in in your terminal until you sign in here.';
         if (tool.signedIn === false) return 'Installed, not signed in';
         return 'Installed on this computer';
     };
@@ -178,7 +180,8 @@ export function createAssistantToolsSection({ root, api, providers = () => [], c
             if (several(tool)) {
                 // With no account yet, signing in adds the first.
                 if (!accounts.length && task?.provider !== tool.provider) {
-                    const signIn = button('Sign in', { toolSignIn: tool.provider }, { primary: true });
+                    // The main step only when nothing else can be used yet; beside Use it, a second one.
+                    const signIn = button('Sign in', { toolSignIn: tool.provider }, { primary: tool.signedIn === false });
                     signIn.addEventListener('click', () => runTask(tool, 'add'));
                     control.append(signIn);
                 }

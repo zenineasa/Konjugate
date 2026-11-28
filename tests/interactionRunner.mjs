@@ -1130,9 +1130,12 @@ export async function runInteractionTests(driver) {
             await evaluate(window, `document.querySelector('#assistantButton').click(); document.querySelector('#manageAssistantConfigurations').click()`);
             await waitFor(window, `Boolean(document.querySelector('[data-tool-row="copilotCli"]'))`, 'The Copilot CLI on this computer was not offered.');
             assert.equal(await isRenderedVisible(window, '#assistantToolsSection'), true);
-            assert.equal(await evaluate(window, `document.querySelector('.assistantListView').firstElementChild.id`), 'assistantToolsSection', 'What the person already has is not shown first.');
-            await waitFor(window, `/Installed on this computer/.test(document.querySelector('[data-tool-row="copilotCli"]').textContent)`, 'The installed Copilot CLI was not found.');
-            assert.match(await evaluate(window, `document.querySelector('[data-tool-row="copilotCli"]').textContent`), /GitHub Copilot.*Installed on this computer.*Use it.*Sign in/);
+            // After the line saying which model is in use, what the person already has comes first.
+            assert.equal(await evaluate(window, `[...document.querySelector('.assistantListView').children].find((item) => item.id !== 'assistantInUseSummary').id`), 'assistantToolsSection', 'What the person already has is not shown first.');
+            await waitFor(window, `/Installed/.test(document.querySelector('[data-tool-row="copilotCli"]').textContent)`, 'The installed Copilot CLI was not found.');
+            assert.match(await evaluate(window, `document.querySelector('[data-tool-row="copilotCli"]').textContent`), /GitHub Copilot.*Installed\. Konjugate uses the one signed in in your terminal.*Use it.*Sign in/);
+            // Use it is the main step; Sign in, beside it, is not.
+            assert.deepEqual(await evaluate(window, `['toolUse', 'toolSignIn'].map((key) => document.querySelector('[data-tool-row="copilotCli"] [data-' + key.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase()) + ']').classList.contains('primary'))`), [true, false]);
             // The person's own Claude Code is offered too: found and signed in, found and not signed in, or ready to install.
             assert.match(await evaluate(window, `document.querySelector('[data-tool-row="claudeCode"]').textContent`), /Claude \(through Claude Code\)/);
             await evaluate(window, `document.querySelector('[data-tool-use="copilotCli"]').click()`);
@@ -1210,7 +1213,7 @@ export async function runInteractionTests(driver) {
         try {
             // Signed in only in the terminal: Konjugate says so, and offers its own sign-in.
             await openSettings();
-            await waitFor(window, `/Your terminal's Claude Code is signed in as person@example\\.com; Konjugate keeps a sign-in of its own/.test(document.querySelector('[data-tool-row="claudeCode"]').textContent)`, 'Claude did not say its sign-in in Konjugate is its own.');
+            await waitFor(window, `/your terminal's Claude Code is signed in as person@example\\.com; Konjugate signs in on its own/.test(document.querySelector('[data-tool-row="claudeCode"]').textContent)`, 'Claude did not say its sign-in in Konjugate is its own.');
             assert.equal(await evaluate(window, `Boolean(document.querySelector('[data-tool-switch], [data-tool-add-account]'))`), false, 'With no account yet, Settings offered more than Sign in.');
             // Signed in: an account of its own, named by its email, with its plan's limits.
             await evaluate(window, `document.querySelector('[data-tool-sign-in="claudeCode"]').click()`);
@@ -1241,6 +1244,7 @@ export async function runInteractionTests(driver) {
             // One model for Claude, whichever account asks.
             await evaluate(window, `document.querySelector('[data-tool-use="claudeCode"]').click()`);
             await waitFor(window, `Boolean(document.querySelector('[data-tool-row="claudeCode"] .settingsBadge'))`, 'Claude was not put in use.');
+            await waitFor(window, `document.querySelector('#assistantInUseSummary')?.checkVisibility() && /The assistant uses Claude \\(through Claude Code\\)/.test(document.querySelector('#assistantInUseSummary').textContent)`, 'Settings did not say which model the assistant uses.');
             await evaluate(window, `document.querySelector('#settingsClose').click()`);
 
             // In the panel: which account asks, chosen on the line with its limits; the first to begin with, then the one chosen.

@@ -39,3 +39,34 @@ export function claudeLimitReached(text, { formatTime = (date) => date.toLocaleS
     if (epoch) return { resets: formatTime(new Date(Number(epoch) * 1000)) };
     return { resets: /\bresets?\s+(?:at\s+)?([^·∙|\n.]+)/i.exec(said)?.[1]?.trim() ?? '' };
 }
+
+// A failure said plainly ({ headline, detail }): what happened, in the person's words, and the provider's own words for it, when
+// they say more (an HTTP status and the provider's JSON, say), to show folded away. A message already plain is the headline.
+export function plainAssistantError(message = '') {
+    const text = String(message ?? '').trim();
+    const http = /^The AI provider returned HTTP (\d{3})(?::\s*([\s\S]*))?$/.exec(text);
+    if (!http) return { headline: text, detail: '' };
+    const status = Number(http[1]);
+    let rest = (http[2] ?? '').trim().replace(/^\.$/, '');
+    // The provider's JSON, then any hint Konjugate added after it ("Check the key in Settings…").
+    let said = rest;
+    let hint = '';
+    if (rest.startsWith('{') && rest.includes('}')) {
+        const end = rest.lastIndexOf('}') + 1;
+        said = rest.slice(0, end);
+        hint = rest.slice(end).trim().replace(/^\.\s*/, '');
+        try {
+            const body = JSON.parse(said);
+            said = String(body.error?.message ?? body.error ?? body.message ?? body.detail ?? said);
+        } catch { /* the provider's words as they came */ }
+    }
+    const headline = status === 529 || status === 503 ? 'The provider is busy just now.'
+        : status === 429 ? 'Too many requests just now; the provider asks to wait a little.'
+            : status === 401 || status === 403 ? 'The provider did not accept the sign-in or key.'
+                : status === 404 ? 'The provider does not know this model.'
+                    : status === 400 ? 'The provider could not take this request.'
+                        : status === 413 ? 'The request was too large for the provider.'
+                            : status >= 500 ? 'The provider had a problem answering.'
+                                : `The provider refused the request (HTTP ${status}).`;
+    return { headline: hint ? `${headline} ${hint}` : headline, detail: said ? `HTTP ${status}: ${said}` : `HTTP ${status}` };
+}

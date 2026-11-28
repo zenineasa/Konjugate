@@ -33,7 +33,7 @@ import { createAssistantToolsSection, toolAccountName } from './assistantToolsSe
 import { createAssistantPanelLayout } from './assistantPanelLayout.mjs';
 import { describeModelDiff, diffModels } from '../modelDiff.mjs';
 import { addUsage, describeUsage, shortUsage } from '../assistantUsage.mjs';
-import { assistantFailureActions } from '../assistantFailure.mjs';
+import { assistantFailureActions, plainAssistantError } from '../assistantFailure.mjs';
 import { planUsageMeters } from './assistantPlanUsage.mjs';
 import { reasoningCostNote } from '../suggestedLocalModels.mjs';
 import { constraintRows, measuredDataObjectiveLatex, objectivePayload, objectiveVocabulary, reportedNames, runSettingsError } from './tuningObjective.mjs';
@@ -11599,9 +11599,20 @@ function renderAssistantProposal(proposal, prepared) {
         return item;
     }) : prepared.changes.map(changeItem)));
     $('#assistantError').hidden = true;
+    setAssistantCardMode('proposal');
     $('#assistantProposalStatus').className = 'pending';
-    $('#assistantProposalStatus').textContent = 'Validating the candidate model with the C++ engine…';
+    $('#assistantProposalStatus').textContent = 'Checking that the model still runs…';
     $('#applyAssistantProposal').disabled = true;
+}
+
+// The card under the conversation holds a proposal to review, or a request that failed: then only what went wrong and what can
+// be done about it, with Dismiss, and none of a proposal's Changes or Apply.
+function setAssistantCardMode(mode) {
+    const failure = mode === 'failure';
+    $('#assistantChangesSection').hidden = failure;
+    $('#applyAssistantProposal').hidden = failure;
+    $('#discardAssistantProposal').textContent = failure ? 'Dismiss' : 'Discard';
+    if (failure) $('#regenerateAssistantProposal').hidden = true;
 }
 
 const assistantChangeGroupThreshold = 8;
@@ -11887,7 +11898,7 @@ function assistantConversation(firstRequest) {
 // What the model is told of the conversation: its last five turns, as the compact { request, outcome } it always was.
 // A reused answer the person set aside to ask the model instead is left out: the model is asked as though it never happened.
 const assistantAskedInstead = (turn) => Boolean(turn.reusedFrom) && assistantOutcomeKind(turn.outcome) === 'discarded';
-const assistantModelHistory = (turns = assistantTurnHistory) => turns.filter((turn) => !assistantAskedInstead(turn)).slice(-5).map(({ request, outcome }) => ({ request, outcome }));
+const assistantModelHistory = (turns = assistantTurnHistory) => turns.filter((turn) => !assistantAskedInstead(turn) && assistantOutcomeKind(turn.outcome) !== 'error').slice(-5).map(({ request, outcome }) => ({ request, outcome }));
 
 // What exactly is asked, as a SHA-256: the request, the model summary, the turns sent with it, the proposal it is about, and the
 // model configuration that would answer. The same key later means the same question to the same model, which an earlier
@@ -11914,7 +11925,7 @@ function pushAssistantTurn(request, outcome, reply = null, reference = null, use
     renderAssistantTranscript();
     if (historyStore) {
         assistantTurnWrites.set(record, assistantConversation(request)
-            .then((id) => historyStore.appendTurn(id, { request, outcome: { kind: assistantOutcomeKind(outcome), text: outcome }, reply, reference: record.reference, usage: used, key, reusedFrom, described, ...context }))
+            .then((id) => { record.conversationId = id; return historyStore.appendTurn(id, { request, outcome: { kind: assistantOutcomeKind(outcome), text: outcome }, reply, reference: record.reference, usage: used, key, reusedFrom, described, ...context }); })
             .then((turn) => { record.turnId = turn.id; })
             .catch((error) => console.warn('[assistant] keeping this turn in the history:', error)));
     }
@@ -11930,11 +11941,11 @@ function updateAssistantTurnOutcome(record, outcome, changes = {}) {
     if (changes.usage) record.usage = changes.usage;
     if (changes.versions) Object.assign(record, { versions: changes.versions, version: changes.version ?? 0 });
     renderAssistantTranscript();
-    const conversationId = assistantConversationId;
     const pending = assistantTurnWrites.get(record);
     if (!historyStore || !pending) return;
+    // The conversation the turn was written in, known once its write is done (a first turn's conversation is made with it).
     assistantTurnWrites.set(record, pending
-        .then(() => record.turnId && historyStore.updateTurn(conversationId, record.turnId, {
+        .then(() => record.turnId && historyStore.updateTurn(record.conversationId ?? assistantConversationId, record.turnId, {
             outcome: { kind: assistantOutcomeKind(outcome), text: outcome }, ...(changes.reply ? { reply: changes.reply } : {}), ...(changes.problems ? { problems: changes.problems } : {}),
             ...(changes.usage ? { usage: changes.usage } : {}), ...(changes.versions ? { versions: changes.versions, version: changes.version ?? 0 } : {})
         }))
@@ -12172,7 +12183,7 @@ async function openAssistantConversation(id) {
     discardAssistantProposal();
     assistantConversationId = conversation.id;
     assistantTurnHistory = conversation.turns.map((turn) => ({
-        request: turn.request, outcome: turn.outcome.text || turn.outcome.kind, reply: turn.reply, turnId: turn.id, before: turn.before, after: turn.after,
+        request: turn.request, outcome: turn.outcome.text || turn.outcome.kind, reply: turn.reply, turnId: turn.id, conversationId: conversation.id, before: turn.before, after: turn.after,
         project: turn.project, reference: turn.reference, usage: turn.usage, provider: turn.model?.provider ?? '', key: turn.key ?? null, reusedFrom: turn.reusedFrom ?? null,
         model: turn.model ?? null, createdAt: turn.createdAt, versions: turn.versions ?? null, version: turn.version ?? 0, described: turn.described ?? null
     }));
@@ -12349,7 +12360,7 @@ async function previewAssistantProposal(proposal, { recordOutcome = true } = {})
             changes: prepared.changes
         };
         $('#assistantProposalStatus').className = 'valid';
-        $('#assistantProposalStatus').textContent = `Native validation passed · ${prepared.changes.length} ${prepared.changes.length === 1 ? 'change' : 'changes'}`;
+        $('#assistantProposalStatus').textContent = `Checked: the model still runs · ${prepared.changes.length} ${prepared.changes.length === 1 ? 'change' : 'changes'}`;
         $('#applyAssistantProposal').disabled = false;
         $('#generateAssistantProposal').textContent = 'Revise proposal';
         updateAssistantCollapsedStatus('Proposal ready to review');
@@ -15444,20 +15455,34 @@ function renderAssistantGenerationError(message, failure = null) {
     console.warn(`[assistant] ${message}`);
     assistantFailure = failure;
     renderAssistantFailureActions(message);
+    const plain = plainAssistantError(message);
     pendingAssistantProposal = null;
-    updateAssistantTurnOutcome(pendingAssistantTurnRecord, `Error: ${message}`);
+    updateAssistantTurnOutcome(pendingAssistantTurnRecord, `Error: ${plain.headline}`);
     pendingAssistantTurnRecord = null;
     $('#assistantClarification').hidden = true;
     $('#assistantProposal').hidden = false;
     syncAssistantEmpty();
     scrollAssistantToEnd();
-    $('#assistantProposalSummary').textContent = 'No proposal generated';
+    const asked = failure && assistantConfigurationCatalog.configurations.find((item) => item.uuid === failure.configurationUuid);
+    $('#assistantProposalSummary').textContent = failure ? 'The request did not go through' : 'No proposal';
     $('#assistantProposalStatus').className = '';
-    $('#assistantProposalStatus').textContent = 'The request needs attention';
+    $('#assistantProposalStatus').textContent = asked ? `Asked ${asked.name}${failure.account ? ` as ${assistantAccountsOf(asked).find((item) => item.id === failure.account)?.account ?? ''}`.replace(/ as $/, '') : ''}` : 'The request needs attention';
     $('#assistantAssumptionsSection').hidden = true;
+    $('#assistantProblemsSection').hidden = true;
+    $('#assistantProposalVersions').hidden = true;
+    $('#assistantProposalVersionModel').hidden = true;
     $('#assistantChanges').replaceChildren();
-    $('#assistantError').textContent = message;
-    $('#assistantError').hidden = false;
+    // What happened, plainly; the provider's own words folded under it, when they say more.
+    const error = $('#assistantError');
+    error.replaceChildren(document.createTextNode(plain.headline));
+    if (plain.detail) {
+        const more = document.createElement('details');
+        more.className = 'assistantErrorDetail';
+        more.append(Object.assign(document.createElement('summary'), { textContent: 'What the provider said' }), Object.assign(document.createElement('p'), { textContent: plain.detail }));
+        error.append(more);
+    }
+    error.hidden = false;
+    setAssistantCardMode('failure');
     $('#applyAssistantProposal').disabled = true;
     updateAssistantCollapsedStatus('Request needs attention');
 }
@@ -15663,16 +15688,16 @@ async function requestAssistantProposal({ configurationUuid = $('#assistantConfi
     startAssistantProgress(requestUuid, request);
     // How the request failed, as the provider said it (its code: a plan's limit, a sign-in no longer accepted…).
     let failedWith = null;
+    const reference = assistantReference;
+    // What the request used, its repair round included, kept with its turn.
+    let requestUsage = null;
+    const context = assistantTurnContext(configuration, askAs);
     try {
-        const reference = assistantReference;
-        // What the request used, its repair round included, kept with its turn.
-        let requestUsage = null;
         const onUsage = (value) => { requestUsage = addUsage(requestUsage, value); };
         const onFailure = (value) => { failedWith = value; };
         const summary = assistantModelSummary({ request, reference, configuration });
         const described = assistantDescribed(summary);
         const history = assistantModelHistory();
-        const context = assistantTurnContext(configuration, askAs);
         // The same request, about the same model, after the same turns, to the same model: its earlier answer is shown again and
         // nothing is sent, unless the person asked the model instead.
         const askModel = assistantAskModelNext;
@@ -15729,6 +15754,8 @@ async function requestAssistantProposal({ configurationUuid = $('#assistantConfi
             if (assistantGenerationController === controller) updateAssistantCollapsedStatus('Request cancelled');
             return { valid: false, cancelled: true };
         }
+        // A request that failed before any answer is kept in the conversation too, so it says it was tried, and with which model.
+        if (!pendingAssistantTurnRecord) pendingAssistantTurnRecord = pushAssistantTurn(request, `Error: ${plainAssistantError(error.message).headline}`, null, reference, requestUsage, { context });
         renderAssistantGenerationError(error.message, { code: failedWith?.code ?? error.code ?? '', request, configurationUuid: configuration?.uuid ?? configurationUuid, account: askAs });
         return { valid: false, error: error.message };
     } finally {

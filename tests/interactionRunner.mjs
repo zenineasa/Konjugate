@@ -1266,6 +1266,10 @@ export async function runInteractionTests(driver) {
             assert.deepEqual(asked.slice(-1), [work], 'The request did not ask as the account chosen.');
             assert.match(await evaluate(window, `document.querySelector('#assistantFailureNote').textContent`), /The limit resets Dec 2 at 3:30am/);
             assert.equal(await evaluate(window, `document.querySelector('#retryAssistantRequest').disabled`), true, 'Try again did not wait for the limit to reset.');
+            // The card holds only what went wrong: no Changes, no Apply, and Dismiss; the attempt is kept in the conversation.
+            assert.deepEqual(await evaluate(window, `[document.querySelector('#assistantChangesSection').checkVisibility(), document.querySelector('#applyAssistantProposal').checkVisibility(), document.querySelector('#discardAssistantProposal').textContent, document.querySelector('#assistantProposalSummary').textContent]`),
+                [false, false, 'Dismiss', 'The request did not go through']);
+            assert.match(await evaluate(window, `document.querySelector('.assistantTranscriptTurn:last-child .assistantTranscriptOutcome').textContent`), /^Error: This Claude account's usage limit is reached/);
             await evaluate(window, `document.querySelector('#askAnotherAssistantModel').click()`);
             await waitFor(window, `document.querySelector('#assistantAnotherModel')?.checkVisibility()`, 'Ask with another model offered no choice.');
             const offered = await evaluate(window, `[...document.querySelectorAll('#assistantAnotherModel option')].map((option) => [option.value, option.textContent])`);
@@ -1277,7 +1281,7 @@ export async function runInteractionTests(driver) {
             assert.deepEqual(modelsAsked.slice(-1), ['fable'], 'The request did not ask the model chosen.');
             assert.equal(await evaluate(window, `document.querySelector('#assistantFailureActions').hidden`), true);
             await waitFor(window, `document.querySelector('#assistantAccount').value === ${JSON.stringify(personal)}`, 'The account asked with was not the panel\'s from then on.');
-            assert.match(await evaluate(window, `document.querySelector('.assistantTranscriptTurn:last-child .assistantTranscriptUsage')?.textContent ?? ''`), /as person@example\.com/);
+            assert.match(await evaluate(window, `document.querySelector('.assistantTranscriptTurn:last-child .assistantTranscriptUsage')?.textContent ?? ''`), /person@example\.com/);
             await evaluate(window, `document.querySelector('#dismissAssistantClarification')?.click()`);
             // Another model in the panel's menu: the conversation goes on.
             const turns = await evaluate(window, `document.querySelectorAll('.assistantTranscriptTurn').length`);
@@ -1309,7 +1313,7 @@ export async function runInteractionTests(driver) {
                 // And the panel's own choice back, as the person had it.
                 await evaluate(window, `(async () => { const select = document.querySelector('#assistantConfiguration'); select.value = ${JSON.stringify(before.activeConfigurationUuid)}; select.dispatchEvent(new Event('change')); })()`);
             }
-            await evaluate(window, `(() => { if (document.querySelector('#settingsDialog').open) document.querySelector('#settingsClose').click(); document.querySelector('#closeAssistantPanel').click(); document.querySelector('#assistantPrompt').value = ''; })()`);
+            await evaluate(window, `(() => { if (document.querySelector('#settingsDialog').open) document.querySelector('#settingsClose').click(); document.querySelector('#discardAssistantProposal')?.click(); document.querySelector('#newAssistantConversation').click(); document.querySelector('#closeAssistantPanel').click(); document.querySelector('#assistantPrompt').value = ''; })()`);
         }
     }, { skip: !driver.capabilities.aiAssistant && 'AI-assisted authoring has no web-edition equivalent yet' });
 
@@ -1329,7 +1333,7 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(window, `typeof window.aiProviders.getCredential`), 'undefined');
         assert.equal(await evaluate(window, `document.querySelectorAll('.node-label-container').length`), 3);
         assert.equal(await evaluate(window, `!document.querySelector('#assistantPanel').hidden && !document.querySelector('#applyAssistantProposal').disabled`), true);
-        assert.match(await evaluate(window, `document.querySelector('#assistantProposalStatus').textContent`), /Native validation passed/);
+        assert.match(await evaluate(window, `document.querySelector('#assistantProposalStatus').textContent`), /Checked: the model still runs/);
         assert.match(await evaluate(window, `document.querySelector('#assistantProposalSummary').textContent`), /Battery module/);
         assert.equal(await evaluate(window, `document.querySelector('#generateAssistantProposal').textContent`), 'Revise proposal');
         await evaluate(window, `document.querySelector('#collapseAssistantPanel').click()`);

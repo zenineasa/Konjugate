@@ -222,7 +222,7 @@ When Claude answers and Konjugate keeps more than one Claude account, the line u
 
 ## When a request fails
 
-When a request fails, the panel shows what went wrong and what you can do about it, under the error:
+When a request fails, the panel says plainly what went wrong ("The provider is busy just now.") and which model and account it asked, with the provider's own words under **What the provider said**. The request stays in the conversation as a turn that did not go through, so you can see later that it was tried. Such a turn is not sent to the model with later requests. **Dismiss** puts the message away. Under it are the things you can do:
 
 - **Try again** sends the same request to the same model and account. Use it when the connection dropped, the provider was busy, or the answer stalled.
 - **Sign in again** appears when the sign-in is no longer accepted. For a Claude account, it signs that account in again right there, in your browser, and then **Try again** sends the request. For a provider you signed in to in the browser, it opens Settings.

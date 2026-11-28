@@ -39,3 +39,12 @@ test('Claude Code\'s words for a limit reached give when it resets', () => {
     assert.deepEqual(claudeLimitReached('You\'ve hit your limit · resets Dec 2 at 3:30am (Asia/Calcutta)'), { resets: 'Dec 2 at 3:30am (Asia/Calcutta)' });
     assert.equal(claudeLimitReached('Not logged in · Please run /login'), null);
 });
+
+test('a provider\'s failure is said plainly, with its own words kept apart', async () => {
+    const { plainAssistantError } = await import('../src/assistantFailure.mjs');
+    assert.deepEqual(plainAssistantError('The AI provider returned HTTP 529: Overloaded'), { headline: 'The provider is busy just now.', detail: 'HTTP 529: Overloaded' });
+    assert.deepEqual(plainAssistantError('The AI provider returned HTTP 500: {"error":"No model loaded. Try again."}'), { headline: 'The provider had a problem answering.', detail: 'HTTP 500: No model loaded. Try again.' });
+    assert.deepEqual(plainAssistantError('The AI provider returned HTTP 401: {"error":{"message":"bad key"}} Check the key in Settings.'),
+        { headline: 'The provider did not accept the sign-in or key. Check the key in Settings.', detail: 'HTTP 401: bad key' });
+    assert.deepEqual(plainAssistantError('Claude Code is not signed in.'), { headline: 'Claude Code is not signed in.', detail: '' });
+});

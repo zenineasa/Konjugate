@@ -252,7 +252,7 @@ Claude Code's limit messages ("Claude AI usage limit reached|<epoch>", "5-hour l
 
 An error's own fields do not cross Electron's context bridge, only its message. So the preload's `generateProposal` tells `options.onFailure({ code, message })` before it throws.
 
-`requestAssistantProposal({ configurationUuid, account })` asks another model or account for one request. The turn records that model and account, and the reuse key and the model description follow it.
+`plainAssistantError(message)` turns a provider's HTTP failure into a plain headline (busy, too many requests, sign-in or key not accepted, unknown model, a problem answering), and keeps the provider's own words, with any JSON body read, as the detail shown folded away. A request that fails before any answer is kept as a turn with an `error` outcome, recorded with the model and account it asked. `assistantModelHistory` leaves such turns out of what later requests send. The card then shows only the failure and its actions (`setAssistantCardMode('failure')`: no Changes, no Apply, **Dismiss**). Each turn keeps the id of the conversation it was written in, so an update that comes right after a first turn's write, while that conversation is still being made, goes to the right one. `requestAssistantProposal({ configurationUuid, account })` asks another model or account for one request. The turn records that model and account, and the reuse key and the model description follow it.
 
 ## Conversation history
 

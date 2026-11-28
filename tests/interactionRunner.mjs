@@ -1073,6 +1073,13 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `Boolean(document.querySelector('[data-sign-in="chatGpt"]'))`, 'Cancel did not end the ChatGPT sign-in.');
 
         // A key has a way in of its own, beside signing in and running a model here, naming the providers that take one.
+        // Local offers an Ollama on another computer on the network: the form opens on Ollama, its address left to type.
+        await evaluate(window, `document.querySelector('#assistantTabLocal').click()`);
+        assert.equal(await evaluate(window, `document.querySelector('#assistantTabLocal').firstChild.textContent.trim()`), 'Local');
+        await evaluate(window, `document.querySelector('#addNetworkOllama').click()`);
+        assert.deepEqual(await evaluate(window, `[document.querySelector('#assistantConfigurationProvider').value, document.querySelector('#assistantConfigurationEndpoint').value, document.querySelector('#assistantConfigurationEndpoint').placeholder, document.querySelector('#assistantConfigurationName').value, document.activeElement?.id]`),
+            ['ollama', '', 'http://192.168.1.20:11434', 'Ollama on another computer', 'assistantConfigurationEndpoint']);
+        await evaluate(window, `document.querySelector('#assistantConfigurationBack').click()`);
         await evaluate(window, `document.querySelector('#assistantTabKeys').click()`);
         assert.equal(await evaluate(window, `document.querySelector('#assistantKeySection').checkVisibility()`), true, 'Use an API key was not shown on its tab.');
         assert.equal(await evaluate(window, `document.querySelector('#assistantKeyProviders').textContent`), 'Paste a key from Anthropic (Claude), OpenAI, Google Gemini, OpenRouter, NVIDIA or Hugging Face.');

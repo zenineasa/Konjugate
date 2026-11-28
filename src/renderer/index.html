@@ -520,7 +520,7 @@
                                 <button id="assistantTabYour" class="assistantTab" type="button" role="tab" data-assistant-tab-target="your" aria-selected="true">Your models <span class="assistantTabCount" data-assistant-tab-count="your"></span></button>
                                 <button id="assistantTabSignIn" class="assistantTab" type="button" role="tab" data-assistant-tab-target="signIn" aria-selected="false">Sign in <span class="assistantTabCount" data-assistant-tab-count="signIn"></span></button>
                                 <button id="assistantTabKeys" class="assistantTab" type="button" role="tab" data-assistant-tab-target="keys" aria-selected="false">API keys <span class="assistantTabCount" data-assistant-tab-count="keys"></span></button>
-                                <button id="assistantTabLocal" class="assistantTab" type="button" role="tab" data-assistant-tab-target="local" aria-selected="false">On this computer <span class="assistantTabCount" data-assistant-tab-count="local"></span></button>
+                                <button id="assistantTabLocal" class="assistantTab" type="button" role="tab" data-assistant-tab-target="local" aria-selected="false" title="Run a model on this computer, or on another on your network, through Ollama">Local <span class="assistantTabCount" data-assistant-tab-count="local"></span></button>
                                 <button id="assistantTabHistory" class="assistantTab" type="button" role="tab" data-assistant-tab-target="history" aria-selected="false">History</button>
                             </div>
                             <section class="settingsSection assistantYourModels" data-assistant-tab="your" role="tabpanel" aria-labelledby="assistantTabYour">
@@ -564,6 +564,12 @@
                                         <div id="huggingFaceResults" class="huggingFaceResults"></div>
                                     </div>
                                 </details>
+                            </section>
+                            <section id="networkModelsSection" data-assistant-tab="local" role="tabpanel" class="settingsSection" aria-labelledby="networkModelsTitle">
+                                <h3 id="networkModelsTitle" class="settingsSectionTitle">On another computer on your network</h3>
+                                <div id="assistantNetworkModels" class="settingsCard assistantRouteModels" role="list" aria-label="Your models on another computer" hidden></div>
+                                <div class="settingsCard"><div class="settingsItem"><div class="settingsItemText"><span class="settingsItemLabel">Ollama on another computer</span><small class="settingsItemHint">A computer on your network that runs Ollama, such as a workstation with a stronger graphics card. Your requests stay on your network.</small></div><div class="settingsItemControl"><button id="addNetworkOllama" class="settingsButton" type="button">Add…</button></div></div></div>
+                                <p class="settingsNote">On that computer, Ollama must accept connections from the network: start it with OLLAMA_HOST=0.0.0.0. Requests to it are not encrypted, so use this on a network you trust.</p>
                             </section>
                             <section id="assistantHistorySettings" data-assistant-tab="history" role="tabpanel" class="settingsSection" aria-labelledby="assistantHistorySettingsTitle" hidden>
                                 <h3 id="assistantHistorySettingsTitle" class="settingsSectionTitle visuallyHidden">History</h3>

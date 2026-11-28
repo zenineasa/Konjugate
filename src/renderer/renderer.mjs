@@ -15260,11 +15260,21 @@ document.addEventListener('click', (event) => {
     if (link) showAssistantTab(link.dataset.assistantTabLink);
 });
 
+// Whether a local provider's model runs on this computer, or on another on the network (its endpoint's host).
+const assistantOnThisComputer = (configuration) => {
+    try { return ['127.0.0.1', 'localhost', '[::1]', '::1'].includes(new URL(configuration.endpoint || 'http://127.0.0.1').hostname); } catch { return true; }
+};
+
 // How a model was set up, said on its card: "Signed in · through Claude Code", "API key · Anthropic", "On this computer · Ollama".
 function assistantRouteTag(configuration, provider) {
     const route = assistantRouteOf(configuration);
     if (route === 'signIn' && provider?.vendorTool) return `Signed in · ${(/\((through [^)]*)\)/.exec(provider.name)?.[1]) ?? provider.name}`;
     if (route === 'signIn') return `Signed in${configuration.account ? ` as ${configuration.account}` : ''} · ${provider?.name ?? configuration.provider}`;
+    if (route === 'local' && !assistantOnThisComputer(configuration)) {
+        let host = '';
+        try { host = new URL(configuration.endpoint).host; } catch { /* an address not read */ }
+        return `On your network · ${provider?.name ?? configuration.provider}${host ? ` · ${host}` : ''}`;
+    }
     return `${route === 'local' ? 'On this computer' : 'API key'} · ${provider?.name ?? configuration.provider}`;
 }
 // What a model asks: the model the panel chose for a tool that has a choice (with the version it last turned out to be), or
@@ -15384,27 +15394,36 @@ function renderAssistantRouteModels() {
     counts.your += unusedTools;
     counts.signIn += unusedTools;
     for (const badge of document.querySelectorAll('[data-assistant-tab-count]')) badge.textContent = counts[badge.dataset.assistantTabCount] ? String(counts[badge.dataset.assistantTabCount]) : '';
+    // Local lists the models on another computer (those on this one are its downloaded models' own cards).
+    const networked = configurations.filter((configuration) => assistantRouteOf(configuration) === 'local' && !assistantOnThisComputer(configuration));
+    $('#assistantNetworkModels').hidden = !networked.length;
+    $('#assistantNetworkModels').replaceChildren(...networked.map((configuration) => assistantRouteModelRow(configuration, () => {
+        try { return `${new URL(configuration.endpoint).host} · ${configuration.model || 'no model chosen'}`; } catch { return configuration.model; }
+    })));
     const keyed = configurations.filter((configuration) => assistantRouteOf(configuration) === 'keys');
     $('#assistantKeyModels').hidden = !keyed.length;
-    $('#assistantKeyModels').replaceChildren(...keyed.map((configuration) => {
-        const provider = assistantConfigurationCatalog.providers.find((item) => item.id === configuration.provider);
-        const row = document.createElement('div');
-        row.className = 'settingsItem';
-        row.setAttribute('role', 'listitem');
-        const text = document.createElement('div');
-        text.className = 'settingsItemText';
-        text.append(Object.assign(document.createElement('span'), { className: 'settingsItemLabel', textContent: configuration.name }),
-            Object.assign(document.createElement('small'), { className: 'settingsItemHint', textContent: [provider?.name, configuration.model].filter(Boolean).join(' · ') }));
-        const control = document.createElement('div');
-        control.className = 'settingsItemControl';
-        if (configuration.uuid === activeAssistantConfigurationUuid) control.append(Object.assign(document.createElement('i'), { className: 'settingsBadge', textContent: 'In use' }));
-        const manage = Object.assign(document.createElement('button'), { type: 'button', className: 'settingsButton', textContent: 'Manage ›' });
-        manage.dataset.manageConfiguration = configuration.uuid;
-        manage.addEventListener('click', () => manageAssistantModel({ uuid: configuration.uuid }));
-        control.append(manage);
-        row.append(text, control);
-        return row;
-    }));
+    $('#assistantKeyModels').replaceChildren(...keyed.map((configuration) => assistantRouteModelRow(configuration)));
+}
+
+// One model, briefly, on the tab of the way it was set up: its name, what it is, In use, and Manage › to its card.
+function assistantRouteModelRow(configuration, describe = null) {
+    const provider = assistantConfigurationCatalog.providers.find((item) => item.id === configuration.provider);
+    const row = document.createElement('div');
+    row.className = 'settingsItem';
+    row.setAttribute('role', 'listitem');
+    const text = document.createElement('div');
+    text.className = 'settingsItemText';
+    text.append(Object.assign(document.createElement('span'), { className: 'settingsItemLabel', textContent: configuration.name }),
+        Object.assign(document.createElement('small'), { className: 'settingsItemHint', textContent: describe ? describe() : [provider?.name, configuration.model].filter(Boolean).join(' · ') }));
+    const control = document.createElement('div');
+    control.className = 'settingsItemControl';
+    if (configuration.uuid === activeAssistantConfigurationUuid) control.append(Object.assign(document.createElement('i'), { className: 'settingsBadge', textContent: 'In use' }));
+    const manage = Object.assign(document.createElement('button'), { type: 'button', className: 'settingsButton', textContent: 'Manage ›' });
+    manage.dataset.manageConfiguration = configuration.uuid;
+    manage.addEventListener('click', () => manageAssistantModel({ uuid: configuration.uuid }));
+    control.append(manage);
+    row.append(text, control);
+    return row;
 }
 
 // The page shows the list (the suggested models and the configurations), or one configuration's form with a way back to the list.
@@ -15455,7 +15474,8 @@ function syncAssistantThinkNote() {
 }
 
 // `forKey`: a new configuration for an API key (Use an API key), starting on the first provider that takes one, named after it.
-function populateAssistantConfiguration(configuration = null, { forKey = false } = {}) {
+// `onNetwork`: a new Ollama configuration for another computer on the network, its address to type (an example shown).
+function populateAssistantConfiguration(configuration = null, { forKey = false, onNetwork = false } = {}) {
     assistantDiscoveryRevision += 1;
     const providers = assistantConfigurationCatalog.providers;
     // A provider reached only by signing in is offered here only for the configuration a sign-in made.
@@ -15463,7 +15483,7 @@ function populateAssistantConfiguration(configuration = null, { forKey = false }
         .map((provider) => new Option(provider.name, provider.id)));
     const initialProvider = configuration?.provider ?? (forKey ? assistantKeyProviders()[0]?.id : null)
         ?? providers.find((provider) => provider.id === 'ollama')?.id ?? providers[0]?.id ?? '';
-    const initialName = configuration?.name ?? (forKey ? providers.find((provider) => provider.id === initialProvider)?.name : null) ?? 'My local model';
+    const initialName = configuration?.name ?? (forKey ? providers.find((provider) => provider.id === initialProvider)?.name : null) ?? (onNetwork ? 'Ollama on another computer' : 'My local model');
     assistantConfigurationAutoName = configuration ? null : initialName;
     $('#assistantConfigurationUuid').value = configuration?.uuid ?? '';
     $('#assistantConfigurationName').value = initialName;
@@ -15474,7 +15494,7 @@ function populateAssistantConfiguration(configuration = null, { forKey = false }
     $('#assistantConfigurationTimeout').value = configuration?.timeoutSeconds ?? initialDescriptor?.defaultTimeoutSeconds ?? 60;
     $('#assistantConfigurationCredential').value = '';
     $('#assistantConfigurationThink').value = configuration?.think === true ? 'on' : configuration?.think === false ? 'off' : (configuration ? '' : 'off');
-    $('#assistantConfigurationDialogTitle').textContent = configuration?.name ?? (forKey ? 'Add an API key' : 'New configuration');
+    $('#assistantConfigurationDialogTitle').textContent = configuration?.name ?? (forKey ? 'Add an API key' : onNetwork ? 'Ollama on another computer' : 'New configuration');
     $('#assistantCredentialHint').textContent = configuration?.credentialSource === 'signIn' ? 'From signing in. Leave empty to keep it'
         : configuration?.credentialConfigured ? 'Leave empty to keep the saved key' : 'Kept, encrypted, when you save';
     $('#deleteAssistantConfiguration').hidden = !configuration;
@@ -15484,10 +15504,13 @@ function populateAssistantConfiguration(configuration = null, { forKey = false }
         assistantConfigurationCatalog.credentialStorage?.plainText ? 'error' : 'neutral'
     );
     syncAssistantProviderFields();
+    // Another computer's address is the person's to give: the field starts empty, with an example of its shape.
+    $('#assistantConfigurationEndpoint').placeholder = onNetwork ? 'http://192.168.1.20:11434' : '';
+    if (onNetwork) $('#assistantConfigurationEndpoint').value = '';
     assistantConfigurationBaseline = assistantConfigurationDraftSignature();
     renderAssistantConfigurationList();
     clearTimeout(assistantDiscoveryTimer);
-    if (initialProvider === 'ollama') {
+    if (initialProvider === 'ollama' && !onNetwork) {
         assistantDiscoveryTimer = setTimeout(discoverAssistantModels, 350);
     }
 }
@@ -16326,6 +16349,11 @@ $('#assistantSetUpModel').addEventListener('click', () => openAssistantSettings(
 $('#newAssistantConfiguration').addEventListener('click', () => {
     populateAssistantConfiguration();
     showAssistantView('detail');
+});
+$('#addNetworkOllama').addEventListener('click', () => {
+    populateAssistantConfiguration(null, { onNetwork: true });
+    showAssistantView('detail');
+    $('#assistantConfigurationEndpoint').focus();
 });
 $('#addAssistantApiKey').addEventListener('click', () => {
     populateAssistantConfiguration(null, { forKey: true });

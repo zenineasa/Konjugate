@@ -226,6 +226,10 @@ When a request fails, the panel shows what went wrong and what you can do about 
 
 When a plan's limit is reached, the panel says when it resets, as the provider reports it, and **Try again** waits until then. Konjugate never retries on its own, and never moves to another model or account unless you choose one.
 
+## What the assistant knows about your model
+
+With each request, the assistant is told the model open now: its nodes and their states, and its relationships, each with its equation and its parameters and their values. It also gets each node's own source terms and any shared parameters. So you can ask it to change what is there, for example "double the convective heat transfer coefficient" or "make the cooling depend on the air temperature", as well as to add to it. The source of a program (C++ or Python) is not sent, only that it is one. For a large model, see [What a request uses](#what-a-request-uses).
+
 ## Another proposal
 
 If you don't like a proposal, choose **Regenerate…** beside **Discard**. You can say what should be different ("use five cells, not ten") or leave it empty, then choose **Regenerate**. Konjugate sends the same request again, with the proposals you didn't take and your note, and asks for a different approach. A local model is asked to vary its answer for that request, since it otherwise gives the same answer every time. The new proposal is checked like any other, and if the checks find problems, the model gets one round to fix them.

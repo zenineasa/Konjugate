@@ -73,19 +73,51 @@ function projectEntities(document) {
 // The compact description of the active model that goes to a provider with every request. It lives here, not in
 // the renderer, so the assistant evaluation harness (scripts/evalAssistant.mjs) sends providers exactly what the
 // panel does.
+//
+// Besides what exists, it says how each part behaves, so a request can change it rather than only add to it: each
+// relationship's equation, the state it writes and its parameters (id, symbol, value, unit); each node's own source terms,
+// with their equations and parameters; and the shared parameters. A program (C++ or Python) is named, not sent. An equation
+// longer than maximumEquationCharacters is cut, and says so.
+const maximumEquationCharacters = 600;
+const equationText = (latex) => {
+    const text = typeof latex === 'string' ? latex : '';
+    return text.length > maximumEquationCharacters ? `${text.slice(0, maximumEquationCharacters)}… (cut)` : text;
+};
+const parameterSummary = (parameter) => ({
+    id: parameter.id, name: parameter.name, symbol: parameter.symbol, value: parameter.value, unit: parameter.unit ?? '',
+    ...(parameter.mode && parameter.mode !== 'constant' ? { mode: parameter.mode } : {})
+});
 export function summarizeDocumentForAssistant(document) {
+    const shared = (document.sharedParameters ?? []).map(parameterSummary);
     return {
         format: document.format,
         version: document.version,
         units: document.metadata.units,
-        nodes: document.nodes.map((node) => ({
-            id: node.id, name: node.name, type: node.type, enabled: node.enabled !== false,
-            states: node.states.map((state) => ({ id: state.id, name: state.name, symbol: state.symbol, initialValue: state.initialValue, unit: state.unit }))
-        })),
-        edges: document.edges.map((edge) => ({
-            id: edge.id, name: edge.name, sourceNodeId: edge.source.nodeId,
-            targetNodeId: edge.target.nodeId, directionality: edge.directionality, enabled: edge.enabled !== false
-        }))
+        nodes: document.nodes.map((node) => {
+            const terms = (node.sourceTerms ?? []).map((term) => ({
+                id: term.id, state: term.state,
+                ...(term.implementation ? { program: term.implementation.kind } : { equation: equationText(term.expression ?? term.expressionModel?.latex) }),
+                ...(term.setsValue ? { setsValue: true } : {}),
+                ...((term.parameters ?? []).length ? { parameters: term.parameters.map(parameterSummary) } : {})
+            }));
+            return {
+                id: node.id, name: node.name, type: node.type, enabled: node.enabled !== false,
+                states: node.states.map((state) => ({ id: state.id, name: state.name, symbol: state.symbol, initialValue: state.initialValue, unit: state.unit })),
+                ...(terms.length ? { sourceTerms: terms } : {})
+            };
+        }),
+        edges: document.edges.map((edge) => {
+            const outputStateId = edge.equationModel?.output?.stateId ?? null;
+            const program = edge.implementation?.kind ?? edge.equationModel?.implementation?.kind ?? null;
+            return {
+                id: edge.id, name: edge.name, sourceNodeId: edge.source.nodeId,
+                targetNodeId: edge.target.nodeId, directionality: edge.directionality, enabled: edge.enabled !== false,
+                ...(program ? { program } : edge.equation ? { equation: equationText(edge.equation) } : {}),
+                ...(outputStateId !== null ? { outputStateId } : {}),
+                ...((edge.parameters ?? []).length ? { parameters: edge.parameters.map(parameterSummary) } : {})
+            };
+        }),
+        ...(shared.length ? { sharedParameters: shared } : {})
     };
 }
 

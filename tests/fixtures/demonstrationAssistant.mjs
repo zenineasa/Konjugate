@@ -47,6 +47,21 @@ function textWithHistory(request, history) {
 }
 
 function attemptResolve(context, text) {
+    // "Double the convective heat transfer coefficient": a parameter the model context names, by its name, with its value.
+    const scaled = /^(double|halve)\s+(?:the\s+)?(.+?)\.?$/i.exec(text.trim());
+    if (scaled) {
+        const wanted = scaled[2].toLowerCase();
+        const parameters = [...(context.edges ?? []).flatMap((edge) => edge.parameters ?? []), ...(context.sharedParameters ?? [])];
+        const parameter = parameters.find((item) => item.name.toLowerCase() === wanted || item.symbol.toLowerCase() === wanted);
+        if (!parameter) return { responseKind: 'clarification', question: `Which parameter is “${scaled[2]}”?`, suggestions: parameters.slice(0, 5).map((item) => item.name) };
+        const value = scaled[1].toLowerCase() === 'double' ? parameter.value * 2 : parameter.value / 2;
+        return {
+            responseKind: 'proposal', proposalVersion: 1,
+            summary: `Set ${parameter.name} to ${value} ${parameter.unit}.`.replace(/ \.$/, '.'),
+            assumptions: [`It was ${parameter.value} ${parameter.unit}.`],
+            operations: [{ kind: 'updateParameter', parameterRef: parameter.id, value }]
+        };
+    }
     if (/(?:set|change|update)\b/i.test(text) && /temperature/i.test(text)) {
         const candidates = temperatureCandidates(context);
         const explicit = explicitTarget(context, text);

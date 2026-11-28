@@ -405,6 +405,7 @@ export async function runInteractionTests(driver) {
             "Claude keeps accounts of its own in Konjugate, each named by its email with its limits, signed in, added and removed in Settings, chosen in the panel, and one for confidential projects",
             'local assistant prepares, validates and applies one undoable transaction',
             'local assistant can disable and enable a node and a relationship',
+            "the assistant is told each relationship's parameters, and changes one by its id",
             'local assistant asks a clarifying question for an ambiguous request and resolves it from a suggestion',
             'the assistant panel resizes from its edges, docks to the side and floats again',
             'a large proposal is folded into groups, and its problems come first, named',
@@ -1371,6 +1372,30 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('#undoButton').click()`);
         await waitFor(window, `![...document.querySelectorAll('.bundleLabel')].find((label) => label.textContent.includes('Electrical losses'))?.textContent.includes('Disabled')`, 'Undo did not restore the assistant-applied edge disable.');
         await evaluate(window, `document.querySelector('#closeAssistantPanel').click()`);
+    }, { skip: !driver.capabilities.aiAssistant && 'AI-assisted authoring has no web-edition equivalent yet' });
+
+    await run("the assistant is told each relationship's parameters, and changes one by its id", async () => {
+        await freshExample();
+        const coefficient = () => evaluate(window, `window.__debugProject.serialize().edges.flatMap((edge) => edge.parameters ?? []).find((item) => item.symbol === 'heatTransferCoefficient').value`);
+        assert.equal(await coefficient(), 8);
+        const chats = () => fakeOllama.requests.filter((request) => request.path === '/api/chat');
+        const before = chats().length;
+        await evaluate(window, `(() => {
+            window.confirm = () => true;
+            if (document.querySelector('#assistantPanel').hidden) document.querySelector('#assistantButton').click();
+            document.querySelector('#newAssistantConversation').click();
+            document.querySelector('#assistantPrompt').value = 'Double the convective heat transfer coefficient.';
+            document.querySelector('#assistantPromptForm').requestSubmit();
+        })()`);
+        await waitFor(window, `!document.querySelector('#applyAssistantProposal').disabled`, 'No proposal came for the parameter.', 20000);
+        const context = JSON.parse(/MODEL CONTEXT:\n(.*)\n\nUSER REQUEST:/s.exec(chats()[before].body.messages.at(-1).content)[1]);
+        const convection = context.edges.find((edge) => edge.name === 'Air convection gain');
+        assert.match(convection.equation, /heatTransferCoefficient/, 'The relationship\'s equation was not described.');
+        assert.ok(convection.parameters?.some((item) => item.symbol === 'heatTransferCoefficient' && item.value === 8), 'Its parameters were not described.');
+        assert.match(await evaluate(window, `document.querySelector('#assistantProposalSummary').textContent`), /Convective heat transfer coefficient to 16/);
+        await evaluate(window, `document.querySelector('#applyAssistantProposal').click()`);
+        await waitFor(window, `window.__debugProject.serialize().edges.flatMap((edge) => edge.parameters ?? []).find((item) => item.symbol === 'heatTransferCoefficient').value === 16`, 'The parameter was not changed.');
+        await evaluate(window, `(() => { if (document.querySelector('#assistantPanel').hidden) document.querySelector('#assistantButton').click(); document.querySelector('#newAssistantConversation').click(); document.querySelector('#closeAssistantPanel').click(); })()`);
     }, { skip: !driver.capabilities.aiAssistant && 'AI-assisted authoring has no web-edition equivalent yet' });
 
     await run('local assistant asks a clarifying question for an ambiguous request and resolves it from a suggestion', async () => {

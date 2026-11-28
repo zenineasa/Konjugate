@@ -7,6 +7,7 @@ import {
     applyAssistantProposal,
     AssistantProposalError,
     focusAssistantSummary,
+    summarizeDocumentForAssistant,
     validateAssistantClarification,
     validateAssistantProposal
 } from '../src/assistantOperations.mjs';
@@ -325,4 +326,28 @@ test('a request about much of a large model falls back to listing it briefly, wi
     assert.ok(JSON.stringify(focused).length <= 6000, `${JSON.stringify(focused).length} characters`);
     assert.equal(focused.abridged.nodesInFull, 0);
     assert.ok(focused.abridged.relationshipsLeftOut > 0);
+});
+
+test('the model is described with each relationship\'s equation, output and parameters, each node\'s source terms, and the shared parameters; a program is named, not sent', () => {
+    const summary = summarizeDocumentForAssistant({
+        format: 'konjugate', version: 1, metadata: { units: 'SI' },
+        nodes: [
+            { id: 1, name: 'Battery', type: 'Battery', states: [{ id: 2, name: 'Temperature', symbol: 'temperature', initialValue: 300, unit: 'K' }],
+                sourceTerms: [{ id: 3, state: 'temperature', expression: '5', parameters: [{ id: 4, name: 'Heating', symbol: 'heating', value: 5, unit: 'W', mode: 'constant' }] }] },
+            { id: 5, name: 'Air', type: 'Air', states: [{ id: 6, name: 'Temperature', symbol: 'temperature', initialValue: 290, unit: 'K' }],
+                sourceTerms: [{ id: 7, state: 'temperature', expression: '', implementation: { kind: 'python', source: 'secret()' } }] }
+        ],
+        edges: [{ id: 8, name: 'Convection', source: { nodeId: 1 }, target: { nodeId: 5 }, directionality: 'directed', equation: `\\mathrm{h}\\cdot(\\mathrm{sourceTemperature}-\\mathrm{targetTemperature})${'x'.repeat(700)}`,
+            equationModel: { output: { stateId: 6 } }, parameters: [{ id: 9, name: 'Coefficient', symbol: 'h', value: 8, unit: 'W/K', mode: 'live' }] }],
+        sharedParameters: [{ id: 10, name: 'Ambient', symbol: 'ambient', value: 293, unit: 'K' }]
+    });
+    assert.deepEqual(summary.nodes[0].sourceTerms, [{ id: 3, state: 'temperature', equation: '5', parameters: [{ id: 4, name: 'Heating', symbol: 'heating', value: 5, unit: 'W' }] }]);
+    assert.deepEqual(summary.nodes[1].sourceTerms, [{ id: 7, state: 'temperature', program: 'python' }]);
+    assert.ok(!JSON.stringify(summary).includes('secret()'), 'A program\'s source was sent.');
+    const [edge] = summary.edges;
+    assert.equal(edge.outputStateId, 6);
+    assert.deepEqual(edge.parameters, [{ id: 9, name: 'Coefficient', symbol: 'h', value: 8, unit: 'W/K', mode: 'live' }]);
+    assert.match(edge.equation, /… \(cut\)$/);
+    assert.ok(edge.equation.length < 700);
+    assert.deepEqual(summary.sharedParameters, [{ id: 10, name: 'Ambient', symbol: 'ambient', value: 293, unit: 'K' }]);
 });

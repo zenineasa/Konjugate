@@ -62,6 +62,30 @@ test('a version 1 file is moved forward without the retired demonstration config
     }));
 }));
 
+test('a model made for one Claude account is folded into the same model without one, and its account becomes the one chosen last', () => withStore(async (store, directory) => {
+    const result = await store.list();
+    assert.deepEqual(result.configurations.map((item) => item.name), ['Claude (through Claude Code)', 'Claude Opus · Work']);
+    assert.equal(result.activeConfigurationUuid, '00000000-0000-4000-8000-000000000001', 'The model in use was folded, and its twin not put in use.');
+    assert.deepEqual(result.toolAccountChoices, { claudeCode: { last: 'a378323c-6a50-4541-976f-1cdc8ac6fc6a' } });
+    assert.ok(result.configurations.every((item) => !('toolAccount' in item)));
+    const written = JSON.parse(await readFile(join(directory, 'configurations.json'), 'utf8'));
+    assert.equal(written.configurations.length, 2);
+}, memoryVault(), async (directory) => {
+    await mkdir(directory, { recursive: true });
+    const claude = { provider: 'claudeCode', endpoint: '', timeoutSeconds: 180, think: null, credentialSource: null, account: '', credentialUuid: null };
+    await writeFile(join(directory, 'configurations.json'), JSON.stringify({
+        version: aiConfigurationStoreVersion,
+        activeConfigurationUuid: '00000000-0000-4000-8000-000000000002',
+        configurations: [
+            // The account's model first: the plain one after it is still the one kept.
+            { ...claude, uuid: '00000000-0000-4000-8000-000000000002', name: 'Claude (through Claude Code) · me@example.com', model: 'default', toolAccount: 'a378323c-6a50-4541-976f-1cdc8ac6fc6a' },
+            { ...claude, uuid: '00000000-0000-4000-8000-000000000001', name: 'Claude (through Claude Code)', model: 'default' },
+            // Another model for an account, with no twin: kept, without its account.
+            { ...claude, uuid: '00000000-0000-4000-8000-000000000003', name: 'Claude Opus · Work', model: 'opus', toolAccount: 'default' }
+        ]
+    }));
+}));
+
 test('whether a model reasons before answering is kept: on, off, or the model\'s own default', () => withStore(async (store) => {
     const on = await store.save({ name: 'Reasoning', provider: 'ollama', model: 'qwen3.5:4b', think: true });
     const off = await store.save({ name: 'Quick', provider: 'ollama', model: 'qwen3.5:4b', think: false });

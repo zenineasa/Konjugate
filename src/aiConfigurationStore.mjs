@@ -58,6 +58,29 @@ function normalizeConfiguration(input, existing, uuidFactory) {
     };
 }
 
+// For a while (2026-11-29), a model was made for each Claude account, naming it (`toolAccount`); the account is now chosen in the
+// panel instead. Such a model forgets its account, and one the same as another model is folded into it: the one in use
+// stays in use, and the account it named becomes the account chosen last, so the person keeps asking as before.
+function withoutAccountModels(loaded) {
+    const sameAs = (a, b) => a.provider === b.provider && a.model === b.model && a.endpoint === b.endpoint && (a.think ?? null) === (b.think ?? null);
+    const choices = structuredClone(loaded.toolAccountChoices ?? {});
+    let active = loaded.activeConfigurationUuid;
+    // Models that never named an account stay; each that did is kept only if no other is the same.
+    const kept = loaded.configurations.filter((configuration) => !('toolAccount' in configuration));
+    for (const { toolAccount, ...configuration } of loaded.configurations.filter((item) => 'toolAccount' in item)) {
+        if (configuration.uuid === active && toolAccount && toolAccountPattern.test(toolAccount)) {
+            choices[configuration.provider] = { ...(choices[configuration.provider] ?? {}), last: toolAccount };
+        }
+        const twin = kept.find((item) => sameAs(item, configuration));
+        if (twin) {
+            if (active === configuration.uuid) active = twin.uuid;
+        } else kept.push(configuration);
+    }
+    const order = loaded.configurations.map((configuration) => configuration.uuid);
+    kept.sort((a, b) => order.indexOf(a.uuid) - order.indexOf(b.uuid));
+    return { ...loaded, activeConfigurationUuid: active, configurations: kept, toolAccountChoices: choices };
+}
+
 // A version 1 file, moved forward: the retired demonstration configuration is dropped, and the one in use becomes
 // another configuration if there is one, or none.
 function migrated(loaded) {
@@ -108,6 +131,10 @@ export function createAIConfigurationStore({ directory, credentialVault, uuidFac
             if (loaded.version === aiConfigurationStoreVersion) state = loaded;
             else {
                 state = migrated(loaded);
+                await persist();
+            }
+            if (state.configurations.some((configuration) => 'toolAccount' in configuration)) {
+                state = withoutAccountModels(state);
                 await persist();
             }
         } catch (error) {

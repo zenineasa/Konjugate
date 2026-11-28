@@ -137,6 +137,16 @@ using KonjugateInProcessProgramV2Fn = const KonjugateInProcessProgramV2* (*)();
 
 } // extern "C"
 
+// What a shim puts before each entry point below so the library exports it. MinGW-w64's g++ exports every symbol of a DLL that marks
+// none, and gcc/clang elsewhere export by default, but MSVC's cl.exe (what Konjugate finds first on Windows) and clang targeting MSVC
+// export only what says __declspec(dllexport): without it they built a provider.dll that loaded with no entry point (2.1.4's
+// packaged tests, the first Windows run whose MSVC build got that far).
+#ifdef _WIN32
+#define KONJUGATE_IN_PROCESS_EXPORT __declspec(dllexport)
+#else
+#define KONJUGATE_IN_PROCESS_EXPORT __attribute__((visibility("default")))
+#endif
+
 // The symbol names the engine dlsym()s/GetProcAddress()s for; kept as named constants so the
 // shims that export them and the engine that looks them up cannot drift independently.
 inline constexpr const char* kKonjugateInProcessProviderEntryPoint = "konjugate_in_process_provider_v1";

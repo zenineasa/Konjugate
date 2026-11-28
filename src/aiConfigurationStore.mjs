@@ -1,8 +1,9 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { renameRetrying } from './renameRetrying.mjs';
 
 // Version 2: no built-in configuration. Version 1 began with a built-in "Local demonstration", which is gone
 // (docs/proposals/suggestedLocalModels.md); a version 1 file is read and moved forward without it.
@@ -113,7 +114,7 @@ export function createAIConfigurationStore({ directory, credentialVault, uuidFac
         const temporaryPath = `${path}.${uuidFactory()}.tmp`;
         await writeFile(temporaryPath, content, options);
         try {
-            await rename(temporaryPath, path);
+            await renameRetrying(temporaryPath, path);
         } catch (error) {
             await unlink(temporaryPath).catch(() => {});
             throw error;

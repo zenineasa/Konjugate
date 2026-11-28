@@ -394,7 +394,9 @@ void buildNativeArtifact(const std::filesystem::path& sourcePathArgument, const 
         if (!includeDirectory.empty()) arguments.push_back("-I" + includeDirectory.string());
         if (sharedLibrary) {
             arguments.push_back("-shared");
-            arguments.push_back("-fPIC");
+#ifndef _WIN32
+            arguments.push_back("-fPIC"); // a DLL needs none, and clang targeting MSVC refuses it (as in buildFmuSources below)
+#endif
         }
 #ifndef _WIN32
         if (!sharedLibrary) {

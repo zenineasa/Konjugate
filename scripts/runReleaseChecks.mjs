@@ -1,7 +1,8 @@
 // Copyright © 2026 Zenin Easa Panthakkalakath
 
 // The checks every release runs (.github/workflows/release.yml) and a developer can run with `npm run test:release`: that code export
-// (C++ in each of its parallel modes, and Python), FMU export (FMI 2.0 and FMI 3.0) and the FMU round trip give the engine's own numbers,
+// (C++ in each of its parallel modes, and Python), that C++ programs build and load in-process with every compiler found (on Windows
+// cl.exe and c++), FMU export (FMI 2.0 and FMI 3.0) and the FMU round trip give the engine's own numbers,
 // that FMU import (Konjugate's own exports and the FMI Reference FMUs, against FMPy, from t = 0; start values; FMUs built from their
 // sources) does, and that the accuracy benchmarks still meet their thresholds. Each check runs in turn against one engine build; the summary at the end says what
 // passed, what failed, what was skipped and why, and how long each took. Exits with status 1 if any check failed.
@@ -118,6 +119,8 @@ const checks = [
     // a compiler.
     { name: 'Code export fidelity (C++ serial, openmp, stdThread, mpi; Python)', script: 'tests/engine/codeExportFidelity.mjs', args: [engine], gccStyle: true },
     { name: 'Export of once-per-step Updates and value-setting relationships (C++, Python, FMI 2.0 and 3.0)', script: 'tests/engine/kindsExportFidelity.mjs', args: [engine], gccStyle: true },
+    // Not gccStyle: it builds with each C++ compiler there is, on Windows cl.exe as well as c++, as Konjugate finds cl.exe first there.
+    { name: 'C++ programs built and loaded in-process (every compiler found; on Windows cl.exe and c++)', script: 'tests/engine/inProcessProviderLoading.mjs', args: [engine] },
     { name: 'FMU export fidelity (FMPy)', script: 'tests/engine/fmiExportFidelity.mjs', args: [engine] },
     { name: 'FMI 3.0 FMU export fidelity (FMPy)', script: 'tests/engine/fmi3ExportFidelity.mjs', args: [engine] },
     { name: 'FMU round trip', script: 'tests/engine/fmiRoundTrip.mjs', args: [engine] },

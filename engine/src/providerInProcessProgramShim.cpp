@@ -308,6 +308,6 @@ constexpr KonjugateInProcessProgramV2 kTable{
 
 } // anonymous namespace
 
-extern "C" const KonjugateInProcessProgramV2* konjugate_in_process_program_v2() {
+extern "C" KONJUGATE_IN_PROCESS_EXPORT const KonjugateInProcessProgramV2* konjugate_in_process_program_v2() {
     return &kTable;
 }

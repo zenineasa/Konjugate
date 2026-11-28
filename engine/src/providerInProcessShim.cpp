@@ -163,6 +163,6 @@ constexpr KonjugateInProcessProviderV1 kVtable{
 
 } // anonymous namespace
 
-extern "C" const KonjugateInProcessProviderV1* konjugate_in_process_provider_v1() {
+extern "C" KONJUGATE_IN_PROCESS_EXPORT const KonjugateInProcessProviderV1* konjugate_in_process_provider_v1() {
     return &kVtable;
 }

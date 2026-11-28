@@ -467,7 +467,11 @@ export async function runInteractionTests(driver) {
         'a project keeps its FMU in its file, runs where the library lacks it, links it instead, and replaces it',
     ]);
     const referenceFmusHaveNoBinary = process.platform === 'darwin' && process.arch === 'x64';
-    const run = async (name, task, { skip } = {}) => {
+    // buildsFmusWhenAsked: the scenario adds an FMU that, where it has no binary for this computer (PidController and the tutorials'
+    // Dahlquist and Feedthrough on an Intel Mac, whose only macOS binary is for Apple silicon), Konjugate offers to build from its sources:
+    // answered Build, as a person following the scenario would. Every other native dialog is answered as before, and where the FMU has a
+    // binary nothing is asked.
+    const run = async (name, task, { skip, buildsFmusWhenAsked = false } = {}) => {
         if (!skip && referenceFmusHaveNoBinary && referenceFmuScenarios.has(name)) skip = 'the FMI Reference FMUs 0.0.42 have no binary for an Intel Mac, and this scenario runs one as shipped';
         scenariosSeen.add(name);
         if (only?.length && !only.some((fragment) => name.includes(fragment))) return;
@@ -495,12 +499,14 @@ export async function runInteractionTests(driver) {
             // here with its name, rather than holding the run until a CI job's own limit ends it with nothing said. The
             // slowest, skipping through every tutorial, takes about 6.5 minutes on a slow runner.
             let timer;
+            if (buildsFmusWhenAsked) driver.setDialogPolicy?.((dialog) => (dialog.kind === 'message' && /^Build .+ from its sources\?$/.test(dialog.message) ? { button: 'Build' } : undefined));
             try {
                 await Promise.race([task(), new Promise((resolve, reject) => {
                     timer = setTimeout(() => reject(new Error(`still running after ${scenarioMinutes} minutes, so it was given up`)), scenarioMinutes * 60_000);
                 })]);
             } finally {
                 clearTimeout(timer);
+                if (buildsFmusWhenAsked) driver.setDialogPolicy?.('cancel');
             }
             passedCount += 1;
             outcomes.push({ name, status: 'passed', ...(groupOf.has(name) ? { group: groupOf.get(name) } : {}) });
@@ -12793,7 +12799,12 @@ export async function runInteractionTests(driver) {
             for (const fmu of await installedFmus().catch(() => [])) await evaluate(window, `window.extensions.uninstall('fmu', ${JSON.stringify(fmu.guid)}, ${JSON.stringify(fmu.version)})`).catch(() => {});
             if (savedFolder) await rm(savedFolder, { recursive: true, force: true });
         }
-    }, { skip: !driver.capabilities.fmuExport && 'FMUs run in the desktop app' });
+    }, {
+        // On an Intel Mac Dahlquist has no binary of its own (its only macOS one is for Apple silicon), so there is nothing to build in place
+        // of; there it is built because it must, which "an FMU that carries only its sources is built here…" checks.
+        skip: (!driver.capabilities.fmuExport && 'FMUs run in the desktop app')
+            || (referenceFmusHaveNoBinary && 'Dahlquist has no binary of its own for an Intel Mac, so there is none for its build to run in place of')
+    });
 
     await run('Add › FMU… in the web edition says FMUs run in the desktop app, and where to get it', async () => {
         await evaluate(window, `window.__debugProject.load(${JSON.stringify({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'FMU.kjt')`);
@@ -14363,7 +14374,7 @@ export async function runInteractionTests(driver) {
                 for (const [guid, version] of installed) await evaluate(window, `window.extensions.uninstall('fmu', ${JSON.stringify(guid)}, ${JSON.stringify(version)})`).catch(() => {});
             }
         }
-    });
+    }, { buildsFmusWhenAsked: true });
 
     // "Bring in a controller from another tool" (src/tutorials/controllerFromAnotherTool.mjs; docs/proposals/rootPorts.md, stage 8), done
     // by hand as a person does it: the controller FMU put in the library and added from Add (+), its terminals dragged to the room's and the
@@ -14391,8 +14402,9 @@ export async function runInteractionTests(driver) {
             await press('.tourFloating .tourPrimary');
             await waitForStep('add');
             // Put in the library from the card, then added from Add (+), where the library's FMUs are listed under FMU….
+            // Where it has no binary for this computer (an Intel Mac), putting it in the library builds it from its sources first.
             await press('.tourFloating .tourSecondary');
-            await waitFor(window, `/PidController is in your library/.test(document.querySelector('.tourFloating').textContent) || /PidController is in your library/.test(document.querySelector('#statusText').textContent)`, 'The FMU was not put in the library.', 30000).catch(() => {});
+            await waitFor(window, `/PidController is in your library/.test(document.querySelector('.tourFloating').textContent) || /PidController is in your library/.test(document.querySelector('#statusText').textContent)`, 'The FMU was not put in the library.', 180000).catch(() => {});
             await evaluate(window, `document.querySelector('#addButton').click()`);
             await waitFor(window, `!document.querySelector('#addFmuRecent').hidden && [...document.querySelectorAll('#addFmuRecent button')].some((button) => button.textContent.startsWith('PidController'))`, 'The library\'s FMU was not offered under FMU….', 15000);
             await evaluate(window, `[...document.querySelectorAll('#addFmuRecent button')].find((button) => button.textContent.startsWith('PidController')).click()`);
@@ -14445,7 +14457,7 @@ export async function runInteractionTests(driver) {
             const installed = await evaluate(window, `window.extensions.list().then((entries) => entries.filter((entry) => entry.packageType === 'fmu').map((entry) => [entry.packageId, entry.version]))`).catch(() => []);
             for (const [guid, version] of installed) await evaluate(window, `window.extensions.uninstall('fmu', ${JSON.stringify(guid)}, ${JSON.stringify(version)})`).catch(() => {});
         }
-    }, { skip: !driver.capabilities.fmuExport && 'the controller tutorial is for the desktop app, which runs FMUs' });
+    }, { skip: !driver.capabilities.fmuExport && 'the controller tutorial is for the desktop app, which runs FMUs', buildsFmusWhenAsked: true });
 
     // The bug hunt's "measurement switched to setpoint": an FMU's card opened on a project whose file keeps only its connected inputs, in
     // the order they were connected. The card lists the FMU's ports in its own order at once, and a row's change that lands after the card
@@ -14499,7 +14511,7 @@ export async function runInteractionTests(driver) {
             const installed = await evaluate(window, `window.extensions.list().then((entries) => entries.filter((entry) => entry.packageType === 'fmu').map((entry) => [entry.packageId, entry.version]))`).catch(() => []);
             for (const [guid, version] of installed) await evaluate(window, `window.extensions.uninstall('fmu', ${JSON.stringify(guid)}, ${JSON.stringify(version)})`).catch(() => {});
         }
-    }, { skip: !driver.capabilities.fmuExport && 'FMUs run in the desktop app' });
+    }, { skip: !driver.capabilities.fmuExport && 'FMUs run in the desktop app', buildsFmusWhenAsked: true });
 
     // The bug hunt's second FMU: added again from Add › FMU…, it landed on the first, under the same name, and a drag meant for a row
     // it covered landed on its terminal and did nothing.
@@ -14556,7 +14568,7 @@ export async function runInteractionTests(driver) {
             const installed = await evaluate(window, `window.extensions.list().then((entries) => entries.filter((entry) => entry.packageType === 'fmu').map((entry) => [entry.packageId, entry.version]))`).catch(() => []);
             for (const [guid, version] of installed) await evaluate(window, `window.extensions.uninstall('fmu', ${JSON.stringify(guid)}, ${JSON.stringify(version)})`).catch(() => {});
         }
-    }, { skip: !driver.capabilities.fmuExport && 'FMUs run in the desktop app' });
+    }, { skip: !driver.capabilities.fmuExport && 'FMUs run in the desktop app', buildsFmusWhenAsked: true });
 
     // The bug hunt's reported "swap": every read into an FMU ended at the middle of its box's left edge, so the arrow from above entered the
     // lower terminal and the one from below the upper. Each now ends at its own terminal. Also: what the card offers a drag accepts (the
@@ -14645,7 +14657,7 @@ export async function runInteractionTests(driver) {
             const installed = await evaluate(window, `window.extensions.list().then((entries) => entries.filter((entry) => entry.packageType === 'fmu').map((entry) => [entry.packageId, entry.version]))`).catch(() => []);
             for (const [guid, version] of installed) await evaluate(window, `window.extensions.uninstall('fmu', ${JSON.stringify(guid)}, ${JSON.stringify(version)})`).catch(() => {});
         }
-    }, { skip: !driver.capabilities.fmuExport && 'FMUs run in the desktop app' });
+    }, { skip: !driver.capabilities.fmuExport && 'FMUs run in the desktop app', buildsFmusWhenAsked: true });
 
     // The bug hunt: a refusal built from long names filled the top bar and pushed Run and Add off screen.
     await run('a long status message is shortened on the bar, whole on hover, and never pushes Run or Add off screen', async () => {
@@ -14692,7 +14704,7 @@ export async function runInteractionTests(driver) {
                 for (const [guid, version] of installed) await evaluate(window, `window.extensions.uninstall('fmu', ${JSON.stringify(guid)}, ${JSON.stringify(version)})`).catch(() => {});
             }
         }
-    });
+    }, { buildsFmusWhenAsked: true });
 
     await run('an example with a tutorial offers it at the top of its guide, and the guide starts it in its window', async () => {
         const { waitForStep, clean, readAndGoOn } = tutorialHelpers();

@@ -10,7 +10,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { unzipSync, zipSync } from 'fflate';
-import { buildInstalledFmu, confirmedArchives, rememberConfirmedArchive, buildKey, buildsDirectoryOf, cachedBuild, currentBuildFor, firstError, portableSteps, removeBuilds, renameRetrying } from '../src/fmuBuilds.mjs';
+import { buildInstalledFmu, confirmedArchives, rememberConfirmedArchive, buildKey, buildsDirectoryOf, cachedBuild, currentBuildFor, firstError, portableSteps, removeBuilds } from '../src/fmuBuilds.mjs';
+import { renameRetrying } from '../src/renameRetrying.mjs';
 import { installFmuArchive, uninstallFmu } from '../src/fmuPackage.mjs';
 import { platformTuple } from '../src/fmiBinary.mjs';
 

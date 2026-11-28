@@ -8,10 +8,11 @@
 // working record, like the model they work on.
 
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { gunzipSync, gzipSync, strFromU8, strToU8 } from 'fflate';
 import { addUsage, usage } from './assistantUsage.mjs';
+import { renameRetrying } from './renameRetrying.mjs';
 
 export const assistantHistoryVersion = 1;
 const conversationFile = 'conversation.json';
@@ -102,7 +103,7 @@ export function createAssistantHistory({ directory, uuidFactory = randomUUID, no
     const writeAtomically = async (path, content) => {
         const temporary = `${path}.${uuidFactory()}.tmp`;
         await writeFile(temporary, content, { mode: 0o600 });
-        try { await rename(temporary, path); } catch (error) { await unlink(temporary).catch(() => {}); throw error; }
+        try { await renameRetrying(temporary, path); } catch (error) { await unlink(temporary).catch(() => {}); throw error; }
     };
     const read = async (id) => {
         let loaded;

@@ -254,12 +254,12 @@ constexpr KonjugateInProcessNodeProviderV1 kVtable{
 
 } // anonymous namespace
 
-extern "C" const KonjugateInProcessNodeProviderV1* konjugate_in_process_node_provider_v1() {
+extern "C" KONJUGATE_IN_PROCESS_EXPORT const KonjugateInProcessNodeProviderV1* konjugate_in_process_node_provider_v1() {
     return &kVtable;
 }
 
 // NodeProvider::initialOutputs, through the optional entry point beside the vtable (providerInProcessAbi.hpp).
-extern "C" bool konjugate_in_process_node_initial_outputs_v1(void* self, std::uint64_t instanceId, double simulationTime,
+extern "C" KONJUGATE_IN_PROCESS_EXPORT bool konjugate_in_process_node_initial_outputs_v1(void* self, std::uint64_t instanceId, double simulationTime,
     const double* inputs, std::uint32_t inputCountArg, double* outValues, std::uint32_t outValueCount, std::int32_t* given) {
     auto& shimState = state(self);
     try {

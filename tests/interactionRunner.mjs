@@ -1179,15 +1179,23 @@ export async function runInteractionTests(driver) {
         const asked = [];
         for (const channel of saved.keys()) ipcMain.removeHandler(channel);
         const signedInNow = () => Object.assign(claude, { signedIn: claude.accounts.some((item) => item.signedIn), elsewhere: undefined });
-        ipcMain.handle('aiDetectTools', async () => [claude]);
+        // A Copilot account Konjugate keeps, listed by its GitHub login; the CLI cannot sign out, so Remove says where to revoke it.
+        const copilotAccount = '1a2b3c4d-0000-4000-8000-000000000003';
+        const copilot = { provider: 'copilotCli', name: 'GitHub Copilot', description: '', installable: true, installed: true, ownSignIn: false, multipleAccounts: true, signOutable: false, planUsage: false,
+            removalNote: 'GitHub keeps the sign-in on this computer until you revoke it in your GitHub settings, under Applications.',
+            signedIn: true, account: 'octocat', plan: '', accounts: [{ id: copilotAccount, signedIn: true, account: 'octocat', plan: '' }] };
+        ipcMain.handle('aiDetectTools', async () => [claude, copilot]);
         // Signing in naming an account signs it in again; naming none adds the next.
+        const signIns = [];
         ipcMain.handle('aiSignInWithTool', async (_event, provider, options = {}) => {
+            signIns.push({ provider, account: options.account ?? null });
             if (options.account) claude.accounts.find((item) => item.id === options.account).signedIn = true;
             else claude.accounts.push({ ...toSignIn.shift(), signedIn: true });
             signedInNow();
             return { ok: true, tools: [claude], account: options.account ?? claude.accounts.at(-1).id };
         });
         ipcMain.handle('aiRemoveToolAccount', async (_event, provider, account) => {
+            if (provider === 'copilotCli') { copilot.accounts = []; Object.assign(copilot, { signedIn: null, account: '' }); return { ok: true, tools: [claude, copilot] }; }
             claude.accounts = claude.accounts.filter((item) => item.id !== account);
             signedInNow();
             return { ok: true, tools: [claude] };
@@ -1198,9 +1206,12 @@ export async function runInteractionTests(driver) {
         ] }));
         // The work account's plan has reached its limit; the personal one answers (with a question, which needs no engine).
         const modelsAsked = [];
+        // Once, the account asked is found signed out (its sign-in expired).
+        let signedOutOnce = false;
         ipcMain.handle('aiGenerateProposal', async (_event, payload) => {
             asked.push(payload.account ?? null);
             modelsAsked.push(payload.model ?? null);
+            if (signedOutOnce) { signedOutOnce = false; return { ok: false, error: { message: 'This Claude account is not signed in for Konjugate. Sign in again, or choose another account, then try again.', code: 'toolNotSignedIn' }, usage: null }; }
             if (payload.account === work) return { ok: false, error: { message: 'This Claude account\'s usage limit is reached; it resets Dec 2 at 3:30am.', code: 'planLimitReached' }, usage: null };
             return { ok: true, proposal: { responseKind: 'clarification', question: 'Which battery should the heat sink connect to?', suggestions: ['Battery module'] }, usage: null };
         });
@@ -1214,7 +1225,7 @@ export async function runInteractionTests(driver) {
             // Signed in only in the terminal: Konjugate says so, and offers its own sign-in.
             await openSettings();
             await waitFor(window, `/your terminal's Claude Code is signed in as person@example\\.com; Konjugate signs in on its own/.test(document.querySelector('[data-tool-row="claudeCode"]').textContent)`, 'Claude did not say its sign-in in Konjugate is its own.');
-            assert.equal(await evaluate(window, `Boolean(document.querySelector('[data-tool-switch], [data-tool-add-account]'))`), false, 'With no account yet, Settings offered more than Sign in.');
+            assert.equal(await evaluate(window, `Boolean(document.querySelector('[data-tool-switch], [data-tool-add-account="claudeCode"]'))`), false, 'With no account yet, Settings offered more than Sign in.');
             // Signed in: an account of its own, named by its email, with its plan's limits.
             await evaluate(window, `document.querySelector('[data-tool-sign-in="claudeCode"]').click()`);
             await waitFor(window, `/Signed in to Claude \\(through Claude Code\\) as person@example\\.com/.test(document.querySelector('#assistantToolStatus').textContent)`, 'Signing in did not say who as.');
@@ -1223,7 +1234,7 @@ export async function runInteractionTests(driver) {
             assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('[data-tool-account="${personal}"] .planUsageWindow')].map((item) => [item.dataset.planWindow, item.querySelector('[role="meter"]').getAttribute('aria-valuenow'), item.querySelector('.planUsageValue').textContent])`),
                 [['session', '16', '16% · resets Nov 28 at 11:50pm'], ['week', '81', '81% · resets Dec 2 at 3:30am']]);
             assert.match(await evaluate(window, `document.querySelector('[data-tool-account="${personal}"] [data-plan-window="week"]').className`), /raised/, 'A limit over three quarters used was not marked.');
-            assert.equal(await evaluate(window, `Boolean(document.querySelector('[data-tool-switch], [data-tool-rename], [data-tool-confidential]'))`), false, 'One account offered Switch, Rename or a confidential choice.');
+            assert.equal(await evaluate(window, `Boolean(document.querySelector('[data-tool-switch], [data-tool-rename], [data-tool-confidential="claudeCode"]'))`), false, 'One account offered Switch, Rename or a confidential choice.');
             // Another account beside it: its own row, its own limits, and which one confidential projects use.
             await evaluate(window, `document.querySelector('[data-tool-add-account="claudeCode"]').click()`);
             await waitFor(window, `document.querySelectorAll('.assistantToolAccount').length === 2`, 'Adding an account gave it no row.');
@@ -1287,6 +1298,17 @@ export async function runInteractionTests(driver) {
             await waitFor(window, `document.querySelector('#assistantAccount').value === ${JSON.stringify(personal)}`, 'The account asked with was not the panel\'s from then on.');
             assert.match(await evaluate(window, `document.querySelector('.assistantTranscriptTurn:last-child .assistantTranscriptUsage')?.textContent ?? ''`), /person@example\.com/);
             await evaluate(window, `document.querySelector('#dismissAssistantClarification')?.click()`);
+            // Signed out since: Sign in again signs that account in, right in the panel, and Try again then sends the request.
+            signedOutOnce = true;
+            await evaluate(window, `(() => { document.querySelector('#assistantPrompt').value = 'Add a heat sink connected to the battery.'; document.querySelector('#assistantPromptForm').requestSubmit(); })()`);
+            await waitFor(window, `document.querySelector('#signInAgainAssistant')?.checkVisibility()`, 'A request that found the account signed out offered no Sign in again.');
+            assert.equal(await evaluate(window, `document.querySelector('#retryAssistantRequest').disabled`), true, 'Try again was offered before signing in.');
+            await evaluate(window, `document.querySelector('#signInAgainAssistant').click()`);
+            await waitFor(window, `!document.querySelector('#retryAssistantRequest').disabled && /Signed in again/.test(document.querySelector('#assistantFailureNote').textContent)`, 'Signing in again did not let the request go again.');
+            assert.deepEqual(signIns.at(-1), { provider: 'claudeCode', account: personal }, 'Sign in again did not sign in the account that was asked.');
+            await evaluate(window, `document.querySelector('#retryAssistantRequest').click()`);
+            await waitFor(window, `!document.querySelector('#assistantClarification').hidden`, 'Try again after signing in did not send the request.');
+            await evaluate(window, `document.querySelector('#dismissAssistantClarification')?.click()`);
             // Another model in the panel's menu: the conversation goes on.
             const turns = await evaluate(window, `document.querySelectorAll('.assistantTranscriptTurn').length`);
             assert.ok(turns >= 1);
@@ -1301,6 +1323,12 @@ export async function runInteractionTests(driver) {
 
             // Removed, after asking: its row goes, and it is no one's choice.
             await openSettings();
+            // Copilot's account is listed by its login; removing it says where GitHub keeps the sign-in.
+            await waitFor(window, `document.querySelector('[data-tool-account="${copilotAccount}"] .settingsItemLabel')?.textContent === 'GitHub Copilot (octocat)'`, 'The Copilot account was not listed by its login.');
+            await evaluate(window, `(() => { window.confirm = (text) => { window.__lastConfirm = text; return true; }; document.querySelector('[data-tool-remove-account][data-tool-account="${copilotAccount}"]').click(); })()`);
+            await waitFor(window, `/revoke it in your GitHub settings/.test(document.querySelector('#assistantToolStatus').textContent)`, 'Removing the Copilot account did not say where to revoke its sign-in.');
+            const confirmText = await evaluate(window, `window.__lastConfirm ?? ''`);
+            assert.match(confirmText, /Remove GitHub Copilot \(octocat\) from Konjugate\? GitHub keeps the sign-in/);
             await waitFor(window, `Boolean(document.querySelector('[data-tool-remove-account][data-tool-account="${work}"]'))`, 'The account offered no Remove.');
             await evaluate(window, `(() => { window.confirm = () => true; document.querySelector('[data-tool-remove-account][data-tool-account="${work}"]').click(); })()`);
             await waitFor(window, `!document.querySelector('[data-tool-account="${work}"]') && /signed out and removed from Konjugate/.test(document.querySelector('#assistantToolStatus').textContent)`, 'The account was not removed.');

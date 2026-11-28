@@ -208,6 +208,8 @@ Under each turn, the panel says what the request used, as the provider reported 
 
 While Claude through Claude Code answers, a line under the prompt shows how much of your plan's limits is used: **Session** (the five-hour limit) and **Week**, as meters that turn amber past three quarters and red past nine tenths, with when each resets in their tooltips. It is read again after each request, at most once a minute otherwise. Reading it runs Claude Code's own `/usage`, which asks the model nothing and costs nothing.
 
+A large model is not described whole with every request. The assistant is told in full about the nodes your request names, the ones selected on the canvas, and the ones next to them; the rest it gets by name. The line under the turn then says how much was described in full ("3 of 84 nodes described in full"). To have a part of a large model described in full, name it in the request or select it before you ask. If the request is about something the assistant was told only by name, it asks you rather than guessing. A local model gets less in full than a hosted one, because it has less room.
+
 The instructions Konjugate sends are the same for every request and come first, so providers that cache a repeated start of a prompt (Anthropic, OpenAI, Gemini) charge less for them after the first request; where the provider enforces the response's format, the format's description is not sent a second time.
 
 ## Another proposal

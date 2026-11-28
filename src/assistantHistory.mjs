@@ -66,6 +66,9 @@ function cleanTurn(input = {}) {
         // The earlier turn this turn's answer was reused from, when nothing was sent.
         reusedFrom: input.reusedFrom && typeof input.reusedFrom === 'object' && idPattern.test(input.reusedFrom.conversationId ?? '')
             ? { conversationId: input.reusedFrom.conversationId, turnId: text(input.reusedFrom.turnId, 100), createdAt: Number(input.reusedFrom.createdAt) || 0 } : null,
+        // A large model described to the model only in part (focusAssistantSummary): how many of its nodes were described in full.
+        described: input.described && Number.isInteger(input.described.nodes) && Number.isInteger(input.described.nodesInFull) && input.described.nodes >= 0
+            ? { nodesInFull: Math.max(0, Math.min(input.described.nodesInFull, input.described.nodes)), nodes: input.described.nodes } : null,
         before: typeof input.before === 'string' && hashPattern.test(input.before) ? input.before : null,
         after: typeof input.after === 'string' && hashPattern.test(input.after) ? input.after : null
     };

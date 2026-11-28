@@ -6,6 +6,7 @@ import test from 'node:test';
 import {
     applyAssistantProposal,
     AssistantProposalError,
+    focusAssistantSummary,
     validateAssistantClarification,
     validateAssistantProposal
 } from '../src/assistantOperations.mjs';
@@ -271,4 +272,57 @@ test('a fitted value can be applied to a shared parameter by its id', () => {
     assert.equal(result.document.sharedParameters[0].value, 3);
     assert.deepEqual(result.document.sharedParameters[0].tuning, { minimum: 0, maximum: 10 }, 'Fitting keeps the bounds.');
     assert.equal(document.sharedParameters[0].value, 1, 'The input document must not be mutated.');
+});
+
+// A heat exchanger's worth of nodes in a chain: Hot inlet, Hot segment 1..n, Battery, each with a temperature state.
+function chainSummary(count) {
+    const names = ['Hot inlet', ...Array.from({ length: count }, (_, index) => `Hot segment ${index + 1}`), 'Battery module'];
+    const nodes = names.map((name, index) => ({
+        id: index * 10 + 1, name, type: name.startsWith('Hot segment') ? 'Water segment' : 'Boundary', enabled: true,
+        states: [{ id: index * 10 + 2, name: 'Temperature', symbol: 'temperature', initialValue: 290, unit: 'K' }]
+    }));
+    const edges = nodes.slice(1).map((node, index) => ({
+        id: 1000 + index, name: `Flow into ${node.name}`, sourceNodeId: nodes[index].id, targetNodeId: node.id, directionality: 'directed', enabled: true
+    }));
+    return { format: 'konjugate', version: 1, units: 'SI', nodes, edges };
+}
+
+test('a model under the budget is described whole, as it was', () => {
+    const summary = chainSummary(3);
+    assert.equal(focusAssistantSummary(summary, { request: 'Make hot segment 2 longer.', budget: 100_000 }), summary);
+});
+
+test('a large model is described in full only where the request names it, and next to it', () => {
+    const summary = chainSummary(40);
+    const focused = focusAssistantSummary(summary, { request: 'Make hot segment 3 twice as long.', budget: 8000 });
+    assert.ok(JSON.stringify(focused).length <= 8000);
+    const inFull = focused.nodes.filter((node) => node.states).map((node) => node.name);
+    assert.deepEqual(inFull, ['Hot segment 2', 'Hot segment 3', 'Hot segment 4']);
+    // Every node still listed, by id and name, so the model can refer to any of them.
+    assert.equal(focused.nodes.length, summary.nodes.length);
+    assert.ok(focused.nodes.every((node) => typeof node.id === 'number' && node.name));
+    assert.deepEqual(focused.abridged.nodesInFull, 3);
+    assert.equal(focused.abridged.nodes, 42);
+    assert.match(focused.abridged.note, /ask a clarification/);
+});
+
+test('a distinctive word of a name, the canvas selection and a referred proposal each bring a node into focus', () => {
+    const summary = chainSummary(40);
+    const byWord = focusAssistantSummary(summary, { request: 'Cool the battery.', budget: 8000 });
+    assert.ok(byWord.nodes.find((node) => node.name === 'Battery module').states, 'A word only one node has did not name it.');
+    // "segment" is in forty names: it names none of them alone.
+    const common = focusAssistantSummary(summary, { request: 'Add a segment.', budget: 8000 });
+    assert.equal(common.abridged.nodesInFull, 0);
+    const selected = focusAssistantSummary(summary, { request: 'Double this one.', selectedIds: [summary.nodes[20].id], budget: 8000 });
+    assert.ok(selected.nodes[20].states);
+    const referred = focusAssistantSummary(summary, { request: 'Do that again.', referenceIds: [summary.nodes[30].states[0].id], budget: 8000 });
+    assert.ok(referred.nodes[30].states, 'A state the referred proposal touched did not bring its node into focus.');
+});
+
+test('a request about much of a large model falls back to listing it briefly, within the budget', () => {
+    const summary = chainSummary(120);
+    const focused = focusAssistantSummary(summary, { request: 'Insulate every water segment.', budget: 6000 });
+    assert.ok(JSON.stringify(focused).length <= 6000, `${JSON.stringify(focused).length} characters`);
+    assert.equal(focused.abridged.nodesInFull, 0);
+    assert.ok(focused.abridged.relationshipsLeftOut > 0);
 });

@@ -135,7 +135,7 @@ import {
     stripEdgeGroups,
     unresolvedGroupSymbols
 } from '../edgeGroups.mjs';
-import { applyAssistantProposal as buildAssistantProposal, summarizeDocumentForAssistant } from '../assistantOperations.mjs';
+import { applyAssistantProposal as buildAssistantProposal, assistantContextBudget, focusAssistantSummary, summarizeDocumentForAssistant } from '../assistantOperations.mjs';
 import { detectInstabilityFingerprint, recommendedSubstepFixProposal } from '../instabilityFingerprint.mjs';
 import { mapColumnsToNodes, parseCsv, suggestSymbol } from '../csvImport.mjs';
 import { looksLikeDataLog, readDataLog } from '../dataLog.mjs';
@@ -11823,8 +11823,14 @@ function renderAssistantTranscript() {
         }
         const versionModel = turn.versions?.length > 1 && assistantVersionsMixModels(turn) ? assistantVersionModelLabel(turn.versions[turn.version ?? 0]) : '';
         const versionText = turn.versions?.length > 1 ? `version ${(turn.version ?? 0) + 1} of ${turn.versions.length}${versionModel ? `, from ${versionModel}` : ''}` : '';
+        // A large model described in part says so, and how to have more of it described in full.
+        const describedText = turn.described ? `${turn.described.nodesInFull} of ${turn.described.nodes} nodes described in full` : '';
         if (turn.reusedFrom) item.append(assistantReusedCaption(turn, index));
-        else if (turn.usage || versionText) item.append(Object.assign(document.createElement('p'), { className: 'assistantTranscriptUsage', textContent: [versionText, describeUsage(turn.usage, turn.provider)].filter(Boolean).join(' · ') }));
+        else if (turn.usage || versionText || describedText) {
+            const caption = Object.assign(document.createElement('p'), { className: 'assistantTranscriptUsage', textContent: [versionText, describedText, describeUsage(turn.usage, turn.provider)].filter(Boolean).join(' · ') });
+            if (describedText) caption.title = 'This model is large, so the assistant was told in full only about the nodes this request names or that are selected on the canvas, and those next to them; the rest by name. Name or select what a request is about to have it described in full.';
+            item.append(caption);
+        }
         const reply = assistantTurnReply(turn);
         if (reply) item.append(reply);
         const checkpoints = assistantTurnCheckpoints(turn, index);
@@ -11889,17 +11895,17 @@ async function assistantRequestKey(request, summary, history, reference) {
 // Set by Ask the model instead, for the one request it sends.
 let assistantAskModelNext = false;
 
-function pushAssistantTurn(request, outcome, reply = null, reference = null, used = null, { key = null, reusedFrom = null } = {}) {
+function pushAssistantTurn(request, outcome, reply = null, reference = null, used = null, { key = null, reusedFrom = null, described = null } = {}) {
     const context = assistantTurnContext();
     const record = {
         request, outcome, reply, turnId: null, project: context.project, provider: context.model.provider, usage: used, reference: reference ? { summary: reference.summary } : null,
-        key, reusedFrom, referenceSource: reference, model: context.model, createdAt: Date.now()
+        key, reusedFrom, referenceSource: reference, model: context.model, createdAt: Date.now(), described
     };
     assistantTurnHistory = [...assistantTurnHistory, record];
     renderAssistantTranscript();
     if (historyStore) {
         assistantTurnWrites.set(record, assistantConversation(request)
-            .then((id) => historyStore.appendTurn(id, { request, outcome: { kind: assistantOutcomeKind(outcome), text: outcome }, reply, reference: record.reference, usage: used, key, reusedFrom, ...context }))
+            .then((id) => historyStore.appendTurn(id, { request, outcome: { kind: assistantOutcomeKind(outcome), text: outcome }, reply, reference: record.reference, usage: used, key, reusedFrom, described, ...context }))
             .then((turn) => { record.turnId = turn.id; })
             .catch((error) => console.warn('[assistant] keeping this turn in the history:', error)));
     }
@@ -12159,7 +12165,7 @@ async function openAssistantConversation(id) {
     assistantTurnHistory = conversation.turns.map((turn) => ({
         request: turn.request, outcome: turn.outcome.text || turn.outcome.kind, reply: turn.reply, turnId: turn.id, before: turn.before, after: turn.after,
         project: turn.project, reference: turn.reference, usage: turn.usage, provider: turn.model?.provider ?? '', key: turn.key ?? null, reusedFrom: turn.reusedFrom ?? null,
-        model: turn.model ?? null, createdAt: turn.createdAt, versions: turn.versions ?? null, version: turn.version ?? 0
+        model: turn.model ?? null, createdAt: turn.createdAt, versions: turn.versions ?? null, version: turn.version ?? 0, described: turn.described ?? null
     }));
     assistantForkChoice = null;
     renderAssistantForkNote(conversation.forkedFrom);
@@ -14888,9 +14894,21 @@ $('#cancelParameterTuning').addEventListener('click', () => {
 
 $('#commitParameterTuning').addEventListener('click', () => { commitParameterTuning(); });
 
-function assistantModelSummary() {
-    return summarizeDocumentForAssistant(serializeProjectDocument());
+// What the model is told of the model open now: all of it, or, for a large model, in full only the part the request is about
+// (docs/aiProviderArchitecture.md, "Large models"): what the request names, what is selected on the canvas, what the referred
+// proposal touched, and what is next to those. How much fits depends on where the model runs: a local one has a small window.
+function assistantModelSummary({ request = '', reference = null, configuration = activeConfigurationRecord() } = {}) {
+    const summary = summarizeDocumentForAssistant(serializeProjectDocument());
+    const provider = assistantConfigurationCatalog.providers.find((item) => item.id === configuration?.provider);
+    const budget = provider?.locality === 'local' ? assistantContextBudget.local : assistantContextBudget.online;
+    const referenceIds = (reference?.operations ?? []).flatMap((operation) => Object.entries(operation ?? {})
+        .filter(([key, value]) => /Id$/.test(key) && (typeof value === 'number' || typeof value === 'string')).map(([, value]) => value));
+    const selectedIds = [...selectedNodeIds, ...(selectedRelationship ? [selectedRelationship.id] : [])];
+    return focusAssistantSummary(summary, { request, selectedIds, referenceIds, budget });
 }
+
+// How much of a large model a request described in full, kept with its turn; nothing for a model described whole.
+const assistantDescribed = (summary) => (summary.abridged ? { nodesInFull: summary.abridged.nodesInFull, nodes: summary.abridged.nodes } : null);
 
 async function refreshAssistantConfigurations() {
     const select = $('#assistantConfiguration');
@@ -15411,7 +15429,8 @@ async function requestAssistantProposal() {
         // What the request used, its repair round included, kept with its turn.
         let requestUsage = null;
         const onUsage = (value) => { requestUsage = addUsage(requestUsage, value); };
-        const summary = assistantModelSummary();
+        const summary = assistantModelSummary({ request, reference });
+        const described = assistantDescribed(summary);
         const history = assistantModelHistory();
         // The same request, about the same model, after the same turns, to the same model: its earlier answer is shown again and
         // nothing is sent, unless the person asked the model instead.
@@ -15433,12 +15452,12 @@ async function requestAssistantProposal() {
         fitAssistantPrompt();
         setAssistantReference(null);
         if (response.responseKind === 'clarification') {
-            pendingAssistantTurnRecord = pushAssistantTurn(request, `Asked: ${response.question}`, response, reference, requestUsage, { key, reusedFrom });
+            pendingAssistantTurnRecord = pushAssistantTurn(request, `Asked: ${response.question}`, response, reference, requestUsage, { key, reusedFrom, described });
             renderAssistantTranscript();
             renderAssistantClarification(response);
             return { valid: false, clarification: response };
         }
-        pendingAssistantTurnRecord = pushAssistantTurn(request, `Proposed: ${response.summary?.trim() || 'model changes'}`, response, reference, requestUsage, { key, reusedFrom });
+        pendingAssistantTurnRecord = pushAssistantTurn(request, `Proposed: ${response.summary?.trim() || 'model changes'}`, response, reference, requestUsage, { key, reusedFrom, described });
         const preview = await previewAssistantProposal(response, { recordOutcome: false });
         if (preview.valid || preview.superseded || controller.signal.aborted) return preview;
         if (!preview.repairable) {
@@ -15452,7 +15471,7 @@ async function requestAssistantProposal() {
         controller.signal.addEventListener('abort', () => { window.aiProviders.cancelRequest(repairUuid).catch(() => {}); }, { once: true });
         startAssistantProgress(repairUuid, request);
         const fixed = await window.aiProviders.generateProposal(
-            repairUuid, $('#assistantConfiguration').value, request, assistantModelSummary(), assistantModelHistory(assistantTurnHistory.slice(0, -1)),
+            repairUuid, $('#assistantConfiguration').value, request, assistantModelSummary({ request, reference }), assistantModelHistory(assistantTurnHistory.slice(0, -1)),
             { error: preview.error.slice(0, 4000), proposal: response }, reference ?? undefined, { onUsage }
         );
         if (controller.signal.aborted) return { valid: false, cancelled: true };
@@ -15581,7 +15600,7 @@ async function regenerateAssistantProposal(note = '', configurationUuid = $('#as
     startAssistantProgress(requestUuid, turn.request);
     let used = null;
     const onUsage = (value) => { used = addUsage(used, value); };
-    const summary = assistantModelSummary();
+    const summary = assistantModelSummary({ request: `${turn.request} ${note}`, reference: turn.referenceSource ?? null, configuration: chosen });
     const history = assistantModelHistory(assistantTurnHistory.slice(0, assistantTurnHistory.indexOf(turn)));
     const configuration = chosen?.uuid ?? configurationUuid;
     const alternatives = { earlier: versions.map((version) => version.reply).filter((reply) => reply?.responseKind === 'proposal'), note: note.trim() };

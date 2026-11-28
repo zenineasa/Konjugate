@@ -409,6 +409,7 @@ export async function runInteractionTests(driver) {
             'the assistant panel resizes from its edges, docks to the side and floats again',
             'a large proposal is folded into groups, and its problems come first, named',
             'a proposal the engine rejects goes back to the model to fix before it is shown',
+            'a large model is described in full only where the request is about, and the turn says how much was',
             'a conversation is kept in the history, reopened from it, and deleted with everything it kept',
             'the same request to the same model is answered from its earlier answer, with nothing sent, unless the person asks the model instead',
             "a proposal is regenerated with a note, or by another of the person's models, as another version of its turn, an earlier turn is regenerated as a fork, and a busy turn's actions fold under More",
@@ -1359,6 +1360,37 @@ export async function runInteractionTests(driver) {
         assert.ok(groups.slice(0, -1).every((group) => !group.open && !group.problem), 'A group without a problem was opened or marked.');
         assert.deepEqual(groups.at(-1), { title: 'Heat Loss', count: '1 change', open: true, problem: true }, 'The group with the problem was not opened and marked.');
         await evaluate(window, `window.konjugateAssistant.discardProposal(); document.querySelector('#closeAssistantPanel').click()`);
+    }, { skip: !driver.capabilities.aiAssistant && 'AI-assisted authoring has no web-edition equivalent yet' });
+
+    await run('a large model is described in full only where the request is about, and the turn says how much was', async () => {
+        await putAwayLeftovers();
+        // The 40-segment counterflow heat exchanger: 84 nodes, 162 relationships, too much to describe whole to a local model.
+        const content = await decodeProjectFile(await readFile(join(process.cwd(), 'benchmarks', 'thermal', 'heatExchanger', 'counterflow40.kjt')));
+        await evaluate(window, `(async () => {
+            document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
+            await window.__debugProject.load(${content}, 'counterflow40.kjt');
+        })()`);
+        await waitFor(window, `document.querySelector('.documentTitle')?.textContent === 'counterflow40'`, 'The heat exchanger did not load.');
+        const chats = () => fakeOllama.requests.filter((request) => request.path === '/api/chat');
+        const before = chats().length;
+        await evaluate(window, `(() => {
+            window.confirm = () => true;
+            if (document.querySelector('#assistantPanel').hidden) document.querySelector('#assistantButton').click();
+            document.querySelector('#newAssistantConversation').click();
+            document.querySelector('#assistantPrompt').value = 'Add a heat sink connected to hot segment 3.';
+            document.querySelector('#assistantPromptForm').requestSubmit();
+        })()`);
+        await waitFor(window, `!document.querySelector('#applyAssistantProposal').disabled`, 'No proposal came for the large model.', 20000);
+        const prompt = chats()[before].body.messages.at(-1).content;
+        const context = JSON.parse(/MODEL CONTEXT:\n(.*)\n\nUSER REQUEST:/s.exec(prompt)[1]);
+        assert.ok(context.abridged, 'The large model was described whole to a local model.');
+        assert.equal(context.nodes.length, 84, 'Not every node was listed.');
+        const inFull = context.nodes.filter((node) => node.states).map((node) => node.name);
+        assert.ok(inFull.includes('Hot segment 3'), `The node the request names was not described in full: ${inFull.join(', ')}`);
+        assert.ok(inFull.length < 10, `Too much was described in full: ${inFull.join(', ')}`);
+        assert.ok(JSON.stringify(context).length <= 6000, 'The description did not fit a local model\'s budget.');
+        assert.match(await evaluate(window, `document.querySelector('.assistantTranscriptTurn:last-child .assistantTranscriptUsage').textContent`), new RegExp(`${inFull.length} of 84 nodes described in full`));
+        await evaluate(window, `document.querySelector('#discardAssistantProposal').click(); document.querySelector('#newAssistantConversation').click(); document.querySelector('#closeAssistantPanel').click()`);
     }, { skip: !driver.capabilities.aiAssistant && 'AI-assisted authoring has no web-edition equivalent yet' });
 
     await run('a proposal the engine rejects goes back to the model to fix before it is shown', async () => {

@@ -89,6 +89,101 @@ export function summarizeDocumentForAssistant(document) {
     };
 }
 
+// How many characters of model description a request may carry before only part of the model is described in full: a local
+// model has a small context window (Ollama runs with 8192 tokens, the instructions take most of it), a hosted one is charged
+// for every token it reads.
+export const assistantContextBudget = Object.freeze({ local: 6_000, online: 30_000 });
+
+const minorWords = new Set(['the', 'and', 'for', 'with', 'from', 'into', 'onto', 'between', 'node', 'nodes']);
+const normalizeWords = (text) => ` ${String(text ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+// The words of a name worth matching on their own: not a number, not a short or common word.
+const distinctiveWords = (name) => normalizeWords(name).trim().split(' ').filter((word) => word.length >= 3 && !/^\d+$/.test(word) && !minorWords.has(word));
+// A phrase is mentioned when it appears in the request as whole words, or as a plural.
+const mentionsPhrase = (request, phrase) => {
+    const words = normalizeWords(phrase).trim();
+    return Boolean(words) && [' ', 's ', 'es '].some((ending) => request.includes(` ${words}${ending}`));
+};
+
+// A large model, described only in part (docs/aiProviderArchitecture.md, "Large models"): in full, with their states, the
+// nodes and relationships the request names or the canvas selects or the referred proposal touches, and the nodes and
+// relationships next to them (an equation reads its endpoints' states); every other node by id, name and type, every other
+// relationship by id and endpoints, and those left out entirely when even that is too much. Under `budget` characters the
+// summary goes as it is. `selectedIds` and `referenceIds` are entity ids (nodes, relationships or states).
+export function focusAssistantSummary(summary, { request = '', selectedIds = [], referenceIds = [], budget = Infinity } = {}) {
+    const size = (value) => JSON.stringify(value).length;
+    if (size(summary) <= budget) return summary;
+    const text = normalizeWords(request);
+    const nodes = summary.nodes ?? [];
+    const edges = summary.edges ?? [];
+    // A word of a name counts alone when it picks out at most two nodes ("battery", not "segment").
+    const wordCount = new Map();
+    for (const node of nodes) for (const word of new Set(distinctiveWords(node.name))) wordCount.set(word, (wordCount.get(word) ?? 0) + 1);
+    const named = (name, counts) => {
+        if (mentionsPhrase(text, name)) return true;
+        const words = normalizeWords(name).trim().split(' ').filter((word) => !minorWords.has(word));
+        if (words.length && words.every((word) => text.includes(` ${word} `) || text.includes(` ${word}s `))) return true;
+        return Boolean(counts) && distinctiveWords(name).some((word) => (counts.get(word) ?? 3) <= 2 && (text.includes(` ${word} `) || text.includes(` ${word}s `)));
+    };
+    const nodeOfState = new Map(nodes.flatMap((node) => (node.states ?? []).map((state) => [String(state.id), String(node.id)])));
+    const nodeIds = new Set(nodes.map((node) => String(node.id)));
+    const edgeIds = new Set(edges.map((edge) => String(edge.id)));
+    const focusNodes = new Set();
+    const focusEdges = new Set();
+    for (const id of [...selectedIds, ...referenceIds].map(String)) {
+        if (nodeIds.has(id)) focusNodes.add(id);
+        else if (edgeIds.has(id)) focusEdges.add(id);
+        else if (nodeOfState.has(id)) focusNodes.add(nodeOfState.get(id));
+    }
+    for (const node of nodes) if (named(node.name, wordCount) || (node.type && mentionsPhrase(text, node.type))) focusNodes.add(String(node.id));
+    for (const edge of edges) if (edge.name && named(edge.name, null)) focusEdges.add(String(edge.id));
+    for (const edge of edges) {
+        if (focusEdges.has(String(edge.id))) { focusNodes.add(String(edge.sourceNodeId)); focusNodes.add(String(edge.targetNodeId)); }
+    }
+    const neighbours = new Set();
+    for (const edge of edges) {
+        const [source, target] = [String(edge.sourceNodeId), String(edge.targetNodeId)];
+        if (focusNodes.has(source) || focusNodes.has(target)) { focusEdges.add(String(edge.id)); neighbours.add(source); neighbours.add(target); }
+    }
+    // From the richest description to the barest, the first that fits: the focus and its neighbours in full, then the focus
+    // alone, then nothing in full (a request about much of the model); within each, other relationships listed, then left
+    // out, then other nodes without their types.
+    const build = ({ inFull, fullEdges, briefEdges, briefNodeTypes }) => {
+        const shownEdges = edges.filter((edge) => briefEdges || fullEdges.has(String(edge.id)));
+        const result = {
+            ...summary,
+            nodes: nodes.map((node) => (inFull.has(String(node.id)) ? node : {
+                id: node.id, name: node.name, ...(briefNodeTypes ? { type: node.type } : {}), ...(node.enabled === false ? { enabled: false } : {})
+            })),
+            edges: shownEdges.map((edge) => (fullEdges.has(String(edge.id)) ? edge : {
+                id: edge.id, sourceNodeId: edge.sourceNodeId, targetNodeId: edge.targetNodeId, ...(edge.enabled === false ? { enabled: false } : {})
+            }))
+        };
+        const omitted = edges.length - shownEdges.length;
+        result.abridged = {
+            note: `This model is large, so only part of it is described in full${inFull.size ? ': the nodes and relationships the request names or the user selected, and those next to them' : ''}. `
+                + `Other nodes are listed by id and name${briefNodeTypes ? ' and type' : ''}, without their states; other relationships ${briefEdges ? 'by id and endpoints only' : 'are left out'}. `
+                + 'If the request concerns a node or relationship not described in full, ask a clarification naming it rather than guessing its states.',
+            nodesInFull: inFull.size, nodes: nodes.length, relationshipsInFull: fullEdges.size, relationships: edges.length, ...(omitted ? { relationshipsLeftOut: omitted } : {})
+        };
+        return result;
+    };
+    const focusOnlyEdges = new Set(edges.filter((edge) => focusNodes.has(String(edge.sourceNodeId)) && focusNodes.has(String(edge.targetNodeId))).map((edge) => String(edge.id)));
+    const levels = [
+        { inFull: new Set([...focusNodes, ...neighbours]), fullEdges: focusEdges },
+        { inFull: focusNodes, fullEdges: focusOnlyEdges },
+        { inFull: new Set(), fullEdges: new Set() }
+    ];
+    let result = null;
+    for (const level of levels) {
+        if (level !== levels.at(-1) && !level.inFull.size) continue;
+        for (const [briefEdges, briefNodeTypes] of [[true, true], [false, true], [false, false]]) {
+            result = build({ ...level, briefEdges, briefNodeTypes });
+            if (size(result) <= budget) return result;
+        }
+    }
+    return result;
+}
+
 export function validateAssistantProposal(proposal) {
     if (!proposal || typeof proposal !== 'object' || Array.isArray(proposal)) {
         throw new AssistantProposalError('A proposal must be an object.');

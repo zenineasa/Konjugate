@@ -14886,7 +14886,7 @@ export async function runInteractionTests(driver) {
         }
     }, { buildsFmusWhenAsked: true });
 
-    await run('an example with a tutorial offers it at the top of its guide, and the guide starts it in its window', async () => {
+    await run('an example with a tutorial offers it at the end of its guide, and the guide starts it in its window', async () => {
         const { waitForStep, clean, readAndGoOn } = tutorialHelpers();
         await clean();
         const before = driver.allHandles();

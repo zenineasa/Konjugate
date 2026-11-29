@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { guideTutorialCards, renderGuideMarkdown } from '../src/exampleGuide/markdownHtml.mjs';
+import { guideTutorialCards, guideTutorialSection, renderGuideMarkdown } from '../src/exampleGuide/markdownHtml.mjs';
 
 // Stands in for mathlive's convertLatexToMarkup, which needs a browser: what it was given, and how.
 const latex = (source, options = {}) => `<m${options.mathstyle ? ` data-style="${options.mathstyle}"` : ''}>${source}</m>`;
@@ -39,6 +39,12 @@ test('an example\'s tutorials are offered as cards whose button names the tutori
     assert.equal(html, '<section class="tourCard"><div><strong>Calibrate &lt;a&gt; tank</strong><p>Fit two numbers. A 4-minute tutorial on this example, step by step, right in the app.</p></div>'
         + '<button type="button" data-start-tutorial="calibrateTank">Take the tutorial</button></section>');
     assert.equal(guideTutorialCards([]), '');
+});
+
+test('an example\'s tutorials come under a heading of their own, and an example without any adds nothing', () => {
+    const tutorials = [{ id: 'calibrateTank', title: 'Calibrate', summary: 'Fit two numbers.', minutes: 4 }];
+    assert.equal(guideTutorialSection(tutorials), `<h2>Tutorials on this example</h2>${guideTutorialCards(tutorials)}`);
+    assert.equal(guideTutorialSection([]), '');
 });
 
 test('the guide window and the web edition\'s guide panel style a guide with the one stylesheet', async () => {

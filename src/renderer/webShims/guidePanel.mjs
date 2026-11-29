@@ -5,7 +5,7 @@
 // where they were; a link inside a guide that leads off the site opens in a new tab.
 
 import { convertLatexToMarkup } from 'mathlive';
-import { guideTutorialCards, renderGuideMarkdown } from '../../exampleGuide/markdownHtml.mjs';
+import { guideTutorialSection, renderGuideMarkdown } from '../../exampleGuide/markdownHtml.mjs';
 import { guideKindSuffix } from '../../exampleGuide/guideKind.mjs';
 
 let panel = null;
@@ -44,13 +44,13 @@ function closeGuidePanel() {
     if (panel) panel.hidden = true;
 }
 
-// Shows `markdown` rendered, titled "<title> · Example Guide" (or "· Help"), with a card for each of `tutorials` first, as the desktop's
+// Shows `markdown` rendered, titled "<title> · Example Guide" (or "· Help"), with a card for each of `tutorials` after it, as the desktop's
 // guide does. `startTutorial(id)` starts one in this page.
 export function showGuidePanel({ title, markdown, kind = 'example', tutorials = [] }, { startTutorial }) {
     const element = guidePanel(startTutorial);
     element.querySelector('#guidePanelTitle').textContent = `${title} · ${guideKindSuffix(kind)}`;
     const content = element.querySelector('#guidePanelContent');
-    content.innerHTML = guideTutorialCards(tutorials) + renderGuideMarkdown(markdown, convertLatexToMarkup);
+    content.innerHTML = renderGuideMarkdown(markdown, convertLatexToMarkup) + guideTutorialSection(tutorials);
     for (const link of content.querySelectorAll('a[data-external-link]')) {
         link.target = '_blank';
         link.rel = 'noopener noreferrer';

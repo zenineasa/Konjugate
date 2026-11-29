@@ -4,7 +4,7 @@ import { convertLatexToMarkup } from '../../node_modules/mathlive/mathlive.min.m
 import { guideKindSuffix } from './guideKind.mjs';
 import { describeCheckedAt, describeUpdateStatus } from '../updatePanel.mjs';
 import { highlightLabel, watchLibrary, welcomeLinks, welcomeSectionOrder } from '../welcomeModel.mjs';
-import { escapeHtml, guideTutorialCards, renderGuideMarkdown } from './markdownHtml.mjs';
+import { escapeHtml, guideTutorialSection, renderGuideMarkdown } from './markdownHtml.mjs';
 
 const renderMarkdown = (markdown) => renderGuideMarkdown(markdown, convertLatexToMarkup);
 
@@ -288,9 +288,8 @@ window.exampleGuide.onContent((payload) => {
         return;
     }
     welcome = null;
-    // An example with tutorials (docs/proposals/tutorials.md) offers them first, so someone who opened the example from the Examples
-    // dialog learns there are walkthroughs of it.
-    document.querySelector('#content').innerHTML = guideTutorialCards(payload.tutorials ?? []) + renderMarkdown(markdown);
+    // An example with tutorials (docs/proposals/tutorials.md) offers them after its guide.
+    document.querySelector('#content').innerHTML = renderMarkdown(markdown) + guideTutorialSection(payload.tutorials ?? []);
     document.querySelectorAll('[data-start-tutorial]').forEach((button) => button.addEventListener('click', () => window.exampleGuide.startTutorial(button.dataset.startTutorial)));
     document.querySelectorAll('[data-external-link]').forEach((link) => link.addEventListener('click', (event) => {
         event.preventDefault();

@@ -48,3 +48,10 @@ export function renderGuideMarkdown(markdown, convertLatexToMarkup) {
 export function guideTutorialCards(tutorials) {
     return tutorials.map((tutorial) => `<section class="tourCard"><div><strong>${escapeHtml(tutorial.title)}</strong><p>${escapeHtml(tutorial.summary)} A ${escapeHtml(String(tutorial.minutes))}-minute tutorial on this example, step by step, right in the app.</p></div><button type="button" data-start-tutorial="${escapeHtml(tutorial.id)}">Take the tutorial</button></section>`).join('');
 }
+
+// An example's tutorials, placed after its guide under a heading of their own (nothing when it has none), so the guide is
+// what opens and someone who reads to the end learns there are walkthroughs of it.
+export function guideTutorialSection(tutorials) {
+    const cards = guideTutorialCards(tutorials);
+    return cards ? `<h2>Tutorials on this example</h2>${cards}` : '';
+}

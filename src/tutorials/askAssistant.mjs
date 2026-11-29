@@ -45,7 +45,7 @@ const steps = Object.freeze([
     {
         id: 'review',
         title: 'Read the proposal, and apply it',
-        text: 'The proposal lists every change it would make, each one clickable to see where it goes, with any assumptions it made; it has already passed the engine\'s validation. If it is not what you meant, type more and press Revise proposal. When it is right, press Apply.',
+        text: 'The proposal lists every change it would make, each one clickable to see where it goes, with any assumptions it made; it has already passed the engine\'s validation. If it is not what you meant, type more and press Revise proposal. When it is right, press Apply proposal.',
         target: '#applyAssistantProposal', skip: 'applyAssistant', request: values.request,
         done: ({ document, ui }) => applied(document, ui)
     },

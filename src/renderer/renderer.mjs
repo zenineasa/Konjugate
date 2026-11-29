@@ -96,6 +96,7 @@ import { describeAssistantProgress } from '../assistantProgress.mjs';
 import { targetTimeIsReachable, validateRunConfigurationValues } from './runConfigurationValidation.mjs';
 import { describeOutdated, heldBackSentence, heldBackText, incompatibleText, installedTypeLabels, outdatedCountsByType, outdatedEntries, summarizeUpdateAll, updatePlan } from './extensionUpdates.mjs';
 import { shownUnit, stateValueText } from './valueFormat.mjs';
+import * as cardEdit from './cardEditStatus.mjs';
 import { declutterAbove, declutterAbovePhone, declutterLabels } from './labelDeclutter.mjs';
 import { isPhoneLayout } from './phoneLayout.mjs';
 import { offerMissingPlugins } from './missingPlugins.mjs';
@@ -221,7 +222,7 @@ const groupEquation = new EquationEditor({
     canEdit: () => !activeResult,
     addParameter: (symbol) => {
         const group = currentEdgeGroup();
-        if (group) changeEdgeGroupModel(group, (snapshot) => addParameterFor(snapshot.definition.parameters, symbol));
+        if (group) changeEdgeGroupModel(group, (snapshot) => addParameterFor(snapshot.definition.parameters, symbol), (after) => cardEdit.added('parameter', symbol, after.name));
     }
 });
 
@@ -238,7 +239,7 @@ function addEdgeParameterFor(definition, symbol) {
     changeEdgeModel(definition, (snapshot) => {
         addParameterFor(snapshot.parameters, symbol);
         if (Array.isArray(snapshot.equationModel?.outputs)) compileSeveral(snapshot);
-    });
+    }, (after) => cardEdit.added('parameter', symbol, after.title));
 }
 
 // A node's own part's (`termId`), from its state's field or its own card, the same way.
@@ -252,7 +253,7 @@ function addTermParameterFor(node, termId, symbol) {
             term.expressionModel = normalizeSourceTermExpressionModel(snapshot, term);
             term.expression = term.expressionModel.latex;
         }
-    });
+    }, (after) => cardEdit.added('parameter', symbol, after.title));
 }
 
 // Backstop so any console.error/console.warn -- including ones nobody has wired up to a
@@ -2161,7 +2162,7 @@ function applyNodeAppearance(node, appearance) {
     updateRelationships();
 }
 
-function changeNodeAppearance(node, appearance) {
+function changeNodeAppearance(node, appearance, describe = null) {
     if (activeResult) return;
     const before = captureNodeAppearance(node.userData.definition);
     applyNodeAppearance(node, appearance);
@@ -2170,6 +2171,8 @@ function changeNodeAppearance(node, appearance) {
         undo: () => applyNodeAppearance(node, before),
         redo: () => applyNodeAppearance(node, after)
     });
+    // Not compared before it is said: an imported shape's mesh is too large to compare as text, and each caller changes it.
+    sayCardEdit(describe);
 }
 
 model.relationships.forEach(createRelationship);
@@ -3230,7 +3233,17 @@ function applyNodeModel(node, snapshot) {
     }
 }
 
-function changeNodeModel(node, mutate) {
+// What an edit made in a card did, said on the status line once it is committed (cardEditStatus.mjs). It is written after the
+// model was applied, which started validating it ("Validating…"), so a valid result leaves it there and errors or warnings
+// take its place (renderValidationStatus).
+function sayCardEdit(describe, before, after) {
+    const text = cardEdit.cardEditStatus(describe, before, after);
+    if (text) $('#statusText').textContent = text;
+}
+
+// `describe`: what the edit does, in plain words naming the thing (a string, or a function of the edited copy and the one
+// before; cardEditStatus.mjs), said on the status line once it is committed. Edits made by the program, not in the card, pass none.
+function changeNodeModel(node, mutate, describe = null) {
     if (activeResult) return;
     const before = captureNodeModel(node);
     const after = structuredClone(before);
@@ -3255,6 +3268,7 @@ function changeNodeModel(node, mutate) {
         undo: () => applyNodeModel(node, before),
         redo: () => applyNodeModel(node, after)
     });
+    sayCardEdit(describe, before, after);
 }
 
 // Moves a state one place up (-1) or down (1) in its node's list, as one undoable step. The order is the node's own:
@@ -3268,7 +3282,7 @@ function moveNodeState(node, stateId, offset, focusField = null) {
     changeNodeModel(node, (snapshot) => {
         const [moved] = snapshot.states.splice(from, 1);
         snapshot.states.splice(to, 0, moved);
-    });
+    }, (after) => cardEdit.moved(cardEdit.stateName(states[from]), offset, after.title));
     const row = $(`#nodeEditorStates .editorStateRow[data-state-id="${stateId}"]`);
     (focusField ? $(`[data-field="${focusField}"]`, row) : $(`.moveState[data-move="${offset}"]:not(:disabled)`, row) ?? $('input', row))?.focus();
 }
@@ -3559,7 +3573,8 @@ function previewOwnPart(node, stateId, latex, editor) {
     if (activeResult || nodeObjects.get(definition.id) !== node) return;
     const state = definition.states.find((candidate) => candidate.id === stateId);
     if (!state) return;
-    beginEquationEditSession(`own:${definition.id}:${stateId}`, () => captureNodeModel(node), (snapshot) => applyNodeModel(node, snapshot));
+    beginEquationEditSession(`own:${definition.id}:${stateId}`, () => captureNodeModel(node), (snapshot) => applyNodeModel(node, snapshot),
+        () => cardEdit.changed(definition.title, `equation for ${cardEdit.stateName(state)}`));
     const own = ownParts(definition, state, stateEquationContext()).equations;
     let term = own[0];
     if (!term) {
@@ -3613,7 +3628,7 @@ function addOwnParameter(node, termId) {
             id: allocateModelEntityId(), name: `Parameter ${suffix}`, symbol: `parameter${suffix}`,
             value: 1, unit: '', mode: 'constant'
         });
-    });
+    }, (after) => cardEdit.added('', cardEdit.itemName(after.sourceTerms.find((term) => term.id === termId)?.parameters.at(-1)), after.title));
 }
 
 // The node's Parameters tab: the parameters of each of its own parts, under the state the part is on, each group with its
@@ -3667,7 +3682,7 @@ function createOwnPluginPart(node, state) {
             id, state: state.symbol, expression: '', parameters: [],
             implementation: pluginOrProgram('plugin', null, [], { key: '', stateId: state.id }, definition.title)
         });
-    });
+    }, (after) => `Added a plugin part on ${cardEdit.stateName(state)} to ${after.title}`);
     const term = definition.sourceTerms.find((candidate) => candidate.id === id);
     if (term) openSourceTermEditor(node, term);
 }
@@ -3843,12 +3858,13 @@ function nodeModelsChange(mutate) {
 }
 
 // Changes several nodes as one undoable step (nodeModelsChange).
-function changeModelNodes(mutate) {
+function changeModelNodes(mutate, describe = null) {
     if (activeResult) return;
     const change = nodeModelsChange(mutate);
     if (!change) return;
     change.redo();
     recordHistory(change);
+    sayCardEdit(describe);
 }
 
 // Content put into the model -- a node made or placed, a pasted graph, a library assembly -- says its states' kinds as the
@@ -3870,11 +3886,12 @@ function sayKindsAsTheModel(incomingNodes, incomingEdges = []) {
 function setStateKind(node, stateId, kind) {
     const equations = stateEquationContext();
     if (equations.kinds.get(Number(stateId))?.kind === kind && equations.explicit) return;
+    const state = node.userData.definition.states.find((candidate) => candidate.id === stateId);
     changeModelNodes((nodes) => {
         sayKinds(nodes, equations.edges);
-        const state = nodes.find((candidate) => candidate.id === node.userData.id)?.states.find((candidate) => candidate.id === stateId);
-        if (state) state.kind = kind;
-    });
+        const target = nodes.find((candidate) => candidate.id === node.userData.id)?.states.find((candidate) => candidate.id === stateId);
+        if (target) target.kind = kind;
+    }, `Made ${cardEdit.stateName(state)} ${kind === 'update' ? 'an update' : 'a rate'}`);
 }
 
 // The node's Updates setting, on its Numerics tab.
@@ -3932,7 +3949,7 @@ function stateFieldsRow(node, state, index) {
         const target = snapshot.states.find((candidate) => candidate.id === state.id);
         if (target.tuning) delete target.tuning;
         else target.tuning = normalizedParameterTuning({ value: target.initialValue });
-    }));
+    }, state.tuning ? `${cardEdit.stateName(state)}'s start value is no longer fitted` : `${cardEdit.stateName(state)}'s start value is now fitted`));
     $$('[data-tuning-field]', row).forEach((input) => input.addEventListener('change', () => {
         const tuning = { ...state.tuning, [input.dataset.tuningField]: Number(input.value) };
         const error = parameterTuningError(Number(state.initialValue) || 0, tuning);
@@ -3941,7 +3958,8 @@ function stateFieldsRow(node, state, index) {
             input.value = String(state.tuning[input.dataset.tuningField]);
             return;
         }
-        changeNodeModel(node, (snapshot) => { snapshot.states.find((candidate) => candidate.id === state.id).tuning = tuning; });
+        changeNodeModel(node, (snapshot) => { snapshot.states.find((candidate) => candidate.id === state.id).tuning = tuning; },
+            cardEdit.changedTo(cardEdit.stateName(state), 'fitting range', `${tuning.minimum} to ${tuning.maximum}`));
     }));
     $$('input[data-field]', row).forEach((input) => input.addEventListener('change', () => {
         changeNodeModel(node, (snapshot) => {
@@ -3960,12 +3978,12 @@ function stateFieldsRow(node, state, index) {
                     if (term.state === previousSymbol) term.state = target.symbol;
                 });
             }
-        });
+        }, (after) => cardEdit.stateFieldChange(input.dataset.field, state, after.states.find((candidate) => candidate.id === state.id)));
     }));
     $('.removeState', row).addEventListener('click', () => changeNodeModel(node, (snapshot) => {
         snapshot.states = snapshot.states.filter((candidate) => candidate.id !== state.id);
         snapshot.sourceTerms = snapshot.sourceTerms.filter((term) => term.state !== state.symbol);
-    }));
+    }, (after) => cardEdit.removed('state', cardEdit.stateName(state), after.title)));
     // Offered outside as one of the model's own ports (docs/proposals/rootPorts.md), or not.
     const port = (projectComponentBlock?.ports ?? []).find((candidate) => candidate.stateId === state.id);
     const offer = document.createElement('label');
@@ -4128,7 +4146,8 @@ function renderNodeProgram(node) {
         : (implementation.bindings ?? []).map((binding, index) => ({ key: binding.key, binding, index }));
     if (!inputRows.length) inputs.innerHTML = '<p class="emptyEditorState">No inputs</p>';
     inputRows.forEach(({ binding, index }) => {
-        const bindInput = (entry) => changeNodeModel(node, (snapshot) => { snapshot.implementation.bindings = bindPort(snapshot.implementation.bindings, binding.key, entry, index); });
+        const inputName = fmuPorts?.inputs?.find((candidate) => candidate.key === binding.key)?.name ?? binding.key;
+        const bindInput = (entry, describe) => changeNodeModel(node, (snapshot) => { snapshot.implementation.bindings = bindPort(snapshot.implementation.bindings, binding.key, entry, index); }, describe);
         const row = document.createElement('div');
         row.className = isFmu ? 'nodeProgramRow fmuPortRow' : 'nodeProgramRow';
         row.dataset.key = binding.key ?? '';
@@ -4155,16 +4174,16 @@ function renderNodeProgram(node) {
         reads.addEventListener('change', () => {
             if (isFmu && reads.value === 'value') {
                 const value = Number.isFinite(port?.start) ? port.start : 0;
-                bindInput({ kind: 'value', value });
+                bindInput({ kind: 'value', value }, `${definition.title}'s input ${inputName} now takes a value of its own, ${value}`);
                 return;
             }
             if (isFmu && !reads.value) {
-                bindInput({ kind: 'state', stateId: null });
+                bindInput({ kind: 'state', stateId: null }, `${definition.title}'s input ${inputName} now keeps the FMU's own start value`);
                 return;
             }
             const candidate = candidates.find((item) => item.value === reads.value);
             if (!candidate) return;
-            bindInput(candidate.binding);
+            bindInput(candidate.binding, `${definition.title}'s input ${inputName} now reads ${reads.selectedOptions[0]?.textContent ?? 'it'}`);
         });
         if (isFmu) {
             // The FMU's own name for it, its role, unit and description; a value typed in place; Share for a project parameter.
@@ -4189,7 +4208,7 @@ function renderNodeProgram(node) {
                     $('#statusText').textContent = `${port?.name ?? binding.key} keeps ${value.value || 'its value'}: give it a number.`;
                     return;
                 }
-                bindInput({ kind: 'value', value: number });
+                bindInput({ kind: 'value', value: number }, cardEdit.changedTo(inputName, 'value', number));
             });
             const share = document.createElement('button');
             share.type = 'button';
@@ -4207,7 +4226,7 @@ function renderNodeProgram(node) {
                 const created = { id: allocateModelEntityId(), name: port?.name ?? binding.key, symbol, value: start, unit: port?.unit ?? '', mode: 'constant' };
                 snapshot.sharedParameters.push(created);
                 snapshot.implementation.bindings = bindPort(snapshot.implementation.bindings, binding.key, { kind: 'parameter', sharedParameterId: created.id }, index);
-            }));
+            }, (after) => `Shared ${inputName} as the project parameter ${after.sharedParameters.at(-1).symbol}`));
             const connection = document.createElement('small');
             connection.className = 'fmuPortConnection';
             connection.textContent = fmuConnectionNotes(binding, port, definition, nodes).join(' ');
@@ -4217,9 +4236,10 @@ function renderNodeProgram(node) {
                 keyInput(binding.key, 'Input key', (key) => changeNodeModel(node, (snapshot) => {
                     const entry = snapshot.implementation.bindings?.[entryIndexByKey(snapshot.implementation.bindings, binding.key, index)];
                     if (entry) entry.key = key;
-                })),
+                }, cardEdit.renamed('input', binding.key, key))),
                 reads,
-                removeButton('Remove this input', () => changeNodeModel(node, (snapshot) => { snapshot.implementation.bindings = bindPort(snapshot.implementation.bindings, binding.key, null, index); })),
+                removeButton('Remove this input', () => changeNodeModel(node, (snapshot) => { snapshot.implementation.bindings = bindPort(snapshot.implementation.bindings, binding.key, null, index); },
+                    cardEdit.removed('input', binding.key, definition.title))),
                 rowError(errors.inputs[index] ?? [])
             );
         }
@@ -4231,10 +4251,10 @@ function renderNodeProgram(node) {
     if (!(implementation.outputs ?? []).length) outputs.innerHTML = '<p class="emptyEditorState">No outputs</p>';
     (implementation.outputs ?? []).forEach((output, index) => {
         // Written by its key, as the inputs are.
-        const changeOutput = (change) => changeNodeModel(node, (snapshot) => {
+        const changeOutput = (change, describe) => changeNodeModel(node, (snapshot) => {
             const entry = snapshot.implementation.outputs?.[entryIndexByKey(snapshot.implementation.outputs, output.key, index)];
             if (entry) change(entry, snapshot);
-        });
+        }, describe);
         const row = document.createElement('div');
         row.className = isFmu ? 'nodeProgramRow fmuPortRow fmuOutputRow' : 'nodeProgramRow';
         row.dataset.key = output.key ?? '';
@@ -4247,7 +4267,7 @@ function renderNodeProgram(node) {
         state.value = output.stateId === null || output.stateId === undefined ? '' : String(output.stateId);
         state.addEventListener('change', () => {
             if (!state.value) return;
-            changeOutput((entry) => { entry.stateId = Number(state.value); });
+            changeOutput((entry) => { entry.stateId = Number(state.value); }, `${definition.title}'s output ${output.key} now changes ${state.selectedOptions[0]?.textContent ?? 'its state'}`);
         });
         const setsLabel = document.createElement('label');
         setsLabel.className = 'nodeProgramSets';
@@ -4266,17 +4286,19 @@ function renderNodeProgram(node) {
         sets.addEventListener('change', () => changeOutput((entry) => {
             if (sets.checked) entry.setsValue = true;
             else delete entry.setsValue;
-        }));
+        }, chosen ? `${definition.title}'s output ${output.key} now ${sets.checked ? `sets ${chosen.symbol}` : `adds to d${chosen.symbol}/dt`}`
+            : `${definition.title}'s output ${output.key} now ${sets.checked ? 'sets its state' : 'adds to its state\'s rate'}`));
         setsLabel.append(sets, document.createTextNode(chosen ? ` sets ${chosen.symbol}, rather than adding to d${chosen.symbol}/dt` : ' sets its state, rather than adding to its rate'));
         // An FMU's output always sets its state (it reports values), so the choice is not offered.
         setsLabel.hidden = isFmu;
-        const outputName = keyInput(isFmu ? outputPort?.name ?? output.key : output.key, 'Output key', (key) => changeOutput((entry) => { entry.key = key; }));
+        const outputName = keyInput(isFmu ? outputPort?.name ?? output.key : output.key, 'Output key', (key) => changeOutput((entry) => { entry.key = key; }, cardEdit.renamed('output', output.key, key)));
         if (isFmu && outputPort) outputName.title = [outputPort.name, outputPort.unit, outputPort.description].filter(Boolean).join(' · ');
         row.append(
             outputName,
             state,
             setsLabel,
-            removeButton('Remove this output', () => changeOutput((entry, snapshot) => { snapshot.implementation.outputs.splice(snapshot.implementation.outputs.indexOf(entry), 1); })),
+            removeButton('Remove this output', () => changeOutput((entry, snapshot) => { snapshot.implementation.outputs.splice(snapshot.implementation.outputs.indexOf(entry), 1); },
+                cardEdit.removed('output', output.key, definition.title))),
             rowError(errors.outputs[index] ?? [])
         );
         outputs.appendChild(row);
@@ -4394,7 +4416,7 @@ $('#nodeProgramFmuKeepToggle').addEventListener('click', () => {
             delete snapshot.implementation.fmuLink;
             if (ports?.about?.archiveSha256) snapshot.implementation.fmuSha256 = ports.about.archiveSha256;
         }
-    });
+    }, (after) => (after.implementation.fmuLink ? `${after.title}'s FMU is now linked, not kept in the project` : `${after.title}'s FMU is now kept in the project`));
     renderFmuKeep(node, ports);
 });
 $('#nodeProgramFmuReplace').addEventListener('click', async () => {
@@ -4461,19 +4483,21 @@ function renderNodeParts(node) {
         const row = document.createElement('div');
         row.className = 'nodePartRow';
         row.dataset.index = String(index);
+        const partName = `${definition.title} part ${index + 1}`;
         const prefix = document.createElement('input');
         prefix.dataset.field = 'prefix';
         prefix.value = part.prefix ?? '';
         prefix.placeholder = 'no prefix';
         prefix.spellcheck = false;
         prefix.setAttribute('aria-label', 'Prefix of the states that place this part');
-        prefix.addEventListener('change', () => changeNodeModel(node, (snapshot) => { snapshot.appearanceParts[index].prefix = prefix.value.trim(); }));
+        prefix.addEventListener('change', () => changeNodeModel(node, (snapshot) => { snapshot.appearanceParts[index].prefix = prefix.value.trim(); },
+            cardEdit.changedTo(partName, 'prefix', prefix.value.trim())));
         const color = document.createElement('input');
         color.type = 'color';
         color.dataset.field = 'color';
         color.value = /^#[0-9a-f]{6}$/i.test(part.color ?? '') ? part.color : '#888888';
         color.setAttribute('aria-label', 'Colour of this part');
-        color.addEventListener('change', () => changeNodeModel(node, (snapshot) => { snapshot.appearanceParts[index].color = color.value; }));
+        color.addEventListener('change', () => changeNodeModel(node, (snapshot) => { snapshot.appearanceParts[index].color = color.value; }, cardEdit.changed(partName, 'colour')));
         const mesh = document.createElement('label');
         mesh.className = 'partMesh';
         mesh.title = 'Replace this part\'s mesh with an STL or STEP file';
@@ -4485,7 +4509,7 @@ function renderNodeParts(node) {
             if (!chosen) return;
             try {
                 const replacement = await partMeshFromFile(chosen);
-                changeNodeModel(node, (snapshot) => { snapshot.appearanceParts[index].mesh = replacement; });
+                changeNodeModel(node, (snapshot) => { snapshot.appearanceParts[index].mesh = replacement; }, `Replaced ${partName}'s mesh with ${chosen.name}`);
             } catch (error) {
                 $('.nodePartProblem', row).textContent = error.message;
             }
@@ -4495,7 +4519,7 @@ function renderNodeParts(node) {
         remove.type = 'button';
         remove.textContent = '×';
         remove.title = 'Remove this part';
-        remove.addEventListener('click', () => changeNodeModel(node, (snapshot) => { snapshot.appearanceParts.splice(index, 1); }));
+        remove.addEventListener('click', () => changeNodeModel(node, (snapshot) => { snapshot.appearanceParts.splice(index, 1); }, cardEdit.removed('part', index + 1, definition.title)));
         const problem = document.createElement('div');
         problem.className = 'nodePartProblem';
         problem.textContent = [...problems[index].errors, ...problems[index].notes].join(' ');
@@ -4540,7 +4564,7 @@ $('#editAddNodePart').addEventListener('change', async (event) => {
             let prefix = taken.has('') ? 'part' : '';
             for (let index = 2; taken.has(prefix); index += 1) prefix = `part${index}`;
             parts.push({ prefix, mesh, color: '#888888' });
-        });
+        }, (after) => cardEdit.added('part', `${after.appearanceParts.length} from ${file.name}`, after.title));
     } catch (error) {
         $('#editGeometryStatus').textContent = error.message;
     } finally {
@@ -4582,11 +4606,19 @@ function normalizeSourceTermExpressionModel(definition, term, expressionModel = 
     return { latex: base.latex ?? '', output, bindings, mathJson: validation.valid ? validation.mathJson : null };
 }
 
-function changeSourceTermModel(node, termId, mutate) {
+function changeSourceTermModel(node, termId, mutate, describe = null) {
     changeNodeModel(node, (snapshot) => {
         const term = snapshot.sourceTerms.find((candidate) => candidate.id === termId);
         if (term) mutate(term, snapshot);
-    });
+    }, describe);
+}
+
+// What an edit of one of a node's own parameters changed, from the node's copies before and after (cardEditStatus.mjs).
+function termParameterChange(termId, parameterId) {
+    return (after, before) => {
+        const find = (snapshot) => snapshot.sourceTerms.find((term) => term.id === termId)?.parameters?.find((parameter) => parameter.id === parameterId);
+        return cardEdit.parameterChange(find(before), find(after), before.sharedParameters, after.sharedParameters);
+    };
 }
 
 function sourceTermReferenceValue(reference) {
@@ -4641,7 +4673,7 @@ function renderSourceTermParameters(node, term, container = $('#termParameters')
                 const target = snapshotTerm.parameters.find((candidate) => candidate.id === parameter.id);
                 applySharedParameterChoice(event.target.value, target, snapshot.sharedParameters,
                     { value: parameter.value, unit: parameter.unit, mode: parameter.mode, control: readControl() });
-            });
+            }, termParameterChange(term.id, parameter.id));
         });
         const commit = (input) => {
             if (input.matches('[data-shared-select]')) return;
@@ -4677,12 +4709,12 @@ function renderSourceTermParameters(node, term, container = $('#termParameters')
                     if (owner === target && $('[data-field="tunable"]', row).checked) target.tuning = readTuning();
                     else delete owner.tuning;
                 }
-            });
+            }, termParameterChange(term.id, parameter.id));
         };
         $$('input, select', row).forEach((input) => input.addEventListener('change', () => commit(input)));
         $(':scope > button', row).addEventListener('click', () => changeSourceTermModel(node, term.id, (snapshotTerm) => {
             snapshotTerm.parameters = snapshotTerm.parameters.filter((candidate) => candidate.id !== parameter.id);
-        }));
+        }, (after) => cardEdit.removed('parameter', cardEdit.itemName(parameter), after.title)));
         container.appendChild(row);
     });
 }
@@ -4817,7 +4849,8 @@ function previewSourceTermExpression(latex, origin) {
     const definition = node?.userData.definition;
     const term = definition?.sourceTerms.find((candidate) => candidate.id === selectedSourceTermId);
     if (!term) return;
-    beginEquationEditSession(`sourceTerm:${term.id}`, () => captureNodeModel(node), (snapshot) => applyNodeModel(node, snapshot));
+    beginEquationEditSession(`sourceTerm:${term.id}`, () => captureNodeModel(node), (snapshot) => applyNodeModel(node, snapshot),
+        () => cardEdit.changed(definition.title, `equation for ${cardEdit.stateName(definition.states.find((state) => state.symbol === term.state) ?? { symbol: term.state })}`));
     term.expressionModel = normalizeSourceTermExpressionModel(definition, term, { ...term.expressionModel, latex });
     term.expression = latex;
     sourceTermEquation.diagnose(term.expressionModel.bindings, latex);
@@ -5061,7 +5094,7 @@ function applyEdgeModel(definition, snapshot) {
     }
 }
 
-function changeEdgeModel(definition, mutate) {
+function changeEdgeModel(definition, mutate, describe = null) {
     if (activeResult) return;
     finishEquationEdit();
     const before = captureEdgeModel(definition);
@@ -5085,6 +5118,15 @@ function changeEdgeModel(definition, mutate) {
         undo: () => applyEdgeModel(definition, before),
         redo: () => applyEdgeModel(definition, after)
     });
+    sayCardEdit(describe, before, after);
+}
+
+// What an edit of one of a relationship's parameters changed, from its copies before and after (cardEditStatus.mjs).
+function edgeParameterChange(parameterId) {
+    return (after, before) => {
+        const find = (snapshot) => snapshot.parameters.find((parameter) => parameter.id === parameterId);
+        return cardEdit.parameterChange(find(before), find(after), before.sharedParameters, after.sharedParameters);
+    };
 }
 
 // Applies a "Shared parameter" dropdown choice to `target` (a parameter inside an edit snapshot):
@@ -5206,7 +5248,7 @@ function setEdgeDirection(definition, directionality) {
     if (definition.directionality === directionality) return;
     changeEdgeModel(definition, (snapshot) => {
         snapshot.directionality = directionality;
-    });
+    }, (after) => `${after.title} now ${directionality === 'bidirectional' ? 'acts both ways' : 'acts one way'}`);
 }
 
 function renderEdgeEditor(definition) {
@@ -5325,7 +5367,7 @@ function renderEdgeEditor(definition) {
                     edited.control = readControl();
                     delete edited.tuning;
                 } else delete edited.control;
-            });
+            }, edgeParameterChange(parameter.id));
         }));
         $$('[data-control-field]', row).forEach((input) => input.addEventListener('change', () => {
             if (showControlError()) return;
@@ -5335,7 +5377,7 @@ function renderEdgeEditor(definition) {
                     ? snapshot.sharedParameters.find((shared) => shared.id === targetParameter.sharedParameterId) : targetParameter;
                 edited.value = Number($('[data-field="value"]', row).value) || 0;
                 edited.control = readControl();
-            });
+            }, edgeParameterChange(parameter.id));
         }));
         $$('[data-tuning-field]', row).forEach((input) => input.addEventListener('change', () => {
             if (showTuningError()) return;
@@ -5343,18 +5385,18 @@ function renderEdgeEditor(definition) {
                 const targetParameter = snapshot.parameters.find((candidate) => candidate.id === parameter.id);
                 targetParameter.value = Number($('[data-field="value"]', row).value) || 0;
                 targetParameter.tuning = readTuning();
-            });
+            }, edgeParameterChange(parameter.id));
         }));
         $('[data-shared-select]', row).addEventListener('change', (event) => {
             changeEdgeModel(definition, (snapshot) => {
                 const targetParameter = snapshot.parameters.find((candidate) => candidate.id === parameter.id);
                 applySharedParameterChoice(event.target.value, targetParameter, snapshot.sharedParameters,
                     { value: parameter.value, unit: parameter.unit, mode: parameter.mode, control: readControl() });
-            });
+            }, edgeParameterChange(parameter.id));
         });
         $(':scope > button', row).addEventListener('click', () => changeEdgeModel(definition, (snapshot) => {
             snapshot.parameters = snapshot.parameters.filter((candidate) => candidate.id !== parameter.id);
-        }));
+        }, (after) => cardEdit.removed('parameter', cardEdit.itemName(parameter), after.title)));
         parameterContainer.appendChild(row);
     });
     const implementationKind = definition.implementation?.kind ?? 'equation';
@@ -5538,7 +5580,7 @@ function severalRow(definition, kind, item, index, count, check, sourceNode, tar
             changeEdgeModel(definition, (snapshot) => {
                 Object.assign(snapshot.equationModel.outputs[index], picked);
                 compileSeveral(snapshot);
-            });
+            }, (after) => `${after.title}'s equation ${index + 1} now sets ${sets.selectedOptions[0]?.textContent ?? 'that state'}`);
         });
         head.appendChild(sets);
     }
@@ -5619,15 +5661,18 @@ function addSeveralRow(definition, kind) {
         if (kind === 'definition') items.push({ symbol: newDefinitionSymbol(snapshot.equationModel, candidates), latex: '0' });
         else items.push({ ...nextFreeOutput(snapshot.equationModel, sourceNode, targetNode), latex: '0' });
         compileSeveral(snapshot);
-    });
+    }, (after) => (kind === 'definition'
+        ? cardEdit.added('quantity', severalItems(after.equationModel, kind).at(-1)?.symbol, after.title)
+        : cardEdit.added('equation', severalItems(after.equationModel, kind).length, after.title)));
     focusSeveralRow(kind, severalItems(definition.equationModel, kind).length - 1);
 }
 
 function removeSeveralRow(definition, kind, index) {
+    const item = severalItems(definition.equationModel, kind)[index];
     changeEdgeModel(definition, (snapshot) => {
         severalItems(snapshot.equationModel, kind).splice(index, 1);
         compileSeveral(snapshot);
-    });
+    }, (after) => (kind === 'definition' ? cardEdit.removed('quantity', item?.symbol, after.title) : cardEdit.removed('equation', index + 1, after.title)));
 }
 
 function moveSeveralRow(definition, kind, index, offset) {
@@ -5637,7 +5682,7 @@ function moveSeveralRow(definition, kind, index, offset) {
         const list = severalItems(snapshot.equationModel, kind);
         list.splice(0, list.length, ...moved(list, index, offset));
         compileSeveral(snapshot);
-    });
+    }, (after) => cardEdit.moved(kind === 'definition' ? `quantity ${items[index]?.symbol}` : `equation ${index + 1}`, offset, after.title));
     focusSeveralRow(kind, index + offset);
 }
 
@@ -5648,7 +5693,7 @@ function renameSeveralDefinition(definition, index, symbol) {
     changeEdgeModel(definition, (snapshot) => {
         renameDefinition(snapshot.equationModel, index, symbol);
         compileSeveral(snapshot);
-    });
+    }, cardEdit.renamed('quantity', previous, symbol));
 }
 
 function focusSeveralRow(kind, index) {
@@ -5662,7 +5707,8 @@ function focusSeveralRow(kind, index) {
 function previewSeveralEquation(kind, index, latex, origin) {
     if (activeResult || !selectedRelationship) return;
     const definition = selectedRelationship;
-    beginEquationEditSession(`edge:${definition.id}:${kind}:${index}`, () => captureEdgeModel(definition), (snapshot) => applyEdgeModel(definition, snapshot));
+    beginEquationEditSession(`edge:${definition.id}:${kind}:${index}`, () => captureEdgeModel(definition), (snapshot) => applyEdgeModel(definition, snapshot),
+        () => cardEdit.changed(definition.title, kind === 'definition' ? `quantity ${definition.equationModel.definitions?.[index]?.symbol ?? index + 1}` : `equation ${index + 1}`));
     const snapshot = { source: definition.source, target: definition.target, parameters: definition.parameters, equationModel: structuredClone(definition.equationModel) };
     const item = severalItems(snapshot.equationModel, kind)[index];
     if (!item) return;
@@ -5768,18 +5814,21 @@ function pluginReferenceOf(value) {
 $('#editEdgePluginProvider').addEventListener('change', (event) => {
     const reference = pluginReferenceOf(event.target.value);
     if (!selectedRelationship?.implementation || !reference) return;
-    changeEdgeModel(selectedRelationship, (snapshot) => Object.assign(snapshot.implementation, reference));
+    changeEdgeModel(selectedRelationship, (snapshot) => Object.assign(snapshot.implementation, reference),
+        (after) => `${after.title} now uses ${event.target.selectedOptions[0]?.textContent ?? 'that provider'}`);
 });
 $('#groupPluginProvider').addEventListener('change', (event) => {
     const reference = pluginReferenceOf(event.target.value);
     const group = currentEdgeGroup();
     if (!group?.definition.implementation || !reference) return;
-    changeEdgeGroupModel(group, (snapshot) => Object.assign(snapshot.definition.implementation, reference));
+    changeEdgeGroupModel(group, (snapshot) => Object.assign(snapshot.definition.implementation, reference),
+        (after) => `${after.name} now uses ${event.target.selectedOptions[0]?.textContent ?? 'that provider'}`);
 });
 $('#termPluginProvider').addEventListener('change', (event) => {
     const reference = pluginReferenceOf(event.target.value);
     if (!selectedSourceTermNodeId || !reference) return;
-    changeSourceTermModel(nodeObjects.get(selectedSourceTermNodeId), selectedSourceTermId, (term) => Object.assign(term.implementation, reference));
+    changeSourceTermModel(nodeObjects.get(selectedSourceTermNodeId), selectedSourceTermId, (term) => Object.assign(term.implementation, reference),
+        (after) => `${after.title}'s part now uses ${event.target.selectedOptions[0]?.textContent ?? 'that provider'}`);
 });
 
 // Providers get simulation time from their evaluation context, so time is not a bindable input.
@@ -6205,7 +6254,7 @@ async function applyLibraryShape(id) {
             shape: 'imported',
             importedGeometry: geometry,
             geometryFileName: name
-        });
+        }, `${selectedNode.userData.definition.title} now has the shape ${name}`);
         $('#editNodeShape').value = '';
         $('#editGeometryStatus').textContent = `${name} applied`;
     }
@@ -11739,7 +11788,7 @@ function setAssistantCardMode(mode) {
     const failure = mode === 'failure';
     $('#assistantChangesSection').hidden = failure;
     $('#applyAssistantProposal').hidden = failure;
-    $('#discardAssistantProposal').textContent = failure ? 'Dismiss' : 'Discard';
+    $('#discardAssistantProposal').textContent = failure ? 'Dismiss' : 'Discard proposal';
     if (failure) $('#regenerateAssistantProposal').hidden = true;
 }
 
@@ -16158,7 +16207,7 @@ async function requestAssistantProposal({ configurationUuid = $('#assistantConfi
 
 // ---- Another answer to the same request (docs/aiAssistantGuide.md, "Another proposal"): Regenerate asks the model again,
 // with the proposals not taken and, optionally, what should be different; each answer is a version of the same turn, all
-// kept, ‹ › between them, and the one on screen is what Apply applies and what the model is told of the turn.
+// kept, ‹ › between them, and the one on screen is what Apply proposal applies and what the model is told of the turn.
 
 // A turn's versions; a turn never regenerated is its one reply.
 const assistantVersions = (turn) => (turn.versions?.length ? turn.versions
@@ -17406,19 +17455,19 @@ $('#editNodeName').addEventListener('change', (event) => {
     if (!selectedNode) return;
     changeNodeModel(selectedNode, (snapshot) => {
         snapshot.title = event.target.value.trim() || 'Untitled node';
-    });
+    }, (after, before) => cardEdit.renamed('', before.title, after.title));
 });
 $('#editNodeType').addEventListener('change', (event) => {
     if (!selectedNode) return;
     changeNodeModel(selectedNode, (snapshot) => {
         snapshot.type = event.target.value.trim() || 'Custom node';
-    });
+    }, (after) => cardEdit.changedTo(after.title, 'type', after.type));
 });
 $('#editNodeDescription').addEventListener('change', (event) => {
     if (!selectedNode) return;
     changeNodeModel(selectedNode, (snapshot) => {
         snapshot.description = event.target.value.trim();
-    });
+    }, (after) => (after.description ? cardEdit.changed(after.title, 'description') : cardEdit.changedTo(after.title, 'description', '')));
 });
 // Under a method with a tolerance (Adaptive), each state's own absolute tolerance, in its own unit: empty uses the run's
 // (docs/proposals/integrators.md, decision 4). Shown only for such a method.
@@ -17454,7 +17503,7 @@ function renderNodeTolerances(node, definition, configuration) {
                 if (value !== undefined) numerics.absoluteTolerance = value;
                 if (Object.keys(numerics).length) target.numerics = numerics;
                 else delete target.numerics;
-            });
+            }, cardEdit.changedTo(cardEdit.stateName(state), 'absolute tolerance', value === undefined ? '' : cardEdit.valueWithUnit(value, state.unit)));
         });
         label.append(name, input);
         return label;
@@ -17464,7 +17513,8 @@ function renderNodeTolerances(node, definition, configuration) {
 $('#editNodeSubsteps').addEventListener('change', (event) => {
     if (!selectedNode) return;
     const substeps = Math.max(1, Math.min(10000, Math.trunc(Number(event.target.value) || 1)));
-    changeNodeModel(selectedNode, (snapshot) => { snapshot.substepsPerGlobalStep = substeps; });
+    changeNodeModel(selectedNode, (snapshot) => { snapshot.substepsPerGlobalStep = substeps; },
+        (after) => cardEdit.changedTo(after.title, 'substeps per step', substeps));
 });
 $('#editNodeProgramKind').addEventListener('change', async (event) => {
     if (!selectedNode) return;
@@ -17475,7 +17525,8 @@ $('#editNodeProgramKind').addEventListener('change', async (event) => {
         const fmus = await refreshInstalledFmus();
         if (fmus.length === 1) { await useFmuForNode(node, fmus[0].packageId, fmus[0].version); return; }
         // Several FMUs (or none): the node is set to take one, and the user chooses which below.
-        changeNodeModel(node, (snapshot) => { snapshot.implementation = { kind: 'fmi', fmuId: '', fmuVersion: '', bindings: [], outputs: [] }; });
+        changeNodeModel(node, (snapshot) => { snapshot.implementation = { kind: 'fmi', fmuId: '', fmuVersion: '', bindings: [], outputs: [] }; },
+            (after) => `${after.title} now takes an FMU: choose which below`);
         return;
     }
     changeNodeModel(node, (snapshot) => {
@@ -17488,7 +17539,7 @@ $('#editNodeProgramKind').addEventListener('change', async (event) => {
             kind, providerApiVersion: 1, bindings, outputs,
             source: keep ? previous.source : defaultNodeProviderSource(kind, bindings, outputs, snapshot.title)
         };
-    });
+    }, (after) => (kind ? `${after.title} now has a ${programLanguage(kind)} program` : `${after.title} no longer has a program`));
 });
 $('#editNodeProgramFmu').addEventListener('change', (event) => {
     if (!selectedNode || !event.target.value) return;
@@ -17507,7 +17558,7 @@ $('#editAddNodeProgramInput').addEventListener('click', () => {
     changeNodeModel(node, (snapshot) => {
         const bindings = snapshot.implementation.bindings ??= [];
         bindings.push({ key: freeKey(bindings, 'input'), ...(candidates[0]?.binding ?? { kind: 'state', stateId: null }) });
-    });
+    }, (after) => cardEdit.added('input', after.implementation.bindings.at(-1).key, after.title));
 });
 $('#editAddNodeProgramOutput').addEventListener('click', () => {
     if (!selectedNode?.userData.definition.implementation) return;
@@ -17517,12 +17568,13 @@ $('#editAddNodeProgramOutput').addEventListener('click', () => {
         const used = new Set(outputs.map((output) => output.stateId));
         const state = snapshot.states.find((candidate) => !used.has(candidate.id)) ?? snapshot.states[0];
         outputs.push({ key: freeKey(outputs, 'output'), stateId: state?.id ?? null });
-    });
+    }, (after) => cardEdit.added('output', after.implementation.outputs.at(-1).key, after.title));
 });
 $('#editNodeIntegration').addEventListener('change', (event) => {
     if (!selectedNode) return;
     const integration = ['semiImplicit', 'verlet'].includes(event.target.value) ? event.target.value : 'explicit';
-    changeNodeModel(selectedNode, (snapshot) => { snapshot.integration = integration; });
+    changeNodeModel(selectedNode, (snapshot) => { snapshot.integration = integration; },
+        (after) => cardEdit.changedTo(after.title, 'integration', event.target.selectedOptions[0]?.textContent ?? integration));
 });
 $('#editAddState').addEventListener('click', () => {
     if (!selectedNode) return;
@@ -17541,7 +17593,7 @@ $('#editAddState').addEventListener('click', () => {
             value: '0',
             className: ''
         });
-    });
+    }, (after) => cardEdit.added('state', cardEdit.stateName(after.states.at(-1)), after.title));
     $(`#nodeEditorStates .editorStateRow[data-state-id="${id}"] [data-field="name"]`)?.focus();
     if (!node.userData.definition.states.some((state) => state.id === id)) {
         openStateFields.delete(`${node.userData.id}:${id}`);
@@ -17554,7 +17606,7 @@ $('#editNodeShortName').addEventListener('change', (event) => {
     changeNodeModel(selectedNode, (snapshot) => {
         if (shortName) snapshot.shortName = shortName;
         else delete snapshot.shortName;
-    });
+    }, (after) => cardEdit.changedTo(after.title, 'short name', shortName));
 });
 $('#editNodeUpdates').addEventListener('change', (event) => {
     if (!selectedNode) return;
@@ -17566,7 +17618,7 @@ $('#editNodeUpdates').addEventListener('change', (event) => {
         const target = nodes.find((candidate) => candidate.id === selectedNode.userData.id);
         if (settle) target.updates = 'settle';
         else delete target.updates;
-    });
+    }, settle ? `${selectedNode.userData.definition.title}'s updates now settle within the step` : `${selectedNode.userData.definition.title}'s updates are now worked out once per step`);
 });
 $('#editNodeUpdatesSetBy').addEventListener('click', (event) => {
     const id = Number(event.currentTarget.dataset.subsystem);
@@ -17578,20 +17630,20 @@ $('#editNodeUpdatesLimit').addEventListener('change', (event) => {
     changeNodeModel(selectedNode, (snapshot) => {
         if (Number.isSafeInteger(limit) && limit > 0) snapshot.updatesLimit = limit;
         else delete snapshot.updatesLimit;
-    });
+    }, (after) => cardEdit.changedTo(after.title, 'sweep limit', after.updatesLimit ?? ''));
 });
 
 $('#editEdgeName').addEventListener('change', (event) => {
     if (!selectedRelationship) return;
     changeEdgeModel(selectedRelationship, (snapshot) => {
         snapshot.title = event.target.value.trim() || 'Untitled relationship';
-    });
+    }, (after, before) => cardEdit.renamed('', before.title, after.title));
 });
 $('#editEdgeDescription').addEventListener('change', (event) => {
     if (!selectedRelationship) return;
     changeEdgeModel(selectedRelationship, (snapshot) => {
         snapshot.description = event.target.value.trim();
-    });
+    }, (after) => (after.description ? cardEdit.changed(after.title, 'description') : cardEdit.changedTo(after.title, 'description', '')));
 });
 $('#editEdgeSource').addEventListener('change', (event) => {
     if (!selectedRelationship) return;
@@ -17599,7 +17651,7 @@ $('#editEdgeSource').addEventListener('change', (event) => {
         // A node's id is a number; the list's value is its text.
         snapshot.source = Number(event.target.value);
         snapshot.sourceStateId = null;
-    });
+    }, (after) => `${after.title} now starts at ${event.target.selectedOptions[0]?.textContent ?? 'that node'}`);
 });
 $('#editEdgeTarget').addEventListener('change', (event) => {
     if (!selectedRelationship) return;
@@ -17607,7 +17659,7 @@ $('#editEdgeTarget').addEventListener('change', (event) => {
         // A node's id is a number; the list's value is its text.
         snapshot.target = Number(event.target.value);
         snapshot.targetStateId = null;
-    });
+    }, (after) => `${after.title} now ends at ${event.target.selectedOptions[0]?.textContent ?? 'that node'}`);
 });
 $('#editEdgeDirection').addEventListener('click', (event) => {
     const button = event.target.closest('[data-direction]');
@@ -17621,21 +17673,22 @@ $('#editEdgeColor').addEventListener('change', (event) => {
     if (!selectedRelationship) return;
     changeEdgeModel(selectedRelationship, (snapshot) => {
         snapshot.color = Number.parseInt(event.target.value.replace('#', ''), 16);
-    });
+    }, (after) => cardEdit.changed(after.title, 'colour'));
 });
 
 // A single live-edit session mechanism shared by every free-text field (edge equations,
 // edge provider source, source-term equations, source-term provider source) so keystrokes
 // preview immediately while only one undo/redo entry is recorded per continuous edit.
-function beginEquationEditSession(key, capture, apply) {
+// `describe` is said on the status line once, when the edit is finished, as a card's other edits are (sayCardEdit).
+function beginEquationEditSession(key, capture, apply, describe = null) {
     if (equationEditSession?.key === key) return;
     finishEquationEdit();
-    equationEditSession = { key, before: capture(), capture, apply };
+    equationEditSession = { key, before: capture(), capture, apply, describe };
 }
 
 function finishEquationEdit() {
     if (!equationEditSession) return;
-    const { before, capture, apply } = equationEditSession;
+    const { before, capture, apply, describe } = equationEditSession;
     equationEditSession = null;
     const after = capture();
     if (JSON.stringify(before) === JSON.stringify(after)) return;
@@ -17643,13 +17696,15 @@ function finishEquationEdit() {
         undo: () => apply(before),
         redo: () => apply(after)
     });
+    sayCardEdit(describe, before, after);
 }
 
 
 function previewEdgeEquation(typed, origin) {
     if (activeResult || !selectedRelationship) return;
     const definition = selectedRelationship;
-    beginEquationEditSession(`edge:${definition.id}`, () => captureEdgeModel(definition), (snapshot) => applyEdgeModel(definition, snapshot));
+    beginEquationEditSession(`edge:${definition.id}`, () => captureEdgeModel(definition), (snapshot) => applyEdgeModel(definition, snapshot),
+        () => cardEdit.changed(definition.title, 'equation'));
     // Typed in both ends' names (y_B − y_A), stored in the relationship's own (targetY − sourceY); stored names typed as they are
     // stay as they are.
     const context = relationshipEquationContext(definition);
@@ -17691,7 +17746,8 @@ function renderProgramOutputRows(definition) {
         key.setAttribute('aria-label', `Output ${index + 1}'s key`);
         // Each written by its key (entryIndexByKey), the row's place only telling apart outputs of the same key.
         const outputAt = (snapshot) => entryIndexByKey(snapshot.implementation.outputs, output.key, index);
-        key.addEventListener('change', () => changeEdgeModel(definition, (snapshot) => { const at = outputAt(snapshot); if (at >= 0) snapshot.implementation.outputs[at].key = key.value.trim(); }));
+        key.addEventListener('change', () => changeEdgeModel(definition, (snapshot) => { const at = outputAt(snapshot); if (at >= 0) snapshot.implementation.outputs[at].key = key.value.trim(); },
+            cardEdit.renamed('output', output.key, key.value.trim())));
         const state = document.createElement('select');
         state.setAttribute('aria-label', `The state output ${index + 1} reaches`);
         for (const [role, node] of ends) {
@@ -17703,7 +17759,8 @@ function renderProgramOutputRows(definition) {
         state.value = equationOutputValue(output.role === 'source' ? 'source' : 'target', output.stateId);
         state.addEventListener('change', () => {
             const picked = parseEquationOutput(state.value);
-            if (picked) changeEdgeModel(definition, (snapshot) => { const at = outputAt(snapshot); if (at >= 0) Object.assign(snapshot.implementation.outputs[at], picked); });
+            if (picked) changeEdgeModel(definition, (snapshot) => { const at = outputAt(snapshot); if (at >= 0) Object.assign(snapshot.implementation.outputs[at], picked); },
+                (after) => `${after.title}'s output ${output.key} now reaches ${state.selectedOptions[0]?.textContent ?? 'that state'}`);
         });
         const remove = document.createElement('button');
         remove.type = 'button';
@@ -17719,7 +17776,7 @@ function renderProgramOutputRows(definition) {
             } else {
                 snapshot.implementation.outputs = remaining;
             }
-        }));
+        }, (after) => cardEdit.removed('output', output.key, after.title)));
         row.append(label, key, state, remove);
         return row;
     }));
@@ -17742,7 +17799,7 @@ edgeProgramSection.addOutputButton.addEventListener('click', () => {
         implementation.outputs = outputs;
         delete implementation.output;
         if (untouched) implementation.source = generated(implementation);
-    });
+    }, (after) => cardEdit.added('output', after.implementation.outputs.at(-1).key, after.title));
 });
 
 $('#editEquationOutput').addEventListener('change', (event) => {
@@ -17753,7 +17810,7 @@ $('#editEquationOutput').addEventListener('change', (event) => {
     changeEdgeModel(selectedRelationship, (snapshot) => {
         if (snapshot.implementation) snapshot.implementation.output = { ...snapshot.implementation.output, role, stateId };
         else snapshot.equationModel.output = { role, stateId };
-    });
+    }, (after) => `${after.title} now reaches ${event.target.selectedOptions[0]?.textContent ?? 'that state'}`);
 });
 // Equation, Equations, or a program in one of its languages: one undoable step. "{ } Program" keeps the language the part was
 // last written in, Python if it was never a program.
@@ -17773,7 +17830,7 @@ function setEdgeImplementation(kind) {
             snapshot.equationModel = severalFromSingle(single, candidates, sourceNode, targetNode);
             snapshot.implementation = null;
             snapshot.directionality = 'directed';
-        });
+        }, (after) => `${after.title} is now written as several equations`);
         return;
     }
     if (wasSeveral) {
@@ -17795,7 +17852,8 @@ function setEdgeImplementation(kind) {
         const bindings = snapshot.implementation?.bindings ?? [];
         const output = snapshot.implementation?.output ?? { key: 'output', role, stateId };
         snapshot.implementation = pluginOrProgram(kind, snapshot.implementation, bindings, output, snapshot.title);
-    });
+    }, (after) => (kind === 'equation' ? `${after.title} is now written as an equation`
+        : kind === 'plugin' ? `${after.title} is now written with an installed plugin` : `${after.title} is now a ${programLanguage(kind)} program`));
 }
 $$('#editEdgeWrittenAs [data-written-as]').forEach((button) => button.addEventListener('click', () => {
     const shown = button.dataset.writtenAs;
@@ -18184,7 +18242,7 @@ edgeProgramSection.onOutputKeyChange((event) => {
     if (!selectedRelationship) return;
     changeEdgeModel(selectedRelationship, (snapshot) => changeProgramBindings(snapshot.implementation, snapshot.title, (implementation) => {
         implementation.output = { ...implementation.output, key: event.target.value.trim() };
-    }));
+    }), (after) => cardEdit.changedTo(after.title, 'output key', event.target.value.trim()));
 });
 $('#termOutputState').addEventListener('change', (event) => {
     if (!selectedSourceTermNodeId) return;
@@ -18198,7 +18256,7 @@ $('#termOutputState').addEventListener('change', (event) => {
             if (state) term.state = state.symbol;
             term.expressionModel = { ...term.expressionModel, output: { stateId } };
         }
-    });
+    }, (after) => `${after.title}'s part now reaches ${cardEdit.stateName(after.states.find((state) => state.id === stateId))}`);
 });
 $('#termAddParameter').addEventListener('click', () => {
     if (!selectedSourceTermNodeId) return;
@@ -18217,7 +18275,7 @@ $('#termImplementationKind').addEventListener('change', (event) => {
         const bindings = term.implementation?.bindings ?? [];
         const output = term.implementation?.output ?? { key: 'output', stateId };
         term.implementation = pluginOrProgram(kind, term.implementation, bindings, output, node.userData.definition.title);
-    });
+    }, (after) => `${after.title}'s part is now written as ${event.target.selectedOptions[0]?.textContent ?? kind}`);
 });
 termProgramSection.onOpenEditor((options) => {
     if (!selectedSourceTermNodeId) return;
@@ -18228,14 +18286,15 @@ termProgramSection.onOutputKeyChange((event) => {
     const node = nodeObjects.get(selectedSourceTermNodeId);
     changeSourceTermModel(node, selectedSourceTermId, (term) => changeProgramBindings(term.implementation, node.userData.definition.title, (implementation) => {
         implementation.output = { ...implementation.output, key: event.target.value.trim() };
-    }));
+    }), (after) => cardEdit.changedTo(`${after.title}'s part`, 'output key', event.target.value.trim()));
 });
 $('[data-delete-source-term]').addEventListener('click', () => {
     if (!selectedSourceTermNodeId || !selectedSourceTermId) return;
     const node = nodeObjects.get(selectedSourceTermNodeId);
+    const removedTerm = node.userData.definition.sourceTerms.find((candidate) => candidate.id === selectedSourceTermId);
     changeNodeModel(node, (snapshot) => {
         snapshot.sourceTerms = snapshot.sourceTerms.filter((candidate) => candidate.id !== selectedSourceTermId);
-    });
+    }, (after) => `Removed the part on ${cardEdit.stateName(after.states.find((state) => state.symbol === removedTerm?.state) ?? { symbol: removedTerm?.state })} from ${after.title}`);
     selectedSourceTermNodeId = null;
     selectedSourceTermId = null;
     $('#sourceTermEditor').classList.add('hidden');
@@ -18264,7 +18323,7 @@ $('#editAddEdgeParameter').addEventListener('click', () => {
             unit: '',
             mode: 'constant'
         });
-    });
+    }, (after) => cardEdit.added('parameter', after.parameters.at(-1).symbol, after.title));
 });
 
 $('#editNodeShape').addEventListener('change', (event) => {
@@ -18274,7 +18333,7 @@ $('#editNodeShape').addEventListener('change', (event) => {
         shape: event.target.value,
         importedGeometry: null,
         geometryFileName: null
-    });
+    }, cardEdit.changedTo(selectedNode.userData.definition.title, 'shape', event.target.selectedOptions[0]?.textContent ?? event.target.value));
     $('#editGeometryStatus').textContent = 'Choose a CAD or mesh file';
 });
 
@@ -18283,7 +18342,7 @@ $('#editNodeColor').addEventListener('change', (event) => {
     changeNodeAppearance(selectedNode, {
         ...captureNodeAppearance(selectedNode.userData.definition),
         color: Number.parseInt(event.target.value.replace('#', ''), 16)
-    });
+    }, cardEdit.changed(selectedNode.userData.definition.title, 'colour'));
 });
 
 $('#editNodeGeometryFile').addEventListener('change', async (event) => {
@@ -18301,7 +18360,7 @@ $('#editNodeGeometryFile').addEventListener('change', async (event) => {
             shape: 'imported',
             importedGeometry: geometry,
             geometryFileName: file.name
-        });
+        }, `${node.userData.definition.title} now has the shape ${file.name}`);
         geometry.dispose();
         $('#editNodeShape').value = '';
         status.textContent = `${file.name} applied`;
@@ -22430,7 +22489,7 @@ function addGroupParameterRow(container, parameter, group) {
             if (input.dataset.field === 'displaySymbol' && !target.displaySymbol) delete target.displaySymbol;
             if (target.mode === 'live') target.control = readControl();
             else delete target.control;
-        });
+        }, (after, before) => cardEdit.parameterChange(before.definition.parameters.find((candidate) => candidate.id === parameter.id), after.definition.parameters.find((candidate) => candidate.id === parameter.id)));
     }));
     $$('[data-control-field]', row).forEach((input) => input.addEventListener('change', () => {
         if (showControlError()) return;
@@ -22438,11 +22497,11 @@ function addGroupParameterRow(container, parameter, group) {
             const target = snapshot.definition.parameters.find((candidate) => candidate.id === parameter.id);
             target.value = Number($('[data-field="value"]', row).value) || 0;
             target.control = readControl();
-        });
+        }, (after, before) => cardEdit.parameterChange(before.definition.parameters.find((candidate) => candidate.id === parameter.id), after.definition.parameters.find((candidate) => candidate.id === parameter.id)));
     }));
     row.querySelector('.removeBuilderRow').addEventListener('click', () => changeEdgeGroupModel(group, (snapshot) => {
         snapshot.definition.parameters = snapshot.definition.parameters.filter((candidate) => candidate.id !== parameter.id);
-    }));
+    }, (after) => cardEdit.removed('parameter', cardEdit.itemName(parameter), after.name)));
 }
 
 // Converts one auto-bind candidate (concrete nodeId/stateId, from providerReferenceCandidates)
@@ -22483,7 +22542,7 @@ function renderGroupProviderBindingRows(group, previewSource, previewTarget) {
             changeEdgeGroupModel(group, (snapshot) => changeProgramBindings(snapshot.definition.implementation, snapshot.name, (implementation) => {
                 const at = entryIndexByKey(implementation.bindings, binding.key, index);
                 if (at >= 0) implementation.bindings[at] = { ...implementation.bindings[at], key: event.target.value.trim() };
-            }));
+            }), cardEdit.renamed('input', binding.key, event.target.value.trim()));
         });
         select.addEventListener('change', (event) => {
             const candidate = candidates.find((option) => providerReferenceValue(option) === event.target.value);
@@ -22492,12 +22551,12 @@ function renderGroupProviderBindingRows(group, previewSource, previewTarget) {
                 const entry = candidateToGroupBinding($('[data-field="key"]', row).value.trim(), candidate, previewSource, previewTarget);
                 const at = entryIndexByKey(implementation.bindings, binding.key, index);
                 if (at >= 0) implementation.bindings[at] = entry; else implementation.bindings.push(entry);
-            }));
+            }), (after) => `${after.name}'s input ${binding.key} now reads ${event.target.selectedOptions[0]?.textContent ?? 'it'}`);
         });
         row.querySelector('.removeBuilderRow').addEventListener('click', () => changeEdgeGroupModel(group, (snapshot) => changeProgramBindings(snapshot.definition.implementation, snapshot.name, (implementation) => {
             const at = entryIndexByKey(implementation.bindings, binding.key, index);
             if (at >= 0) implementation.bindings = implementation.bindings.filter((candidate, i) => i !== at);
-        })));
+        }), (after) => cardEdit.removed('input', binding.key, after.name)));
         container.appendChild(row);
     });
 }
@@ -22622,7 +22681,7 @@ function applyEdgeGroupModel(group, snapshot, { rerenderEditor = true } = {}) {
 // previewGroupEquation/previewGroupProviderSource instead, which batch keystrokes into one
 // undo step via beginEquationEditSession/finishEquationEdit, the same session mechanism the
 // single-edge editor's own live equation typing already uses -- reused here unchanged.
-function changeEdgeGroupModel(group, mutate) {
+function changeEdgeGroupModel(group, mutate, describe = null) {
     if (activeResult) return false;
     finishEquationEdit();
     const before = captureEdgeGroupModel(group);
@@ -22643,13 +22702,15 @@ function changeEdgeGroupModel(group, mutate) {
         undo: () => applyEdgeGroupModel(group, before),
         redo: () => applyEdgeGroupModel(group, after)
     });
+    sayCardEdit(describe, before, after);
     return true;
 }
 
 function previewGroupEquation(latex, origin) {
     const group = currentEdgeGroup();
     if (activeResult || !group) return;
-    beginEquationEditSession(`group:${group.id}`, () => captureEdgeGroupModel(group), (snapshot) => applyEdgeGroupModel(group, snapshot));
+    beginEquationEditSession(`group:${group.id}`, () => captureEdgeGroupModel(group), (snapshot) => applyEdgeGroupModel(group, snapshot),
+        () => cardEdit.changed(group.name, 'equation'));
     group.definition.equation = latex;
     applyEdgeGroupModel(group, captureEdgeGroupModel(group), { rerenderEditor: false });
     renderGroupEquationDiagnostics(group);
@@ -22691,6 +22752,7 @@ function changeGroupOutputSymbol(group) {
         undo: () => { applyNodeStates(nodeStatesBefore); applyEdgeGroupModel(group, before); },
         redo: () => { applyNodeStates(nodeStatesAfter); applyEdgeGroupModel(group, after); }
     });
+    sayCardEdit(`${group.name} now sets ${outputSymbol}${affectedNodes.length ? `, added as a state to ${affectedNodes.length} ${affectedNodes.length === 1 ? 'node' : 'nodes'}` : ''}`);
 }
 
 function openEdgeGroupEditor(groupId, { tab = null } = {}) {
@@ -24481,8 +24543,9 @@ function removeProjectPort(key, message = 'Port removed · its node stays in the
 // A state offered outside in a direction, or no longer offered (''): from a state's fields, the node's right-click menu.
 function offerStateOutside(stateId, direction) {
     const port = (projectComponentBlock?.ports ?? []).find((candidate) => candidate.stateId === stateId);
-    if (!direction) return port ? removeProjectPort(port.key, 'No longer a port') : false;
-    return declareProjectPort(stateId, { direction }, `${direction === 'in' ? 'An in port' : direction === 'out' ? 'An out port' : 'A port in and out'} of this model now: see Ports`);
+    const state = model.nodes.flatMap((node) => node.states ?? []).find((candidate) => candidate.id === stateId);
+    if (!direction) return port ? removeProjectPort(port.key, cardEdit.stateOffer(state, '')) : false;
+    return declareProjectPort(stateId, { direction }, `${cardEdit.stateOffer(state, direction)} · see Ports`);
 }
 
 function setPortsPanelOpen(open, { highlight = null } = {}) {
@@ -25064,11 +25127,11 @@ $('[data-delete-edge-group]').addEventListener('click', () => {
 });
 $('#groupName').addEventListener('change', (event) => {
     const group = currentEdgeGroup();
-    if (group) changeEdgeGroupModel(group, (snapshot) => { snapshot.name = event.target.value.trim() || 'Untitled relationship group'; });
+    if (group) changeEdgeGroupModel(group, (snapshot) => { snapshot.name = event.target.value.trim() || 'Untitled relationship group'; }, (after, before) => cardEdit.renamed('', before.name, after.name));
 });
 $('#groupColor').addEventListener('change', (event) => {
     const group = currentEdgeGroup();
-    if (group) changeEdgeGroupModel(group, (snapshot) => { snapshot.color = Number.parseInt(event.target.value.replace('#', ''), 16); });
+    if (group) changeEdgeGroupModel(group, (snapshot) => { snapshot.color = Number.parseInt(event.target.value.replace('#', ''), 16); }, (after) => cardEdit.changed(after.name, 'colour'));
 });
 $('#groupAddParameter').addEventListener('click', () => {
     const group = currentEdgeGroup();
@@ -25078,7 +25141,7 @@ $('#groupAddParameter').addEventListener('click', () => {
             id: allocateModelEntityId(), name: 'Parameter', symbol: `p${snapshot.definition.parameters.length + 1}`,
             value: 0, unit: '', mode: 'constant'
         });
-    });
+    }, (after) => cardEdit.added('parameter', after.definition.parameters.at(-1).symbol, after.name));
 });
 $('#groupEquationOutput').addEventListener('change', () => {
     const group = currentEdgeGroup();
@@ -25103,13 +25166,13 @@ $('#groupImplementationKind').addEventListener('change', (event) => {
         const bindings = snapshot.definition.implementation?.bindings ?? [];
         const output = snapshot.definition.implementation?.output ?? { key: 'output' };
         snapshot.definition.implementation = pluginOrProgram(kind, snapshot.definition.implementation, bindings, output, snapshot.name);
-    });
+    }, (after) => `${after.name} is now written as ${event.target.selectedOptions[0]?.textContent ?? kind}`);
 });
 groupProgramSection.onOutputKeyChange((event) => {
     const group = currentEdgeGroup();
     if (group) changeEdgeGroupModel(group, (snapshot) => {
         if (snapshot.definition.implementation) changeProgramBindings(snapshot.definition.implementation, snapshot.name, (implementation) => { implementation.output = { key: event.target.value.trim() }; });
-    });
+    }, (after) => cardEdit.changedTo(after.name, 'output key', event.target.value.trim()));
 });
 groupProgramSection.onOpenEditor((options) => {
     const group = currentEdgeGroup();
@@ -25126,7 +25189,7 @@ groupProgramSection.onAddBinding(() => {
         if (!candidates.length) return;
         changeProgramBindings(snapshot.definition.implementation, snapshot.name, (implementation) => implementation.bindings.push(
             candidateToGroupBinding(`input${implementation.bindings.length + 1}`, candidates[0], previewSource, previewTarget)));
-    });
+    }, (after) => cardEdit.added('input', after.definition.implementation?.bindings?.at(-1)?.key, after.name));
 });
 
 // Tooltips for the title bar and the toolstrip are drawn here, in one fixed layer of their own, not as a

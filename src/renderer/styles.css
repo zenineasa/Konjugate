@@ -818,7 +818,7 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .assistantChangeGroup summary::before { transition: none; } }
 .assistantError { margin: 12px; padding: 9px 11px; color: #e09aa0; background: rgb(134 52 62 / 12%); border: 1px solid #633942; border-radius: 4px; font-size: var(--assistant-body); line-height: 1.5; user-select: text; }
 .assistantError[hidden] { display: none; }
-.assistantPanel footer { position: sticky; z-index: 1; bottom: 0; display: flex; justify-content: flex-end; gap: 8px; padding: 10px 12px; background: #0c1a22; border-top: 1px solid #1e313b; border-radius: 0 0 6px 6px; }
+.assistantPanel footer { position: sticky; z-index: 1; bottom: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 10px 12px; background: #0c1a22; border-top: 1px solid #1e313b; border-radius: 0 0 6px 6px; }
 .assistantPanel footer button { height: 30px; padding: 0 12px; color: #8aa0aa; background: transparent; border: 1px solid #31444f; border-radius: 4px; font-size: var(--assistant-caption); font-weight: 600; }
 .assistantPanel footer button.doneButton { color: #09201e; background: var(--accent); border-color: transparent; font-weight: 700; }
 .assistantPanel footer button:disabled { opacity: .45; cursor: default; }

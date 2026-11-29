@@ -123,7 +123,7 @@ Every assistant failure the main process meets is also logged with `console.warn
 
 The renderer selects configurations, collects draft fields and displays proposals. It receives public configuration metadata and proposal data only. It never receives a persisted API key.
 
-The renderer prepares a proposed document in memory, invokes the native validator and enables **Apply changes** only after validation succeeds.
+The renderer prepares a proposed document in memory, invokes the native validator and enables **Apply proposal** only after validation succeeds.
 
 ## Proposal contract
 

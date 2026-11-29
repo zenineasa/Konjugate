@@ -1440,6 +1440,8 @@ export async function runInteractionTests(driver) {
         assert.match(await evaluate(window, `document.querySelector('#assistantProposalStatus').textContent`), /Checked: the model still runs/);
         assert.match(await evaluate(window, `document.querySelector('#assistantProposalSummary').textContent`), /Battery module/);
         assert.equal(await evaluate(window, `document.querySelector('#generateAssistantProposal').textContent`), 'Revise proposal');
+        // The proposal's own buttons say they are its, not a card's beside the panel.
+        assert.deepEqual(await evaluate(window, `['#discardAssistantProposal', '#applyAssistantProposal'].map((id) => document.querySelector(id).textContent)`), ['Discard proposal', 'Apply proposal']);
         await evaluate(window, `document.querySelector('#collapseAssistantPanel').click()`);
         assert.equal(await evaluate(window, `document.querySelector('#assistantPanel').classList.contains('collapsed')`), true);
         assert.match(await evaluate(window, `document.querySelector('#assistantCollapsedStatus').textContent`), /Proposal ready/);
@@ -11753,6 +11755,33 @@ export async function runInteractionTests(driver) {
         assert.equal((await terms()).length, 0, 'Undo left the new term behind.');
         await undoRedo('redo');
         assert.deepEqual((await terms()).map((term) => term.state), ['speed'], 'Redo did not bring the term back on its state.');
+    });
+
+    await run('an edit in a node\'s card says what it did on the status line, once it is committed, and keeps it through a valid validation', async () => {
+        await loadAuthoringProject();
+        await openNode('Mass');
+        const status = `document.querySelector('#statusText').textContent`;
+        const settled = `document.querySelector('#validationSummary').dataset.validationSource === 'engine'`;
+        await clickElement(window, `document.querySelector('#editAddState')`);
+        await waitFor(window, `${status} === 'Added state New state to Mass'`, `+ State did not say what it added. Status: ${await evaluate(window, status)}`);
+        await waitFor(window, settled, 'The model was not validated after + State.');
+        assert.equal(await evaluate(window, status), 'Added state New state to Mass', 'A valid validation took the status line from + State.');
+        const added = (await savedProject()).nodes[0].states[2];
+        assert.equal(added.name, 'New state');
+        const row = `#nodeEditorStates .editorStateRow[data-state-id="${added.id}"]`;
+        const field = (name) => `document.querySelector('${row} [data-field="${name}"]')`;
+        // Typed, not yet committed: nothing is said per keystroke.
+        await evaluate(window, `(() => { const input = ${field('name')}; input.value = 'Batman'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+        assert.equal(await evaluate(window, status), 'Added state New state to Mass', 'Typing a name said something before it was committed.');
+        await evaluate(window, `${field('name')}.dispatchEvent(new Event('change', { bubbles: true }))`);
+        await waitFor(window, `${status} === 'Renamed state New state to Batman'`, `Renaming the state did not say so. Status: ${await evaluate(window, status)}`);
+        await evaluate(window, `(() => { const input = ${field('unit')}; input.value = 'K'; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await waitFor(window, `${status} === "Changed Batman's unit to K"`, `Changing the unit did not say so. Status: ${await evaluate(window, status)}`);
+        await waitFor(window, settled, 'The model was not validated after the unit changed.');
+        assert.equal(await evaluate(window, status), "Changed Batman's unit to K", 'A valid validation took the status line from the unit change.');
+        await evaluate(window, `document.querySelector('${row} .removeState').click()`);
+        await waitFor(window, `${status} === 'Removed state Batman from Mass'`, `Removing the state did not say so. Status: ${await evaluate(window, status)}`);
+        assert.equal((await savedProject()).nodes[0].states.length, 2, 'The state was not removed.');
     });
 
     await run('New relationship picks each end on the canvas, lands on its target\'s first state, and one undo takes it away', async () => {

@@ -95,8 +95,7 @@ test('the fixed links point at Konjugate\'s own places', () => {
     for (const url of [welcomeLinks.documentation, welcomeLinks.reportProblem, welcomeLinks.allReleases, releaseNotesUrl('1.2.0')]) {
         assert.ok(url.startsWith('https://github.com/zenineasa/Konjugate/'), url);
     }
-    assert.ok(welcomeLinks.discord.startsWith('https://discord.gg/'));
-    assert.ok(welcomeLinks.whatsapp.startsWith('https://whatsapp.com/channel/'));
+    assert.ok(welcomeLinks.whatsapp.startsWith('https://chat.whatsapp.com/'));
     assert.equal(welcomeLinks.youtubeChannel, 'https://www.youtube.com/@Konjugate');
 });
 

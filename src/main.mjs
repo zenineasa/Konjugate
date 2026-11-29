@@ -1641,8 +1641,7 @@ ipcMain.handle('applicationInfo', () => ({ version: app.getVersion() }));
 ipcMain.handle('applicationOpenWelcome', (event) => openWelcomeWindow(getWindowFromEvent(event)));
 ipcMain.on('newProjectWindow', () => createProjectWindow());
 const allowedExternalLinkPrefixes = [
-    'https://discord.gg/',
-    'https://whatsapp.com/channel/',
+    'https://chat.whatsapp.com/',
     'https://github.com/zenineasa/Konjugate/',
     'https://www.youtube.com/',
     'https://youtu.be/',

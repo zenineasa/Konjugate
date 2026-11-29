@@ -453,83 +453,152 @@ void validateAlgebraicRelationship(ValidationResult& result, const boost::proper
     }
 }
 
-// A node program's outputs into Update states are worked out from the values at the start of the step and set after the update phase,
-// whatever its node's `updates` says (applyProgramUpdates in executionPlan.cpp): they do not settle, so a ring of settling Updates that
-// passes through one is not swept as a ring, and goes round more slowly than once a step (docs/proposals/updateTiming.md, Node programs).
-// Said once for each node whose program is in such a ring: a cycle from one of its program's outputs back to one of its inputs, through
-// at least one settling step (a ring no part of which settles goes round as its nodes say).
+// A node program's outputs into Update states do not settle, whatever its node's `updates` says (docs/proposals/updateTiming.md,
+// Node programs): one in the current format works them out from the Updates as they were at the start of the step (and the
+// Rates at its end) and they are set after the update phase (applyProgramUpdates in executionPlan.cpp); one in the older format,
+// and an FMU (an older-format program once the host has resolved it), advances over the step from what it read at its start. So
+// a ring of Updates that passes through one is not swept as a ring, and goes round at most once a step. Said once for each node
+// whose program is in such a ring and something in the ring asks to settle (a settling step, or the program's own node): one
+// pass, Tarjan's strongly connected sets over every update step and every program's links, read -> written.
 template <typename Label, typename List>
 void addNodeProgramRings(ValidationResult& result, const ExecutionPlan& plan,
                          const std::unordered_map<std::string, const boost::property_tree::ptree*>& nodesById, const Label& label, const List& list) {
-    struct Link { std::size_t to; bool settles; };
-    std::unordered_map<std::size_t, std::vector<Link>> links;
-    // Each node program's links, read -> written, by node.
-    std::vector<std::pair<const NodeExecutionPlan*, std::vector<std::pair<std::size_t, std::size_t>>>> programs;
+    struct Link { std::size_t from; std::size_t to; bool settles; std::size_t program; };
+    constexpr auto none = std::numeric_limits<std::size_t>::max();
+    std::vector<Link> links;
+    std::vector<const NodeExecutionPlan*> programs;
     for (const auto& node : plan.nodes) {
         if (!node.nodeProvider) continue;
-        std::vector<std::pair<std::size_t, std::size_t>> programLinks;
+        const auto program = programs.size();
+        bool any = false;
         for (const auto& output : node.nodeProvider->outputs) {
             if (!output.setsValue || output.stateIndex >= node.stateIndexes.size()) continue;
             const auto written = node.stateIndexes[output.stateIndex];
             for (const auto& binding : node.nodeProvider->bindings) {
                 if (binding.source == BindingSource::localState && binding.valueIndex < node.stateIndexes.size()) {
-                    programLinks.emplace_back(node.stateIndexes[binding.valueIndex], written);
+                    links.push_back({node.stateIndexes[binding.valueIndex], written, node.settles, program});
+                    any = true;
                 } else if (binding.source == BindingSource::synchronizationSnapshot) {
-                    programLinks.emplace_back(binding.valueIndex, written);
+                    links.push_back({binding.valueIndex, written, node.settles, program});
+                    any = true;
                 }
             }
         }
-        if (programLinks.empty()) continue;
-        for (const auto& [read, written] : programLinks) links[read].push_back({written, false});
-        programs.emplace_back(&node, std::move(programLinks));
+        if (any) programs.push_back(&node);
     }
     if (programs.empty()) return;
-    for (const auto& group : plan.settleGroups) {
-        for (const auto stepIndex : group.steps) {
-            const auto& step = plan.updateSteps.at(stepIndex);
-            for (const auto read : step.reads) links[read].push_back({step.writes, true});
+    for (const auto& step : plan.updateSteps) {
+        const bool settles = plan.nodes.at(step.node).settles;
+        for (const auto read : step.reads) links.push_back({read, step.writes, settles, none});
+    }
+    // The graph over the states the links touch.
+    std::unordered_map<std::size_t, std::size_t> vertexOf;
+    std::vector<std::size_t> stateOf;
+    const auto vertex = [&](std::size_t state) {
+        const auto [found, added] = vertexOf.emplace(state, stateOf.size());
+        if (added) stateOf.push_back(state);
+        return found->second;
+    };
+    std::vector<std::vector<std::size_t>> after;
+    for (const auto& link : links) {
+        const auto from = vertex(link.from);
+        const auto to = vertex(link.to);
+        if (after.size() < stateOf.size()) after.resize(stateOf.size());
+        after[from].push_back(to);
+    }
+    after.resize(stateOf.size());
+    // Tarjan's algorithm, iterative, as buildUpdatePhase's.
+    const auto count = stateOf.size();
+    std::vector<std::size_t> order(count, none), low(count, 0), component(count, none);
+    std::vector<bool> onStack(count, false);
+    std::vector<std::size_t> stack;
+    std::size_t visited = 0, components = 0;
+    for (std::size_t root = 0; root < count; ++root) {
+        if (order[root] != none) continue;
+        std::vector<std::pair<std::size_t, std::size_t>> calls{{root, 0}};
+        order[root] = low[root] = visited++;
+        stack.push_back(root);
+        onStack[root] = true;
+        while (!calls.empty()) {
+            auto& [at, next] = calls.back();
+            if (next < after[at].size()) {
+                const auto to = after[at][next++];
+                if (order[to] == none) {
+                    order[to] = low[to] = visited++;
+                    stack.push_back(to);
+                    onStack[to] = true;
+                    calls.emplace_back(to, 0);
+                } else if (onStack[to]) {
+                    low[at] = std::min(low[at], order[to]);
+                }
+                continue;
+            }
+            if (low[at] == order[at]) {
+                std::size_t member = none;
+                do {
+                    member = stack.back();
+                    stack.pop_back();
+                    onStack[member] = false;
+                    component[member] = components;
+                } while (member != at);
+                ++components;
+            }
+            const auto finished = at;
+            calls.pop_back();
+            if (!calls.empty()) low[calls.back().first] = std::min(low[calls.back().first], low[finished]);
         }
     }
-    for (const auto& [node, programLinks] : programs) {
-        std::vector<std::size_t> ring;
-        for (const auto& [read, written] : programLinks) {
-            // From the program's output back to what it reads, having passed a settling step: a search over (state, settled yet).
-            const auto key = [](std::size_t state, bool settled) { return state * 2 + (settled ? 1 : 0); };
-            std::unordered_map<std::size_t, std::size_t> from{{key(written, false), key(written, false)}};
-            std::vector<std::size_t> queue{key(written, false)};
-            std::optional<std::size_t> reached;
-            for (std::size_t next = 0; next < queue.size() && !reached; ++next) {
-                const auto current = queue[next];
-                const auto found = links.find(current / 2);
-                if (found == links.end()) continue;
-                for (const auto& link : found->second) {
-                    const auto onward = key(link.to, (current % 2) || link.settles);
-                    if (!from.emplace(onward, current).second) continue;
-                    if (onward == key(read, true)) { reached = onward; break; }
-                    queue.push_back(onward);
-                }
-            }
-            if (!reached) continue;
-            for (auto at = *reached;; at = from.at(at)) {
-                ring.insert(ring.begin(), at / 2);
-                if (at == key(written, false)) break;
-            }
-            break;
-        }
-        if (ring.empty()) continue;
+    // Per set: whether something in it settles, and the programs with a link inside it.
+    std::vector<bool> settles(components, false);
+    std::vector<std::vector<std::size_t>> programsIn(components);
+    for (const auto& link : links) {
+        const auto set = component[vertexOf.at(link.from)];
+        if (set != component[vertexOf.at(link.to)]) continue;
+        if (link.settles) settles[set] = true;
+        if (link.program != none && std::find(programsIn[set].begin(), programsIn[set].end(), link.program) == programsIn[set].end()) programsIn[set].push_back(link.program);
+    }
+    std::vector<std::vector<std::size_t>> membersOf(components);
+    for (std::size_t index = 0; index < count; ++index) membersOf[component[index]].push_back(stateOf[index]);
+    std::set<std::size_t> said;
+    for (std::size_t set = 0; set < components; ++set) {
+        if (!settles[set] || programsIn[set].empty()) continue;
+        auto members = membersOf[set];
+        std::sort(members.begin(), members.end());
         std::vector<std::string> names;
-        for (const auto stateIndex : ring) {
+        for (const auto stateIndex : members) {
             const auto name = label(std::to_string(plan.stateIds.at(stateIndex)));
             if (std::find(names.begin(), names.end(), name) == names.end()) names.push_back(name);
         }
-        const auto nodeId = std::to_string(node->nodeId);
-        const auto found = nodesById.find(nodeId);
-        const auto nodeName = found == nodesById.end() ? std::string("A node") : value(*found->second, "name");
-        add(result, "nodeProgramInRing", "warning", nodeName + "'s program is in a ring of values set from each other: " + list(names) + ". A node "
-            "program's values into Updates are worked out from the values at the start of the step, whatever its node's Updates setting says, "
-            "so they do not settle with the Updates around them: the ring is not worked out within the step, and goes round at most once a "
-            "step. To have it settle, write the calculation as a relationship program (one node gathering its inputs, another holding its "
-            "outputs) or as equations.", "node", nodeId, "numerics");
+        for (const auto program : programsIn[set]) {
+            if (!said.insert(program).second) continue;
+            const auto& node = *programs[program];
+            const auto nodeId = std::to_string(node.nodeId);
+            const auto found = nodesById.find(nodeId);
+            const auto nodeName = found == nodesById.end() ? std::string("A node") : value(*found->second, "name");
+            const bool fmu = found != nodesById.end() && !value(*found->second, "implementation.fmuId").empty();
+            std::string why;
+            std::string advice;
+            if (fmu) {
+                why = nodeName + "'s FMU advances over the step from what it read at its start, whatever its node's Updates setting says, so its "
+                    "values do not settle with the Updates around it";
+                advice = "An FMU cannot be made to settle within the step: to make the step of delay plain, put a Previous step on the link "
+                    "into or out of it (Component library), or accept the delay.";
+            } else if (node.nodeProvider->programVersion == 2) {
+                why = "A node program's values into Updates are worked out from the Updates as they were at the start of the step (and the "
+                    "Rates at its end) and set after the step's updates, whatever its node's Updates setting says, so they do not settle "
+                    "with the Updates around them";
+                advice = "To have it settle, write the calculation as a relationship program (one node gathering its inputs, another holding "
+                    "its outputs) or as equations.";
+            } else {
+                why = nodeName + "'s program, in the older format, advances over the step from what it read at its start, whatever its "
+                    "node's Updates setting says, so its values do not settle with the Updates around it";
+                advice = "To have it settle, convert it to the current format and write the calculation as a relationship program (one node "
+                    "gathering its inputs, another holding its outputs), or as equations.";
+            }
+            add(result, "nodeProgramInRing", "warning", nodeName + "'s " + (fmu ? "FMU" : "program") + " is in a ring of values set from each "
+                "other: " + list(names) + ". " + why + ": the ring is not worked out within the step, and goes round at most once a step. " +
+                advice, "node", nodeId, "numerics");
+        }
     }
 }
 

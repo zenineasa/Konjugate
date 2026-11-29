@@ -3,8 +3,9 @@
 // What is read late (docs/proposals/updateTiming.md, change 4), against the engine's own run: lateReads (src/ratesAndUpdates.mjs)
 // says how many steps each Update is behind, and a run says how many it is. Random graphs, each a chain of nodes without rings,
 // every one driven by the time: a Clock (a = t, settling), a Rate (dr/dt = 1, so r = t under Euler), and Updates of every kind
-// after them -- once per step or settling, each set by one relationship copying one node before it, and node programs in the
-// current format taking the least of one to three nodes before them. Every state is then t minus the steps it is behind, so
+// after them -- once per step or settling, each set by one relationship copying one node before it, and node programs taking
+// the least of one to three nodes before them, in the current format or the older one (which advances over the step from what
+// it read at its start, so it reads a Rate a step late too). Every state is then t minus the steps it is behind, so
 // once a run is past its start each sample says exactly how far behind the state is.
 
 import assert from 'node:assert/strict';
@@ -49,6 +50,23 @@ ${Array.from({ length: count }, (_, index) => `    in${index} = Input("")`).join
         return self.outputs(least=${count === 1 ? 'x.in0' : `min(${Array.from({ length: count }, (_, index) => `x.in${index}`).join(', ')})`})
 `;
 
+const olderLeastOf = (count) => `from konjugate import NodeProvider, NodeProviderDescription, ScalarPort
+
+
+class OlderLeast(NodeProvider):
+    def describe(self):
+        return NodeProviderDescription("olderLeast", "Older least", [${Array.from({ length: count }, (_, index) => `ScalarPort("in${index}", "in${index}", "")`).join(', ')}], [ScalarPort("least", "least", "")])
+
+    def evaluate(self, context, inputs, outputs):
+        outputs.add_gradient("least", min([${Array.from({ length: count }, (_, index) => `inputs["in${index}"]`).join(', ')}]))
+
+    def checkpoint(self):
+        return b""
+
+    def restore(self, payload):
+        pass
+`;
+
 // A random graph of `size` Updates after the Clock (1) and the Rate (2); node n holds state 10 n.
 function randomGraph(random, size) {
     const nodes = [
@@ -60,19 +78,19 @@ function randomGraph(random, size) {
     const edges = [];
     const kinds = [];
     for (let id = 3; id < 3 + size; ++id) {
-        const kind = ['once', 'settle', 'program'][Math.floor(random() * 3)];
+        const kind = ['once', 'settle', 'program', 'older'][Math.floor(random() * 4)];
         kinds.push(kind);
         const state = { id: id * 10, name: `X${id}`, symbol: `x${id}`, initialValue: 0, unit: '', kind: 'update' };
         const node = { id, name: `Node ${id}`, position: [id, 0, 0], appearance, states: [state], sourceTerms: [], ...(kind === 'settle' ? { updates: 'settle' } : {}) };
         const before = () => 1 + Math.floor(random() * (id - 1));
-        if (kind === 'program') {
+        if (kind === 'program' || kind === 'older') {
             const parents = [...new Set(Array.from({ length: 1 + Math.floor(random() * 3) }, before))];
             node.updates = random() < 0.5 ? 'settle' : undefined;
             if (!node.updates) delete node.updates;
             node.implementation = {
-                kind: 'python', providerApiVersion: 2, source: leastOf(parents.length),
+                kind: 'python', providerApiVersion: kind === 'older' ? 1 : 2, source: kind === 'older' ? olderLeastOf(parents.length) : leastOf(parents.length),
                 bindings: parents.map((parent, index) => ({ key: `in${index}`, kind: 'state', nodeId: parent, stateId: parent * 10 })),
-                outputs: [{ key: 'least', stateId: state.id }]
+                outputs: [{ key: 'least', stateId: state.id, ...(kind === 'older' ? { setsValue: true } : {}) }]
             };
         } else {
             const parent = before();
@@ -89,9 +107,11 @@ function randomGraph(random, size) {
 const directory = await mkdtemp(join(tmpdir(), 'konjugateLateReads-'));
 try {
     let compared = 0;
+    let olderGraphs = 0;
     const seen = new Set();
-    for (let seed = 1; seed <= 12; ++seed) {
+    for (let seed = 1; seed <= 16; ++seed) {
         const { model, kinds } = randomGraph(generator(seed), 7);
+        if (kinds.includes('older')) olderGraphs += 1;
         const { behind } = lateReads(model);
         const stepsBehind = (stateId) => behind.get(stateId)?.steps ?? 0;
         assert.ok([...behind.values()].every((entry) => !entry.ring), 'A graph without rings has no ring.');
@@ -119,7 +139,8 @@ try {
         }
     }
     assert.ok(seen.has(0) && seen.has(1) && [...seen].some((steps) => steps >= 3), `The graphs must be behind by 0, 1 and several steps (${[...seen]}).`);
-    console.log(`lateReads: ${compared} samples of 12 random graphs are as many steps behind as lateReads says.`);
+    assert.ok(olderGraphs >= 6, `Older-format programs must be in several graphs (${olderGraphs}).`);
+    console.log(`lateReads: ${compared} samples of 16 random graphs are as many steps behind as lateReads says.`);
 } finally {
     await rm(directory, { recursive: true, force: true });
 }

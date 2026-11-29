@@ -76,6 +76,42 @@ async function run(model, targetTime = 3) {
     return { result, series, at, issues: report.issues, codes: report.issues.map((issue) => issue.code) };
 }
 
+// Validates `model` only (programs are not run), returning its issues.
+async function validateOnly(model) {
+    const name = `validate${runs++}`;
+    const inputPath = join(directory, `${name}.kjt`);
+    const reportPath = join(directory, `${name}.report`);
+    await writeFile(inputPath, await encodeProjectFile(JSON.stringify(model)));
+    const validation = await execute(executable, ['validate', inputPath, '--report', reportPath]);
+    if (validation.code !== 0) assert.fail(`Validation failed: ${validation.diagnostics}`);
+    return decodeValidationReport(await readFile(reportPath)).issues ?? [];
+}
+
+// 250 nodes of 32 settling Updates, each set from the one before it in its node; 128 node programs of 32 outputs, each reading 32 of
+// the first 125 nodes' last Updates, all feeding the 126th node, whose last Update feeds the 127th, and so on to the 250th.
+function manyPrograms() {
+    const nodes = [];
+    const edges = [];
+    let edgeId = 9_000_000;
+    for (let index = 1; index <= 250; ++index) {
+        const states = Array.from({ length: 32 }, (_, k) => update(index * 1000 + k, `S${k}`, `s${k}`));
+        const sourceTerms = states.slice(1).map((state, k) => ({ id: 5_000_000 + index * 100 + k, state: state.symbol, expression: '0.5 p',
+            expressionModel: { latex: '0.5 p', output: { stateId: state.id }, mathJson: ['Multiply', 0.5, 'p'], bindings: [{ kind: 'state', nodeId: index, stateId: index * 1000 + k, symbol: 'p' }] } }));
+        nodes.push({ ...node(index, `Plain ${index}`, states, { updates: 'settle' }), sourceTerms });
+        if (index > 126) edges.push(edge(edgeId++, index - 1, index, [stateBinding('v', index - 1, (index - 1) * 1000 + 31)], [['target', index * 1000, 'v']]));
+    }
+    for (let program = 0; program < 128; ++program) {
+        const id = 300 + program;
+        const states = Array.from({ length: 32 }, (_, k) => update(id * 1000 + k, `O${k}`, `o${k}`));
+        const bindings = Array.from({ length: 32 }, (_, k) => { const from = ((program * 7 + k * 13) % 125) + 1; return { key: `in${k}`, kind: 'state', nodeId: from, stateId: from * 1000 + 31 }; });
+        nodes.push(node(id, `Program ${program}`, states, { updates: 'settle',
+            implementation: { kind: 'python', providerApiVersion: 2, source: 'from konjugate.v2 import Node', bindings, outputs: states.map((state, k) => ({ key: `out${k}`, stateId: state.id })) } }));
+        edges.push(edge(edgeId++, id, 126, states.map((state, k) => stateBinding(`v${k}`, id, state.id)),
+            [['target', 126 * 1000, states.reduce((sum, _, k) => (k ? ['Add', sum, `v${k}`] : 'v0'), 'v0')]]));
+    }
+    return project(nodes, edges);
+}
+
 const within = (actual, expected, what, tolerance = 1e-9) => {
     assert.equal(actual.length, expected.length, `${what}: ${actual} against ${expected}.`);
     actual.forEach((value, index) => assert.ok(Math.abs(value - expected[index]) < tolerance, `${what}: ${actual} against ${expected}.`));
@@ -231,6 +267,54 @@ ${outputs.map((key) => `    ${key} = Output("")`).join('\n')}
     const unsettled = structuredClone(throughProgram);
     unsettled.nodes.forEach((each) => { each.updates = 'oncePerStep'; });
     assert.ok(!(await run(unsettled, 1)).codes.includes('nodeProgramInRing'), 'A ring nothing in which settles goes round as it says.');
+    // A ring that settles only in part is noted too: Pump settles, the ring passing through Middle, once per step, and Tank's program;
+    // and one in which only the program's own node asks to settle.
+    const partly = project([
+        node(1, 'Pump', [update(11, 'Flow', 'flow')], { updates: 'settle' }),
+        node(3, 'Middle', [update(31, 'M', 'm')]),
+        node(2, 'Tank', [update(21, 'Head', 'head')], { implementation: nodeProgram([1, 11], 21) })
+    ], [edge(6, 3, 1, [stateBinding('m', 3, 31)], [['target', 11, ['Add', 'm', 1]]]), edge(7, 2, 3, [stateBinding('head', 2, 21)], [['target', 31, 'head']])]);
+    assert.deepEqual((await validateOnly(partly)).filter((issue) => issue.code === 'nodeProgramInRing').map((issue) => issue.location.entityId), ['2'],
+        'A ring that settles at Pump, through a once-per-step node and a program, is noted.');
+    const programSettles = structuredClone(throughProgram);
+    programSettles.nodes[0].updates = 'oncePerStep';
+    assert.equal((await validateOnly(programSettles)).filter((issue) => issue.code === 'nodeProgramInRing').length, 1,
+        'A ring in which only the program\'s own node asks to settle is noted.');
+    // An older-format program, and an FMU (an older-format program once the host has resolved it, keeping its fmuId), are said as they
+    // are: neither reads the Rates at the end of the step, and an FMU is not told to become a relationship program.
+    const olderCopy = `from konjugate import NodeProvider, NodeProviderDescription, ScalarPort
+
+
+class OlderCopy(NodeProvider):
+    def describe(self):
+        return NodeProviderDescription("olderCopy", "Older copy", [ScalarPort("value", "value", "")], [ScalarPort("copied", "copied", "")])
+
+    def evaluate(self, context, inputs, outputs):
+        outputs.add_gradient("copied", inputs["value"])
+
+    def checkpoint(self):
+        return b""
+
+    def restore(self, payload):
+        pass
+`;
+    const older = structuredClone(throughProgram);
+    older.nodes[1].implementation = { kind: 'python', providerApiVersion: 1, source: olderCopy, bindings: [{ key: 'value', kind: 'state', nodeId: 1, stateId: 11 }], outputs: [{ key: 'copied', stateId: 21, setsValue: true }] };
+    const [olderNote] = (await validateOnly(older)).filter((issue) => issue.code === 'nodeProgramInRing');
+    assert.match(olderNote?.message ?? '', /Tank's program, in the older format, advances over the step from what it read at its start/);
+    assert.match(olderNote.message, /convert it to the current format/);
+    const fmu = structuredClone(older);
+    fmu.nodes[1].implementation.fmuId = '{copy}';
+    const [fmuNote] = (await validateOnly(fmu)).filter((issue) => issue.code === 'nodeProgramInRing');
+    assert.match(fmuNote?.message ?? '', /Tank's FMU is in a ring/);
+    assert.match(fmuNote.message, /Previous step/);
+    assert.doesNotMatch(fmuNote.message, /relationship program/, 'An FMU cannot be written as a relationship program.');
+    assert.match(notes[0].message, /Updates as they were at the start of the step \(and the Rates at its end\)/, 'A current-format program reads the Rates at the end of the step.');
+    // One pass, however many programs: 8,000 Updates, 128 programs of 32 inputs and 32 outputs feeding a chain of 4,000 Updates that
+    // leads back to none of them (a search for each input and output took 18 s here).
+    const started = performance.now();
+    assert.ok(!(await validateOnly(manyPrograms())).some((issue) => issue.code === 'nodeProgramInRing'), 'No program of the large model is in a ring.');
+    assert.ok(performance.now() - started < 4000, `Validating the large model took ${Math.round(performance.now() - started)} ms.`);
 
     // Fixed rounds. x = 1, 2, 3; h_i <- x_i + 0.4 (h_j + h_k), three rounds from h = 0, worked out by hand.
     const x = [1, 2, 3];

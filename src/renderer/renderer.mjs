@@ -157,6 +157,8 @@ import {
 
 // The program sections of the four editors that can write a relationship as a program (src/renderer/programSourceSection.mjs), drawn
 // before anything looks for their parts by id.
+// What is read a step late, kept until the model changes (cachedLateReads).
+let lateReadsCache = null;
 const relationshipPluginHint = 'A relationship provider an installed plugin contributes, pinned to that installed version so an update never changes the results silently. Its bindings and output key are named as the plugin documents them.';
 const termProgramSection = new ProgramSourceSection({
     container: document.querySelector('#termProviderSection'),
@@ -920,6 +922,18 @@ function redo() {
 }
 
 documentController.subscribe(updateHistoryControls);
+documentController.subscribe(() => { lateReadsCache = null; });
+
+// What is read a step late (lateReads), kept until the model changes: every change to it goes through updateValidationStatus
+// or the history, which drop it, and the counts of nodes, relationships and subsystems guard the rest. A node's card is drawn
+// again on many things that change nothing in the model, and a large model's walk is not free. (lateReadsCache is declared
+// with the module's first state, as updateValidationStatus clears it.)
+function cachedLateReads(equations) {
+    const subsystems = liveSubsystems();
+    const key = `${equations.nodes.length}:${equations.edges.length}:${subsystems.length}`;
+    if (lateReadsCache?.key !== key) lateReadsCache = { key, late: lateReads({ nodes: equations.nodes, edges: equations.edges, subsystems }) };
+    return lateReadsCache.late;
+}
 
 // The interface size, as the titlebar's A− and A+ and Settings › General show and set it.
 function updateUiZoomControls(factor = window.uiZoom.get()) {
@@ -3969,10 +3983,13 @@ function renderNodeUpdatesSetting(definition, equations) {
     // Settling does not cover a node program's values (docs/proposals/updateTiming.md, Node programs): said where settling is chosen.
     const programSetsUpdates = updates === 'settle' && nodeProgramUpdates(definition, equations.kinds).length > 0;
     $('#editNodeUpdatesProgramHint').hidden = !programSetsUpdates;
+    const implementation = definition.implementation;
+    const fmu = implementation?.kind === 'fmi';
     $('#editNodeUpdatesProgramHint').textContent = !programSetsUpdates ? ''
-        : `Settling does not cover this node's program: it works its values out from those at the start of the step${definition.implementation.providerApiVersion === 2
-            ? ' and they are set after the step\'s updates, so an update it reads is a step late, and an update reading its values is another step late'
-            : ', so an update it reads is a step late'}. To have the calculation settle, write it as a relationship program instead: one node gathering its inputs, another holding its outputs.`;
+        : fmu ? 'Settling does not cover this node\'s FMU: it advances over the step from what it read at its start, so everything it reads, the rates and the time included, is a step late. An FMU cannot be made to settle within the step: to make the delay plain, put a Previous step (Component library) on the link into or out of it, or accept the delay.'
+            : implementation.providerApiVersion === 2
+                ? 'Settling does not cover this node\'s program: it works its values out from the updates as they were at the start of the step (and the rates at its end), and they are set after the step\'s updates, so an update it reads is a step late, and an update reading its values is another step late. To have the calculation settle, write it as a relationship program instead: one node gathering its inputs, another holding its outputs.'
+                : 'Settling does not cover this node\'s program: in the older format, it advances over the step from what it read at its start, so everything it reads, the rates and the time included, is a step late. To have the calculation settle, convert it to the current format and write it as a relationship program: one node gathering its inputs, another holding its outputs.';
 }
 
 
@@ -4076,8 +4093,9 @@ function renderNodeEditorModel(node) {
     stateContainer.replaceChildren();
     if (!definition.states.length) stateContainer.innerHTML = '<p class="emptyEditorState">No states defined</p>';
     const equations = stateEquationContext();
-    // What is read a step late, said on the states' lines and under their equations (docs/proposals/updateTiming.md, change 4).
-    equations.late = lateReads({ nodes: equations.nodes, edges: equations.edges, subsystems: liveSubsystems() });
+    // What is read a step late, said on the states' lines and under their equations (docs/proposals/updateTiming.md, change 4),
+    // worked out again only once the model has changed (cachedLateReads).
+    equations.late = cachedLateReads(equations);
     renderNodeUpdatesSetting(definition, equations);
     const names = shortNames(equations.nodes);
     const unchanged = (state) => !(equations.reaching.get(Number(state.id)) ?? []).length;
@@ -7185,6 +7203,7 @@ function navigateToValidationIssue(item) {
 }
 
 function updateValidationStatus() {
+    lateReadsCache = null;
     scheduleEngineValidation();
     scheduleAutosave();
 }

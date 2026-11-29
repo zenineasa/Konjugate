@@ -304,7 +304,7 @@ test('what each read sees: a step late or not, as the proposal\'s table and the 
     assert.deepEqual([11, 21, 12, 31].map((id) => steps(61, id)), [0, 1, 1, 1], 'A node program: only a Rate is read as at the end of the step.');
     assert.match(reads.find((read) => read.stateId === 421).why, /Once reader works its updates out once per step/);
     assert.match(reads.find((read) => read.stateId === 531).why, /Program's program sets its values after the step/);
-    assert.match(reads.find((read) => read.stateId === 61 && read.readStateId === 21).why, /Program reader's program reads the values at the start of the step/);
+    assert.match(reads.find((read) => read.stateId === 61 && read.readStateId === 21).why, /Program reader's program reads the updates as they were at the start of the step/);
 });
 
 test('how far an Update is behind: the longest chain of late reads, and a ring that goes round once a step', () => {
@@ -330,4 +330,58 @@ test('how far an Update is behind: the longest chain of late reads, and a ring t
     assert.deepEqual([...lateReads(ring).behind.entries()], [[21, { ring: true }], [11, { ring: true }]].sort((a, b) => b[0] - a[0]));
     ring.nodes.forEach((node) => { node.updates = 'settle'; });
     assert.equal(lateReads(ring).behind.size, 0, 'A settling ring is swept within the step: nothing in it is behind.');
+});
+
+test('a node program in the older format, or an FMU, reads everything a step late: Updates, Rates and the time alike', () => {
+    // a = t settling; Older's p is its older-format program's copy of a, and settling b reads p; Older's q reads the Rate r.
+    const update = (id, name, symbol) => ({ id, name, symbol, initialValue: 0, unit: '', kind: 'update' });
+    for (const implementation of [
+        { kind: 'python', providerApiVersion: 1, source: '' },
+        { kind: 'fmi', fmuId: 'copy', fmuVersion: '1' }
+    ]) {
+        const document = {
+            nodes: [
+                { id: 1, name: 'Clock', updates: 'settle', states: [update(11, 'A', 'a'), { id: 12, name: 'R', symbol: 'r', initialValue: 0, unit: '', kind: 'rate' }], sourceTerms: [] },
+                { id: 2, name: 'Older', updates: 'settle', states: [update(21, 'P', 'p'), update(22, 'Q', 'q')], sourceTerms: [],
+                    implementation: { ...implementation, bindings: [{ key: 'a', kind: 'state', nodeId: 1, stateId: 11 }, { key: 'r', kind: 'state', nodeId: 1, stateId: 12 }, { key: 't', kind: 'time' }],
+                        outputs: [{ key: 'p', stateId: 21, setsValue: true }, { key: 'q', stateId: 22, setsValue: true }] } },
+                { id: 3, name: 'Reader', updates: 'settle', states: [update(31, 'B', 'b')], sourceTerms: [] }
+            ],
+            edges: [{ id: 5, name: 'Read p', directionality: 'directed', source: { nodeId: 2, stateId: 21 }, target: { nodeId: 3, stateId: 31 }, parameters: [],
+                equationModel: { latex: 'v', output: { role: 'target', stateId: 31 }, mathJson: 'v', bindings: [{ kind: 'state', role: 'source', nodeId: 2, stateId: 21, symbol: 'v' }] } }]
+        };
+        const { reads, behind, stateName } = lateReads(document);
+        const steps = (stateId, readStateId) => reads.find((read) => read.stateId === stateId && read.readStateId === readStateId && !read.rate)?.steps;
+        assert.equal(steps(21, 11), 1, `${implementation.kind}: it reads a settling Update a step late.`);
+        assert.equal(steps(21, 12), 1, `${implementation.kind}: it reads a Rate a step late, as at the start of the step.`);
+        assert.equal(steps(21, null), 1, `${implementation.kind}: it reads the time a step late.`);
+        assert.equal(steps(31, 21), 0, `${implementation.kind}: its value is read as at the end of the step.`);
+        assert.deepEqual(behind.get(31), { steps: 1, from: 11 }, `${implementation.kind}: b, through it, is a step behind a.`);
+        assert.deepEqual(behind.get(22), { steps: 1, from: 11 }, `${implementation.kind}: q is a step behind.`);
+        assert.match(reads.find((read) => read.stateId === 21 && read.readStateId === 12).why, /advances over the step from what it read at its start/);
+        assert.equal(stateName(null), 'the time');
+    }
+});
+
+// A large model: 4,000 nodes and 16,000 relationships between their Updates, half the nodes settling. Finding its rings and what it
+// reads late each take one walk over the model, not one for each relationship (which took about 3 s each at this size).
+test('rings and late reads of a model of 4,000 nodes and 16,000 relationships are found in well under a second and a half', () => {
+    const count = 4000;
+    const nodes = Array.from({ length: count }, (_, index) => ({ id: index + 1, name: `N${index + 1}`, ...(index % 2 ? { updates: 'settle' } : {}), sourceTerms: [],
+        states: [{ id: (index + 1) * 10, name: 'X', symbol: 'x', initialValue: 0, unit: '', kind: 'update' }] }));
+    const edges = [];
+    for (let index = 0; index < count; ++index) {
+        for (let link = 1; link <= 4; ++link) {
+            const from = index + 1;
+            const to = ((index + link * 7) % count) + 1;
+            edges.push({ id: 1e7 + index * 4 + link, name: `Link ${from}-${to}`, directionality: 'directed', source: { nodeId: from, stateId: from * 10 }, target: { nodeId: to, stateId: to * 10 }, parameters: [],
+                equationModel: { latex: 'v', output: { role: 'target', stateId: to * 10 }, mathJson: ['Multiply', 0.1, 'v'], bindings: [{ kind: 'state', role: 'source', nodeId: from, stateId: from * 10, symbol: 'v' }] } });
+        }
+    }
+    for (const [name, find] of [['lateReads', () => lateReads({ nodes, edges })], ['updateRings', () => updateRings({ nodes, edges })]]) {
+        const started = performance.now();
+        find();
+        const elapsed = performance.now() - started;
+        assert.ok(elapsed < 1500, `${name} took ${Math.round(elapsed)} ms.`);
+    }
 });

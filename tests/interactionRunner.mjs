@@ -11082,7 +11082,7 @@ export async function runInteractionTests(driver) {
                     sourceTerms: [{ id: 101, state: 'a', expression: 't', expressionModel: { latex: 't', output: { stateId: 11 }, mathJson: 't', bindings: [{ kind: 'time', symbol: 't' }] } }] },
                 { id: 2, name: 'Second', position: [0, 3, 0], appearance, states: [update(21, 'B', 'b')], sourceTerms: [] },
                 { id: 3, name: 'Pump', position: [-2, -2, 0], appearance, states: [update(31, 'Flow', 'flow')], sourceTerms: [], updates: 'settle' },
-                { id: 4, name: 'Tank', position: [2, -2, 0], appearance, states: [update(41, 'Head', 'head')], sourceTerms: [], updates: 'settle' }
+                { id: 4, name: 'Tank', position: [2, -2, 0], appearance, states: [update(41, 'Head', 'head')], sourceTerms: [], updates: 'settle' },
             ],
             edges: [edge(5, 'Copy', [1, 11, 'a'], [2, 21], 'a'), edge(6, 'Fill', [3, 31, 'flow'], [4, 41], 'flow'), edge(7, 'Back pressure', [4, 41, 'head'], [3, 31], ['Add', ['Divide', 'head', 2], 1])]
         };
@@ -11115,6 +11115,36 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `[...document.querySelectorAll('.node-label-container.selected')].map((item) => item.textContent).join(' ').includes('Pump') && [...document.querySelectorAll('.node-label-container.selected')].length === 2`, 'Show on canvas did not select Pump and Tank.');
         assert.ok([...(await evaluate(window, `[...document.querySelectorAll('.node-label-container.selected')].map((item) => item.textContent)`))].some((text) => text.includes('Tank')));
         assert.match(await evaluate(window, `document.querySelector('#statusText').textContent`), /The ring: 2 nodes selected and 2 relationships drawn as selected/);
+
+        // A second project: First, and a program in the older format and an FMU (not installed: only its card is looked at), each
+        // settling and reading First's a, so everything they read is a step late.
+        await evaluate(window, `window.__debugProject.load(${JSON.stringify({ ...project, edges: [], nodes: [project.nodes[0],
+                { id: 8, name: 'Older', position: [4, 3, 0], appearance, states: [update(81, 'O', 'o')], sourceTerms: [], updates: 'settle',
+                    implementation: { kind: 'python', providerApiVersion: 1, source: '# older', bindings: [{ key: 'a', kind: 'state', nodeId: 1, stateId: 11 }], outputs: [{ key: 'o', stateId: 81, setsValue: true }] } },
+                { id: 9, name: 'Imported', position: [8, 3, 0], appearance, states: [update(91, 'F', 'f')], sourceTerms: [], updates: 'settle',
+                    implementation: { kind: 'fmi', fmuId: '{not-installed}', fmuVersion: '1', bindings: [{ key: 'a', kind: 'state', nodeId: 1, stateId: 11 }], outputs: [{ key: 'f', stateId: 91 }] } }
+        ] })}, 'Older.kjt')`);
+        await evaluate(window, `document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'))`);
+        // The older-format program and the FMU: what they read is a step late, said why, and the Numerics tab says settling does not
+        // cover them, with what to do: convert the program; for the FMU, a Previous step or the delay accepted.
+        for (const [title, stateId, why, hint, not] of [
+            ['Older', 81, 'A step back: Older\'s program, in the older format, advances over the step from what it read at its start', /convert it to the current format/, null],
+            ['Imported', 91, 'A step back: Imported\'s FMU advances over the step from what it read at its start', /Previous step/, /relationship program/]
+        ]) {
+            await waitFor(window, `Boolean(${label(title)})`, `${title}'s label was not on the canvas.`);
+            await evaluate(window, `${label(title)}.click()`);
+            await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden') && document.querySelector('#editNodeName').value === ${JSON.stringify(title)}`, `${title}'s card did not open.`);
+            const lateRead = `document.querySelector('#nodeEditorStates .stateCard[data-state-id="${stateId}"] .lateRead')`;
+            await waitFor(window, `Boolean(${lateRead})`, `${title}'s late read was not marked.`);
+            assert.equal(await evaluate(window, `${lateRead}.title`), why);
+            assert.equal(await evaluate(window, `${lateRead}.textContent`), '↶ First · A');
+            await evaluate(window, `document.querySelector('[data-editor-tab="numerics"]').click()`);
+            await waitFor(window, `!document.querySelector('#editNodeUpdatesProgramHint').hidden`, `${title}'s Numerics tab did not say settling does not cover it.`);
+            const text = await evaluate(window, `document.querySelector('#editNodeUpdatesProgramHint').textContent`);
+            assert.match(text, hint);
+            if (not) assert.doesNotMatch(text, not, 'An FMU cannot be written as a relationship program.');
+            await evaluate(window, `document.querySelector('#nodeEditor [data-close-card]').click()`);
+        }
     });
 
     await run('atan2 is typed as most people write it, and the equation help lists every function', async () => {

@@ -24,6 +24,13 @@ const say = (value) => process.stdout.write(JSON.stringify(value) + '\\n');
 const own = process.env.CLAUDE_CONFIG_DIR ? require('path').join(process.env.CLAUDE_CONFIG_DIR, 'signedIn') : null;
 if (args[0] === 'auth' && args[1] === 'login') { if (process.env.FAKE_LOGIN === 'fail') { process.stderr.write('Login cancelled\\n'); process.exit(1); } if (own) fs.writeFileSync(own, process.env.FAKE_EMAIL || 'person@example.com'); process.exit(0); }
 if (args[0] === 'auth' && args[1] === 'logout') { if (own) fs.rmSync(own, { force: true }); process.exit(0); }
+if (args[0] === '-p' && args[1] === '/usage' && args.includes('stream-json')) {
+    // As Claude Code does: its first line names the model the --model name (or the plan's default) stands for.
+    const asked = args.includes('--model') ? args[args.indexOf('--model') + 1] : 'default';
+    say({ type: 'system', subtype: 'init', model: { default: 'claude-sonnet-5-5', fable: 'claude-fable-5-2', opus: 'claude-opus-5-5', sonnet: 'claude-sonnet-5-5', haiku: 'claude-haiku-5-5' }[asked] });
+    say({ type: 'result', subtype: 'success', is_error: false, num_turns: 0, total_cost_usd: 0, local_command: 'usage', result: 'Current session: 1% used' });
+    process.exit(0);
+}
 if (args[0] === '-p' && args[1] === '/usage') {
     say({ type: 'result', subtype: 'success', is_error: false, num_turns: 0, total_cost_usd: 0, local_command: 'usage',
         result: 'You are currently using your subscription to power your Claude Code usage\\n\\nCurrent session: 16% used · resets Nov 28 at 11:50pm (Asia/Calcutta)\\nCurrent week (all models): 59% used · resets Dec 2 at 3:30am (Asia/Calcutta)\\n\\nLast 24h · 12 requests' });
@@ -288,6 +295,14 @@ test('Claude Code\'s first line says which model its alias became, and that is t
     const models = [];
     await claude.generateProposal(input({ configuration: { provider: 'claudeCode', model: 'opus' }, onEvent: (event) => { if (event.type === 'model') models.push(event.id); } }));
     assert.deepEqual(models, ['claude-opus-5-5']);
+}));
+
+test('What each of Claude Code\'s model names stands for is read from free /usage runs, one for each name, as the account named', unixOnly, () => withFakes(async ({ env, root, logged }) => {
+    const [claude] = providersFor(env(), root, join(root, 'konjugate', 'claudeCode'));
+    assert.deepEqual(await claude.resolveModels({}), { default: 'claude-sonnet-5-5', fable: 'claude-fable-5-2', opus: 'claude-opus-5-5', sonnet: 'claude-sonnet-5-5', haiku: 'claude-haiku-5-5' });
+    const { args, configDirectory } = await logged();
+    assert.deepEqual(args.slice(0, 5), ['-p', '/usage', '--output-format', 'stream-json', '--verbose']);
+    assert.equal(configDirectory, join(root, 'konjugate', 'claudeCode'));
 }));
 
 test('A Claude plan\'s limit reached is said plainly, with when it resets', unixOnly, () => withFakes(async ({ env, root }) => {

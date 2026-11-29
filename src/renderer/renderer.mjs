@@ -15055,6 +15055,8 @@ async function refreshAssistantPlanUsage({ force = false } = {}) {
     renderAssistantModelChoice();
     await assistantToolsFound();
     renderAssistantAccountChoice();
+    // The versions the Model menu shows, for the account asked with, read in the background when missing or a day old.
+    refreshAssistantResolvedModels(configuration);
     // A tool that cannot say how much of its plan is used (Copilot) shows only its account choice.
     if (!window.aiProviders?.planUsage || !assistantVendorToolProviders.has(configuration.provider)) {
         $('#assistantPlanMeters').replaceChildren();
@@ -15126,21 +15128,44 @@ function renderAssistantAccountChoice() {
     $('#assistantAccountNote').textContent = byRule ? 'for confidential projects' : '';
     $('#assistantPlanUsage').hidden = false;
 }
-// What each of a provider's short model names (Claude's "fable", "default") last turned out to be, as the provider said when it
-// answered: kept on this computer, so the Model menu can say "Fable 5.2" before anything is asked again.
-const assistantResolvedModelsKey = 'konjugate.assistant.resolvedModels';
+// What each of a provider's short model names (Claude's "fable", "default") stands for, for the account asked with (plans differ):
+// read in the background when the panel shows the menu (each a free run of the tool's /usage) and again once a day, and learnt too
+// from each answer. Kept on this computer: { [provider]: { [account]: { at, models: { fable: 'claude-fable-5-2', … } } } }.
+const assistantResolvedModelsKey = 'konjugate.assistant.resolvedModels.v2';
+const assistantResolvedModelsAge = 24 * 60 * 60 * 1000;
 const assistantResolvedModels = () => { try { return JSON.parse(localStorage.getItem(assistantResolvedModelsKey) ?? '{}') ?? {}; } catch { return {}; } };
-function rememberAssistantResolvedModel(configuration, alias, answeredBy) {
-    if (!answeredBy || !alias || !assistantProviderModels(configuration)) return;
+const assistantResolvedAccount = (configuration) => assistantChosenAccount(configuration)?.id ?? '';
+const assistantResolvedModelsFor = (configuration) => assistantResolvedModels()[configuration?.provider]?.[assistantResolvedAccount(configuration)]?.models ?? {};
+function keepAssistantResolvedModels(configuration, account, models, { stamp = false } = {}) {
     const known = assistantResolvedModels();
-    known[configuration.provider] = { ...(known[configuration.provider] ?? {}), [alias]: answeredBy };
+    const entry = known[configuration.provider]?.[account] ?? { at: 0, models: {} };
+    known[configuration.provider] = { ...(known[configuration.provider] ?? {}), [account]: { at: stamp ? Date.now() : entry.at, models: { ...entry.models, ...models } } };
     try { localStorage.setItem(assistantResolvedModelsKey, JSON.stringify(known)); } catch { /* storage full: the menu says less */ }
     renderAssistantModelChoice();
+}
+function rememberAssistantResolvedModel(configuration, alias, answeredBy) {
+    if (!answeredBy || !alias || !assistantProviderModels(configuration)) return;
+    keepAssistantResolvedModels(configuration, assistantResolvedAccount(configuration), { [alias]: answeredBy });
+}
+const assistantResolving = new Set();
+async function refreshAssistantResolvedModels(configuration) {
+    if (!assistantProviderModels(configuration) || !window.aiProviders?.resolveModels) return;
+    const account = assistantResolvedAccount(configuration);
+    const key = `${configuration.provider}|${account}`;
+    const entry = assistantResolvedModels()[configuration.provider]?.[account];
+    if (assistantResolving.has(key) || (entry && Date.now() - entry.at < assistantResolvedModelsAge)) return;
+    assistantResolving.add(key);
+    try {
+        const models = await window.aiProviders.resolveModels(configuration.provider, account || undefined).catch(() => null);
+        if (models && Object.keys(models).length) keepAssistantResolvedModels(configuration, account, models, { stamp: true });
+    } finally {
+        assistantResolving.delete(key);
+    }
 }
 // A menu entry: its name, and what it last turned out to be ("Fable 5.2", "Default · Sonnet 5.5").
 function assistantModelOptionLabel(configuration, item) {
     const short = item.name.replace(/^Claude /, '');
-    const resolved = assistantResolvedModels()[configuration.provider]?.[item.id];
+    const resolved = assistantResolvedModelsFor(configuration)[item.id];
     if (!resolved) return short;
     const exact = modelDisplayName(resolved).replace(/^Claude /, '');
     return item.id === 'default' ? `Default · ${exact}` : exact.toLowerCase().startsWith(short.toLowerCase()) ? exact : `${short} · ${exact}`;

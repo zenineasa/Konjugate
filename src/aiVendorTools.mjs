@@ -339,6 +339,27 @@ function claudeCodeProvider({ runner, configDirectory = null, accountsDirectory 
                 return { installed: true, signedIn: null };
             }
         },
+        // What each of Claude Code's model names stands for now, for an account: { default: 'claude-opus-5-5', fable: …, … }. Each is
+        // read from the first line of a run of the local /usage command with that name (observed with Claude Code 2.1.332: `num_turns`
+        // 0, `total_cost_usd` 0), so the model is asked nothing. A name Claude Code does not say is left out.
+        async resolveModels({ signal, account } = {}) {
+            const path = await executable();
+            const extraEnv = await ownEnv(account);
+            const one = async ({ id }) => {
+                let found = '';
+                const onLine = (line) => {
+                    if (found || !line.trim()) return;
+                    try {
+                        const event = JSON.parse(line);
+                        if (event.type === 'system' && event.subtype === 'init' && typeof event.model === 'string') found = event.model.slice(0, 200);
+                    } catch { /* not a line of JSON */ }
+                };
+                const args = ['-p', '/usage', '--output-format', 'stream-json', '--verbose', ...(id === 'default' ? [] : ['--model', id])];
+                await inEmptyFolder((cwd) => runner.run(path, args, { cwd, signal, onLine, extraEnv, timeoutMilliseconds: 30_000 })).catch(() => null);
+                return [id, found];
+            };
+            return Object.fromEntries((await Promise.all(claudeCodeModels.map(one))).filter(([, model]) => model));
+        },
         // Claude Code's own model names (`--model`), each the latest of its kind, so the list does not age with each release;
         // "default" leaves the choice to Claude Code and the plan. Which a plan offers is the plan's.
         knownModels: claudeCodeModels,

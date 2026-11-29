@@ -1182,7 +1182,7 @@ export async function runInteractionTests(driver) {
         const { ipcMain } = await import('electron');
         const handlers = ipcMain._invokeHandlers;
         assert.ok(handlers instanceof Map, 'Electron keeps its invoke handlers elsewhere now; this scenario needs another way in.');
-        const saved = new Map(['aiDetectTools', 'aiPlanUsage', 'aiSignInWithTool', 'aiRemoveToolAccount', 'aiGenerateProposal'].map((channel) => [channel, handlers.get(channel)]));
+        const saved = new Map(['aiDetectTools', 'aiPlanUsage', 'aiSignInWithTool', 'aiRemoveToolAccount', 'aiGenerateProposal', 'aiResolveModels'].map((channel) => [channel, handlers.get(channel)]));
         const personal = '1a2b3c4d-0000-4000-8000-000000000001';
         const work = '1a2b3c4d-0000-4000-8000-000000000002';
         const claude = { provider: 'claudeCode', name: 'Claude (through Claude Code)', description: '', installable: true, installed: true, ownSignIn: true, multipleAccounts: true, signOutable: true, planUsage: true,
@@ -1198,6 +1198,8 @@ export async function runInteractionTests(driver) {
             removalNote: 'GitHub keeps the sign-in on this computer until you revoke it in your GitHub settings, under Applications.',
             signedIn: true, account: 'octocat', plan: '', accounts: [{ id: copilotAccount, signedIn: true, account: 'octocat', plan: '' }] };
         ipcMain.handle('aiDetectTools', async () => [claude, copilot]);
+        // What each model name stands for, as Claude Code's free /usage runs say it.
+        ipcMain.handle('aiResolveModels', async () => ({ default: 'claude-sonnet-5-5', fable: 'claude-fable-5-2', opus: 'claude-opus-5-5', sonnet: 'claude-sonnet-5-5', haiku: 'claude-haiku-5-5' }));
         // Signing in naming an account signs it in again; naming none adds the next.
         const signIns = [];
         ipcMain.handle('aiSignInWithTool', async (_event, provider, options = {}) => {
@@ -1286,6 +1288,8 @@ export async function runInteractionTests(driver) {
             // Which Claude model asks is chosen on the same line, Fable among them.
             await waitFor(window, `document.querySelector('#assistantModelChoice')?.checkVisibility()`, 'The panel offered no choice of Claude model.');
             assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#assistantModel option')].map((option) => option.value)`), ['default', 'fable', 'opus', 'sonnet', 'haiku']);
+            // Each with its version, before anything is asked.
+            await waitFor(window, `[...document.querySelectorAll('#assistantModel option')].map((option) => option.textContent).join('|') === 'Default · Sonnet 5.5|Fable 5.2|Opus 5.5|Sonnet 5.5|Haiku 5.5'`, 'The Model menu did not show each version before a request.');
             await evaluate(window, `(() => { const select = document.querySelector('#assistantModel'); select.value = 'fable'; select.dispatchEvent(new Event('change')); })()`);
             await waitFor(window, `window.aiProviders.listConfigurations().then((list) => list.toolAccountChoices?.claudeCode?.model === 'fable')`, 'The model chosen was not kept.');
             // A request asks as the account chosen. Its plan's limit is reached: when it resets is said, Try again waits for
@@ -1353,7 +1357,7 @@ export async function runInteractionTests(driver) {
         } finally {
             for (const [channel, handler] of saved) { ipcMain.removeHandler(channel); handlers.set(channel, handler); }
             for (const kind of ['last', 'confidential', 'model']) await evaluate(window, `window.aiProviders.setToolAccountChoice('claudeCode', '${kind}', null)`).catch(() => {});
-            await evaluate(window, `localStorage.removeItem('konjugate.assistant.resolvedModels')`).catch(() => {});
+            await evaluate(window, `localStorage.removeItem('konjugate.assistant.resolvedModels.v2')`).catch(() => {});
             const after = await evaluate(window, `window.aiProviders.listConfigurations()`);
             for (const configuration of after.configurations) {
                 if (!before.configurations.some((item) => item.uuid === configuration.uuid)) await evaluate(window, `window.aiProviders.removeConfiguration(${JSON.stringify(configuration.uuid)})`);

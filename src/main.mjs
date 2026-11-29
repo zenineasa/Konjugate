@@ -3719,6 +3719,16 @@ ipcMain.handle('aiSetToolAccountChoice', async (event, provider, kind, account) 
     requireProjectWindow(event);
     return aiConfigurationStore.setToolAccountChoice(String(provider ?? ''), String(kind ?? ''), account === null ? null : kind === 'model' ? String(account ?? '').slice(0, 80) : toolAccountOf({ account }) ?? null);
 });
+// What each of a vendor tool's model names stands for now, for an account (Claude Code's /usage with each name, which asks nothing).
+ipcMain.handle('aiResolveModels', async (event, provider, account) => {
+    requireProjectWindow(event);
+    try {
+        return await aiProviderRegistry.resolveToolModels({ provider: String(provider ?? ''), account: toolAccountOf({ account }), signal: AbortSignal.timeout(60_000) });
+    } catch (error) {
+        logAIIssue(`reading what ${provider}'s model names stand for`, error);
+        return null;
+    }
+});
 // How much of the plan's limits is used, as the tool says (Claude Code's /usage, which asks the model nothing).
 ipcMain.handle('aiPlanUsage', async (event, provider, account) => {
     requireProjectWindow(event);

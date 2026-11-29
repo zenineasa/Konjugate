@@ -88,6 +88,12 @@ export function createAIProviderRegistry(providers = []) {
             if (typeof provider?.removeAccount !== 'function') throw new AIProviderRegistryError('That tool keeps one account in Konjugate.', 'accountsUnavailable');
             return provider.removeAccount({ account, signal });
         },
+        // What each of a vendor tool's model names stands for now (Claude's "fable" → "claude-fable-5-2"); null where it cannot say.
+        async resolveToolModels({ provider: id, signal, account }) {
+            const provider = registry.get(id);
+            if (typeof provider?.resolveModels !== 'function') return null;
+            return provider.resolveModels({ signal, account });
+        },
         // How much of a subscription's limits is used (Claude's session and week), as the vendor's tool says; null where it cannot.
         async planUsage({ provider: id, signal, account }) {
             const provider = registry.get(id);

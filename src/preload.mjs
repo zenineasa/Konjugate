@@ -421,6 +421,8 @@ contextBridge.exposeInMainWorld('aiProviders', {
     setToolAccountChoice: (provider, kind, account) => invokePlainly('aiSetToolAccountChoice', provider, kind, account),
     // How much of a subscription's limits is used: { windows: [{ label, percent, resets }], summary } or null.
     planUsage: (provider, account) => invokePlainly('aiPlanUsage', provider, account),
+    // What each of a vendor tool's model names stands for now ({ fable: 'claude-fable-5-2', … }), or null.
+    resolveModels: (provider, account) => invokePlainly('aiResolveModels', provider, account),
     // What an install or a sign-in is printing: { provider, line }.
     onToolProgress: (callback) => ipcRenderer.on('aiToolProgress', (_event, progress) => callback(progress)),
     // `repair` ({ error, proposal }), when given, asks the model to fix a proposal the engine rejected.

@@ -92,7 +92,7 @@ test('the step a person is on follows what they have done, and waits at a Next s
     assert.equal(tourSteps[currentStepIndex(facts(built), 1)].id, 'run');
     assert.equal(tourSteps[currentStepIndex(facts(built, { hasResult: true }), 1)].id, 'plotBlock');
     assert.equal(tourSteps[currentStepIndex(facts(built, { hasResult: true, ...blockPlotShown }), 1)].id, 'results');
-    assert.equal(tourSteps[currentStepIndex(facts(built, { hasResult: true, ...blockPlotShown, timelineMoved: true }), 1)].id, 'finish');
+    assert.equal(tourSteps[currentStepIndex(facts(built, { hasResult: true, ...blockPlotShown, timelineMoved: true }), 1)].id, 'assistant', 'After the timeline, the assistant, waiting for Next.');
     assert.equal(currentStepIndex(facts(built, { hasResult: true, ...blockPlotShown, timelineMoved: true }), 99), tourSteps.length - 1, 'It never runs past the last step.');
 });
 

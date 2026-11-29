@@ -47,7 +47,7 @@ import { bugReportUrl, formatBugReportEmail } from './bugReport.mjs';
 import { createLatestThrottle, createRequestWatchdog, maximumRequestSeconds } from './aiRequestTiming.mjs';
 import { fetchWelcomeFeed, highlightById, parseWelcomeFeed, selectHighlight, welcomeFeedUrl, welcomeImageUrl } from './welcomeFeed.mjs';
 import { suggestedTutorials, welcomeLinks, whatsNewFor } from './welcomeModel.mjs';
-import { createWelcomeStateStore, withEpisodeOpened, withHighlightShown, withLastSeenVersion, withTourCompleted, withTourOffered, withTutorialCompleted } from './welcomeStateStore.mjs';
+import { createWelcomeStateStore, withAssistantOpensOnLaunch, withEpisodeOpened, withHighlightShown, withLastSeenVersion, withTourCompleted, withTourOffered, withTutorialCompleted } from './welcomeStateStore.mjs';
 import { groupTutorials, tutorialById, tutorialDataFiles, tutorialFmuFiles, tutorialModelFiles, tutorialsForExample } from './tutorials/index.mjs';
 import { fetchRecentBlogPosts } from './welcomeContent.mjs';
 import { launchGreeting } from './firstLaunchTour.mjs';
@@ -784,6 +784,16 @@ ipcMain.handle('tourOfferAnswer', async (event, started) => {
     return true;
 });
 ipcMain.handle('tourRecordCompleted', async () => { await welcomeState().update(withTourCompleted); return true; });
+// The model assistant opening by itself when Konjugate starts with no project: `opens`, the person's setting; `greets`, whether this
+// launch greets at all (not under the interaction tests or thumbnail runs, which start empty and would have it open each time).
+ipcMain.handle('assistantLaunchGet', async () => {
+    const { assistantOpensOnLaunch } = await welcomeState().get();
+    return { opens: assistantOpensOnLaunch !== false, greets: !shouldSkipWelcomeTrigger() };
+});
+ipcMain.handle('assistantLaunchSet', async (_event, on) => {
+    await welcomeState().update((current) => withAssistantOpensOnLaunch(current, on === true));
+    return on === true;
+});
 // The tutorials (docs/proposals/tutorials.md). A window reports a finished tutorial by id, checked against the shipped list, and reads
 // which ones are finished for the ticks in its Tutorials list; an example guide's "Take the tutorial" starts one in the window it belongs
 // to, and closes itself so the tutorial has the screen.

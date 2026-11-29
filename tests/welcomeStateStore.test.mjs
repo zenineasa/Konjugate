@@ -36,7 +36,7 @@ test('each change does what it says', () => {
     state = withHighlightShown(withHighlightShown(withHighlightShown(state, 'a'), 'a'), 'b');
     assert.deepEqual(state.highlightShown, { a: 2, b: 1 });
     assert.equal(withLastSeenVersion(state, '1.3.0').lastSeenVersion, '1.3.0');
-    assert.deepEqual(emptyWelcomeState(), { version: 1, highlightShown: {}, openedEpisodes: [], lastSeenVersion: null, tourOffered: false, tourCompleted: false, tutorialsCompleted: [] }, 'the original is untouched');
+    assert.deepEqual(emptyWelcomeState(), { version: 1, highlightShown: {}, openedEpisodes: [], lastSeenVersion: null, tourOffered: false, tourCompleted: false, tutorialsCompleted: [], assistantOpensOnLaunch: true }, 'the original is untouched');
 });
 
 test('a damaged or wrong-version file means an empty state, never an error', async () => {
@@ -127,4 +127,12 @@ test('finished tutorials are kept by id, once each, and the first-model tutorial
     assert.deepEqual(normalizeWelcomeState({ version: 1, tourCompleted: true }).tutorialsCompleted, ['firstModel'], 'A tour finished before tutorials were kept by name counts.');
     assert.deepEqual(normalizeWelcomeState({ version: 1, tutorialsCompleted: ['a', 3, '', 'a', null, 'b'] }).tutorialsCompleted, ['a', 'b']);
     assert.deepEqual(normalizeWelcomeState({ version: 1, tutorialsCompleted: 'a' }).tutorialsCompleted, []);
+});
+
+test('the model assistant opens by itself at start unless turned off, and a file from before says it does', async () => {
+    const { withAssistantOpensOnLaunch, normalizeWelcomeState } = await import('../src/welcomeStateStore.mjs');
+    assert.equal(emptyWelcomeState().assistantOpensOnLaunch, true);
+    assert.equal(withAssistantOpensOnLaunch(emptyWelcomeState(), false).assistantOpensOnLaunch, false);
+    assert.equal(normalizeWelcomeState({ version: 1, tourOffered: true }).assistantOpensOnLaunch, true, 'A file from before the setting did not open it.');
+    assert.equal(normalizeWelcomeState({ version: 1, assistantOpensOnLaunch: false }).assistantOpensOnLaunch, false);
 });

@@ -9,7 +9,7 @@ const maxOpenedEpisodes = 100;
 const maxShownEntries = 200;
 const maxTutorials = 200;
 
-export const emptyWelcomeState = () => ({ version: welcomeStateVersion, highlightShown: {}, openedEpisodes: [], lastSeenVersion: null, tourOffered: false, tourCompleted: false, tutorialsCompleted: [] });
+export const emptyWelcomeState = () => ({ version: welcomeStateVersion, highlightShown: {}, openedEpisodes: [], lastSeenVersion: null, tourOffered: false, tourCompleted: false, tutorialsCompleted: [], assistantOpensOnLaunch: true });
 
 const strings = (value, max) => (Array.isArray(value) ? [...new Set(value.filter((entry) => typeof entry === 'string' && entry !== ''))].slice(-max) : []);
 
@@ -30,6 +30,8 @@ export function normalizeWelcomeState(raw) {
     state.tourOffered = raw.tourOffered === true;
     state.tourCompleted = raw.tourCompleted === true;
     state.tutorialsCompleted = strings(raw.tutorialsCompleted, maxTutorials);
+    // Whether the model assistant opens by itself when Konjugate starts with no project (on unless turned off).
+    state.assistantOpensOnLaunch = raw.assistantOpensOnLaunch !== false;
     // Finished before tutorials were kept by name: the tour is the first-model tutorial.
     if (state.tourCompleted && !state.tutorialsCompleted.includes('firstModel')) state.tutorialsCompleted = [...state.tutorialsCompleted, 'firstModel'];
     return state;
@@ -42,6 +44,8 @@ export const withHighlightShown = (state, id) => ({ ...state, highlightShown: { 
 export const withLastSeenVersion = (state, version) => ({ ...state, lastSeenVersion: version });
 // The first-model tour (docs/proposals/guidedTour.md): offered once, on the first launch, whether or not it was taken; completed when its last step was reached.
 export const withTourOffered = (state) => ({ ...state, tourOffered: true });
+// The model assistant opening by itself on a launch with no project: on, or turned off in Settings › General.
+export const withAssistantOpensOnLaunch = (state, on) => ({ ...state, assistantOpensOnLaunch: on === true });
 export const withTourCompleted = (state) => withTutorialCompleted({ ...state, tourOffered: true, tourCompleted: true }, 'firstModel');
 // The tutorials (docs/proposals/tutorials.md): which ones a person has finished, for the ticks in the Tutorials list. Finishing the
 // first-model tutorial is finishing the tour.

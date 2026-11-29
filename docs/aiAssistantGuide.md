@@ -20,6 +20,10 @@ When a request is ambiguous or missing information the assistant needs, it can a
 
 The assistant needs a model. Until one is set up, its panel says so and **Set up a model…** opens **Settings › Model assistant**: use a subscription you already have through its vendor's tool ([below](#use-a-model-you-have)), sign in to a provider ([below](#sign-in-to-a-provider)), paste an API key (**Use an API key**, [Hosted providers](#hosted-providers)), or run one on this computer for free ([Run a model on this computer](#run-a-model-on-this-computer)). The page is in tabs: **Your models**, every model you have set up, where you manage them; one tab for each way of adding a model, **Sign in** (a subscription's own tool, or signing in in your browser), **API keys** and **Local** (on this computer, or another on your network); and **History**. It opens on **Your models** once you have a model, and on **Sign in** before you do, since that is the shortest way to a good one. A search in Settings opens the tab where it found what you typed.
 
+## Finding the assistant
+
+When Konjugate starts with no project, the model assistant opens beside the canvas, since describing a model in words is a quick way to start. On an empty canvas it offers a few requests to start from ("Build a battery pack that warms as it discharges…"). Choosing one puts it in the prompt to send as it is or change first; nothing is sent until you send it. The first-model tour ends by pointing out the assistant, and the panel opens when the tour ends, whether you finish it or leave it. Closing a panel that opened by itself shows where it went: the ✦ in the titlebar glows twice, or is outlined if your computer is set to reduce motion, with a short note. **Settings › General › Open the model assistant at start** turns the opening off. It never opens by itself over a project you opened.
+
 ## Use a model you have
 
 On the **Sign in** tab, **Use a model you have** is for a subscription you already pay for that comes with the vendor's own tool:

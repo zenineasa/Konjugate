@@ -12,6 +12,11 @@ function setUiZoom(factor) {
     return nextFactor;
 }
 
+// Whether the model assistant opens by itself when Konjugate starts with no project: { opens, greets }; and turning that on or off.
+contextBridge.exposeInMainWorld('assistantLaunch', {
+    get: () => ipcRenderer.invoke('assistantLaunchGet'),
+    set: (on) => ipcRenderer.invoke('assistantLaunchSet', Boolean(on))
+});
 contextBridge.exposeInMainWorld('uiZoom', {
     get: () => webFrame.getZoomFactor(),
     increase: () => setUiZoom(webFrame.getZoomFactor() + uiZoomStep),

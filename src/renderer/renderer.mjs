@@ -10495,6 +10495,9 @@ window.addEventListener('keydown', (event) => {
 // Settings › General: the version, the interface size, and the ways back to the Welcome window and the tour.
 async function refreshGeneralSettings() {
     updateUiZoomControls();
+    const launch = await window.assistantLaunch?.get().catch(() => null);
+    $('#settingsAssistantOnLaunch').closest('.settingsItem').hidden = !window.assistantLaunch || !window.aiProviders;
+    $('#settingsAssistantOnLaunch').checked = launch?.opens !== false;
     try {
         const { version } = await window.applicationInfo.get();
         $('#settingsVersion').textContent = version;
@@ -10502,6 +10505,9 @@ async function refreshGeneralSettings() {
         $('#settingsVersion').textContent = 'Unknown';
     }
 }
+$('#settingsAssistantOnLaunch').addEventListener('change', () => {
+    window.assistantLaunch?.set($('#settingsAssistantOnLaunch').checked).catch(() => {});
+});
 $('#settingsZoomOut').addEventListener('click', () => updateUiZoomControls(window.uiZoom.decrease()));
 $('#settingsZoomIn').addEventListener('click', () => updateUiZoomControls(window.uiZoom.increase()));
 $('#settingsZoomReset').addEventListener('click', () => updateUiZoomControls(window.uiZoom.reset()));
@@ -11500,6 +11506,70 @@ function installAssistantDragging() {
 function syncAssistantEmpty() {
     $('#assistantEmpty').hidden = assistantTurnHistory.length > 0 || !$('#assistantProposal').hidden
         || !$('#assistantClarification').hidden || !$('#assistantProgress').hidden;
+    renderAssistantStarters();
+}
+
+// On an empty canvas, with a model to ask, a few requests to start from: describing a model in words is the quickest start there.
+// Each fills the prompt, to send as it is or change first; nothing is sent by choosing one.
+const assistantStarterRequests = [
+    'Build a battery pack that warms as it discharges and loses heat to the surrounding air.',
+    'Model a room heated by a radiator, with a thermostat that switches it on below 20 °C.',
+    'Make a tank that fills from an inlet and drains through an outlet at the bottom.'
+];
+function renderAssistantStarters() {
+    const empty = !model.nodes.some((node) => !node.deleted);
+    const box = $('#assistantStarters');
+    box.hidden = !empty || !assistantConfigurationCatalog.configurations?.length;
+    $('#assistantEmptyTitle').textContent = empty ? 'Describe a model to build' : 'Describe what to change';
+    if (box.hidden || box.childElementCount) return;
+    box.replaceChildren(...assistantStarterRequests.map((text) => {
+        const button = Object.assign(document.createElement('button'), { type: 'button', textContent: text });
+        button.dataset.assistantStarter = '';
+        button.addEventListener('click', () => {
+            $('#assistantPrompt').value = text;
+            fitAssistantPrompt();
+            $('#assistantPrompt').focus();
+        });
+        return button;
+    }));
+}
+
+// ---- The panel opening by itself (docs/aiAssistantGuide.md, "Finding the assistant"): when Konjugate starts with no project, and
+// when the first-model tour ends, taken or left, unless turned off in Settings › General. Closing a panel that opened by itself shows
+// where it went: the titlebar icon glows twice (held still for less motion), with a short note.
+let assistantOpenedByItself = false;
+async function openAssistantByItself() {
+    const launch = await window.assistantLaunch?.get().catch(() => null);
+    if (!launch?.opens || !launch.greets || !window.aiProviders) return false;
+    if (!$('#assistantPanel').hidden) return true;
+    showAssistantPanel();
+    assistantOpenedByItself = true;
+    return true;
+}
+// On a launch: once this window has looked for the file it may have been opened for, and the tour the launch may offer has had a
+// moment to start; only while it still holds its new, empty project and no tour is running.
+async function openAssistantOnLaunch() {
+    await launchFileCheck;
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    const empty = !currentProjectPath && !activeExampleId && !model.nodes.some((node) => !node.deleted) && !documentController.dirty;
+    if (launchFileRequested || !empty || tour.active || tutorialResumePending) return;
+    await openAssistantByItself();
+}
+// For the interaction tests, which start with greetings off: the start's own steps, to call with them on.
+window.__debugAssistantLaunch = { openOnLaunch: () => openAssistantOnLaunch(), openByItself: () => openAssistantByItself(), openedByItself: () => assistantOpenedByItself };
+function showWhereTheAssistantWent() {
+    const button = $('#assistantButton');
+    button.classList.remove('showingWhere');
+    void button.offsetWidth;
+    button.classList.add('showingWhere');
+    setTimeout(() => button.classList.remove('showingWhere'), 1600);
+    const hint = Object.assign(document.createElement('div'), { className: 'assistantWhereHint', role: 'status' });
+    hint.textContent = 'The model assistant is here whenever you need it. It opens by itself on a new project; Settings › General turns that off.';
+    const rect = button.getBoundingClientRect();
+    hint.style.top = `${rect.bottom + 8}px`;
+    hint.style.right = `${Math.max(8, window.innerWidth - rect.right - 40)}px`;
+    document.body.append(hint);
+    setTimeout(() => hint.remove(), 4500);
 }
 
 // The newest part of the conversation in view, as a chat keeps it, once what changed has been drawn.
@@ -14959,6 +15029,8 @@ async function refreshAssistantConfigurations() {
         select.value = activeAssistantConfigurationUuid ?? '';
         select.disabled = !result.configurations.length;
         renderAssistantSetup();
+        // The requests to start from depend on there being a model to ask, known only now.
+        renderAssistantStarters();
         refreshAssistantPlanUsage();
     } catch (error) {
         select.replaceChildren(new Option('Configurations unavailable', ''));
@@ -16279,7 +16351,12 @@ $('#assistantButton').addEventListener('click', () => {
     if ($('#assistantPanel').hidden) showAssistantPanel();
     else hideAssistantPanel();
 });
-$('#closeAssistantPanel').addEventListener('click', hideAssistantPanel);
+$('#closeAssistantPanel').addEventListener('click', () => {
+    const byItself = assistantOpenedByItself;
+    assistantOpenedByItself = false;
+    hideAssistantPanel();
+    if (byItself) showWhereTheAssistantWent();
+});
 $('#collapseAssistantPanel').addEventListener('click', () => {
     setAssistantCollapsed(!$('#assistantPanel').classList.contains('collapsed'));
 });
@@ -19661,6 +19738,8 @@ const tour = createTour({
             window.tutorials?.recordCompleted(tutorial.id);
             if (tutorial.id === 'firstModel') window.tour?.recordCompleted();
         }
+        // The first-model tour ends, finished or left, with the assistant: the other way to build, by describing it.
+        if (tutorial.id === 'firstModel') openAssistantByItself();
     }
 });
 
@@ -19757,6 +19836,8 @@ async function startTutorial(id, { resumeAt = null } = {}) {
     tutorialNodeLabelDetail = $('#nodeLabelsButton').title;
     // A tutorial about controllers reads the devices from the start, so a joystick connected is seen before anything is bound.
     if (tutorial.inputDevices) humanInput.start();
+    // A panel that opened by itself gives the screen to the tutorial; it opens again when the tour ends.
+    if (assistantOpenedByItself && !$('#assistantPanel').hidden) { hideAssistantPanel(); assistantOpenedByItself = false; }
     tour.start(tutorial, { start: serializeProjectDocument(), at: resumeAt });
     return true;
 }
@@ -25152,6 +25233,7 @@ setCameraView('orbit', false);
 updateModelStatus();
 initializeAddonRailContributions();
 checkPendingProjectOpen().finally(() => launchFileChecked()).then(restoreBrowserAutosave);
+openAssistantOnLaunch().catch((error) => console.warn('[assistant] opening at start:', error));
 $('#emptyCanvasTutorial').addEventListener('click', () => startTutorial('firstModel'));
 $('#emptyCanvasExample').addEventListener('click', openExamplesExplorer);
 $('#emptyCanvasLater').addEventListener('click', () => retireFirstSteps({ later: true }));

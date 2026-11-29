@@ -122,6 +122,13 @@ const steps = Object.freeze([
         done: ({ ui }) => ui.timelineMoved
     },
     {
+        // The other way to build: describing a model in words. The panel opens when the tour ends, finished or left.
+        id: 'assistant',
+        title: 'Or describe it in words',
+        text: 'The model assistant, ✦ in the titlebar, builds and changes models from a description: "add a cooling fan to the block", say. It shows what it would change and why, and nothing changes until you apply it. It opens when this tour ends.',
+        target: '#assistantButton', advance: 'next', nextLabel: 'Next', done: () => false
+    },
+    {
         id: 'finish',
         title: 'You have built and run a model',
         text: 'Save it from the toolbar if you want to keep it. The Examples menu has finished models to open and study. Relationships can also run C++ or Python programs, and results can be charted further.',

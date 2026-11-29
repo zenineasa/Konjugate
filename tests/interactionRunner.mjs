@@ -403,6 +403,7 @@ export async function runInteractionTests(driver) {
             'signing in to OpenRouter opens its page in the browser, waits for it to come back, and can be cancelled; a key\'s provider says where keys are made',
             'a model tool found on this computer is offered first and used in one click',
             "Claude keeps accounts of its own in Konjugate, each named by its email with its limits, signed in, added and removed in Settings, chosen in the panel, and one for confidential projects",
+            "the assistant opens by itself on a new project and when the tour ends, offers requests to start from, and shows where it went when closed",
             'local assistant prepares, validates and applies one undoable transaction',
             'local assistant can disable and enable a node and a relationship',
             "the assistant is told each relationship's parameters, and changes one by its id",
@@ -1364,6 +1365,56 @@ export async function runInteractionTests(driver) {
             }
             await evaluate(window, `(() => { if (document.querySelector('#settingsDialog').open) document.querySelector('#settingsClose').click(); document.querySelector('#discardAssistantProposal')?.click(); document.querySelector('#newAssistantConversation').click(); document.querySelector('#closeAssistantPanel').click(); document.querySelector('#assistantPrompt').value = ''; })()`);
         }
+    }, { skip: !driver.capabilities.aiAssistant && 'AI-assisted authoring has no web-edition equivalent yet' });
+
+    await run("the assistant opens by itself on a new project and when the tour ends, offers requests to start from, and shows where it went when closed", async () => {
+        const { ipcMain } = await import('electron');
+        const handlers = ipcMain._invokeHandlers;
+        const saved = handlers.get('assistantLaunchGet');
+        // As on a launch that greets (the tests' own launches do not), with the setting on.
+        ipcMain.removeHandler('assistantLaunchGet');
+        ipcMain.handle('assistantLaunchGet', async () => ({ opens: true, greets: true }));
+        const chats = () => fakeOllama.requests.filter((request) => request.path === '/api/chat').length;
+        try {
+            await evaluate(window, `(async () => { if (!document.querySelector('#assistantPanel').hidden) document.querySelector('#closeAssistantPanel').click(); document.querySelector('#newAssistantConversation').click(); await window.__debugProject.load(${JSON.stringify({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, nodes: [], edges: [], subsystems: [], edgeGroups: [], sharedParameters: [] })}, 'Untitled.kjt'); })()`);
+            await evaluate(window, `document.querySelectorAll('.assistantWhereHint').forEach((hint) => hint.remove())`);
+            await evaluate(window, `window.__debugAssistantLaunch.openByItself()`);
+            await waitFor(window, `!document.querySelector('#assistantPanel').hidden`, 'The assistant did not open by itself.');
+            // On an empty canvas, requests to start from; choosing one fills the prompt and sends nothing.
+            await waitFor(window, `document.querySelectorAll('#assistantStarters button').length === 3 && document.querySelector('#assistantStarters').checkVisibility()`, 'No requests to start from were offered on the empty canvas.');
+            assert.equal(await evaluate(window, `document.querySelector('#assistantEmptyTitle').textContent`), 'Describe a model to build');
+            const before = chats();
+            await evaluate(window, `document.querySelector('#assistantStarters button').click()`);
+            assert.match(await evaluate(window, `document.querySelector('#assistantPrompt').value`), /^Build a battery pack/);
+            assert.equal(chats(), before, 'Choosing a request to start from sent it.');
+            // Closed: the icon shows where it went, with a note saying how to turn the opening off.
+            await evaluate(window, `document.querySelector('#closeAssistantPanel').click()`);
+            assert.equal(await evaluate(window, `document.querySelector('#assistantButton').classList.contains('showingWhere')`), true, 'The icon did not show where the assistant went.');
+            assert.match(await evaluate(window, `document.querySelector('.assistantWhereHint')?.textContent ?? ''`), /here whenever you need it[\s\S]*Settings › General/);
+            // Opened and closed by the person, it is not pointed out again.
+            await evaluate(window, `(() => { document.querySelectorAll('.assistantWhereHint').forEach((hint) => hint.remove()); document.querySelector('#assistantButton').classList.remove('showingWhere'); document.querySelector('#assistantButton').click(); document.querySelector('#closeAssistantPanel').click(); })()`);
+            assert.equal(await evaluate(window, `Boolean(document.querySelector('.assistantWhereHint')) || document.querySelector('#assistantButton').classList.contains('showingWhere')`), false, 'Closing the panel the person opened pointed it out again.');
+            // The tour: a panel that opened by itself gives way to it, and opens again when the tour is left.
+            await evaluate(window, `document.querySelector('#assistantPrompt').value = ''`);
+            await evaluate(window, `window.__debugAssistantLaunch.openByItself()`);
+            await evaluate(window, `window.__debugTour.start()`);
+            await waitFor(window, `window.__debugTour.active() && document.querySelector('#assistantPanel').hidden`, 'The panel did not give way to the tour.');
+            await evaluate(window, `document.querySelector('.tourFloating .tourActions .tourLink:not(.tourSkipStep)').click()`);
+            await waitFor(window, `!window.__debugTour.active() && !document.querySelector('#assistantPanel').hidden`, 'Leaving the tour did not open the assistant.');
+            await evaluate(window, `(() => { document.querySelector('#closeAssistantPanel').click(); document.querySelectorAll('.assistantWhereHint').forEach((hint) => hint.remove()); })()`);
+        } finally {
+            ipcMain.removeHandler('assistantLaunchGet');
+            handlers.set('assistantLaunchGet', saved);
+        }
+        // The setting, in Settings › General: on to begin with, and kept when turned off.
+        await evaluate(window, `document.querySelector('#settingsButton').click()`);
+        await evaluate(window, `document.querySelector('[data-settings-target="general"]').click()`);
+        await waitFor(window, `document.querySelector('#settingsAssistantOnLaunch')?.checkVisibility()`, 'Settings › General did not offer the opening at start.');
+        assert.equal(await evaluate(window, `document.querySelector('#settingsAssistantOnLaunch').checked`), true);
+        await evaluate(window, `(() => { const toggle = document.querySelector('#settingsAssistantOnLaunch'); toggle.checked = false; toggle.dispatchEvent(new Event('change')); })()`);
+        await waitFor(window, `window.assistantLaunch.get().then((launch) => launch.opens === false)`, 'Turning the opening at start off was not kept.');
+        await evaluate(window, `window.assistantLaunch.set(true)`);
+        await evaluate(window, `document.querySelector('#settingsClose').click()`);
     }, { skip: !driver.capabilities.aiAssistant && 'AI-assisted authoring has no web-edition equivalent yet' });
 
     await run('local assistant prepares, validates and applies one undoable transaction', async () => {
@@ -13451,6 +13502,10 @@ export async function runInteractionTests(driver) {
         assert.equal(saved.edges.length, 1);
         assert.match(saved.edges[0].equation, /sourceTemperature/);
         await evaluate(window, `(() => { const slider = document.querySelector('#resultTimeline'); slider.value = slider.max; slider.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+        // The other way to build: the model assistant, pointed out, waiting for Next.
+        await waitForStep('assistant');
+        assert.match(await evaluate(window, `document.querySelector('.tourFloating .tourText').textContent`), /model assistant[\s\S]*opens when this tour ends/);
+        await press('.tourFloating .tourPrimary');
         await waitForStep('finish');
         assert.match(await evaluate(window, `document.querySelector('.tourFloating .tourText').textContent`), driver.capabilities.multiWindow ? /Extensions dialog/ : /desktop app adds/);
         await press('.tourFloating .tourPrimary');

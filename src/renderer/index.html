@@ -505,6 +505,7 @@
                                 <div class="settingsItem"><div class="settingsItemText"><span class="settingsItemLabel">Version</span></div><div class="settingsItemControl"><span id="settingsVersion" class="settingsItemValue"></span></div></div>
                                 <div class="settingsItem"><div class="settingsItemText"><span class="settingsItemLabel">Welcome window</span><small class="settingsItemHint">Examples, tutorials and what is new</small></div><div class="settingsItemControl"><button id="settingsOpenWelcome" class="settingsButton" type="button">Open</button></div></div>
                                 <div class="settingsItem"><div class="settingsItemText"><span class="settingsItemLabel">Guided tour</span><small class="settingsItemHint">A first model, step by step</small></div><div class="settingsItemControl"><button id="settingsStartTour" class="settingsButton" type="button">Start</button></div></div>
+                                <label class="settingsItem"><span class="settingsItemText"><span class="settingsItemLabel">Open the model assistant at start</span><small class="settingsItemHint">When Konjugate starts with no project, the assistant opens beside the canvas, to describe a model in words</small></span><input id="settingsAssistantOnLaunch" class="settingsSwitch" type="checkbox" role="switch"></label>
                             </div>
                         </section>
                         <section class="settingsSection">
@@ -1058,8 +1059,9 @@
                 </div>
                 <div id="assistantEmpty" class="assistantEmpty">
                     <span aria-hidden="true">✦</span>
-                    <strong>Your model remains unchanged</strong>
-                    <p>The assistant will prepare a structured proposal, explain its assumptions and run native validation before you can apply it.</p>
+                    <strong id="assistantEmptyTitle">Describe what to change</strong>
+                    <p id="assistantEmptyText">The assistant prepares a proposal, says what it assumed and checks that the model still runs. Nothing changes until you apply it.</p>
+                    <div id="assistantStarters" class="assistantStarters" hidden></div>
                 </div>
             </div>
             <!-- Every kept conversation, newest first, to open (and continue) or delete. In place of the conversation while shown. -->

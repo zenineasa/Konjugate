@@ -2671,6 +2671,8 @@ ipcMain.handle('componentSave', async (event, { suggestedFilename, content, path
     if (!path) {
         const result = await dialog.showSaveDialog(getWindowFromEvent(event), {
             title: 'Save component file',
+            // Shown by macOS in the dialog itself: saving links the subsystem to the file (docs/subsystems.md#component-files).
+            message: 'The subsystem will be linked to this file: change it afterwards with Edit component, or Detach to keep it separate.',
             defaultPath: suggestedFilename || 'Component.kjt',
             filters: [{ name: 'Konjugate component', extensions: ['kjt'] }]
         });

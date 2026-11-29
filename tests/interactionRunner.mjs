@@ -10589,6 +10589,13 @@ export async function runInteractionTests(driver) {
             const { path: filePath, bytes } = await driver.captureExport(() => evaluate(window, `document.querySelector('#subsystemSaveFile').click()`), { fileName: 'Plant.kjt' });
             const fileDocument = JSON.parse(await decodeProjectFile(bytes));
             assert.ok(component.nodes.length);
+            // Saved, it says at once that the subsystem is linked (issue #4): the bar with Open in new window and Detach, and a tag on the box.
+            await waitFor(window, `!document.querySelector('#componentLinkBar').hidden`, 'Saving a component file did not show that the subsystem is now linked.');
+            assert.match(await barText(), /Plant\.kjt · linked/);
+            assert.deepEqual(await shownButtons(), ['Open in new window', 'Detach']);
+            assert.equal(await evaluate(window, `${proxy('Plant')}.querySelector('.subsystemLinkTag').hidden`), false, 'The linked subsystem\'s box does not say it is linked.');
+            // Its card offers the same, beside Detach.
+            assert.deepEqual(await evaluate(window, `['#subsystemOpenComponent', '#subsystemMakeSeparate'].map((selector) => document.querySelector(selector)).map((button) => [button.hidden, button.textContent])`), [[false, 'Open in new window'], [false, 'Detach']]);
             await loadHierarchyProject();
             await driver.answerDialogs({ open: filePath }, () => evaluate(window, `document.querySelector('#addComponentFromFile').click()`));
             await waitFor(window, `document.querySelector('#componentPlaceDialog').open`, 'The review card did not open.');
@@ -10646,12 +10653,21 @@ export async function runInteractionTests(driver) {
             await driver.answerDialogs({ open: movedPath }, () => evaluate(window, `document.querySelector('#componentLinkLocate').click()`));
             await waitFor(window, `window.__debugProject.serialize().subsystemDefinitions.some((definition) => definition.link?.path === ${JSON.stringify(movedPath)})`, 'Locate did not follow the file.');
 
-            // Edit component opens the file in a window of its own.
+            // Open in new window opens the file in a window of its own.
             await evaluate(window, `document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'))`);
             const plantInstance = (await linkedPlant()).instance;
             await evaluate(window, `document.querySelector('[data-subsystem-parent]')?.click()`);
             await clickElement(window, `[...document.querySelectorAll('.subsystemLabel')].filter((label) => getComputedStyle(label.parentElement).display !== 'none').find((label) => label.querySelector('strong').textContent === ${JSON.stringify(plantInstance.name)} && label === [...document.querySelectorAll('.subsystemLabel')].filter((other) => other.querySelector('strong').textContent === ${JSON.stringify(plantInstance.name)}).at(-1)).querySelector('.subsystemOpen')`);
             await waitFor(window, `!document.querySelector('#componentLinkBar').hidden && document.querySelector('#componentLinkBarText').textContent.includes('linked')`, 'Inside the linked instance, the bar does not say it is linked.');
+            // A node's card inside it reads only, saying why, with Open in new window, instead of taking edits that are put back.
+            await clickElement(window, `[...document.querySelectorAll('.objectLabel')].find((label) => label.getClientRects().length && label.querySelector('strong')?.textContent.startsWith('Tank'))`);
+            await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden')`, 'The Tank card did not open inside the linked instance.');
+            assert.equal(await evaluate(window, `document.querySelector('#nodeEditor [data-linked-readonly]').hidden`), false, 'The card inside a linked component does not say it is read only.');
+            assert.match(await evaluate(window, `document.querySelector('#nodeEditor [data-linked-readonly-text]').textContent`), /Moved Plant\.kjt|Plant\.kjt/);
+            assert.equal(await evaluate(window, `document.querySelector('#nodeEditor [data-delete-node]').disabled`), true, 'Delete node is offered inside a linked component.');
+            assert.equal(await evaluate(window, `document.querySelector('#nodeEditor [data-linked-edit]').hidden`), false);
+            assert.equal(await evaluate(window, `document.querySelector('#nodeEditor [data-linked-edit]').textContent`), 'Open in new window');
+            await evaluate(window, `document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'))`);
             const before = driver.allHandles();
             await evaluate(window, `document.querySelector('#componentLinkEdit').click()`);
             const editor = await driver.waitForNewHandle(before, {}, 15000);

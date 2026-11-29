@@ -1420,8 +1420,9 @@ function createSubsystemObject(definition) {
     const wrapper = document.createElement('div');
     wrapper.className = 'subsystem-label';
     // The label lets clicks through to the box behind it, which selects the subsystem; only its Open button steps inside.
-    wrapper.innerHTML = `<div class="subsystemLabel"><strong>${escapeHtml(definition.name)}</strong><small>${boundaryPortCountText(liveBoundaryCrossings(definition.id).length)}</small><button class="subsystemOpen" type="button">Open</button></div>`;
+    wrapper.innerHTML = `<div class="subsystemLabel"><strong>${escapeHtml(definition.name)}</strong><span class="subsystemLinkTag" hidden>Linked</span><small>${boundaryPortCountText(liveBoundaryCrossings(definition.id).length)}</small><button class="subsystemOpen" type="button">Open</button></div>`;
     object.userData.summary = $('.subsystemLabel small', wrapper);
+    object.userData.linkTag = $('.subsystemLinkTag', wrapper);
     object.userData.nameElement = $('.subsystemLabel strong', wrapper);
     object.userData.labelElement = $('.subsystemLabel', wrapper);
     $('.subsystemOpen', wrapper).setAttribute('aria-label', `Open ${definition.name}`);
@@ -1806,6 +1807,12 @@ function syncSubsystemBoundaries() {
         const declared = [...declaredPortsOf(object.userData.id).values()].map((entry) => entry.name);
         const text = `${boundaryPortCountText(liveBoundaryCrossings(object.userData.id).length)}${declared.length ? ` · ports: ${declared.join(', ')}` : ''}`;
         if (object.userData.summary.textContent !== text) object.userData.summary.textContent = text;
+        // A linked component's box says so, in compact labels too, naming what it is linked to.
+        const link = subsystemDefinitionOf(subsystemById(object.userData.id))?.link;
+        const tag = object.userData.linkTag;
+        if (tag && tag.hidden !== !link) tag.hidden = !link;
+        const title = link ? `Linked to ${linkLabel(link)}: ${changeLinkedAdvice(link)}` : '';
+        if (tag && tag.title !== title) tag.title = title;
     });
     const crossings = activeSubsystemId === null ? [] : liveBoundaryCrossings(activeSubsystemId).map(describeBoundaryCrossing);
     // A declared port nothing is connected to shows as an empty terminal, keyed by its port's key, negated.
@@ -7396,16 +7403,54 @@ function showPartValues(root = document) {
     });
 }
 
+// The linked component whose contents an editor card is showing (a node, own part or relationship inside an instance of
+// it), which are changed where the component lives, not here; null when the card's entity is the model's own.
+function linkedComponentShownIn(card) {
+    const linkedDefinitionOfNode = (nodeId) => {
+        const node = model.nodes.find((item) => item.id === nodeId);
+        const definition = node?.subsystemId == null ? null : subsystemDefinitionOf(subsystemById(owningInstanceId(node.subsystemId)));
+        return definition?.link && !definition.link.editing ? definition : null;
+    };
+    if (card.id === 'nodeEditor') return selectedNode ? linkedDefinitionOfNode(selectedNode.userData.id) : null;
+    if (card.id === 'sourceTermEditor') return selectedSourceTermNodeId == null ? null : linkedDefinitionOfNode(selectedSourceTermNodeId);
+    if (card.id === 'edgeEditor' && selectedRelationship) {
+        // A relationship inside the instance belongs to the component; one crossing its boundary is the model's own.
+        const source = linkedDefinitionOfNode(selectedRelationship.source?.nodeId);
+        return source && source === linkedDefinitionOfNode(selectedRelationship.target?.nodeId) ? source : null;
+    }
+    return null;
+}
+
 function applyInspectorReadOnly() {
     showPartValues();
-    const locked = Boolean(activeResult);
-    $$('[data-result-readonly]').forEach((notice) => { notice.hidden = !locked; });
+    const resultsLocked = Boolean(activeResult);
+    $$('[data-result-readonly]').forEach((notice) => { notice.hidden = !resultsLocked; });
+    // Inside a linked component, a card reads as results mode does, saying why and offering the way to change it.
+    const linkedCards = new Set();
+    $$('[data-linked-readonly]').forEach((notice) => {
+        const card = notice.closest('[data-entity-editor]');
+        const definition = resultsLocked || !card ? null : linkedComponentShownIn(card);
+        notice.hidden = !definition;
+        if (!definition) return;
+        linkedCards.add(card);
+        const library = definition.link.kind === 'library';
+        const followsPaths = window.componentFiles.followsPaths;
+        $('[data-linked-readonly-text]', notice).textContent = library ? 'It is changed in my library: Edit component, or Detach on its subsystem\'s card.'
+            : followsPaths ? `It is changed in ${definition.link.fileName}: open it in a new window, or Detach on its subsystem's card.`
+                : `It is changed in ${definition.link.fileName}: open that file as a project, or Detach on its subsystem's card.`;
+        const edit = $('[data-linked-edit]', notice);
+        edit.textContent = editComponentLabel(definition.link) ?? 'Edit component';
+        edit.hidden = !editComponentLabel(definition.link);
+        edit.onclick = () => editLinkedComponent(definition);
+    });
+    const lockedHere = (element) => resultsLocked || linkedCards.has(element.closest('[data-entity-editor]'));
     // One rule for every editor card (src/renderer/entityEditor.mjs): its inputs and actions off, what only goes somewhere on.
     $$(resultLockedControls).forEach((control) => {
         // A control that is off for a reason of its own (the first row cannot move up) stays off outside results too.
-        control.disabled = locked || control.hasAttribute('data-unavailable');
+        control.disabled = lockedHere(control) || control.hasAttribute('data-unavailable');
     });
     $$(resultLockedMathFields).forEach((field) => {
+        const locked = lockedHere(field);
         field.readOnly = locked;
         field.toggleAttribute('read-only', locked);
         // Nothing to type while results are open: an empty field's invitation ("type this node's own term") is put away, and it looks empty
@@ -22943,7 +22988,7 @@ function moveNodesToSubsystem(nodeIds, targetSubsystemId, { positions = null } =
     if (targetSubsystemId !== null && !subsystemById(targetSubsystemId)) return false;
     const linkedEnd = [targetSubsystemId, ...nodeIds.map((nodeId) => model.nodes.find((node) => node.id === nodeId)?.subsystemId ?? null)].find((id) => id !== null && insideLinkedInstance(id));
     if (linkedEnd !== undefined) {
-        $('#statusText').textContent = `${subsystemById(owningInstanceId(linkedEnd))?.name ?? 'That subsystem'} is linked to its component: nodes are moved in or out with Edit component, or after Detach`;
+        $('#statusText').textContent = `${subsystemById(owningInstanceId(linkedEnd))?.name ?? 'That subsystem'} is linked: move nodes after Detach, or in its component (${editComponentLabel(subsystemDefinitionOf(subsystemById(owningInstanceId(linkedEnd)))?.link) ?? 'its file'})`;
         return false;
     }
     const nodes = nodeIds.map((nodeId) => model.nodes.find((node) => node.id === nodeId && !node.deleted))
@@ -23026,7 +23071,8 @@ function syncComponents() {
     reconcileModel(current, next);
     if (report.reverted.length) {
         const names = report.reverted.map((id) => model.subsystems.find((item) => item.id === id)?.name).filter(Boolean);
-        $('#statusText').textContent = `${names.join(', ')} is linked to its component, so it cannot be changed here: use Edit component, or Detach`;
+        const link = subsystemDefinitionOf(subsystemById(report.reverted[0]))?.link;
+        $('#statusText').textContent = `${names.join(', ')} is linked: ${changeLinkedAdvice(link)}`;
     } else if (report.removedEdgeIds.length) {
         $('#statusText').textContent = `${countText(report.removedEdgeIds.length, 'relationship')} to a part no longer in the component removed`;
     }
@@ -23243,6 +23289,10 @@ async function saveSubsystemAsComponentFile(id) {
         if (!saved) return;
         // The instance becomes linked to the file just written, so editing that file updates this model (stage 4's default).
         linkInstanceToFile(id, { ...saved, content });
+        // The link bar says so at once, with Open in new window and Detach, until the view changes.
+        justLinkedDefinitionId = subsystemById(id)?.definitionId ?? null;
+        justLinkedView = activeSubsystemId;
+        renderComponentLinkBar();
         $('#statusText').textContent = `${subsystem.name} saved as ${saved.fileName}${window.componentFiles.followsPaths ? ', and linked to it' : ''}`;
     } catch (error) {
         $('#statusText').textContent = friendlyError(error);
@@ -23641,15 +23691,24 @@ function takeLinkedVersion(definitionId, source, { automatic = false } = {}) {
     return true;
 }
 
-// The linked component the bar is about: the one being looked inside, else the first with something to say.
+// The component a subsystem was just saved as, which the bar announces until the view changes.
+let justLinkedDefinitionId = null;
+let justLinkedView = null;
+
+// The linked component the bar is about: the one being looked inside, else the first with something to say, else the one just saved.
 function componentLinkBarSubject() {
     const inside = owningInstanceId(activeSubsystemId);
     const definitionInside = subsystemDefinitionOf(subsystemById(inside));
     if (definitionInside?.link) return definitionInside;
-    return linkedDefinitionsInUse().find((definition) => ['missing', 'conflict', 'unchecked', 'locked', 'cycle'].includes(componentLinkStates.get(definition.id)?.state)) ?? null;
+    const troubled = linkedDefinitionsInUse().find((definition) => ['missing', 'conflict', 'unchecked', 'locked', 'cycle'].includes(componentLinkStates.get(definition.id)?.state));
+    if (troubled) return troubled;
+    if (justLinkedView !== activeSubsystemId) justLinkedDefinitionId = null;
+    return linkedDefinitionsInUse().find((definition) => definition.id === justLinkedDefinitionId) ?? null;
 }
 
 function renderComponentLinkBar() {
+    // An open card inside a linked component follows the link: read only while linked, editable once detached or being edited.
+    applyInspectorReadOnly();
     const bar = $('#componentLinkBar');
     const definition = componentLinkBarSubject();
     bar.hidden = !definition;
@@ -23664,8 +23723,9 @@ function renderComponentLinkBar() {
         if (button) button.hidden = !buttons.includes(key);
     });
     let text = `${linkLabel(link)} · linked · used ${uses === 1 ? 'once' : `${uses} times`} here`;
+    $('#componentLinkEdit').textContent = editComponentLabel(link) ?? 'Edit component';
     let hint = link.kind === 'library' ? 'Changes are made with Edit component, and saved to the library; every model linked to it follows.'
-        : window.componentFiles.followsPaths ? 'Changes are made to the file, in a window of its own (Edit component); this model follows when it is saved.'
+        : window.componentFiles.followsPaths ? 'Changes are made to the file, in a new window (Open in new window); this model follows when it is saved.'
             : 'In the browser, change the component by opening its file as a project, saving it, and choosing it here with Update from file.';
     let buttons = link.kind === 'library' ? ['Edit', 'Detach'] : window.componentFiles.followsPaths ? ['Edit', 'Detach'] : ['Update', 'Detach'];
     if (link.editing) {
@@ -23707,9 +23767,25 @@ function linkBarDefinition() {
     return (model.subsystemDefinitions ?? []).find((item) => item.id === Number($('#componentLinkBar').dataset.definition)) ?? null;
 }
 
-$('#componentLinkEdit').addEventListener('click', async () => {
-    const definition = linkBarDefinition();
-    if (!definition) return;
+$('#componentLinkEdit').addEventListener('click', () => editLinkedComponent(linkBarDefinition()));
+
+// What the way to change a linked component is called: a file opens in a new window (on the desktop), a library component is
+// edited here. Null where there is no such action (a file link in the browser, which cannot open a file by its path).
+function editComponentLabel(link) {
+    if (!link) return null;
+    if (link.kind === 'library') return 'Edit component';
+    return window.componentFiles.followsPaths ? 'Open in new window' : null;
+}
+
+// The advice a refusal gives: the action that changes the component, or Detach.
+function changeLinkedAdvice(link) {
+    const label = editComponentLabel(link);
+    return label ? `change it with ${label}, or Detach` : 'change its file, or Detach';
+}
+
+// Edit component: a library component made editable here, a file opened in a window of its own.
+async function editLinkedComponent(definition) {
+    if (!definition?.link) return;
     if (definition.link.kind === 'library') {
         // Edited here, written back when saved: one window owns the library entry for as long as it is being edited.
         definition.link.editing = true;
@@ -23724,7 +23800,7 @@ $('#componentLinkEdit').addEventListener('click', async () => {
     } catch (error) {
         $('#statusText').textContent = `${definition.link.fileName} could not be opened: ${friendlyError(error)}`;
     }
-});
+}
 $('#componentLinkSave').addEventListener('click', async () => {
     const definition = linkBarDefinition();
     if (!definition?.link.editing) return;
@@ -23967,6 +24043,10 @@ function renderSubsystemComponent(subsystem, locked) {
     $('#subsystemMakeSeparate').disabled = locked || (uses < 2 && !linked);
     $('#subsystemMakeSeparate').hidden = uses < 2 && !linked;
     $('#subsystemMakeSeparate').textContent = linked ? 'Detach' : 'Make this one separate';
+    const openLabel = linked ? editComponentLabel(definition.link) : null;
+    $('#subsystemOpenComponent').hidden = !openLabel || Boolean(definition.link.editing);
+    $('#subsystemOpenComponent').textContent = openLabel ?? '';
+    $('#subsystemOpenComponent').disabled = locked && definition.link?.kind === 'library';
     $('#subsystemReplaceWithFmu').disabled = locked;
     const editable = !locked && !linked;
     $('#subsystemEditorPortList').replaceChildren(...instancePorts(document_, subsystem.id).map((port) => {
@@ -24014,7 +24094,8 @@ function renderSubsystemComponent(subsystem, locked) {
     }));
     const expose = $('#subsystemExposeParameter');
     const choices = editable ? exposableParameters(document_, subsystem.id) : [];
-    expose.replaceChildren(new Option(choices.length ? 'Choose a parameter used inside…' : 'Nothing inside to expose', ''), ...choices.map((choice, index) => new Option(choice.label, String(index))));
+    const noChoice = linked ? `Exposed in the component (${editComponentLabel(definition.link) ?? 'its file'})` : 'Nothing inside to expose';
+    expose.replaceChildren(new Option(choices.length ? 'Choose a parameter used inside…' : noChoice, ''), ...choices.map((choice, index) => new Option(choice.label, String(index))));
     expose.disabled = !choices.length;
     expose.onchange = () => {
         const choice = choices[Number(expose.value)];
@@ -24048,6 +24129,10 @@ $('#subsystemPlaceAnother').addEventListener('click', () => {
             panLabelIntoView(object);
         }
     }
+});
+$('#subsystemOpenComponent').addEventListener('click', () => {
+    const id = currentSubsystemCardId();
+    if (id !== null) editLinkedComponent(subsystemDefinitionOf(subsystemById(id)));
 });
 $('#subsystemMakeSeparate').addEventListener('click', () => {
     const id = currentSubsystemCardId();
@@ -24258,6 +24343,9 @@ function openSubsystemContextMenu(id, clientX, clientY) {
     ['#subsystemContextRename', '#subsystemContextDissolve', '#subsystemContextDelete'].forEach((selector) => { $(selector).hidden = locked; });
     const instance = subsystemById(id);
     $('#subsystemContextReplaceFmu').hidden = locked || instance?.definitionId == null || instance?.definitionKey != null;
+    // Only a file opens in a new window; a library component is edited from its card or the link bar.
+    const link = subsystemDefinitionOf(instance)?.link;
+    $('#subsystemContextOpenComponent').hidden = link?.kind === 'library' || !editComponentLabel(link);
     positionCard(menu, clientX, clientY);
 }
 
@@ -24270,6 +24358,10 @@ $('#subsystemContextRename').addEventListener('click', () => {
     $('#subsystemEditorName').select();
 });
 $('#subsystemContextReplaceFmu').addEventListener('click', () => { if (contextSubsystemId !== null) openReplaceWithFmu(contextSubsystemId); });
+$('#subsystemContextOpenComponent').addEventListener('click', () => {
+    $('#subsystemContextMenu').classList.add('hidden');
+    if (contextSubsystemId !== null) editLinkedComponent(subsystemDefinitionOf(subsystemById(contextSubsystemId)));
+});
 $('#subsystemContextDissolve').addEventListener('click', () => { if (contextSubsystemId !== null) dissolveSubsystemAction(contextSubsystemId); });
 $('#subsystemContextDelete').addEventListener('click', () => {
     if (contextSubsystemId === null) return;

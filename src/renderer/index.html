@@ -1130,6 +1130,7 @@
             <header><div><span class="contextKicker">Node</span><strong id="nodeEditorTitle">Node</strong></div><button data-close-card type="button">×</button></header>
             <nav class="cardTabs"><button class="active" data-editor-tab="equations" type="button">Equations</button><button data-editor-tab="parameters" type="button">Parameters <span class="tabCount" id="nodeParameterCount"></span></button><button data-editor-tab="details" type="button">Details</button><button data-editor-tab="results" type="button">Results</button><button data-editor-tab="numerics" type="button">Numerics</button><button data-editor-tab="appearance" type="button">Appearance</button></nav>
             <div class="resultReadOnlyNotice" data-result-readonly hidden><strong>Results mode · Model locked</strong><span>Close results to make changes.</span></div>
+            <div class="linkedReadOnlyNotice" data-linked-readonly hidden><div><strong>Linked component · read only here</strong><span data-linked-readonly-text></span></div><button type="button" data-linked-edit>Edit component</button></div>
             <div data-editor-panel="equations">
             <section>
                 <div id="nodeEditorStates"></div>
@@ -1260,6 +1261,7 @@
             <header><div><span class="contextKicker">Own part</span><strong id="sourceTermEditorTitle">Own part</strong></div><button data-close-card type="button">×</button></header>
             <nav class="cardTabs"><button class="active" data-editor-tab="equations" type="button">Equations</button><button data-editor-tab="parameters" type="button">Parameters <span class="tabCount" id="termParameterCount"></span></button></nav>
             <div class="resultReadOnlyNotice" data-result-readonly hidden><strong>Results mode · Model locked</strong><span>Close results to make changes.</span></div>
+            <div class="linkedReadOnlyNotice" data-linked-readonly hidden><div><strong>Linked component · read only here</strong><span data-linked-readonly-text></span></div><button type="button" data-linked-edit>Edit component</button></div>
             <div data-editor-panel="equations">
             <section>
                 <label class="editorField"><span>Written as</span><select id="termImplementationKind">
@@ -1294,6 +1296,7 @@
             <header><div><span class="contextKicker">Relationship</span><strong id="edgeEditorTitle">Relationship</strong></div><button data-close-card type="button">×</button></header>
             <nav class="cardTabs"><button class="active" data-editor-tab="equations" type="button">Equations</button><button data-editor-tab="parameters" type="button">Parameters <span class="tabCount" id="edgeParameterCount"></span></button><button data-editor-tab="details" type="button">Details</button><button data-editor-tab="results" type="button">Results</button><button data-editor-tab="appearance" type="button">Appearance</button></nav>
             <div class="resultReadOnlyNotice" data-result-readonly hidden><strong>Results mode · Model locked</strong><span>Close results to make changes.</span></div>
+            <div class="linkedReadOnlyNotice" data-linked-readonly hidden><div><strong>Linked component · read only here</strong><span data-linked-readonly-text></span></div><button type="button" data-linked-edit>Edit component</button></div>
             <div data-editor-panel="equations">
             <section>
                 <div id="edgeLanding" class="termLanding">
@@ -1364,8 +1367,9 @@
                 <h3>Component</h3>
                 <p id="subsystemEditorUsage" class="builderHint"></p>
                 <div class="subsystemEditorButtons">
-                    <button id="subsystemSaveFile" type="button" title="Save it as a .kjt of its own, which opens and runs alone and can be placed in other models">Save as component file…</button>
+                    <button id="subsystemSaveFile" type="button" title="Saves it as a .kjt of its own, to open alone or place in other models, and links this subsystem to it: change it afterwards with Open in new window">Save as component file…</button>
                     <button id="subsystemPlaceAnother" type="button" title="A second instance of the same component, kept identical: a change inside one reaches every one">Place another instance</button>
+                    <button id="subsystemOpenComponent" type="button" hidden>Open in new window</button>
                     <button id="subsystemMakeSeparate" type="button" title="Give this instance a component of its own, so changes to it no longer reach the others">Make this one separate</button>
                     <button id="subsystemReplaceWithFmu" type="button" title="Put an FMU exported from this component, or any FMU with its ports' names, in its place: every connection moves to the terminal of the same name, and one undo brings the instance back">Replace with its FMU…</button>
                 </div>
@@ -1693,7 +1697,8 @@
             <span class="contextKicker">Subsystem</span>
             <button id="subsystemContextOpen" type="button"><i class="primitiveIcon">▤</i><span><strong>Open subsystem</strong><small>Step inside to see and edit what it holds</small></span><b>›</b></button>
             <button id="subsystemContextRename" type="button"><i class="primitiveIcon">✎</i><span><strong>Rename subsystem</strong><small>Give it a name of its own</small></span><b>›</b></button>
-            <button id="subsystemContextSaveFile" type="button"><i class="primitiveIcon">⤓</i><span><strong>Save as component file…</strong><small>A .kjt of its own, to place in other models</small></span><b>›</b></button>
+            <button id="subsystemContextOpenComponent" type="button" hidden><i class="primitiveIcon">↗</i><span><strong>Open in new window</strong><small>Its component file, where it is changed</small></span><b>›</b></button>
+            <button id="subsystemContextSaveFile" type="button"><i class="primitiveIcon">⤓</i><span><strong>Save as component file…</strong><small>A .kjt of its own, linked to this subsystem</small></span><b>›</b></button>
             <button id="subsystemContextReplaceFmu" type="button"><i class="primitiveIcon">⇄</i><span><strong>Replace with its FMU…</strong><small>An FMU exported from it, connected the same way</small></span><b>›</b></button>
             <button id="subsystemContextDissolve" type="button"><i class="primitiveIcon">⇲</i><span><strong>Dissolve subsystem</strong><small>Put its contents in the level above, as they are</small></span><b>›</b></button>
             <hr>

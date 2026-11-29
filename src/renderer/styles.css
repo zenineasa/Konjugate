@@ -889,6 +889,8 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .subsystemLabel strong, .subsystemLabel small { display: block; }
 .subsystemLabel strong { font-size: 10px; }
 .subsystemLabel small { margin-top: 4px; color: #6fa89f; font-size: 8px; }
+.subsystemLinkTag { display: inline-block; margin-top: 4px; padding: 1px 6px; color: #8cfff5; border: 1px solid #3c8f88; border-radius: 999px; font-size: 7px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.subsystemLinkTag[hidden] { display: none; }
 .subsystemTerminal { display: flex; align-items: stretch; gap: 2px; pointer-events: none; }
 .subsystemTerminal.left { flex-direction: row-reverse; }
 .subsystemTerminal button { pointer-events: auto; color: #d9e8ec; background: rgb(17 43 51 / 94%); border: 1px dashed #4aa99f; border-radius: 6px; box-shadow: 0 8px 20px rgb(0 0 0 / 26%); cursor: pointer; user-select: none; }
@@ -1051,6 +1053,12 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .resultReadOnlyNotice[hidden] { display: none; }
 .resultReadOnlyNotice strong { color: #8fd8d1; font-size: 8px; }
 .resultReadOnlyNotice span { color: #627a82; }
+.linkedReadOnlyNotice { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 13px; background: rgb(66 201 188 / 7%); border-bottom: 1px solid #294349; font-size: 7px; }
+.linkedReadOnlyNotice[hidden] { display: none; }
+.linkedReadOnlyNotice strong { display: block; color: #8fd8d1; font-size: 8px; }
+.linkedReadOnlyNotice span { color: #8aa3ab; }
+.linkedReadOnlyNotice button { flex: none; padding: 4px 10px; color: #062a2b; background: #62e1d5; border: 0; border-radius: 4px; font-size: 8px; font-weight: 600; cursor: pointer; }
+.linkedReadOnlyNotice button[hidden] { display: none; }
 .resultModeLocked .editorCard :is(input, select, textarea, math-field, .geometrySourceButton):disabled,
 .resultModeLocked .editorCard math-field[read-only] { opacity: .55; cursor: not-allowed; }
 .editorCard [data-node-panel][hidden], .editorCard [data-edge-panel][hidden] { display: none; }

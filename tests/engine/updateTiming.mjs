@@ -1,0 +1,262 @@
+/* Copyright © 2026 Zenin Easa Panthakkalakath */
+
+// What is so today of when an Update is worked out (docs/proposals/updateTiming.md, What was measured), through the engine's own
+// run: models of one to four nodes in steps of 1 s, the serial backend, Euler node by node. Each table of the proposal is asserted
+// as it stands; a change to any of these numbers is a change to the engine's timing and must change the proposal too.
+//   - cuts in a ring: Pump's flow = head / 2 + 1 and Tank's head = flow, under each setting of the table, with whether validation
+//     warns of a ring; Tank's gauge = flow is a step late when Tank is once per step and exact with a copying node instead; a
+//     settling subsystem overrules a node in it saying oncePerStep
+//   - node programs: a = t read by a program, the program's value read by a settling Update b, at t = 4; and a ring through a node
+//     program is not found as a ring (it goes round once every two steps), which validation says (nodeProgramInRing)
+//   - fixed rounds: three nodes in a triangle, h_i <- x_i + 0.4 sum_j h_j, three rounds a step; unrolled into one Update a round it
+//     gives the three rounds at every sample with no warning, and as a ring limited to three sweeps only at the run's start
+
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawn } from 'node:child_process';
+import { encodeProjectFile } from '../../src/projectFile.mjs';
+import { decodeResultFile } from '../../src/engineProtocol.mjs';
+import { decodeValidationReport } from '../../src/reportProtocol.mjs';
+import { executionProjectDocument } from '../../src/subsystems.mjs';
+
+const root = join(import.meta.dirname, '..', '..');
+const providers = { executionMode: 'inProcess', python: { sdkPath: join(root, 'engine', 'sdk', 'python') } };
+
+function execute(executable, args) {
+    return new Promise((resolve, reject) => {
+        const child = spawn(executable, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+        let diagnostics = '';
+        child.stderr.on('data', (chunk) => { diagnostics += chunk; });
+        child.once('error', reject);
+        child.once('exit', (code) => resolve({ code, diagnostics }));
+    });
+}
+
+const appearance = { type: 'primitive', shape: 'box', color: '#2f6970' };
+const project = (nodes, edges, extra = {}) => ({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, nodes, edges, ...extra });
+const update = (id, name, symbol) => ({ id, name, symbol, initialValue: 0, unit: '', kind: 'update' });
+const node = (id, name, states, { updates, ...extra } = {}) => ({
+    id, name, position: [id * 3, 0, 0], appearance, sourceTerms: [], states, ...(updates ? { updates } : {}), ...extra
+});
+const stateBinding = (symbol, nodeId, stateId, role = 'source') => ({ symbol, kind: 'state', role, nodeId, stateId });
+// A one-way relationship whose equations set Update states: `outputs` gives each [role, stateId, mathJson].
+const edge = (id, from, to, bindings, outputs) => ({
+    id, name: `Link ${id}`, directionality: 'directed', source: { nodeId: from }, target: { nodeId: to }, parameters: [],
+    equationModel: { bindings, outputs: outputs.map(([role, stateId, mathJson]) => ({ role, stateId, mathJson, setsValue: true })) }
+});
+// A source term setting an Update state of its node.
+const ownTerm = (id, state, value) => ({ id, state: state.symbol, expression: String(value), expressionModel: { latex: String(value), output: { stateId: state.id }, mathJson: value, bindings: [] } });
+
+const executable = process.argv[2];
+if (!executable) throw new Error('Pass the konjugateEngine executable path.');
+const directory = await mkdtemp(join(tmpdir(), 'konjugateUpdateTiming-'));
+let runs = 0;
+// Validates `model` (it must be valid), runs it for `targetTime` s in steps of 1 s, and returns its samples and validation issues.
+async function run(model, targetTime = 3) {
+    const name = `run${runs++}`;
+    const inputPath = join(directory, `${name}.kjt`);
+    const reportPath = join(directory, `${name}.report`);
+    const outputPath = join(directory, `${name}.kjr`);
+    const configurationPath = join(directory, `${name}.json`);
+    await writeFile(inputPath, await encodeProjectFile(JSON.stringify(model)));
+    await writeFile(configurationPath, JSON.stringify({ name, targetTime, globalTimeStep: 1, outputInterval: 1, providers, execution: { backend: 'serial' } }));
+    const validation = await execute(executable, ['validate', inputPath, '--report', reportPath]);
+    if (validation.code !== 0) assert.fail(`Validation failed: ${validation.diagnostics}${JSON.stringify(decodeValidationReport(await readFile(reportPath).catch(() => new Uint8Array())).issues ?? '')}`);
+    const report = decodeValidationReport(await readFile(reportPath));
+    assert.equal(report.valid, true, JSON.stringify(report.issues));
+    const outcome = await execute(executable, ['run', inputPath, '--configuration', configurationPath, '--output', outputPath]);
+    assert.equal(outcome.code, 0, outcome.diagnostics);
+    const result = decodeResultFile(await readFile(outputPath));
+    const series = (stateId) => result.samples.map((sample) => sample.states.find((state) => state.stateId === stateId).value);
+    const at = (stateId, time) => series(stateId)[result.samples.findIndex((sample) => sample.time === time)];
+    return { result, series, at, issues: report.issues, codes: report.issues.map((issue) => issue.code) };
+}
+
+const within = (actual, expected, what, tolerance = 1e-9) => {
+    assert.equal(actual.length, expected.length, `${what}: ${actual} against ${expected}.`);
+    actual.forEach((value, index) => assert.ok(Math.abs(value - expected[index]) < tolerance, `${what}: ${actual} against ${expected}.`));
+};
+
+try {
+    // Cuts in a ring. Pump (1) holds flow (11), Tank (2) head (21) and gauge (22); `copy` puts a third node, Copy (3), between
+    // Tank's head and Pump, its h (31) = head once per step.
+    const ring = ({ pump, tank, copy = false, subsystem = false }) => {
+        const nodes = [
+            node(1, 'Pump', [update(11, 'Flow', 'flow')], { updates: pump }),
+            node(2, 'Tank', [update(21, 'Head', 'head'), update(22, 'Gauge', 'gauge')], { updates: tank })
+        ];
+        const edges = [edge(5, 1, 2, [stateBinding('flow', 1, 11)], [['target', 21, 'flow'], ['target', 22, 'flow']])];
+        if (copy) {
+            nodes.push(node(3, 'Copy', [update(31, 'H', 'h')], { updates: 'oncePerStep' }));
+            edges.push(edge(6, 2, 3, [stateBinding('head', 2, 21)], [['target', 31, 'head']]),
+                edge(7, 3, 1, [stateBinding('h', 3, 31)], [['target', 11, ['Add', ['Divide', 'h', 2], 1]]]));
+        } else {
+            edges.push(edge(6, 2, 1, [stateBinding('head', 2, 21)], [['target', 11, ['Add', ['Divide', 'head', 2], 1]]]));
+        }
+        const model = project(nodes, edges);
+        if (subsystem) {
+            nodes.forEach((each) => { each.subsystemId = 8; });
+            model.subsystems = [{ id: 8, name: 'Loop', parentSubsystemId: null, position: [0, 0, 0], updates: 'settle' }];
+        }
+        return model;
+    };
+    const cuts = [
+        ['Both nodes settle', { pump: 'settle', tank: 'settle' }, [2, 2, 2, 2], true],
+        ['Tank once per step', { pump: 'settle', tank: 'oncePerStep' }, [1, 1.5, 1.75, 1.875], false],
+        ['Pump once per step', { pump: 'oncePerStep', tank: 'settle' }, [0, 1, 1.5, 1.75], false],
+        ['Both once per step', { pump: 'oncePerStep', tank: 'oncePerStep' }, [0, 1, 1, 1.5], false],
+        ['Both in a settling subsystem, Tank saying oncePerStep', { tank: 'oncePerStep', subsystem: true }, [2, 2, 2, 2], true],
+        ['Both settle, through a third node that copies head once per step', { pump: 'settle', tank: 'settle', copy: true }, [1, 1.5, 1.75, 1.875], false]
+    ];
+    const cutRuns = {};
+    for (const [row, setting, flow, warned] of cuts) {
+        const outcome = cutRuns[row] = await run(ring(setting));
+        // A settling ring stops within its tolerance of its value (1.9999999999982 for 2), as tests/engine/ringSettling.mjs reads it.
+        within(outcome.series(11), flow, `${row}: flow at t = 0, 1, 2, 3`);
+        assert.equal(outcome.codes.includes('updatesRing'), warned, `${row}: ${warned ? '' : 'not '}warned of as a ring.`);
+    }
+    // The canvas flattens the subsystem onto its nodes and reads it the same way: the subsystem overrules Tank's oncePerStep.
+    within((await run(executionProjectDocument(ring({ tank: 'oncePerStep', subsystem: true })))).series(11), [2, 2, 2, 2],
+        'Flattened by the canvas, a settling subsystem overrules a node in it saying oncePerStep.');
+    // The cut is coarse: Tank once per step makes gauge, which is not in the ring, a step late; the copying node leaves it exact.
+    const late = cutRuns['Tank once per step'];
+    assert.deepEqual(late.series(22), [0, ...late.series(11).slice(0, -1)], 'Tank once per step: gauge is a step behind flow.');
+    const copied = cutRuns['Both settle, through a third node that copies head once per step'];
+    assert.deepEqual(copied.series(22), copied.series(11), 'Through a copying node: gauge is flow, exactly.');
+
+    // Node programs. Clock (1) holds a = t (11) and a Rate r (12, dr/dt = 1); a program on Middle (2) or on the relationship into it
+    // sets p (21, and q = 2 a, 22, for two outputs); Reader (3), settling, holds b (31) = the program's value. Programs in Python.
+    const program = (base, inputs, outputs, body) => `from konjugate.v2 import Input, ${base}, Output
+
+
+class Copy(${base}):
+${inputs.map((key) => `    ${key} = Input("")`).join('\n')}
+${outputs.map((key) => `    ${key} = Output("")`).join('\n')}
+
+    def evaluate(self, t, x):
+        return ${body}
+`;
+    const copyNode = program('Node', ['value'], ['copied'], 'self.outputs(copied=x.value)');
+    const nodeProgram = (bindTo, stateId) => ({
+        kind: 'python', providerApiVersion: 2, source: copyNode,
+        bindings: [{ key: 'value', kind: 'state', nodeId: bindTo[0], stateId: bindTo[1] }], outputs: [{ key: 'copied', stateId }]
+    });
+    const programs = ({ middle, middleUpdates = 'settle', readRate = false, second = false }) => {
+        const clock = node(1, 'Clock', [update(11, 'A', 'a'), { id: 12, name: 'R', symbol: 'r', initialValue: 0, unit: '', kind: 'rate' }], { updates: 'settle' });
+        clock.sourceTerms.push({ id: 13, state: 'r', expression: '1', expressionModel: { latex: '1', output: { stateId: 12 }, mathJson: 1, bindings: [] } });
+        const nodes = [clock, node(2, 'Middle', [update(21, 'P', 'p'), update(22, 'Q', 'q')], { updates: middleUpdates }),
+            node(3, 'Reader', [update(31, 'B', 'b')], { updates: 'settle' })];
+        // a = t: a relationship into Clock reading only the time.
+        const edges = [edge(54, 3, 1, [{ symbol: 't', kind: 'time' }], [['target', 11, 't']])];
+        let read = [2, 21];
+        if (middle === 'relationship') {
+            const link = edge(55, 1, 2, [], []);
+            delete link.equationModel;
+            link.implementation = {
+                kind: 'python', providerApiVersion: 2, source: program('Relationship', ['value'], ['copied'], 'x.value'),
+                bindings: [{ key: 'value', kind: 'state', nodeId: 1, stateId: 11 }], output: { role: 'target', key: 'copied', stateId: 21 }
+            };
+            edges.push(link);
+        } else if (middle === 'twoOutputs') {
+            const link = edge(55, 1, 2, [], []);
+            delete link.equationModel;
+            link.implementation = {
+                kind: 'python', providerApiVersion: 2, source: program('Node', ['value'], ['copied', 'doubled'], 'self.outputs(copied=x.value, doubled=2 * x.value)'),
+                bindings: [{ key: 'value', kind: 'state', nodeId: 1, stateId: 11 }],
+                outputs: [{ key: 'copied', role: 'target', stateId: 21 }, { key: 'doubled', role: 'target', stateId: 22 }]
+            };
+            edges.push(link);
+            read = [2, 22];
+        } else {
+            nodes[1].implementation = nodeProgram(readRate ? [1, 12] : [1, 11], 21);
+            if (second) {
+                nodes.push(node(4, 'After', [update(41, 'P2', 'p2')], { updates: 'settle', implementation: nodeProgram([2, 21], 41) }));
+                read = [4, 41];
+            }
+        }
+        edges.push(edge(56, read[0], 3, [stateBinding('v', read[0], read[1])], [['target', 31, 'v']]));
+        return project(nodes, edges);
+    };
+    // [row, setting, the program's value(s) at t = 4, b at t = 4]
+    const nodePrograms = [
+        ['A relationship program, its node settling', { middle: 'relationship' }, [4], 4],
+        ['A relationship program with two outputs, its node settling', { middle: 'twoOutputs' }, [4], 4],
+        ['A node program, its node settling', { middle: 'node' }, [3], 2],
+        ['A node program, its node once per step', { middle: 'node', middleUpdates: 'oncePerStep' }, [3], 2],
+        ['Two node programs in a row, both nodes settling', { middle: 'node', second: true }, [3, 2], 1],
+        ['A node program reading a Rate state (whose value is 4)', { middle: 'node', readRate: true }, [4], 3]
+    ];
+    for (const [row, setting, values, b] of nodePrograms) {
+        const outcome = await run(programs(setting), 4);
+        assert.equal(outcome.at(setting.readRate ? 12 : 11, 4), 4, `${row}: what the program reads is 4 at t = 4.`);
+        assert.deepEqual([outcome.at(21, 4), ...(setting.second ? [outcome.at(41, 4)] : [])], values, `${row}: the program's value at t = 4.`);
+        // The two-output program's second output is twice its input; the table gives b scaled by the same factor.
+        assert.equal(setting.middle === 'twoOutputs' ? outcome.at(31, 4) / 2 : outcome.at(31, 4), b, `${row}: b at t = 4.`);
+        if (setting.middle === 'twoOutputs') assert.equal(outcome.at(22, 4), 8, `${row}: the second output is twice its input.`);
+    }
+    // A ring through a node program: Pump's flow = head + 1 settles, and Tank's head is its node program's copy of flow. It is not
+    // found as a ring (updatesRing), and goes round once every two steps; validation says the program is in it (nodeProgramInRing).
+    const throughProgram = project([
+        node(1, 'Pump', [update(11, 'Flow', 'flow')], { updates: 'settle' }),
+        node(2, 'Tank', [update(21, 'Head', 'head')], { updates: 'settle', implementation: nodeProgram([1, 11], 21) })
+    ], [edge(6, 2, 1, [stateBinding('head', 2, 21)], [['target', 11, ['Add', 'head', 1]]])]);
+    const programRing = await run(throughProgram, 5);
+    assert.deepEqual(programRing.series(11), [1, 1, 2, 2, 3, 3], 'A ring through a node program goes round once every two steps.');
+    assert.ok(!programRing.codes.includes('updatesRing'), 'A ring through a node program is not found as a ring of settling Updates.');
+    const notes = programRing.issues.filter((issue) => issue.code === 'nodeProgramInRing');
+    assert.equal(notes.length, 1, 'Validation says, once, that a ring passes through a node program.');
+    assert.equal(notes[0].severity, 'warning');
+    assert.match(notes[0].message, /Tank's program/);
+    assert.match(notes[0].message, /Pump · Flow/);
+    assert.match(notes[0].message, /relationship program/);
+    // The same program in no ring, and a node program whose ring nothing settles, are not noted.
+    assert.ok(!(await run(programs({ middle: 'node' }), 1)).codes.includes('nodeProgramInRing'), 'A node program in a chain is not in a ring.');
+    const unsettled = structuredClone(throughProgram);
+    unsettled.nodes.forEach((each) => { each.updates = 'oncePerStep'; });
+    assert.ok(!(await run(unsettled, 1)).codes.includes('nodeProgramInRing'), 'A ring nothing in which settles goes round as it says.');
+
+    // Fixed rounds. x = 1, 2, 3; h_i <- x_i + 0.4 (h_j + h_k), three rounds from h = 0, worked out by hand.
+    const x = [1, 2, 3];
+    const rounds = [[0, 0, 0]];
+    for (let round = 1; round <= 6; ++round) {
+        const h = rounds.at(-1);
+        rounds.push(x.map((value, i) => value + 0.4 * (h[(i + 1) % 3] + h[(i + 2) % 3])));
+    }
+    const close = (actual, expected, what) => within(actual, expected, what, 1e-12);
+    const triangle = (statesPerNode, limit) => {
+        const ids = [1, 2, 3];
+        const nodes = ids.map((id) => {
+            const each = node(id, `Node ${id}`, Array.from({ length: statesPerNode }, (_, round) => update(id * 10 + round + 1, `H${round + 1}`, `h${round + 1}`)),
+                { updates: 'settle', ...(limit ? { updatesLimit: limit } : {}) });
+            each.sourceTerms = each.states.map((state, round) => ownTerm(500 + id * 10 + round, state, x[id - 1]));
+            return each;
+        });
+        const edges = [];
+        for (const from of ids) for (const to of ids) {
+            if (from === to) continue;
+            // Unrolled, round k + 1 of `to` reads round k of `from`; as a ring, h reads h.
+            const reads = statesPerNode === 1 ? [[from * 10 + 1, to * 10 + 1]] : [[from * 10 + 1, to * 10 + 2], [from * 10 + 2, to * 10 + 3]];
+            edges.push(edge(200 + from * 10 + to, from, to, reads.map(([stateId], k) => stateBinding(`v${k}`, from, stateId)),
+                reads.map(([, stateId], k) => ['target', stateId, ['Multiply', 0.4, `v${k}`]])));
+        }
+        return project(nodes, edges);
+    };
+    const unrolled = await run(triangle(3), 3);
+    for (let index = 0; index < unrolled.result.samples.length; ++index) {
+        for (const round of [1, 2, 3]) close([1, 2, 3].map((id) => unrolled.series(id * 10 + round)[index]), rounds[round], `Unrolled, round ${round} at sample ${index}`);
+    }
+    assert.ok(!unrolled.codes.includes('updatesRing'), 'Unrolled, the rounds have no cycle and are not warned of.');
+    assert.deepEqual(unrolled.result.stabilityFindings, [], 'Unrolled, the rounds settle in one pass.');
+    const limited = await run(triangle(1, 3), 3);
+    const hAt = (index) => [1, 2, 3].map((id) => limited.series(id * 10 + 1)[index]);
+    close(hAt(0), rounds[3], 'A ring limited to three sweeps, at the run\'s start');
+    close(hAt(1), rounds[6], 'A ring limited to three sweeps, the next step: rounds four to six');
+    assert.ok(limited.codes.includes('updatesRing'), 'The ring is warned of as a ring.');
+    assert.equal(limited.result.stabilityFindings.length, 1);
+    assert.equal(limited.result.stabilityFindings[0].code, 'ringDidNotSettle', 'A ring limited to three sweeps is reported as not settled.');
+    console.log('updateTiming: cuts in a ring, node programs and fixed rounds give the numbers the proposal measured.');
+} finally {
+    await rm(directory, { recursive: true, force: true });
+}

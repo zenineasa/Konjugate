@@ -115,7 +115,7 @@ import { remapIds, createGraphFragment, remapGraphFragment, validateGraphFragmen
 import { parseSectionPath, sectionPaths, sectionPathText, sectionTree } from '../librarySections.mjs';
 import { buildUserComponentTemplate, buildUserTemplate, UnstorableSelectionError } from '../userLibrary.mjs';
 import { nodeFromDocument, nodeToDocument, relationshipFromDocument, relationshipToDocument, subsystemToDocument } from '../modelCodec.mjs';
-import { nodeUpdates, sayKinds, sayKindsAlike, saysKinds, settlingSubsystems, stateKinds, termsReachingStates } from '../ratesAndUpdates.mjs';
+import { nodeProgramUpdates, nodeUpdates, sayKinds, sayKindsAlike, saysKinds, settlingSubsystems, stateKinds, termsReachingStates } from '../ratesAndUpdates.mjs';
 import { displaySymbols, displaySymbolsToStored, foldedName, foldStates, mergeOwnParts, parameterForSymbol, readerLatexToStored, relationshipLatexInReaderNames, renameSymbols, shortNames, signedPart, stateInReaderNames, symbolsToAddAsParameters } from '../stateEquations.mjs';
 import { nodeSnapshotExcludedKeys, relationshipSnapshotExcludedKeys, snapshotDefinition, snapshotFields } from '../modelDefinition.mjs';
 import {
@@ -3914,8 +3914,15 @@ function renderNodeUpdatesSetting(definition, equations) {
         : !equations.explicit
         ? 'This model does not say which states are rates and which are updates, so every node\'s updates settle within the step, as before. Choosing once per step here makes it say them, without changing its numbers.'
         : updates === 'settle'
-            ? 'Its updates read each other as worked out in the same step: a chain of them settles in one pass, and a ring is worked out again and again until it settles, up to the number of sweeps below.'
+            ? 'The updates its equations and relationships set read each other as worked out in the same step: a chain of them settles in one pass, and a ring is worked out again and again until it settles, up to the number of sweeps below.'
             : 'Each update is worked out once, after the step, from the values at its start: an update reading another reads it a step back, so their order never matters and a ring goes round once a step.';
+    // Settling does not cover a node program's values (docs/proposals/updateTiming.md, Node programs): said where settling is chosen.
+    const programSetsUpdates = updates === 'settle' && nodeProgramUpdates(definition, equations.kinds).length > 0;
+    $('#editNodeUpdatesProgramHint').hidden = !programSetsUpdates;
+    $('#editNodeUpdatesProgramHint').textContent = !programSetsUpdates ? ''
+        : `Settling does not cover this node's program: it works its values out from those at the start of the step${definition.implementation.providerApiVersion === 2
+            ? ' and they are set after the step\'s updates, so an update it reads is a step late, and an update reading its values is another step late'
+            : ', so an update it reads is a step late'}. To have the calculation settle, write it as a relationship program instead: one node gathering its inputs, another holding its outputs.`;
 }
 
 

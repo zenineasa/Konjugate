@@ -28,6 +28,7 @@ await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'inProcessPr
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'algebraicSnapshotContract.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'ringSettling.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'updateChainAcrossNodes.mjs'), executable]);
+await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'updateTiming.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'continuousTimeDrift.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'causalInferenceCommitAndRun.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'postRunStabilityDiagnostics.mjs'), executable]);

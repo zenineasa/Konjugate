@@ -453,6 +453,86 @@ void validateAlgebraicRelationship(ValidationResult& result, const boost::proper
     }
 }
 
+// A node program's outputs into Update states are worked out from the values at the start of the step and set after the update phase,
+// whatever its node's `updates` says (applyProgramUpdates in executionPlan.cpp): they do not settle, so a ring of settling Updates that
+// passes through one is not swept as a ring, and goes round more slowly than once a step (docs/proposals/updateTiming.md, Node programs).
+// Said once for each node whose program is in such a ring: a cycle from one of its program's outputs back to one of its inputs, through
+// at least one settling step (a ring no part of which settles goes round as its nodes say).
+template <typename Label, typename List>
+void addNodeProgramRings(ValidationResult& result, const ExecutionPlan& plan,
+                         const std::unordered_map<std::string, const boost::property_tree::ptree*>& nodesById, const Label& label, const List& list) {
+    struct Link { std::size_t to; bool settles; };
+    std::unordered_map<std::size_t, std::vector<Link>> links;
+    // Each node program's links, read -> written, by node.
+    std::vector<std::pair<const NodeExecutionPlan*, std::vector<std::pair<std::size_t, std::size_t>>>> programs;
+    for (const auto& node : plan.nodes) {
+        if (!node.nodeProvider) continue;
+        std::vector<std::pair<std::size_t, std::size_t>> programLinks;
+        for (const auto& output : node.nodeProvider->outputs) {
+            if (!output.setsValue || output.stateIndex >= node.stateIndexes.size()) continue;
+            const auto written = node.stateIndexes[output.stateIndex];
+            for (const auto& binding : node.nodeProvider->bindings) {
+                if (binding.source == BindingSource::localState && binding.valueIndex < node.stateIndexes.size()) {
+                    programLinks.emplace_back(node.stateIndexes[binding.valueIndex], written);
+                } else if (binding.source == BindingSource::synchronizationSnapshot) {
+                    programLinks.emplace_back(binding.valueIndex, written);
+                }
+            }
+        }
+        if (programLinks.empty()) continue;
+        for (const auto& [read, written] : programLinks) links[read].push_back({written, false});
+        programs.emplace_back(&node, std::move(programLinks));
+    }
+    if (programs.empty()) return;
+    for (const auto& group : plan.settleGroups) {
+        for (const auto stepIndex : group.steps) {
+            const auto& step = plan.updateSteps.at(stepIndex);
+            for (const auto read : step.reads) links[read].push_back({step.writes, true});
+        }
+    }
+    for (const auto& [node, programLinks] : programs) {
+        std::vector<std::size_t> ring;
+        for (const auto& [read, written] : programLinks) {
+            // From the program's output back to what it reads, having passed a settling step: a search over (state, settled yet).
+            const auto key = [](std::size_t state, bool settled) { return state * 2 + (settled ? 1 : 0); };
+            std::unordered_map<std::size_t, std::size_t> from{{key(written, false), key(written, false)}};
+            std::vector<std::size_t> queue{key(written, false)};
+            std::optional<std::size_t> reached;
+            for (std::size_t next = 0; next < queue.size() && !reached; ++next) {
+                const auto current = queue[next];
+                const auto found = links.find(current / 2);
+                if (found == links.end()) continue;
+                for (const auto& link : found->second) {
+                    const auto onward = key(link.to, (current % 2) || link.settles);
+                    if (!from.emplace(onward, current).second) continue;
+                    if (onward == key(read, true)) { reached = onward; break; }
+                    queue.push_back(onward);
+                }
+            }
+            if (!reached) continue;
+            for (auto at = *reached;; at = from.at(at)) {
+                ring.insert(ring.begin(), at / 2);
+                if (at == key(written, false)) break;
+            }
+            break;
+        }
+        if (ring.empty()) continue;
+        std::vector<std::string> names;
+        for (const auto stateIndex : ring) {
+            const auto name = label(std::to_string(plan.stateIds.at(stateIndex)));
+            if (std::find(names.begin(), names.end(), name) == names.end()) names.push_back(name);
+        }
+        const auto nodeId = std::to_string(node->nodeId);
+        const auto found = nodesById.find(nodeId);
+        const auto nodeName = found == nodesById.end() ? std::string("A node") : value(*found->second, "name");
+        add(result, "nodeProgramInRing", "warning", nodeName + "'s program is in a ring of values set from each other: " + list(names) + ". A node "
+            "program's values into Updates are worked out from the values at the start of the step, whatever its node's Updates setting says, "
+            "so they do not settle with the Updates around them: the ring is not worked out within the step, and goes round at most once a "
+            "step. To have it settle, write the calculation as a relationship program (one node gathering its inputs, another holding its "
+            "outputs) or as equations.", "node", nodeId, "numerics");
+    }
+}
+
 ValidationResult validateModel(const boost::property_tree::ptree& document) {
     ValidationResult result;
     if (value(document, "format") != "konjugate" || document.get<int>("version", 0) != 1) {
@@ -1368,7 +1448,7 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
     }
     // A ring of Updates in settling nodes is valid, and swept each step until it settles or reaches its limit: said here, once
     // per ring, so its cost, and a ring that never settles, are no surprise when the run warns.
-    const bool hasUpdates = !termValueStateIds.empty() || !relationshipStateIds.empty() ||
+    const bool hasUpdates = !termValueStateIds.empty() || !relationshipStateIds.empty() || !programValueStateIds.empty() ||
         std::any_of(declaredKinds.begin(), declaredKinds.end(), [](const auto& entry) { return entry.second == "update"; });
     if (hasUpdates && std::none_of(result.issues.begin(), result.issues.end(), [](const auto& item) { return item.severity == "error"; })) {
         try {
@@ -1388,6 +1468,7 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                     std::to_string(group.limit) + " times. If it has no settled value the run carries on and says so. To have the ring "
                     "go round once a step instead, let its nodes update once per step.", "node", owner(firstState), "numerics");
             }
+            addNodeProgramRings(result, *compiledPlan, nodesById, label, list);
         } catch (const std::exception&) {
             // Reported above, or not this check's to report.
         }

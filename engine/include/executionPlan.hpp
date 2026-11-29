@@ -518,7 +518,8 @@ struct UpdateStep {
     UpdateStepKind kind = UpdateStepKind::relationshipOutput;
     std::size_t node = 0;
     std::size_t index = 0;
-    // The state it adds its value to, and the states it reads (those its equation uses; every one a program binds).
+    // The state it adds its value to, and the states it reads (those its equation uses; every one a program binds) among those the
+    // update phase or a node program sets.
     std::size_t writes = 0;
     std::vector<std::size_t> reads;
 };

@@ -143,6 +143,16 @@ export function nodeUpdates(node, explicit, subsystems = []) {
     };
 }
 
+// The states a node's program sets the value of, its outputs into Updates, as ids. Settling does not cover them, whatever the
+// node's Updates say: a node program works its values out from those at the start of the step, and one in the current format
+// sets them after the update phase, so they are a step late going in and another coming out (docs/proposals/updateTiming.md,
+// Node programs). Empty for a node with no program, or one giving only rates. `kinds` is stateKinds' map.
+export function nodeProgramUpdates(node, kinds) {
+    return (node?.implementation?.outputs ?? [])
+        .filter((output) => output.setsValue === true || kinds.get(Number(output.stateId))?.kind === 'update')
+        .map((output) => Number(output.stateId));
+}
+
 // The same model, saying its kinds: every state its kind as the engine reads it now, every node that holds an Update
 // settling (the numbers stay as they were), and a source term's `setsValue` dropped (an Update's terms set its value by
 // being its terms). A relationship's several equations and a program's outputs keep theirs: those still say it. Mutates

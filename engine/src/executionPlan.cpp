@@ -1052,7 +1052,15 @@ void buildUpdatePhase(ExecutionPlan& plan) {
     for (const auto& node : plan.nodes) {
         for (const auto* tasks : {&node.algebraicTasks, &node.valueTerms}) for (const auto& task : *tasks) written.insert(node.stateIndexes.at(task.outputStateIndex));
     }
-    // A term's reads among the states the phase sets: every state a program binds, only those an equation uses.
+    // What a step's reads are kept among: the states the phase sets, and those a node program sets after it (applyProgramUpdates),
+    // which no step writes, so they order nothing here; they are kept so that validation can follow a ring through a node program
+    // (nodeProgramInRing).
+    auto readable = written;
+    for (const auto& node : plan.nodes) {
+        if (!node.nodeProvider) continue;
+        for (const auto& output : node.nodeProvider->outputs) if (output.setsValue) readable.insert(node.stateIndexes.at(output.stateIndex));
+    }
+    // A term's reads among those states: every state a program binds, only those an equation uses.
     const auto readsOf = [&](const NodeExecutionPlan& node, const ContributionTask& task) {
         std::vector<std::size_t> reads;
         for (std::size_t index = 0; index < task.bindings.size(); ++index) {
@@ -1061,11 +1069,11 @@ void buildUpdatePhase(ExecutionPlan& plan) {
             std::size_t state = none;
             if (binding.source == BindingSource::localState) state = node.stateIndexes.at(binding.valueIndex);
             else if (binding.source == BindingSource::synchronizationSnapshot) state = binding.valueIndex;
-            if (state != none && written.contains(state)) reads.push_back(state);
+            if (state != none && readable.contains(state)) reads.push_back(state);
         }
         return reads;
     };
-    const auto outputReads = algebraicOutputReads(plan, written);
+    const auto outputReads = algebraicOutputReads(plan, readable);
     for (std::size_t index = 0; index < plan.algebraicOutputs.size(); ++index) {
         const auto state = plan.algebraicOutputs[index].outputStateIndex;
         plan.updateSteps.push_back({UpdateStepKind::relationshipOutput, nodeOfState.at(state), index, state, outputReads[index]});

@@ -2,7 +2,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nodeUpdates, sayKinds, sayKindsAlike, saysKinds, settlingSubsystems, stateKinds, termsReachingStates, withoutKinds } from '../src/ratesAndUpdates.mjs';
+import { nodeProgramUpdates, nodeUpdates, sayKinds, sayKindsAlike, saysKinds, settlingSubsystems, stateKinds, termsReachingStates, withoutKinds } from '../src/ratesAndUpdates.mjs';
 import { nodeFromDocument, nodeToDocument } from '../src/modelCodec.mjs';
 
 // A tank whose level is a rate (an inflow term, and a bidirectional pipe to a second tank), a level gauge whose reading is set
@@ -172,4 +172,19 @@ test('an Update nothing reaches is written as a state nothing changes, however i
     const back = withoutKinds(nodes, []);
     assert.equal(back.reason, undefined, 'An input held by a host is not refused.');
     assert.deepEqual(back.nodes[0].states, [{ id: 2, name: 'Setpoint', symbol: 'setpoint', initialValue: 20 }]);
+});
+
+test('a node program\'s outputs into Updates are found, which settling does not cover', () => {
+    const node = {
+        id: 1, name: 'Heater', sourceTerms: [],
+        states: [{ id: 11, name: 'Temperature', symbol: 'temperature', kind: 'rate' }, { id: 12, name: 'Power', symbol: 'power', kind: 'update' }],
+        implementation: { kind: 'python', providerApiVersion: 2, outputs: [{ key: 'heating', stateId: 11 }, { key: 'power', stateId: 12 }] }
+    };
+    assert.deepEqual(nodeProgramUpdates(node, stateKinds([node], [])), [12], 'An output into an Update state, by its kind.');
+    const older = { ...node, states: node.states.map(({ kind, ...state }) => state),
+        implementation: { ...node.implementation, providerApiVersion: 1, outputs: [{ key: 'heating', stateId: 11 }, { key: 'power', stateId: 12, setsValue: true }] } };
+    assert.deepEqual(nodeProgramUpdates(older, stateKinds([older], [])), [12], 'In a file that says no kinds, by its setsValue.');
+    const ratesOnly = { ...node, implementation: { ...node.implementation, outputs: [{ key: 'heating', stateId: 11 }] } };
+    assert.deepEqual(nodeProgramUpdates(ratesOnly, stateKinds([ratesOnly], [])), [], 'A program giving only rates sets no Update.');
+    assert.deepEqual(nodeProgramUpdates({ id: 2, states: [] }, new Map()), [], 'A node with no program.');
 });

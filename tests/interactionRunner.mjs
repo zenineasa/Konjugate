@@ -1944,7 +1944,8 @@ export async function runInteractionTests(driver) {
         await waitFor(forkWindow, `!document.querySelector('#assistantPanel')?.hidden && !document.querySelector('#assistantForkNote').hidden`, 'The new window did not open the fork.', 15000);
         assert.equal(await evaluate(forkWindow, `document.querySelector('#assistantPrompt').value`), 'Add a heat sink connected to the battery.', 'The request to edit was not in the prompt.');
         assert.equal(await evaluate(forkWindow, `window.konjugateAssistant.getTurnHistory().length`), 0, 'Editing a turn forks from the turn before it.');
-        assert.ok(await evaluate(forkWindow, `document.querySelectorAll('.node-label-container').length > 0 && [...document.querySelectorAll('.node-label-container')].every((label) => !label.textContent.includes('Heat sink'))`), 'The new window does not hold the model as it was before that turn.');
+        // The new window draws its canvas's labels a moment after its panel opens.
+        await waitFor(forkWindow, `document.querySelectorAll('.node-label-container').length > 0 && [...document.querySelectorAll('.node-label-container')].every((label) => !label.textContent.includes('Heat sink'))`, 'The new window does not hold the model as it was before that turn.');
         driver.answerNextDialog({ button: 'Discard changes' });
         await forkWindow.close();
         driver.clearDialogAnswers();

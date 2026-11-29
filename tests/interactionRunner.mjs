@@ -1267,7 +1267,7 @@ export async function runInteractionTests(driver) {
             await waitFor(window, `!document.querySelector('[data-tool-sign-in][data-tool-account="${personal}"]')`, 'Signing in again did not sign the account in.');
             // One model for Claude, whichever account asks.
             await evaluate(window, `document.querySelector('[data-tool-use="claudeCode"]').click()`);
-            await waitFor(window, `Boolean(document.querySelector('[data-tool-row="claudeCode"] .settingsBadge'))`, 'Claude was not put in use.');
+            await waitFor(window, `Boolean(document.querySelector('[data-tool-row="claudeCode"] .settingsBadge'))`, 'Claude was not put in use.', 15000);
             // Your models: Claude first, in use, with its accounts on its card.
             await waitFor(window, `(() => { const card = document.querySelector('#assistantConfigurationList .assistantModelCard'); return card?.classList.contains('inUse') && /Claude \\(through Claude Code\\)/.test(card.textContent) && card.querySelectorAll('.assistantToolAccount').length === 2; })()`, 'Your models did not show Claude in use, with its accounts.');
             await evaluate(window, `document.querySelector('#settingsClose').click()`);

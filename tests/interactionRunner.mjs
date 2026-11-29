@@ -8981,6 +8981,13 @@ export async function runInteractionTests(driver) {
             await evaluate(bundleWindow, `document.querySelector('[data-template-id="${id}"]').click()`);
         }
         await waitFor(bundleWindow, `document.querySelectorAll('.objectLabel').length >= 3`, 'The three node templates were not placed.');
+        // The status counts the selection as Shift-click adds a node and takes it away again (issue #3: it kept the old count).
+        const shiftClickMotor = `[...document.querySelectorAll('.objectLabel')].find((label) => label.querySelector('strong')?.textContent === 'Motor').dispatchEvent(new PointerEvent('pointerdown', { button: 0, shiftKey: true, bubbles: true }))`;
+        const statusText = `document.querySelector('#statusText').textContent`;
+        await evaluate(bundleWindow, shiftClickMotor);
+        assert.equal(await evaluate(bundleWindow, statusText), '2 nodes selected');
+        await evaluate(bundleWindow, shiftClickMotor);
+        assert.equal(await evaluate(bundleWindow, statusText), '1 node selected', 'Deselecting with Shift-click must update the selection count.');
         await evaluate(bundleWindow, `document.querySelector('[data-action="select-all"]').click()`);
         await evaluate(bundleWindow, `document.querySelector('[data-template-id="batteryMotorDrive"]').click()`);
         await waitFor(bundleWindow, `${edgeCount} === 3`, 'The bundle did not create its three edges.');

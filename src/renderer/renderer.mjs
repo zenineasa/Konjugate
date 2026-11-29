@@ -3012,6 +3012,17 @@ function selectSubsystem(id) {
     if (activeResult) window.addons.publishEvent('selection.change', null);
 }
 
+// The status line's selection count. A Shift-click always shows it; any other change rewrites it only while it is
+// the line shown, so a count never outlives the selection it described and other messages are left alone.
+const selectionCountPattern = /^(\d+ nodes? selected|No nodes selected)$/;
+function showSelectionCount({ always = false } = {}) {
+    if (activeResult) return;
+    const status = $('#statusText');
+    if (!always && selectedNodeIds.size < 2 && !selectionCountPattern.test(status.textContent)) return;
+    const count = selectedNodeIds.size;
+    status.textContent = count ? `${count} node${count === 1 ? '' : 's'} selected` : 'No nodes selected';
+}
+
 function selectNode(node, { additive = false } = {}) {
     if (!node?.visible) return;
     selectedSubsystemId = null;
@@ -3037,7 +3048,7 @@ function selectNode(node, { additive = false } = {}) {
         if (selectedNode) transformControls.attach(selectedNode);
         else transformControls.detach();
     }
-    if (!activeResult && selectedNodeIds.size > 1) $('#statusText').textContent = `${selectedNodeIds.size} nodes selected`;
+    showSelectionCount({ always: additive });
     if (activeResult) window.addons.publishEvent('selection.change', selectedNodeIds.size === 1 ? selectedNode?.userData.id : null);
 }
 
@@ -3048,6 +3059,7 @@ function selectRelationship(relationship) {
     selectedRelationship = relationship;
     updateSelectionOutline();
     updateRelationshipSelection();
+    showSelectionCount();
     if (activeResult) window.addons.publishEvent('selection.change', null);
 }
 
@@ -3059,6 +3071,7 @@ function clearSelection() {
     updateSelectionOutline();
     updateRelationshipSelection();
     transformControls.detach();
+    showSelectionCount();
     if (activeResult) window.addons.publishEvent('selection.change', null);
 }
 
@@ -3068,7 +3081,6 @@ function selectAllNodes() {
     if (!nodes.length) return;
     clearSelection();
     nodes.forEach((node) => selectNode(node, { additive: true }));
-    $('#statusText').textContent = `${selectedNodeIds.size} node${selectedNodeIds.size === 1 ? '' : 's'} selected`;
 }
 
 function clearWaypointHandles(relationshipId) {

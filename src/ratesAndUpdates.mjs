@@ -408,3 +408,176 @@ export function cutRingWithPreviousStep(document, cut, allocateId) {
     }
     return document;
 }
+
+// The symbols a MathJSON expression names, as strings.
+const symbolsIn = (expression, found = new Set()) => {
+    if (typeof expression === 'string') found.add(expression);
+    else if (Array.isArray(expression)) expression.slice(1).forEach((operand) => symbolsIn(operand, found));
+    return found;
+};
+
+// Which of an equation's bindings it reads: those its expression, or a definition it may use, names.
+function equationReads(bindings = [], expressions = [], definitions = []) {
+    const used = new Set();
+    expressions.forEach((expression) => symbolsIn(expression, used));
+    (definitions ?? []).forEach((definition) => symbolsIn(definition.mathJson, used));
+    return bindings.filter((binding) => used.has(binding.symbol));
+}
+
+// What is read a step late (docs/proposals/updateTiming.md, What each read sees, and change 4), as the engine works it out:
+//   - `reads`: every read of a state or the time by a term setting an Update, or by a program, [{ stateId (what it sets),
+//     readStateId (null for the time), steps (0 or 1), why, term: { type, nodeId, edgeId?, termId? }, rate? }]. A term
+//     setting a Rate (and a program in the older format or an FMU, which advances over the step) reads every Update as it
+//     was at the start of the step and holds it: those reads say `rate: true` and are a step late, kept apart (open question 3).
+//   - `behind`: by state id, how many steps an Update is behind, { steps, from } -- the longest path of late reads to it that
+//     goes round no ring, from the state the path starts at -- or { ring: true } for a state in a ring that goes round once a
+//     step (at least one of its reads late). A state behind by nothing is left out.
+// A once-per-step Update reads every Update as it was at the start of the step; a settling one reads once-per-step and
+// settling Updates as worked out in the step; a node program's value is worked out from the start of the step and set after
+// it, so it is a step late to every reader, and a node program reads every Update a step late. Rates and the time are read as
+// at the end of the step by every Update and program.
+export function lateReads(document) {
+    const nodes = (document.nodes ?? []).filter(enabled);
+    const nodesById = new Map(nodes.map((node) => [node.id, node]));
+    const explicit = saysKinds(nodes);
+    const edges = (document.edges ?? []).filter((edge) => enabled(edge)
+        && nodesById.has(endpoint(edge, 'source').nodeId) && nodesById.has(endpoint(edge, 'target').nodeId));
+    const kinds = stateKinds(nodes, edges);
+    const ownerOf = new Map(nodes.flatMap((node) => (node.states ?? []).map((state) => [Number(state.id), node])));
+    const stateName = (stateId) => {
+        const node = ownerOf.get(Number(stateId));
+        const state = node?.states.find((candidate) => Number(candidate.id) === Number(stateId));
+        return `${nodeName(node)} · ${state?.name ?? state?.label ?? stateId}`;
+    };
+    const settles = new Set(nodes.filter((node) => nodeUpdates(node, explicit, document.subsystems ?? []).updates === 'settle').map((node) => node.id));
+    const currentProgram = (node) => Boolean(node.implementation) && node.implementation.kind !== 'fmi' && Number(node.implementation.providerApiVersion) === 2;
+    // What sets each Update: a node program (current or older), or equations and relationship programs.
+    const setByProgram = new Map();
+    for (const node of nodes) {
+        for (const output of node.implementation?.outputs ?? []) {
+            if (kinds.get(Number(output.stateId))?.kind === 'update' || output.setsValue === true || node.implementation.kind === 'fmi') {
+                setByProgram.set(Number(output.stateId), currentProgram(node) ? 'program' : 'olderProgram');
+            }
+        }
+    }
+    const readKind = (stateId) => {
+        if (stateId === null) return 'time';
+        if (setByProgram.has(stateId)) return setByProgram.get(stateId);
+        if (kinds.get(stateId)?.kind !== 'update') return 'rate';
+        return settles.has(ownerOf.get(stateId)?.id) ? 'settle' : 'once';
+    };
+    const reads = [];
+    // `writer`: 'once', 'settle', 'program' (a node program in the current format), or 'rate' (a Rate's terms, an older program).
+    const add = (stateId, writer, term, bindings) => {
+        for (const binding of bindings) {
+            if (binding.kind !== 'state' && binding.kind !== 'time') continue;
+            const readStateId = binding.kind === 'time' ? null : Number(binding.stateId);
+            if (readStateId !== null && !ownerOf.has(readStateId)) continue;
+            const read = readKind(readStateId);
+            let steps = 0;
+            let why = '';
+            const owner = nodeName(ownerOf.get(stateId) ?? nodesById.get(term.nodeId));
+            if (read === 'time' || read === 'rate' || read === 'olderProgram') steps = 0;
+            else if (writer === 'rate') { steps = 1; why = `a step back: a rate reads every update as it was at the start of the step`; }
+            else if (read === 'program') { steps = 1; why = `a step back: ${nodeName(ownerOf.get(readStateId))}'s program sets its values after the step`; }
+            else if (writer === 'program') { steps = 1; why = `a step back: ${owner}'s program reads the values at the start of the step`; }
+            else if (writer === 'once') { steps = 1; why = `a step back: ${owner} works its updates out once per step`; }
+            reads.push({ stateId, readStateId, steps, why, term, ...(writer === 'rate' ? { rate: true } : {}) });
+        }
+    };
+    const writerOf = (stateId) => (kinds.get(stateId)?.kind === 'update' ? (settles.has(ownerOf.get(stateId)?.id) ? 'settle' : 'once') : 'rate');
+    for (const node of nodes) {
+        for (const term of node.sourceTerms ?? []) {
+            const stateId = sourceTermStateId(node, term);
+            if (stateId == null) continue;
+            const bindings = term.implementation ? term.implementation.bindings ?? []
+                : equationReads(term.expressionModel?.bindings, [term.expressionModel?.mathJson], term.expressionModel?.definitions);
+            add(Number(stateId), writerOf(Number(stateId)), { type: 'sourceTerm', nodeId: node.id, termId: term.id }, bindings);
+        }
+        if (node.implementation?.outputs?.length) {
+            const writer = currentProgram(node) ? 'program' : 'rate';
+            for (const output of node.implementation.outputs) {
+                const stateId = Number(output.stateId);
+                const outputWriter = setByProgram.has(stateId) ? writer : 'rate';
+                add(stateId, outputWriter, { type: 'program', nodeId: node.id }, node.implementation.bindings ?? []);
+            }
+        }
+    }
+    for (const edge of edges) {
+        for (const [stateId, terms] of termsReachingStates(nodes, [edge])) {
+            const mine = terms.filter((term) => term.type === 'relationship' && term.edgeId === edge.id);
+            for (const term of mine) {
+                let bindings;
+                if (edge.implementation) bindings = edge.implementation.bindings ?? [];
+                else if (Array.isArray(edge.equationModel?.outputs)) bindings = equationReads(edge.equationModel.bindings, [edge.equationModel.outputs[term.outputIndex]?.mathJson], edge.equationModel.definitions);
+                else bindings = equationReads(edge.equationModel?.bindings, [edge.equationModel?.mathJson], edge.equationModel?.definitions);
+                add(stateId, writerOf(stateId), { type: 'relationship', nodeId: term.nodeId, edgeId: edge.id }, bindings);
+            }
+        }
+    }
+    // How far behind: over reads between Updates (and of a node program's values), longest path of late reads, rings set aside.
+    const between = reads.filter((read) => !read.rate && read.readStateId !== null && kinds.get(read.stateId)?.kind === 'update' && kinds.get(read.readStateId)?.kind === 'update');
+    const into = new Map();
+    for (const read of between) {
+        if (!into.has(read.stateId)) into.set(read.stateId, []);
+        into.get(read.stateId).push(read);
+    }
+    // Strongly connected sets, by iterative Tarjan over "read -> state it is read into".
+    const out = new Map();
+    for (const read of between) {
+        if (!out.has(read.readStateId)) out.set(read.readStateId, []);
+        out.get(read.readStateId).push(read.stateId);
+    }
+    const order = new Map(); const low = new Map(); const onStack = new Set(); const stack = []; const component = new Map();
+    let visited = 0;
+    const vertices = new Set([...into.keys(), ...out.keys()]);
+    for (const root of vertices) {
+        if (order.has(root)) continue;
+        const calls = [[root, out.get(root) ?? [], 0]];
+        order.set(root, visited); low.set(root, visited++); stack.push(root); onStack.add(root);
+        while (calls.length) {
+            const call = calls.at(-1);
+            const at = call[0];
+            if (call[2] < call[1].length) {
+                const to = call[1][call[2]++];
+                if (!order.has(to)) { order.set(to, visited); low.set(to, visited++); stack.push(to); onStack.add(to); calls.push([to, out.get(to) ?? [], 0]); }
+                else if (onStack.has(to)) low.set(at, Math.min(low.get(at), order.get(to)));
+                continue;
+            }
+            if (low.get(at) === order.get(at)) {
+                let member;
+                do { member = stack.pop(); onStack.delete(member); component.set(member, at); } while (member !== at);
+            }
+            calls.pop();
+            if (calls.length) low.set(calls.at(-1)[0], Math.min(low.get(calls.at(-1)[0]), low.get(at)));
+        }
+    }
+    const behind = new Map();
+    const lateRing = new Set();
+    for (const read of between) {
+        if (component.get(read.stateId) === component.get(read.readStateId) && read.steps > 0) lateRing.add(component.get(read.stateId));
+    }
+    const memo = new Map();
+    const pending = new Set();
+    const behindOf = (stateId) => {
+        if (memo.has(stateId)) return memo.get(stateId);
+        if (pending.has(stateId)) return { steps: 0, from: stateId };
+        pending.add(stateId);
+        let best = { steps: 0, from: stateId };
+        for (const read of into.get(stateId) ?? []) {
+            if (component.get(read.readStateId) === component.get(stateId)) continue;
+            const upstream = behindOf(read.readStateId);
+            const steps = upstream.steps + read.steps;
+            if (steps > best.steps) best = { steps, from: upstream.steps ? upstream.from : read.readStateId };
+        }
+        pending.delete(stateId);
+        memo.set(stateId, best);
+        return best;
+    };
+    for (const stateId of vertices) {
+        if (lateRing.has(component.get(stateId))) { behind.set(stateId, { ring: true }); continue; }
+        const found = behindOf(stateId);
+        if (found.steps > 0) behind.set(stateId, found);
+    }
+    return { reads, behind, stateName };
+}

@@ -10952,6 +10952,8 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `Boolean(${tankLabel})`, 'Tank\'s label was not on the canvas.');
         // Undo closes every card, so Tank's is opened again after it.
         const openTank = async () => {
+            // Undo draws the labels again: Tank's is there again a moment after.
+            await waitFor(window, `Boolean(${tankLabel})`, 'Tank\'s label was not on the canvas.');
             await evaluate(window, `${tankLabel}.click()`);
             await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden') && document.querySelector('#editNodeName').value === 'Tank'`, 'Tank\'s card did not open.');
             await evaluate(window, `document.querySelector('[data-editor-tab="numerics"]').click()`);
@@ -11065,6 +11067,54 @@ export async function runInteractionTests(driver) {
         const placed = (await saved()).nodes.find((node) => node.name === 'Previous step');
         assert.deepEqual([placed.updates, placed.states.map((state) => [state.symbol, state.kind])], ['oncePerStep', [['previous', 'update']]]);
         await evaluate(window, `document.querySelector('#closeComponentLibraryPanel').click()`);
+    });
+
+    await run('what is read a step late is marked under the equation and on the state\'s line, and a ring is shown on the canvas from its warning (docs/proposals/updateTiming.md, change 4)', async () => {
+        // First's a = t settles; Second's b = a is worked out once per step, so it reads a a step back. Pump and Tank settle in a ring.
+        const appearance = { type: 'primitive', shape: 'box', color: '#888888' };
+        const update = (id, name, symbol) => ({ id, name, symbol, initialValue: 0, unit: '', kind: 'update' });
+        const edge = (id, name, [from, readId, symbol], [to, setId], mathJson) => ({ id, name, directionality: 'directed', source: { nodeId: from, stateId: readId }, target: { nodeId: to, stateId: setId }, parameters: [],
+            appearance: { color: '#888888', offset: 0 }, equationModel: { bindings: [{ symbol, kind: 'state', role: 'source', nodeId: from, stateId: readId }], outputs: [{ role: 'target', stateId: setId, mathJson, setsValue: true }] } });
+        const project = {
+            format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [],
+            nodes: [
+                { id: 1, name: 'First', position: [-4, 3, 0], appearance, states: [update(11, 'A', 'a')], updates: 'settle',
+                    sourceTerms: [{ id: 101, state: 'a', expression: 't', expressionModel: { latex: 't', output: { stateId: 11 }, mathJson: 't', bindings: [{ kind: 'time', symbol: 't' }] } }] },
+                { id: 2, name: 'Second', position: [0, 3, 0], appearance, states: [update(21, 'B', 'b')], sourceTerms: [] },
+                { id: 3, name: 'Pump', position: [-2, -2, 0], appearance, states: [update(31, 'Flow', 'flow')], sourceTerms: [], updates: 'settle' },
+                { id: 4, name: 'Tank', position: [2, -2, 0], appearance, states: [update(41, 'Head', 'head')], sourceTerms: [], updates: 'settle' }
+            ],
+            edges: [edge(5, 'Copy', [1, 11, 'a'], [2, 21], 'a'), edge(6, 'Fill', [3, 31, 'flow'], [4, 41], 'flow'), edge(7, 'Back pressure', [4, 41, 'head'], [3, 31], ['Add', ['Divide', 'head', 2], 1])]
+        };
+        await evaluate(window, `window.__debugProject.load(${JSON.stringify(project)}, 'Late.kjt')`);
+        await evaluate(window, `document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'))`);
+        const label = (title) => `[...document.querySelectorAll('.objectLabel')].find((item) => item.textContent.includes(${JSON.stringify(title)}))`;
+        await waitFor(window, `Boolean(${label('Second')})`, 'Second\'s label was not on the canvas.');
+        await evaluate(window, `${label('Second')}.click()`);
+        await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden') && document.querySelector('#editNodeName').value === 'Second'`, 'Second\'s card did not open.');
+        const card = `document.querySelector('#nodeEditorStates .stateCard[data-state-id="21"]')`;
+        await waitFor(window, `Boolean(${card}?.querySelector('.lateReads'))`, 'Second\'s equation did not mark its late read.');
+        assert.equal(await evaluate(window, `${card}.querySelector('.lateReads').textContent`), 'Read a step back:↶ First · A');
+        assert.equal(await evaluate(window, `${card}.querySelector('.lateRead').title`), 'A step back: Second works its updates out once per step');
+        assert.equal(await evaluate(window, `${card}.querySelector('.stateBehind').textContent`), '· up to 1 step behind First · A');
+        await evaluate(window, `document.querySelector('#nodeEditor [data-close-card]').click()`);
+        // First, read late by nothing, is behind nothing and has no mark.
+        await evaluate(window, `${label('First')}.click()`);
+        await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden') && document.querySelector('#editNodeName').value === 'First'`, 'First\'s card did not open.');
+        assert.equal(await evaluate(window, `document.querySelectorAll('#nodeEditorStates .lateReads, #nodeEditorStates .stateBehind').length`), 0);
+        await evaluate(window, `document.querySelector('#nodeEditor [data-close-card]').click()`);
+
+        // The ring's warning: Show on canvas selects Pump and Tank.
+        await settle(window, 'validation');
+        const ringIssue = `[...document.querySelectorAll('#validationIssues .validationIssue')].find((item) => item.textContent.includes('set from each other in a ring'))`;
+        await waitFor(window, `document.querySelector('#validationSummary').dataset.validationSource === 'engine' && Boolean(${ringIssue})`, 'The ring was not warned of.', 15000);
+        if (await evaluate(window, `document.querySelector('#validationPanel').hidden`)) await evaluate(window, `document.querySelector('#validationSummary').click()`);
+        const show = `[...${ringIssue}.closest('.issueWithAction').querySelectorAll(':scope > .issueAction')].find((button) => button.textContent === 'Show on canvas')`;
+        await waitFor(window, `Boolean(${show})`, 'The ring\'s warning offers no Show on canvas.');
+        await evaluate(window, `${show}.click()`);
+        await waitFor(window, `[...document.querySelectorAll('.node-label-container.selected')].map((item) => item.textContent).join(' ').includes('Pump') && [...document.querySelectorAll('.node-label-container.selected')].length === 2`, 'Show on canvas did not select Pump and Tank.');
+        assert.ok([...(await evaluate(window, `[...document.querySelectorAll('.node-label-container.selected')].map((item) => item.textContent)`))].some((text) => text.includes('Tank')));
+        assert.match(await evaluate(window, `document.querySelector('#statusText').textContent`), /The ring: 2 nodes selected and 2 relationships drawn as selected/);
     });
 
     await run('atan2 is typed as most people write it, and the equation help lists every function', async () => {

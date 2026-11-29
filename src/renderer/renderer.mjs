@@ -115,7 +115,7 @@ import { remapIds, createGraphFragment, remapGraphFragment, validateGraphFragmen
 import { parseSectionPath, sectionPaths, sectionPathText, sectionTree } from '../librarySections.mjs';
 import { buildUserComponentTemplate, buildUserTemplate, UnstorableSelectionError } from '../userLibrary.mjs';
 import { nodeFromDocument, nodeToDocument, relationshipFromDocument, relationshipToDocument, subsystemToDocument } from '../modelCodec.mjs';
-import { cutRingWithPreviousStep, nodeProgramUpdates, nodeUpdates, ringCuts, updateRings, updatesDecidedBy, sayKinds, sayKindsAlike, saysKinds, stateKinds, termsReachingStates } from '../ratesAndUpdates.mjs';
+import { cutRingWithPreviousStep, lateReads, nodeProgramUpdates, nodeUpdates, ringCuts, updateRings, updatesDecidedBy, sayKinds, sayKindsAlike, saysKinds, stateKinds, termsReachingStates } from '../ratesAndUpdates.mjs';
 import { displaySymbols, displaySymbolsToStored, foldedName, foldStates, mergeOwnParts, parameterForSymbol, readerLatexToStored, relationshipLatexInReaderNames, renameSymbols, shortNames, signedPart, stateInReaderNames, symbolsToAddAsParameters } from '../stateEquations.mjs';
 import { nodeSnapshotExcludedKeys, relationshipSnapshotExcludedKeys, snapshotDefinition, snapshotFields } from '../modelDefinition.mjs';
 import {
@@ -3130,7 +3130,10 @@ function syncWaypointHandles(relationshipId) {
 function updateRelationshipSelection() {
     updateLabelPeek();
     relationshipObjects.forEach((relationship) => {
-        const selected = relationship.definition.id === selectedRelationship?.id;
+        // A ring shown on the canvas draws its relationships as selected while its nodes are the selection.
+        const ringShown = shownRing && shownRing.edgeIds.has(relationship.definition.id) && shownRing.nodeIds.size === selectedNodeIds.size
+            && [...shownRing.nodeIds].every((id) => selectedNodeIds.has(id));
+        const selected = relationship.definition.id === selectedRelationship?.id || ringShown;
         const validationSeverity = relationship.line.userData.validationSeverity;
         relationship.line.material.color.setHex(
             selected ? 0x62e1d5
@@ -3701,6 +3704,17 @@ function renderStateLine(node, state, index, equations, names) {
     summary.dataset.navigation = '';
     summary.setAttribute('aria-expanded', String(openStateFields.has(key)));
     summary.innerHTML = `<span class="stateChevron" aria-hidden="true">▸</span> <strong>${escapeHtml(state.label || state.symbol)}</strong> <span>· ${escapeHtml(stateSummaryText(state))}</span>`;
+    const behind = equations.late?.behind.get(Number(state.id));
+    if (behind) {
+        const mark = document.createElement('span');
+        mark.className = 'stateBehind';
+        mark.textContent = behind.ring ? '· goes round a ring once a step'
+            : `· up to ${behind.steps} ${behind.steps === 1 ? 'step' : 'steps'} behind ${equations.late.stateName(behind.from)}`;
+        mark.title = behind.ring
+            ? 'It is in a ring of updates of which at least one reads the step before, so the ring goes round once a step rather than settling within it.'
+            : 'The longest chain of values read a step late that leads to it, from the state it starts at. Each late read is marked under the equation it is in.';
+        summary.appendChild(mark);
+    }
     const fields = stateFieldsRow(node, state, index);
     fields.hidden = !openStateFields.has(key);
     summary.addEventListener('click', () => {
@@ -3714,6 +3728,7 @@ function renderStateLine(node, state, index, equations, names) {
     const setBy = reaching.filter((entry) => entry.type === 'program' && entry.setsValue);
     const equation = document.createElement('div');
     equation.className = 'stateEquation';
+    const lateLine = lateReadsLine(equations, state);
     if (setBy.length) {
         setBy.forEach((entry) => equation.appendChild(setByProgramLine(entry, node)));
     } else {
@@ -3747,11 +3762,36 @@ function renderStateLine(node, state, index, equations, names) {
             plugin.addEventListener('click', () => createOwnPluginPart(node, state));
             equation.appendChild(plugin);
         }
-        card.append(equation, help);
+        card.append(equation, ...(lateLine ? [lateLine] : []), help);
         return card;
     }
-    card.appendChild(equation);
+    card.append(equation, ...(lateLine ? [lateLine] : []));
     return card;
+}
+
+// Under a state's equation, each value it reads a step late, and why (docs/proposals/updateTiming.md, change 4): a once-per-step
+// update reading another, a node program's value, or what a node program reads. These are facts about a correct model, so they
+// are not issues. A rate reading an update holds it through the step as it does any other node's state, and is not marked.
+function lateReadsLine(equations, state) {
+    const late = (equations.late?.reads ?? []).filter((read) => read.stateId === Number(state.id) && read.steps > 0 && !read.rate);
+    if (!late.length) return null;
+    const line = document.createElement('div');
+    line.className = 'lateReads';
+    const label = document.createElement('span');
+    label.textContent = 'Read a step back:';
+    line.appendChild(label);
+    const seen = new Set();
+    for (const read of late) {
+        if (seen.has(read.readStateId)) continue;
+        seen.add(read.readStateId);
+        const mark = document.createElement('span');
+        mark.className = 'lateRead';
+        mark.dataset.stateId = String(read.readStateId);
+        mark.textContent = `↶ ${equations.late.stateName(read.readStateId)}`;
+        mark.title = read.why.charAt(0).toUpperCase() + read.why.slice(1);
+        line.appendChild(mark);
+    }
+    return line;
 }
 
 // States nothing changes, folded into one line ("Roll, pitch, yaw · stay at 0 rad"), which opens into each one's line.
@@ -4036,6 +4076,8 @@ function renderNodeEditorModel(node) {
     stateContainer.replaceChildren();
     if (!definition.states.length) stateContainer.innerHTML = '<p class="emptyEditorState">No states defined</p>';
     const equations = stateEquationContext();
+    // What is read a step late, said on the states' lines and under their equations (docs/proposals/updateTiming.md, change 4).
+    equations.late = lateReads({ nodes: equations.nodes, edges: equations.edges, subsystems: liveSubsystems() });
     renderNodeUpdatesSetting(definition, equations);
     const names = shortNames(equations.nodes);
     const unchanged = (state) => !(equations.reaching.get(Number(state.id)) ?? []).length;
@@ -7373,17 +7415,51 @@ function withRingCutAction(item, issue) {
             choices.appendChild(choice);
         });
     });
-    row.append(item, action, choices);
+    row.append(item, action, showRingButton((document_) => ringOfIssue(document_, issue)), choices);
     return row;
 }
 
 // The ring a ring's warning is about: the one with a state of the node it points at, most of whose states it names.
-function ringCutsOfIssue(document_, issue) {
+function ringOfIssue(document_, issue) {
     const nodeId = Number(issue.location.entityId);
     const owners = new Map(document_.nodes.flatMap((node) => (node.states ?? []).map((state) => [Number(state.id), node])));
     const named = (ring) => ring.states.filter((stateId) => issue.message.includes(`${owners.get(stateId)?.name} · ${owners.get(stateId)?.states.find((state) => Number(state.id) === stateId)?.name}`)).length;
-    const ring = updateRings(document_).filter((candidate) => candidate.states.some((stateId) => owners.get(stateId)?.id === nodeId))
-        .sort((left, right) => named(right) - named(left))[0];
+    return updateRings(document_).filter((candidate) => candidate.states.some((stateId) => owners.get(stateId)?.id === nodeId))
+        .sort((left, right) => named(right) - named(left))[0] ?? null;
+}
+
+// The ring shown on the canvas (Show on canvas): its nodes selected, its relationships drawn as selected while those nodes are.
+let shownRing = null;
+
+// Shows a ring of Updates on the canvas (docs/proposals/updateTiming.md, change 4): selects its nodes, going into the subsystem
+// they are all in when they are not in view, and draws its relationships as selected.
+function showRingOnCanvas(ring) {
+    if (!ring) return;
+    const document_ = serializeProjectDocument();
+    const owners = new Map(document_.nodes.flatMap((node) => (node.states ?? []).map((state) => [Number(state.id), node.id])));
+    const nodeIds = new Set(ring.states.map((stateId) => owners.get(stateId)).filter((id) => id !== undefined));
+    const nodes = [...nodeIds].map((id) => nodeObjects.get(id)).filter(Boolean);
+    const places = new Set(nodes.map((node) => node.userData.definition.subsystemId ?? null));
+    if (nodes.some((node) => !node.visible) && places.size === 1) enterSubsystem([...places][0]);
+    clearSelection();
+    nodes.forEach((node) => selectNode(node, { additive: true }));
+    shownRing = { nodeIds: new Set(selectedNodeIds), edgeIds: new Set(ring.links.map((link) => link.edgeId)) };
+    updateRelationshipSelection();
+    $('#statusText').textContent = `The ring: ${nodes.length} ${nodes.length === 1 ? 'node' : 'nodes'} selected and ${shownRing.edgeIds.size} ${shownRing.edgeIds.size === 1 ? 'relationship' : 'relationships'} drawn as selected`;
+}
+
+function showRingButton(ringOf) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'issueAction';
+    button.textContent = 'Show on canvas';
+    button.title = 'Select the ring\'s nodes, and draw its relationships as selected.';
+    button.addEventListener('click', () => showRingOnCanvas(ringOf(serializeProjectDocument())));
+    return button;
+}
+
+function ringCutsOfIssue(document_, issue) {
+    const ring = ringOfIssue(document_, issue);
     return ring ? ringCuts(document_, ring) : [];
 }
 
@@ -8046,6 +8122,7 @@ function renderStabilityFindings() {
         button.innerHTML = `<i></i><span><strong>${escapeHtml(subject)}</strong><small>${escapeHtml(finding.message)} · ${escapeHtml(when)}</small></span>`;
         button.addEventListener('click', () => navigateToStabilityFinding(finding));
         list.appendChild(withSemiImplicitAction(button, finding.code === 'duringRunUndampedOscillation' ? finding.nodeId : null));
+        if (finding.code === 'ringDidNotSettle') list.appendChild(showRingButton((document_) => updateRings(document_).find((ring) => ring.states.includes(Number(finding.stateId))) ?? null));
         if (finding.code === 'adaptiveStepsLimitedByStiffness') list.appendChild(useStiffButton());
     });
 

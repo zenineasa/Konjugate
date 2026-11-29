@@ -2,7 +2,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cutRingWithPreviousStep, nodeProgramUpdates, nodeUpdates, ringCuts, updateRings, updatesDecidedBy, sayKinds, sayKindsAlike, saysKinds, settlingSubsystems, stateKinds, termsReachingStates, withoutKinds } from '../src/ratesAndUpdates.mjs';
+import { cutRingWithPreviousStep, lateReads, nodeProgramUpdates, nodeUpdates, ringCuts, updateRings, updatesDecidedBy, sayKinds, sayKindsAlike, saysKinds, settlingSubsystems, stateKinds, termsReachingStates, withoutKinds } from '../src/ratesAndUpdates.mjs';
 import { nodeFromDocument, nodeToDocument } from '../src/modelCodec.mjs';
 
 // A tank whose level is a rate (an inflow term, and a bidirectional pipe to a second tank), a level gauge whose reading is set
@@ -267,4 +267,67 @@ test('a link a Previous step cannot be put on alone is not offered, and a node p
     program.edges.splice(0, 1);
     program.nodes[1].implementation = { kind: 'python', providerApiVersion: 2, source: '', bindings: [{ key: 'flow', kind: 'state', nodeId: 1, stateId: 11 }], outputs: [{ key: 'head', stateId: 21 }] };
     assert.deepEqual(updateRings(program), [], 'A node program\'s values do not settle, so they close no ring.');
+});
+
+// One reader of each kind reading one state of each kind, as the proposal's table of what each read sees: Source (1) holds a
+// Rate r, a once-per-step Update o, a settling Update s (Source settles; o is on its own node, 2) and a node program's value p
+// (node 3); readers are once per step (4), settling (5) and a node program (6).
+function readTable() {
+    const update = (id, symbol) => ({ id, name: symbol.toUpperCase(), symbol, initialValue: 0, unit: '', kind: 'update' });
+    const program = (bindings, outputs) => ({ kind: 'python', providerApiVersion: 2, source: '', bindings, outputs });
+    const reads = [[11, 'r', 1], [21, 'o', 2], [12, 's', 1], [31, 'p', 3]];
+    const nodes = [
+        { id: 1, name: 'Source', updates: 'settle', states: [{ id: 11, name: 'R', symbol: 'r', initialValue: 0, unit: '', kind: 'rate' }, update(12, 's')], sourceTerms: [] },
+        { id: 2, name: 'Once', states: [update(21, 'o')], sourceTerms: [] },
+        { id: 3, name: 'Program', states: [update(31, 'p')], sourceTerms: [], implementation: program([], [{ key: 'p', stateId: 31 }]) },
+        { id: 4, name: 'Once reader', states: reads.map(([id]) => update(400 + id, `w${id}`)), sourceTerms: [] },
+        { id: 5, name: 'Settling reader', updates: 'settle', states: reads.map(([id]) => update(500 + id, `w${id}`)), sourceTerms: [] },
+        { id: 6, name: 'Program reader', states: [update(61, 'q')], sourceTerms: [],
+            implementation: program(reads.map(([id, symbol, nodeId]) => ({ key: symbol, kind: 'state', nodeId, stateId: id })), [{ key: 'q', stateId: 61 }]) }
+    ];
+    const edges = [];
+    for (const reader of [4, 5]) {
+        for (const [id, symbol, nodeId] of reads) {
+            edges.push({ id: reader * 1000 + id, name: `${symbol} into ${reader}`, directionality: 'directed', source: { nodeId, stateId: id }, target: { nodeId: reader, stateId: reader * 100 + id }, parameters: [],
+                equationModel: { latex: symbol, output: { role: 'target', stateId: reader * 100 + id }, mathJson: symbol, bindings: [{ kind: 'state', role: 'source', nodeId, stateId: id, symbol }] } });
+        }
+    }
+    return { format: 'konjugate', version: 1, nodes, edges };
+}
+
+test('what each read sees: a step late or not, as the proposal\'s table and the engine say', () => {
+    const { reads } = lateReads(readTable());
+    const steps = (stateId, readStateId) => reads.find((read) => read.stateId === stateId && read.readStateId === readStateId)?.steps;
+    // Reading a Rate, a once-per-step Update, a settling Update, a node program's value.
+    assert.deepEqual([11, 21, 12, 31].map((id) => steps(400 + id, id)), [0, 1, 1, 1], 'A once-per-step Update: only a Rate is read as at the end of the step.');
+    assert.deepEqual([11, 21, 12, 31].map((id) => steps(500 + id, id)), [0, 0, 0, 1], 'A settling Update: only a node program\'s value is a step late.');
+    assert.deepEqual([11, 21, 12, 31].map((id) => steps(61, id)), [0, 1, 1, 1], 'A node program: only a Rate is read as at the end of the step.');
+    assert.match(reads.find((read) => read.stateId === 421).why, /Once reader works its updates out once per step/);
+    assert.match(reads.find((read) => read.stateId === 531).why, /Program's program sets its values after the step/);
+    assert.match(reads.find((read) => read.stateId === 61 && read.readStateId === 21).why, /Program reader's program reads the values at the start of the step/);
+});
+
+test('how far an Update is behind: the longest chain of late reads, and a ring that goes round once a step', () => {
+    // The node programs table's third row: a = t, a node program p copying a, and a settling b reading p: b is 2 steps behind a.
+    const update = (id, name, symbol) => ({ id, name, symbol, initialValue: 0, unit: '', kind: 'update' });
+    const copy = (id, nodeId, read) => ({ id, name: `Copy ${id}`, directionality: 'directed', source: { nodeId, stateId: read }, target: { nodeId: Math.floor(id / 10), stateId: id }, parameters: [],
+        equationModel: { latex: 'v', output: { role: 'target', stateId: id }, mathJson: 'v', bindings: [{ kind: 'state', role: 'source', nodeId, stateId: read, symbol: 'v' }] } });
+    const chain = {
+        nodes: [
+            { id: 1, name: 'Clock', updates: 'settle', states: [update(11, 'A', 'a')], sourceTerms: [] },
+            { id: 2, name: 'Middle', updates: 'settle', states: [update(21, 'P', 'p')], sourceTerms: [], implementation: { kind: 'python', providerApiVersion: 2, source: '', bindings: [{ key: 'v', kind: 'state', nodeId: 1, stateId: 11 }], outputs: [{ key: 'v', stateId: 21 }] } },
+            { id: 3, name: 'Reader', updates: 'settle', states: [update(31, 'B', 'b')], sourceTerms: [] }
+        ],
+        edges: [copy(31, 2, 21)]
+    };
+    const { behind, stateName } = lateReads(chain);
+    assert.deepEqual(behind.get(21), { steps: 1, from: 11 });
+    assert.deepEqual(behind.get(31), { steps: 2, from: 11 });
+    assert.equal(stateName(11), 'Clock · A');
+    assert.equal(behind.has(11), false, 'A state behind by nothing is left out.');
+    // A ring of once-per-step Updates goes round once a step.
+    const ring = { nodes: [{ id: 1, name: 'Pump', states: [update(11, 'Flow', 'flow')], sourceTerms: [] }, { id: 2, name: 'Tank', states: [update(21, 'Head', 'head')], sourceTerms: [] }], edges: [copy(21, 1, 11), copy(11, 2, 21)] };
+    assert.deepEqual([...lateReads(ring).behind.entries()], [[21, { ring: true }], [11, { ring: true }]].sort((a, b) => b[0] - a[0]));
+    ring.nodes.forEach((node) => { node.updates = 'settle'; });
+    assert.equal(lateReads(ring).behind.size, 0, 'A settling ring is swept within the step: nothing in it is behind.');
 });

@@ -10923,6 +10923,86 @@ export async function runInteractionTests(driver) {
         assert.deepEqual(reopened.nodes.map((item) => item.id).sort(), afterPaste.nodes.map((item) => item.id).sort(), 'Opening keeps every id.');
     });
 
+    await run('a node opts out of its subsystem\'s settling, and a subsystem says once per step, each undoable (docs/proposals/updateTiming.md, change 2)', async () => {
+        // Pump's flow = head / 2 + 1 and Tank's head = flow, both in Loop, which settles them.
+        const appearance = { type: 'primitive', shape: 'box', color: '#888888' };
+        const update = (id, name, symbol) => ({ id, name, symbol, initialValue: 0, unit: '', kind: 'update' });
+        const edge = (id, name, [from, readId, symbol], [to, setId], mathJson) => ({ id, name, directionality: 'directed', source: { nodeId: from }, target: { nodeId: to }, parameters: [],
+            appearance: { color: '#888888', offset: 0 }, equationModel: { bindings: [{ symbol, kind: 'state', role: 'source', nodeId: from, stateId: readId }], outputs: [{ role: 'target', stateId: setId, mathJson, setsValue: true }] } });
+        const project = {
+            format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [],
+            nodes: [
+                { id: 1, name: 'Pump', position: [-2, 0, 0], appearance, states: [update(11, 'Flow', 'flow')], sourceTerms: [], subsystemId: 8 },
+                { id: 2, name: 'Tank', position: [2, 0, 0], appearance, states: [update(21, 'Head', 'head')], sourceTerms: [], subsystemId: 8 }
+            ],
+            edges: [edge(5, 'Fill', [1, 11, 'flow'], [2, 21], 'flow'), edge(6, 'Back pressure', [2, 21, 'head'], [1, 11], ['Add', ['Divide', 'head', 2], 1])],
+            subsystems: [{ id: 8, name: 'Loop', parentSubsystemId: null, position: [0, 0, 0], updates: 'settle' }]
+        };
+        const proxy = (name) => `[...document.querySelectorAll('.subsystemLabel')].find((label) => label.querySelector('strong').textContent === ${JSON.stringify(name)} && getComputedStyle(label.parentElement).display !== 'none')`;
+        const saved = () => evaluate(window, `window.__debugProject.serialize()`);
+        const key = (init) => evaluate(window, `(() => { document.activeElement?.blur(); window.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...${JSON.stringify(init)} })); })()`);
+        const undo = () => key({ key: 'z', metaKey: true, ctrlKey: true });
+        const choose = (selector, value) => evaluate(window, `(() => { const select = document.querySelector(${JSON.stringify(selector)}); select.value = ${JSON.stringify(value)}; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await evaluate(window, `window.__debugProject.load(${JSON.stringify(project)}, 'Loop.kjt')`);
+        await waitFor(window, `Boolean(${proxy('Loop')})`, 'The project did not load.');
+        await evaluate(window, `document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'))`);
+        await clickElement(window, `${proxy('Loop')}.querySelector('.subsystemOpen')`);
+        await waitFor(window, `!document.querySelector('#subsystemBreadcrumb').hidden`, 'Loop was not entered.');
+        const tankLabel = `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Tank') && getComputedStyle(label.closest('.node-label-container')).display !== 'none')`;
+        await waitFor(window, `Boolean(${tankLabel})`, 'Tank\'s label was not on the canvas.');
+        // Undo closes every card, so Tank's is opened again after it.
+        const openTank = async () => {
+            await evaluate(window, `${tankLabel}.click()`);
+            await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden') && document.querySelector('#editNodeName').value === 'Tank'`, 'Tank\'s card did not open.');
+            await evaluate(window, `document.querySelector('[data-editor-tab="numerics"]').click()`);
+            await waitFor(window, `document.querySelector('#editNodeUpdates').offsetParent !== null`, 'The Numerics tab did not open.');
+        };
+        await openTank();
+
+        // Saying nothing, Tank follows Loop, named, and can say otherwise: the setting is not locked.
+        const setting = () => evaluate(window, `(() => { const select = document.querySelector('#editNodeUpdates'); return { value: select.value, disabled: select.disabled,
+            options: [...select.options].filter((option) => !option.hidden).map((option) => option.textContent), setBy: document.querySelector('#editNodeUpdatesSetBy').hidden ? '' : document.querySelector('#editNodeUpdatesSetBy').textContent,
+            hint: document.querySelector('#editNodeUpdatesHint').textContent }; })()`);
+        let shown = await setting();
+        assert.deepEqual([shown.value, shown.disabled, shown.options, shown.setBy], ['asSubsystem', false, ['As Loop says (settle within the step)', 'Once per step', 'Settle within the step'], 'set by subsystem Loop ›']);
+        assert.match(shown.hint, /Choose Once per step/);
+
+        // Once per step: written on Tank, which no longer follows Loop; undo takes it back.
+        await choose('#editNodeUpdates', 'oncePerStep');
+        await waitFor(window, `document.querySelector('#editNodeUpdates').value === 'oncePerStep'`, 'Tank did not take Once per step.');
+        assert.equal((await saved()).nodes.find((node) => node.id === 2).updates, 'oncePerStep', 'Once per step inside a settling subsystem is written.');
+        shown = await setting();
+        assert.equal(shown.setBy, '', 'Saying it itself, Tank is not set by Loop.');
+        assert.match(shown.hint, /though Loop, which it is in, says settle within the step/);
+        await undo();
+        await waitFor(window, `window.__debugProject.serialize().nodes.find((node) => node.id === 2).updates === undefined`, 'Undo did not take Tank\'s Once per step back.');
+        await openTank();
+        assert.equal(await evaluate(window, `document.querySelector('#editNodeUpdates').value`), 'asSubsystem', 'After undo, Tank follows Loop again.');
+        // Settle, then back to Loop's word: the field goes.
+        await choose('#editNodeUpdates', 'settle');
+        await waitFor(window, `document.querySelector('#editNodeUpdates').value === 'settle'`, 'Tank did not take Settle within the step.');
+        await choose('#editNodeUpdates', 'asSubsystem');
+        await waitFor(window, `document.querySelector('#editNodeUpdates').value === 'asSubsystem'`, 'Tank did not go back to following Loop.');
+        assert.equal((await saved()).nodes.find((node) => node.id === 2).updates, undefined, 'Following its subsystem, a node says nothing.');
+        await evaluate(window, `document.querySelector('#nodeEditor [data-close-card]').click()`);
+
+        // Loop itself says once per step: its card offers it, it is written, and Tank, following it, says so; undo takes it back.
+        await evaluate(window, `document.querySelector('[data-subsystem-parent]').click()`);
+        await waitFor(window, `document.querySelector('#subsystemBreadcrumb').hidden && Boolean(${proxy('Loop')})`, 'Leaving Loop did not show its box.');
+        await clickElement(window, `${proxy('Loop')}.querySelector('strong')`);
+        await waitFor(window, `!document.querySelector('#subsystemEditor').classList.contains('hidden') && document.querySelector('#subsystemEditorHeading').textContent === 'Loop'`, 'Loop\'s card did not open.');
+        assert.deepEqual(await evaluate(window, `[...document.querySelector('#subsystemEditorUpdates').options].map((option) => option.textContent)`), ['As each node says', 'Once per step', 'Settle within the step']);
+        assert.equal(await evaluate(window, `document.querySelector('#subsystemEditorUpdates').value`), 'settle');
+        await choose('#subsystemEditorUpdates', 'oncePerStep');
+        await waitFor(window, `document.querySelector('#subsystemEditorUpdates').value === 'oncePerStep'`, 'Loop did not take Once per step.');
+        assert.equal((await saved()).subsystems[0].updates, 'oncePerStep');
+        assert.match(await evaluate(window, `document.querySelector('#subsystemEditorUpdatesHint').textContent`), /once per step unless it, or a subsystem inside, says otherwise/);
+        await undo();
+        await waitFor(window, `window.__debugProject.serialize().subsystems[0].updates === 'settle'`, 'Undo did not bring Loop back to settling.');
+        await clickElement(window, `${proxy('Loop')}.querySelector('strong')`);
+        await waitFor(window, `!document.querySelector('#subsystemEditor').classList.contains('hidden') && document.querySelector('#subsystemEditorUpdates').value === 'settle'`, 'Loop\'s card did not show it settling after undo.');
+    });
+
     await run('atan2 is typed as most people write it, and the equation help lists every function', async () => {
         await loadAuthoringProject();
         await openRelationship('Sense');

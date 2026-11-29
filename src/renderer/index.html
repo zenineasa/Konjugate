@@ -1212,6 +1212,7 @@
                 </section>
                 <section id="nodeUpdatesSection">
                     <label class="editorField"><span>Updates</span><select id="editNodeUpdates">
+                        <option id="editNodeUpdatesAsSubsystem" value="asSubsystem" hidden>As its subsystem says</option>
                         <option value="oncePerStep">Once per step</option>
                         <option value="settle">Settle within the step</option>
                     </select></label>
@@ -1359,6 +1360,7 @@
                 <h3>Updates</h3>
                 <label class="editorField"><span>Updates</span><select id="subsystemEditorUpdates">
                     <option value="asEachNode">As each node says</option>
+                    <option value="oncePerStep">Once per step</option>
                     <option value="settle">Settle within the step</option>
                 </select></label>
                 <p id="subsystemEditorUpdatesHint" class="builderHint"></p>

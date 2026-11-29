@@ -115,7 +115,7 @@ import { remapIds, createGraphFragment, remapGraphFragment, validateGraphFragmen
 import { parseSectionPath, sectionPaths, sectionPathText, sectionTree } from '../librarySections.mjs';
 import { buildUserComponentTemplate, buildUserTemplate, UnstorableSelectionError } from '../userLibrary.mjs';
 import { nodeFromDocument, nodeToDocument, relationshipFromDocument, relationshipToDocument, subsystemToDocument } from '../modelCodec.mjs';
-import { nodeProgramUpdates, nodeUpdates, sayKinds, sayKindsAlike, saysKinds, settlingSubsystems, stateKinds, termsReachingStates } from '../ratesAndUpdates.mjs';
+import { nodeProgramUpdates, nodeUpdates, updatesDecidedBy, sayKinds, sayKindsAlike, saysKinds, stateKinds, termsReachingStates } from '../ratesAndUpdates.mjs';
 import { displaySymbols, displaySymbolsToStored, foldedName, foldStates, mergeOwnParts, parameterForSymbol, readerLatexToStored, relationshipLatexInReaderNames, renameSymbols, shortNames, signedPart, stateInReaderNames, symbolsToAddAsParameters } from '../stateEquations.mjs';
 import { nodeSnapshotExcludedKeys, relationshipSnapshotExcludedKeys, snapshotDefinition, snapshotFields } from '../modelDefinition.mjs';
 import {
@@ -3896,26 +3896,36 @@ function setStateKind(node, stateId, kind) {
 
 // The node's Updates setting, on its Numerics tab.
 function renderNodeUpdatesSetting(definition, equations) {
-    const { updates, setBy, limit } = nodeUpdates(definition, equations.explicit, liveSubsystems());
-    $('#editNodeUpdates').value = updates;
-    // Settled by a subsystem it is in: said so, and the subsystem one click away, where it is changed. Off for a reason of
-    // its own, so the results lock leaves it off (applyInspectorReadOnly).
-    $('#editNodeUpdates').toggleAttribute('data-unavailable', Boolean(setBy));
-    $('#editNodeUpdates').disabled = Boolean(setBy) || Boolean(activeResult);
+    const { updates, setBy, decidedBy, limit } = nodeUpdates(definition, equations.explicit, liveSubsystems());
+    // The nearest that says decides (docs/proposals/updateTiming.md, change 2): the node, else the subsystem around it that
+    // says, which is offered by name; the node can say otherwise inside it.
+    const around = updatesDecidedBy(definition, liveSubsystems());
+    const aroundSays = around?.updates === 'settle' ? 'settle within the step' : 'once per step';
+    $('#editNodeUpdatesAsSubsystem').hidden = !around || !equations.explicit;
+    $('#editNodeUpdatesAsSubsystem').textContent = around ? `As ${around.name} says (${aroundSays})` : 'As its subsystem says';
+    $('#editNodeUpdates').value = decidedBy ? 'asSubsystem' : updates;
+    $('#editNodeUpdates').toggleAttribute('data-unavailable', false);
+    $('#editNodeUpdates').disabled = Boolean(activeResult);
     // The sweeps it takes when it says none: its subsystem's, or the default.
     $('#editNodeUpdatesLimit').placeholder = String(definition.updatesLimit === undefined ? limit : 1000);
-    $('#editNodeUpdatesSetBy').hidden = !setBy;
-    $('#editNodeUpdatesSetBy').dataset.subsystem = setBy ? String(setBy.id) : '';
-    $('#editNodeUpdatesSetBy').innerHTML = setBy ? `set by subsystem <small>${escapeHtml(setBy.name)} ›</small>` : '';
+    // Following a subsystem it is in: said so, and the subsystem one click away, where it is changed.
+    $('#editNodeUpdatesSetBy').hidden = !decidedBy;
+    $('#editNodeUpdatesSetBy').dataset.subsystem = decidedBy ? String(decidedBy.id) : '';
+    $('#editNodeUpdatesSetBy').innerHTML = decidedBy ? `set by subsystem <small>${escapeHtml(decidedBy.name)} ›</small>` : '';
     $('#editNodeUpdatesLimit').value = definition.updatesLimit ?? '';
     $('#editNodeUpdatesLimitField').hidden = updates !== 'settle';
+    const optedOut = equations.explicit && !decidedBy && around && around.updates !== updates
+        ? ` It says so itself, though ${around.name}, which it is in, says ${aroundSays}.` : '';
     $('#editNodeUpdatesHint').textContent = setBy
-        ? `Its updates settle within the step because the subsystem ${setBy.name} settles those of every node in it. A chain of them, across its nodes, settles in one pass.`
+        ? `Its updates settle within the step because the subsystem ${setBy.name} settles those of every node in it that does not say otherwise. A chain of them, across its nodes, settles in one pass. Choose Once per step to have this node's go round once a step instead.`
+        : decidedBy
+        ? `Its updates are worked out once per step because the subsystem ${decidedBy.name} says so for every node in it that does not say otherwise: an update reading another reads it a step back, and a ring goes round once a step.`
         : !equations.explicit
         ? 'This model does not say which states are rates and which are updates, so every node\'s updates settle within the step, as before. Choosing once per step here makes it say them, without changing its numbers.'
         : updates === 'settle'
             ? 'The updates its equations and relationships set read each other as worked out in the same step: a chain of them settles in one pass, and a ring is worked out again and again until it settles, up to the number of sweeps below.'
             : 'Each update is worked out once, after the step, from the values at its start: an update reading another reads it a step back, so their order never matters and a ring goes round once a step.';
+    if (optedOut) $('#editNodeUpdatesHint').textContent += optedOut;
     // Settling does not cover a node program's values (docs/proposals/updateTiming.md, Node programs): said where settling is chosen.
     const programSetsUpdates = updates === 'settle' && nodeProgramUpdates(definition, equations.kinds).length > 0;
     $('#editNodeUpdatesProgramHint').hidden = !programSetsUpdates;
@@ -17618,14 +17628,19 @@ $('#editNodeShortName').addEventListener('change', (event) => {
 $('#editNodeUpdates').addEventListener('change', (event) => {
     if (!selectedNode) return;
     const equations = stateEquationContext();
-    const settle = event.target.value === 'settle';
+    const choice = event.target.value;
+    const title = selectedNode.userData.definition.title;
+    // Once per step is written only where a subsystem around says otherwise; elsewhere it is what saying nothing means.
+    const around = updatesDecidedBy(selectedNode.userData.definition, liveSubsystems());
     // A model that says no kinds settles every node already; saying once per step for one makes it say its kinds.
     changeModelNodes((nodes) => {
         sayKinds(nodes, equations.edges);
         const target = nodes.find((candidate) => candidate.id === selectedNode.userData.id);
-        if (settle) target.updates = 'settle';
+        if (choice === 'settle' || (choice === 'oncePerStep' && around)) target.updates = choice;
         else delete target.updates;
-    }, settle ? `${selectedNode.userData.definition.title}'s updates now settle within the step` : `${selectedNode.userData.definition.title}'s updates are now worked out once per step`);
+    }, choice === 'settle' ? `${title}'s updates now settle within the step`
+        : choice === 'asSubsystem' && around ? `${title}'s updates now follow ${around.name}`
+            : `${title}'s updates are now worked out once per step`);
 });
 $('#editNodeUpdatesSetBy').addEventListener('click', (event) => {
     const id = Number(event.currentTarget.dataset.subsystem);
@@ -24088,8 +24103,9 @@ function liveSubsystems() {
 // where the component is edited.
 function renderSubsystemUpdatesSetting(subsystem, locked) {
     const settles = subsystem.updates === 'settle';
+    const oncePerStep = subsystem.updates === 'oncePerStep';
     const linked = isInsideLinkedComponent(subsystem);
-    $('#subsystemEditorUpdates').value = settles ? 'settle' : 'asEachNode';
+    $('#subsystemEditorUpdates').value = settles || oncePerStep ? subsystem.updates : 'asEachNode';
     $('#subsystemEditorUpdatesLimit').value = subsystem.updatesLimit ?? '';
     // Off inside a linked component for a reason of its own, so the results lock leaves it off (applyInspectorReadOnly).
     ['#subsystemEditorUpdates', '#subsystemEditorUpdatesLimit'].forEach((selector) => {
@@ -24097,12 +24113,16 @@ function renderSubsystemUpdatesSetting(subsystem, locked) {
         $(selector).disabled = locked || linked;
     });
     $('#subsystemEditorUpdatesLimitField').hidden = !settles;
-    const around = settlingSubsystems({ subsystemId: subsystem.parentSubsystemId }, liveSubsystems())[0];
+    // The nearest that says decides (docs/proposals/updateTiming.md, change 2): a node, or a subsystem inside, saying
+    // otherwise is as it says.
+    const around = updatesDecidedBy({ subsystemId: subsystem.parentSubsystemId }, liveSubsystems());
     $('#subsystemEditorUpdatesHint').textContent = [
         settles
-            ? 'Every node in it, at any depth, works its updates out within the step: a chain of them across its nodes settles in one pass, and a ring is worked out again and again until it settles, up to the number of sweeps below.'
+            ? 'Every node in it, at any depth, works its updates out within the step unless it, or a subsystem inside, says otherwise: a chain of them across its nodes settles in one pass, and a ring is worked out again and again until it settles, up to the number of sweeps below.'
+            : oncePerStep
+            ? 'Every node in it, at any depth, works its updates out once per step unless it, or a subsystem inside, says otherwise, even inside a subsystem that settles.'
             : 'Each node in it works its updates out as its own Numerics tab says.',
-        !settles && around ? `Its nodes settle anyway, because ${around.name}, which it is in, settles them.` : null,
+        !settles && !oncePerStep && around ? `A node in it that says nothing follows ${around.name}, which it is in: ${around.updates === 'settle' ? 'settled within the step' : 'once per step'}.` : null,
         !saysKinds([...nodeObjects.values()].map((object) => object.userData.definition).filter((definition) => !definition.deleted)) ? 'This model does not say which states are rates and which are updates, so every node\'s updates settle within the step already, as before.' : null,
         linked ? 'It is part of a linked component: change it where the component is edited.' : null
     ].filter(Boolean).join(' ');
@@ -24127,7 +24147,9 @@ function setSubsystemUpdates(id, change) {
         return document_;
     }, (after) => {
         const record = after.subsystems.find((subsystem) => subsystem.id === id);
-        return record?.updates === 'settle' ? `${record.name}: its nodes' updates settle within the step` : `${record?.name ?? 'Subsystem'}: each node's updates as the node says`;
+        return record?.updates === 'settle' ? `${record.name}: its nodes' updates settle within the step`
+            : record?.updates === 'oncePerStep' ? `${record.name}: its nodes' updates are worked out once per step`
+                : `${record?.name ?? 'Subsystem'}: each node's updates as the node says`;
     });
 }
 
@@ -24410,9 +24432,10 @@ $('#subsystemEditorName').addEventListener('keydown', (event) => {
 $('#subsystemEditorUpdates').addEventListener('change', (event) => {
     const id = currentSubsystemCardId();
     if (id === null) return;
-    const settle = event.target.value === 'settle';
+    const choice = event.target.value;
     setSubsystemUpdates(id, (record) => {
-        if (settle) record.updates = 'settle';
+        if (choice === 'settle') record.updates = 'settle';
+        else if (choice === 'oncePerStep') { record.updates = 'oncePerStep'; delete record.updatesLimit; }
         else { delete record.updates; delete record.updatesLimit; }
     });
 });

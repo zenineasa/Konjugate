@@ -1293,8 +1293,10 @@ void assignVerletParts(NodeExecutionPlan& node, const std::unordered_map<EntityI
 }
 
 // How a subsystem asks its nodes' Updates to be worked out (docs/proposals/ratesAndUpdates.md, over a subsystem): whether it
-// settles them, the sweeps it gives a ring if it says so, and the subsystem it is in.
+// says (settle or oncePerStep, docs/proposals/updateTiming.md) and whether it settles them, the sweeps it gives a ring if it
+// says so, and the subsystem it is in.
 struct SubsystemUpdates {
+    bool says = false;
     bool settles = false;
     std::optional<std::size_t> limit;
     EntityId parent = 0;
@@ -1315,6 +1317,7 @@ std::unordered_map<EntityId, SubsystemUpdates> readSubsystemUpdates(const boost:
         SubsystemUpdates entry;
         const auto updates = value(record, "updates");
         if (!updates.empty() && updates != "oncePerStep" && updates != "settle") throw std::runtime_error("A subsystem's updates must be oncePerStep or settle.");
+        entry.says = !updates.empty();
         entry.settles = updates == "settle";
         if (record.get_child_optional("updatesLimit")) {
             entry.limit = record.get<std::size_t>("updatesLimit");
@@ -1375,16 +1378,24 @@ ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) 
         const auto updates = value(node, "updates");
         if (!updates.empty() && updates != "oncePerStep" && updates != "settle") throw std::runtime_error("A node's updates must be oncePerStep or settle.");
         compiledNode.settles = stateKinds.legacy || updates == "settle";
-        // A node also settles when a subsystem it is in, at any depth, says so; its limit is the largest the node or any such
-        // subsystem gives, 1000 when none gives one. A node in no settling subsystem is as it says.
+        // The nearest that says decides (docs/proposals/updateTiming.md): the node, then the subsystem it is in, then the one
+        // around that; a node nothing says anything for is once per step. Its limit is the largest the node or a settling
+        // subsystem whose settling reaches it gives -- each saying settle, out to the first saying oncePerStep -- 1000 when none
+        // gives one. A node in no subsystem that says is as it says.
         std::optional<std::size_t> limit;
         if (node.get_child_optional("updatesLimit")) limit = node.get<std::size_t>("updatesLimit");
         if (limit && !*limit) throw std::runtime_error("A node's updatesLimit must be a positive whole number.");
         if (!subsystemUpdates.empty() && !value(node, "subsystemId").empty() && value(node, "subsystemId") != "null") {
+            bool decided = !updates.empty();
             auto at = subsystemUpdates.find(idValue(node, "subsystemId"));
             for (std::size_t depth = 0; at != subsystemUpdates.end() && depth <= subsystemUpdates.size(); ++depth) {
+                // Once per step from here out: its contents are once per step unless they say otherwise, and no settling around reaches them.
+                if (at->second.says && !at->second.settles) break;
                 if (at->second.settles) {
-                    compiledNode.settles = true;
+                    if (!decided) {
+                        compiledNode.settles = true;
+                        decided = true;
+                    }
                     if (at->second.limit) limit = std::max(limit.value_or(0), *at->second.limit);
                 }
                 if (!at->second.hasParent) break;

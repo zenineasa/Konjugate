@@ -2,7 +2,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nodeProgramUpdates, nodeUpdates, sayKinds, sayKindsAlike, saysKinds, settlingSubsystems, stateKinds, termsReachingStates, withoutKinds } from '../src/ratesAndUpdates.mjs';
+import { nodeProgramUpdates, nodeUpdates, updatesDecidedBy, sayKinds, sayKindsAlike, saysKinds, settlingSubsystems, stateKinds, termsReachingStates, withoutKinds } from '../src/ratesAndUpdates.mjs';
 import { nodeFromDocument, nodeToDocument } from '../src/modelCodec.mjs';
 
 // A tank whose level is a rate (an inflow term, and a bidirectional pipe to a second tank), a level gauge whose reading is set
@@ -44,7 +44,7 @@ test('a file that says no kind is read as the engine reads it, and every node se
     const kinds = stateKinds(nodes, edges);
     assert.deepEqual([11, 21, 31, 32].map((id) => kinds.get(id).kind), ['rate', 'update', 'rate', 'update']);
     assert.ok([...kinds.values()].every((kind) => !kind.said));
-    assert.deepEqual(nodeUpdates(nodes[0], false), { updates: 'settle', limit: 1000, setBy: null });
+    assert.deepEqual(nodeUpdates(nodes[0], false), { updates: 'settle', limit: 1000, setBy: null, decidedBy: null });
 });
 
 test('saying the kinds keeps the numbers, and the file says none again as it was', () => {
@@ -163,7 +163,7 @@ test('a node in a subsystem that settles settles, with the largest limit given, 
     assert.deepEqual([inner.updates, inner.limit, inner.setBy?.name], ['settle', 50, 'Inner']);
     assert.equal(nodeUpdates({ subsystemId: 9, updates: 'settle', updatesLimit: 80 }, true, subsystems).limit, 80);
     assert.equal(nodeUpdates({ subsystemId: 9, updates: 'settle' }, true, subsystems).setBy, null, 'A node that says it settles is not set by its subsystem.');
-    assert.deepEqual(nodeUpdates({ subsystemId: null }, true, subsystems), { updates: 'oncePerStep', limit: 1000, setBy: null });
+    assert.deepEqual(nodeUpdates({ subsystemId: null }, true, subsystems), { updates: 'oncePerStep', limit: 1000, setBy: null, decidedBy: null });
     assert.deepEqual(nodeUpdates({ subsystemId: 8 }, true, [{ ...subsystems[0], updates: undefined }, subsystems[1]]).updates, 'oncePerStep');
 });
 
@@ -187,4 +187,21 @@ test('a node program\'s outputs into Updates are found, which settling does not 
     const ratesOnly = { ...node, implementation: { ...node.implementation, outputs: [{ key: 'heating', stateId: 11 }] } };
     assert.deepEqual(nodeProgramUpdates(ratesOnly, stateKinds([ratesOnly], [])), [], 'A program giving only rates sets no Update.');
     assert.deepEqual(nodeProgramUpdates({ id: 2, states: [] }, new Map()), [], 'A node with no program.');
+});
+
+test('the nearest that says decides: a node or a subsystem saying once per step inside one that settles stays once per step', () => {
+    const subsystems = [
+        { id: 7, name: 'Outer', parentSubsystemId: null, updates: 'settle', updatesLimit: 50 },
+        { id: 8, name: 'Quiet', parentSubsystemId: 7, updates: 'oncePerStep' },
+        { id: 9, name: 'Inner', parentSubsystemId: 8, updates: 'settle', updatesLimit: 20 },
+        { id: 10, name: 'Plain', parentSubsystemId: 7 }
+    ];
+    const read = (node) => { const { updates, limit, setBy, decidedBy } = nodeUpdates(node, true, subsystems); return [updates, limit, setBy?.name ?? null, decidedBy?.name ?? null]; };
+    assert.deepEqual(read({ subsystemId: 10 }), ['settle', 50, 'Outer', 'Outer'], 'Saying nothing, a node follows the nearest that says.');
+    assert.deepEqual(read({ subsystemId: 10, updates: 'oncePerStep' }), ['oncePerStep', 50, null, null], 'A node saying once per step opts out of its subsystem\'s settling.');
+    assert.deepEqual(read({ subsystemId: 8 }), ['oncePerStep', 1000, null, 'Quiet'], 'A subsystem saying once per step makes its contents once per step inside one that settles.');
+    assert.deepEqual(read({ subsystemId: 9 }), ['settle', 20, 'Inner', 'Inner'], 'Inside that, one that settles settles again, its settling only reaching it.');
+    assert.deepEqual(read({ subsystemId: 8, updates: 'settle' }), ['settle', 1000, null, null], 'A node saying settle settles wherever it is.');
+    assert.equal(updatesDecidedBy({ subsystemId: null }, subsystems), null);
+    assert.deepEqual(nodeUpdates({ subsystemId: 8, updates: 'oncePerStep' }, false, subsystems).updates, 'settle', 'A file that says no kind settles every node, as before.');
 });

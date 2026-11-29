@@ -166,12 +166,13 @@ export function normalizeSubsystemName(name) {
 // (src/components.mjs), so subsystems never change how a model runs.
 export function executionProjectDocument(document) {
     const flattened = stripComponents(document);
-    // A node in a subsystem that settles its Updates settles them, with the limit the engine would give it from the
-    // subsystems (src/ratesAndUpdates.mjs), so the engine, validation and code export read it from the node alone.
+    // A node a subsystem settles settles its Updates, with the limit the engine would give it from the subsystems
+    // (src/ratesAndUpdates.mjs), so the engine, validation and code export read it from the node alone. The nearest that
+    // says decides, so a node saying once per step, or in a subsystem that does, inside one that settles stays as it is.
     if ((flattened.subsystems ?? []).some((subsystem) => subsystem.updates === 'settle')) {
         flattened.nodes.forEach((node) => {
-            if (!settlingSubsystems(node, flattened.subsystems).length) return;
-            const { limit } = nodeUpdates(node, true, flattened.subsystems);
+            const { updates, limit } = nodeUpdates(node, true, flattened.subsystems);
+            if (updates !== 'settle' || !settlingSubsystems(node, flattened.subsystems).length) return;
             node.updates = 'settle';
             if (limit !== 1000 || node.updatesLimit !== undefined) node.updatesLimit = limit;
         });

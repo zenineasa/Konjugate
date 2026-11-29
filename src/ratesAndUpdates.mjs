@@ -116,31 +116,52 @@ export function stateKinds(nodes, edges) {
 
 const statedLimit = (item) => (Number.isSafeInteger(item?.updatesLimit) && item.updatesLimit > 0 ? item.updatesLimit : null);
 
-// The subsystems a node is in, at any depth, that settle their nodes' Updates, innermost first ("over a subsystem" in
-// docs/proposals/ratesAndUpdates.md). `subsystems` is the project's subsystem records.
-export function settlingSubsystems(node, subsystems = []) {
+const saysUpdates = (item) => item?.updates === 'settle' || item?.updates === 'oncePerStep';
+
+// The subsystems a node is in, innermost first, as far as the nearest that says how its nodes' Updates are worked out,
+// that one included (docs/proposals/updateTiming.md, a node that opts out of its subsystem's settling).
+function subsystemsAround(node, subsystems = []) {
     const byId = new Map((subsystems ?? []).map((subsystem) => [subsystem.id, subsystem]));
-    const found = [];
+    const around = [];
     const seen = new Set();
     for (let at = byId.get(node.subsystemId); at && !seen.has(at.id); at = byId.get(at.parentSubsystemId)) {
         seen.add(at.id);
+        around.push(at);
+    }
+    return around;
+}
+
+// The nearest subsystem a node is in that says how its Updates are worked out (`settle` or `oncePerStep`), or null: what
+// the node follows when it says nothing itself.
+export function updatesDecidedBy(node, subsystems = []) {
+    return subsystemsAround(node, subsystems).find(saysUpdates) ?? null;
+}
+
+// The subsystems a node is in, at any depth, whose settling reaches it, innermost first ("over a subsystem" in
+// docs/proposals/ratesAndUpdates.md): each that says `settle`, out to the first that says `oncePerStep`, which its
+// contents are once per step inside. `subsystems` is the project's subsystem records.
+export function settlingSubsystems(node, subsystems = []) {
+    const found = [];
+    for (const at of subsystemsAround(node, subsystems)) {
+        if (at.updates === 'oncePerStep') break;
         if (at.updates === 'settle') found.push(at);
     }
     return found;
 }
 
 // How a node's Updates are worked out: 'settle' or 'oncePerStep', and the most sweeps a ring of them takes -- the largest
-// the node or a settling subsystem it is in gives, 1000 when none gives one, as the engine reads it. Every node of a file
-// that says no kind settles. `setBy` is the innermost subsystem that settles it when the node does not say so itself.
+// the node or a settling subsystem whose settling reaches it gives, 1000 when none gives one, as the engine reads it. The
+// nearest that says decides: the node, then the subsystem it is in, then the one around that; a node that nothing says
+// anything for is once per step. Every node of a file that says no kind settles. `decidedBy` is the subsystem the node
+// follows when it says nothing itself, and `setBy` that subsystem when it settles it.
 export function nodeUpdates(node, explicit, subsystems = []) {
     const settlingAround = settlingSubsystems(node, subsystems);
     const limits = [statedLimit(node), ...settlingAround.map(statedLimit)].filter((limit) => limit !== null);
-    const own = !explicit || node.updates === 'settle';
-    return {
-        updates: own || settlingAround.length ? 'settle' : 'oncePerStep',
-        limit: limits.length ? Math.max(...limits) : 1000,
-        setBy: !own && settlingAround.length ? settlingAround[0] : null
-    };
+    const limit = limits.length ? Math.max(...limits) : 1000;
+    if (!explicit) return { updates: 'settle', limit, setBy: null, decidedBy: null };
+    const decidedBy = saysUpdates(node) ? null : updatesDecidedBy(node, subsystems);
+    const updates = saysUpdates(node) ? node.updates : decidedBy?.updates ?? 'oncePerStep';
+    return { updates, limit, setBy: decidedBy?.updates === 'settle' ? decidedBy : null, decidedBy };
 }
 
 // The states a node's program sets the value of, its outputs into Updates, as ids. Settling does not cover them, whatever the

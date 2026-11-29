@@ -5,7 +5,8 @@
 // as it stands; a change to any of these numbers is a change to the engine's timing and must change the proposal too.
 //   - cuts in a ring: Pump's flow = head / 2 + 1 and Tank's head = flow, under each setting of the table, with whether validation
 //     warns of a ring; Tank's gauge = flow is a step late when Tank is once per step and exact with a copying node instead; a
-//     settling subsystem overrules a node in it saying oncePerStep
+//     settling subsystem no longer overrules a node in it saying oncePerStep (change 2: the nearest that says decides), so
+//     that row now cuts the ring as Tank once per step does; measured before change 2 it gave 2, 2, 2, 2 and a ring
 //   - node programs: a = t read by a program, the program's value read by a settling Update b, at t = 4; and a ring through a node
 //     program is not found as a ring (it goes round once every two steps), which validation says (nodeProgramInRing)
 //   - fixed rounds: three nodes in a triangle, h_i <- x_i + 0.4 sum_j h_j, three rounds a step; unrolled into one Update a round it
@@ -107,7 +108,8 @@ try {
         ['Tank once per step', { pump: 'settle', tank: 'oncePerStep' }, [1, 1.5, 1.75, 1.875], false],
         ['Pump once per step', { pump: 'oncePerStep', tank: 'settle' }, [0, 1, 1.5, 1.75], false],
         ['Both once per step', { pump: 'oncePerStep', tank: 'oncePerStep' }, [0, 1, 1, 1.5], false],
-        ['Both in a settling subsystem, Tank saying oncePerStep', { tank: 'oncePerStep', subsystem: true }, [2, 2, 2, 2], true],
+        // Measured before change 2 as 2, 2, 2, 2, warned of: the subsystem overruled Tank. Now Tank's own word decides.
+        ['Both in a settling subsystem, Tank saying oncePerStep', { tank: 'oncePerStep', subsystem: true }, [1, 1.5, 1.75, 1.875], false],
         ['Both settle, through a third node that copies head once per step', { pump: 'settle', tank: 'settle', copy: true }, [1, 1.5, 1.75, 1.875], false]
     ];
     const cutRuns = {};
@@ -117,9 +119,9 @@ try {
         within(outcome.series(11), flow, `${row}: flow at t = 0, 1, 2, 3`);
         assert.equal(outcome.codes.includes('updatesRing'), warned, `${row}: ${warned ? '' : 'not '}warned of as a ring.`);
     }
-    // The canvas flattens the subsystem onto its nodes and reads it the same way: the subsystem overrules Tank's oncePerStep.
-    within((await run(executionProjectDocument(ring({ tank: 'oncePerStep', subsystem: true })))).series(11), [2, 2, 2, 2],
-        'Flattened by the canvas, a settling subsystem overrules a node in it saying oncePerStep.');
+    // The canvas flattens the subsystem onto its nodes and reads it the same way: Tank's oncePerStep decides for Tank.
+    within((await run(executionProjectDocument(ring({ tank: 'oncePerStep', subsystem: true })))).series(11), [1, 1.5, 1.75, 1.875],
+        'Flattened by the canvas, a node saying oncePerStep in a settling subsystem stays once per step.');
     // The cut is coarse: Tank once per step makes gauge, which is not in the ring, a step late; the copying node leaves it exact.
     const late = cutRuns['Tank once per step'];
     assert.deepEqual(late.series(22), [0, ...late.series(11).slice(0, -1)], 'Tank once per step: gauge is a step behind flow.');

@@ -13,6 +13,9 @@
 //     in one nested inside a subsystem that settles, First outside once per step -- settle as if each node said so, on every
 //     backend, whether the engine reads the subsystems from the file (the command line) or the canvas flattens them first
 //     (executionProjectDocument); a subsystem saying nothing leaves its nodes as they say
+//   - opting out (docs/proposals/updateTiming.md, change 2: the nearest that says decides): in a settling subsystem, Second
+//     saying oncePerStep is once per step (b = t - 1, Third settling on it); Second and Third in a subsystem saying oncePerStep
+//     inside a settling one are once per step (b = t - 1, c = t - 2), and a node in there saying settle settles again
 
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -107,6 +110,23 @@ try {
             // First, outside, works its Update out once per step; Second reads it as set, and Third settles on Second.
             const inner = await run(read(nested), execution);
             assert.deepEqual(inner, expected(inner, 0, 0), `A subsystem settles the nodes of the subsystems inside it (${execution?.backend ?? 'serial'}).`);
+        }
+    }
+    // Opting out of a subsystem's settling, by a node and by a subsystem inside it.
+    const nodeOptsOut = inSubsystems({ 1: 7, 2: 7, 3: 7 }, [{ id: 7, name: 'Chain', updates: 'settle' }]);
+    nodeOptsOut.nodes[1].updates = 'oncePerStep';
+    const innerOptsOut = inSubsystems({ 1: 7, 2: 9, 3: 9 }, [{ id: 7, name: 'Outer', updates: 'settle' }, { id: 9, name: 'Quiet', parentSubsystemId: 7, updates: 'oncePerStep' }]);
+    const settlesAgain = structuredClone(innerOptsOut);
+    settlesAgain.nodes[2].updates = 'settle';
+    for (const execution of backends) {
+        for (const read of [(model) => model, (model) => executionProjectDocument(model)]) {
+            const how = execution?.backend ?? 'serial';
+            const optedOut = await run(read(nodeOptsOut), execution);
+            assert.deepEqual(optedOut, expected(optedOut, 1, 1), `A node saying oncePerStep in a settling subsystem is once per step (${how}).`);
+            const quiet = await run(read(innerOptsOut), execution);
+            assert.deepEqual(quiet, expected(quiet, 1, 2), `A subsystem saying oncePerStep inside a settling one makes its nodes once per step (${how}).`);
+            const again = await run(read(settlesAgain), execution);
+            assert.deepEqual(again, expected(again, 1, 1), `A node saying settle in there settles (${how}).`);
         }
     }
     const flattened = executionProjectDocument(nested);

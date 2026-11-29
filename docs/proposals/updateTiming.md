@@ -4,14 +4,14 @@ title: When an Update is worked out
 description: What is left of execution order now that Rates and updates is built - why rearranging the order, priorities and an order inspector are not built, what was measured of cuts in rings, settling subsystems, node programs and fixed rounds, and the small things that are worth building - a node program that settles with the Updates around it, a node that opts out of its subsystem's settling, a Previous step component that cuts a ring at one link, and showing which values are read a step late.
 tags: [proposals, engine, execution, updates, programs, subsystems, editors, schema]
 status: draft
-implementation: none
+implementation: partial
 ---
 
 <!-- Copyright © 2026 Zenin Easa Panthakkalakath -->
 
 # When an Update is worked out
 
-**Status: proposed 29 November 2026, design only; nothing here is built. It follows [Rates and updates](ratesAndUpdates.md), which is built in the engine and the editors, and settles an idea raised while that was being built: letting a person see and rearrange the order values are worked out in.**
+**Status: proposed 29 November 2026; the first two steps of [Order of work](#order-of-work) are built, the rest is design only. It follows [Rates and updates](ratesAndUpdates.md), which is built in the engine and the editors, and settles an idea raised while that was being built: letting a person see and rearrange the order values are worked out in.**
 
 ## The idea, and what became of it
 
@@ -147,8 +147,8 @@ These are facts about a correct model, not warnings, so none is listed among the
 
 Each can ship on its own.
 
-1. **The documents say what settling covers**, and the measurements above become engine tests of what is so today.
-2. **Change 2**, the opt-out.
+1. **The documents say what settling covers**, and the measurements above become engine tests of what is so today. **Built** (commit `39dd00c`): the schema, [Writing a program](../programs.md), [Subsystems](../subsystems.md) and the Numerics tab say it, the tab beside a settling node whose program sets an Update; validation warns of a ring through a node program (`nodeProgramInRing`); `tests/engine/updateTiming.mjs` asserts the three tables above, every number as measured (a settled ring to within its tolerance of 2).
+2. **Change 2**, the opt-out. **Built**: in the engine (`readSubsystemUpdates` and `compileExecutionPlan`), in `nodeUpdates`, `settlingSubsystems` and the new `updatesDecidedBy` in `src/ratesAndUpdates.mjs`, and on both cards, as above; a settling subsystem's limit reaches out to the first subsystem saying `oncePerStep`. Before building, no file was found that it moves: none of the 86 project files of the examples, benchmarks, test fixtures and the Logistics Toolbox, nor either toolbox's code, says `oncePerStep` or any `updates`. The row of [Cuts in a ring](#cuts-in-a-ring) with Tank saying `oncePerStep` in a settling subsystem now gives Tank once per step's numbers, 1, 1.5, 1.75, 1.875, and no ring; `tests/engine/updateTiming.mjs` asserts that, and `tests/engine/updateChainAcrossNodes.mjs` a node and a subsystem opting out, on every backend and both ways of reading the subsystems.
 3. **Change 3**, the Previous step component and the ring's action.
 4. **Change 4**, what is read late, first as the function and its test, then in the editors.
 5. **Change 1**, node programs that settle, after its inventory. It comes earlier if the Neural Toolbox resumes with node-program blocks.

@@ -115,7 +115,7 @@ import { remapIds, createGraphFragment, remapGraphFragment, validateGraphFragmen
 import { parseSectionPath, sectionPaths, sectionPathText, sectionTree } from '../librarySections.mjs';
 import { buildUserComponentTemplate, buildUserTemplate, UnstorableSelectionError } from '../userLibrary.mjs';
 import { nodeFromDocument, nodeToDocument, relationshipFromDocument, relationshipToDocument, subsystemToDocument } from '../modelCodec.mjs';
-import { nodeProgramUpdates, nodeUpdates, updatesDecidedBy, sayKinds, sayKindsAlike, saysKinds, stateKinds, termsReachingStates } from '../ratesAndUpdates.mjs';
+import { cutRingWithPreviousStep, nodeProgramUpdates, nodeUpdates, ringCuts, updateRings, updatesDecidedBy, sayKinds, sayKindsAlike, saysKinds, stateKinds, termsReachingStates } from '../ratesAndUpdates.mjs';
 import { displaySymbols, displaySymbolsToStored, foldedName, foldStates, mergeOwnParts, parameterForSymbol, readerLatexToStored, relationshipLatexInReaderNames, renameSymbols, shortNames, signedPart, stateInReaderNames, symbolsToAddAsParameters } from '../stateEquations.mjs';
 import { nodeSnapshotExcludedKeys, relationshipSnapshotExcludedKeys, snapshotDefinition, snapshotFields } from '../modelDefinition.mjs';
 import {
@@ -6717,6 +6717,7 @@ function applyNodeTemplate(template) {
         symbol: state.symbol,
         initialValue: state.initialValue,
         unit: state.unit ?? '',
+        ...(state.kind ? { kind: state.kind } : {}),
         value: stateValueText(state.initialValue, state.unit).text, exactValue: stateValueText(state.initialValue, state.unit).exact
     }));
     componentLibraryPlacementCount += 1;
@@ -6748,7 +6749,8 @@ function applyNodeTemplate(template) {
         substepsPerGlobalStep: 1,
         // A mechanical or electrical part says semi-implicit Euler itself (docs/proposals/integrators.md, decision 1), so the node it
         // places keeps an oscillation's energy bounded, and the file says so. A node placed before keeps what it had.
-        ...(template.numerics?.integration === 'semiImplicit' ? { integration: 'semiImplicit' } : {})
+        ...(template.numerics?.integration === 'semiImplicit' ? { integration: 'semiImplicit' } : {}),
+        ...(template.updates ? { updates: template.updates } : {})
     };
     // Built against `definition` after its states are resolved, via the same function the node
     // editor's own source term UI uses -- a self-referencing coupling (e.g. displacement's rate
@@ -7288,7 +7290,8 @@ function renderValidationStatus() {
         button.className = `validationIssue ${item.severity}`;
         button.innerHTML = `<i></i><span><strong>${escapeHtml(item.message)}</strong><small>${escapeHtml(item.location.kind)}${item.location.field ? ` · ${escapeHtml(item.location.field)}` : ''}</small></span>`;
         button.addEventListener('click', () => navigateToValidationIssue(item));
-        container.appendChild(withSemiImplicitAction(button, item.code === 'numericsUndampedOscillation' ? Number(item.location.entityId) : null));
+        container.appendChild(item.code === 'updatesRing' ? withRingCutAction(button, item)
+            : withSemiImplicitAction(button, item.code === 'numericsUndampedOscillation' ? Number(item.location.entityId) : null));
         if (item.code === 'numericsStiffModel' && dialogMethodOf(methodOf(activeRunConfiguration())) !== stiffIntegrationMethod) container.appendChild(useStiffButton());
     });
 }
@@ -7330,6 +7333,68 @@ function withSemiImplicitAction(item, nodeId) {
     action.addEventListener('click', () => useSemiImplicit(nodeId));
     row.append(item, action);
     return row;
+}
+
+// A ring's warning offers to cut it with a Previous step (docs/proposals/updateTiming.md, change 3): the action lists the ring's
+// links by name, and the one chosen gets a Previous step, in one undoable step. A link the component cannot be put on alone is
+// not listed (ringCuts); a ring with none says so.
+function withRingCutAction(item, issue) {
+    const row = document.createElement('div');
+    row.className = 'issueWithAction';
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.className = 'issueAction';
+    action.textContent = 'Cut the ring with a Previous step…';
+    action.title = 'Put a Previous step, a unit delay, on one link of this ring: that link reads the step before, which cuts the ring there, and nothing else changes. Undo to go back.';
+    const choices = document.createElement('div');
+    choices.className = 'ringCutChoices';
+    choices.hidden = true;
+    action.addEventListener('click', () => {
+        choices.hidden = !choices.hidden;
+        if (choices.hidden) return;
+        const cuts = ringCutsOfIssue(serializeProjectDocument(), issue);
+        choices.replaceChildren();
+        if (!cuts.length) {
+            const none = document.createElement('p');
+            none.textContent = 'No link of this ring can take a Previous step on its own: each is a two-way relationship, in a group, a program, in a component, or reads more than this at its source end. Place one from the Component library by hand.';
+            choices.appendChild(none);
+            return;
+        }
+        const heading = document.createElement('p');
+        heading.textContent = 'Which link should read the step before?';
+        choices.appendChild(heading);
+        cuts.forEach((cut) => {
+            const choice = document.createElement('button');
+            choice.type = 'button';
+            choice.className = 'issueAction';
+            choice.dataset.edgeId = String(cut.edgeId);
+            choice.textContent = cut.label;
+            choice.addEventListener('click', () => cutRingAt(issue, cut));
+            choices.appendChild(choice);
+        });
+    });
+    row.append(item, action, choices);
+    return row;
+}
+
+// The ring a ring's warning is about: the one with a state of the node it points at, most of whose states it names.
+function ringCutsOfIssue(document_, issue) {
+    const nodeId = Number(issue.location.entityId);
+    const owners = new Map(document_.nodes.flatMap((node) => (node.states ?? []).map((state) => [Number(state.id), node])));
+    const named = (ring) => ring.states.filter((stateId) => issue.message.includes(`${owners.get(stateId)?.name} · ${owners.get(stateId)?.states.find((state) => Number(state.id) === stateId)?.name}`)).length;
+    const ring = updateRings(document_).filter((candidate) => candidate.states.some((stateId) => owners.get(stateId)?.id === nodeId))
+        .sort((left, right) => named(right) - named(left))[0];
+    return ring ? ringCuts(document_, ring) : [];
+}
+
+async function cutRingAt(issue, cut) {
+    // Shown with a result, the model cannot be changed: closing the result first asks, as Close and edit does.
+    if (activeResult) await closeResultPlayback();
+    if (activeResult) return;
+    applyDocumentChange((document_) => {
+        const current = ringCutsOfIssue(document_, issue).find((candidate) => candidate.edgeId === cut.edgeId && candidate.readStateId === cut.readStateId);
+        return current ? cutRingWithPreviousStep(document_, current, allocateModelEntityId) : null;
+    }, `Previous step put on ${model.relationships.find((relationship) => relationship.id === cut.edgeId)?.title ?? 'the link'}: it reads the step before, which cuts the ring · Undo to go back`);
 }
 
 // With a result shown the model is locked: the button says it closes the result first, and asks as Close and edit does.

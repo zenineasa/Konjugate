@@ -249,3 +249,162 @@ export function withoutKinds(nodes, edges) {
     }
     return { nodes: copies, edges };
 }
+
+// The rings of Updates a project document settles within the step (the engine's updatesRing), each as its states and the
+// links of relationships reading one of its states into another: [{ states: [stateId], links: [{ edgeId, readStateId,
+// writeStateId }] }]. A node program's values do not settle (docs/proposals/updateTiming.md, Node programs), so they close no
+// ring here; a relationship program's do. Nodes and relationships switched off count for nothing, as in a run.
+export function updateRings(document) {
+    const nodes = (document.nodes ?? []).filter(enabled);
+    const nodesById = new Map(nodes.map((node) => [node.id, node]));
+    const explicit = saysKinds(nodes);
+    const edges = (document.edges ?? []).filter((edge) => enabled(edge)
+        && nodesById.has(endpoint(edge, 'source').nodeId) && nodesById.has(endpoint(edge, 'target').nodeId));
+    const kinds = stateKinds(nodes, edges);
+    const ownerOf = new Map(nodes.flatMap((node) => (node.states ?? []).map((state) => [Number(state.id), node])));
+    const settling = new Set(nodes.filter((node) => nodeUpdates(node, explicit, document.subsystems ?? []).updates === 'settle').map((node) => node.id));
+    const settles = (stateId) => kinds.get(Number(stateId))?.kind === 'update' && settling.has(ownerOf.get(Number(stateId))?.id);
+    // Every step setting a settling Update, with what it reads: [readStateId, writeStateId, edgeId | null].
+    const steps = [];
+    const stateReads = (bindings) => (bindings ?? []).filter((binding) => binding.kind === 'state' && binding.stateId != null).map((binding) => Number(binding.stateId));
+    for (const node of nodes) {
+        for (const term of node.sourceTerms ?? []) {
+            const written = sourceTermStateId(node, term);
+            if (written == null || !settles(written)) continue;
+            const reads = term.implementation ? (term.implementation.bindings ?? []).filter((binding) => binding.kind === 'state').map((binding) => Number(binding.stateId))
+                : stateReads(term.expressionModel?.bindings);
+            reads.forEach((read) => steps.push([read, Number(written), null]));
+        }
+    }
+    for (const edge of edges) {
+        const reaching = termsReachingStates(nodes, [edge]);
+        const reads = edge.implementation ? (edge.implementation.bindings ?? []).filter((binding) => binding.kind === 'state').map((binding) => Number(binding.stateId))
+            : stateReads(edge.equationModel?.bindings);
+        for (const [written, terms] of reaching) {
+            if (!settles(written) || !terms.some((term) => term.type === 'relationship' && term.edgeId === edge.id)) continue;
+            reads.forEach((read) => steps.push([read, written, edge.id]));
+        }
+    }
+    // Strongly connected sets of settling Updates (Tarjan's algorithm), a set of one only when a step reads its own state.
+    const after = new Map();
+    for (const [read, written] of steps) {
+        if (!settles(read)) continue;
+        if (!after.has(read)) after.set(read, new Set());
+        after.get(read).add(written);
+    }
+    const order = new Map();
+    const low = new Map();
+    const stack = [];
+    const onStack = new Set();
+    const components = [];
+    let visited = 0;
+    const connect = (root) => {
+        const calls = [[root, [...(after.get(root) ?? [])], 0]];
+        order.set(root, visited); low.set(root, visited++); stack.push(root); onStack.add(root);
+        while (calls.length) {
+            const call = calls.at(-1);
+            const [at, next] = call;
+            if (call[2] < next.length) {
+                const to = next[call[2]++];
+                if (!order.has(to)) {
+                    order.set(to, visited); low.set(to, visited++); stack.push(to); onStack.add(to);
+                    calls.push([to, [...(after.get(to) ?? [])], 0]);
+                } else if (onStack.has(to)) low.set(at, Math.min(low.get(at), order.get(to)));
+                continue;
+            }
+            if (low.get(at) === order.get(at)) {
+                const members = [];
+                let member;
+                do { member = stack.pop(); onStack.delete(member); members.push(member); } while (member !== at);
+                components.push(members);
+            }
+            calls.pop();
+            if (calls.length) low.set(calls.at(-1)[0], Math.min(low.get(calls.at(-1)[0]), low.get(at)));
+        }
+    };
+    for (const state of after.keys()) if (!order.has(state)) connect(state);
+    return components
+        .filter((members) => members.length > 1 || after.get(members[0])?.has(members[0]))
+        .map((members) => {
+            const inRing = new Set(members);
+            const links = [];
+            const seen = new Set();
+            for (const [read, written, edgeId] of steps) {
+                if (edgeId === null || !inRing.has(read) || !inRing.has(written) || seen.has(`${edgeId}:${read}:${written}`)) continue;
+                seen.add(`${edgeId}:${read}:${written}`);
+                links.push({ edgeId, readStateId: read, writeStateId: written });
+            }
+            return { states: members.sort((a, b) => a - b), links };
+        });
+}
+
+// The links of a ring a Previous step can be put on, each with its words: a one-way relationship written as equations, in
+// no group, reading the ring's state at its source end and setting nothing there, every state it reads at that end being
+// that one -- so moving its source end to the Previous step changes only that read -- and in no component's instance, which
+// is changed where its component is edited. [{ edgeId, readStateId, writeStateId, label }], in the ring's order of relationships.
+export function ringCuts(document, ring) {
+    const nodesById = new Map((document.nodes ?? []).map((node) => [node.id, node]));
+    const subsystemsById = new Map((document.subsystems ?? []).map((subsystem) => [subsystem.id, subsystem]));
+    const inInstance = (nodeId) => {
+        const seen = new Set();
+        for (let at = subsystemsById.get(nodesById.get(nodeId)?.subsystemId); at && !seen.has(at.id); at = subsystemsById.get(at.parentSubsystemId)) {
+            seen.add(at.id);
+            if (at.definitionId != null) return true;
+        }
+        return false;
+    };
+    const stateOf = new Map((document.nodes ?? []).flatMap((node) => (node.states ?? []).map((state) => [Number(state.id), { node, state }])));
+    const words = (stateId) => { const found = stateOf.get(Number(stateId)); return found ? `${nodeName(found.node)} · ${found.state.name}` : String(stateId); };
+    const cuts = [];
+    for (const link of ring.links) {
+        const edge = (document.edges ?? []).find((candidate) => candidate.id === link.edgeId);
+        if (!edge || edge.implementation || edge.directionality === 'bidirectional' || edge.groupId != null) continue;
+        const source = endpoint(edge, 'source');
+        if (stateOf.get(link.readStateId)?.node.id !== source.nodeId || !nodesById.has(source.nodeId)) continue;
+        if (inInstance(source.nodeId) || inInstance(endpoint(edge, 'target').nodeId)) continue;
+        const outputs = edge.equationModel?.outputs ?? [edge.equationModel?.output ?? { role: 'target' }];
+        if (outputs.some((output) => output?.role === 'source')) continue;
+        const sourceReads = (edge.equationModel?.bindings ?? []).filter((binding) => binding.kind === 'state' && Number(binding.nodeId) === Number(source.nodeId));
+        if (sourceReads.some((binding) => Number(binding.stateId) !== link.readStateId)) continue;
+        cuts.push({ ...link, label: `${edgeName(edge)}: ${words(link.readStateId)} → ${words(link.writeStateId)}` });
+    }
+    return cuts;
+}
+
+// The document with a Previous step put on a ring's link (docs/proposals/updateTiming.md, change 3): a node of one Update, once
+// per step (said, so that a settling subsystem around it leaves it so), starting where the state it copies starts, set by a
+// new relationship copying that state; and the link reading it in place of the state, its equation unchanged. So the link is a
+// step late, and nothing else is. `cut` is one of ringCuts; `allocateId` gives each new entity its id. Mutates and returns
+// `document`; a file saying no kinds is made to say them where the document is applied (sayKindsAlike), its numbers kept.
+export function cutRingWithPreviousStep(document, cut, allocateId) {
+    const edge = document.edges.find((candidate) => candidate.id === cut.edgeId);
+    const sourceNode = document.nodes.find((node) => node.id === endpoint(edge, 'source').nodeId);
+    const targetNode = document.nodes.find((node) => node.id === endpoint(edge, 'target').nodeId);
+    const read = sourceNode.states.find((state) => Number(state.id) === cut.readStateId);
+    const nodeId = allocateId();
+    const stateId = allocateId();
+    const between = (sourceNode.position ?? [0, 0, 0]).map((value, axis) => (value + (targetNode.position?.[axis] ?? value)) / 2);
+    document.nodes.push({
+        id: nodeId, name: 'Previous step', type: 'Custom node', position: between,
+        description: `${nodeName(sourceNode)}'s ${read.name} as it was a step before: ${edgeName(edge)} reads it here, which cuts the ring it was in.`,
+        appearance: { type: 'primitive', shape: 'box', color: '#6f7f8a' },
+        states: [{ id: stateId, name: 'Previous', symbol: 'previous', initialValue: read.initialValue ?? 0, unit: read.unit ?? '', kind: 'update' }],
+        sourceTerms: [], updates: 'oncePerStep',
+        ...(sourceNode.subsystemId != null ? { subsystemId: sourceNode.subsystemId } : {})
+    });
+    const symbol = read.symbol;
+    document.edges.push({
+        id: allocateId(), name: `${read.name} into Previous step`, directionality: 'directed',
+        source: { nodeId: sourceNode.id, stateId: read.id }, target: { nodeId, stateId }, parameters: [],
+        equation: symbol,
+        equationModel: { latex: symbol, output: { role: 'target', stateId }, bindings: [{ kind: 'state', role: 'source', nodeId: sourceNode.id, stateId: read.id, symbol }], mathJson: symbol },
+        ...(edge.appearance ? { appearance: structuredClone(edge.appearance) } : {})
+    });
+    if (edge.source && typeof edge.source === 'object') {
+        edge.source = { ...edge.source, nodeId, ...(edge.source.stateId != null ? { stateId } : {}) };
+    }
+    for (const binding of edge.equationModel?.bindings ?? []) {
+        if (binding.kind === 'state' && Number(binding.stateId) === cut.readStateId) Object.assign(binding, { nodeId, stateId });
+    }
+    return document;
+}

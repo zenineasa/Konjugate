@@ -21,6 +21,7 @@ import { encodeProjectFile } from '../../src/projectFile.mjs';
 import { decodeResultFile } from '../../src/engineProtocol.mjs';
 import { decodeValidationReport } from '../../src/reportProtocol.mjs';
 import { executionProjectDocument } from '../../src/subsystems.mjs';
+import { cutRingWithPreviousStep, ringCuts, updateRings } from '../../src/ratesAndUpdates.mjs';
 
 const root = join(import.meta.dirname, '..', '..');
 const providers = { executionMode: 'inProcess', python: { sdkPath: join(root, 'engine', 'sdk', 'python') } };
@@ -127,6 +128,18 @@ try {
     assert.deepEqual(late.series(22), [0, ...late.series(11).slice(0, -1)], 'Tank once per step: gauge is a step behind flow.');
     const copied = cutRuns['Both settle, through a third node that copies head once per step'];
     assert.deepEqual(copied.series(22), copied.series(11), 'Through a copying node: gauge is flow, exactly.');
+    // The app's cut (change 3): a Previous step put on Tank to Pump, by the function the ring's warning uses, is that copying node,
+    // with both nodes settling or both in a settling subsystem, which leaves the Previous step once per step.
+    for (const setting of [{ pump: 'settle', tank: 'settle' }, { subsystem: true }]) {
+        const model = ring(setting);
+        const [found] = updateRings(model);
+        const back = ringCuts(model, found).find((cut) => cut.edgeId === 6);
+        let next = 900;
+        const outcome = await run(cutRingWithPreviousStep(model, back, () => next++));
+        within(outcome.series(11), [1, 1.5, 1.75, 1.875], `Cut with a Previous step${setting.subsystem ? ', in a settling subsystem' : ''}: flow`);
+        assert.deepEqual(outcome.series(22), outcome.series(11), 'Cut with a Previous step: gauge is flow, exactly.');
+        assert.ok(!outcome.codes.includes('updatesRing'), 'Cut with a Previous step, the ring is gone.');
+    }
 
     // Node programs. Clock (1) holds a = t (11) and a Rate r (12, dr/dt = 1); a program on Middle (2) or on the relationship into it
     // sets p (21, and q = 2 a, 22, for two outputs); Reader (3), settling, holds b (31) = the program's value. Programs in Python.

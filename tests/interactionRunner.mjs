@@ -11003,6 +11003,70 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `!document.querySelector('#subsystemEditor').classList.contains('hidden') && document.querySelector('#subsystemEditorUpdates').value === 'settle'`, 'Loop\'s card did not show it settling after undo.');
     });
 
+    await run('a ring\'s warning cuts it with a Previous step on the link chosen, undoably, and the library places a Previous step (docs/proposals/updateTiming.md, change 3)', async () => {
+        // Pump's flow = head / 2 + 1 and Tank's head = flow, both settling: a ring, warned of.
+        const appearance = { type: 'primitive', shape: 'box', color: '#888888' };
+        const update = (id, name, symbol) => ({ id, name, symbol, initialValue: 0, unit: 'm', kind: 'update' });
+        const edge = (id, name, [from, readId, symbol], [to, setId], mathJson) => ({ id, name, directionality: 'directed', source: { nodeId: from, stateId: readId }, target: { nodeId: to, stateId: setId }, parameters: [],
+            appearance: { color: '#888888', offset: 0 }, equationModel: { bindings: [{ symbol, kind: 'state', role: 'source', nodeId: from, stateId: readId }], outputs: [{ role: 'target', stateId: setId, mathJson, setsValue: true }] } });
+        const project = {
+            format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [],
+            nodes: [
+                { id: 1, name: 'Pump', position: [-2, 0, 0], appearance, states: [update(11, 'Flow', 'flow')], sourceTerms: [], updates: 'settle' },
+                { id: 2, name: 'Tank', position: [2, 0, 0], appearance, states: [update(21, 'Head', 'head')], sourceTerms: [], updates: 'settle' }
+            ],
+            edges: [edge(5, 'Fill', [1, 11, 'flow'], [2, 21], 'flow'), edge(6, 'Back pressure', [2, 21, 'head'], [1, 11], ['Add', ['Divide', 'head', 2], 1])]
+        };
+        const saved = () => evaluate(window, `window.__debugProject.serialize()`);
+        const ringIssue = `[...document.querySelectorAll('#validationIssues .validationIssue')].find((item) => item.textContent.includes('set from each other in a ring'))`;
+        const openIssues = async () => {
+            if (await evaluate(window, `document.querySelector('#validationPanel').hidden`)) await evaluate(window, `document.querySelector('#validationSummary').click()`);
+            await waitFor(window, `!document.querySelector('#validationPanel').hidden`, 'The issues list did not open.');
+        };
+        await evaluate(window, `window.__debugProject.load(${JSON.stringify(project)}, 'Ring.kjt')`);
+        await settle(window, 'validation');
+        await waitFor(window, `document.querySelector('#validationSummary').dataset.validationSource === 'engine' && Boolean(${ringIssue})`, 'The ring was not warned of.', 15000);
+        await openIssues();
+        const cutAction = `${ringIssue}.closest('.issueWithAction').querySelector(':scope > .issueAction')`;
+        assert.equal(await evaluate(window, `${cutAction}.textContent`), 'Cut the ring with a Previous step…');
+        await evaluate(window, `${cutAction}.click()`);
+        const choices = `[...${ringIssue}.closest('.issueWithAction').querySelectorAll('.ringCutChoices button')]`;
+        await waitFor(window, `${choices}.length === 2`, 'The ring\'s two links were not listed.');
+        assert.deepEqual(await evaluate(window, `${choices}.map((choice) => choice.textContent)`), ['Fill: Pump · Flow → Tank · Head', 'Back pressure: Tank · Head → Pump · Flow']);
+
+        // Back pressure: a Previous step of Tank's head, once per step, read by Back pressure; the ring is gone.
+        await evaluate(window, `${choices}.find((choice) => choice.textContent.startsWith('Back pressure')).click()`);
+        await waitFor(window, `window.__debugProject.serialize().nodes.length === 3`, 'No Previous step was put in.');
+        let document_ = await saved();
+        const previous = document_.nodes.find((node) => node.name === 'Previous step');
+        assert.deepEqual([previous.updates, previous.states.map((state) => [state.symbol, state.kind, state.unit, state.initialValue])], ['oncePerStep', [['previous', 'update', 'm', 0]]]);
+        const back = document_.edges.find((item) => item.id === 6);
+        assert.equal(back.source.nodeId, previous.id, 'Back pressure now reads the Previous step.');
+        assert.deepEqual(back.equationModel.bindings.filter((binding) => binding.kind === 'state').map((binding) => [binding.symbol, binding.nodeId]), [['head', previous.id]], 'Its equation reads head, now the Previous step\'s.');
+        assert.ok(document_.edges.some((item) => item.source.nodeId === 2 && item.target.nodeId === previous.id), 'A relationship copies Tank\'s head into it.');
+        assert.match(await evaluate(window, `document.querySelector('#statusText').textContent`), /Previous step put on Back pressure/);
+        await settle(window, 'validation');
+        await waitFor(window, `document.querySelector('#validationSummary').dataset.validationSource === 'engine' && !${ringIssue}`, 'The ring was still warned of after the cut.', 15000);
+
+        // Undo takes the whole cut back, and the ring is warned of again.
+        await evaluate(window, `document.querySelector('#undoButton').click()`);
+        await waitFor(window, `window.__debugProject.serialize().nodes.length === 2`, 'Undo did not take the Previous step out.');
+        document_ = await saved();
+        assert.equal(document_.edges.find((item) => item.id === 6).source.nodeId, 2, 'After undo, Back pressure reads Tank again.');
+        assert.equal(document_.edges.length, 2);
+        await settle(window, 'validation');
+        await waitFor(window, `document.querySelector('#validationSummary').dataset.validationSource === 'engine' && Boolean(${ringIssue})`, 'After undo the ring was not warned of again.', 15000);
+
+        // The Component library's Previous step places that node: an Update, once per step.
+        if (await evaluate(window, `document.querySelector('#componentLibraryPanel').hidden`)) await evaluate(window, `document.querySelector('#componentLibraryButton').click()`);
+        await waitFor(window, `Boolean(document.querySelector('[data-template-id="previousStep"]'))`, 'The library has no Previous step.');
+        await evaluate(window, `document.querySelector('[data-template-id="previousStep"]').click()`);
+        await waitFor(window, `window.__debugProject.serialize().nodes.some((node) => node.name === 'Previous step')`, 'The library did not place a Previous step.');
+        const placed = (await saved()).nodes.find((node) => node.name === 'Previous step');
+        assert.deepEqual([placed.updates, placed.states.map((state) => [state.symbol, state.kind])], ['oncePerStep', [['previous', 'update']]]);
+        await evaluate(window, `document.querySelector('#closeComponentLibraryPanel').click()`);
+    });
+
     await run('atan2 is typed as most people write it, and the equation help lists every function', async () => {
         await loadAuthoringProject();
         await openRelationship('Sense');

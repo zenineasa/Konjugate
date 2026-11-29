@@ -2,7 +2,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nodeProgramUpdates, nodeUpdates, updatesDecidedBy, sayKinds, sayKindsAlike, saysKinds, settlingSubsystems, stateKinds, termsReachingStates, withoutKinds } from '../src/ratesAndUpdates.mjs';
+import { cutRingWithPreviousStep, nodeProgramUpdates, nodeUpdates, ringCuts, updateRings, updatesDecidedBy, sayKinds, sayKindsAlike, saysKinds, settlingSubsystems, stateKinds, termsReachingStates, withoutKinds } from '../src/ratesAndUpdates.mjs';
 import { nodeFromDocument, nodeToDocument } from '../src/modelCodec.mjs';
 
 // A tank whose level is a rate (an inflow term, and a bidirectional pipe to a second tank), a level gauge whose reading is set
@@ -204,4 +204,67 @@ test('the nearest that says decides: a node or a subsystem saying once per step 
     assert.deepEqual(read({ subsystemId: 8, updates: 'settle' }), ['settle', 1000, null, null], 'A node saying settle settles wherever it is.');
     assert.equal(updatesDecidedBy({ subsystemId: null }, subsystems), null);
     assert.deepEqual(nodeUpdates({ subsystemId: 8, updates: 'oncePerStep' }, false, subsystems).updates, 'settle', 'A file that says no kind settles every node, as before.');
+});
+
+// Pump's flow = head / 2 + 1 and Tank's head = flow, relationships setting Updates, both nodes settling unless `settle` says not.
+function pumpTank({ settle = true, kinds = true } = {}) {
+    const update = (id, name, symbol) => ({ id, name, symbol, initialValue: 0.5, unit: 'm', ...(kinds ? { kind: 'update' } : {}) });
+    const edge = (id, name, [from, readId, symbol], [to, setId], mathJson) => ({ id, name, directionality: 'directed', source: { nodeId: from, stateId: readId }, target: { nodeId: to, stateId: setId },
+        parameters: [], equationModel: { bindings: [{ symbol, kind: 'state', role: 'source', nodeId: from, stateId: readId }], outputs: [{ role: 'target', stateId: setId, mathJson, setsValue: true }] } });
+    return {
+        format: 'konjugate', version: 1,
+        nodes: [
+            { id: 1, name: 'Pump', position: [0, 0, 0], states: [update(11, 'Flow', 'flow')], sourceTerms: [], ...(kinds && settle ? { updates: 'settle' } : {}) },
+            { id: 2, name: 'Tank', position: [4, 2, 0], states: [update(21, 'Head', 'head')], sourceTerms: [], ...(kinds && settle ? { updates: 'settle' } : {}) }
+        ],
+        edges: [edge(5, 'Fill', [1, 11, 'flow'], [2, 21], 'flow'), edge(6, 'Back pressure', [2, 21, 'head'], [1, 11], ['Add', ['Divide', 'head', 2], 1])]
+    };
+}
+
+test('a ring of settling Updates is found with its links, and a Previous step put on one cuts it there alone', () => {
+    const [ring, ...others] = updateRings(pumpTank());
+    assert.equal(others.length, 0);
+    assert.deepEqual(ring, { states: [11, 21], links: [{ edgeId: 5, readStateId: 11, writeStateId: 21 }, { edgeId: 6, readStateId: 21, writeStateId: 11 }] });
+    assert.deepEqual(updateRings(pumpTank({ settle: false })), [], 'Once per step, the ring goes round once a step and is not swept.');
+    assert.equal(updateRings(pumpTank({ kinds: false })).length, 1, 'A file that says no kinds settles every node, so its ring is found.');
+    const cuts = ringCuts(pumpTank(), ring);
+    assert.deepEqual(cuts.map((cut) => cut.label), ['Fill: Pump · Flow → Tank · Head', 'Back pressure: Tank · Head → Pump · Flow']);
+
+    let next = 100;
+    const cut = cutRingWithPreviousStep(pumpTank(), cuts[1], () => next++);
+    const previous = cut.nodes.find((node) => node.id === 100);
+    assert.deepEqual([previous.name, previous.updates, previous.position, previous.states], ['Previous step', 'oncePerStep', [2, 1, 0],
+        [{ id: 101, name: 'Previous', symbol: 'previous', initialValue: 0.5, unit: 'm', kind: 'update' }]], 'It starts where Tank\'s head starts, in its unit, once per step.');
+    const copy = cut.edges.find((edge) => edge.id === 102);
+    assert.deepEqual([copy.source, copy.target, copy.equationModel.mathJson, copy.equationModel.output], [{ nodeId: 2, stateId: 21 }, { nodeId: 100, stateId: 101 }, 'head', { role: 'target', stateId: 101 }]);
+    const link = cut.edges.find((edge) => edge.id === 6);
+    assert.deepEqual([link.source, link.equationModel.bindings, link.equationModel.outputs[0].mathJson], [{ nodeId: 100, stateId: 101 },
+        [{ symbol: 'head', kind: 'state', role: 'source', nodeId: 100, stateId: 101 }], ['Add', ['Divide', 'head', 2], 1]], 'The link reads the Previous step, its equation as written.');
+    assert.deepEqual(updateRings(cut), [], 'Cut, the ring is gone.');
+    // In a subsystem that settles, the Previous step stays once per step, and in the subsystem of the node it copies.
+    const inLoop = pumpTank();
+    inLoop.nodes.forEach((node) => { delete node.updates; node.subsystemId = 8; });
+    inLoop.subsystems = [{ id: 8, name: 'Loop', parentSubsystemId: null, updates: 'settle' }];
+    const [loopRing] = updateRings(inLoop);
+    const loopCut = cutRingWithPreviousStep(inLoop, ringCuts(inLoop, loopRing)[0], () => next++);
+    assert.equal(loopCut.nodes.at(-1).subsystemId, 8);
+    assert.deepEqual(updateRings(loopCut), [], 'Inside a settling subsystem the Previous step still cuts the ring.');
+});
+
+test('a link a Previous step cannot be put on alone is not offered, and a node program closes no ring', () => {
+    const both = pumpTank();
+    both.edges[1].directionality = 'bidirectional';
+    const grouped = pumpTank();
+    grouped.edges[1].groupId = 40;
+    const readsTwo = pumpTank();
+    readsTwo.nodes[1].states.push({ id: 22, name: 'Level', symbol: 'level', initialValue: 0, unit: 'm', kind: 'rate' });
+    readsTwo.edges[1].equationModel.bindings.push({ symbol: 'level', kind: 'state', role: 'source', nodeId: 2, stateId: 22 });
+    for (const [document, why] of [[both, 'a two-way relationship'], [grouped, 'a relationship in a group'], [readsTwo, 'a link reading another state at its source']]) {
+        const [ring] = updateRings(document);
+        assert.deepEqual(ringCuts(document, ring).map((cut) => cut.edgeId), [5], `Only Fill is offered beside ${why}.`);
+    }
+    const program = pumpTank();
+    program.edges.splice(0, 1);
+    program.nodes[1].implementation = { kind: 'python', providerApiVersion: 2, source: '', bindings: [{ key: 'flow', kind: 'state', nodeId: 1, stateId: 11 }], outputs: [{ key: 'head', stateId: 21 }] };
+    assert.deepEqual(updateRings(program), [], 'A node program\'s values do not settle, so they close no ring.');
 });

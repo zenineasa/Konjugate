@@ -1,0 +1,14 @@
+{
+    "copyright": "Copyright © 2026 Zenin Easa Panthakkalakath",
+    "id": "previousStep",
+    "kind": "node",
+    "name": "Previous step",
+    "domains": ["control"],
+    "description": "A unit delay: its one state, Previous, is an Update worked out once per step, so it holds what is connected to it as it was a step before. Connect a relationship into it whose equation is the value to hold (the other node's state, for a copy), and read Previous where that value was read. Previous starts at the starting value you give it (0 here); set its unit to match. Put between two nodes of a ring of Updates that settle within the step, it cuts the ring at that one link: the link is a step late, and nothing else is. It stays once per step inside a subsystem that settles. A ring's warning offers Cut the ring with a Previous step…, which places one on the link you choose.",
+    "shape": "box",
+    "color": "#6f7f8a",
+    "updates": "oncePerStep",
+    "states": [
+        { "symbol": "previous", "label": "Previous", "initialValue": 0, "unit": "", "kind": "update" }
+    ]
+}

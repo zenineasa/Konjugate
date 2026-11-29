@@ -180,9 +180,13 @@ export function validateComponentTemplate(template) {
         if (template.numerics !== undefined && !['explicit', 'semiImplicit'].includes(template.numerics?.integration ?? 'explicit')) {
             throw new Error('A node template\'s numerics.integration must be "explicit" or "semiImplicit".');
         }
+        // A node template may say how its Updates are worked out, and each state's kind (docs/proposals/ratesAndUpdates.md): a
+        // Previous step says once per step, so a settling subsystem around it leaves it so (docs/proposals/updateTiming.md).
+        if (template.updates !== undefined && !['oncePerStep', 'settle'].includes(template.updates)) throw new Error('A node template\'s updates must be "oncePerStep" or "settle".');
         const stateSymbols = new Set();
         template.states.forEach((state) => {
             if (!componentTemplateIdPattern.test(state.symbol ?? '') || !state.label) throw new Error('A node template state needs a label and symbol.');
+            if (state.kind !== undefined && !['rate', 'update'].includes(state.kind)) throw new Error(`A node template state's kind must be "rate" or "update" ("${state.symbol}").`);
             stateSymbols.add(state.symbol);
         });
         const sharedKeys = validateSharedParameters(template.sharedParameters, 'node template');

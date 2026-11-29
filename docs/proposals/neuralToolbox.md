@@ -11,7 +11,7 @@ implementation: none
 
 # Neural Toolbox
 
-**Status: paused (21 November 2026). A throwaway prototype (November 2026, not kept in the repository) proved the mapping onto the engine and measured the canvas at scale. Nothing of the toolbox is built. While it was paused, the question of how values are worked out at all was reopened, which changes how a network would run; see [Paused, and why](#paused-and-why) before the rest, much of which assumes values settled at the same instant.**
+**Status: paused (21 November 2026). A throwaway prototype (November 2026, not kept in the repository) proved the mapping onto the engine and measured the canvas at scale. Nothing of the toolbox is built. While it was paused, the question of how values are worked out at all was reopened, which changes how a network would run; see [Paused, and why](#paused-and-why) and [What has changed since](#what-has-changed-since) before the rest, much of which assumes values settled at the same instant.**
 
 ## Paused, and why
 
@@ -40,6 +40,8 @@ Four ways, from simplest to most general. All are well defined on any graph, inc
 
 ### The bottleneck to solve before it runs efficiently
 
+*Some of this has been solved, and way 3's counting of rounds does not work as described: see [What has changed since](#what-has-changed-since).*
+
 Ways 3 and 4 give the right answers but waste work, and the waste grows with the network:
 
 - **Every sweep works out every Update term.** A network `D` layers deep, swept `D` times, does `D` times the work of working each layer out once, although in each sweep only one layer's values actually change. For a 64-wide, 8-deep network written as scalar relationships that is 8 × 33,000 evaluations per step instead of 33,000.
@@ -55,6 +57,32 @@ What would solve each, without giving up the synchronous rule:
 - **Drawing edges in batches** and only when something changed (core change 4 below).
 
 Until those exist, ways 1 and 2 are the practical ones: a network as one block, or small opened-up networks at fine steps.
+
+## What has changed since
+
+Written 29 November 2026. The toolbox is still paused; this says what its ground looks like now, from the engine as it is and the measurements in [When an Update is worked out](updateTiming.md#what-was-measured). Where it disagrees with the rest of this document, it is right.
+
+| The proposal above or below | Now |
+| --- | --- |
+| Rings refused, and values settled at the same instant | [Rates and updates](ratesAndUpdates.md) is built. A chain of settling Updates is exact within the step, across nodes, and a ring is swept, each sweep reading only the one before |
+| "Every sweep works out every Update term" | No longer so without cycles: a chain is worked out once, in dependency order, and only rings are swept |
+| Settling chosen for a network's region | Built: a subsystem settles every node in it, which suits a network grouped into subsystems |
+| A graph neural network's *k* rounds as *k* sweeps of a ring | Not so: a ring starts each step from where it was left, so a limit on sweeps is not a number of rounds. One Update state per round gives exactly *k* rounds, measured, with nothing new needed. A recurrent network that should advance once per step is once per step |
+| A block must add no delay ([Choosing what to open up](#choosing-what-to-open-up)) | A **node** program adds a step going in and one coming out, whatever its node's `updates` says. A **relationship** program with several outputs settles with no delay, but reads only its two ends. A program that reads only Rate states, such as a policy reading joint angles and speeds, is exact on its own; a settling Update reading its output is a step late |
+| Core change 1 (feedthrough node providers) | Superseded by [a node program that settles](updateTiming.md#1-a-node-program-that-settles), proposed and not built |
+| Core change 2 (`setsValue` source terms in the algebraic pass) | No longer needed: a settling node's source terms settle with the rest |
+| Core change 5 (an update interval) | Built for programs: one in the current format may declare a clock and keep memory the engine saves ([Writing a program](../programs.md)). An opened-up layer has none |
+| Core change 6 (export) | Built in part: see [Rates and updates](ratesAndUpdates.md#order-of-work) |
+| Core changes 3, 4, 7 and 8 | Not found built: node programs from plugins, batched drawing, plugin node programs in the editor, model actions |
+
+**How a block runs.** Until a node program can settle, a block whose inputs are all Rate states can be a node program. A block between opened-up parts should be a relationship program with several outputs, between one node that gathers its inputs and one that holds its outputs.
+
+**The order of work, revised.** In place of steps 1 and 2 of [Order of work](#order-of-work):
+
+1. **A first slice with no change to the engine or the canvas**: a small ONNX policy as one block, an inline program, in a closed loop with a robot arm, checked against ONNX Runtime, with its delay and its cost per call measured, and tried with one engineer who has a learned policy and a problem with it.
+2. **What the slice shows to be needed**, of: a node program that settles, plugin-packaged node programs with their bindings editor (core changes 3 and 7), and **Add › Neural network from file…**.
+
+Grouping opened-up structure into subsystems, and the person choosing how, stands as written.
 
 ## The problem
 
@@ -282,6 +310,8 @@ After the flagship, the same pieces serve process control: a learned controller 
 - **Who the first real user is.** The workflow should be checked with one engineer who has a learned policy and a problem with it, before the toolbox is built past the core changes.
 
 ## Order of work
+
+*Steps 1 and 2 are replaced by those in [What has changed since](#what-has-changed-since).*
 
 1. **Core changes 1 and 2** (feedthrough providers, `setsValue` source terms in the algebraic pass), with tests. Small, and they remove both kinds of delay the prototype found.
 2. **The ONNX Runtime block** as an inline C++ node provider, then **core changes 3 and 7** to package it and choose and wire it in the node editor. **Add › Neural network from file…** with its review card, importing a dense network as a block, with the fidelity tests.

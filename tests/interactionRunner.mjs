@@ -10663,6 +10663,9 @@ export async function runInteractionTests(driver) {
             await clickElement(window, `[...document.querySelectorAll('.objectLabel')].find((label) => label.getClientRects().length && label.querySelector('strong')?.textContent.startsWith('Tank'))`);
             await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden')`, 'The Tank card did not open inside the linked instance.');
             assert.equal(await evaluate(window, `document.querySelector('#nodeEditor [data-linked-readonly]').hidden`), false, 'The card inside a linked component does not say it is read only.');
+            // The link bar moves aside for the card rather than covering its tabs and notice, wherever the card is (moved here to lie under it).
+            await evaluate(window, `(() => { const card = document.querySelector('#nodeEditor'); card.style.left = (window.innerWidth * 0.6) + 'px'; card.style.top = '40px'; })()`);
+            await waitFor(window, `(() => { const bar = document.querySelector('#componentLinkBar').getBoundingClientRect(); const card = document.querySelector('#nodeEditor').getBoundingClientRect(); return bar.right <= card.left || bar.left >= card.right || bar.bottom <= card.top; })()`, 'The link bar covers the open card.');
             assert.match(await evaluate(window, `document.querySelector('#nodeEditor [data-linked-readonly-text]').textContent`), /Moved Plant\.kjt|Plant\.kjt/);
             assert.equal(await evaluate(window, `document.querySelector('#nodeEditor [data-delete-node]').disabled`), true, 'Delete node is offered inside a linked component.');
             assert.equal(await evaluate(window, `document.querySelector('#nodeEditor [data-linked-edit]').hidden`), false);
@@ -10886,6 +10889,8 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `document.querySelectorAll('#subsystemEditorParameterList .subsystemRow').length === 1`, 'The exposed parameter is not listed.');
         await select('Plant 2');
         await waitFor(window, `document.querySelectorAll('#subsystemEditorParameterList .subsystemRow').length === 1`, 'The other instance does not list the exposed parameter.');
+        // Its value keeps room for its number beside a choice that names shared parameters in full.
+        assert.ok(await evaluate(window, `document.querySelector('#subsystemEditorParameterList [data-parameter-value]').getBoundingClientRect().width`) >= 60, 'The exposed parameter\'s value is squeezed.');
         await typeIn(`document.querySelector('#subsystemEditorParameterList [data-parameter-value]')`, 5);
         await waitFor(window, `(() => { const document_ = window.__debugProject.serialize(); const plant2 = document_.subsystems.find((item) => item.name === 'Plant 2'); return document_.sharedParameters.some((shared) => shared.subsystemId === plant2.id && shared.value === 5); })()`, 'The value was not set for Plant 2.');
         const values = (await saved()).sharedParameters.filter((shared) => shared.symbol.startsWith('rate')).map((shared) => shared.value).sort();
@@ -11624,6 +11629,10 @@ export async function runInteractionTests(driver) {
             // A port renamed in the file is compatible: saved, the second window takes it in.
             await window.focus();
             await evaluate(window, `document.querySelector('#portsButton').click()`);
+            // The component's bar moves aside for the Ports list too, as for a card (the list placed under it here).
+            await evaluate(window, `(() => { const panel = document.querySelector('#portsPanel'); panel.style.right = 'auto'; panel.style.left = (window.innerWidth * 0.6) + 'px'; panel.style.top = '40px'; panel.style.bottom = 'auto'; })()`);
+            await waitFor(window, `(() => { const bar = document.querySelector('#componentProjectBar').getBoundingClientRect(); const panel = document.querySelector('#portsPanel').getBoundingClientRect(); return bar.right <= panel.left || bar.left >= panel.right || bar.bottom <= panel.top; })()`, 'The component bar covers the Ports list.');
+            await evaluate(window, `(() => { const panel = document.querySelector('#portsPanel'); ['right', 'left', 'top', 'bottom'].forEach((side) => panel.style.removeProperty(side)); })()`);
             await typeInto(`document.querySelector('#portsList [data-port-key="1"] [data-port-name]')`, 'reference');
             await waitFor(window, `window.__debugProject.serialize().component.ports[0].name === 'reference'`, 'The port was not renamed.');
             assert.equal(await evaluate(window, `document.querySelector('#componentProjectBarWarning').textContent`), '', 'A rename asks nothing of the models linked to it.');
@@ -11631,9 +11640,14 @@ export async function runInteractionTests(driver) {
             await waitFor(window, `!window.__debugTour.blockers().dirty`, 'The rename was not saved.');
             await waitFor(second, `window.__debugProject.serialize().subsystemDefinitions.some((definition) => definition.document.component.ports.some((port) => port.key === 1 && port.name === 'reference'))`, 'The second window did not take the renamed port in.');
 
+            // Saved for the first time, the second window goes by its file's name in other windows (it used to stay Untitled).
+            await driver.captureExport(() => evaluate(second, `document.querySelector('#saveButton').click()`), { fileName: 'Heated room.kjt' });
+            await waitFor(second, `!window.__debugTour.blockers().dirty`, 'The second window was not saved.');
+            await window.focus();
+
             // A changed direction is an interface change: the bar names the open project that will be asked, and, saved, it asks.
             await evaluate(window, `(() => { const select = document.querySelector('#portsList [data-port-key="1"] [data-port-direction]'); select.value = 'both'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-            await waitFor(window, `/1 open project linked to this file \\(Untitled\\) will be asked about the change to ‘reference’/.test(document.querySelector('#componentProjectBarWarning').textContent)`,
+            await waitFor(window, `/1 open project linked to this file \\(Heated room\\) will be asked about the change to ‘reference’/.test(document.querySelector('#componentProjectBarWarning').textContent)`,
                 `The bar did not name the linked project. It said: ${await evaluate(window, `document.querySelector('#componentProjectBarWarning').textContent`)}`);
             await evaluate(window, `document.querySelector('#saveButton').click()`);
             await waitFor(window, `!window.__debugTour.blockers().dirty && document.querySelector('#componentProjectBarWarning').textContent === ''`, 'Saving did not clear the warning.');

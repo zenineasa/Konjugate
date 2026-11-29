@@ -20227,6 +20227,8 @@ async function saveProject(saveAs = false, password = currentProjectPassword, { 
         );
         if (!result) return false;
         currentProjectPath = result.path;
+        // The desktop goes by it too: other windows name this project by its file (a component's warning, Place in another model).
+        window.projectFiles.pathChanged(currentProjectPath);
         currentProjectFilename = result.fileName;
         currentProjectPassword = result.encrypted ? password : null;
         updateDocumentTitle();
@@ -23704,6 +23706,40 @@ function componentLinkBarSubject() {
     if (troubled) return troubled;
     if (justLinkedView !== activeSubsystemId) justLinkedDefinitionId = null;
     return linkedDefinitionsInUse().find((definition) => definition.id === justLinkedDefinitionId) ?? null;
+}
+
+// A component's bar is centred over the canvas, unless an open card or side panel (Parameters, Ports, Branches...) lies under it:
+// then it is centred in the room beside them, narrowed to fit, so it never covers their headings or fields. Left centred where
+// there is no room for it beside them.
+const barAvoidedPanels = '.contextCard, .liveParameterPanel';
+function placeComponentBars() {
+    const cards = $$(barAvoidedPanels).filter((card) => !card.classList.contains('hidden') && !card.hidden && card.getClientRects().length).map((card) => card.getBoundingClientRect());
+    for (const bar of [$('#componentLinkBar'), $('#componentProjectBar')]) {
+        bar.style.removeProperty('left');
+        bar.style.removeProperty('max-width');
+        if (bar.hidden || !bar.offsetParent) continue;
+        const area = bar.offsetParent.getBoundingClientRect();
+        const rect = bar.getBoundingClientRect();
+        const under = cards.filter((card) => card.left < rect.right && card.right > rect.left && card.top < rect.bottom && card.bottom > rect.top);
+        if (!under.length) continue;
+        const middle = area.left + area.width / 2;
+        const from = Math.max(area.left + 16, ...under.filter((card) => card.left + card.width / 2 < middle).map((card) => card.right + 12));
+        const to = Math.min(area.right - 16, ...under.filter((card) => card.left + card.width / 2 >= middle).map((card) => card.left - 12));
+        if (to - from < 300) continue;
+        bar.style.maxWidth = `${Math.min(rect.width, to - from)}px`;
+        bar.style.left = `${(from + to) / 2 - area.left}px`;
+    }
+}
+{
+    // Placed again whenever a card or a bar opens, closes or moves, and when the window is resized.
+    let placing = 0;
+    const schedule = () => {
+        if (!placing) placing = requestAnimationFrame(() => { placing = 0; placeComponentBars(); });
+    };
+    const observer = new MutationObserver(schedule);
+    $$(barAvoidedPanels).forEach((card) => observer.observe(card, { attributes: true, attributeFilter: ['class', 'hidden', 'style'] }));
+    ['#componentLinkBar', '#componentProjectBar'].forEach((selector) => observer.observe($(selector), { attributes: true, attributeFilter: ['hidden'], childList: true, subtree: true, characterData: true }));
+    window.addEventListener('resize', schedule);
 }
 
 function renderComponentLinkBar() {

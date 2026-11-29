@@ -379,6 +379,11 @@ export function buildModel(sourceDocument, options = {}) {
     }
 
     for (const node of enabledNodes) {
+        // A node program whose values settle within the step (docs/proposals/updateTiming.md, change 1) is not written yet, by code
+        // export or FMU export (which builds the same model): refused by name, saying how to proceed and what that changes.
+        if (node.implementation?.updates === 'settle') {
+            throw new Error(`Node "${node.name}"'s program settles its values within the step, which code export cannot write yet. To export it, set its program's values to "A step after what they read" (its Numerics tab): they are then worked out from the step's start and set after it, so their numbers can differ from this run's.`);
+        }
         if (!options.wholeModel && node.numerics?.integration === 'semiImplicit') {
             throw new Error(`Node "${node.name}" is integrated semi-implicitly, which code export cannot write yet.`);
         }

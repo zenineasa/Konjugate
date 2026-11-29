@@ -781,3 +781,21 @@ test('under Stiff code export writes the Jacobian exactly, from the equations\' 
     assert.doesNotMatch(generateStandaloneProgram(document, 'cpp'), /system\.exact = /);
     assert.doesNotMatch(generateStandaloneProgram(document, 'python'), /exact_jacobian/);
 });
+
+// docs/proposals/updateTiming.md, change 1: a node program whose values settle within the step is not written yet; code export and
+// FMU export (which builds the same model) refuse it by name and say how to proceed.
+test('a node program that settles its values is refused by name, by code export and FMU export', async () => {
+    const { generateFmiModel } = await import('../src/fmiCodeGen.mjs');
+    const document = {
+        format: 'konjugate', version: 1, metadata: { units: 'SI' },
+        nodes: [{
+            id: 1, name: 'Heater', position: [0, 0, 0], sourceTerms: [],
+            states: [{ id: 11, name: 'Power', symbol: 'power', initialValue: 0, unit: 'W', kind: 'update' }],
+            implementation: { kind: 'python', providerApiVersion: 2, updates: 'settle', source: 'from konjugate.v2 import Node', bindings: [], outputs: [{ key: 'power', stateId: 11 }] }
+        }],
+        edges: []
+    };
+    const refusal = /Node "Heater"'s program settles its values within the step, which code export cannot write yet\. To export it, set its program's values to "A step after what they read"/;
+    for (const kind of ['cpp', 'python']) assert.throws(() => generateStandaloneProgram(document, kind), refusal);
+    assert.throws(() => generateFmiModel(document), refusal);
+});

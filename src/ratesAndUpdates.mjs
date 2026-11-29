@@ -164,12 +164,21 @@ export function nodeUpdates(node, explicit, subsystems = []) {
     return { updates, limit, setBy: decidedBy?.updates === 'settle' ? decidedBy : null, decidedBy };
 }
 
+// Whether a node's program says its values into Updates settle with the Updates around them (docs/proposals/updateTiming.md,
+// change 1): `implementation.updates: "settle"`, which only a program in the current format may say.
+export function programSettles(node) {
+    const implementation = node?.implementation;
+    return Boolean(implementation) && implementation.updates === 'settle' && implementation.kind !== 'fmi' && Number(implementation.providerApiVersion) === 2;
+}
+
 // The states a node's program sets the value of, its outputs into Updates, as ids. Settling does not cover them, whatever the
 // node's Updates say: a node program in the current format works them out from the Updates as they were at the start of the step
 // (and the Rates at its end) and sets them after the update phase, so they are a step late going in and another coming out; one
 // in the older format, or an FMU, advances over the step from everything as it was at its start (docs/proposals/updateTiming.md,
 // Node programs). Empty for a node with no program, or one giving only rates. `kinds` is stateKinds' map.
 export function nodeProgramUpdates(node, kinds) {
+    // A program that says its values settle (docs/proposals/updateTiming.md, change 1) is covered: it settles whatever its node says.
+    if (programSettles(node)) return [];
     return (node?.implementation?.outputs ?? [])
         .filter((output) => output.setsValue === true || kinds.get(Number(output.stateId))?.kind === 'update')
         .map((output) => Number(output.stateId));
@@ -277,11 +286,21 @@ export function updateRings(document) {
     const kinds = stateKinds(nodes, edges);
     const ownerOf = new Map(nodes.flatMap((node) => (node.states ?? []).map((state) => [Number(state.id), node])));
     const settling = new Set(nodes.filter((node) => nodeUpdates(node, explicit, document.subsystems ?? []).updates === 'settle').map((node) => node.id));
-    const settles = (stateId) => kinds.get(Number(stateId))?.kind === 'update' && settling.has(ownerOf.get(Number(stateId))?.id);
+    // A node program that settles sets its Updates as steps that settle, whatever its node says; one that does not settles none.
+    const programSet = new Map();
+    for (const node of nodes) for (const output of node.implementation?.outputs ?? []) programSet.set(Number(output.stateId), programSettles(node));
+    const settles = (stateId) => kinds.get(Number(stateId))?.kind === 'update'
+        && (programSet.has(Number(stateId)) ? programSet.get(Number(stateId)) : settling.has(ownerOf.get(Number(stateId))?.id));
     // Every step setting a settling Update, with what it reads: [readStateId, writeStateId, edgeId | null].
     const steps = [];
     const stateReads = (bindings) => (bindings ?? []).filter((binding) => binding.kind === 'state' && binding.stateId != null).map((binding) => Number(binding.stateId));
     for (const node of nodes) {
+        if (programSettles(node)) {
+            const reads = (node.implementation.bindings ?? []).filter((binding) => binding.kind === 'state').map((binding) => Number(binding.stateId));
+            for (const output of node.implementation.outputs ?? []) {
+                if (settles(output.stateId)) reads.forEach((read) => steps.push([read, Number(output.stateId), null]));
+            }
+        }
         for (const term of node.sourceTerms ?? []) {
             const written = sourceTermStateId(node, term);
             if (written == null || !settles(written)) continue;
@@ -473,12 +492,14 @@ export function lateReads(document) {
     for (const node of nodes) {
         for (const output of node.implementation?.outputs ?? []) {
             if (kinds.get(Number(output.stateId))?.kind === 'update' || output.setsValue === true || node.implementation.kind === 'fmi') {
-                setByProgram.set(Number(output.stateId), currentProgram(node) ? 'program' : 'olderProgram');
+                setByProgram.set(Number(output.stateId), programSettles(node) ? 'settlingProgram' : currentProgram(node) ? 'program' : 'olderProgram');
             }
         }
     }
     const readKind = (stateId) => {
         if (stateId === null) return 'time';
+        // A program that settles sets Updates read as settling ones are.
+        if (setByProgram.get(stateId) === 'settlingProgram') return 'settle';
         if (setByProgram.has(stateId)) return setByProgram.get(stateId);
         if (kinds.get(stateId)?.kind !== 'update') return 'rate';
         return settles.has(ownerOf.get(stateId)?.id) ? 'settle' : 'once';
@@ -515,7 +536,7 @@ export function lateReads(document) {
             add(Number(stateId), writerOf(Number(stateId)), { type: 'sourceTerm', nodeId: node.id, termId: term.id }, bindings);
         }
         if (node.implementation?.outputs?.length) {
-            const writer = currentProgram(node) ? 'program' : 'older';
+            const writer = programSettles(node) ? 'settle' : currentProgram(node) ? 'program' : 'older';
             for (const output of node.implementation.outputs) {
                 const stateId = Number(output.stateId);
                 const outputWriter = setByProgram.has(stateId) ? writer : 'rate';

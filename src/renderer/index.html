@@ -1218,6 +1218,10 @@
                     </select></label>
                     <button id="editNodeUpdatesSetBy" class="setByProgram" type="button" hidden></button>
                     <p id="editNodeUpdatesHint" class="builderHint"></p>
+                    <label class="editorField" id="editNodeProgramUpdatesField" hidden><span>Program's values</span><select id="editNodeProgramUpdates">
+                        <option value="stepAfter">A step after what they read</option>
+                        <option value="settle">Settle within the step</option>
+                    </select></label>
                     <p id="editNodeUpdatesProgramHint" class="builderHint" hidden></p>
                     <label class="editorField" id="editNodeUpdatesLimitField"><span>At most, sweeps of a ring</span><input id="editNodeUpdatesLimit" type="number" min="1" step="1" placeholder="1000"></label>
                 </section>

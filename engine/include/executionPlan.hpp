@@ -278,6 +278,10 @@ struct NodeProviderTask {
     std::vector<NodeProviderOutputBinding> outputs; // N named outputs -> this node's own states
     // As ContributionTask's: the SDK version, what it belongs to in words, its optional seed.
     std::uint32_t programVersion = 1;
+    // implementation.updates "settle" (docs/proposals/updateTiming.md, change 1): a version 2 program whose outputs into Update
+    // states settle with the Updates around them, as steps of the update phase (UpdateStepKind::programOutput), evaluated once a
+    // pass or sweep for all of them; otherwise they are worked out from the start of the step and set after it (applyProgramUpdates).
+    bool settles = false;
     std::string programOwner;
     std::uint64_t programSeed = 0;
 };
@@ -511,7 +515,8 @@ struct AlgebraicOutput {
 enum class UpdateStepKind {
     relationshipOutput, // plan.algebraicOutputs[index]
     ownTerm,            // plan.nodes[node].algebraicTasks[index]
-    valueTerm           // plan.nodes[node].valueTerms[index]
+    valueTerm,          // plan.nodes[node].valueTerms[index]
+    programOutput       // plan.nodes[node].nodeProvider->outputs[index], of a node program that settles
 };
 
 struct UpdateStep {

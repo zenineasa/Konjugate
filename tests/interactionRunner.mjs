@@ -11147,6 +11147,65 @@ export async function runInteractionTests(driver) {
         }
     });
 
+    await run('a node program\'s values settle within the step when chosen on the Numerics tab, a new program settles from the start, and the file says so (docs/proposals/updateTiming.md, change 1)', async () => {
+        // Heater's program (current format) sets Power, an Update; Heater settles. Fresh is a node with no program.
+        const appearance = { type: 'primitive', shape: 'box', color: '#888888' };
+        const program = `from konjugate.v2 import Input, Node, Output
+
+
+class Heater(Node):
+    setting = Input("")
+    power = Output("")
+
+    def evaluate(self, t, x):
+        return self.outputs(power=x.setting)
+`;
+        const project = {
+            format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [],
+            nodes: [
+                { id: 1, name: 'Heater', position: [-2, 0, 0], appearance, updates: 'settle', sourceTerms: [],
+                    states: [{ id: 11, name: 'Setting', symbol: 'setting', initialValue: 1, unit: '', kind: 'update' }, { id: 12, name: 'Power', symbol: 'power', initialValue: 0, unit: '', kind: 'update' }],
+                    implementation: { kind: 'python', providerApiVersion: 2, source: program, bindings: [{ key: 'setting', kind: 'state', nodeId: 1, stateId: 11 }], outputs: [{ key: 'power', stateId: 12 }] } },
+                { id: 2, name: 'Fresh', position: [3, 0, 0], appearance, sourceTerms: [], states: [{ id: 21, name: 'Level', symbol: 'level', initialValue: 0, unit: '', kind: 'update' }] }
+            ],
+            edges: []
+        };
+        const saved = () => evaluate(window, `window.__debugProject.serialize()`);
+        await evaluate(window, `window.__debugProject.load(${JSON.stringify(project)}, 'Heater.kjt')`);
+        await evaluate(window, `document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'))`);
+        const label = (title) => `[...document.querySelectorAll('.objectLabel')].find((item) => item.textContent.includes(${JSON.stringify(title)}))`;
+        const openNumerics = async (title) => {
+            await waitFor(window, `Boolean(${label(title)})`, `${title}'s label was not on the canvas.`);
+            await evaluate(window, `${label(title)}.click()`);
+            await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden') && document.querySelector('#editNodeName').value === ${JSON.stringify(title)}`, `${title}'s card did not open.`);
+            await evaluate(window, `document.querySelector('[data-editor-tab="numerics"]').click()`);
+            await waitFor(window, `document.querySelector('#editNodeUpdates').offsetParent !== null`, 'The Numerics tab did not open.');
+        };
+        await openNumerics('Heater');
+        // A program from a file saved before: its values a step after what they read, and the hint says settling does not cover them.
+        assert.equal(await evaluate(window, `document.querySelector('#editNodeProgramUpdatesField').hidden`), false, 'The program\'s values are offered.');
+        assert.equal(await evaluate(window, `document.querySelector('#editNodeProgramUpdates').value`), 'stepAfter');
+        assert.equal(await evaluate(window, `document.querySelector('#editNodeUpdatesProgramHint').hidden`), false);
+        assert.match(await evaluate(window, `document.querySelector('#editNodeUpdatesProgramHint').textContent`), /Choose Settle within the step for the program's values/);
+        // Settle within the step: the file says it, and says so in its requires; the hint goes.
+        await evaluate(window, `(() => { const select = document.querySelector('#editNodeProgramUpdates'); select.value = 'settle'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await waitFor(window, `window.__debugProject.serialize().nodes[0].implementation.updates === 'settle'`, 'The program\'s values did not settle.');
+        assert.deepEqual((await saved()).requires, ['settlingNodePrograms']);
+        await waitFor(window, `document.querySelector('#editNodeProgramUpdates').value === 'settle' && document.querySelector('#editNodeUpdatesProgramHint').hidden`, 'The card did not follow.');
+        // Undo takes it back, requires and all.
+        await evaluate(window, `document.querySelector('#undoButton').click()`);
+        await waitFor(window, `window.__debugProject.serialize().nodes[0].implementation.updates === undefined`, 'Undo did not take it back.');
+        assert.equal((await saved()).requires, undefined);
+        // A program made in the app settles from the start.
+        await openNumerics('Fresh');
+        await evaluate(window, `(() => { const select = document.querySelector('#editNodeProgramKind'); select.value = 'python'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await waitFor(window, `Boolean(window.__debugProject.serialize().nodes[1].implementation)`, 'Fresh was not given a program.');
+        const fresh = (await saved()).nodes[1].implementation;
+        assert.deepEqual([fresh.kind, fresh.providerApiVersion, fresh.updates], ['python', 2, 'settle'], 'A new program is in the current format and settles.');
+        assert.deepEqual((await saved()).requires, ['settlingNodePrograms']);
+        await evaluate(window, `document.querySelector('#nodeEditor [data-close-card]').click()`);
+    });
+
     await run('atan2 is typed as most people write it, and the equation help lists every function', async () => {
         await loadAuthoringProject();
         await openRelationship('Sense');

@@ -2,7 +2,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cutRingWithPreviousStep, lateReads, nodeProgramUpdates, nodeUpdates, ringCuts, updateRings, updatesDecidedBy, sayKinds, sayKindsAlike, saysKinds, settlingSubsystems, stateKinds, termsReachingStates, withoutKinds } from '../src/ratesAndUpdates.mjs';
+import { cutRingWithPreviousStep, lateReads, nodeProgramUpdates, programSettles, nodeUpdates, ringCuts, updateRings, updatesDecidedBy, sayKinds, sayKindsAlike, saysKinds, settlingSubsystems, stateKinds, termsReachingStates, withoutKinds } from '../src/ratesAndUpdates.mjs';
 import { nodeFromDocument, nodeToDocument } from '../src/modelCodec.mjs';
 
 // A tank whose level is a rate (an inflow term, and a bidirectional pipe to a second tank), a level gauge whose reading is set
@@ -384,4 +384,32 @@ test('rings and late reads of a model of 4,000 nodes and 16,000 relationships ar
         const elapsed = performance.now() - started;
         assert.ok(elapsed < 1500, `${name} took ${Math.round(elapsed)} ms.`);
     }
+});
+
+test('a node program that settles (change 1) reads and is read as a settling Update, closes rings, and needs no hint', () => {
+    // The node programs table's settling row: a = t, a program copying a that settles on a node worked out once per step, b reading it.
+    const update = (id, name, symbol) => ({ id, name, symbol, initialValue: 0, unit: '', kind: 'update' });
+    const settling = { kind: 'python', providerApiVersion: 2, source: '', updates: 'settle', bindings: [{ key: 'v', kind: 'state', nodeId: 1, stateId: 11 }], outputs: [{ key: 'v', stateId: 21 }] };
+    const chain = {
+        nodes: [
+            { id: 1, name: 'Clock', updates: 'settle', states: [update(11, 'A', 'a')], sourceTerms: [] },
+            { id: 2, name: 'Middle', states: [update(21, 'P', 'p')], sourceTerms: [], implementation: settling },
+            { id: 3, name: 'Reader', updates: 'settle', states: [update(31, 'B', 'b')], sourceTerms: [] }
+        ],
+        edges: [{ id: 5, name: 'Read p', directionality: 'directed', source: { nodeId: 2, stateId: 21 }, target: { nodeId: 3, stateId: 31 }, parameters: [],
+            equationModel: { latex: 'v', output: { role: 'target', stateId: 31 }, mathJson: 'v', bindings: [{ kind: 'state', role: 'source', nodeId: 2, stateId: 21, symbol: 'v' }] } }]
+    };
+    const { reads, behind } = lateReads(chain);
+    assert.deepEqual(reads.filter((read) => read.steps > 0), [], 'Settling, nothing in the chain is a step late.');
+    assert.equal(behind.size, 0);
+    assert.equal(programSettles(chain.nodes[1]), true);
+    assert.deepEqual(nodeProgramUpdates(chain.nodes[1], stateKinds(chain.nodes, chain.edges)), [], 'Settling covers it, so no hint says otherwise.');
+    assert.equal(programSettles({ implementation: { ...settling, providerApiVersion: 1 } }), false, 'Only a program in the current format settles.');
+    // Closing a ring: Clock's a = b (a relationship), so a -> program -> p -> b -> a is a ring of settling Updates.
+    const ring = structuredClone(chain);
+    ring.edges.push({ id: 6, name: 'Back', directionality: 'directed', source: { nodeId: 3, stateId: 31 }, target: { nodeId: 1, stateId: 11 }, parameters: [],
+        equationModel: { latex: 'v', output: { role: 'target', stateId: 11 }, mathJson: 'v', bindings: [{ kind: 'state', role: 'source', nodeId: 3, stateId: 31, symbol: 'v' }] } });
+    assert.deepEqual(updateRings(ring).map((found) => found.states), [[11, 21, 31]], 'A ring through a settling program is a ring of settling Updates.');
+    delete ring.nodes[1].implementation.updates;
+    assert.deepEqual(updateRings(ring), [], 'A program that does not settle closes no such ring.');
 });

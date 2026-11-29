@@ -208,16 +208,21 @@ export function implementationForFile(implementation) {
     return { ...implementation, bindings: implementation.bindings.filter(fmuBindingTargeted) };
 }
 
+// A node program whose values settle within the step (`implementation.updates: "settle"`, docs/proposals/updateTiming.md, change 1)
+// gives other numbers on an engine that does not know it, so a file holding one says so; the engine itself knows the name.
+export const settlingNodeProgramsRequirement = 'settlingNodePrograms';
+
 // The document's `requires`, from what it required when it was opened (`previous`) and its nodes now: `fmuStartValues` while
 // a node's FMU takes a start value or a given value. A file opened with it keeps it while it still has an FMU node, since a
-// binding it left out is not known here without the FMU's ports.
+// binding it left out is not known here without the FMU's ports. `settlingNodePrograms` while a node's program settles.
 export function documentRequires(previous, nodes, portsFor = () => null) {
-    const others = (previous ?? []).filter((entry) => entry !== fmuStartValuesRequirement && entry !== fmuAttachmentsRequirement);
+    const others = (previous ?? []).filter((entry) => entry !== fmuStartValuesRequirement && entry !== fmuAttachmentsRequirement && entry !== settlingNodeProgramsRequirement);
+    const settling = (nodes ?? []).some((node) => !node?.deleted && node?.implementation?.updates === 'settle');
     const fmuNodes = (nodes ?? []).filter((node) => node?.implementation?.kind === 'fmi');
     const needed = fmuNodes.some((node) => fmuUsesStartValues(node.implementation, portsFor(node.implementation)))
         || ((previous ?? []).includes(fmuStartValuesRequirement) && fmuNodes.length > 0);
     const kept = fmuNodes.some((node) => fmuKeptInProject(node.implementation));
-    return [...others, ...(needed ? [fmuStartValuesRequirement] : []), ...(kept ? [fmuAttachmentsRequirement] : [])];
+    return [...others, ...(needed ? [fmuStartValuesRequirement] : []), ...(kept ? [fmuAttachmentsRequirement] : []), ...(settling ? [settlingNodeProgramsRequirement] : [])];
 }
 
 // ---- The node an FMU becomes (docs/proposals/fmuImportWorkflow.md, stage 3) -----------------------------------------------

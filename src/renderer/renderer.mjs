@@ -90,7 +90,7 @@ import {
     parseProviderReference,
     providerReferenceValue, parseProgramBindingValue, programBindingValue } from '../selectValues.mjs';
 import { validateProjectPassword } from './passwordValidation.mjs';
-import { defaultNodeProviderSource, defaultProviderSource, programSourceVersion, replayProviderSource, sampledControllerSource } from '../providerTemplate.mjs';
+import { defaultNodeProviderSource, defaultProviderSource, programSourceVersion, replayProviderSource, sampledControllerSource, withProgramVersion } from '../providerTemplate.mjs';
 import { programCheckInputs } from '../programConversion.mjs';
 import { describeAssistantProgress } from '../assistantProgress.mjs';
 import { targetTimeIsReachable, validateRunConfigurationValues } from './runConfigurationValidation.mjs';
@@ -3980,7 +3980,16 @@ function renderNodeUpdatesSetting(definition, equations) {
             ? 'The updates its equations and relationships set read each other as worked out in the same step: a chain of them settles in one pass, and a ring is worked out again and again until it settles, up to the number of sweeps below.'
             : 'Each update is worked out once, after the step, from the values at its start: an update reading another reads it a step back, so their order never matters and a ring goes round once a step.';
     if (optedOut) $('#editNodeUpdatesHint').textContent += optedOut;
-    // Settling does not cover a node program's values (docs/proposals/updateTiming.md, Node programs): said where settling is chosen.
+    // A node program in the current format that sets Updates chooses whether its values settle (docs/proposals/updateTiming.md,
+    // change 1): a step after what they read, or settled with the Updates around them, whatever the node's own setting.
+    const program = withProgramVersion(definition.implementation);
+    const currentProgram = Boolean(program) && program.kind !== 'fmi' && Number(program.providerApiVersion) === 2;
+    const programUpdates = currentProgram && nodeProgramUpdates({ ...definition, implementation: { ...definition.implementation, updates: undefined } }, equations.kinds).length > 0;
+    $('#editNodeProgramUpdatesField').hidden = !programUpdates;
+    $('#editNodeProgramUpdates').value = currentProgram && program.updates === 'settle' ? 'settle' : 'stepAfter';
+    $('#editNodeProgramUpdates').disabled = Boolean(activeResult);
+    // Settling does not cover a node program's values that do not settle (docs/proposals/updateTiming.md, Node programs): said where
+    // settling is chosen.
     const programSetsUpdates = updates === 'settle' && nodeProgramUpdates(definition, equations.kinds).length > 0;
     $('#editNodeUpdatesProgramHint').hidden = !programSetsUpdates;
     const implementation = definition.implementation;
@@ -3988,7 +3997,7 @@ function renderNodeUpdatesSetting(definition, equations) {
     $('#editNodeUpdatesProgramHint').textContent = !programSetsUpdates ? ''
         : fmu ? 'Settling does not cover this node\'s FMU: it advances over the step from what it read at its start, so everything it reads, the rates and the time included, is a step late. An FMU cannot be made to settle within the step: to make the delay plain, put a Previous step (Component library) on the link into or out of it, or accept the delay.'
             : implementation.providerApiVersion === 2
-                ? 'Settling does not cover this node\'s program: it works its values out from the updates as they were at the start of the step (and the rates at its end), and they are set after the step\'s updates, so an update it reads is a step late, and an update reading its values is another step late. To have the calculation settle, write it as a relationship program instead: one node gathering its inputs, another holding its outputs.'
+                ? 'Settling does not cover this node\'s program while its values are a step after what they read: it works them out from the updates as they were at the start of the step (and the rates at its end), and they are set after the step\'s updates, so an update it reads is a step late, and an update reading its values is another step late. Choose Settle within the step for the program\'s values to have them settle with the updates around them.'
                 : 'Settling does not cover this node\'s program: in the older format, it advances over the step from what it read at its start, so everything it reads, the rates and the time included, is a step late. To have the calculation settle, convert it to the current format and write it as a relationship program: one node gathering its inputs, another holding its outputs.';
 }
 
@@ -17713,11 +17722,25 @@ $('#editNodeProgramKind').addEventListener('change', async (event) => {
         const bindings = structuredClone(previous?.bindings ?? []);
         const outputs = structuredClone(previous?.outputs ?? []);
         const keep = previous?.kind === kind && previous.source;
+        // A program made here settles its values with the Updates around it (docs/proposals/updateTiming.md, change 1, open
+        // question 1); one the node had keeps what it said, and a file is never changed by being opened.
+        const wasProgram = previous && previous.kind !== 'fmi';
+        const settles = wasProgram ? previous.updates === 'settle' : true;
+        const source = keep ? previous.source : defaultNodeProviderSource(kind, bindings, outputs, snapshot.title);
         snapshot.implementation = {
-            kind, providerApiVersion: 1, bindings, outputs,
-            source: keep ? previous.source : defaultNodeProviderSource(kind, bindings, outputs, snapshot.title)
+            kind, providerApiVersion: programSourceVersion(kind, source), bindings, outputs, source,
+            ...(settles ? { updates: 'settle' } : {})
         };
     }, (after) => (kind ? `${after.title} now has a ${programLanguage(kind)} program` : `${after.title} no longer has a program`));
+});
+$('#editNodeProgramUpdates').addEventListener('change', (event) => {
+    if (!selectedNode?.userData.definition.implementation) return;
+    const settle = event.target.value === 'settle';
+    changeNodeModel(selectedNode, (snapshot) => {
+        if (!snapshot.implementation) return;
+        if (settle) snapshot.implementation = { ...snapshot.implementation, updates: 'settle' };
+        else { snapshot.implementation = { ...snapshot.implementation }; delete snapshot.implementation.updates; }
+    }, (after) => (settle ? `${after.title}'s program's values now settle within the step` : `${after.title}'s program's values are now a step after what they read`));
 });
 $('#editNodeProgramFmu').addEventListener('change', (event) => {
     if (!selectedNode || !event.target.value) return;

@@ -392,9 +392,10 @@ bool decodeBdfSolverState(const std::string& record, std::size_t integratedCount
 void checkRequiredFeatures(const boost::property_tree::ptree& document) {
     const auto required = document.get_child_optional("requires");
     if (!required) return;
-    // The features this engine knows that a model may require. None yet: the list exists so that the next feature that changes a
-    // model's numbers can be required by name and refused by every engine from this one on that does not know it.
-    static const std::set<std::string> known;
+    // The features this engine knows that a model may require, so that a feature that changes a model's numbers can be required by
+    // name and refused by every engine that does not know it: settlingNodePrograms, a node program's implementation.updates "settle"
+    // (docs/proposals/updateTiming.md, change 1).
+    static const std::set<std::string> known{"settlingNodePrograms"};
     for (const auto& entry : *required) {
         const auto name = entry.second.get_value<std::string>();
         if (!known.contains(name)) {

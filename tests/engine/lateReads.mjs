@@ -5,7 +5,7 @@
 // every one driven by the time: a Clock (a = t, settling), a Rate (dr/dt = 1, so r = t under Euler), and Updates of every kind
 // after them -- once per step or settling, each set by one relationship copying one node before it, and node programs taking
 // the least of one to three nodes before them, in the current format or the older one (which advances over the step from what
-// it read at its start, so it reads a Rate a step late too). Every state is then t minus the steps it is behind, so
+// it read at its start, so it reads a Rate a step late too), or in the current format saying its values settle. Every state is then t minus the steps it is behind, so
 // once a run is past its start each sample says exactly how far behind the state is.
 
 import assert from 'node:assert/strict';
@@ -78,19 +78,21 @@ function randomGraph(random, size) {
     const edges = [];
     const kinds = [];
     for (let id = 3; id < 3 + size; ++id) {
-        const kind = ['once', 'settle', 'program', 'older'][Math.floor(random() * 4)];
+        const kind = ['once', 'settle', 'program', 'older', 'settles'][Math.floor(random() * 5)];
         kinds.push(kind);
         const state = { id: id * 10, name: `X${id}`, symbol: `x${id}`, initialValue: 0, unit: '', kind: 'update' };
         const node = { id, name: `Node ${id}`, position: [id, 0, 0], appearance, states: [state], sourceTerms: [], ...(kind === 'settle' ? { updates: 'settle' } : {}) };
         const before = () => 1 + Math.floor(random() * (id - 1));
-        if (kind === 'program' || kind === 'older') {
+        if (kind === 'program' || kind === 'older' || kind === 'settles') {
             const parents = [...new Set(Array.from({ length: 1 + Math.floor(random() * 3) }, before))];
             node.updates = random() < 0.5 ? 'settle' : undefined;
             if (!node.updates) delete node.updates;
             node.implementation = {
                 kind: 'python', providerApiVersion: kind === 'older' ? 1 : 2, source: kind === 'older' ? olderLeastOf(parents.length) : leastOf(parents.length),
                 bindings: parents.map((parent, index) => ({ key: `in${index}`, kind: 'state', nodeId: parent, stateId: parent * 10 })),
-                outputs: [{ key: 'least', stateId: state.id, ...(kind === 'older' ? { setsValue: true } : {}) }]
+                outputs: [{ key: 'least', stateId: state.id, ...(kind === 'older' ? { setsValue: true } : {}) }],
+                // A current-format program that says its values settle (docs/proposals/updateTiming.md, change 1).
+                ...(kind === 'settles' ? { updates: 'settle' } : {})
             };
         } else {
             const parent = before();
@@ -108,10 +110,12 @@ const directory = await mkdtemp(join(tmpdir(), 'konjugateLateReads-'));
 try {
     let compared = 0;
     let olderGraphs = 0;
+    let settlingGraphs = 0;
     const seen = new Set();
     for (let seed = 1; seed <= 16; ++seed) {
         const { model, kinds } = randomGraph(generator(seed), 7);
         if (kinds.includes('older')) olderGraphs += 1;
+        if (kinds.includes('settles')) settlingGraphs += 1;
         const { behind } = lateReads(model);
         const stepsBehind = (stateId) => behind.get(stateId)?.steps ?? 0;
         assert.ok([...behind.values()].every((entry) => !entry.ring), 'A graph without rings has no ring.');
@@ -140,6 +144,7 @@ try {
     }
     assert.ok(seen.has(0) && seen.has(1) && [...seen].some((steps) => steps >= 3), `The graphs must be behind by 0, 1 and several steps (${[...seen]}).`);
     assert.ok(olderGraphs >= 6, `Older-format programs must be in several graphs (${olderGraphs}).`);
+    assert.ok(settlingGraphs >= 6, `Programs that settle must be in several graphs (${settlingGraphs}).`);
     console.log(`lateReads: ${compared} samples of 16 random graphs are as many steps behind as lateReads says.`);
 } finally {
     await rm(directory, { recursive: true, force: true });

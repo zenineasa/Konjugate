@@ -1051,6 +1051,10 @@ void buildUpdatePhase(ExecutionPlan& plan) {
     for (const auto& output : plan.algebraicOutputs) written.insert(output.outputStateIndex);
     for (const auto& node : plan.nodes) {
         for (const auto* tasks : {&node.algebraicTasks, &node.valueTerms}) for (const auto& task : *tasks) written.insert(node.stateIndexes.at(task.outputStateIndex));
+        // A node program that settles sets its Update states in the phase.
+        if (node.nodeProvider && node.nodeProvider->settles) {
+            for (const auto& output : node.nodeProvider->outputs) if (output.setsValue) written.insert(node.stateIndexes.at(output.stateIndex));
+        }
     }
     // What a step's reads are kept among: the states the phase sets, and those a node program sets after it (applyProgramUpdates),
     // which no step writes, so they order nothing here; they are kept so that validation can follow a ring through a node program
@@ -1088,15 +1092,30 @@ void buildUpdatePhase(ExecutionPlan& plan) {
             const auto& task = compiled.valueTerms[index];
             plan.updateSteps.push_back({UpdateStepKind::valueTerm, node, index, compiled.stateIndexes.at(task.outputStateIndex), readsOf(compiled, task)});
         }
+        // A node program that settles: a step for each of its outputs into an Update state, each reading every state it binds.
+        if (compiled.nodeProvider && compiled.nodeProvider->settles) {
+            std::vector<std::size_t> reads;
+            for (const auto& binding : compiled.nodeProvider->bindings) {
+                std::size_t state = none;
+                if (binding.source == BindingSource::localState) state = compiled.stateIndexes.at(binding.valueIndex);
+                else if (binding.source == BindingSource::synchronizationSnapshot) state = binding.valueIndex;
+                if (state != none && readable.contains(state)) reads.push_back(state);
+            }
+            const auto& outputs = compiled.nodeProvider->outputs;
+            for (std::size_t index = 0; index < outputs.size(); ++index) {
+                if (!outputs[index].setsValue) continue;
+                plan.updateSteps.push_back({UpdateStepKind::programOutput, node, index, compiled.stateIndexes.at(outputs[index].stateIndex), reads});
+            }
+        }
     }
     {
         std::set<std::size_t> states(written.begin(), written.end());
         plan.algebraicStateIndexes.assign(states.begin(), states.end());
     }
-    // Once per step, or settled with the node's others.
+    // Once per step, or settled with the node's others; a node program that settles settles whatever its node says.
     std::vector<std::size_t> settling;
     for (std::size_t index = 0; index < plan.updateSteps.size(); ++index) {
-        if (plan.nodes.at(plan.updateSteps[index].node).settles) settling.push_back(index);
+        if (plan.nodes.at(plan.updateSteps[index].node).settles || plan.updateSteps[index].kind == UpdateStepKind::programOutput) settling.push_back(index);
         else plan.oncePerStepSteps.push_back(index);
     }
     if (settling.empty()) return;
@@ -1578,6 +1597,14 @@ ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) 
                 }
             }
             providerTask.programVersion = programVersionOf(*implementation);
+            // Whether its outputs into Update states settle with the Updates around them (docs/proposals/updateTiming.md, change 1):
+            // only a program in the current format can, as only its evaluate() is pure.
+            const auto programUpdates = value(*implementation, "updates");
+            if (!programUpdates.empty() && programUpdates != "settle") throw std::runtime_error("A node program's updates must be settle, or left out.");
+            providerTask.settles = programUpdates == "settle";
+            if (providerTask.settles && providerTask.programVersion != 2) {
+                throw std::runtime_error("Only a node program in the current format can settle its values within the step.");
+            }
             if (providerTask.programVersion == 2) {
                 providerTask.programOwner = "node " + value(node, "name");
                 providerTask.programSeed = implementation->get<std::uint64_t>("seed", 0);
@@ -1860,7 +1887,11 @@ void evaluateContributionTasksInto(
         }
     }
 
-    if (node.nodeProvider) {
+    // A node program that settles and gives no rate has nothing to give a substep: its values are worked out in the update phase,
+    // once a pass or sweep (applyUpdates).
+    const bool settlesAll = node.nodeProvider && node.nodeProvider->settles &&
+        std::all_of(node.nodeProvider->outputs.begin(), node.nodeProvider->outputs.end(), [](const auto& output) { return output.setsValue; });
+    if (node.nodeProvider && !settlesAll) {
         const auto& task = *node.nodeProvider;
         std::vector<double> inputs(task.bindings.size());
         for (std::size_t index = 0; index < task.bindings.size(); ++index) {
@@ -2136,7 +2167,7 @@ void advancePlanPrograms(const ExecutionPlan& plan, const StateValues& states, c
 
 bool planHasProgramUpdates(const ExecutionPlan& plan) {
     return std::any_of(plan.nodes.begin(), plan.nodes.end(), [](const auto& node) {
-        return node.nodeProvider && node.nodeProvider->programVersion == 2 &&
+        return node.nodeProvider && node.nodeProvider->programVersion == 2 && !node.nodeProvider->settles &&
             std::any_of(node.nodeProvider->outputs.begin(), node.nodeProvider->outputs.end(), [](const auto& output) { return output.setsValue; });
     });
 }
@@ -2144,7 +2175,8 @@ bool planHasProgramUpdates(const ExecutionPlan& plan) {
 void applyProgramUpdates(const ExecutionPlan& plan, const StateValues& readStates, StateValues& states, const EntityValues& liveParameterValues,
                          const std::vector<ParameterSchedule>& activeSchedules, double time, ProviderEvaluator* providerEvaluator) {
     for (const auto& node : plan.nodes) {
-        if (!node.nodeProvider || node.nodeProvider->programVersion != 2) continue;
+        // A program that settles has its Update states set in the update phase instead (applyUpdates).
+        if (!node.nodeProvider || node.nodeProvider->programVersion != 2 || node.nodeProvider->settles) continue;
         const auto& task = *node.nodeProvider;
         if (std::none_of(task.outputs.begin(), task.outputs.end(), [](const auto& output) { return output.setsValue; })) continue;
         if (!providerEvaluator) throw std::runtime_error("A node program requires an initialized provider runtime.");
@@ -2570,7 +2602,30 @@ UpdateOutcome applyUpdates(const ExecutionPlan& plan, StateValues& states, const
     std::size_t epoch = 0;
     std::vector<std::size_t> found;
     std::vector<std::size_t> pending;
+    // A node program that settles is evaluated once a pass or sweep (an epoch) for all its outputs, as a relationship's definitions
+    // are worked out once for all its equations: its steps all read the same states, so within a pass they are all after every
+    // one of them is set, and a ring's sweep reads only the sweep before.
+    std::unordered_map<std::size_t, std::pair<std::size_t, std::vector<std::pair<std::string, double>>>> programOutputs;
     const auto evaluate = [&](const UpdateStep& step, const StateValues& read) -> double {
+        if (step.kind == UpdateStepKind::programOutput) {
+            const auto& node = plan.nodes[step.node];
+            const auto& task = *node.nodeProvider;
+            auto& cached = programOutputs[step.node];
+            if (cached.second.empty() || cached.first != epoch) {
+                if (!providerEvaluator) throw std::runtime_error("A node program requires an initialized provider runtime.");
+                StateValues localStates(node.stateIndexes.size());
+                for (std::size_t index = 0; index < node.stateIndexes.size(); ++index) localStates[index] = read.at(node.stateIndexes[index]);
+                const auto inputs = programInputs(task.bindings, localStates, read,
+                    resolveTaskParameterValues(task.parameters, liveParameterValues, activeSchedules, simulationTime), simulationTime);
+                cached.second.clear();
+                for (const auto& [key, value] : providerEvaluator->evaluateNode(task, inputs, simulationTime, 0)) cached.second.emplace_back(key, value);
+                cached.first = epoch;
+            }
+            const auto& key = task.outputs.at(step.index).key;
+            const auto found = std::find_if(cached.second.begin(), cached.second.end(), [&](const auto& entry) { return entry.first == key; });
+            if (found == cached.second.end()) throw std::runtime_error("The program on node " + std::to_string(node.nodeId) + " gave no output " + key + ".");
+            return found->second;
+        }
         if (step.kind == UpdateStepKind::relationshipOutput) {
             const auto& output = plan.algebraicOutputs[step.index];
             const auto& relationship = plan.algebraicRelationships[output.relationship];

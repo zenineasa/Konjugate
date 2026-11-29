@@ -346,3 +346,10 @@ test('an FMU input the file has no binding for relies on its start value, as one
     assert.deepEqual(documentRequires(undefined, [node], () => ports), ['fmuStartValues']);
     assert.deepEqual(documentRequires(undefined, [{ ...node, implementation: { ...unbound, bindings: [{ key: 'k', kind: 'state', stateId: 3 }] } }], () => ports), []);
 });
+
+test('a file whose node program settles says settlingNodePrograms in its requires, and one whose programs no longer do drops it', () => {
+    const program = (updates) => ({ id: 1, implementation: { kind: 'python', providerApiVersion: 2, source: '', bindings: [], outputs: [], ...(updates ? { updates } : {}) } });
+    assert.deepEqual(documentRequires([], [program('settle')]), ['settlingNodePrograms']);
+    assert.deepEqual(documentRequires(['settlingNodePrograms', 'other'], [program()]), ['other'], 'Kept only while a program settles; others kept as they were.');
+    assert.deepEqual(documentRequires(['settlingNodePrograms'], [{ ...program('settle'), deleted: true }]), [], 'A deleted node says nothing.');
+});

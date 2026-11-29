@@ -468,7 +468,8 @@ void addNodeProgramRings(ValidationResult& result, const ExecutionPlan& plan,
     std::vector<Link> links;
     std::vector<const NodeExecutionPlan*> programs;
     for (const auto& node : plan.nodes) {
-        if (!node.nodeProvider) continue;
+        // A program that settles is steps of the update phase, so a ring through it is a ring of settling Updates (updatesRing).
+        if (!node.nodeProvider || node.nodeProvider->settles) continue;
         const auto program = programs.size();
         bool any = false;
         for (const auto& output : node.nodeProvider->outputs) {
@@ -1047,6 +1048,16 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                 checkProgramVersion(result, *implementation, kind, "node", id, "implementation");
                 if (value(*implementation, "source").empty()) {
                     add(result, "providerSourceEmpty", "error", "Programmable computational-node providers require inline source.", "node", id, "implementation");
+                }
+                // A node program may say its values into Updates settle with the Updates around them (docs/proposals/updateTiming.md,
+                // change 1): only one in the current format, whose evaluate() is pure; an FMU, or an older program, advances over the step.
+                const auto programUpdates = value(*implementation, "updates");
+                if (!programUpdates.empty() && programUpdates != "settle") {
+                    add(result, "programUpdatesInvalid", "error", "A node program's values settle (\"settle\") or, left out, are a step after what they read.", "node", id, "numerics");
+                } else if (programUpdates == "settle" && value(*implementation, "providerApiVersion") != "2") {
+                    add(result, "programUpdatesUnsupported", "error", value(*implementation, "fmuId").empty()
+                        ? "Only a node program in the current format can settle its values within the step: convert this one to the current format first, or let its values be a step after what they read."
+                        : "An FMU advances over the step from what it read at its start, so its values cannot settle within the step: let them be a step after what they read.", "node", id, "numerics");
                 }
                 // Same "zero bindings is legitimate, but warn if it also still looks untouched"
                 // stance as edges/source terms: a computational-node provider may legitimately

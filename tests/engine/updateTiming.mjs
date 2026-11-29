@@ -77,13 +77,13 @@ async function run(model, targetTime = 3) {
 }
 
 // Validates `model` only (programs are not run), returning its issues.
-async function validateOnly(model) {
+async function validateOnly(model, { valid = true } = {}) {
     const name = `validate${runs++}`;
     const inputPath = join(directory, `${name}.kjt`);
     const reportPath = join(directory, `${name}.report`);
     await writeFile(inputPath, await encodeProjectFile(JSON.stringify(model)));
     const validation = await execute(executable, ['validate', inputPath, '--report', reportPath]);
-    if (validation.code !== 0) assert.fail(`Validation failed: ${validation.diagnostics}`);
+    if (valid && validation.code !== 0) assert.fail(`Validation failed: ${validation.diagnostics}`);
     return decodeValidationReport(await readFile(reportPath)).issues ?? [];
 }
 
@@ -194,7 +194,7 @@ ${outputs.map((key) => `    ${key} = Output("")`).join('\n')}
         kind: 'python', providerApiVersion: 2, source: copyNode,
         bindings: [{ key: 'value', kind: 'state', nodeId: bindTo[0], stateId: bindTo[1] }], outputs: [{ key: 'copied', stateId }]
     });
-    const programs = ({ middle, middleUpdates = 'settle', readRate = false, second = false }) => {
+    const programs = ({ middle, middleUpdates = 'settle', readRate = false, second = false, settles = false }) => {
         const clock = node(1, 'Clock', [update(11, 'A', 'a'), { id: 12, name: 'R', symbol: 'r', initialValue: 0, unit: '', kind: 'rate' }], { updates: 'settle' });
         clock.sourceTerms.push({ id: 13, state: 'r', expression: '1', expressionModel: { latex: '1', output: { stateId: 12 }, mathJson: 1, bindings: [] } });
         const nodes = [clock, node(2, 'Middle', [update(21, 'P', 'p'), update(22, 'Q', 'q')], { updates: middleUpdates }),
@@ -221,9 +221,9 @@ ${outputs.map((key) => `    ${key} = Output("")`).join('\n')}
             edges.push(link);
             read = [2, 22];
         } else {
-            nodes[1].implementation = nodeProgram(readRate ? [1, 12] : [1, 11], 21);
+            nodes[1].implementation = { ...nodeProgram(readRate ? [1, 12] : [1, 11], 21), ...(settles ? { updates: 'settle' } : {}) };
             if (second) {
-                nodes.push(node(4, 'After', [update(41, 'P2', 'p2')], { updates: 'settle', implementation: nodeProgram([2, 21], 41) }));
+                nodes.push(node(4, 'After', [update(41, 'P2', 'p2')], { updates: 'settle', implementation: { ...nodeProgram([2, 21], 41), ...(settles ? { updates: 'settle' } : {}) } }));
                 read = [4, 41];
             }
         }
@@ -237,7 +237,12 @@ ${outputs.map((key) => `    ${key} = Output("")`).join('\n')}
         ['A node program, its node settling', { middle: 'node' }, [3], 2],
         ['A node program, its node once per step', { middle: 'node', middleUpdates: 'oncePerStep' }, [3], 2],
         ['Two node programs in a row, both nodes settling', { middle: 'node', second: true }, [3, 2], 1],
-        ['A node program reading a Rate state (whose value is 4)', { middle: 'node', readRate: true }, [4], 3]
+        ['A node program reading a Rate state (whose value is 4)', { middle: 'node', readRate: true }, [4], 3],
+        // Change 1: a node program that says its values settle is exact, as a relationship program is, whatever its node says.
+        ['A node program that settles, its node settling', { middle: 'node', settles: true }, [4], 4],
+        ['A node program that settles, its node once per step', { middle: 'node', middleUpdates: 'oncePerStep', settles: true }, [4], 4],
+        ['Two node programs that settle in a row', { middle: 'node', second: true, settles: true }, [4, 4], 4],
+        ['A node program that settles reading a Rate state', { middle: 'node', readRate: true, settles: true }, [4], 4]
     ];
     for (const [row, setting, values, b] of nodePrograms) {
         const outcome = await run(programs(setting), 4);
@@ -267,6 +272,32 @@ ${outputs.map((key) => `    ${key} = Output("")`).join('\n')}
     const unsettled = structuredClone(throughProgram);
     unsettled.nodes.forEach((each) => { each.updates = 'oncePerStep'; });
     assert.ok(!(await run(unsettled, 1)).codes.includes('nodeProgramInRing'), 'A ring nothing in which settles goes round as it says.');
+    // A node program that settles (change 1) is a step of the update phase: a ring through it settles within the step and is warned
+    // of as a ring of settling Updates, not as a ring through a node program. Pump's flow = head / 2 + 1, Tank's program head = flow.
+    const settlingRing = project([
+        node(1, 'Pump', [update(11, 'Flow', 'flow')], { updates: 'settle' }),
+        node(2, 'Tank', [update(21, 'Head', 'head')], { implementation: { ...nodeProgram([1, 11], 21), updates: 'settle' } })
+    ], [edge(6, 2, 1, [stateBinding('head', 2, 21)], [['target', 11, ['Add', ['Divide', 'head', 2], 1]]])], { requires: ['settlingNodePrograms'] });
+    const settledRing = await run(settlingRing, 3);
+    within(settledRing.series(11), [2, 2, 2, 2], 'A ring through a node program that settles settles: flow');
+    assert.ok(settledRing.codes.includes('updatesRing') && !settledRing.codes.includes('nodeProgramInRing'), 'It is warned of as a ring of settling Updates.');
+    // Settling, it is called once a pass or sweep for all its outputs: a program with two outputs in a chain, 4 steps of 1 s, is called
+    // once at the start and once a step, plus once more for the engine's check that evaluate() is pure.
+    const counter = join(directory, 'calls');
+    await writeFile(counter, '');
+    const counting = program('Node', ['value'], ['copied', 'doubled'], `self._count() or self.outputs(copied=x.value, doubled=2 * x.value)\n\n    def _count(self):\n        with open(${JSON.stringify(counter)}, "a") as f:\n            f.write("1")`);
+    const twoOutputs = programs({ middle: 'node', settles: true });
+    twoOutputs.nodes[1].implementation = { ...twoOutputs.nodes[1].implementation, source: counting, outputs: [{ key: 'copied', stateId: 21 }, { key: 'doubled', stateId: 22 }] };
+    const counted = await run(twoOutputs, 4);
+    assert.deepEqual([counted.at(21, 4), counted.at(22, 4), counted.at(31, 4)], [4, 8, 4], 'Both outputs settle.');
+    assert.equal((await readFile(counter, 'utf8')).length, 1 + 4 + 1, 'A node program that settles is called once a pass for all its outputs.');
+    // Only a program in the current format may settle, and only by "settle".
+    const olderSettling = structuredClone(throughProgram);
+    olderSettling.nodes[1].implementation = { ...olderSettling.nodes[1].implementation, providerApiVersion: 1, updates: 'settle' };
+    assert.ok((await validateOnly(olderSettling, { valid: false })).some((issue) => issue.code === 'programUpdatesUnsupported' && issue.severity === 'error'));
+    const misspelt = structuredClone(throughProgram);
+    misspelt.nodes[1].implementation.updates = 'settled';
+    assert.ok((await validateOnly(misspelt, { valid: false })).some((issue) => issue.code === 'programUpdatesInvalid' && issue.severity === 'error'));
     // A ring that settles only in part is noted too: Pump settles, the ring passing through Middle, once per step, and Tank's program;
     // and one in which only the program's own node asks to settle.
     const partly = project([

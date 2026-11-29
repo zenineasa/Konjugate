@@ -7415,8 +7415,8 @@ function linkedComponentShownIn(card) {
     if (card.id === 'sourceTermEditor') return selectedSourceTermNodeId == null ? null : linkedDefinitionOfNode(selectedSourceTermNodeId);
     if (card.id === 'edgeEditor' && selectedRelationship) {
         // A relationship inside the instance belongs to the component; one crossing its boundary is the model's own.
-        const source = linkedDefinitionOfNode(selectedRelationship.source?.nodeId);
-        return source && source === linkedDefinitionOfNode(selectedRelationship.target?.nodeId) ? source : null;
+        const source = linkedDefinitionOfNode(selectedRelationship.source);
+        return source && source === linkedDefinitionOfNode(selectedRelationship.target) ? source : null;
     }
     return null;
 }

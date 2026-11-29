@@ -10667,6 +10667,11 @@ export async function runInteractionTests(driver) {
             assert.equal(await evaluate(window, `document.querySelector('#nodeEditor [data-delete-node]').disabled`), true, 'Delete node is offered inside a linked component.');
             assert.equal(await evaluate(window, `document.querySelector('#nodeEditor [data-linked-edit]').hidden`), false);
             assert.equal(await evaluate(window, `document.querySelector('#nodeEditor [data-linked-edit]').textContent`), 'Open in new window');
+            // So does a relationship between two of its nodes (Fill, Pump motor to Tank, opened from its part in Tank's card), its Delete and Disable off too.
+            await evaluate(window, `[...document.querySelectorAll('#nodeEditor .partChip[data-edge-id]')].find((chip) => chip.textContent.trim().startsWith('Fill')).click()`);
+            await waitFor(window, `!document.querySelector('#edgeEditor').classList.contains('hidden') && document.querySelector('#editEdgeName').value === 'Fill'`, 'The Fill card did not open inside the linked instance.');
+            assert.equal(await evaluate(window, `document.querySelector('#edgeEditor [data-linked-readonly]').hidden`), false, 'A relationship card inside a linked component does not say it is read only.');
+            assert.deepEqual(await evaluate(window, `['#edgeEditor [data-delete-edge]', '#toggleEdgeEnabled'].map((selector) => document.querySelector(selector).disabled)`), [true, true], 'The relationship card offers Delete or Disable inside a linked component.');
             await evaluate(window, `document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'))`);
             const before = driver.allHandles();
             await evaluate(window, `document.querySelector('#componentLinkEdit').click()`);

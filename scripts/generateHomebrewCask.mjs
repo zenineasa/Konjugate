@@ -24,6 +24,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { rootDirectory } from './developmentEnvironment.mjs';
+import { fetchWithRetries } from './downloadRetry.mjs';
 
 const repo = 'zenineasa/Konjugate';
 const arguments_ = process.argv.slice(2);
@@ -35,19 +36,13 @@ const releaseUrl = requestedTag
 
 const apiHeaders = { Accept: 'application/vnd.github+json' };
 if (process.env.GITHUB_TOKEN) apiHeaders.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
-const releaseResponse = await fetch(releaseUrl, { headers: apiHeaders });
-if (!releaseResponse.ok) {
-    throw new Error(`Could not fetch release metadata from ${releaseUrl}: ${releaseResponse.status} ${releaseResponse.statusText}`);
-}
-const release = await releaseResponse.json();
+const release = await fetchWithRetries(releaseUrl, { what: `release metadata from ${releaseUrl}`, headers: apiHeaders, read: (response) => response.json() });
 const version = release.tag_name.replace(/^v/, '');
 
 async function sha256ForAsset(assetName) {
     const asset = release.assets.find((candidate) => candidate.name === assetName);
     if (!asset) throw new Error(`Release ${release.tag_name} has no ${assetName} asset.`);
-    const assetResponse = await fetch(asset.browser_download_url);
-    if (!assetResponse.ok) throw new Error(`Could not download ${assetName}: ${assetResponse.status} ${assetResponse.statusText}`);
-    const bytes = Buffer.from(await assetResponse.arrayBuffer());
+    const bytes = await fetchWithRetries(asset.browser_download_url, { what: assetName });
     return createHash('sha256').update(bytes).digest('hex');
 }
 

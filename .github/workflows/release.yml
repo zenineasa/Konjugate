@@ -149,7 +149,14 @@ jobs:
               run: |
                   sudo apt-get update
                   sudo apt-get install -y librsvg2-bin zsync
-                  curl -L -o /usr/local/bin/appimagetool "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-$(uname -m).AppImage"
+                  # A pinned release and its checksum, not `continuous`, which changes under us. curl waits longer before
+                  # each retry (about a minute in all), and --retry-all-errors covers a connection cut or reset too.
+                  case "$(uname -m)" in
+                      x86_64) sha256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0 ;;
+                      aarch64) sha256=f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158 ;;
+                  esac
+                  curl --fail --location --retry 6 --retry-all-errors --connect-timeout 30 -o /usr/local/bin/appimagetool "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-$(uname -m).AppImage"
+                  echo "$sha256  /usr/local/bin/appimagetool" | sha256sum --check
                   chmod +x /usr/local/bin/appimagetool
             - name: Install the pinned CMake
               shell: bash
@@ -529,15 +536,15 @@ jobs:
               # The .deb files are downloaded back from the release rather than taken from the build,
               # so the index describes exactly the files users download.
               run: |
-                  sudo apt-get update
-                  sudo apt-get install -y apt-utils gnupg
+                  node scripts/runWithRetries.mjs bash -c 'sudo apt-get update && sudo apt-get install -y apt-utils gnupg'
                   printf '%s\n' "$APT_SIGNING_PRIVATE_KEY" | gpg --batch --import
                   export APT_SIGNING_KEY="$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/ { print $10; exit }')"
                   mkdir -p out/debs
-                  gh release download "${{ github.ref_name }}" --pattern '*.deb' --dir out/debs
+                  node scripts/runWithRetries.mjs gh release download "${{ github.ref_name }}" --pattern '*.deb' --dir out/debs --clobber
                   node scripts/createAptRepository.mjs out/debs out/aptRepository
                   cd out/aptRepository
-                  gh release upload "${{ github.ref_name }}" Packages Packages.gz Release InRelease Release.gpg konjugate-archive-keyring.gpg konjugate-archive-keyring.asc --clobber
+                  # Safe to run again: --clobber replaces what an earlier try uploaded.
+                  node ../../scripts/runWithRetries.mjs gh release upload "${{ github.ref_name }}" Packages Packages.gz Release InRelease Release.gpg konjugate-archive-keyring.gpg konjugate-archive-keyring.asc --clobber
             - name: Install Konjugate from the published repository
               if: env.APT_SIGNING_PRIVATE_KEY != ''
               # What a user does, against the release just published: this is the check that GitHub's
@@ -545,15 +552,14 @@ jobs:
               run: |
                   repo="https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}"
                   sudo install -d -m 0755 /etc/apt/keyrings
-                  sudo wget -nv -O /etc/apt/keyrings/konjugate.gpg "$repo/konjugate-archive-keyring.gpg"
+                  node scripts/runWithRetries.mjs sudo wget -nv -O /etc/apt/keyrings/konjugate.gpg "$repo/konjugate-archive-keyring.gpg"
                   sudo tee /etc/apt/sources.list.d/konjugate.sources > /dev/null <<EOF
                   Types: deb
                   URIs: $repo/
                   Suites: ./
                   Signed-By: /etc/apt/keyrings/konjugate.gpg
                   EOF
-                  sudo apt-get update
-                  sudo apt-get install -y --no-install-recommends konjugate
+                  node scripts/runWithRetries.mjs bash -c 'sudo apt-get update && sudo apt-get install -y --no-install-recommends konjugate'
                   test -u /usr/lib/konjugate/chrome-sandbox
                   dpkg -s konjugate | grep '^Version:'
 

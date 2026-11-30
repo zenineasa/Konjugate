@@ -22,6 +22,8 @@ Run the host package with:
 npm run package
 ```
 
+Electron's download is tried up to four times, pausing between tries (`scripts/downloadRetry.mjs`). The release workflow downloads a pinned `appimagetool` and checks its checksum; to move to a newer one, change its version and both checksums in `release.yml`.
+
 Additional host tools are currently required:
 
 - macOS uses `rsvg-convert` and the platform `hdiutil` utility. Konjugate writes its ICNS container directly from the generated PNG sizes to avoid depending on version-sensitive `iconutil` iconset validation.

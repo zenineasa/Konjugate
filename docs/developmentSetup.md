@@ -28,7 +28,7 @@ npm run setup
 npm run dev
 ```
 
-`npm run setup` downloads vcpkg into the ignored `.tools/` directory, checks out the revision recorded by `vcpkg.json`, installs every dependency `vcpkg.json` lists (currently Boost.PropertyTree, Eigen3, METIS, NLopt, OpenSSL, Protobuf and Zlib) then configures `out/engine`. It does not install an operating-system compiler or SDK.
+`npm run setup` downloads vcpkg into the ignored `.tools/` directory, checks out the revision recorded by `vcpkg.json`, installs every dependency `vcpkg.json` lists (currently Boost.PropertyTree, Eigen3, METIS, NLopt, OpenSSL, Protobuf and Zlib) then configures `out/engine`. It does not install an operating-system compiler or SDK. Downloading and bootstrapping vcpkg is tried up to four times, pausing between tries, so a brief network failure does not end the setup. Configuring is tried again the same way, but only when vcpkg's log says a download failed; packages already installed are kept. The Emscripten SDK's download is too.
 
 Later development sessions normally require only `npm run dev`. Run setup again after `vcpkg.json`, the vcpkg baseline or native build configuration changes.
 

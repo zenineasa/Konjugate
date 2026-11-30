@@ -6,7 +6,7 @@
 // separate from scripts/buildEngine.mjs's own desktop build, and never run as part of it.
 
 import { join } from 'node:path';
-import { emsdkDirectory, ensurePython310OrNewerOnPath, pathExists, rootDirectory, run, vcpkgDirectory } from './developmentEnvironment.mjs';
+import { configureEngine, emsdkDirectory, ensurePython310OrNewerOnPath, pathExists, rootDirectory, run, vcpkgDirectory } from './developmentEnvironment.mjs';
 
 const preset = process.argv[2] === 'threads' ? 'web-threads' : 'web';
 
@@ -25,7 +25,7 @@ process.env.EMSDK = emsdkDirectory;
 const emscriptenRoot = join(emsdkDirectory, 'upstream', 'emscripten');
 process.env.PATH = `${emsdkDirectory}${process.platform === 'win32' ? ';' : ':'}${emscriptenRoot}${process.platform === 'win32' ? ';' : ':'}${process.env.PATH ?? ''}`;
 
-await run('cmake', ['--preset', preset], { cwd: join(rootDirectory, 'engine') });
+await configureEngine(preset);
 await run('cmake', ['--build', '--preset', preset], { cwd: join(rootDirectory, 'engine') });
 
 const outputDirectory = preset === 'web-threads' ? 'out/engineWebThreads' : 'out/engineWeb';

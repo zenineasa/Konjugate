@@ -3,6 +3,7 @@
 import { join } from 'node:path';
 import {
     commandExists,
+    configureEngine,
     ensureVcpkgBootstrapped,
     rootDirectory,
     run
@@ -24,6 +25,6 @@ if (!await commandExists(compilerCommand)) {
 
 await ensureVcpkgBootstrapped();
 
-await run('cmake', ['--preset', 'development'], { cwd: join(rootDirectory, 'engine') });
+await configureEngine('development');
 await run(process.execPath, [join(rootDirectory, 'scripts', 'generateReportProtocol.mjs')]);
 console.log('Development dependencies are configured. Run npm run dev to build and start Konjugate.');

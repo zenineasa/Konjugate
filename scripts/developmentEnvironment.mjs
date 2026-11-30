@@ -1,9 +1,10 @@
 // Copyright © 2026 Zenin Easa Panthakkalakath
 
 import { execFileSync, spawn } from 'node:child_process';
-import { access, mkdir, rm } from 'node:fs/promises';
+import { access, mkdir, readFile, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { withRetries } from './downloadRetry.mjs';
 
 export const vcpkgCommit = 'eaca4a577b6b678c6e10252754b6988a61746c19';
 export const rootDirectory = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -91,8 +92,41 @@ export function run(command, args, options = {}) {
     return new Promise((resolve, reject) => {
         const child = spawn(command, args, { stdio: 'inherit', ...options });
         child.once('error', (error) => reject(new Error(`Could not run ${command}: ${error.message}`)));
-        child.once('close', (code) => code === 0 ? resolve() : reject(new Error(`${command} exited with code ${code}.`)));
+        child.once('close', (code) => {
+            if (code === 0) resolve();
+            else reject(Object.assign(new Error(`${command} exited with code ${code}.`), { exitCode: code }));
+        });
     });
+}
+
+// A command that downloads, tried again when it fails. Only one that ran and failed is run again: one that could not be started, or
+// was stopped by a signal, would only end the same way.
+export function runDownload(command, args, options = {}, retryOptions = {}) {
+    return withRetries(() => run(command, args, options), { ...retryOptions, worthRetrying: (error) => Number.isInteger(error.exitCode) });
+}
+
+// Whether the log of a failed vcpkg install ends in a download it gave up on, which another try may get. vcpkg does not retry a host
+// name that does not resolve ("Not a transient network error"). A missing file or a wrong checksum will not change, and a package
+// that does not compile is not a download.
+export function vcpkgDownloadFailed(log) {
+    return /won't retry download from/.test(log) &&
+        /curl operation failed with (?:error code \d+|response code (?:408|429|5\d\d)\b)|failed: status code (?:408|429|5\d\d)\b/.test(log);
+}
+
+// Configures the engine. Doing so has vcpkg download and build the dependencies, so a download that fails is tried again; the packages
+// already installed are kept. vcpkg.cmake writes the log once vcpkg has ended, so it is removed first, or an old one could be read.
+export async function configureEngine(preset, {
+    configure = () => run('cmake', ['--preset', preset], { cwd: join(rootDirectory, 'engine') }), logPath, ...retryOptions
+} = {}) {
+    if (!logPath) {
+        const presets = JSON.parse(await readFile(join(rootDirectory, 'engine', 'CMakePresets.json'), 'utf8'));
+        const { binaryDir } = presets.configurePresets.find(({ name }) => name === preset);
+        logPath = join(binaryDir.replace('${sourceDir}', join(rootDirectory, 'engine')), 'vcpkg-manifest-install.log');
+    }
+    return withRetries(async () => {
+        await rm(logPath, { force: true });
+        return configure();
+    }, { ...retryOptions, worthRetrying: async () => vcpkgDownloadFailed(await readFile(logPath, 'utf8').catch(() => '')) });
 }
 
 export async function commandExists(command) {
@@ -116,6 +150,17 @@ export async function pathExists(path) {
 
 export function executablePath(name) {
     return join(vcpkgDirectory, process.platform === 'win32' ? `${name}.exe` : name);
+}
+
+// What a failed clone leaves would stop the next one, but a directory that was already there is not ours to remove.
+export async function cloneRepository(args, directory, retryOptions = {}) {
+    const directoryExisted = await pathExists(directory);
+    await runDownload('git', ['clone', ...args, directory], {}, {
+        ...retryOptions,
+        beforeRetry: async () => {
+            if (!directoryExisted) await rm(directory, { recursive: true, force: true });
+        }
+    });
 }
 
 // Shared by both scripts/setupDevelopment.mjs (desktop) and scripts/setupWebBuild.mjs (web) --
@@ -146,10 +191,7 @@ export async function ensureVcpkgBootstrapped() {
 
     if (!await pathExists(join(vcpkgDirectory, '.git'))) {
         await mkdir(join(rootDirectory, '.tools'), { recursive: true });
-        await run('git', [
-            'clone', '--no-checkout',
-            'https://github.com/microsoft/vcpkg.git', vcpkgDirectory
-        ]);
+        await cloneRepository(['--no-checkout', 'https://github.com/microsoft/vcpkg.git'], vcpkgDirectory);
     }
 
     let hasPinnedCommit = true;
@@ -159,7 +201,7 @@ export async function ensureVcpkgBootstrapped() {
         hasPinnedCommit = false;
     }
     if (!hasPinnedCommit) {
-        await run('git', ['fetch', '--depth', '1', 'origin', vcpkgCommit], { cwd: vcpkgDirectory });
+        await runDownload('git', ['fetch', '--depth', '1', 'origin', vcpkgCommit], { cwd: vcpkgDirectory });
     }
     await run('git', ['checkout', '--detach', vcpkgCommit], { cwd: vcpkgDirectory });
 
@@ -167,6 +209,6 @@ export async function ensureVcpkgBootstrapped() {
         const bootstrap = process.platform === 'win32' ? 'bootstrap-vcpkg.bat' : './bootstrap-vcpkg.sh';
         const shell = process.platform === 'win32' ? 'cmd.exe' : bootstrap;
         const args = process.platform === 'win32' ? ['/d', '/s', '/c', bootstrap, '-disableMetrics'] : ['-disableMetrics'];
-        await run(shell, args, { cwd: vcpkgDirectory });
+        await runDownload(shell, args, { cwd: vcpkgDirectory });
     }
 }

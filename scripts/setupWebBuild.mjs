@@ -27,6 +27,7 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
+    cloneRepository,
     commandExists,
     emsdkDirectory,
     emsdkVersion,
@@ -34,7 +35,8 @@ import {
     ensureVcpkgBootstrapped,
     pathExists,
     rootDirectory,
-    run
+    run,
+    runDownload
 } from './developmentEnvironment.mjs';
 
 for (const command of ['cmake', 'git', 'python3']) {
@@ -48,14 +50,14 @@ await run(process.execPath, [join(rootDirectory, 'scripts', 'generateReportProto
 
 if (!await pathExists(join(emsdkDirectory, '.git'))) {
     await mkdir(join(rootDirectory, '.tools'), { recursive: true });
-    await run('git', ['clone', 'https://github.com/emscripten-core/emsdk.git', emsdkDirectory]);
+    await cloneRepository(['https://github.com/emscripten-core/emsdk.git'], emsdkDirectory);
 }
 
-await run('git', ['fetch', '--depth', '1', 'origin', 'tag', emsdkVersion], { cwd: emsdkDirectory });
+await runDownload('git', ['fetch', '--depth', '1', 'origin', 'tag', emsdkVersion], { cwd: emsdkDirectory });
 await run('git', ['checkout', '--detach', emsdkVersion], { cwd: emsdkDirectory });
 
 const emsdkScript = process.platform === 'win32' ? 'emsdk.bat' : './emsdk';
-await run(emsdkScript, ['install', emsdkVersion], { cwd: emsdkDirectory });
+await runDownload(emsdkScript, ['install', emsdkVersion], { cwd: emsdkDirectory });
 await run(emsdkScript, ['activate', emsdkVersion], { cwd: emsdkDirectory });
 
 console.log('Emscripten SDK is installed and activated for the web build. Run npm run build:web to build the WASM engine core.');

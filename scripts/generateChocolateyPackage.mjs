@@ -14,6 +14,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { load } from 'js-yaml';
 import { rootDirectory } from './developmentEnvironment.mjs';
+import { fetchWithRetries } from './downloadRetry.mjs';
 
 const repo = 'zenineasa/Konjugate';
 const requestedTag = process.argv[2];
@@ -23,20 +24,14 @@ const releaseUrl = requestedTag
 
 const apiHeaders = { Accept: 'application/vnd.github+json' };
 if (process.env.GITHUB_TOKEN) apiHeaders.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
-const releaseResponse = await fetch(releaseUrl, { headers: apiHeaders });
-if (!releaseResponse.ok) {
-    throw new Error(`Could not fetch release metadata from ${releaseUrl}: ${releaseResponse.status} ${releaseResponse.statusText}`);
-}
-const release = await releaseResponse.json();
+const release = await fetchWithRetries(releaseUrl, { what: `release metadata from ${releaseUrl}`, headers: apiHeaders, read: (response) => response.json() });
 const version = release.tag_name.replace(/^v/, '');
 
 // Only x64 Windows exists today -- release.yml's build matrix has no Windows arm64 runner.
 const installerName = `Konjugate-${version}-x64-setup.exe`;
 const asset = release.assets.find((candidate) => candidate.name === installerName);
 if (!asset) throw new Error(`Release ${release.tag_name} has no ${installerName} asset.`);
-const assetResponse = await fetch(asset.browser_download_url);
-if (!assetResponse.ok) throw new Error(`Could not download ${installerName}: ${assetResponse.status} ${assetResponse.statusText}`);
-const sha256 = createHash('sha256').update(Buffer.from(await assetResponse.arrayBuffer())).digest('hex').toUpperCase();
+const sha256 = createHash('sha256').update(await fetchWithRetries(asset.browser_download_url, { what: installerName })).digest('hex').toUpperCase();
 
 const metadata = load(await readFile(join(rootDirectory, 'packaging', 'appMetadata.yml'), 'utf8'));
 const escapeXml = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

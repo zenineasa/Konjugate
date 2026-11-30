@@ -2,7 +2,12 @@
 
 import { packager } from '@electron/packager';
 import { bundlePackagedApp } from './bundlePackagedApp.mjs';
-import { resolve } from 'node:path';
+import { fetchWithRetries } from './downloadRetry.mjs';
+import { createWriteStream } from 'node:fs';
+import { mkdir } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { pathToFileURL } from 'node:url';
 
 const ignoredTopLevelDirectories = new Set([
@@ -103,6 +108,18 @@ export function shouldIgnorePackagePath(filePath, { platform, arch } = {}) {
     return ignoredTopLevelDirectories.has(topLevelDirectory);
 }
 
+// Electron's own downloader tries once. Only a version that is not in Electron's cache is downloaded, its checksum checked afterwards
+// as always. A failed try starts the file again.
+export const electronDownloader = {
+    download: async (url, targetPath, options = {}) => {
+        await mkdir(dirname(targetPath), { recursive: true });
+        await fetchWithRetries(url, {
+            ...options,
+            read: (response) => pipeline(Readable.fromWeb(response.body), createWriteStream(targetPath))
+        });
+    }
+};
+
 // KONJUGATE_PACKAGE_INTERACTION_TESTS=1 bundles the --interaction-test runner into the app (see
 // scripts/bundlePackagedApp.mjs), for `make verifyPackagedInteraction`; a package for users leaves it out.
 export function createPackageOptions({ platform, arch, appVersion, icon, name, appBundleId, includeTests = process.env.KONJUGATE_PACKAGE_INTERACTION_TESTS === '1' }) {
@@ -142,6 +159,7 @@ export function createPackageOptions({ platform, arch, appVersion, icon, name, a
         ignore: (filePath) => shouldIgnorePackagePath(filePath, { platform, arch }),
         out: 'out/package',
         overwrite: true,
+        download: { downloader: electronDownloader },
         prune: true,
         afterPrune: [({ buildPath }) => bundlePackagedApp(buildPath, { includeTests })],
     };

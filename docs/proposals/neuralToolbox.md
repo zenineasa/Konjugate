@@ -11,7 +11,7 @@ implementation: none
 
 # Neural Toolbox
 
-**Status: paused (21 November 2026). A throwaway prototype (November 2026, not kept in the repository) proved the mapping onto the engine and measured the canvas at scale. Nothing of the toolbox is built. While it was paused, the question of how values are worked out at all was reopened, which changes how a network would run; see [Paused, and why](#paused-and-why) and [What has changed since](#what-has-changed-since) before the rest, much of which assumes values settled at the same instant.**
+**Status: paused 21 November 2026; a first slice was run on 30 November 2026 ([What the first slice showed](#what-the-first-slice-showed)). A throwaway prototype (November 2026, not kept in the repository) proved the mapping onto the engine and measured the canvas at scale. Nothing of the toolbox is built. While it was paused, the question of how values are worked out at all was reopened, which changes how a network would run; see [Paused, and why](#paused-and-why) and [What has changed since](#what-has-changed-since) before the rest, much of which assumes values settled at the same instant.**
 
 ## Paused, and why
 
@@ -83,6 +83,18 @@ Written 29 November 2026. The toolbox is still paused; this says what its ground
 2. **What the slice shows to be needed**, of: export of a settling program and of several equations, plugin-packaged node programs with their bindings editor (core changes 3 and 7), and **Add › Neural network from file…**.
 
 Grouping opened-up structure into subsystems, and the person choosing how, stands as written.
+
+### What the first slice showed
+
+Run on 30 November 2026, on macOS only, with no change to the engine, the canvas or (then) the Robotics Toolbox. A 64 + 64 policy trained for the purpose (not a user's) was exported by PyTorch to ONNX, written as one inline C++ program that settles, and run in a closed loop with the Robotics Toolbox's two-link arm, against MuJoCo with ONNX Runtime.
+
+- **Exact, with no delay.** With the network in doubles the joint angles are within 1.1e-11 rad of the independent loop over 3 s; in float32, within 1e-6, which is rounding. Not settling, the loop is exactly one step late. Continuing from a checkpoint gives the same bits, and a fork matches, per step and on a 50 Hz clock.
+- **Cheap.** 2.7 µs a call (61 µs at 256 + 256), in a step of about 70 µs.
+- **The fidelity criterion is too strict.** PyTorch exports float32, so 1e-12 against ONNX Runtime cannot be met; about 1e-6 of the output's scale can.
+- **Update terms drive a joint; no drive mode was needed.** A term into a joint's `jointTorque` did nothing, as the joint never read that state, so the slice rewrote its joints by hand. The Robotics Toolbox now reads it back (30 November 2026, not yet released): the policy wired to the arm as built, by an Update relationship per joint, gives the rewritten joints' results to the last bit.
+- **Exporting the loop waits on the arm.** Code export refuses the arm's semi-implicit nodes and its several-equation relationships before it reaches the settling program, so core change 6 alone would not export the flagship.
+- **Weights as source text stop scaling** at a few hundred units a layer (2.5 MB of project at 512 + 512).
+- The partitioned backend refuses node programs. The app, other systems and a real user's policy were not tried.
 
 ## The problem
 

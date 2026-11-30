@@ -159,6 +159,7 @@ add_executable(konjugateEngine
     src/programUnits.cpp
     src/providerRuntime.cpp
     src/duringRunStabilityMonitor.cpp
+    src/resultWriter.cpp
     src/simulationRunner.cpp
     src/stabilityAnalysis.cpp
     src/taskExecutor.cpp
@@ -538,6 +539,7 @@ if(BUILD_TESTING)
         src/programUnits.cpp
         src/providerRuntime.cpp
         src/duringRunStabilityMonitor.cpp
+        src/resultWriter.cpp
         src/simulationRunner.cpp
         src/stabilityAnalysis.cpp
         src/taskExecutor.cpp

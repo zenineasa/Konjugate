@@ -9,6 +9,7 @@
 #include "partitionPlan.hpp"
 #include "partitionRuntime.hpp"
 #include "providerRuntime.hpp"
+#include "resultWriter.hpp"
 #include "taskExecutor.hpp"
 #include "wholeModelIntegration.hpp"
 #include "eventLocation.hpp"
@@ -1066,7 +1067,8 @@ private:
     ProviderCheckpointStates captureProviderStates();
     // A checkpoint of the run as it stands at `time`.
     Checkpoint makeCheckpoint(double time) {
-        Checkpoint checkpoint{createUuid(), time, states, captureProviderStates(), solverState(), {}, {}, {}};
+        // (A growing result's checkpoint has its uuid from its run's and its sample's number.)
+        Checkpoint checkpoint{growing ? std::string() : createUuid(), time, states, captureProviderStates(), solverState(), {}, {}, {}};
         if (providerRuntime) checkpoint.programMemory = providerRuntime->programMemory();
         checkpoint.settledFrom = settledFrom;
         return checkpoint;
@@ -1131,6 +1133,19 @@ private:
     std::vector<std::string> programMemoryNotes;
     void restoreStartCheckpoint(const boost::property_tree::ptree& checkpoint);
     void prependContinuedResult(const std::filesystem::path& path);
+    // A result of version 3 (docs/resultFileFormat.md), when the run was asked for one (`resultVersion` in its configuration): written as
+    // the run goes. `samples` and `checkpoints` then hold the newest alone, which may still be revised (settleIfParametersChanged): it
+    // is written when the next one comes, and at the end.
+    std::optional<ResultWriter> growing;
+    bool growingNoted = false;
+    std::vector<std::size_t> stateOrder;
+    void startGrowing();
+    void writeNewest();
+    void recordSample(double time);
+    void encodeCheckpoint(const Checkpoint& checkpoint, protocol::ResultCheckpoint& encoded) const;
+    std::optional<protocol::ResultCheckpoint> checkpointExtra(const Checkpoint& checkpoint) const;
+    protocol::ResultFile resultHeader(const std::string& lifecycle, double simulationTime, bool completeSnapshot, int version);
+    void writeSnapshot(const std::filesystem::path& path, protocol::ResultFile result, bool completeSnapshot);
 
     const boost::property_tree::ptree& configuration;
     std::filesystem::path outputPath;
@@ -1573,6 +1588,7 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
     partTable = recordedParts(executionPlan);
     samples = {{startTime, states, partsAt(startTime)}};
     checkpoints = {makeCheckpoint(startTime)};
+    if (!sessionMode && configuration.get<int>("resultVersion", 2) == 3) startGrowing();
     // A run extended from its last checkpoint ("Extend simulation"): the run it continues, up to that checkpoint, comes first in
     // this run's result, so the result file holds the whole run and not only the part since the restart -- what is exported,
     // saved, forked from and read back is then all of it. The app passes a copy of that run's result file.
@@ -1634,78 +1650,199 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
     for (const auto index : executionPlan.algebraicStateIndexes) algebraicIndexes.insert(index);
 }
 
+void Simulation::startGrowing() {
+    protocol::ResultRunHeader header;
+    header.set_result_version(3);
+    header.set_run_uuid(createUuid());
+    header.set_solver_kind(std::string(solverKindName(integration.method)));
+    for (const auto stateId : executionPlan.stateIds) {
+        header.mutable_state_table()->add_states()->set_state_id(stateId);
+        stateOrder.push_back(executionPlan.stateIndexes.at(stateId));
+    }
+    for (const auto& part : partTable) {
+        auto* descriptor = header.mutable_part_table()->add_parts();
+        descriptor->set_source_id(part.sourceId);
+        descriptor->set_state_id(part.stateId);
+        if (part.negated) descriptor->set_negated(true);
+    }
+    growing.emplace(outputPath, header);
+}
+
+void Simulation::encodeCheckpoint(const Checkpoint& checkpoint, protocol::ResultCheckpoint& encoded) const {
+    // The method that made it, and its hidden state: none for Euler and Runge–Kutta 4, the controller's memory for Adaptive,
+    // so a run continued from it with the same method continues to the bit. A continued run's earlier checkpoints keep theirs.
+    encoded.set_solver_kind(checkpoint.solverKind.empty() ? std::string(solverKindName(integration.method)) : checkpoint.solverKind);
+    encoded.set_solver_version(1);
+    if (!checkpoint.solverState.empty()) encoded.set_solver_state(checkpoint.solverState);
+    for (const auto& [nodeId, payload] : checkpoint.providerStates) {
+        auto* providerState = encoded.add_provider_states();
+        providerState->set_node_id(nodeId);
+        providerState->set_payload(std::string(reinterpret_cast<const char*>(payload.data()), payload.size()));
+    }
+    for (const auto& memory : checkpoint.programMemory) encodeProgramMemory(memory, *encoded.add_program_memory());
+    for (std::size_t index = 0; index < checkpoint.settledFrom.size(); ++index) {
+        auto* from = encoded.add_settled_from();
+        from->set_state_id(settledFromIds[index]);
+        from->set_value(checkpoint.settledFrom[index]);
+    }
+}
+
+// What a checkpoint needs besides its sample's values: nothing, for most models.
+std::optional<protocol::ResultCheckpoint> Simulation::checkpointExtra(const Checkpoint& checkpoint) const {
+    const auto ownKind = checkpoint.solverKind.empty() || checkpoint.solverKind == solverKindName(integration.method);
+    if (ownKind && checkpoint.solverState.empty() && checkpoint.providerStates.empty() && checkpoint.programMemory.empty() && checkpoint.settledFrom.empty()) return std::nullopt;
+    protocol::ResultCheckpoint encoded;
+    encodeCheckpoint(checkpoint, encoded);
+    if (ownKind) encoded.clear_solver_kind();
+    return encoded;
+}
+
+// The newest sample, with its checkpoint, into the growing result.
+void Simulation::writeNewest() {
+    const auto& sample = samples.back();
+    const bool checkpointed = checkpoints.back().time == sample.time;
+    const auto extra = checkpointed ? checkpointExtra(checkpoints.back()) : std::nullopt;
+    growing->add(sample.time, sample.states, stateOrder, sample.parts, extra ? &*extra : nullptr, checkpointed);
+}
+
+// The run as it stands at `time`, as a sample and a checkpoint.
+void Simulation::recordSample(double time) {
+    if (growing) {
+        writeNewest();
+        samples.back() = {time, states, partsAt(time)};
+    } else {
+        samples.push_back({time, states, partsAt(time)});
+    }
+    appendStreamRecord("sample", time, states);
+    // A checkpoint is captured at every output boundary (not only the final step) so any
+    // displayed sample is forkable, matching the documented design intent (see "Result
+    // output samples already occur at global synchronization boundaries" in
+    // docs/resultExploration.md's "Checkpoints and reproducibility" section) -- previously
+    // only the first and last checkpoints existed for an uninterrupted run, so "Fork here"
+    // at an arbitrary scrubbed time silently snapped to the nearest of just those two.
+    if (time > checkpoints.back().time + 1e-12) {
+        if (growing) checkpoints.back() = makeCheckpoint(time);
+        else checkpoints.push_back(makeCheckpoint(time));
+        appendStreamRecord("checkpoint", time, states, checkpoints.back().uuid);
+    }
+}
+
 // Everything of the continued run before this run's start: its samples, its checkpoints (so a fork can be made from any of them)
 // and its interventions. Its states are matched by id, so a result from another model is refused rather than misread.
 void Simulation::prependContinuedResult(const std::filesystem::path& path) {
-    const auto stored = readStoredResult(path);
-    const auto& table = stored.header.state_table().states();
-    if (static_cast<std::size_t>(table.size()) != states.size()) throw std::runtime_error("The run to continue does not match this model's states.");
+    const auto before = [&](double time) { return time < startTime - 1e-12; };
     std::vector<std::size_t> planIndex;
-    planIndex.reserve(states.size());
-    for (const auto& descriptor : table) {
-        const auto found = executionPlan.stateIndexes.find(descriptor.state_id());
-        if (found == executionPlan.stateIndexes.end()) throw std::runtime_error("The run to continue does not match this model's states.");
-        planIndex.push_back(found->second);
-    }
+    std::vector<std::size_t> storedPart;
+    const auto matchTables = [&](const protocol::StateTable& stateTable, const protocol::PartTable& storedTable) {
+        const auto& table = stateTable.states();
+        if (static_cast<std::size_t>(table.size()) != states.size()) throw std::runtime_error("The run to continue does not match this model's states.");
+        planIndex.reserve(states.size());
+        for (const auto& descriptor : table) {
+            const auto found = executionPlan.stateIndexes.find(descriptor.state_id());
+            if (found == executionPlan.stateIndexes.end()) throw std::runtime_error("The run to continue does not match this model's states.");
+            planIndex.push_back(found->second);
+        }
+        // Its recorded parts, matched to this run's by what each is: a part it did not record (it was written before parts were,
+        // or the part is new) is NaN, unknown, rather than worked out again with parameters that may not be the ones it ran with.
+        storedPart.assign(partTable.size(), std::numeric_limits<std::size_t>::max());
+        const auto& storedParts = storedTable.parts();
+        for (std::size_t part = 0; part < partTable.size(); ++part) {
+            for (int candidate = 0; candidate < storedParts.size(); ++candidate) {
+                const auto& descriptor = storedParts[candidate];
+                if (descriptor.source_id() == partTable[part].sourceId && descriptor.state_id() == partTable[part].stateId && descriptor.negated() == partTable[part].negated) {
+                    storedPart[part] = static_cast<std::size_t>(candidate);
+                    break;
+                }
+            }
+        }
+    };
     const auto toPlanOrder = [&](const auto& values) {
         Values ordered(states.size());
         for (std::size_t index = 0; index < planIndex.size() && index < static_cast<std::size_t>(values.size()); ++index) ordered[planIndex[index]] = values[static_cast<int>(index)];
         return ordered;
     };
-    const auto before = [&](double time) { return time < startTime - 1e-12; };
-    // Its recorded parts, matched to this run's by what each is: a part it did not record (it was written before parts were,
-    // or the part is new) is NaN, unknown, rather than worked out again with parameters that may not be the ones it ran with.
-    std::vector<std::size_t> storedPart(partTable.size(), std::numeric_limits<std::size_t>::max());
-    const auto& storedParts = stored.header.part_table().parts();
-    for (std::size_t part = 0; part < partTable.size(); ++part) {
-        for (int candidate = 0; candidate < storedParts.size(); ++candidate) {
-            const auto& descriptor = storedParts[candidate];
-            if (descriptor.source_id() == partTable[part].sourceId && descriptor.state_id() == partTable[part].stateId && descriptor.negated() == partTable[part].negated) {
-                storedPart[part] = static_cast<std::size_t>(candidate);
-                break;
-            }
-        }
-    }
-    std::vector<Sample> earlierSamples;
-    for (std::size_t index = 0; index < stored.times.size(); ++index) {
-        if (!before(stored.times[index])) continue;
+    const auto sampleOf = [&](double time, const std::vector<double>& values, const std::vector<double>& row) {
         Values ordered(states.size());
-        for (std::size_t state = 0; state < planIndex.size() && state < stored.values[index].size(); ++state) ordered[planIndex[state]] = stored.values[index][state];
+        for (std::size_t state = 0; state < planIndex.size() && state < values.size(); ++state) ordered[planIndex[state]] = values[state];
         Values parts(partTable.size(), std::numeric_limits<double>::quiet_NaN());
-        const auto& storedRow = stored.parts[index];
         for (std::size_t part = 0; part < partTable.size(); ++part) {
-            if (storedPart[part] < storedRow.size()) parts[part] = storedRow[storedPart[part]];
+            if (storedPart[part] < row.size()) parts[part] = row[storedPart[part]];
         }
-        earlierSamples.push_back({stored.times[index], std::move(ordered), std::move(parts)});
-    }
-    std::vector<Checkpoint> earlierCheckpoints;
-    for (const auto& checkpoint : stored.header.checkpoints()) {
-        if (!before(checkpoint.time())) continue;
-        ProviderCheckpointStates providerStates;
-        for (const auto& providerState : checkpoint.provider_states()) {
+        return Sample{time, std::move(ordered), std::move(parts)};
+    };
+    const auto checkpointOf = [&](const protocol::ResultCheckpoint& stored) {
+        Checkpoint earlier;
+        earlier.uuid = stored.uuid();
+        earlier.time = stored.time();
+        earlier.states = toPlanOrder(stored.values());
+        for (const auto& providerState : stored.provider_states()) {
             const auto& payload = providerState.payload();
             std::vector<std::byte> bytes(payload.size());
             std::transform(payload.begin(), payload.end(), bytes.begin(), [](char byte) { return static_cast<std::byte>(byte); });
-            providerStates.emplace_back(providerState.node_id(), std::move(bytes));
+            earlier.providerStates.emplace_back(providerState.node_id(), std::move(bytes));
         }
-        Checkpoint earlier;
-        earlier.uuid = checkpoint.uuid();
-        earlier.time = checkpoint.time();
-        earlier.states = toPlanOrder(checkpoint.values());
-        earlier.providerStates = std::move(providerStates);
-        earlier.solverKind = checkpoint.solver_kind();
-        earlier.solverState = checkpoint.solver_state();
-        for (const auto& memory : checkpoint.program_memory()) earlier.programMemory.push_back(decodeProgramMemory(memory));
+        earlier.solverKind = stored.solver_kind();
+        earlier.solverState = stored.solver_state();
+        for (const auto& memory : stored.program_memory()) earlier.programMemory.push_back(decodeProgramMemory(memory));
         for (std::size_t index = 0; index < settledFromIndexes.size(); ++index) {
-            for (const auto& item : checkpoint.settled_from()) {
+            for (const auto& item : stored.settled_from()) {
                 if (item.state_id() == settledFromIds[index]) earlier.settledFrom.push_back(item.value());
             }
         }
         if (earlier.settledFrom.size() != settledFromIndexes.size()) earlier.settledFrom.clear();
-        earlierCheckpoints.push_back(std::move(earlier));
-    }
-    for (const auto& intervention : stored.header.interventions()) {
-        if (before(intervention.applied_time())) continuedInterventions.push_back(intervention);
+        return earlier;
+    };
+    std::vector<Sample> earlierSamples;
+    std::vector<Checkpoint> earlierCheckpoints;
+    // One of the earlier run's samples, with its checkpoint when it has one: straight into a growing result, and else kept.
+    const auto take = [&](Sample&& sample, std::optional<Checkpoint>&& checkpoint) {
+        if (growing) {
+            const auto extra = checkpoint ? checkpointExtra(*checkpoint) : std::nullopt;
+            growing->add(sample.time, sample.states, stateOrder, sample.parts, extra ? &*extra : nullptr, checkpoint.has_value());
+            return;
+        }
+        earlierSamples.push_back(std::move(sample));
+        if (checkpoint) earlierCheckpoints.push_back(std::move(*checkpoint));
+    };
+    if (isGrowingResult(path)) {
+        protocol::ResultRunHeader header;
+        const auto stored = readGrowingResult(path, [&](const protocol::ResultRunHeader& read) {
+            header = read;
+            matchTables(header.state_table(), header.part_table());
+        }, [&](std::uint64_t number, double time, const std::vector<double>& values, const std::vector<double>& row, const protocol::ResultCheckpoint* extra, bool checkpointed) {
+            if (!before(time)) return;
+            auto sample = sampleOf(time, values, row);
+            std::optional<Checkpoint> checkpoint;
+            if (checkpointed) {
+                checkpoint = checkpointOf(extra ? *extra : protocol::ResultCheckpoint{});
+                checkpoint->uuid = checkpointUuid(header.run_uuid(), number);
+                checkpoint->time = time;
+                checkpoint->states = sample.states;
+                if (checkpoint->solverKind.empty()) checkpoint->solverKind = header.solver_kind();
+            }
+            take(std::move(sample), std::move(checkpoint));
+        });
+        for (const auto& intervention : stored.note.interventions()) {
+            if (before(intervention.applied_time())) continuedInterventions.push_back(intervention);
+        }
+    } else {
+        const auto stored = readStoredResult(path);
+        matchTables(stored.header.state_table(), stored.header.part_table());
+        const auto& checkpointList = stored.header.checkpoints();
+        int next = 0;
+        for (std::size_t index = 0; index < stored.times.size(); ++index) {
+            if (!before(stored.times[index])) continue;
+            while (growing && next < checkpointList.size() && checkpointList[next].time() < stored.times[index]) ++next;
+            std::optional<Checkpoint> checkpoint;
+            if (growing && next < checkpointList.size() && checkpointList[next].time() == stored.times[index]) checkpoint = checkpointOf(checkpointList[next]);
+            take(sampleOf(stored.times[index], stored.values[index], stored.parts[index]), std::move(checkpoint));
+        }
+        if (!growing) {
+            for (const auto& checkpoint : checkpointList) if (before(checkpoint.time())) earlierCheckpoints.push_back(checkpointOf(checkpoint));
+        }
+        for (const auto& intervention : stored.header.interventions()) {
+            if (before(intervention.applied_time())) continuedInterventions.push_back(intervention);
+        }
     }
     samples.insert(samples.begin(), std::make_move_iterator(earlierSamples.begin()), std::make_move_iterator(earlierSamples.end()));
     checkpoints.insert(checkpoints.begin(), std::make_move_iterator(earlierCheckpoints.begin()), std::make_move_iterator(earlierCheckpoints.end()));
@@ -1812,23 +1949,38 @@ void Simulation::appendStreamRecord(const std::string& type, double time, const 
 }
 
 void Simulation::captureBoundary() {
-    if (currentTime > samples.back().time + 1e-12) {
-        samples.push_back({currentTime, states, partsAt(currentTime)});
-        appendStreamRecord("sample", currentTime, states);
-    }
-    if (currentTime > checkpoints.back().time + 1e-12) {
-        checkpoints.push_back(makeCheckpoint(currentTime));
-        appendStreamRecord("checkpoint", currentTime, states, checkpoints.back().uuid);
-    }
+    if (currentTime > samples.back().time + 1e-12) recordSample(currentTime);
 }
 
+// The result's file. A result of version 3 is in `outputPath` from the start, and is finished here when the run is; what is shown of the
+// run while it goes is then beside it, in a file of its own replaced each time, as a result without samples always was.
 void Simulation::writeResult(const std::string& lifecycle, double simulationTime, bool completeSnapshot) {
     flushSampleEvents();
+    if (growing) {
+        if (completeSnapshot) {
+            writeNewest();
+            growing->finish(resultHeader(lifecycle, simulationTime, true, 3));
+        } else if (lifecycle == "paused") {
+            growing->flush();
+        } else if (!growingNoted) {
+            growing->note(resultHeader(lifecycle, simulationTime, false, 3));
+            growingNoted = true;
+        }
+        auto live = outputPath;
+        live += ".live";
+        writeSnapshot(live, resultHeader(lifecycle, simulationTime, false, 2), false);
+        return;
+    }
+    writeSnapshot(outputPath, resultHeader(lifecycle, simulationTime, completeSnapshot, 2), completeSnapshot);
+}
+
+// What a result says besides its samples and checkpoints.
+protocol::ResultFile Simulation::resultHeader(const std::string& lifecycle, double simulationTime, bool completeSnapshot, int version) {
     const auto& stateIds = executionPlan.stateIds;
     const auto& stateNodes = executionPlan.stateNodes;
     const auto communication = stepExecutor->communication();
     std::ostringstream json;
-    json << std::setprecision(17) << "{\"resultVersion\":2,\"engineVersion\":\"0.2.0\",\"configurationName\":\""
+    json << std::setprecision(17) << "{\"resultVersion\":" << version << ",\"engineVersion\":\"0.2.0\",\"configurationName\":\""
          << escape(configuration.get<std::string>("name", "Untitled")) << "\",\"snapshotMode\":\"" << (completeSnapshot ? "full" : "live")
          << "\",\"lifecycle\":\"" << lifecycle
          << "\",\"simulationTime\":" << simulationTime << ",\"availableResultTime\":" << samples.back().time
@@ -2037,7 +2189,7 @@ void Simulation::writeResult(const std::string& lifecycle, double simulationTime
     }
     json << "]}";
     protocol::ResultFile result;
-    result.set_result_version(2);
+    result.set_result_version(static_cast<std::uint32_t>(version));
     result.set_metadata_json(json.str());
     for (const auto& intervention : continuedInterventions) *result.add_interventions() = intervention;
     for (const auto& [appliedTime, command] : runControl.interventions) {
@@ -2046,12 +2198,15 @@ void Simulation::writeResult(const std::string& lifecycle, double simulationTime
         if (command.has_set_parameter_value()) *intervention->mutable_set_value() = command.set_parameter_value();
         else *intervention->mutable_schedule() = command.schedule_parameter_value();
     }
-    for (const auto stateId : stateIds) result.mutable_state_table()->add_states()->set_state_id(stateId);
-    for (const auto& part : partTable) {
-        auto* descriptor = result.mutable_part_table()->add_parts();
-        descriptor->set_source_id(part.sourceId);
-        descriptor->set_state_id(part.stateId);
-        if (part.negated) descriptor->set_negated(true);
+    // (A result of version 3 has its tables in the header at its start.)
+    if (version == 2) {
+        for (const auto stateId : stateIds) result.mutable_state_table()->add_states()->set_state_id(stateId);
+        for (const auto& part : partTable) {
+            auto* descriptor = result.mutable_part_table()->add_parts();
+            descriptor->set_source_id(part.sourceId);
+            descriptor->set_state_id(part.stateId);
+            if (part.negated) descriptor->set_negated(true);
+        }
     }
     // During-run phase of docs/proposals/numericalStabilityDiagnostics.md -- a real protobuf
     // field on ResultFile, not a JSON string: doubles (globalTime, and any future numeric
@@ -2067,30 +2222,19 @@ void Simulation::writeResult(const std::string& lifecycle, double simulationTime
         report->set_message(finding.message);
         report->set_global_time(finding.globalTime);
     }
+    return result;
+}
+
+// A result of version 2, whole: its header, every sample in batches, and where each batch is.
+void Simulation::writeSnapshot(const std::filesystem::path& path, protocol::ResultFile result, bool completeSnapshot) {
+    const auto& stateIds = executionPlan.stateIds;
     if (completeSnapshot) {
         for (const auto& checkpoint : checkpoints) {
             auto* encoded = result.add_checkpoints();
             encoded->set_uuid(checkpoint.uuid);
             encoded->set_time(checkpoint.time);
-            // The method that made it, and its hidden state: none for Euler and Runge–Kutta 4, the controller's memory for Adaptive,
-            // so a run continued from it with the same method continues to the bit. A continued run's earlier checkpoints keep theirs.
-            encoded->set_solver_kind(checkpoint.solverKind.empty() ? std::string(solverKindName(integration.method)) : checkpoint.solverKind);
-            encoded->set_solver_version(1);
-            if (!checkpoint.solverState.empty()) encoded->set_solver_state(checkpoint.solverState);
-            for (const auto stateId : stateIds) {
-                encoded->add_values(checkpoint.states.at(executionPlan.stateIndexes.at(stateId)));
-            }
-            for (const auto& [nodeId, payload] : checkpoint.providerStates) {
-                auto* providerState = encoded->add_provider_states();
-                providerState->set_node_id(nodeId);
-                providerState->set_payload(std::string(reinterpret_cast<const char*>(payload.data()), payload.size()));
-            }
-            for (const auto& memory : checkpoint.programMemory) encodeProgramMemory(memory, *encoded->add_program_memory());
-            for (std::size_t index = 0; index < checkpoint.settledFrom.size(); ++index) {
-                auto* from = encoded->add_settled_from();
-                from->set_state_id(settledFromIds[index]);
-                from->set_value(checkpoint.settledFrom[index]);
-            }
+            encodeCheckpoint(checkpoint, *encoded);
+            for (const auto stateId : stateIds) encoded->add_values(checkpoint.states.at(executionPlan.stateIndexes.at(stateId)));
         }
     }
     const auto appendLength = [](std::string& target, std::size_t size) {
@@ -2149,7 +2293,7 @@ void Simulation::writeResult(const std::string& lifecycle, double simulationTime
     container += indexPayload;
     appendLength(container, indexPayload.size());
     container += "KJIX";
-    atomicWrite(outputPath, container);
+    atomicWrite(path, container);
 }
 
 void Simulation::refreshRunControl(bool force) {
@@ -2627,18 +2771,7 @@ void Simulation::paceStep(std::chrono::steady_clock::time_point wallStepStarted,
 // At an output boundary (and at the last step): the sample, a checkpoint, and now and then the result file.
 void Simulation::recordStepOutput(std::size_t step, double elapsed) {
     if (!((step + 1) % static_cast<std::size_t>(outputSteps) == 0 || step + 1 == steps)) return;
-    samples.push_back({elapsed, states, partsAt(elapsed)});
-    appendStreamRecord("sample", elapsed, states);
-    // A checkpoint is captured at every output boundary (not only the final step) so any
-    // displayed sample is forkable, matching the documented design intent (see "Result
-    // output samples already occur at global synchronization boundaries" in
-    // docs/resultExploration.md's "Checkpoints and reproducibility" section) -- previously
-    // only the first and last checkpoints existed for an uninterrupted run, so "Fork here"
-    // at an arbitrary scrubbed time silently snapped to the nearest of just those two.
-    if (elapsed > checkpoints.back().time + 1e-12) {
-        checkpoints.push_back(makeCheckpoint(elapsed));
-        appendStreamRecord("checkpoint", elapsed, states, checkpoints.back().uuid);
-    }
+    recordSample(elapsed);
     const auto publicationTime = std::chrono::steady_clock::now();
     if (step + 1 == steps || publicationTime - lastPublishedAt >= std::chrono::milliseconds(250)) {
         writeResult(step + 1 == steps ? "completed" : "running", elapsed, step + 1 == steps);

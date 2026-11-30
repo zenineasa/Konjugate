@@ -527,6 +527,70 @@ export function checkpointPayloadTime(buffer) {
     return time ? readDoubleLE(time.value) : 0;
 }
 
+// The frames of a result written as it grows (docs/resultFileFormat.md, Version 3), but for its blocks and summaries, which are packed
+// numbers (src/growingResultReader.mjs).
+export function decodeResultRunHeader(buffer) {
+    const header = { resultVersion: 0, stateIds: [], parts: [], runUuid: '', solverKind: '' };
+    for (const field of fields(buffer)) {
+        if (field.number === 1 && field.wireType === 0) header.resultVersion = field.value;
+        else if (field.number === 2 && field.wireType === 2) header.stateIds = decodedStateTable(field.value);
+        else if (field.number === 3 && field.wireType === 2) header.parts = decodedPartTable(field.value);
+        else if (field.number === 4 && field.wireType === 2) header.runUuid = decodeUtf8(field.value);
+        else if (field.number === 5 && field.wireType === 2) header.solverKind = decodeUtf8(field.value);
+    }
+    return header;
+}
+
+// What is known of the run: what a result's metadata says, its findings and the changes made while it ran.
+export function decodeResultNote(buffer) {
+    const note = { metadata: null, stabilityFindings: [], interventions: [] };
+    for (const field of fields(buffer)) {
+        if (field.number === 2 && field.wireType === 2) note.metadata = JSON.parse(decodeUtf8(field.value));
+        else if (field.number === 6 && field.wireType === 2) note.stabilityFindings.push(decodedStabilityFinding(field.value));
+        else if (field.number === 7 && field.wireType === 2) note.interventions.push(decodedIntervention(field.value));
+    }
+    return note;
+}
+
+// What checkpoints need besides their samples' values: a Map of a sample's number to it, shaped as decodeCheckpointPayload's.
+export function decodeResultCheckpointExtras(buffer) {
+    const extras = new Map();
+    for (const field of fields(buffer)) {
+        if (field.number !== 1 || field.wireType !== 2) continue;
+        let sample = 0;
+        let checkpoint = null;
+        for (const item of fields(field.value)) {
+            if (item.number === 1 && item.wireType === 0) sample = item.value;
+            else if (item.number === 2 && item.wireType === 2) checkpoint = decodeCheckpointPayload(item.value, []);
+        }
+        extras.set(sample, checkpoint);
+    }
+    return extras;
+}
+
+export function decodeResultFrameIndex(buffer) {
+    const index = { previous: 0, frames: [] };
+    for (const field of fields(buffer)) {
+        if (field.number === 1 && field.wireType === 0) index.previous = field.value;
+        else if (field.number === 2 && field.wireType === 2) {
+            const frame = { kind: '', offset: 0, length: 0, firstSample: 0, count: 0, startTime: 0, endTime: 0, dataOffset: 0, level: 0 };
+            for (const item of fields(field.value)) {
+                if (item.number === 1 && item.wireType === 0) frame.kind = String.fromCharCode(item.value);
+                else if (item.number === 2 && item.wireType === 0) frame.offset = item.value;
+                else if (item.number === 3 && item.wireType === 0) frame.length = item.value;
+                else if (item.number === 4 && item.wireType === 0) frame.firstSample = item.value;
+                else if (item.number === 5 && item.wireType === 0) frame.count = item.value;
+                else if (item.number === 6 && item.wireType === 1) frame.startTime = readDoubleLE(item.value);
+                else if (item.number === 7 && item.wireType === 1) frame.endTime = readDoubleLE(item.value);
+                else if (item.number === 8 && item.wireType === 0) frame.dataOffset = item.value;
+                else if (item.number === 9 && item.wireType === 0) frame.level = item.value;
+            }
+            index.frames.push(frame);
+        }
+    }
+    return index;
+}
+
 // A result's header. Its checkpoints are left as they are in it, to be decoded one at a time (decodeCheckpointPayload).
 export function decodeResultHeaderPayload(buffer) {
     const header = { resultVersion: 0, metadata: null, stateIds: [], checkpointPayloads: [] };
@@ -560,6 +624,22 @@ export function decodeSampleBatchPayload(buffer, stateIds) {
     });
 }
 
+function decodedStabilityFinding(buffer) {
+    // docs/proposals/numericalStabilityDiagnostics.md's during-run phase -- a real
+    // protobuf field (StabilityFindingReport), not JSON, for the same reason the one-shot
+    // report messages moved off hand-written JSON: doubles like globalTime natively
+    // survive Infinity/NaN in protobuf, where a hand-rolled JSON string would not.
+    const finding = { nodeId: 0, stateId: 0, code: '', message: '', globalTime: 0 };
+    for (const item of fields(buffer)) {
+        if (item.number === 1 && item.wireType === 0) finding.nodeId = item.value;
+        else if (item.number === 2 && item.wireType === 0) finding.stateId = item.value;
+        else if (item.number === 3 && item.wireType === 2) finding.code = decodeUtf8(item.value);
+        else if (item.number === 4 && item.wireType === 2) finding.message = decodeUtf8(item.value);
+        else if (item.number === 5 && item.wireType === 1) finding.globalTime = readDoubleLE(item.value);
+    }
+    return finding;
+}
+
 // A result file read whole. `checkpoints: 'last'` decodes the last one only: what is done with a result needs no other until a fork
 // asks for one (openIndexedResult's readCheckpoint).
 export function decodeResultFile(buffer, { startTime = -Infinity, endTime = Infinity, maximumSamples = Infinity, nearestTime = null, checkpoints = 'all' } = {}) {
@@ -585,19 +665,7 @@ export function decodeResultFile(buffer, { startTime = -Infinity, endTime = Infi
         else if (field.number === 2 && field.wireType === 2) metadata = JSON.parse(decodeUtf8(field.value));
         else if (field.number === 3 && field.wireType === 2) stateIds = decodedStateTable(field.value);
         else if (field.number === 6 && field.wireType === 2) {
-            // docs/proposals/numericalStabilityDiagnostics.md's during-run phase -- a real
-            // protobuf field (StabilityFindingReport), not JSON, for the same reason the one-shot
-            // report messages moved off hand-written JSON: doubles like globalTime natively
-            // survive Infinity/NaN in protobuf, where a hand-rolled JSON string would not.
-            const finding = { nodeId: 0, stateId: 0, code: '', message: '', globalTime: 0 };
-            for (const item of fields(field.value)) {
-                if (item.number === 1 && item.wireType === 0) finding.nodeId = item.value;
-                else if (item.number === 2 && item.wireType === 0) finding.stateId = item.value;
-                else if (item.number === 3 && item.wireType === 2) finding.code = decodeUtf8(item.value);
-                else if (item.number === 4 && item.wireType === 2) finding.message = decodeUtf8(item.value);
-                else if (item.number === 5 && item.wireType === 1) finding.globalTime = readDoubleLE(item.value);
-            }
-            stabilityFindings.push(finding);
+            stabilityFindings.push(decodedStabilityFinding(field.value));
         }
         else if (field.number === 7 && field.wireType === 2) interventions.push(decodedIntervention(field.value));
         else if (field.number === 5 && field.wireType === 2) {

@@ -30,6 +30,25 @@ Completed-result playback follows a wall-clock playhead rather than creating one
 
 The bounded renderer projection does not limit active playback cadence. While playing, the renderer advances its wall-clock playhead at a preferred 10 frames per second and requests the nearest exact full-resolution stored sample from the main process. The playhead remains time-driven, so faster rates naturally skip recorded samples instead of slowing playback to render every value. Visible state updates are limited by this presentation cadence, the configured output interval and IPC response time; no interpolated numerical values are invented.
 
+## Version 3: written as it grows
+
+A run whose configuration says `resultVersion: 3` writes its result a part at a time while it runs ([Results written as they grow](proposals/growingResults.md)). It is in the engine and has a reader ([growingResultReader.mjs](../src/growingResultReader.mjs)); Konjugate's own runs, saved projects and exports use version 2, above.
+
+The file is the four bytes `KJR\x03`, then frames, never changed once written. A frame is twelve bytes (its kind, three zero bytes, its payload's length and a CRC-32 of those eight bytes and the payload, the last two as little-endian 32-bit numbers) and its payload. All numbers in it are little-endian.
+
+| Kind | Payload |
+|---|---|
+| `H`, first and once | `ResultRunHeader`: the state table, the part table, the run's uuid and its method |
+| `B`, a whole block; `T`, a part of one | The first sample's number (64 bits), the count, the columns, how many samples have no checkpoint and a zero (32 bits each); those samples' places in the block (32 bits each, with a zero more if their number is odd); then, as doubles, the times, and each state's values together, then each part's |
+| `C` | `ResultCheckpointExtras`: what checkpoints need besides their samples' values |
+| `S` | The first group's number (64 bits), the groups, the columns, the level and a zero (32 bits each); then, as doubles, the groups' start times, their end times, and each column's lowest values and highest values. A group of level *n* is 16ⁿ samples; a value that is not a number is passed over where there is one that is |
+| `N` | `ResultFile` without checkpoints or tables: the metadata, findings and changes. The last one is the run's |
+| `I` | `ResultFrameIndex`: the frames since the index before it, and where that is |
+
+A block is 4,096 samples, or the power of two that keeps it within 1 MB. What has not been written for a second is written as a part, and a block or a part takes the place of those before it that it covers. Every sample has a checkpoint but those a block names, so a checkpoint is its sample's values with its extra, when it has one. The newest sample is written when the next one comes, since a change made while the run is held may still revise it.
+
+A finished file ends with the place of its last index (64 bits) and `KJIX`. One without them is still growing, or was left by an engine that ended without warning: it is read up to its last whole frame, the last index on the way saying where those before it are. What is shown of a run while it goes is in a file of its own beside it (`.live`), a version 2 result without samples.
+
 ## Components a result ran with
 
 A run records which version of every component its model used ([Subsystems](subsystems.md#components)): for each component definition its instances use, its name, the sha256 of its document as the run had it, how many instances use it, and, for a linked component, where it came from (`{ kind: "file", fileName, sha256 }` or `{ kind: "library", templateId, sha256 }`, the version of the file or library entry the definition was taken from). So a result can always be told apart from one made before a component was updated, and the branch it belongs to names them in its tooltip. The record is kept beside the result, not inside the result segment: a project saved with its results carries it as `resultComponents` in its JSON payload, an array of `{ branchUuid?, components }` (one entry without `branchUuid` for a single result, one per branch for a tree, matching `resultSections`), and opening the project gives each result its record back. A project saved without its results does not write it.

@@ -5,25 +5,25 @@
 // their own, since nearly every look is at those. A reading is never changed once kept: a later revision takes its place, so whoever
 // holds the earlier one still has what it was.
 
-// How many of `readings` (in time order) are at or before `time`.
-export function countUpTo(readings, time) {
+// How many of `readings` (in time order) are at or before `time`. (`timeOf` for a list of something else.)
+export function countUpTo(readings, time, timeOf = (reading) => reading.time) {
     let low = 0;
     let high = readings.length;
     while (low < high) {
         const middle = (low + high) >> 1;
-        if (readings[middle].time <= time) low = middle + 1;
+        if (timeOf(readings[middle]) <= time) low = middle + 1;
         else high = middle;
     }
     return low;
 }
 
 // How many of `readings` (in time order) are before `time`.
-export function countBefore(readings, time) {
+export function countBefore(readings, time, timeOf = (reading) => reading.time) {
     let low = 0;
     let high = readings.length;
     while (low < high) {
         const middle = (low + high) >> 1;
-        if (readings[middle].time < time) low = middle + 1;
+        if (timeOf(readings[middle]) < time) low = middle + 1;
         else high = middle;
     }
     return low;

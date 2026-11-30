@@ -10,7 +10,7 @@ status: draft
 
 # Results written as they grow
 
-**Status: proposed 1 December 2026; steps 1 and 2 of [Order of work](#order-of-work) are done: writing blocks as a run goes is measured ([What was measured](#what-was-measured)), and the app no longer loads every checkpoint. Nothing else is built. The figures in [Why](#why) are from before it. It changes the [embedded binary result storage](../resultFileFormat.md), and is where a live twin's record goes ([What a live twin follows and shows](twinFollowedStates.md)).**
+**Status: proposed 1 December 2026; steps 1 to 3 of [Order of work](#order-of-work) are done: writing blocks as a run goes is measured ([What was measured](#what-was-measured)), the app no longer loads every checkpoint, and the writer and the reader of version 3 are built and compared with version 2 ([What was built](#what-was-built)). No run of the app uses version 3 yet. The figures in [Why](#why) are from before it. It changes the [embedded binary result storage](../resultFileFormat.md), and is where a live twin's record goes ([What a live twin follows and shows](twinFollowedStates.md)).**
 
 ## Why
 
@@ -139,11 +139,35 @@ On 1 December 2026, with a throwaway writer in a scratch copy of the engine: blo
 - **Killed while running**, at three moments, every sample in a block written was there (57,344 to 262,144), ending on a whole frame. Cut short at 200 places, the file opened up to its last whole frame.
 - **Not measured:** a version 2 program's memory or a provider's state at every sample, which the file must keep as today; a slow disk; Windows and Linux; the web.
 
+## What was built
+
+The writer ([resultWriter.cpp](../../engine/src/resultWriter.cpp)) and the reader ([growingResultReader.mjs](../../src/growingResultReader.mjs)), with the [file as it is](../resultFileFormat.md#version-3-written-as-it-grows). Measured on 1 December 2026 as above, the engine before against version 3 now:
+
+| Run | Before | Version 3 | Peak before | Peak, version 3 | File before | File, version 3 |
+|---|---|---|---|---|---|---|
+| 3 states, 604,800 samples | 1.28 s | 0.53 s | 779 MB | 64 MB | 85 MB | 37 MB |
+| 100 states, 86,400 | 0.81 s | 0.65 s | 635 MB | 51 MB | 140 MB | 78 MB |
+| 1,000 states, 14,400 | 1.10 s | 0.97 s | 931 MB | 57 MB | 222 MB | 126 MB |
+| 100 states, every tenth step, 86,400 | 4.61 s | 4.38 s | 610 MB | 22 MB | 140 MB | 78 MB |
+| 100 states, BDF, 20,000 | 0.31 s | 0.27 s | 259 MB | 38 MB | 49 MB | 35 MB |
+| Two-link arm, 60,000 | 0.17 s | 0.09 s | 115 MB | 24 MB | 16 MB | 9 MB |
+
+Version 2 takes as long as it did. [growingResults.mjs](../../tests/engine/growingResults.mjs) compares the two on the examples and every method, extends runs from either into either, cuts and spoils files, kills an engine, follows one that is growing, checks that a spike is in what is drawn, and holds the engine's memory for a week to that for a day. The runs of the engine's other tests were compared too: 145, with 43,311 checkpoints, 12,429 of them with a program's memory and 27 with a provider's state.
+
+What turned out otherwise than designed:
+
+- **A summary has the lowest and the highest, and the times,** not the first and the last, which nothing drawn needs.
+- **The newest sample waits for the next one,** since a change made while a run is held revises it.
+- **What is shown of a run as it goes stays in a file of its own.** Written four times a second into one that only grows, it would be more than the samples of a small model.
+- **A checkpoint's uuid is the run's and the sample's number together**, also for the part of an extended run that came from another: nothing goes by a checkpoint's uuid.
+
+Not done here: forking and extending from version 3 in the app, the web, tuning and the stability check, which are step 5's.
+
 ## Order of work
 
 1. **Measure** (done): a writer of blocks in the engine and nothing else changed. The limit was 5% slower, and runs are faster ([What was measured](#what-was-measured)).
 2. **The app stops loading every checkpoint** (built), with version 2 as it is: they are read from the file when a fork asks. With 100 states, what the app holds after 12 hours' samples went from 754 MB (the result and its reader) to 33 MB, its peak from 1,579 to 394 MB, and the run's time from 4.9 to 1.1 s; after a day's samples it holds 32 MB. With 3 states and 7 days it holds 1 MB, where it held 310 MB before the reader's share, and some 20 bytes a sample beside that, for where each checkpoint is.
-3. **The writer and the reader of version 3**, used by an ordinary run, with version 2 written beside it in the tests and the two compared bit for bit.
+3. **The writer and the reader of version 3** (built), for a run whose configuration asks for it, compared with version 2 bit for bit ([What was built](#what-was-built)).
 4. **The adapter**, the one cache, and the result plots on it, spikes and all.
 5. **Saving, opening, extending, forking, tuning and the web**, and version 2 no longer written by a run.
 6. **The twin's record.**

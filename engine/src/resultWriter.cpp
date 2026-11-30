@@ -1,0 +1,397 @@
+/* Copyright © 2026 Zenin Easa Panthakkalakath */
+
+#include "resultWriter.hpp"
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <limits>
+#include <map>
+#include <stdexcept>
+
+namespace konjugate {
+
+static_assert(std::endian::native == std::endian::little, "A result's numbers are written as they are in memory, little-endian.");
+
+namespace {
+
+constexpr std::size_t frameHeaderSize = 12;
+constexpr std::size_t mostBlockSamples = 4096;
+constexpr std::size_t mostBlockBytes = 1 << 20;
+constexpr std::size_t groupSize = 16;
+constexpr int indexEvery = 64;
+
+std::uint32_t crc32(std::uint32_t crc, const char* bytes, std::size_t length) {
+    // Eight bytes at a time (slicing), from tables made once: the checksum is of every byte written.
+    static const auto tables = [] {
+        std::array<std::array<std::uint32_t, 256>, 8> made{};
+        for (std::uint32_t value = 0; value < 256; ++value) {
+            auto rest = value;
+            for (int bit = 0; bit < 8; ++bit) rest = (rest & 1u) ? (rest >> 1) ^ 0xedb88320u : rest >> 1;
+            made[0][value] = rest;
+        }
+        for (std::size_t slice = 1; slice < 8; ++slice) {
+            for (std::size_t value = 0; value < 256; ++value) made[slice][value] = (made[slice - 1][value] >> 8) ^ made[0][made[slice - 1][value] & 0xffu];
+        }
+        return made;
+    }();
+    crc = ~crc;
+    while (length >= 8) {
+        std::uint64_t word;
+        std::memcpy(&word, bytes, 8);
+        word ^= crc;
+        crc = tables[7][word & 0xff] ^ tables[6][(word >> 8) & 0xff] ^ tables[5][(word >> 16) & 0xff] ^ tables[4][(word >> 24) & 0xff] ^
+            tables[3][(word >> 32) & 0xff] ^ tables[2][(word >> 40) & 0xff] ^ tables[1][(word >> 48) & 0xff] ^ tables[0][word >> 56];
+        bytes += 8;
+        length -= 8;
+    }
+    while (length--) crc = tables[0][(crc ^ static_cast<unsigned char>(*bytes++)) & 0xffu] ^ (crc >> 8);
+    return ~crc;
+}
+
+template <typename Number>
+void append(std::string& target, Number number) {
+    char bytes[sizeof(Number)];
+    std::memcpy(bytes, &number, sizeof(Number));
+    target.append(bytes, sizeof(Number));
+}
+
+void appendDoubles(std::string& target, const double* values, std::size_t count) {
+    target.append(reinterpret_cast<const char*>(values), count * sizeof(double));
+}
+
+template <typename Number>
+Number readNumber(const char* bytes) {
+    Number number;
+    std::memcpy(&number, bytes, sizeof(Number));
+    return number;
+}
+
+std::size_t powerOfTwoWithin(std::size_t most, std::size_t least, std::size_t bytesEach) {
+    auto size = most;
+    while (size > least && size * bytesEach > mostBlockBytes) size /= 2;
+    return size;
+}
+
+const char* frameNames = "HBTSCNI";
+
+}
+
+std::string checkpointUuid(std::string_view runUuid, std::uint64_t sample) {
+    if (runUuid.size() != 36) return std::string(runUuid);
+    const auto tail = std::stoull(std::string(runUuid.substr(24)), nullptr, 16) ^ (sample & 0xffffffffffffull);
+    char digits[13];
+    std::snprintf(digits, sizeof(digits), "%012llx", static_cast<unsigned long long>(tail));
+    return std::string(runUuid.substr(0, 24)) + digits;
+}
+
+ResultWriter::ResultWriter(const std::filesystem::path& path, const protocol::ResultRunHeader& header)
+    : stream(path, std::ios::binary | std::ios::trunc), lastFlush(std::chrono::steady_clock::now()) {
+    if (!stream) throw std::runtime_error("The simulation result could not be created.");
+    stateCount = static_cast<std::size_t>(header.state_table().states_size());
+    columnCount = stateCount + static_cast<std::size_t>(header.part_table().parts_size());
+    blockSize = powerOfTwoWithin(mostBlockSamples, groupSize, sizeof(double) * (columnCount + 1));
+    groupsPerFrame = powerOfTwoWithin(mostBlockSamples, groupSize, 2 * sizeof(double) * (columnCount + 1));
+    times.resize(blockSize);
+    columns.resize(blockSize * columnCount);
+    stream.write("KJR\x03", 4);
+    position = 4;
+    writeFrame('H', header.SerializeAsString(), {});
+    stream.flush();
+}
+
+void ResultWriter::writeFrame(char kind, const std::string& payload, protocol::ResultFrame frame, std::size_t dataStart) {
+    if (payload.size() > 0xffffffffu) throw std::runtime_error("A part of the simulation result is too large to write.");
+    std::string head;
+    head.push_back(kind);
+    head.append(3, '\0');
+    append(head, static_cast<std::uint32_t>(payload.size()));
+    append(head, crc32(crc32(0, head.data(), head.size()), payload.data(), payload.size()));
+    stream.write(head.data(), static_cast<std::streamsize>(head.size()));
+    stream.write(payload.data(), static_cast<std::streamsize>(payload.size()));
+    if (!stream) throw std::runtime_error("The simulation result could not be written: the disk may be full.");
+    if (kind != 'I') {
+        frame.set_kind(static_cast<std::uint32_t>(kind));
+        frame.set_offset(position);
+        frame.set_length(static_cast<std::uint32_t>(payload.size()));
+        if (dataStart) frame.set_data_offset(position + frameHeaderSize + dataStart);
+        *index.add_frames() = std::move(frame);
+    }
+    position += frameHeaderSize + payload.size();
+}
+
+void ResultWriter::writeIndex() {
+    if (!index.frames_size()) return;
+    const auto offset = position;
+    writeFrame('I', index.SerializeAsString(), {});
+    index.Clear();
+    index.set_previous(offset);
+}
+
+// The block's samples from one to another. A whole block takes the place of the parts of it written before: whoever reads the file goes by
+// the last frame that has a sample.
+void ResultWriter::writeBlock(std::size_t from, std::size_t to) {
+    if (from == to) return;
+    std::string payload;
+    std::vector<std::uint32_t> without;
+    for (const auto sample : uncheckpointed) if (sample >= from && sample < to) without.push_back(sample - static_cast<std::uint32_t>(from));
+    payload.reserve(24 + 4 * (without.size() + 1) + sizeof(double) * (to - from) * (columnCount + 1));
+    append(payload, firstSample + from);
+    append(payload, static_cast<std::uint32_t>(to - from));
+    append(payload, static_cast<std::uint32_t>(columnCount));
+    append(payload, static_cast<std::uint32_t>(without.size()));
+    append(payload, std::uint32_t{0});
+    for (const auto sample : without) append(payload, sample);
+    if (without.size() % 2) append(payload, std::uint32_t{0});
+    const auto dataStart = payload.size();
+    appendDoubles(payload, times.data() + from, to - from);
+    for (std::size_t column = 0; column < columnCount; ++column) appendDoubles(payload, columns.data() + column * blockSize + from, to - from);
+    protocol::ResultFrame frame;
+    frame.set_first_sample(firstSample + from);
+    frame.set_count(to - from);
+    frame.set_start_time(times[from]);
+    frame.set_end_time(times[to - 1]);
+    writeFrame(to - from == blockSize ? 'B' : 'T', payload, frame, dataStart);
+}
+
+void ResultWriter::writeExtras() {
+    if (!extras.extras_size()) return;
+    protocol::ResultFrame frame;
+    frame.set_first_sample(extrasFirst);
+    frame.set_count(extras.extras(extras.extras_size() - 1).sample() - extrasFirst + 1);
+    writeFrame('C', extras.SerializeAsString(), frame);
+    extras.Clear();
+    extraBytes = 0;
+}
+
+void ResultWriter::writeSummary(std::size_t number) {
+    auto& level = levels[number];
+    if (!level.groups) return;
+    std::string payload;
+    append(payload, level.firstGroup);
+    append(payload, static_cast<std::uint32_t>(level.groups));
+    append(payload, static_cast<std::uint32_t>(columnCount));
+    append(payload, static_cast<std::uint32_t>(number + 1));
+    append(payload, std::uint32_t{0});
+    const auto dataStart = payload.size();
+    appendDoubles(payload, level.startTimes.data(), level.groups);
+    appendDoubles(payload, level.endTimes.data(), level.groups);
+    for (std::size_t column = 0; column < columnCount; ++column) {
+        appendDoubles(payload, level.low.data() + column * groupsPerFrame, level.groups);
+        appendDoubles(payload, level.high.data() + column * groupsPerFrame, level.groups);
+    }
+    std::uint64_t samplesPerGroup = 1;
+    for (std::size_t power = 0; power <= number; ++power) samplesPerGroup *= groupSize;
+    protocol::ResultFrame frame;
+    frame.set_first_sample(level.firstGroup * samplesPerGroup);
+    frame.set_count(level.groups * samplesPerGroup);
+    frame.set_start_time(level.startTimes.front());
+    frame.set_end_time(level.endTimes[level.groups - 1]);
+    frame.set_level(static_cast<std::uint32_t>(number + 1));
+    writeFrame('S', payload, frame, dataStart);
+    level.firstGroup += level.groups;
+    level.groups = 0;
+}
+
+// Takes a value of each column (its lowest and highest over the stretch) into the group being filled at a level, and, when the group is
+// full, that group into the level above.
+void ResultWriter::addToLevel(std::size_t number, double startTime, double endTime, const double* low, const double* high, std::size_t stride) {
+    if (levels.size() == number) {
+        levels.emplace_back();
+        auto& made = levels.back();
+        made.startTimes.resize(groupsPerFrame);
+        made.endTimes.resize(groupsPerFrame);
+        made.low.resize(groupsPerFrame * columnCount);
+        made.high.resize(groupsPerFrame * columnCount);
+        made.lowSoFar.resize(columnCount);
+        made.highSoFar.resize(columnCount);
+    }
+    auto& level = levels[number];
+    if (!level.members) {
+        level.startTime = startTime;
+        for (std::size_t column = 0; column < columnCount; ++column) {
+            level.lowSoFar[column] = low[column * stride];
+            level.highSoFar[column] = high[column * stride];
+        }
+    } else {
+        // A value that is not a number (a part not worked out, a model that ran away) is passed over while there is one that is.
+        for (std::size_t column = 0; column < columnCount; ++column) {
+            level.lowSoFar[column] = std::fmin(level.lowSoFar[column], low[column * stride]);
+            level.highSoFar[column] = std::fmax(level.highSoFar[column], high[column * stride]);
+        }
+    }
+    level.endTime = endTime;
+    if (++level.members < groupSize) return;
+    level.members = 0;
+    level.startTimes[level.groups] = level.startTime;
+    level.endTimes[level.groups] = level.endTime;
+    for (std::size_t column = 0; column < columnCount; ++column) {
+        level.low[column * groupsPerFrame + level.groups] = level.lowSoFar[column];
+        level.high[column * groupsPerFrame + level.groups] = level.highSoFar[column];
+    }
+    const auto finished = level.groups++;
+    if (level.groups == groupsPerFrame) writeSummary(number);
+    // (The buffers stay as they were after writing; `level` is found again, since a level made above moves them all.)
+    addToLevel(number + 1, levels[number].startTimes[finished], levels[number].endTimes[finished],
+        std::vector<double>(levels[number].lowSoFar).data(), std::vector<double>(levels[number].highSoFar).data(), 1);
+}
+
+void ResultWriter::add(double time, const std::vector<double>& states, const std::vector<std::size_t>& stateOrder,
+                       const std::vector<double>& parts, const protocol::ResultCheckpoint* extra, bool checkpointed) {
+    times[count] = time;
+    for (std::size_t state = 0; state < stateCount; ++state) columns[state * blockSize + count] = states[stateOrder[state]];
+    for (std::size_t part = stateCount; part < columnCount; ++part) {
+        columns[part * blockSize + count] = parts.size() == columnCount - stateCount ? parts[part - stateCount] : std::numeric_limits<double>::quiet_NaN();
+    }
+    if (!checkpointed) uncheckpointed.push_back(static_cast<std::uint32_t>(count));
+    if (extra) {
+        if (!extras.extras_size()) extrasFirst = firstSample + count;
+        auto* kept = extras.add_extras();
+        kept->set_sample(firstSample + count);
+        *kept->mutable_checkpoint() = *extra;
+        extraBytes += extra->ByteSizeLong() + 16;
+    }
+    addToLevel(0, time, time, columns.data() + count, columns.data() + count, blockSize);
+    ++count;
+    if (extraBytes >= mostBlockBytes) writeExtras();
+    if (count == blockSize) {
+        writeBlock(0, count);
+        writeExtras();
+        firstSample += count;
+        count = 0;
+        written = 0;
+        uncheckpointed.clear();
+        if (index.frames_size() >= indexEvery) writeIndex();
+        stream.flush();
+        lastFlush = std::chrono::steady_clock::now();
+    } else if (count % groupSize == 0 || blockSize <= groupSize * 4) {
+        // (The clock is read once in a while: a step of a small model takes less than reading it.)
+        if (std::chrono::steady_clock::now() - lastFlush >= std::chrono::seconds(1)) flush();
+    }
+}
+
+void ResultWriter::note(const protocol::ResultFile& metadata) {
+    writeFrame('N', metadata.SerializeAsString(), {});
+}
+
+void ResultWriter::flush() {
+    writeBlock(written, count);
+    written = count;
+    writeExtras();
+    if (index.frames_size() >= indexEvery) writeIndex();
+    stream.flush();
+    lastFlush = std::chrono::steady_clock::now();
+}
+
+void ResultWriter::finish(const protocol::ResultFile& metadata) {
+    // What is left of the last block whole, in place of its parts.
+    if (written) writeBlock(0, count);
+    else writeBlock(written, count);
+    written = count;
+    writeExtras();
+    for (std::size_t level = 0; level < levels.size(); ++level) writeSummary(level);
+    note(metadata);
+    const auto indexOffset = position;
+    writeIndex();
+    std::string end;
+    append(end, indexOffset);
+    end += "KJIX";
+    stream.write(end.data(), static_cast<std::streamsize>(end.size()));
+    stream.close();
+    if (!stream) throw std::runtime_error("The simulation result could not be written: the disk may be full.");
+}
+
+bool isGrowingResult(const std::filesystem::path& path) {
+    std::ifstream stream(path, std::ios::binary);
+    char magic[4];
+    return stream.read(magic, 4) && std::memcmp(magic, "KJR\x03", 4) == 0;
+}
+
+GrowingResult readGrowingResult(const std::filesystem::path& path, const std::function<void(const protocol::ResultRunHeader&)>& begin, const ResultSampleVisitor& visit) {
+    std::ifstream stream(path, std::ios::binary);
+    char magic[4];
+    if (!stream || !stream.read(magic, 4) || std::memcmp(magic, "KJR\x03", 4) != 0) throw std::runtime_error("The result is not a result file.");
+    GrowingResult result;
+    struct Place { std::uint64_t offset; std::uint32_t length; };
+    // Where each whole frame with samples is, by its first sample: a later one takes the place of the parts it covers.
+    std::map<std::uint64_t, std::pair<Place, std::uint32_t>> blocks;
+    std::vector<Place> extraPlaces;
+    std::uint64_t position = 4;
+    std::string payload;
+    const auto readPayload = [&](std::uint64_t offset, std::uint32_t length) {
+        payload.resize(length);
+        stream.clear();
+        stream.seekg(static_cast<std::streamoff>(offset));
+        return static_cast<bool>(stream.read(payload.data(), length));
+    };
+    for (;;) {
+        char head[frameHeaderSize];
+        stream.clear();
+        stream.seekg(static_cast<std::streamoff>(position));
+        if (!stream.read(head, frameHeaderSize) || !std::strchr(frameNames, head[0]) || !head[0]) break;
+        const auto length = readNumber<std::uint32_t>(head + 4);
+        if (!readPayload(position + frameHeaderSize, length)) break;
+        if (crc32(crc32(0, head, 8), payload.data(), payload.size()) != readNumber<std::uint32_t>(head + 8)) break;
+        const Place place{position + frameHeaderSize, length};
+        if (head[0] == 'H') {
+            if (!result.header.ParseFromString(payload)) throw std::runtime_error("The result has a header that cannot be read.");
+        } else if (head[0] == 'N') {
+            if (!result.note.ParseFromString(payload)) throw std::runtime_error("The result has a note that cannot be read.");
+        } else if (head[0] == 'C') {
+            extraPlaces.push_back(place);
+        } else if (head[0] == 'B' || head[0] == 'T') {
+            const auto first = readNumber<std::uint64_t>(payload.data());
+            const auto many = readNumber<std::uint32_t>(payload.data() + 8);
+            blocks.erase(blocks.lower_bound(first), blocks.lower_bound(first + many));
+            blocks[first] = {place, many};
+        }
+        position += frameHeaderSize + length;
+    }
+    if (result.header.result_version() != 3) throw std::runtime_error("The result has a header that cannot be read.");
+    stream.clear();
+    stream.seekg(0, std::ios::end);
+    result.complete = static_cast<std::uint64_t>(stream.tellg()) == position + 12;
+    begin(result.header);
+    const auto stateCount = static_cast<std::size_t>(result.header.state_table().states_size());
+    const auto partCount = static_cast<std::size_t>(result.header.part_table().parts_size());
+    protocol::ResultCheckpointExtras extras;
+    std::size_t nextExtras = 0;
+    int nextExtra = 0;
+    std::vector<double> states(stateCount), parts(partCount);
+    for (const auto& [first, block] : blocks) {
+        std::string bytes;
+        if (!readPayload(block.first.offset, block.first.length)) throw std::runtime_error("The result has samples that cannot be read.");
+        bytes.swap(payload);
+        const auto many = block.second;
+        const auto columnCount = static_cast<std::size_t>(readNumber<std::uint32_t>(bytes.data() + 12));
+        const auto withoutCount = static_cast<std::size_t>(readNumber<std::uint32_t>(bytes.data() + 16));
+        const auto data = 24 + 4 * (withoutCount + withoutCount % 2);
+        if (columnCount != stateCount + partCount || bytes.size() != data + 8 * many * (columnCount + 1)) throw std::runtime_error("The result has samples that cannot be read.");
+        std::size_t nextWithout = 0;
+        for (std::uint32_t row = 0; row < many; ++row) {
+            const auto number = [&](std::size_t column) { return readNumber<double>(bytes.data() + data + 8 * (column * many + row)); };
+            for (std::size_t state = 0; state < stateCount; ++state) states[state] = number(1 + state);
+            for (std::size_t part = 0; part < partCount; ++part) parts[part] = number(1 + stateCount + part);
+            bool checkpointed = true;
+            if (nextWithout < withoutCount && readNumber<std::uint32_t>(bytes.data() + 24 + 4 * nextWithout) == row) { checkpointed = false; ++nextWithout; }
+            const protocol::ResultCheckpoint* extra = nullptr;
+            for (;;) {
+                if (nextExtra < extras.extras_size()) {
+                    if (extras.extras(nextExtra).sample() < first + row) { ++nextExtra; continue; }
+                    if (extras.extras(nextExtra).sample() == first + row) extra = &extras.extras(nextExtra).checkpoint();
+                    break;
+                }
+                if (nextExtras == extraPlaces.size()) break;
+                const auto& place = extraPlaces[nextExtras++];
+                if (!readPayload(place.offset, place.length) || !extras.ParseFromString(payload)) throw std::runtime_error("The result has checkpoints that cannot be read.");
+                nextExtra = 0;
+            }
+            visit(first + row, number(0), states, parts, extra, checkpointed);
+        }
+    }
+    return result;
+}
+
+}

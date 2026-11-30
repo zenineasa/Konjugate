@@ -347,6 +347,49 @@ message ResultFile {
     PartTable part_table = 8;
 }
 
+// The frames of a result written as it grows (docs/resultFileFormat.md, Version 3), besides its blocks and summaries, which are packed
+// numbers: what is known at the start of the run, what checkpoints need besides their samples' values, and where the frames are.
+message ResultRunHeader {
+    uint32 result_version = 1;
+    StateTable state_table = 2;
+    PartTable part_table = 3;
+    // A checkpoint's uuid is this one's with its sample's number added in (checkpointUuid in engine/src/resultWriter.cpp).
+    string run_uuid = 4;
+    // The method that made every checkpoint, but those whose extra says another.
+    string solver_kind = 5;
+}
+
+message ResultCheckpointExtra {
+    uint64 sample = 1;
+    // Without its uuid, time and values, which are the sample's.
+    ResultCheckpoint checkpoint = 2;
+}
+
+message ResultCheckpointExtras {
+    repeated ResultCheckpointExtra extras = 1;
+}
+
+message ResultFrame {
+    uint32 kind = 1;
+    // Where the frame begins, and the length of its payload.
+    uint64 offset = 2;
+    uint32 length = 3;
+    // A block's, a set of extras' or a summary's samples, and the times they cover; where a block's or a summary's numbers begin in the
+    // file; and a summary's level.
+    uint64 first_sample = 4;
+    uint64 count = 5;
+    double start_time = 6;
+    double end_time = 7;
+    uint64 data_offset = 8;
+    uint32 level = 9;
+}
+
+message ResultFrameIndex {
+    // Where the index before this one begins; 0 for the first.
+    uint64 previous = 1;
+    repeated ResultFrame frames = 2;
+}
+
 message ResultBatchIndex {
     double start_time = 1;
     double end_time = 2;

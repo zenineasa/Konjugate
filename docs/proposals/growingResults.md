@@ -10,7 +10,7 @@ status: draft
 
 # Results written as they grow
 
-**Status: proposed 1 December 2026; step 2 of [Order of work](#order-of-work), the app no longer loading every checkpoint, is built, and nothing else. The figures in [Why](#why) are from before it. It changes the [embedded binary result storage](../resultFileFormat.md), and is where a live twin's record goes ([What a live twin follows and shows](twinFollowedStates.md)).**
+**Status: proposed 1 December 2026; steps 1 and 2 of [Order of work](#order-of-work) are done: writing blocks as a run goes is measured ([What was measured](#what-was-measured)), and the app no longer loads every checkpoint. Nothing else is built. The figures in [Why](#why) are from before it. It changes the [embedded binary result storage](../resultFileFormat.md), and is where a live twin's record goes ([What a live twin follows and shows](twinFollowedStates.md)).**
 
 ## Why
 
@@ -48,7 +48,7 @@ KJR is the right kind of file: exact values, compact, checked when opened, the s
 | Frame | Holds |
 |---|---|
 | **Header** | What is known at the start: the state table, the parts recorded, the model's fingerprint, the streams |
-| **Block** | Up to 4,096 samples of one stream: the times, then each signal's values together, with where each begins |
+| **Block** | Up to 4,096 samples or 1 MB of one stream, whichever is less: the times, then each signal's values together, with where each begins |
 | **Summary** | For sixteen stretches at a time, each signal's lowest, highest, first and last, with more than one level (16, 256, 4,096 samples) |
 | **Checkpoint** | What a fork needs besides the values: the method's and the programs' memory, the providers' state, what the Updates were settled from. The values are its sample's |
 | **Note** | What happens on the way: a stability finding, a change made while running, pausing, the end and why |
@@ -116,9 +116,32 @@ The twin's session is given a file to write, with streams for:
 - **A forecast made earlier is run again** from the state its move started from, not stored.
 - **A sandbox is not recorded.**
 
+## What was measured
+
+On 1 December 2026, with a throwaway writer in a scratch copy of the engine: blocks by signal, three levels of summary, a checksum, an index, and what a checkpoint needs besides its values, in place of the samples and checkpoints kept today. The engine alone, streaming to the app as it does now, five runs of each in turn, the median:
+
+| Run, every step a sample but where said | Today | Blocks | Peak today | Peak, blocks | File today | File, blocks |
+|---|---|---|---|---|---|---|
+| 3 states, 604,800 samples | 1.23 s | 0.49 s | 780 MB | 64 MB | 85 MB | 40 MB |
+| 100 states, 86,400 | 0.78 s | 0.59 s | 630 MB | 52 MB | 140 MB | 87 MB |
+| 1,000 states, 14,400 | 1.12 s | 0.88 s | 940 MB | 58 MB | 222 MB | 142 MB |
+| 100 states, every tenth step, 86,400 | 4.57 s | 4.35 s | 612 MB | 27 MB | 140 MB | 87 MB |
+| 100 states, Dormand–Prince, 20,000 | 0.36 s | 0.32 s | 170 MB | 38 MB | 33 MB | 21 MB |
+| 100 states, BDF, 20,000 | 0.30 s | 0.26 s | 259 MB | 49 MB | 49 MB | 37 MB |
+| 1,000 states, BDF, 2,000 | 0.26 s | 0.22 s | 255 MB | 42 MB | 46 MB | 35 MB |
+| Two-link arm, 60,000 | 0.17 s | 0.09 s | 115 MB | 22 MB | 16 MB | 10 MB |
+
+- **Runs are faster, by 5 to 60%:** what writing costs is less than what keeping and copying cost. Written beside what is kept today, blocks add 2 to 15%, which is what they cost by themselves.
+- **Memory does not depend on the length:** 10 MB at 86,400, 604,800 and 2,419,200 samples of 3 states, 23 MB at 43,200, 172,800 and 691,200 of 100 states (without the streaming to the app, whose last quarter second of samples is the rest).
+- **The size of a block in bytes matters, not in samples:** at 4,096 samples a model of 1,000 states peaked at 175 MB, with blocks of at most 1 MB at 58 MB, and ran faster.
+- **A thread for the writing is worth a few percent**, so it is left out.
+- **The values are exact:** 2,000,000 against version 2, to the bit.
+- **Killed while running**, at three moments, every sample in a block written was there (57,344 to 262,144), ending on a whole frame. Cut short at 200 places, the file opened up to its last whole frame.
+- **Not measured:** a version 2 program's memory or a provider's state at every sample, which the file must keep as today; a slow disk; Windows and Linux; the web.
+
 ## Order of work
 
-1. **Measure**: the same runs with a writer of blocks in the engine and nothing else changed. A run at full speed may become at most 5% slower, or the block's size and the writing thread are looked at again before anything is built on it.
+1. **Measure** (done): a writer of blocks in the engine and nothing else changed. The limit was 5% slower, and runs are faster ([What was measured](#what-was-measured)).
 2. **The app stops loading every checkpoint** (built), with version 2 as it is: they are read from the file when a fork asks. With 100 states, what the app holds after 12 hours' samples went from 754 MB (the result and its reader) to 33 MB, its peak from 1,579 to 394 MB, and the run's time from 4.9 to 1.1 s; after a day's samples it holds 32 MB. With 3 states and 7 days it holds 1 MB, where it held 310 MB before the reader's share, and some 20 bytes a sample beside that, for where each checkpoint is.
 3. **The writer and the reader of version 3**, used by an ordinary run, with version 2 written beside it in the tests and the two compared bit for bit.
 4. **The adapter**, the one cache, and the result plots on it, spikes and all.
@@ -137,7 +160,7 @@ The twin's session is given a file to write, with streams for:
 
 ## Open decisions
 
-1. **The block's size.** Proposed: 4,096 samples or a second, settled by step 1.
+1. **The block's size.** Settled by step 1: 4,096 samples or 1 MB, whichever is less, or a second.
 2. **The cache.** Proposed: 256 MB for the app, or an eighth of the computer's memory if that is less.
 3. **When saving writes version 3.** Proposed: two releases after the first that reads it, so that a project can still be opened by the release before.
 4. **Whether the blocks are compressed.** Proposed: not at first. The values of a slow signal compress well, and the kind of frame leaves room for it.

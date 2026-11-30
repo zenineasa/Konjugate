@@ -1414,7 +1414,8 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('#settingsButton').click()`);
         await evaluate(window, `document.querySelector('[data-settings-target="general"]').click()`);
         await waitFor(window, `document.querySelector('#settingsAssistantOnLaunch')?.checkVisibility()`, 'Settings › General did not offer the opening at start.');
-        assert.equal(await evaluate(window, `document.querySelector('#settingsAssistantOnLaunch').checked`), true);
+        // The page shows before the setting has been read, so its switch is on a moment later.
+        await waitFor(window, `document.querySelector('#settingsAssistantOnLaunch').checked`, 'The opening at start was not on to begin with.');
         await evaluate(window, `(() => { const toggle = document.querySelector('#settingsAssistantOnLaunch'); toggle.checked = false; toggle.dispatchEvent(new Event('change')); })()`);
         await waitFor(window, `window.assistantLaunch.get().then((launch) => launch.opens === false)`, 'Turning the opening at start off was not kept.');
         await evaluate(window, `window.assistantLaunch.set(true)`);

@@ -87,7 +87,7 @@ try {
     const document = tankRigProject();
     const signals = log.header.signals.map((signal) => ({ signal: signal.name, name: signal.name, role: signal.role, unit: signal.unit }));
     const mapping = guessReplayMapping({ signals: log.header.signals }, replayTargets(document));
-    const settings = { document, mapping, window: 3600, stride: 600, horizon: 3600, timeStep: 60, tolerances: { tankTemperature: 0.5 }, keepUp: false };
+    const settings = { document, mapping, window: 3600, stride: 600, horizon: 3600, timeStep: 60, tolerances: { tankTemperature: 0.5 }, keepUp: false, detailedMoves: Infinity };
     const recordTo = join(directory, 'recording.csv');
     const events = [];
     const twin = new LiveTwin(settings, { kind: 'push', hub, signals, recordTo }, engineOptions, (event) => events.push(event));

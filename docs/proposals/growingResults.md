@@ -1,0 +1,156 @@
+---
+type: Proposal
+title: "Results written as they grow"
+description: Design for KJR 3, the engine's own result file written block by block as a run goes instead of whole at its end, with each value kept once, checkpoints read when they are asked for, one signal read without the others and a low and a high of every stretch, used by ordinary runs and by live twins, and read by every window and add-on through one adapter.
+tags: [proposals, engine, results, storage, performance, digital-twin]
+status: draft
+---
+
+<!-- Copyright © 2026 Zenin Easa Panthakkalakath -->
+
+# Results written as they grow
+
+**Status: proposed 1 December 2026, nothing built. It changes the [embedded binary result storage](../resultFileFormat.md), and is where a live twin's record goes ([What a live twin follows and shows](twinFollowedStates.md)).**
+
+## Why
+
+What Konjugate holds of a run grows with the run. Measured on 1 December 2026 on an 8 GB M1 MacBook Air, the tank's model as it is and with 97 more states, one sample a second:
+
+| States | Run | Engine | File | App, the result | App, its reader | App, at its peak |
+|---|---|---|---|---|---|---|
+| 3 | 1 day | 103 MB | 12 MB | 46 MB | | 431 MB |
+| 3 | 7 days | 780 MB | 85 MB | 310 MB | | 1,307 MB |
+| 100 | 12 h | 323 MB | 70 MB | 374 MB | 380 MB | 1,579 MB |
+| 100 | 1 day | 620 MB | 140 MB | 716 MB | | 1,701 MB |
+
+The app's share stays until the result is closed, and every run compared with it adds its own.
+
+- **The engine keeps every sample and every checkpoint until the run is done**, then builds the whole file in memory and writes it at once (`writeResult` in `simulationRunner.cpp`). Until then the file has no samples. A crash loses the run.
+- **Every sample has a checkpoint beside it**, so that a fork can start anywhere, and the two hold the same values: twice in the engine, twice in the file.
+- **All the checkpoints are in the header**, so opening a file reads every one. The app reads them twice, once for the result and once for its reader.
+- **A batch keeps its values sample by sample**, so reading one signal reads them all.
+- **A plot is thinned by taking evenly spaced samples**, so a spike between two of them is not seen.
+- **A live twin has no file at all.** Its engine is a session that answers over a pipe.
+
+## What stays
+
+KJR is the right kind of file: exact values, compact, checked when opened, the same on the desktop and the web, and kept inside an encrypted `.kjt` as it is. None of the above needs a database. SQLite was looked at (it is in Electron, and fast enough), and would put a library in the engine, need another store on the web and a conversion at every save, for what a file that is only ever added to can do.
+
+## Two rules
+
+1. **Every kind of file has one writer.** The engine writes KJR. The app writes data logs, which are the readings from outside, and reads KJR.
+2. **What is in memory is a cache.** Everything computed goes to the file as it is made, whether the run is long or short, and nothing in memory is the only copy for more than a second. There is no size at which a run changes over from one way to the other.
+
+## The file
+
+`KJR\x03`, then frames, one after another, never changed once written. Each has its kind, its length and a checksum.
+
+| Frame | Holds |
+|---|---|
+| **Header** | What is known at the start: the state table, the parts recorded, the model's fingerprint, the streams |
+| **Block** | Up to 4,096 samples of one stream: the times, then each signal's values together, with where each begins |
+| **Summary** | For sixteen stretches at a time, each signal's lowest, highest, first and last, with more than one level (16, 256, 4,096 samples) |
+| **Checkpoint** | What a fork needs besides the values: the method's and the programs' memory, the providers' state, what the Updates were settled from. The values are its sample's |
+| **Note** | What happens on the way: a stability finding, a change made while running, pausing, the end and why |
+| **Index** | Where the frames since the last index are and the times they cover, and where the last index is |
+
+The file ends with the place of its last index and `KJIX`.
+
+- **Written as it goes:** a block when it is full or a second has passed. A block cut off by the second is written again whole once it fills, and the index names the whole one, so a slow run is not left as thousands of small blocks.
+- **An index every so many frames**, so a reader of a growing file follows it from the last one.
+- **After a crash** the last index that is whole is found, the frames after it are read until one fails its checksum, and the rest is left out. The run opens as one that stopped there, and says so.
+- **A stream** is a set of signals with times of their own. A run has one. A twin has several (below).
+- **A checkpoint with nothing but values is not a frame at all:** its sample is enough.
+- **Its identity** is the run's and its sample's number, in place of a text of 36 characters for each.
+
+## The engine
+
+It keeps the block being filled and the running summaries, and the state it needs to go on. So its memory does not depend on how long it runs.
+
+- **A run that is extended** takes the earlier run's frames over as they are, where today the whole is read into memory.
+- **Tuning, the stability check and the code that compares** read a run's samples in the engine or the app. They go to one reader, a block at a time.
+- **Streaming to the app stays as it is**, at most 256 samples a time, for what is shown while it runs.
+
+## Reading it
+
+One adapter, for the canvas, the result plots, the twin's window and the add-ons:
+
+| Call | Answers |
+|---|---|
+| `signals()` | What is there, with units and the times it covers |
+| `read(signals, from, to, points)` | The stretch, at about so many points: from the samples themselves when they are few, and otherwise the lowest and highest of each part |
+| `at(time)` | Every value at the sample nearest a time |
+| `latest()` and `follow()` | The end of a file that is growing, and what is added to it |
+| `checkpoint(time)` | What a fork there needs |
+
+- It is a reader of a file, whether it is finished, growing or cut short. A store of another kind (a lab's database, say) can be put behind the same calls.
+- **One cache for the whole app**, of decoded columns, 256 MB to start with (decision 2), whichever results are open. What has not been used longest goes first.
+- **Reading and decoding are off the main process.**
+- **Add-ons** have `read` in place of what they are given today, which keeps working. **Other programs** get a small reader in Python, read only, after the adapter has settled. The frames are not a promise; the calls are.
+
+## Inside a `.kjt`
+
+- **Opening** reads sections of version 2 and 3, always.
+- **Saving** goes on writing version 2 at first, made by the engine from the file (`konjugateEngine result convert`), since a Konjugate that does not know version 3 refuses the whole project, its model too. Once the version that reads 3 has been out for a while, saving copies the bytes as they are (decision 3).
+- **The conversion must be exact to the bit**, as a fork depends on it.
+
+## The web edition
+
+The engine writes the same file into its worker's memory, and the page reads it through the same calls. How much it holds today has not been measured. A run longer than the page can hold is as it is now, and a file in the browser's own storage (OPFS) is for later.
+
+## A live twin
+
+The twin's session is given a file to write, with streams for:
+
+| Stream | From |
+|---|---|
+| The model's line: the stretch each move adds, at every step, for the followed and measured states | The engine, as it computes it |
+| Each move: the state it started from, what it applied | The engine |
+| Jumps, trends, the estimator's bands, events | The app, sent with the move |
+| The readings as the twin took them, for drawing | The app, as they arrive |
+
+- **The app says which run to record.** One engine runs the moves, the estimator's members and what is run again after a late reading, and cannot tell them apart.
+- **"Record this"** is a command of the session, for what the app works out. The app keeps a move's until the engine has said it is written.
+- **A file for each engine.** A twin's engine starts again at a refit, a change to the model and a failure; a file also ends at 256 MB or at the end of a day. The adapter shows them as one. Deleting the oldest is how a record is kept short.
+- **The data log stays the truth of the readings**, written by the app as today, whether the engine is there or not. The readings in KJR can be put back from it.
+- **A forecast made earlier is run again** from the state its move started from, not stored.
+- **A sandbox is not recorded.**
+
+## Order of work
+
+1. **Measure**: the same runs with a writer of blocks in the engine and nothing else changed. A run at full speed may become at most 5% slower, or the block's size and the writing thread are looked at again before anything is built on it.
+2. **The app stops loading every checkpoint**, with version 2 as it is: they are read from the file when a fork asks. Most of what the app holds, gone without a new format.
+3. **The writer and the reader of version 3**, used by an ordinary run, with version 2 written beside it in the tests and the two compared bit for bit.
+4. **The adapter**, the one cache, and the result plots on it, spikes and all.
+5. **Saving, opening, extending, forking, tuning and the web**, and version 2 no longer written by a run.
+6. **The twin's record.**
+7. **Add-ons, then the Python reader.**
+
+## Tests
+
+- **Exactness:** every example run both ways, samples, parts, checkpoints and findings the same to the bit; forks from both the same.
+- **Memory:** the engine's and the app's at 1 and at 7 days of a run within a tenth of each other.
+- **Cut short:** a file cut at every byte of its last block, a checksum spoiled, a full disk, the engine killed. Each opens up to the last whole frame and says what it left out.
+- **Growing:** a reader following a run sees every sample once.
+- **A spike** of one sample is in `read` at every number of points.
+- **Older files** of version 2 open as before, and what a Konjugate of today saves and opens is in the tests for older versions.
+
+## Open decisions
+
+1. **The block's size.** Proposed: 4,096 samples or a second, settled by step 1.
+2. **The cache.** Proposed: 256 MB for the app, or an eighth of the computer's memory if that is less.
+3. **When saving writes version 3.** Proposed: two releases after the first that reads it, so that a project can still be opened by the release before.
+4. **Whether the blocks are compressed.** Proposed: not at first. The values of a slow signal compress well, and the kind of frame leaves room for it.
+5. **Where a run's file is while it runs.** Proposed: the app's temporary folder, as now, with what a crash left offered at the next start.
+
+## Considered and left out
+
+- **SQLite, for the base or for the twin**: see [What stays](#what-stays). Behind the adapter it can still be had, should files prove wrong.
+- **Memory first, and the disk past some size.** Two ways of holding a run, a change from one to the other in the middle of it, and the crash still losing a short one. The operating system already keeps a small file in memory.
+- **The app writing a twin's record.** A second writer of the format, in another language.
+- **Parquet, HDF5 and the like**: made to be written at once or with a large library, and not read while they grow. A conversion to one is a good export.
+
+## Not part of this
+
+- Fewer samples: a run still keeps what its output interval says.
+- A twin's data in the window, which [its own proposal](twinFollowedStates.md) has.

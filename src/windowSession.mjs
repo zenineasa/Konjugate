@@ -24,13 +24,25 @@ import { followableStates, forecastChoices, heldAt, pastChoices, projectInput, p
 import { timingProblem } from './twinSetup.mjs';
 import { interpolate, replayTargets, ReplayError } from './dataLogReplay.mjs';
 import { fitPlanFromLog } from './dataLogFit.mjs';
+import { countBefore, countUpTo, ReadingSeries } from './readingSeries.mjs';
 import { analyse, ensembleStatistics, explainedShareTogether, initialEnsemble, perturb, quantile, readingNoise, seededNormal } from './stateEstimator.mjs';
 
-const median = (values) => {
-    if (!values.length) return 0;
-    const sorted = [...values].sort((a, b) => a - b);
+// The middle of values in order.
+const middleOf = (sorted) => {
+    if (!sorted.length) return 0;
     const middle = sorted.length >> 1;
     return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+};
+// How many of `sorted` (smallest first) are smaller than a value.
+const countSmaller = (sorted, value) => {
+    let low = 0;
+    let high = sorted.length;
+    while (low < high) {
+        const middle = (low + high) >> 1;
+        if (sorted[middle] < value) low = middle + 1;
+        else high = middle;
+    }
+    return low;
 };
 const base64 = (bytes) => Buffer.from(bytes).toString('base64');
 
@@ -48,11 +60,12 @@ function fitLine(points) {
 export class WindowSession {
     #engine = null;
     #queue = Promise.resolve();
-    #readings = new Map(); // signal -> Map(time -> { time, value, quality, revision }), times counted from the first reading
+    #readings = new Map(); // signal -> ReadingSeries, times counted from the first reading
+    #touched = new Map(); // input signal -> times at or before the last sent at which a reading came since: what may no longer be as sent
     #origin = null;
     #latest = -Infinity;
     #nextCycle = 0;
-    #sent = new Map(); // parameterId -> the input readings this engine was given, [{ time, value }] in time order, as it holds them
+    #sent = new Map(); // parameterId -> the input readings this engine was given, in time order, as they were when it was given them
     #rebase = null; // the state a refit or a model change restarted the twin from, and how many moves had been made by then
     #recoveries = 0;
     #skipped = 0;
@@ -72,6 +85,11 @@ export class WindowSession {
     #forecastsAhead = []; // { now, bands: { signal: { lows, highs } } }: the readings each move expected ahead of its now, until its horizon has passed
     #pendingProjections = []; // { now, horizon, inputs: { signal: { last, choices: { choice: samples } } } }, scored once their horizon has passed
     #scores = {}; // signal -> choice -> { squares, count }: how each choice's projections did against what then arrived
+    #recentJumps = {}; // signal -> the last moves' jumps, [{ anchor, jump }], which its trend is read from
+    #wallTimes = []; // how long each move took, shortest first
+    #wallTotal = 0;
+    // Every move made. The last `detailedMoves` are whole; of an older one only what running again from it needs is kept (its place, the
+    // state it started from, what it applied), so a twin that runs for days does not hold every series it ever computed.
     cycles = [];
 
     // document: the model; header and mapping: the log's description and how its signals map to the model (as replay maps them);
@@ -101,7 +119,7 @@ export class WindowSession {
     // its epoch); `state` the id of the state the input follows past now with 'model', a controller in the model, which the forecast
     // starts from the input's last reading. With the estimator, each member forecasts with each input moved by a draw of how far its
     // forecasts have been off (its score), so the band takes in what the inputs may do (`estimator.inputUncertainty`, on by default).
-    constructor({ document, header, mapping, window, stride, horizon, timeStep, tolerances = {}, engineOptions, onCycle = null, onFailure = null, trendCycles = 6, alertAt = null, keepUp = false, maxBehind = 3, corrections = {}, estimator = {}, inputForecasts = {} }) {
+    constructor({ document, header, mapping, window, stride, horizon, timeStep, tolerances = {}, engineOptions, onCycle = null, onFailure = null, trendCycles = 6, alertAt = null, keepUp = false, maxBehind = 3, corrections = {}, estimator = {}, inputForecasts = {}, detailedMoves = Infinity }) {
         const timing = timingProblem({ window, stride, horizon, timeStep });
         if (timing) throw new Error(timing);
         this.document = document;
@@ -131,11 +149,11 @@ export class WindowSession {
             if (!state) throw new Error(`${signal} follows a state of the model past now: name one that is in it.`);
             if (state.why) throw new Error(`${signal} cannot follow ${state.label} past now: ${state.why}. Choose a controller's output in the input's unit, in the engineer's view.`);
         }
-        Object.assign(this, { window, stride, horizon, timeStep, tolerances, engineOptions, onCycle, onFailure, trendCycles, alertAt, keepUp, maxBehind, corrections, inputForecasts });
+        Object.assign(this, { window, stride, horizon, timeStep, tolerances, engineOptions, onCycle, onFailure, trendCycles, alertAt, keepUp, maxBehind, corrections, inputForecasts, detailedMoves: Math.max(1, detailedMoves) });
         this.estimated = this.outputs.filter((entry) => corrections[entry.signal]?.estimate);
         if (this.estimator.parameters.length && !this.estimated.length) throw new Error('A parameter is estimated from readings: choose "estimate" for at least one measured signal.');
         this.#useModel(document);
-        for (const entry of [...this.inputs, ...this.outputs]) this.#readings.set(entry.signal, new Map());
+        for (const entry of [...this.inputs, ...this.outputs]) this.#readings.set(entry.signal, new ReadingSeries());
     }
 
     // The model this twin runs: its own copy when parameters are estimated with the states, those made live within their tuning
@@ -202,8 +220,7 @@ export class WindowSession {
             if (!readings) continue;
             if (this.#origin === null) this.#origin = observation.time;
             const time = observation.time - this.#origin;
-            const known = readings.get(time);
-            if (!known || observation.revision >= known.revision) readings.set(time, { time, value: observation.value, quality: observation.quality, revision: observation.revision });
+            if (readings.put({ time, value: observation.value, quality: observation.quality, revision: observation.revision })) this.#touch(observation.signal, time);
             this.#latest = Math.max(this.#latest, time);
         }
         this.#queue = this.#queue.then(() => this.#runDueCycles()).catch((error) => this.#failed(error));
@@ -265,20 +282,30 @@ export class WindowSession {
         }
     }
 
-    // A signal's good readings in time order, up to a time.
-    #goodReadings(signal, upTo = Infinity) {
-        return [...this.#readings.get(signal).values()].filter((reading) => reading.quality !== 'bad' && reading.time <= upTo + 1e-9).sort((a, b) => a.time - b.time);
+    // A reading of an input that came at or before the last one its engine was given: what the engine was given there may no longer be
+    // what the reading is (#changedFrom).
+    #touch(signal, time) {
+        const entry = this.inputs.find((candidate) => candidate.signal === signal);
+        const last = entry && this.#sent.get(entry.parameterId)?.at(-1);
+        if (!last || time > last.time) return;
+        if (!this.#touched.has(signal)) this.#touched.set(signal, new Set());
+        this.#touched.get(signal).add(time);
     }
 
-    // The measurement at a time: the reading there, or between the readings either side of it; null with none on both sides.
+    // A signal's good readings in time order, up to a time: all of them, so for what is done once, not at every move.
+    #goodReadings(signal, upTo = Infinity) {
+        return this.#readings.get(signal).goodUpTo(upTo);
+    }
+
     // The latest good reading at or before `now`, if one is within a stride of it: what the forecast starts from.
     #latestReading(signal, now) {
-        const reading = this.#goodReadings(signal, now).filter((candidate) => candidate.time <= now + 1e-9).at(-1);
+        const reading = this.#readings.get(signal).lastGood(now);
         return reading && now - reading.time <= this.stride + 1e-9 ? reading : null;
     }
 
+    // The measurement at a time: the reading there, or between the readings either side of it; null with none on both sides.
     #measurementAt(signal, time, upTo) {
-        const readings = this.#goodReadings(signal, upTo);
+        const readings = this.#readings.get(signal).goodAround(time, upTo);
         const exact = readings.find((reading) => Math.abs(reading.time - time) < 1e-9);
         if (exact) return exact.value;
         const after = readings.findIndex((reading) => reading.time > time);
@@ -304,22 +331,34 @@ export class WindowSession {
         return result;
     }
 
-    // An input's good readings up to a time, as the engine is given them.
-    #inputReadings(entry, upTo) {
-        return this.#goodReadings(entry.signal, upTo).map(({ time, value }) => ({ time, value }));
-    }
-
     // The earliest time at which what this engine was given of an input no longer matches its readings: a reading corrected (a later
     // revision), marked bad, or made good after it was sent, or one that arrived late, before the last sent. null when they match.
+    // Every good reading up to the last sent was sent, so only a time a reading has come at since can differ (#touch). Two signals
+    // driving one parameter are not what either was sent as, and are compared whole.
     #changedFrom(entry, now) {
         const sent = this.#sent.get(entry.parameterId) ?? [];
         if (!sent.length) return null;
         const upTo = sent.at(-1).time;
-        const given = new Map(sent.map(({ time, value }) => [time, value]));
-        const known = new Map(this.#inputReadings(entry, Math.min(now, upTo)).map(({ time, value }) => [time, value]));
+        const series = this.#readings.get(entry.signal);
+        const alone = this.inputs.every((other) => other === entry || other.parameterId !== entry.parameterId);
+        const touched = this.#touched.get(entry.signal) ?? new Set();
+        const whole = !alone || now < upTo;
+        const known = whole ? new Map(series.goodUpTo(Math.min(now, upTo)).map(({ time, value }) => [time, value])) : null;
+        const given = whole ? new Map(sent.map(({ time, value }) => [time, value])) : null;
+        const goodAt = (time) => {
+            const reading = series.at(time);
+            return reading && reading.quality !== 'bad' ? reading.value : undefined;
+        };
+        const sentAt = (time) => {
+            const reading = sent[countBefore(sent, time)];
+            return reading?.time === time ? reading.value : undefined;
+        };
         let earliest = null;
-        for (const time of new Set([...given.keys(), ...known.keys()])) {
-            if (given.get(time) !== known.get(time) && (earliest === null || time < earliest)) earliest = time;
+        for (const time of whole ? new Set([...given.keys(), ...known.keys()]) : touched) {
+            const same = whole ? given.get(time) === known.get(time) : goodAt(time) === sentAt(time);
+            if (same) {
+                if (!whole) touched.delete(time);
+            } else if (earliest === null || time < earliest) earliest = time;
         }
         return earliest;
     }
@@ -331,15 +370,19 @@ export class WindowSession {
     #inputCommands(now, resendFrom = null) {
         const commands = [];
         for (const entry of this.inputs) {
-            const readings = this.#inputReadings(entry, now);
-            const sent = this.#sent.get(entry.parameterId) ?? [];
-            const inForce = resendFrom === null ? null : (readings.filter((reading) => reading.time <= resendFrom + 1e-9).at(-1) ?? readings[0] ?? { time: resendFrom }).time;
+            const good = this.#readings.get(entry.signal).good;
+            const known = countUpTo(good, now + 1e-9);
+            if (!this.#sent.has(entry.parameterId)) this.#sent.set(entry.parameterId, []);
+            const sent = this.#sent.get(entry.parameterId);
+            const inForce = resendFrom === null ? null : (good[Math.min(known, countUpTo(good, resendFrom + 1e-9)) - 1] ?? (known ? good[0] : { time: resendFrom })).time;
             const changed = this.#changedFrom(entry, now);
             const from = inForce === null ? changed : changed === null ? inForce : Math.min(inForce, changed);
-            const samples = from === null ? readings.filter((reading) => reading.time > (sent.at(-1)?.time ?? -Infinity)) : readings.filter((reading) => reading.time >= from);
-            if (from === null && !samples.length) continue;
-            commands.push({ type: 'appendInputSamples', parameterId: entry.parameterId, samples, ...(from === null ? {} : { replaceFrom: from }) });
-            this.#sent.set(entry.parameterId, [...(from === null ? sent : sent.filter((reading) => reading.time < from)), ...samples]);
+            const first = from === null ? countUpTo(good, sent.at(-1)?.time ?? -Infinity) : countBefore(good, from);
+            const given = good.slice(first, Math.max(first, known));
+            if (from === null && !given.length) continue;
+            commands.push({ type: 'appendInputSamples', parameterId: entry.parameterId, samples: given.map(({ time, value }) => ({ time, value })), ...(from === null ? {} : { replaceFrom: from }) });
+            if (from !== null) sent.length = countBefore(sent, from);
+            for (const reading of given) sent.push(reading);
         }
         return commands;
     }
@@ -386,7 +429,10 @@ export class WindowSession {
         const chosen = {};
         const all = {};
         for (const entry of this.inputs) {
-            const readings = this.#inputReadings(entry, now);
+            const setting = { span: this.window, ...(this.inputForecasts[entry.signal] ?? {}) };
+            // As far back as any choice looks: the span, or a period (a day by default).
+            const back = Math.max(setting.span > 0 ? setting.span : this.horizon, setting.period > 0 ? setting.period : 86400);
+            const readings = this.#readings.get(entry.signal).goodAround(now - back, now);
             if (!readings.length) continue;
             const parameter = (this.document.sharedParameters ?? []).find((candidate) => candidate.id === entry.parameterId);
             const bounds = parameter?.control ?? parameter?.tuning ?? null;
@@ -394,7 +440,6 @@ export class WindowSession {
             const byChoice = this.#scores[entry.signal] ?? {};
             const score = { projections: Math.max(0, ...Object.values(byChoice).map((tally) => tally.count)), error: Object.fromEntries(Object.entries(byChoice).map(([choice, tally]) => [choice, Math.sqrt(tally.squares / tally.count)])) };
             const context = { now, horizon: this.horizon, timeStep: this.timeStep, limits, resolution: parameter?.control?.step > 0 ? parameter.control.step : 0, score };
-            const setting = { span: this.window, ...(this.inputForecasts[entry.signal] ?? {}) };
             context.clock = this.#clock();
             const last = readings.at(-1).value;
             // From the model: nothing projected here. The engine has the input follow the state past now, which starts there from the
@@ -498,7 +543,7 @@ export class WindowSession {
             for (const [signal, { last, choices }] of Object.entries(pending.inputs)) {
                 const entry = this.inputs.find((candidate) => candidate.signal === signal);
                 if (!entry) continue;
-                const readings = this.#inputReadings(entry, pending.now + pending.horizon);
+                const readings = this.#readings.get(entry.signal).goodAround(pending.now, pending.now + pending.horizon);
                 for (const [choice, samples] of Object.entries(choices)) {
                     const error = projectionError(readings, samples, { now: pending.now, horizon: pending.horizon, last });
                     if (error === null) continue;
@@ -604,7 +649,7 @@ export class WindowSession {
         this.outputs.forEach((entry, outputIndex) => {
             const series = samples.map((sample) => ({ time: sample.time, value: sample.values[outputIndex] }));
             const inWindow = [{ time: anchor, value: restored.values[this.#engine.stateIds.indexOf(entry.stateId)] }, ...series.filter((sample) => sample.time <= now + 1e-9)];
-            window[entry.signal] = this.#goodReadings(entry.signal, now).filter((reading) => reading.time >= anchor - 1e-9).map((reading) => {
+            window[entry.signal] = this.#readings.get(entry.signal).goodAround(anchor, now).filter((reading) => reading.time >= anchor - 1e-9).map((reading) => {
                 const simulated = interpolate(inWindow, reading.time);
                 return { time: reading.time, measured: reading.value, simulated, error: simulated - reading.value };
             });
@@ -623,7 +668,8 @@ export class WindowSession {
             projections: Object.fromEntries(Object.entries(projections).map(([signal, { choice, using, reason, samples, held }]) => [signal, { choice, using, reason, samples, ...(held ? { held } : {}) }])),
             inputScores: this.#scoreProjections(now),
             restored: { time: restored.time, values: restored.values, providerStates: restored.providerStates, ...(restored.programMemory ? { programMemory: restored.programMemory } : {}) },
-            inputs: Object.fromEntries(this.inputs.map((entry) => [entry.signal, this.#goodReadings(entry.signal, now).map(({ time, value }) => ({ time, value }))])),
+            // The inputs it ran on, from what was in force at the state it started from.
+            inputs: Object.fromEntries(this.inputs.map((entry) => [entry.signal, this.#readings.get(entry.signal).goodAround(restored.time, now).map(({ time, value }) => ({ time, value }))])),
             wallSeconds, computeSeconds, checkpointsTaken, corrections,
             // Where the forecast starts, for each measured signal: the model at now, the latest reading, and the value set (null when
             // the signal is watched, estimated, computed or has no recent reading, and the forecast runs on from the model).
@@ -644,7 +690,7 @@ export class WindowSession {
         }
         // Every measured signal's trend, and the one that matters most on the move itself: one past the warning, else the one
         // leaning furthest for its tolerance, else the first signal's (a twin with one sensor reads as it always has).
-        cycle.trends = Object.fromEntries(this.outputs.map((entry) => [entry.signal, this.#trend([...this.cycles, cycle], entry.signal)]));
+        cycle.trends = Object.fromEntries(this.outputs.map((entry) => [entry.signal, this.#trend(cycle, entry.signal)]));
         const share = (trend) => Math.abs(trend.mean) / (this.tolerances[trend.signal] > 0 ? this.tolerances[trend.signal] : 1);
         const ranked = Object.values(cycle.trends).sort((a, b) => (b.alarm - a.alarm) || ((b.direction !== 'none') - (a.direction !== 'none')) || share(b) - share(a));
         cycle.trend = ranked[0].alarm || ranked[0].direction !== 'none' ? ranked[0] : cycle.trends[this.outputs[0].signal];
@@ -652,7 +698,7 @@ export class WindowSession {
         // reading and its tolerance are large (a stiff model stepped too coarsely grows without end). Said, since nothing else in the
         // room would say why its lines left the plot.
         cycle.runaway = this.outputs.flatMap((entry) => {
-            const reading = this.#goodReadings(entry.signal, now).at(-1);
+            const reading = this.#readings.get(entry.signal).lastGood(now);
             if (!reading) return [];
             const limit = 1e3 * (Math.abs(reading.value) + (this.tolerances[entry.signal] > 0 ? this.tolerances[entry.signal] : 0));
             const worst = model[entry.signal].find((sample) => !Number.isFinite(sample.value) || Math.abs(sample.value - reading.value) > limit);
@@ -660,8 +706,19 @@ export class WindowSession {
         });
         this.#refit = null;
         this.#restartFrom = null;
-        this.cycles.push(cycle);
+        this.#keep(cycle);
         if (this.onCycle) await this.onCycle(cycle, index);
+    }
+
+    // A move made: counted, and kept whole until `detailedMoves` later ones are.
+    #keep(cycle) {
+        this.cycles.push(cycle);
+        this.#wallTotal += cycle.wallSeconds;
+        this.#wallTimes.splice(countSmaller(this.#wallTimes, cycle.wallSeconds), 0, cycle.wallSeconds);
+        const old = this.cycles.length - 1 - this.detailedMoves;
+        if (old < 0) return;
+        const { index, anchor, now, restored, jumps, corrections, wallSeconds } = this.cycles[old];
+        this.cycles[old] = { index, anchor, now, restored, jumps, corrections, wallSeconds };
     }
 
     // The estimator's first move: its members are spread about the state the move started from, each by how unsure it is, and the
@@ -733,7 +790,7 @@ export class WindowSession {
             const position = stateIds.indexOf(entry.stateId);
             const output = this.outputs.indexOf(entry);
             const series = runs.map((samples, index) => [{ time: from, value: this.#ensemble.members[index][position] }, ...samples.map((sample) => ({ time: sample.time, value: sample.values[output] }))]);
-            return this.#goodReadings(entry.signal, now).filter((reading) => reading.time > from + 1e-9 && reading.time <= anchor + 1e-9).map((reading) => ({
+            return this.#readings.get(entry.signal).goodAround(from, Math.min(now, anchor)).filter((reading) => reading.time > from + 1e-9 && reading.time <= anchor + 1e-9).map((reading) => ({
                 value: reading.value, noise: this.#noise[entry.signal], signal: entry.signal, time: reading.time,
                 predictions: series.map((points) => interpolate(points, reading.time))
             }));
@@ -826,7 +883,7 @@ export class WindowSession {
                 return { time: sample.time, low: quantile(values, 0.1), high: quantile(values, 0.9) };
             });
             // Each reading is judged once, at the move whose last stride it is in: against the band that move ran from its anchor.
-            const readings = this.#goodReadings(entry.signal, cycle.now).filter((reading) => reading.time > cycle.now - this.stride + 1e-9);
+            const readings = this.#readings.get(entry.signal).goodAround(cycle.now - this.stride, cycle.now).filter((reading) => reading.time > cycle.now - this.stride + 1e-9);
             const readingNoiseOf = this.#noise[entry.signal] ?? 0;
             const count = readings.filter((reading) => {
                 const expected = runs.map((samples) => interpolate(samples.map((sample) => ({ time: sample.time, value: sample.values[outputIndex] })), reading.time) + readingNoiseOf * this.#normal())
@@ -856,7 +913,7 @@ export class WindowSession {
         this.#aheadNormal ??= seededNormal((this.estimator.seed ^ 0x27d4eb2d) >>> 0);
         const ahead = {};
         this.outputs.forEach((entry) => {
-            const readings = this.#goodReadings(entry.signal, now).filter((reading) => reading.time > now - this.stride + 1e-9);
+            const readings = this.#readings.get(entry.signal).goodAround(now - this.stride, now).filter((reading) => reading.time > now - this.stride + 1e-9);
             let count = 0;
             let total = 0;
             for (const forecast of this.#forecastsAhead) {
@@ -933,11 +990,13 @@ export class WindowSession {
 
     // What the jumps of the last few cycles say of one measured signal: their trend in units an hour, whether they lean to one side by
     // more than their own scatter allows, and the alarm.
-    #trend(cycles, signal) {
-        const recent = cycles.filter((cycle) => cycle.jumps[signal]).slice(-Math.max(3, this.trendCycles));
+    #trend(cycle, signal) {
+        const recent = this.#recentJumps[signal] ??= [];
+        if (cycle.jumps[signal]) recent.push({ anchor: cycle.anchor, jump: cycle.jumps[signal].jump });
+        while (recent.length > Math.max(3, this.trendCycles)) recent.shift();
         if (recent.length < 3) return { signal, slopePerHour: 0, mean: 0, direction: 'none', alarm: false };
-        const line = fitLine(recent.map((cycle) => [cycle.anchor / 3600, cycle.jumps[signal].jump]));
-        const spread = Math.sqrt(recent.reduce((sum, cycle) => sum + (cycle.jumps[signal].jump - line.mean) ** 2, 0) / (recent.length - 1));
+        const line = fitLine(recent.map(({ anchor, jump }) => [anchor / 3600, jump]));
+        const spread = Math.sqrt(recent.reduce((sum, { jump }) => sum + (jump - line.mean) ** 2, 0) / (recent.length - 1));
         // A lean must be clear of the jumps' own scatter, and big enough to matter: at least a fifth of the tolerance. Without the
         // second, a model whose every jump is a steady few thousandths (its own step error, with noise-free data) would be called
         // drifting.
@@ -954,7 +1013,7 @@ export class WindowSession {
         // move after move raises the threshold with its own growth, and the move after a clear one can fall just short (the lab
         // vessel's heater, its call then never made).
         const side = line.mean > 0 ? 'above' : 'below';
-        const previous = cycles.at(-2)?.trends?.[signal];
+        const previous = this.cycles.at(-1)?.trends?.[signal];
         const holding = previous?.direction === side && previous.threshold > 0 && Math.abs(line.mean) > previous.threshold / 2;
         const clear = Math.abs(line.mean) > threshold;
         const confirmed = previous?.mean !== undefined && (previous.mean > 0 ? 'above' : 'below') === side && Math.abs(previous.mean) > (previous.threshold ?? 0) / 2;
@@ -1008,7 +1067,7 @@ export class WindowSession {
             state.initialValue = cycle.restored.values[position];
             if (state.tuning) state.tuning = { minimum: Math.min(state.tuning.minimum, state.initialValue), maximum: Math.max(state.tuning.maximum, state.initialValue) };
         }
-        const observations = [...this.#readings].flatMap(([signal, readings]) => [...readings.values()].map((reading) => ({ signal, ...reading })));
+        const observations = [...this.#readings].flatMap(([signal, readings]) => readings.all.map((reading) => ({ signal, ...reading })));
         const plan = fitPlanFromLog(document, { header: this.header, observations }, this.mapping, { from: cycle.anchor, to: cycle.now, timeStep });
         const tunable = [
             ...(plan.document.sharedParameters ?? []).filter((parameter) => parameter.tuning).map((parameter) => ({ kind: 'parameter', id: parameter.id })),
@@ -1174,11 +1233,11 @@ export class WindowSession {
 
     stats() {
         const modelSeconds = this.cycles.length * (this.window + this.horizon);
-        const wallSeconds = this.cycles.reduce((sum, cycle) => sum + cycle.wallSeconds, 0);
+        const wallSeconds = this.#wallTotal;
         return {
             cycles: this.cycles.length,
             realTimeFactor: wallSeconds > 0 ? modelSeconds / wallSeconds : Infinity,
-            cycleSeconds: { median: median(this.cycles.map((cycle) => cycle.wallSeconds)), max: Math.max(0, ...this.cycles.map((cycle) => cycle.wallSeconds)) },
+            cycleSeconds: { median: middleOf(this.#wallTimes), max: Math.max(0, this.#wallTimes.at(-1) ?? 0) },
             lagSeconds: this.cycles.length ? Math.max(0, this.#latest - this.cycles.at(-1).now) : null,
             recoveries: this.#recoveries,
             skipped: this.#skipped,

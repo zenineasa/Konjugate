@@ -134,7 +134,8 @@ export class LiveTwin {
         const begin = (timing) => {
             this.#session = new WindowSession({
                 // Data that arrives in real time is kept up with; a recording played as fast as it can go gets every move.
-                ...settings, ...timing, header, engineOptions, keepUp: settings.keepUp ?? (source.kind !== 'recording' || Number.isFinite(source.speed ?? Infinity)),
+                // Only the latest move is looked into here (what each move made is sent to the window as it is made).
+                detailedMoves: 2, ...settings, ...timing, header, engineOptions, keepUp: settings.keepUp ?? (source.kind !== 'recording' || Number.isFinite(source.speed ?? Infinity)),
                 onCycle: (cycle) => { this.#onEvent(cycleEvent(cycle, this.#session.stats())); },
                 // A move that fails (the engine refused a command, or stopped) stops the twin and says why, as soon as it happens.
                 onFailure: (error) => this.#fail(error)

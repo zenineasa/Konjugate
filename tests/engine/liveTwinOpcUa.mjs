@@ -64,7 +64,7 @@ try {
         { nodeId: server.nodeId('TankTemperature'), name: 'tankTemperature', role: 'output', unit: 'K' }
     ];
     const mapping = guessReplayMapping({ signals: log.header.signals }, replayTargets(document));
-    const settings = { document, mapping, window: 3600, stride: 600, horizon: 3600, timeStep: 60, tolerances: { tankTemperature: 0.5 }, keepUp: false };
+    const settings = { document, mapping, window: 3600, stride: 600, horizon: 3600, timeStep: 60, tolerances: { tankTemperature: 0.5 }, keepUp: false, detailedMoves: Infinity };
     const recordTo = join(directory, 'recording.csv');
     const events = [];
     // A PLC that is running already has its tags' current values, and a subscription starts by sending them: here, the rig's first

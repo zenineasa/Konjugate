@@ -385,6 +385,41 @@ test('keeping up, a backlog is skipped to the newest anchor, and data already th
     await twin.close();
 });
 
+test('however long it runs, a move keeps the inputs of its own window, and an old move only what running again from it needs', async (t) => {
+    const data = [...heater(0, 60000, (time) => (time % 1000 === 0 ? 0.01 : 0)), ...temperatures(0, 60000, () => 20)];
+    const run = async (options) => {
+        installFakeEngine(t, heatedModel);
+        const twin = session(options);
+        twin.push(data);
+        await twin.end();
+        return twin;
+    };
+    const whole = await run({});
+    const lean = await run({ detailedMoves: 2 });
+    assert.equal(whole.cycles.length, 298);
+    for (const cycle of whole.cycles.slice(1)) {
+        assert.deepEqual([cycle.inputs.heater[0].time, cycle.inputs.heater.at(-1).time], [Math.max(0, cycle.anchor - 200), cycle.now], 'From what was in force at its anchor to its now.');
+    }
+    assert.deepEqual(lean.cycles.slice(-2).map(outcome), whole.cycles.slice(-2).map(outcome), 'The moves are the same.');
+    for (const [index, cycle] of lean.cycles.slice(0, -2).entries()) {
+        assert.deepEqual(Object.keys(cycle), ['index', 'anchor', 'now', 'restored', 'jumps', 'corrections', 'wallSeconds']);
+        assert.deepEqual([cycle.restored, cycle.jumps, cycle.corrections], [whole.cycles[index].restored, whole.cycles[index].jumps, whole.cycles[index].corrections]);
+    }
+    assert.equal(lean.stats().cycles, 298);
+    // A correction, and a refit planned on a move since passed, still find what they need of an old move.
+    for (const twin of [whole, lean]) {
+        twin.push([reading('heater', 1000, 0.5, { revision: 1 }), ...steady(60100, 60300)]);
+        await twin.idle();
+        await twin.applyRefit({ values: [{ parameterId: 3, value: 9 }], cycle: 280 });
+        twin.push(steady(60400, 60700));
+        await twin.idle();
+    }
+    assert.deepEqual(lean.cycles.slice(-2).map(outcome), whole.cycles.slice(-2).map(outcome));
+    assert.deepEqual(lean.cycles.at(-1).restored, whole.cycles.at(-1).restored);
+    await whole.close();
+    await lean.close();
+});
+
 test('a dead engine is replaced and the moves go on exactly as if it had not died', async (t) => {
     const heater = [0, 300, 700, 1100].map((time) => reading('heater', time, time === 300 ? 0.01 : 0.002));
     const data = [...heater, ...temperatures(0, 1200, (time) => 20 + (time % 300) / 100)];

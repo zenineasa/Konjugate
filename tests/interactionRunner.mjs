@@ -11058,6 +11058,11 @@ export async function runInteractionTests(driver) {
         assert.equal(document_.edges.length, 2);
         await settle(window, 'validation');
         await waitFor(window, `document.querySelector('#validationSummary').dataset.validationSource === 'engine' && Boolean(${ringIssue})`, 'After undo the ring was not warned of again.', 15000);
+        if (!await evaluate(window, `document.querySelector('#validationPanel').hidden`)) {
+            // The issues list is closed again, so it covers nothing the next scenario clicks.
+            await evaluate(window, `document.querySelector('#closeValidationPanel').click()`);
+            await waitFor(window, `document.querySelector('#validationPanel').hidden`, 'The issues list did not close.');
+        }
 
         // The Component library's Previous step places that node: an Update, once per step.
         if (await evaluate(window, `document.querySelector('#componentLibraryPanel').hidden`)) await evaluate(window, `document.querySelector('#componentLibraryButton').click()`);
@@ -11115,6 +11120,9 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `[...document.querySelectorAll('.node-label-container.selected')].map((item) => item.textContent).join(' ').includes('Pump') && [...document.querySelectorAll('.node-label-container.selected')].length === 2`, 'Show on canvas did not select Pump and Tank.');
         assert.ok([...(await evaluate(window, `[...document.querySelectorAll('.node-label-container.selected')].map((item) => item.textContent)`))].some((text) => text.includes('Tank')));
         assert.match(await evaluate(window, `document.querySelector('#statusText').textContent`), /The ring: 2 nodes selected and 2 relationships drawn as selected/);
+        // The issues list is closed again, so it covers nothing the next scenario clicks.
+        await evaluate(window, `document.querySelector('#closeValidationPanel').click()`);
+        await waitFor(window, `document.querySelector('#validationPanel').hidden`, 'The issues list did not close.');
 
         // A second project: First, and a program in the older format and an FMU (not installed: only its card is looked at), each
         // settling and reading First's a, so everything they read is a step late.

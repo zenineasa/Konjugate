@@ -24,7 +24,7 @@
 
 import { resolveSharedParameters } from './sharedParameters.mjs';
 import { exportNoticeLines } from './ownership.mjs';
-import { saysKinds, sourceTermStateId, stateKinds, termsReachingStates } from './ratesAndUpdates.mjs';
+import { programSettlesUpdates, saysKinds, sourceTermStateId, stateKinds, termsReachingStates } from './ratesAndUpdates.mjs';
 import { integrationMethod, methodOf, stepsPerGlobalStepOf, toleranceOf } from './integrationMethods.mjs';
 import { differentiateNode } from './expressionDerivative.mjs';
 import { bdfCpp, bdfPython, dormandPrince54Cpp, dormandPrince54Python, tsit5Cpp, tsit5Python, eventsCpp, eventsPython, linearSolveCpp, rodas4Cpp, rodas4Python, rodas5pCpp, rodas5pPython, rungeKutta4Cpp,
@@ -380,8 +380,9 @@ export function buildModel(sourceDocument, options = {}) {
 
     for (const node of enabledNodes) {
         // A node program whose values settle within the step (docs/proposals/updateTiming.md, change 1) is not written yet, by code
-        // export or FMU export (which builds the same model): refused by name, saying how to proceed and what that changes.
-        if (node.implementation?.updates === 'settle') {
+        // export or FMU export (which builds the same model): refused by name, saying how to proceed and what that changes. One that
+        // gives only rates settles nothing, and is written as any other.
+        if (programSettlesUpdates(node, updateStateIds)) {
             throw new Error(`Node "${node.name}"'s program settles its values within the step, which code export cannot write yet. To export it, set its program's values to "A step after what they read" (its Numerics tab): they are then worked out from the step's start and set after it, so their numbers can differ from this run's.`);
         }
         if (!options.wholeModel && node.numerics?.integration === 'semiImplicit') {

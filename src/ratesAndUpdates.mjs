@@ -171,6 +171,15 @@ export function programSettles(node) {
     return Boolean(implementation) && implementation.updates === 'settle' && implementation.kind !== 'fmi' && Number(implementation.providerApiVersion) === 2;
 }
 
+// Whether a node's program does settle something: it says so, and an output of its sets an Update's value, which the state says
+// (`kind`, or `updateStateIds` where the caller has taken the kinds off) or the output does (`setsValue`). One that gives only rates has nothing to settle, whatever it says, and runs, exports
+// and is saved as one that says nothing.
+export function programSettlesUpdates(node, updateStateIds = null) {
+    if (node?.implementation?.updates !== 'settle' || node.implementation.kind === 'fmi') return false;
+    const updates = updateStateIds ?? new Set((node.states ?? []).filter((state) => state.kind === 'update').map((state) => Number(state.id)));
+    return (node.implementation.outputs ?? []).some((output) => output.setsValue === true || updates.has(Number(output.stateId)));
+}
+
 // The states a node's program sets the value of, its outputs into Updates, as ids. Settling does not cover them, whatever the
 // node's Updates say: a node program in the current format works them out from the Updates as they were at the start of the step
 // (and the Rates at its end) and sets them after the update phase, so they are a step late going in and another coming out; one

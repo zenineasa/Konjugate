@@ -164,6 +164,8 @@ struct Checkpoint {
     std::string solverState;
     std::string solverKind;
     std::vector<ProgramMemoryState> programMemory;
+    // What the update phase started from at `time` (Simulation::settledFrom), in settledFromIndexes' order; empty for a model with none.
+    Values settledFrom;
 };
 enum class PacingMode { fastest, realTime, limitedRatio };
 enum class RunState { running, paused, stopped };
@@ -1064,8 +1066,9 @@ private:
     ProviderCheckpointStates captureProviderStates();
     // A checkpoint of the run as it stands at `time`.
     Checkpoint makeCheckpoint(double time) {
-        Checkpoint checkpoint{createUuid(), time, states, captureProviderStates(), solverState(), {}, {}};
+        Checkpoint checkpoint{createUuid(), time, states, captureProviderStates(), solverState(), {}, {}, {}};
         if (providerRuntime) checkpoint.programMemory = providerRuntime->programMemory();
+        checkpoint.settledFrom = settledFrom;
         return checkpoint;
     }
     // Version 2 programs (docs/proposals/programSdkV2.md): each clock's period checked against the global step; at a fresh run's start,
@@ -1073,6 +1076,35 @@ private:
     void checkProgramClocks();
     void startPrograms(double time);
     void afterGlobalStep(double time, double stepSize);
+    // The settling programs' memory at `time`, once the Updates have settled (docs/proposals/updateTiming.md, change 1): every one whose
+    // clock ticks, and, after a step (`afterStep`), every one that advances each step; then, if any advanced, the Updates settled again
+    // from what they were settled from, so their values follow the memory.
+    void advanceSettlingPrograms(double time, double stepSize, bool afterStep);
+    // Calls `advance`, noting whether it changed any program's memory, which BDF's table carried across global steps must not outlive.
+    template <typename Advance>
+    void advanceNotingMemory(Advance&& advance) {
+        const bool noted = integration.method == IntegrationMethod::bdf;
+        const auto before = noted ? providerRuntime->programMemory() : std::vector<ProgramMemoryState>{};
+        advance();
+        if (!noted) return;
+        const auto after = providerRuntime->programMemory();
+        for (std::size_t index = 0; index < before.size() && index < after.size(); ++index) {
+            for (std::size_t field = 0; field < before[index].fields.size(); ++field) {
+                if (before[index].fields[field].words != after[index].fields[field].words) programMemoryTicked = true;
+            }
+        }
+    }
+    // Whether a node program that settles ticks on a clock, and whether one advances every step.
+    bool settlingClocksPresent = false;
+    bool settlingAdvancesPresent = false;
+    // The states whose value before the update phase its settling reads, though the phase changes them: a ring's, swept from where they
+    // were left, and those a program sets a step after what it reads. And what each was when the phase last settled at the end of a step.
+    // Settling again at the same instant (a run continued from a checkpoint, a parameter moved, a program's memory advanced) starts from
+    // these, so it gives what the first gave when nothing changed, whether or not a ring settled.
+    std::vector<std::size_t> settledFromIndexes;
+    std::vector<EntityId> settledFromIds;
+    Values settledFrom;
+    void findSettledFromIndexes();
     bool programClocksPresent = false;
     bool programUpdatesPresent = false;
     // Under a whole-model method: whether a version 2 program in a node taking part in the stages advances after every accepted step,
@@ -1492,6 +1524,7 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
         nodeSubsteps[node.nodeId] = node.substeps;
     }
 
+    findSettledFromIndexes();
     if (const auto checkpoint = configuration.get_child_optional("startCheckpoint")) restoreStartCheckpoint(*checkpoint);
     if (!(startTime >= 0) || !(targetTime > startTime)) throw std::runtime_error("targetTime must be later than the restart checkpoint.");
     checkProgramClocks();
@@ -1529,6 +1562,8 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
     // checkpoint and every node's first step all see consistent values -- after a restart too, where a fork may have
     // changed the parameters they depend on. An Update worked out once per step starts at its initial value.
     updateStates(startTime, false, globalTimeStep);
+    // Then a fresh run's settling programs: their clocks' first tick reads the Updates settled at the start, and their values follow.
+    if (!configuration.get_child_optional("startCheckpoint")) advanceSettlingPrograms(startTime, 0, false);
     // A fresh run's imported FMUs are initialized at its start, with their inputs there, and their outputs are the first sample's
     // (FMI review #6: it showed the nodes' initial values). A run from a checkpoint has the FMUs' state in the checkpoint.
     if (!configuration.get_child_optional("startCheckpoint") && providerRuntime &&
@@ -1661,6 +1696,12 @@ void Simulation::prependContinuedResult(const std::filesystem::path& path) {
         earlier.solverKind = checkpoint.solver_kind();
         earlier.solverState = checkpoint.solver_state();
         for (const auto& memory : checkpoint.program_memory()) earlier.programMemory.push_back(decodeProgramMemory(memory));
+        for (std::size_t index = 0; index < settledFromIndexes.size(); ++index) {
+            for (const auto& item : checkpoint.settled_from()) {
+                if (item.state_id() == settledFromIds[index]) earlier.settledFrom.push_back(item.value());
+            }
+        }
+        if (earlier.settledFrom.size() != settledFromIndexes.size()) earlier.settledFrom.clear();
         earlierCheckpoints.push_back(std::move(earlier));
     }
     for (const auto& intervention : stored.header.interventions()) {
@@ -1717,6 +1758,16 @@ void Simulation::restoreStartCheckpoint(const boost::property_tree::ptree& check
     // Version 2 programs' memory, by field name; a checkpoint from before a program had memory leaves it at its declared start.
     if (const auto memory = checkpoint.get_child_optional("programMemory"); memory && providerRuntime) {
         providerRuntime->restoreProgramMemory(programMemoryFromJson(*memory), &programMemoryNotes);
+    }
+    // What the Updates were settled from at the checkpoint; one from before this was kept, or of another model, settles from its values.
+    if (const auto from = checkpoint.get_child_optional("settledFrom")) {
+        std::unordered_map<EntityId, double> values;
+        for (const auto& entry : *from) values[entityIdValue(entry.second, "stateId")] = entry.second.get<double>("value");
+        Values read;
+        for (const auto stateId : settledFromIds) {
+            if (const auto found = values.find(stateId); found != values.end()) read.push_back(found->second);
+        }
+        if (read.size() == settledFromIndexes.size()) settledFrom = std::move(read);
     }
     stepExecutor->restore(states);
 }
@@ -2035,6 +2086,11 @@ void Simulation::writeResult(const std::string& lifecycle, double simulationTime
                 providerState->set_payload(std::string(reinterpret_cast<const char*>(payload.data()), payload.size()));
             }
             for (const auto& memory : checkpoint.programMemory) encodeProgramMemory(memory, *encoded->add_program_memory());
+            for (std::size_t index = 0; index < checkpoint.settledFrom.size(); ++index) {
+                auto* from = encoded->add_settled_from();
+                from->set_state_id(settledFromIds[index]);
+                from->set_value(checkpoint.settledFrom[index]);
+            }
         }
     }
     const auto appendLength = [](std::string& target, std::size_t size) {
@@ -2123,7 +2179,10 @@ void Simulation::settleIfParametersChanged() {
         samples.back().states = states;
         samples.back().parts = partsAt(currentTime);
     }
-    if (!checkpoints.empty() && checkpoints.back().time == currentTime) checkpoints.back().states = states;
+    if (!checkpoints.empty() && checkpoints.back().time == currentTime) {
+        checkpoints.back().states = states;
+        checkpoints.back().settledFrom = settledFrom;
+    }
 }
 
 // One global step: every node integrated from the step's starting snapshot by the execution backend, the results gathered into
@@ -2141,8 +2200,13 @@ void Simulation::checkProgramClocks() {
             for (const auto* tasks : {&node.contributions, &node.algebraicTasks, &node.valueTerms}) {
                 for (const auto& task : *tasks) if (task.programVersion == 2 && providerRuntime->programAdvancesEachStep(task.sourceId)) programsAdvanceAtSteps = true;
             }
-            if (node.nodeProvider && node.nodeProvider->programVersion == 2 && providerRuntime->programAdvancesEachStep(node.nodeId)) programsAdvanceAtSteps = true;
+            if (node.nodeProvider && node.nodeProvider->programVersion == 2 && !node.nodeProvider->settles && providerRuntime->programAdvancesEachStep(node.nodeId)) programsAdvanceAtSteps = true;
         }
+    }
+    for (const auto& node : executionPlan.nodes) {
+        if (!node.nodeProvider || !node.nodeProvider->settles) continue;
+        if (providerRuntime->programClockPeriod(node.nodeId) > 0) settlingClocksPresent = true;
+        else if (providerRuntime->programAdvancesEachStep(node.nodeId)) settlingAdvancesPresent = true;
     }
     for (const auto& [owner, period] : providerRuntime->programClocks()) {
         programClocksPresent = true;
@@ -2172,27 +2236,64 @@ void Simulation::startPrograms(double time) {
 }
 
 // The end of a global step: the clocks that tick at it, then the update phase, version 2 programs' values into Update states read from
-// the states as the update phase reads them (Rate states at the step's end, Update states at its start).
+// the states as the update phase reads them (Rate states at the step's end, Update states at its start); between them, once the Updates
+// have settled, the memory of the programs that settle.
 void Simulation::afterGlobalStep(double time, double stepSize) {
     if (programClocksPresent) {
-        const auto before = integration.method == IntegrationMethod::bdf ? providerRuntime->programMemory() : std::vector<ProgramMemoryState>{};
-        advancePlanPrograms(executionPlan, states, runControl.parameterValues, runControl.activeSchedules, time, 0, true, providerRuntime.get());
-        if (integration.method == IntegrationMethod::bdf) {
-            const auto after = providerRuntime->programMemory();
-            for (std::size_t index = 0; index < before.size() && index < after.size(); ++index) {
-                for (std::size_t field = 0; field < before[index].fields.size(); ++field) {
-                    if (before[index].fields[field].words != after[index].fields[field].words) programMemoryTicked = true;
-                }
-            }
-        }
+        advanceNotingMemory([&] {
+            advancePlanPrograms(executionPlan, states, runControl.parameterValues, runControl.activeSchedules, time, 0, true, providerRuntime.get());
+        });
     }
     if (!programUpdatesPresent) {
         updateStates(time, true, stepSize);
+        advanceSettlingPrograms(time, stepSize, true);
         return;
     }
     const auto read = states;
     updateStates(time, true, stepSize);
+    advanceSettlingPrograms(time, stepSize, true);
     applyProgramUpdates(executionPlan, read, states, runControl.parameterValues, runControl.activeSchedules, time, providerRuntime.get());
+}
+
+void Simulation::advanceSettlingPrograms(double time, double stepSize, bool afterStep) {
+    if (!providerRuntime) return;
+    const auto advances = [&](bool clocked) {
+        advanceNotingMemory([&] {
+            advancePlanPrograms(executionPlan, states, runControl.parameterValues, runControl.activeSchedules, time, clocked ? 0 : stepSize, clocked,
+                providerRuntime.get(), {}, AdvancedPrograms::settling);
+        });
+    };
+    bool advanced = false;
+    if (settlingClocksPresent) {
+        for (const auto& node : executionPlan.nodes) {
+            if (node.nodeProvider && node.nodeProvider->settles && clockTicksAt(providerRuntime->programClockPeriod(node.nodeId), time)) advanced = true;
+        }
+        if (advanced) advances(true);
+    }
+    if (afterStep && settlingAdvancesPresent) {
+        advances(false);
+        advanced = true;
+    }
+    if (advanced) updateStates(time, false, stepSize);
+}
+
+void Simulation::findSettledFromIndexes() {
+    std::set<std::size_t> indexes;
+    for (const auto& group : executionPlan.settleGroups) {
+        if (group.ring) for (const auto step : group.steps) indexes.insert(executionPlan.updateSteps[step].writes);
+    }
+    if (!executionPlan.settleGroups.empty()) {
+        for (const auto& node : executionPlan.nodes) {
+            if (!node.nodeProvider || node.nodeProvider->programVersion != 2 || node.nodeProvider->settles) continue;
+            for (const auto& output : node.nodeProvider->outputs) if (output.setsValue) indexes.insert(node.stateIndexes.at(output.stateIndex));
+        }
+    }
+    settledFromIndexes.assign(indexes.begin(), indexes.end());
+    settledFromIds.assign(settledFromIndexes.size(), 0);
+    for (const auto& [stateId, index] : executionPlan.stateIndexes) {
+        const auto found = std::lower_bound(settledFromIndexes.begin(), settledFromIndexes.end(), index);
+        if (found != settledFromIndexes.end() && *found == index) settledFromIds[static_cast<std::size_t>(found - settledFromIndexes.begin())] = stateId;
+    }
 }
 
 void Simulation::integrateStep(std::size_t step, double synchronizationStep, double elapsed) {
@@ -2554,7 +2655,28 @@ long long Simulation::checkpointKey(double time) const {
 }
 
 void Simulation::updateStates(double time, bool afterStep, double stepSize) {
+    // What the settling reads that the step's end changes: kept after a step, or the first time; put back to settle again at the instant.
+    const bool again = !afterStep && !settledFromIndexes.empty() && settledFrom.size() == settledFromIndexes.size();
+    Values kept;
+    if (!settledFromIndexes.empty()) {
+        if (!again) settledFrom.resize(settledFromIndexes.size());
+        kept.resize(settledFromIndexes.size());
+        for (std::size_t index = 0; index < settledFromIndexes.size(); ++index) {
+            auto& state = states.at(settledFromIndexes[index]);
+            kept[index] = state;
+            if (again) state = settledFrom[index];
+            else settledFrom[index] = state;
+        }
+    }
     const auto outcome = applyUpdates(executionPlan, states, runControl.parameterValues, runControl.activeSchedules, time, afterStep, stepSize, providerRuntime.get());
+    // A program's values a step after what it reads are not the settling's to set: they stay as they were.
+    if (again) {
+        for (std::size_t index = 0; index < settledFromIndexes.size(); ++index) {
+            if (!std::binary_search(executionPlan.settleStateIndexes.begin(), executionPlan.settleStateIndexes.end(), settledFromIndexes[index])) {
+                states.at(settledFromIndexes[index]) = kept[index];
+            }
+        }
+    }
     if (outcome.ringsUnsettled && !ringsUnsettled) {
         std::cerr << "warning: a ring of Updates that settle within the step did not settle within its limit at " << time
                   << " s; its values are those of the last sweep.\n";
@@ -2684,9 +2806,14 @@ const ProviderCheckpointStates& Simulation::restoreCheckpoint(const protocol::Re
     }
     const auto& checkpoint = found->second;
     states = checkpoint.states;
+    settledFrom = checkpoint.settledFrom;
     restoreProviderStates(checkpoint.providerStates);
     if (providerRuntime) providerRuntime->restoreProgramMemory(checkpoint.programMemory, nullptr);
-    for (const auto& [index, value] : overrides) states[index] = value;
+    for (const auto& [index, value] : overrides) {
+        states[index] = value;
+        const auto at = std::lower_bound(settledFromIndexes.begin(), settledFromIndexes.end(), index);
+        if (at != settledFromIndexes.end() && *at == index && !settledFrom.empty()) settledFrom[static_cast<std::size_t>(at - settledFromIndexes.begin())] = value;
+    }
     // Back at a checkpoint as it was, the controller carries on as it did; with states replaced it starts afresh (Hairer's initial step).
     resetSolverState(overrides.empty() ? checkpoint.solverState : std::string());
     currentTime = checkpoint.time;
@@ -2722,6 +2849,8 @@ ProviderCheckpointStates Simulation::restoreState(const protocol::RestoreState& 
         providerRuntime->restoreProgramMemory(memory, nullptr);
     }
     resetSolverState();
+    // The message says only the values, so the Updates settle from those.
+    settledFrom.clear();
     currentTime = command.time();
     baseTime = command.time();
     stepsSinceBase = 0;

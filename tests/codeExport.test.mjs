@@ -798,4 +798,11 @@ test('a node program that settles its values is refused by name, by code export 
     const refusal = /Node "Heater"'s program settles its values within the step, which code export cannot write yet\. To export it, set its program's values to "A step after what they read"/;
     for (const kind of ['cpp', 'python']) assert.throws(() => generateStandaloneProgram(document, kind), refusal);
     assert.throws(() => generateFmiModel(document), refusal);
+    // One that gives only rates has nothing to settle: what it says is not looked at, and it exports as if it did not say it.
+    const rates = structuredClone(document);
+    rates.nodes[0].states[0].kind = 'rate';
+    rates.nodes[0].implementation.source = 'from konjugate.v2 import Node, Output\n\n\nclass Heater(Node):\n    power = Output("W/s")\n\n    def evaluate(self, t, x):\n        return self.outputs(power=1)\n';
+    const plain = structuredClone(rates);
+    delete plain.nodes[0].implementation.updates;
+    assert.equal(generateStandaloneProgram(rates, 'python'), generateStandaloneProgram(plain, 'python'));
 });

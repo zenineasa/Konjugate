@@ -11,6 +11,8 @@
 //     program is not found as a ring (it goes round once every two steps), which validation says (nodeProgramInRing)
 //   - fixed rounds: three nodes in a triangle, h_i <- x_i + 0.4 sum_j h_j, three rounds a step; unrolled into one Update a round it
 //     gives the three rounds at every sample with no warning, and as a ring limited to three sweeps only at the run's start
+//   - a node program that settles (step 6): an output after a ring, what it remembers and its first tick, a run continued from a
+//     checkpoint being the same run, and the warning of a file that does not say it needs it (requiresMissing)
 
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -56,14 +58,14 @@ if (!executable) throw new Error('Pass the konjugateEngine executable path.');
 const directory = await mkdtemp(join(tmpdir(), 'konjugateUpdateTiming-'));
 let runs = 0;
 // Validates `model` (it must be valid), runs it for `targetTime` s in steps of 1 s, and returns its samples and validation issues.
-async function run(model, targetTime = 3) {
+async function run(model, targetTime = 3, configuration = {}) {
     const name = `run${runs++}`;
     const inputPath = join(directory, `${name}.kjt`);
     const reportPath = join(directory, `${name}.report`);
     const outputPath = join(directory, `${name}.kjr`);
     const configurationPath = join(directory, `${name}.json`);
     await writeFile(inputPath, await encodeProjectFile(JSON.stringify(model)));
-    await writeFile(configurationPath, JSON.stringify({ name, targetTime, globalTimeStep: 1, outputInterval: 1, providers, execution: { backend: 'serial' } }));
+    await writeFile(configurationPath, JSON.stringify({ name, targetTime, globalTimeStep: 1, outputInterval: 1, providers, execution: { backend: 'serial' }, ...configuration }));
     const validation = await execute(executable, ['validate', inputPath, '--report', reportPath]);
     if (validation.code !== 0) assert.fail(`Validation failed: ${validation.diagnostics}${JSON.stringify(decodeValidationReport(await readFile(reportPath).catch(() => new Uint8Array())).issues ?? '')}`);
     const report = decodeValidationReport(await readFile(reportPath));
@@ -386,6 +388,88 @@ class OlderCopy(NodeProvider):
     assert.ok(limited.codes.includes('updatesRing'), 'The ring is warned of as a ring.');
     assert.equal(limited.result.stabilityFindings.length, 1);
     assert.equal(limited.result.stabilityFindings[0].code, 'ringDidNotSettle', 'A ring limited to three sweeps is reported as not settled.');
+    // ---- Change 1, what it settled with (docs/proposals/updateTiming.md, step 6) ----
+    const said = { requires: ['settlingNodePrograms'] };
+    // Outputs of a program in a ring and after it: y = G u + 1 is in a ring with u, z = u is not, and is u as the ring was left, however
+    // far it is from settled; and the same of a relationship's equations sharing a definition.
+    const splitSource = program('Node', ['u'], ['y', 'z'], 'self.outputs(y=0.5 * x.u + 1, z=x.u)');
+    const split = project([
+        node(1, 'Holder', [update(11, 'U', 'u')], { updates: 'settle', updatesLimit: 2 }),
+        node(2, 'Program', [update(21, 'Y', 'y'), update(22, 'Z', 'z')], { updates: 'settle', updatesLimit: 2, implementation: { kind: 'python', providerApiVersion: 2, source: splitSource, updates: 'settle',
+            bindings: [{ key: 'u', kind: 'state', nodeId: 1, stateId: 11 }], outputs: [{ key: 'y', stateId: 21 }, { key: 'z', stateId: 22 }] } })
+    ], [edge(6, 2, 1, [stateBinding('y', 2, 21)], [['target', 11, 'y']])], said);
+    const splitRun = await run(split, 2);
+    assert.equal(splitRun.result.stabilityFindings[0]?.code, 'ringDidNotSettle');
+    assert.deepEqual(splitRun.series(22), splitRun.series(11), 'An output after the ring reads the ring as it was left.');
+    const shared = project([
+        node(1, 'Holder', [update(11, 'U', 'u')], { updates: 'settle', updatesLimit: 2 }),
+        node(2, 'Reader', [update(21, 'Y', 'y'), update(22, 'Z', 'z')], { updates: 'settle', updatesLimit: 2 })
+    ], [edge(6, 2, 1, [stateBinding('y', 2, 21)], [['target', 11, 'y']]), { ...edge(7, 1, 2, [stateBinding('u', 1, 11)], []),
+        equationModel: { bindings: [stateBinding('u', 1, 11)], definitions: [{ symbol: 'd', mathJson: ['Multiply', 0.5, 'u'] }],
+            outputs: [{ role: 'target', stateId: 21, mathJson: ['Add', 'd', 1], setsValue: true }, { role: 'target', stateId: 22, mathJson: ['Multiply', 2, 'd'], setsValue: true }] } }]);
+    const sharedRun = await run(shared, 2);
+    assert.deepEqual(sharedRun.series(22), sharedRun.series(11), 'An equation after the ring reads a shared definition as the ring was left.');
+
+    // What a settling program remembers: a = t + 5 is read by a program that keeps it, its clock ticking every 2 s, or with no clock.
+    const memory = (clock, settles) => project([
+        node(1, 'Clock', [update(11, 'A', 'a'), { id: 12, name: 'R', symbol: 'r', initialValue: 0, unit: '', kind: 'rate' }], { updates: 'settle', sourceTerms: [
+            { id: 501, state: 'a', expression: 't + 5', expressionModel: { latex: 't + 5', output: { stateId: 11 }, mathJson: ['Add', 't', 5], bindings: [{ kind: 'time', symbol: 't' }] } },
+            { id: 502, state: 'r', expression: '1', expressionModel: { latex: '1', output: { stateId: 12 }, mathJson: 1, bindings: [] } }] }),
+        node(2, 'Keeper', [update(21, 'Kept', 'kept'), update(22, 'Rate kept', 'rateKept')], { updates: 'settle', implementation: { kind: 'python', providerApiVersion: 2, ...(settles ? { updates: 'settle' } : {}),
+            source: `from konjugate.v2 import ${clock ? 'Clock, ' : ''}Input, Memory, Node, Output
+
+
+class Keeper(Node):
+    a = Input("")
+    r = Input("")
+    kept = Output("")
+    rateKept = Output("")
+    lastA = Memory(0.0)
+    lastR = Memory(0.0)
+${clock ? '    clock = Clock(2.0)\n' : ''}
+    def evaluate(self, t, x):
+        return self.outputs(kept=x.lastA, rateKept=x.lastR)
+
+    def advance(self, step, x, m):
+        m.lastA = x.a
+        m.lastR = x.r
+`,
+            bindings: [{ key: 'a', kind: 'state', nodeId: 1, stateId: 11 }, { key: 'r', kind: 'state', nodeId: 1, stateId: 12 }], outputs: [{ key: 'kept', stateId: 21 }, { key: 'rateKept', stateId: 22 }] } }),
+        node(3, 'Reader', [update(31, 'B', 'b')], { updates: 'settle' })
+    ], [edge(6, 2, 3, [stateBinding('kept', 2, 21)], [['target', 31, 'kept']])], settles ? said : {});
+    const ticked = await run(memory(true, true), 5);
+    assert.deepEqual(ticked.series(21), [5, 5, 7, 7, 9, 9], 'A settling program keeps the value at the tick, the first at the start.');
+    assert.deepEqual(ticked.series(31), ticked.series(21), 'What reads it follows within the step.');
+    const stepped = await run(memory(false, true), 4);
+    assert.deepEqual(stepped.series(21), [0, 6, 7, 8, 9], 'With no clock it keeps each step\'s end.');
+    for (const integration of [undefined, { method: 'rungeKutta4' }, { method: 'bdf' }]) {
+        within((await run(memory(false, true), 4, integration ? integration : {})).series(22), [0, 1, 2, 3, 4], `Memory of another node's Rate under ${integration?.method ?? 'Euler'}`, 1e-6);
+    }
+    assert.deepEqual((await run(memory(true, false), 5)).series(21), [0, 0, 5 + 1, 5 + 1, 5 + 3, 5 + 3], 'A program that does not settle keeps the Updates a step late, as before.');
+
+    // A run continued from a checkpoint is the run, whether or not a ring settled, and where a settling Update reads a program's value a
+    // step after what the program read.
+    const continues = async (model, what, stateIds) => {
+        const whole = await run(model, 6);
+        const half = await run(model, 3);
+        const rest = await run(model, 6, { startCheckpoint: half.result.checkpoints.at(-1) });
+        for (const stateId of stateIds) assert.deepEqual(rest.series(stateId), whole.series(stateId).slice(3), `${what}, state ${stateId}.`);
+    };
+    const driven = structuredClone(split);
+    driven.edges.push({ ...edge(8, 2, 1, [], []), id: 8, equationModel: { bindings: [{ symbol: 't', kind: 'time' }], outputs: [{ role: 'target', stateId: 11, mathJson: 't', setsValue: true }] } });
+    await continues(driven, 'A ring that did not settle', [11, 21, 22]);
+    await continues(memory(true, true), 'A settling program on a clock', [21, 31]);
+    await continues(memory(false, true), 'A settling program with memory', [21, 31]);
+    await continues(programs({ middle: 'node' }), 'A settling Update reading a program a step after', [11, 21, 31]);
+
+    // A program that settles and a file that does not say so: a warning; saying so, none. One that gives only rates says nothing.
+    assert.deepEqual((await validateOnly({ ...split, requires: undefined })).filter((issue) => issue.code === 'requiresMissing').map((issue) => [issue.severity, issue.location.entityId]), [['warning', '2']]);
+    assert.ok(!(await validateOnly(split)).some((issue) => issue.code === 'requiresMissing'));
+    const onlyRates = project([node(1, 'Source', [{ id: 11, name: 'R', symbol: 'r', initialValue: 0, unit: '', kind: 'rate' }], { implementation: { kind: 'python', providerApiVersion: 2, updates: 'settle',
+        source: program('Node', [], ['slope'], 'self.outputs(slope=1.0)'), bindings: [], outputs: [{ key: 'slope', stateId: 11 }] } })], []);
+    const rates = await run(onlyRates, 3);
+    within(rates.series(11), [0, 1, 2, 3], 'A program that gives only rates runs as one that says nothing');
+    assert.ok(!rates.codes.includes('requiresMissing'));
     console.log('updateTiming: cuts in a ring, node programs and fixed rounds give the numbers the proposal measured.');
 } finally {
     await rm(directory, { recursive: true, force: true });

@@ -11155,7 +11155,7 @@ export async function runInteractionTests(driver) {
         }
     });
 
-    await run('a node program\'s values settle within the step when chosen on the Numerics tab, a new program settles from the start, and the file says so (docs/proposals/updateTiming.md, change 1)', async () => {
+    await run('a node program\'s values settle within the step when chosen on the Numerics tab, a new program settles when its node does, and the file says so (docs/proposals/updateTiming.md, change 1)', async () => {
         // Heater's program (current format) sets Power, an Update; Heater settles. Fresh is a node with no program.
         const appearance = { type: 'primitive', shape: 'box', color: '#888888' };
         const program = `from konjugate.v2 import Input, Node, Output
@@ -11174,7 +11174,8 @@ class Heater(Node):
                 { id: 1, name: 'Heater', position: [-2, 0, 0], appearance, updates: 'settle', sourceTerms: [],
                     states: [{ id: 11, name: 'Setting', symbol: 'setting', initialValue: 1, unit: '', kind: 'update' }, { id: 12, name: 'Power', symbol: 'power', initialValue: 0, unit: '', kind: 'update' }],
                     implementation: { kind: 'python', providerApiVersion: 2, source: program, bindings: [{ key: 'setting', kind: 'state', nodeId: 1, stateId: 11 }], outputs: [{ key: 'power', stateId: 12 }] } },
-                { id: 2, name: 'Fresh', position: [3, 0, 0], appearance, sourceTerms: [], states: [{ id: 21, name: 'Level', symbol: 'level', initialValue: 0, unit: '', kind: 'update' }] }
+                { id: 2, name: 'Fresh', position: [3, 0, 0], appearance, updates: 'settle', sourceTerms: [], states: [{ id: 21, name: 'Level', symbol: 'level', initialValue: 0, unit: '', kind: 'update' }] },
+                { id: 3, name: 'Plain', position: [6, 0, 0], appearance, sourceTerms: [], states: [{ id: 31, name: 'Depth', symbol: 'depth', initialValue: 0, unit: '', kind: 'update' }] }
             ],
             edges: []
         };
@@ -11204,13 +11205,19 @@ class Heater(Node):
         await evaluate(window, `document.querySelector('#undoButton').click()`);
         await waitFor(window, `window.__debugProject.serialize().nodes[0].implementation.updates === undefined`, 'Undo did not take it back.');
         assert.equal((await saved()).requires, undefined);
-        // A program made in the app settles from the start.
+        // A program made in the app settles from the start when its node settles its updates, and not when they are worked out once per step.
         await openNumerics('Fresh');
         await evaluate(window, `(() => { const select = document.querySelector('#editNodeProgramKind'); select.value = 'python'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         await waitFor(window, `Boolean(window.__debugProject.serialize().nodes[1].implementation)`, 'Fresh was not given a program.');
         const fresh = (await saved()).nodes[1].implementation;
         assert.deepEqual([fresh.kind, fresh.providerApiVersion, fresh.updates], ['python', 2, 'settle'], 'A new program is in the current format and settles.');
-        assert.deepEqual((await saved()).requires, ['settlingNodePrograms']);
+        // The requirement waits until an output of it sets an update.
+        const settles = fresh.outputs.some((output) => output.setsValue || output.stateId === 21);
+        assert.deepEqual((await saved()).requires, settles ? ['settlingNodePrograms'] : undefined);
+        await openNumerics('Plain');
+        await evaluate(window, `(() => { const select = document.querySelector('#editNodeProgramKind'); select.value = 'python'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await waitFor(window, `Boolean(window.__debugProject.serialize().nodes[2].implementation)`, 'Plain was not given a program.');
+        assert.equal((await saved()).nodes[2].implementation.updates, undefined, 'A new program of a node worked out once per step is a step after what it reads.');
         await evaluate(window, `document.querySelector('#nodeEditor [data-close-card]').click()`);
     });
 

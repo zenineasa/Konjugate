@@ -1615,6 +1615,9 @@ ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) 
                     output.unit = programContext().stateUnits.contains(output.stateId) ? programContext().stateUnits.at(output.stateId) : "";
                     output.label = programContext().stateLabels.contains(output.stateId) ? programContext().stateLabels.at(output.stateId) : "";
                 }
+                // One giving only rates has nothing to settle: it is as if it did not say so.
+                providerTask.settles = providerTask.settles &&
+                    std::any_of(providerTask.outputs.begin(), providerTask.outputs.end(), [](const auto& output) { return output.setsValue; });
                 compiledNode.hasVersion2Programs = true;
             }
             providerTask.providerProcessKeyCache = programProcessKeyPrefix(providerTask.implementation, providerTask.programVersion) + providerTask.providerSource;
@@ -2103,16 +2106,17 @@ std::vector<double> resolveTaskParameterValues(const std::vector<CompiledParamet
 
 namespace {
 
-// Every version 2 program of a node, once each (a two-way relationship's far end is the same program), with what `want` asks of it.
+// Every version 2 program of a node, once each (a two-way relationship's far end is the same program), with what `want` asks of it:
+// those `which` says, the node's own program being apart when it settles.
 template <typename Want, typename Visit>
-void forEachNodeProgram(const NodeExecutionPlan& node, Want&& want, Visit&& visit) {
-    for (const auto* tasks : {&node.contributions, &node.algebraicTasks, &node.valueTerms}) {
+void forEachNodeProgram(const NodeExecutionPlan& node, AdvancedPrograms which, Want&& want, Visit&& visit) {
+    if (which == AdvancedPrograms::others) for (const auto* tasks : {&node.contributions, &node.algebraicTasks, &node.valueTerms}) {
         for (const auto& task : *tasks) {
             if (task.programVersion != 2 || task.negateOutput || !want(task.sourceId)) continue;
             visit(task.sourceId, task.bindings, task.parameters);
         }
     }
-    if (node.nodeProvider && node.nodeProvider->programVersion == 2 && want(node.nodeId)) {
+    if (node.nodeProvider && node.nodeProvider->programVersion == 2 && node.nodeProvider->settles == (which == AdvancedPrograms::settling) && want(node.nodeId)) {
         visit(node.nodeId, node.nodeProvider->bindings, node.nodeProvider->parameters);
     }
 }
@@ -2124,7 +2128,8 @@ void advanceNodePrograms(const NodeExecutionPlan& node, const StateValues& local
                          double size, ProviderEvaluator* providerEvaluator) {
     if (!node.hasVersion2Programs || !providerEvaluator) return;
     std::vector<ProgramAdvanceCall> calls;
-    forEachNodeProgram(node, [&](EntityId owner) { return providerEvaluator->programAdvancesEachStep(owner); },
+    // A node program that settles advances after the step's Updates instead (advancePlanPrograms).
+    forEachNodeProgram(node, AdvancedPrograms::others, [&](EntityId owner) { return providerEvaluator->programAdvancesEachStep(owner); },
         [&](EntityId owner, const std::vector<CompiledBinding>& bindings, const std::vector<CompiledParameter>& parameters) {
             calls.push_back({owner, programInputs(bindings, localStates, snapshot,
                 resolveTaskParameterValues(parameters, liveParameterValues, activeSchedules, time), time)});
@@ -2141,7 +2146,7 @@ bool clockTicksAt(double period, double time) noexcept {
 
 void advancePlanPrograms(const ExecutionPlan& plan, const StateValues& states, const EntityValues& liveParameterValues,
                          const std::vector<ParameterSchedule>& activeSchedules, double time, double size, bool clocked,
-                         ProviderEvaluator* providerEvaluator, const std::vector<unsigned char>& include) {
+                         ProviderEvaluator* providerEvaluator, const std::vector<unsigned char>& include, AdvancedPrograms which) {
     if (!providerEvaluator) return;
     // Clocked programs grouped by period, so each batch is told its own period as the step.
     std::vector<std::pair<double, std::vector<ProgramAdvanceCall>>> batches;
@@ -2154,7 +2159,7 @@ void advancePlanPrograms(const ExecutionPlan& plan, const StateValues& states, c
             if (!clocked) return providerEvaluator->programAdvancesEachStep(owner);
             return clockTicksAt(providerEvaluator->programClockPeriod(owner), time);
         };
-        forEachNodeProgram(node, want, [&](EntityId owner, const std::vector<CompiledBinding>& bindings, const std::vector<CompiledParameter>& parameters) {
+        forEachNodeProgram(node, which, want, [&](EntityId owner, const std::vector<CompiledBinding>& bindings, const std::vector<CompiledParameter>& parameters) {
             const double step = clocked ? providerEvaluator->programClockPeriod(owner) : size;
             auto found = std::find_if(batches.begin(), batches.end(), [&](const auto& batch) { return batch.first == step; });
             if (found == batches.end()) found = batches.insert(batches.end(), {step, {}});
@@ -2731,6 +2736,9 @@ UpdateOutcome applyUpdates(const ExecutionPlan& plan, StateValues& states, const
             part = std::move(next);
         }
         for (const auto state : ringStates) states.at(state) = base[state] + part[state];
+        // What follows reads the values the ring was left with, not those its last sweep read: a program or a relationship with
+        // outputs both in the ring and after it is worked out again for the latter.
+        ++epoch;
         if (!settled) {
             ++outcome.ringsUnsettled;
             outcome.unsettledRings.push_back(largest);

@@ -80,7 +80,9 @@ export async function openIndexedResult(path) {
                     states: header.stateIds.map((stateId, stateIndex) => ({ stateId, value: checkpoint.values[stateIndex] })),
                     providerStates: checkpoint.providerStates,
                     // Version 2 programs' memory, as a startCheckpoint takes it; only when the run had some.
-                    ...(checkpoint.programMemory ? { programMemory: checkpoint.programMemory } : {})
+                    ...(checkpoint.programMemory ? { programMemory: checkpoint.programMemory } : {}),
+                    // What its Updates were settled from, as a startCheckpoint takes it.
+                    ...(checkpoint.settledFrom ? { settledFrom: checkpoint.settledFrom } : {})
                 }))
             },
             async readSamples({ startTime = -Infinity, endTime = Infinity, maximumSamples = Infinity } = {}) {

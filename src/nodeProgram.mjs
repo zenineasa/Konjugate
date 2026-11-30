@@ -5,6 +5,7 @@
 // and writing outputs (this node's states) under keys. Pure functions of their arguments.
 
 import { distinctPartName } from './boxPorts.mjs';
+import { programSettlesUpdates } from './ratesAndUpdates.mjs';
 
 export const nodeProgramKeyPattern = /^[a-z][A-Za-z0-9]*$/;
 
@@ -214,10 +215,10 @@ export const settlingNodeProgramsRequirement = 'settlingNodePrograms';
 
 // The document's `requires`, from what it required when it was opened (`previous`) and its nodes now: `fmuStartValues` while
 // a node's FMU takes a start value or a given value. A file opened with it keeps it while it still has an FMU node, since a
-// binding it left out is not known here without the FMU's ports. `settlingNodePrograms` while a node's program settles.
+// binding it left out is not known here without the FMU's ports. `settlingNodePrograms` while a node's program settles an Update.
 export function documentRequires(previous, nodes, portsFor = () => null) {
     const others = (previous ?? []).filter((entry) => entry !== fmuStartValuesRequirement && entry !== fmuAttachmentsRequirement && entry !== settlingNodeProgramsRequirement);
-    const settling = (nodes ?? []).some((node) => !node?.deleted && node?.implementation?.updates === 'settle');
+    const settling = (nodes ?? []).some((node) => !node?.deleted && programSettlesUpdates(node));
     const fmuNodes = (nodes ?? []).filter((node) => node?.implementation?.kind === 'fmi');
     const needed = fmuNodes.some((node) => fmuUsesStartValues(node.implementation, portsFor(node.implementation)))
         || ((previous ?? []).includes(fmuStartValuesRequirement) && fmuNodes.length > 0);

@@ -18,9 +18,10 @@
 // - Shared parameters made from a definition carry `subsystemId`, the instance they belong to.
 
 import { collectEntityIds, remapIds } from './graphClipboard.mjs';
-import { sayKindsAlike, stateKinds, termsReachingStates } from './ratesAndUpdates.mjs';
+import { programSettlesUpdates, sayKindsAlike, stateKinds, termsReachingStates } from './ratesAndUpdates.mjs';
 import { scheduleError } from './parameterSchedule.mjs';
 import { distinctPartName } from './boxPorts.mjs';
+import { settlingNodeProgramsRequirement } from './nodeProgram.mjs';
 
 const endpointNodeId = (endpoint) => Number(endpoint !== null && typeof endpoint === 'object' ? endpoint.nodeId : endpoint);
 const clone = (value) => structuredClone(value);
@@ -938,6 +939,12 @@ export function componentDocumentOf(document, subsystemId) {
         (result.subsystems ?? []).forEach((subsystem) => { subsystem.position = (subsystem.position ?? [0, 0, 0]).map((value, axis) => Number(value) - middle[axis]); });
     }
     delete result.ownership;
+    // The file says what it needs of the Konjugate that opens it, as a project does when saved: one from before node programs settled
+    // would run it with other numbers.
+    const others = (result.requires ?? []).filter((entry) => entry !== settlingNodeProgramsRequirement);
+    const requires = (result.nodes ?? []).some((node) => programSettlesUpdates(node)) ? [...others, settlingNodeProgramsRequirement] : others;
+    if (requires.length) result.requires = requires;
+    else delete result.requires;
     return result;
 }
 

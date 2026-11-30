@@ -588,8 +588,8 @@ void addNodeProgramRings(ValidationResult& result, const ExecutionPlan& plan,
                 why = "A node program's values into Updates are worked out from the Updates as they were at the start of the step (and the "
                     "Rates at its end) and set after the step's updates, whatever its node's Updates setting says, so they do not settle "
                     "with the Updates around them";
-                advice = "To have it settle, write the calculation as a relationship program (one node gathering its inputs, another holding "
-                    "its outputs) or as equations.";
+                advice = "To have it settle, choose Settle within the step for its program's values (its Numerics tab), or write the "
+                    "calculation as a relationship program or as equations.";
             } else {
                 why = nodeName + "'s program, in the older format, advances over the step from what it read at its start, whatever its "
                     "node's Updates setting says, so its values do not settle with the Updates around it";
@@ -1549,6 +1549,25 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                     "go round once a step instead, let its nodes update once per step.", "node", owner(firstState), "numerics");
             }
             addNodeProgramRings(result, *compiledPlan, nodesById, label, list);
+            // A program that settles gives other numbers on an engine from before it could, which refuses the file only when the file
+            // says it needs that (checkRequiredFeatures): one that does not say so is run there, with other numbers, unsaid.
+            const auto required = document.get_child_optional("requires");
+            const bool said = required && std::any_of(required->begin(), required->end(),
+                [](const auto& entry) { return entry.second.template get_value<std::string>() == "settlingNodePrograms"; });
+            if (!said) {
+                std::vector<std::string> names;
+                std::string firstNode;
+                for (const auto& node : compiledPlan->nodes) {
+                    if (!node.nodeProvider || !node.nodeProvider->settles) continue;
+                    const auto nodeId = std::to_string(node.nodeId);
+                    if (firstNode.empty()) firstNode = nodeId;
+                    const auto found = nodesById.find(nodeId);
+                    names.push_back(found == nodesById.end() ? std::string("A node") : value(*found->second, "name"));
+                }
+                if (!names.empty()) add(result, "requiresMissing", "warning", "The program of " + list(names) + " settles its values within the "
+                    "step, but the file does not list \"settlingNodePrograms\" in its requires, so a Konjugate from before it was added would run "
+                    "the file with other numbers instead of refusing it. Saving the model here adds it.", "node", firstNode, "numerics");
+            }
         } catch (const std::exception&) {
             // Reported above, or not this check's to report.
         }

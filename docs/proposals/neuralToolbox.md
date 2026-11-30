@@ -68,19 +68,19 @@ Written 29 November 2026. The toolbox is still paused; this says what its ground
 | "Every sweep works out every Update term" | No longer so without cycles: a chain is worked out once, in dependency order, and only rings are swept |
 | Settling chosen for a network's region | Built: a subsystem settles every node in it, which suits a network grouped into subsystems |
 | A graph neural network's *k* rounds as *k* sweeps of a ring | Not so: a ring starts each step from where it was left, so a limit on sweeps is not a number of rounds. One Update state per round gives exactly *k* rounds, measured, with nothing new needed. A recurrent network that should advance once per step is once per step |
-| A block must add no delay ([Choosing what to open up](#choosing-what-to-open-up)) | A **node** program adds a step going in and one coming out, whatever its node's `updates` says. A **relationship** program with several outputs settles with no delay, but reads only its two ends. A program that reads only Rate states, such as a policy reading joint angles and speeds, is exact on its own; a settling Update reading its output is a step late |
-| Core change 1 (feedthrough node providers) | Superseded by [a node program that settles](updateTiming.md#1-a-node-program-that-settles), proposed and not built |
+| A block must add no delay ([Choosing what to open up](#choosing-what-to-open-up)) | A **node** program in the current format may settle its values within the step, and then adds no delay; otherwise it adds a step going in and one coming out, whatever its node's `updates` says. A **relationship** program with several outputs settles with no delay, but reads only its two ends. A program that reads only Rate states, such as a policy reading joint angles and speeds, is exact on its own either way; what a settling Update reads of it is exact only if it settles |
+| Core change 1 (feedthrough node providers) | Superseded by [a node program that settles](updateTiming.md#1-a-node-program-that-settles), built: the block's values settle within the step, and what a recurrent block remembers is read from the settled values |
 | Core change 2 (`setsValue` source terms in the algebraic pass) | No longer needed: a settling node's source terms settle with the rest |
 | Core change 5 (an update interval) | Built for programs: one in the current format may declare a clock and keep memory the engine saves ([Writing a program](../programs.md)). An opened-up layer has none |
-| Core change 6 (export) | Built in part: see [Rates and updates](ratesAndUpdates.md#order-of-work) |
+| Core change 6 (export) | Built in part: see [Rates and updates](ratesAndUpdates.md#order-of-work). An opened-up layer uses a relationship's several equations, and a block between layers settles; export refuses both |
 | Core changes 3, 4, 7 and 8 | Not found built: node programs from plugins, batched drawing, plugin node programs in the editor, model actions |
 
-**How a block runs.** Until a node program can settle, a block whose inputs are all Rate states can be a node program. A block between opened-up parts should be a relationship program with several outputs, between one node that gathers its inputs and one that holds its outputs.
+**How a block runs.** As a node program that settles: called once a step, for all its outputs, with no delay whatever it reads. (A relationship program with several outputs is called once per output, four times the calls of a four-output block.) A block of 64 + 64 hidden units, 21 inputs and 7 outputs, took about 7 µs a step in unoptimised C++ and 226 µs in Python, and of 256 + 256 about 80 µs and 2.3 ms. Sampled at its own rate it declares a clock; a recurrent one keeps its state in memory.
 
 **The order of work, revised.** In place of steps 1 and 2 of [Order of work](#order-of-work):
 
 1. **A first slice with no change to the engine or the canvas**: a small ONNX policy as one block, an inline program, in a closed loop with a robot arm, checked against ONNX Runtime, with its delay and its cost per call measured, and tried with one engineer who has a learned policy and a problem with it.
-2. **What the slice shows to be needed**, of: a node program that settles, plugin-packaged node programs with their bindings editor (core changes 3 and 7), and **Add › Neural network from file…**.
+2. **What the slice shows to be needed**, of: export of a settling program and of several equations, plugin-packaged node programs with their bindings editor (core changes 3 and 7), and **Add › Neural network from file…**.
 
 Grouping opened-up structure into subsystems, and the person choosing how, stands as written.
 

@@ -281,6 +281,8 @@ struct NodeProviderTask {
     // implementation.updates "settle" (docs/proposals/updateTiming.md, change 1): a version 2 program whose outputs into Update
     // states settle with the Updates around them, as steps of the update phase (UpdateStepKind::programOutput), evaluated once a
     // pass or sweep for all of them; otherwise they are worked out from the start of the step and set after it (applyProgramUpdates).
+    // False for a program that gives only rates, whatever it says: it has nothing to settle. The memory of one that settles advances
+    // once a global step (or at its clock's ticks), from the settled values, after which they settle again (Simulation::afterGlobalStep).
     bool settles = false;
     std::string programOwner;
     std::uint64_t programSeed = 0;
@@ -796,12 +798,16 @@ void advanceNodePrograms(const NodeExecutionPlan& node, const StateValues& local
                          const EntityValues& liveParameterValues, const std::vector<ParameterSchedule>& activeSchedules, double time,
                          double size, ProviderEvaluator* providerEvaluator);
 
+// Which programs advancePlanPrograms advances: every one but the node programs that settle, or only those.
+enum class AdvancedPrograms { others, settling };
+
 // advance() for version 2 programs of the whole plan at `time`, reading `states`: `clocked` false, every program with memory and no
 // clock whose node `include` says (after an accepted whole-model step of `size`; every node when `include` is empty); `clocked` true,
 // every program whose clock ticks at `time` (with its period as the step). Ticks fall at whole multiples of a clock's period.
 void advancePlanPrograms(const ExecutionPlan& plan, const StateValues& states, const EntityValues& liveParameterValues,
                          const std::vector<ParameterSchedule>& activeSchedules, double time, double size, bool clocked,
-                         ProviderEvaluator* providerEvaluator, const std::vector<unsigned char>& include = {});
+                         ProviderEvaluator* providerEvaluator, const std::vector<unsigned char>& include = {},
+                         AdvancedPrograms which = AdvancedPrograms::others);
 
 // Whether `time` is a tick of a clock of `period`: a whole multiple of it.
 bool clockTicksAt(double period, double time) noexcept;
@@ -810,7 +816,7 @@ bool clockTicksAt(double period, double time) noexcept;
 // (every state as the update phase reads it), its outputs written into `states`.
 void applyProgramUpdates(const ExecutionPlan& plan, const StateValues& readStates, StateValues& states, const EntityValues& liveParameterValues,
                          const std::vector<ParameterSchedule>& activeSchedules, double time, ProviderEvaluator* providerEvaluator);
-// Whether any node has a version 2 program with outputs into Update states.
+// Whether any node has a version 2 program with outputs into Update states that do not settle.
 bool planHasProgramUpdates(const ExecutionPlan& plan);
 // The start of a fresh run: each C++ node program (version 1) that gives outputs before its first step (an imported FMU, once
 // initialized at `time`; NodeProvider::initialOutputs) has its value-setting outputs written into `states`, its inputs read from

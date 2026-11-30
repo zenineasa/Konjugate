@@ -269,6 +269,15 @@ message ResultCheckpoint {
     // Every version 2 program's memory (docs/proposals/programSdkV2.md, Automatic memory checkpoints): absent from every checkpoint of a
     // model without one, so such a result is byte for byte what it was. A reader that does not know it skips it.
     repeated ProgramMemory program_memory = 8;
+    // What the Updates that settle were settled from at this instant, where that is not in `values` (a ring's states before it was swept,
+    // and the values programs set a step after what they read): a run continued from here settles from these, as the run did. Absent from
+    // every checkpoint of a model with none. A reader that does not know it skips it, and settles from `values`.
+    repeated SettledFrom settled_from = 9;
+}
+
+message SettledFrom {
+    uint64 state_id = 1;
+    double value = 2;
 }
 
 // One field of a version 2 program's memory: its name, its type and its value.

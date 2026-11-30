@@ -348,8 +348,12 @@ test('an FMU input the file has no binding for relies on its start value, as one
 });
 
 test('a file whose node program settles says settlingNodePrograms in its requires, and one whose programs no longer do drops it', () => {
-    const program = (updates) => ({ id: 1, implementation: { kind: 'python', providerApiVersion: 2, source: '', bindings: [], outputs: [], ...(updates ? { updates } : {}) } });
+    const program = (updates, kind = 'update') => ({ id: 1, states: [{ id: 2, kind }], implementation: { kind: 'python', providerApiVersion: 2, source: '', bindings: [], outputs: [{ key: 'y', stateId: 2 }], ...(updates ? { updates } : {}) } });
     assert.deepEqual(documentRequires([], [program('settle')]), ['settlingNodePrograms']);
     assert.deepEqual(documentRequires(['settlingNodePrograms', 'other'], [program()]), ['other'], 'Kept only while a program settles; others kept as they were.');
     assert.deepEqual(documentRequires(['settlingNodePrograms'], [{ ...program('settle'), deleted: true }]), [], 'A deleted node says nothing.');
+    assert.deepEqual(documentRequires([], [program('settle', 'rate')]), [], 'A program that gives only rates has nothing to settle.');
+    const older = { ...program('settle'), states: [{ id: 2 }] };
+    older.implementation.outputs[0].setsValue = true;
+    assert.deepEqual(documentRequires([], [older]), ['settlingNodePrograms'], 'In a file that says no kinds, the output says it sets a value.');
 });

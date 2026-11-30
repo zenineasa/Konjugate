@@ -17716,16 +17716,17 @@ $('#editNodeProgramKind').addEventListener('change', async (event) => {
             (after) => `${after.title} now takes an FMU: choose which below`);
         return;
     }
+    const nodeSettles = nodeUpdates(node.userData.definition, stateEquationContext().explicit, liveSubsystems()).updates === 'settle';
     changeNodeModel(node, (snapshot) => {
         if (!kind) { snapshot.implementation = null; return; }
         // The inputs and outputs carry over; the source is kept when the language is, or starts from a template.
         const bindings = structuredClone(previous?.bindings ?? []);
         const outputs = structuredClone(previous?.outputs ?? []);
         const keep = previous?.kind === kind && previous.source;
-        // A program made here settles its values with the Updates around it (docs/proposals/updateTiming.md, change 1, open
-        // question 1); one the node had keeps what it said, and a file is never changed by being opened.
+        // A program made here settles its values with the Updates around it when its node settles its own (docs/proposals/
+        // updateTiming.md, change 1, open question 1); one the node had keeps what it said, and a file is never changed by being opened.
         const wasProgram = previous && previous.kind !== 'fmi';
-        const settles = wasProgram ? previous.updates === 'settle' : true;
+        const settles = wasProgram ? previous.updates === 'settle' : nodeSettles;
         const source = keep ? previous.source : defaultNodeProviderSource(kind, bindings, outputs, snapshot.title);
         snapshot.implementation = {
             kind, providerApiVersion: programSourceVersion(kind, source), bindings, outputs, source,

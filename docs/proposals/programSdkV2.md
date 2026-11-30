@@ -11,7 +11,7 @@ implementation: partial
 
 # Program SDK version 2
 
-**Status: accepted 23 November 2026, with all nine of its open questions decided as recommended (see [Decisions](#decisions)); not yet built. It builds on [Integrators](integrators.md) (whole-model stages, held programs) and [Rates and updates](ratesAndUpdates.md) (Rate and Update states), and replaces the `pure` declaration the integrators proposal planned for version 1 (decision 1).**
+**Status: accepted 23 November 2026, with all nine of its open questions decided as recommended (see [Decisions](#decisions)); built since v2.0.0, but for what [Order of work](#order-of-work) leaves to later. It builds on [Integrators](integrators.md) (whole-model stages, held programs) and [Rates and updates](ratesAndUpdates.md) (Rate and Update states), and replaces the `pure` declaration the integrators proposal planned for version 1 (decision 1).**
 
 ## The problem
 
@@ -367,7 +367,7 @@ Three things this example shows on purpose:
 The rules hold for every method:
 
 - `evaluate()` may be called any number of times, at any stage time, with any inputs, including stages of steps that will be rejected and states perturbed for a Jacobian; within a step, memory is the memory at the step's start. It must give the same outputs for the same `(t, inputs, memory)`.
-- `advance()` is called exactly once per accepted step, with the step's end time, its size and the inputs at its end (the states the step reached), or, for a program with a clock, exactly once per tick, at the tick, after the global step that lands on it is accepted. It is never called for a rejected step, a stage or a Jacobian.
+- `advance()` is called exactly once per accepted step, with the step's end time, its size and the inputs at its end (the states the step reached; under Euler node by node, another node's states are as they were at the global step's start, and under every method an Update is as it was at the global step's start, unless the program's values settle), or, for a program with a clock, exactly once per tick, at the tick, after the global step that lands on it is accepted. It is never called for a rejected step, a stage or a Jacobian.
 - Outputs into Update states are read at the update instant (the end of each global step), from `evaluate()` at the step's end with the memory `advance()` just wrote, and at the start of the run after `initialize()` (and, for a program with a clock, its first tick at the start time), as a value source term's are settled before the first step.
 - A program with no memory and no clock is never sent `advance()` at all: purity costs nothing.
 

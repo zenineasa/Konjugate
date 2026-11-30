@@ -467,6 +467,16 @@ export function decodedProgramMemory(buffer) {
     return memory;
 }
 
+// One state's value the Updates were settled from at a checkpoint (protocol SettledFrom).
+function decodedSettledFrom(buffer) {
+    const from = { stateId: 0, value: 0 };
+    for (const item of fields(buffer)) {
+        if (item.number === 1 && item.wireType === 0) from.stateId = item.value;
+        else if (item.number === 2 && item.wireType === 1) from.value = readDoubleLE(item.value);
+    }
+    return from;
+}
+
 export function decodeResultHeaderPayload(buffer) {
     const header = { resultVersion: 0, metadata: null, stateIds: [], checkpoints: [] };
     for (const field of fields(buffer)) {
@@ -500,6 +510,9 @@ export function decodeResultHeaderPayload(buffer) {
                 } else if (item.number === 8 && item.wireType === 2) {
                     // A version 2 program's memory, shaped as startCheckpoint.programMemory takes it, so it goes back verbatim.
                     (checkpoint.programMemory ??= []).push(decodedProgramMemory(item.value));
+                } else if (item.number === 9 && item.wireType === 2) {
+                    // What the Updates were settled from at the checkpoint, as startCheckpoint.settledFrom takes it.
+                    (checkpoint.settledFrom ??= []).push(decodedSettledFrom(item.value));
                 }
             }
             header.checkpoints.push(checkpoint);
@@ -590,6 +603,9 @@ export function decodeResultFile(buffer, { startTime = -Infinity, endTime = Infi
                 } else if (item.number === 8 && item.wireType === 2) {
                     // A version 2 program's memory, shaped as startCheckpoint.programMemory takes it, so it goes back verbatim.
                     (checkpoint.programMemory ??= []).push(decodedProgramMemory(item.value));
+                } else if (item.number === 9 && item.wireType === 2) {
+                    // What the Updates were settled from at the checkpoint, as startCheckpoint.settledFrom takes it.
+                    (checkpoint.settledFrom ??= []).push(decodedSettledFrom(item.value));
                 }
             }
             checkpoints.push(checkpoint);
@@ -679,7 +695,8 @@ export function decodeResultFile(buffer, { startTime = -Infinity, endTime = Infi
                 solver: checkpoint.solver,
                 states: materializeStates(checkpoint.values),
                 providerStates: checkpoint.providerStates,
-                ...(checkpoint.programMemory ? { programMemory: checkpoint.programMemory } : {})
+                ...(checkpoint.programMemory ? { programMemory: checkpoint.programMemory } : {}),
+                ...(checkpoint.settledFrom ? { settledFrom: checkpoint.settledFrom } : {})
             };
         })
     };

@@ -189,6 +189,23 @@ test('ports: derived from what crosses the boundary, declared and named, and all
     assert.deepEqual(description.ports.map((port) => [port.name, port.direction]), [['Wall temperature', 'out'], ['Tank · temperature', 'both']]);
 });
 
+test('a component whose node program settles says what it needs of the Konjugate that opens it', () => {
+    const settling = (kind, updates = 'settle') => {
+        const document = migrateLegacySubsystems(project());
+        const [tank] = document.nodes;
+        tank.states[0].kind = kind;
+        tank.implementation = { kind: 'python', providerApiVersion: 2, source: '', bindings: [], outputs: [{ key: 'y', stateId: 2 }], ...(updates ? { updates } : {}) };
+        return document;
+    };
+    const saved = componentDocumentOf(settling('update'), 20);
+    assert.deepEqual(saved.requires, ['settlingNodePrograms']);
+    assert.equal(componentDocumentOf(settling('rate'), 20).requires, undefined, 'A program that gives only rates needs nothing.');
+    assert.equal(componentDocumentOf(settling('update', null), 20).requires, undefined);
+    const target = { format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [], subsystems: [], edgeGroups: [] };
+    const placed = placeComponent(target, saved, {});
+    assert.deepEqual(componentDocumentOf(placed.document, placed.subsystemId).requires, ['settlingNodePrograms'], 'Saved again from where it was placed.');
+});
+
 test('a component placed into another project is a new instance with fresh ids and runs as the same flat graph', () => {
     const component = componentDocumentOf(migrateLegacySubsystems(project()), 20);
     const target = { format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [node(1, 'Other', [state(2, 'x')])], edges: [], subsystems: [], edgeGroups: [] };

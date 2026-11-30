@@ -20,7 +20,7 @@ import { buildAddonDocument, launcherApiSource } from '../../webAddonDocument.mj
 import { runImporterInFrame } from './importerRunner.mjs';
 import { packageStore, resolvePluginReferences } from './packages.mjs';
 import { zipSync } from 'fflate';
-import { checkpointIndex, rendererResultProjection } from '../../resultSession.mjs';
+import { rendererResultProjection } from '../../resultSession.mjs';
 import { registerCompletedResult } from '../../webEngineLiveShim.mjs';
 import { encodeProjectContent } from '../../browserProjectCodec.mjs';
 import { inferWithWebEngine } from '../../webEngineAdapter.mjs';
@@ -273,7 +273,7 @@ async function openLauncher(store, entry) {
                     const sessions = branches.map(({ result, ...branch }) => {
                         const sessionId = crypto.randomUUID();
                         registerCompletedResult(sessionId, result);
-                        return { sessionId, result: rendererResultProjection(result), checkpointIndex: checkpointIndex(result), ...branch };
+                        return { sessionId, result: rendererResultProjection(result), ...branch };
                     });
                     payload = { ...payload, embeddedResult: sessions[0] ?? null, embeddedBranches: sessions.length > 1 ? sessions : null };
                     for (const listener of openProjectListeners) await listener(payload);

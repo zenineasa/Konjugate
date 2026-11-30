@@ -9674,8 +9674,7 @@ $('#continueRun').addEventListener('click', () => {
 
 // "Fork here" fetches the authoritative checkpoint by time rather than reconstructing one from
 // activeResult.samples, which may be downsampled for display -- see engineReadCheckpoint in
-// main.mjs, which reads the full in-memory checkpoint list rather than the trimmed one this
-// renderer normally receives.
+// main.mjs, which reads it from the result's file.
 $('#forkHereButton').addEventListener('click', async () => {
     if (!activeResult || !activeEngineJobId || simulationRunning) return;
     setBranchesPanelOpen(false);

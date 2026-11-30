@@ -8,7 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    decodeEngineEvent, decodeResultFile, decodeResultHeaderPayload, decodeResultIndexPayload, decodeSampleBatchPayload, encodeEngineCommand
+    checkpointPayloadTime, decodeCheckpointPayload, decodeEngineEvent, decodeResultFile, decodeResultHeaderPayload, decodeResultIndexPayload, decodeSampleBatchPayload, encodeEngineCommand
 } from '../src/engineProtocol.mjs';
 import { concat, decodeMessage, encodeMessage as encoded, resultFile, uint32BigEndian as uint32 } from './fixtures/engineMessages.mjs';
 
@@ -174,15 +174,28 @@ test('a result file whose parts disagree is refused', () => {
     assert.throws(() => decodeResultFile(shortened), /section lengths are invalid/);
 });
 
+test('a result file read with its last checkpoint only is the same but for the others', () => {
+    const checkpoints = [0, 1, 2].map((time) => ({ uuid: `c-${time}`, time, values: [time, -time], solverKind: 'euler', solverVersion: 1 }));
+    const file = resultFile({ header: { checkpoints } });
+    const whole = decodeResultFile(file);
+    const last = decodeResultFile(file, { checkpoints: 'last' });
+    assert.equal(whole.checkpoints.length, 3);
+    assert.deepEqual(last, { ...whole, checkpoints: [whole.checkpoints[2]] });
+    assert.deepEqual(decodeResultFile(resultFile(), { checkpoints: 'last' }).checkpoints, []);
+});
+
 test('a result\'s header, index and batches can be read one at a time, for a reader that seeks', () => {
-    const header = decodeResultHeaderPayload(encoded('ResultFile', {
+    const { checkpointPayloads, ...header } = decodeResultHeaderPayload(encoded('ResultFile', {
         resultVersion: 2, metadataJson: json({ resultVersion: 2 }), stateTable: { states: [{ stateId: 2 }, { stateId: 3 }] },
         checkpoints: [{ uuid: 'c', time: 1, values: [1, 2], solverKind: 'rk4', solverVersion: 1, providerStates: [{ nodeId: 4, payload: [255] }] }]
     }));
     assert.deepEqual(header, {
-        resultVersion: 2, metadata: { resultVersion: 2 }, stateIds: [2, 3],
-        checkpoints: [{ uuid: 'c', time: 1, values: [1, 2], solver: { kind: 'rk4', version: 1 }, providerStates: [{ nodeId: 4, payload: '/w==' }] }]
+        resultVersion: 2, metadata: { resultVersion: 2 }, stateIds: [2, 3]
     });
+    assert.equal(checkpointPayloadTime(checkpointPayloads[0]), 1, 'Its time is read without the rest of it.');
+    assert.deepEqual(checkpointPayloads.map((payload) => decodeCheckpointPayload(payload, [2, 3])),
+        [{ uuid: 'c', time: 1, solver: { kind: 'rk4', version: 1 }, states: [{ stateId: 2, value: 1 }, { stateId: 3, value: 2 }], providerStates: [{ nodeId: 4, payload: '/w==' }] }]);
+    assert.throws(() => decodeCheckpointPayload(checkpointPayloads[0], [2]), /inconsistent state vector/);
     assert.deepEqual(decodeResultIndexPayload(encoded('ResultIndex', { resultVersion: 2, sampleCount: 3, batches: [{ startTime: 0, endTime: 2, offset: 40, length: 70, sampleCount: 3 }] })),
         { resultVersion: 2, sampleCount: 3, batches: [{ startTime: 0, endTime: 2, offset: 40, length: 70, sampleCount: 3 }] });
     const batch = encoded('SampleBatch', { times: [0, 1], stateCount: 2, values: [1, 2, 3, 4] });

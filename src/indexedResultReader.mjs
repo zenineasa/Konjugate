@@ -1,7 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 import { open } from 'node:fs/promises';
-import { decodeResultHeaderPayload, decodeResultIndexPayload, decodeSampleBatchPayload } from './engineProtocol.mjs';
+import { checkpointPayloadTime, decodeCheckpointPayload, decodeResultHeaderPayload, decodeResultIndexPayload, decodeSampleBatchPayload } from './engineProtocol.mjs';
 import { nearestResultSample } from './resultSession.mjs';
 
 async function readExactly(handle, length, position) {
@@ -9,6 +9,21 @@ async function readExactly(handle, length, position) {
     const { bytesRead } = await handle.read(buffer, 0, length, position);
     if (bytesRead !== length) throw new Error('The KJR result file is truncated.');
     return buffer;
+}
+
+// A result's header, with where each checkpoint is in the file and when it was taken, and nothing else of them: there is one for every
+// sample, with every state's value, which together are more than the samples. One is read when it is asked for. (On its own, so that
+// nothing of the header's bytes is kept by what reads the file later.)
+function readHeader(bytes) {
+    const { checkpointPayloads, ...header } = decodeResultHeaderPayload(bytes);
+    return {
+        header,
+        checkpoints: {
+            times: Float64Array.from(checkpointPayloads, checkpointPayloadTime),
+            offsets: Float64Array.from(checkpointPayloads, (payload) => 8 + payload.byteOffset - bytes.byteOffset),
+            lengths: Uint32Array.from(checkpointPayloads, (payload) => payload.length)
+        }
+    };
 }
 
 export async function openIndexedResult(path) {
@@ -25,7 +40,8 @@ export async function openIndexedResult(path) {
         const indexStart = size - 8 - indexLength;
         const headerEnd = 8 + headerLength;
         if (headerEnd > indexStart) throw new Error('The KJR result section lengths are invalid.');
-        const header = decodeResultHeaderPayload(await readExactly(handle, headerLength, 8));
+        const { header, checkpoints } = readHeader(await readExactly(handle, headerLength, 8));
+        const checkpointAt = async (position) => decodeCheckpointPayload(await readExactly(handle, checkpoints.lengths[position], checkpoints.offsets[position]), header.stateIds);
         const index = decodeResultIndexPayload(await readExactly(handle, indexLength, indexStart));
         if (header.resultVersion !== 2 || header.metadata?.resultVersion !== 2 || index.resultVersion !== 2) {
             throw new Error(`Unsupported KJR result version ${header.resultVersion}.`);
@@ -38,6 +54,7 @@ export async function openIndexedResult(path) {
         if (expectedOffset !== indexStart || index.batches.reduce((total, entry) => total + entry.sampleCount, 0) !== index.sampleCount) {
             throw new Error('The KJR result sample index is incomplete.');
         }
+        const lastCheckpoint = checkpoints.times.length ? await checkpointAt(checkpoints.times.length - 1) : null;
         const batchCache = new Map();
         const diagnostics = { batchReads: 0, cacheHits: 0 };
         const readEntry = async (entry) => {
@@ -67,23 +84,8 @@ export async function openIndexedResult(path) {
                 samples: [],
                 // The recorded parts, in the order of each sample's `parts`; absent for a result written before they were recorded.
                 ...(header.parts?.length ? { parts: header.parts } : {}),
-                // providerStates was missing here until now -- decodeResultHeaderPayload already
-                // decodes it (see engineProtocol.mjs), this mapping just never copied it through.
-                // A checkpoint sourced from this reader (rather than a live completedEngineResults
-                // entry's own full in-memory result) would silently fail to restore any model with
-                // a computational-node provider, since simulationRunner.cpp's restart path requires
-                // an exhaustive providerStates entry for every such node.
-                checkpoints: header.checkpoints.map((checkpoint) => ({
-                    uuid: checkpoint.uuid,
-                    time: checkpoint.time,
-                    solver: checkpoint.solver,
-                    states: header.stateIds.map((stateId, stateIndex) => ({ stateId, value: checkpoint.values[stateIndex] })),
-                    providerStates: checkpoint.providerStates,
-                    // Version 2 programs' memory, as a startCheckpoint takes it; only when the run had some.
-                    ...(checkpoint.programMemory ? { programMemory: checkpoint.programMemory } : {}),
-                    // What its Updates were settled from, as a startCheckpoint takes it.
-                    ...(checkpoint.settledFrom ? { settledFrom: checkpoint.settledFrom } : {})
-                }))
+                // The last one, which a run is extended from; any other by readCheckpoint.
+                checkpoints: lastCheckpoint ? [lastCheckpoint] : []
             },
             async readSamples({ startTime = -Infinity, endTime = Infinity, maximumSamples = Infinity } = {}) {
                 const entries = index.batches.filter((entry) => entry.endTime >= startTime && entry.startTime <= endTime);
@@ -113,6 +115,15 @@ export async function openIndexedResult(path) {
                     }
                 }
                 return samples;
+            },
+            // The checkpoint nearest a time (the earlier of two as near), as a startCheckpoint takes it; null with none.
+            async readCheckpoint(time) {
+                if (!checkpoints.times.length) return null;
+                let nearest = 0;
+                for (let position = 1; position < checkpoints.times.length; position += 1) {
+                    if (Math.abs(checkpoints.times[position] - time) < Math.abs(checkpoints.times[nearest] - time)) nearest = position;
+                }
+                return checkpointAt(nearest);
             },
             async readNearestSample(time) {
                 if (!index.batches.length) return null;

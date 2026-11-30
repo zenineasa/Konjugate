@@ -477,45 +477,66 @@ function decodedSettledFrom(buffer) {
     return from;
 }
 
+// One checkpoint of a result's header (protocol ResultCheckpoint), as a startCheckpoint takes it, its values by the state table.
+export function decodeCheckpointPayload(buffer, stateIds) {
+    const checkpoint = { uuid: '', time: 0, values: [], solver: { kind: '', version: 0 }, providerStates: [] };
+    for (const item of fields(buffer)) {
+        if (item.number === 1 && item.wireType === 2) checkpoint.uuid = decodeUtf8(item.value);
+        else if (item.number === 2 && item.wireType === 1) checkpoint.time = readDoubleLE(item.value);
+        else if (item.number === 3 && item.wireType === 2) checkpoint.values = checkpoint.values.concat(packedDoubles(item.value));
+        else if (item.number === 4 && item.wireType === 2) checkpoint.solver.kind = decodeUtf8(item.value);
+        else if (item.number === 5 && item.wireType === 0) checkpoint.solver.version = item.value;
+        // solver_state: a method's hidden state, to continue to the bit (docs/proposals/integrators.md); only when there is one.
+        // Base64, as providerStates' payloads, so the checkpoint goes back to the engine as a startCheckpoint verbatim.
+        else if (item.number === 7 && item.wireType === 2) checkpoint.solver.state = encodeBase64(item.value);
+        else if (item.number === 6 && item.wireType === 2) {
+            // Base64, not a raw byte array: this shape is meant to be reused verbatim as a
+            // startCheckpoint.providerStates entry on restart (mirroring how a decoded
+            // checkpoint's `values` already matches startCheckpoint.states' shape), and
+            // a restart configuration is plain JSON with no native bytes type.
+            let nodeId = 0;
+            let payload = '';
+            for (const providerItem of fields(item.value)) {
+                if (providerItem.number === 1 && providerItem.wireType === 0) nodeId = providerItem.value;
+                else if (providerItem.number === 2 && providerItem.wireType === 2) payload = encodeBase64(providerItem.value);
+            }
+            checkpoint.providerStates.push({ nodeId, payload });
+        } else if (item.number === 8 && item.wireType === 2) {
+            // A version 2 program's memory, shaped as startCheckpoint.programMemory takes it, so it goes back verbatim.
+            (checkpoint.programMemory ??= []).push(decodedProgramMemory(item.value));
+        } else if (item.number === 9 && item.wireType === 2) {
+            // What the Updates were settled from at the checkpoint, as startCheckpoint.settledFrom takes it.
+            (checkpoint.settledFrom ??= []).push(decodedSettledFrom(item.value));
+        }
+    }
+    if (checkpoint.values.length !== stateIds.length) throw new Error('A KJR checkpoint has an inconsistent state vector.');
+    const { uuid, time, solver, values, providerStates, programMemory, settledFrom } = checkpoint;
+    return {
+        uuid, time, solver,
+        states: stateIds.map((stateId, index) => ({ stateId, value: values[index] })),
+        providerStates,
+        ...(programMemory ? { programMemory } : {}),
+        ...(settledFrom ? { settledFrom } : {})
+    };
+}
+
+// When a checkpoint was taken, without the rest of it: a result has one for every sample, and all of them decoded are many times
+// what the file is.
+export function checkpointPayloadTime(buffer) {
+    const time = fields(buffer).find((item) => item.number === 2 && item.wireType === 1);
+    return time ? readDoubleLE(time.value) : 0;
+}
+
+// A result's header. Its checkpoints are left as they are in it, to be decoded one at a time (decodeCheckpointPayload).
 export function decodeResultHeaderPayload(buffer) {
-    const header = { resultVersion: 0, metadata: null, stateIds: [], checkpoints: [] };
+    const header = { resultVersion: 0, metadata: null, stateIds: [], checkpointPayloads: [] };
     for (const field of fields(buffer)) {
         if (field.number === 1 && field.wireType === 0) header.resultVersion = field.value;
         else if (field.number === 8 && field.wireType === 2) header.parts = decodedPartTable(field.value);
         else if (field.number === 2 && field.wireType === 2) header.metadata = JSON.parse(decodeUtf8(field.value));
         else if (field.number === 3 && field.wireType === 2) header.stateIds = decodedStateTable(field.value);
         else if (field.number === 5 && field.wireType === 2) {
-            const checkpoint = { uuid: '', time: 0, values: [], solver: { kind: '', version: 0 }, providerStates: [] };
-            for (const item of fields(field.value)) {
-                if (item.number === 1 && item.wireType === 2) checkpoint.uuid = decodeUtf8(item.value);
-                else if (item.number === 2 && item.wireType === 1) checkpoint.time = readDoubleLE(item.value);
-                else if (item.number === 3 && item.wireType === 2) checkpoint.values = checkpoint.values.concat(packedDoubles(item.value));
-                else if (item.number === 4 && item.wireType === 2) checkpoint.solver.kind = decodeUtf8(item.value);
-                else if (item.number === 5 && item.wireType === 0) checkpoint.solver.version = item.value;
-                // solver_state: a method's hidden state, to continue to the bit (docs/proposals/integrators.md); only when there is one.
-                // Base64, as providerStates' payloads, so the checkpoint goes back to the engine as a startCheckpoint verbatim.
-                else if (item.number === 7 && item.wireType === 2) checkpoint.solver.state = encodeBase64(item.value);
-                else if (item.number === 6 && item.wireType === 2) {
-                    // Base64, not a raw byte array: this shape is meant to be reused verbatim as a
-                    // startCheckpoint.providerStates entry on restart (mirroring how a decoded
-                    // checkpoint's `values` already matches startCheckpoint.states' shape), and
-                    // a restart configuration is plain JSON with no native bytes type.
-                    let nodeId = 0;
-                    let payload = '';
-                    for (const providerItem of fields(item.value)) {
-                        if (providerItem.number === 1 && providerItem.wireType === 0) nodeId = providerItem.value;
-                        else if (providerItem.number === 2 && providerItem.wireType === 2) payload = encodeBase64(providerItem.value);
-                    }
-                    checkpoint.providerStates.push({ nodeId, payload });
-                } else if (item.number === 8 && item.wireType === 2) {
-                    // A version 2 program's memory, shaped as startCheckpoint.programMemory takes it, so it goes back verbatim.
-                    (checkpoint.programMemory ??= []).push(decodedProgramMemory(item.value));
-                } else if (item.number === 9 && item.wireType === 2) {
-                    // What the Updates were settled from at the checkpoint, as startCheckpoint.settledFrom takes it.
-                    (checkpoint.settledFrom ??= []).push(decodedSettledFrom(item.value));
-                }
-            }
-            header.checkpoints.push(checkpoint);
+            header.checkpointPayloads.push(field.value);
         }
     }
     return header;
@@ -539,7 +560,9 @@ export function decodeSampleBatchPayload(buffer, stateIds) {
     });
 }
 
-export function decodeResultFile(buffer, { startTime = -Infinity, endTime = Infinity, maximumSamples = Infinity, nearestTime = null } = {}) {
+// A result file read whole. `checkpoints: 'last'` decodes the last one only: what is done with a result needs no other until a fork
+// asks for one (openIndexedResult's readCheckpoint).
+export function decodeResultFile(buffer, { startTime = -Infinity, endTime = Infinity, maximumSamples = Infinity, nearestTime = null, checkpoints = 'all' } = {}) {
     if (buffer.length < 16 || !equalBytes(buffer.subarray(0, 4), new Uint8Array([0x4b, 0x4a, 0x52, 0x02]))) {
         throw new Error('Unsupported KJR result format.');
     }
@@ -553,7 +576,7 @@ export function decodeResultFile(buffer, { startTime = -Infinity, endTime = Infi
     let metadata = null;
     let stateIds = [];
     let parts = [];
-    const checkpoints = [];
+    const checkpointPayloads = [];
     const stabilityFindings = [];
     const interventions = [];
     for (const field of fields(buffer.subarray(8, headerEnd))) {
@@ -578,37 +601,7 @@ export function decodeResultFile(buffer, { startTime = -Infinity, endTime = Infi
         }
         else if (field.number === 7 && field.wireType === 2) interventions.push(decodedIntervention(field.value));
         else if (field.number === 5 && field.wireType === 2) {
-            const checkpoint = { uuid: '', time: 0, values: [], solver: { kind: '', version: 0 }, providerStates: [] };
-            for (const item of fields(field.value)) {
-                if (item.number === 1 && item.wireType === 2) checkpoint.uuid = decodeUtf8(item.value);
-                else if (item.number === 2 && item.wireType === 1) checkpoint.time = readDoubleLE(item.value);
-                else if (item.number === 3 && item.wireType === 2) checkpoint.values = checkpoint.values.concat(packedDoubles(item.value));
-                else if (item.number === 4 && item.wireType === 2) checkpoint.solver.kind = decodeUtf8(item.value);
-                else if (item.number === 5 && item.wireType === 0) checkpoint.solver.version = item.value;
-                // solver_state: a method's hidden state, to continue to the bit (docs/proposals/integrators.md); only when there is one.
-                // Base64, as providerStates' payloads, so the checkpoint goes back to the engine as a startCheckpoint verbatim.
-                else if (item.number === 7 && item.wireType === 2) checkpoint.solver.state = encodeBase64(item.value);
-                else if (item.number === 6 && item.wireType === 2) {
-                    // Base64, not a raw byte array: this shape is meant to be reused verbatim as a
-                    // startCheckpoint.providerStates entry on restart (mirroring how a decoded
-                    // checkpoint's `values` already matches startCheckpoint.states' shape), and
-                    // a restart configuration is plain JSON with no native bytes type.
-                    let nodeId = 0;
-                    let payload = '';
-                    for (const providerItem of fields(item.value)) {
-                        if (providerItem.number === 1 && providerItem.wireType === 0) nodeId = providerItem.value;
-                        else if (providerItem.number === 2 && providerItem.wireType === 2) payload = encodeBase64(providerItem.value);
-                    }
-                    checkpoint.providerStates.push({ nodeId, payload });
-                } else if (item.number === 8 && item.wireType === 2) {
-                    // A version 2 program's memory, shaped as startCheckpoint.programMemory takes it, so it goes back verbatim.
-                    (checkpoint.programMemory ??= []).push(decodedProgramMemory(item.value));
-                } else if (item.number === 9 && item.wireType === 2) {
-                    // What the Updates were settled from at the checkpoint, as startCheckpoint.settledFrom takes it.
-                    (checkpoint.settledFrom ??= []).push(decodedSettledFrom(item.value));
-                }
-            }
-            checkpoints.push(checkpoint);
+            checkpointPayloads.push(field.value);
         }
     }
     let indexVersion = 0;
@@ -678,7 +671,6 @@ export function decodeResultFile(buffer, { startTime = -Infinity, endTime = Infi
             selectedIndex += 1;
         });
     }
-    const materializeStates = (values, offset = 0) => stateIds.map((stateId, index) => ({ stateId, value: values[offset + index] }));
     return {
         ...metadata,
         sampleCount,
@@ -687,18 +679,7 @@ export function decodeResultFile(buffer, { startTime = -Infinity, endTime = Infi
         ...(parts.length ? { parts } : {}),
         stabilityFindings,
         interventions,
-        checkpoints: checkpoints.map((checkpoint) => {
-            if (checkpoint.values.length !== stateIds.length) throw new Error('A KJR checkpoint has an inconsistent state vector.');
-            return {
-                uuid: checkpoint.uuid,
-                time: checkpoint.time,
-                solver: checkpoint.solver,
-                states: materializeStates(checkpoint.values),
-                providerStates: checkpoint.providerStates,
-                ...(checkpoint.programMemory ? { programMemory: checkpoint.programMemory } : {}),
-                ...(checkpoint.settledFrom ? { settledFrom: checkpoint.settledFrom } : {})
-            };
-        })
+        checkpoints: (checkpoints === 'last' ? checkpointPayloads.slice(-1) : checkpointPayloads).map((payload) => decodeCheckpointPayload(payload, stateIds))
     };
 }
 

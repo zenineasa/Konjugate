@@ -379,7 +379,8 @@ export function buildProvidersConfiguration(configuration, options, resolvedDocu
     };
 }
 
-export async function startEngineRun(content, configuration, options, { onUpdate, retainResult = false } = {}) {
+// `checkpoints`: 'all' of them in the result, or the 'last' one, for a caller that reads the others from the result it retains.
+export async function startEngineRun(content, configuration, options, { onUpdate, retainResult = false, checkpoints = 'all' } = {}) {
     const executable = await resolveEnginePath(options);
     if (!executable) return { available: false };
     const directory = await mkdtemp(join(tmpdir(), 'konjugateRun-'));
@@ -473,7 +474,7 @@ export async function startEngineRun(content, configuration, options, { onUpdate
         polling = true;
         try {
             const bytes = await readFile(outputPath);
-            let snapshot = decodeResultFile(bytes, onUpdate ? { maximumSamples: 4000 } : undefined);
+            let snapshot = decodeResultFile(bytes, { checkpoints, ...(onUpdate ? { maximumSamples: 4000 } : {}) });
             lastSnapshotError = null;
             if (snapshot.snapshotMode === 'live') {
                 snapshot = { ...snapshot, samples: latestSamples };

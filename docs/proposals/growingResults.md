@@ -10,7 +10,7 @@ status: draft
 
 # Results written as they grow
 
-**Status: proposed 1 December 2026, nothing built. It changes the [embedded binary result storage](../resultFileFormat.md), and is where a live twin's record goes ([What a live twin follows and shows](twinFollowedStates.md)).**
+**Status: proposed 1 December 2026; step 2 of [Order of work](#order-of-work), the app no longer loading every checkpoint, is built, and nothing else. The figures in [Why](#why) are from before it. It changes the [embedded binary result storage](../resultFileFormat.md), and is where a live twin's record goes ([What a live twin follows and shows](twinFollowedStates.md)).**
 
 ## Why
 
@@ -119,7 +119,7 @@ The twin's session is given a file to write, with streams for:
 ## Order of work
 
 1. **Measure**: the same runs with a writer of blocks in the engine and nothing else changed. A run at full speed may become at most 5% slower, or the block's size and the writing thread are looked at again before anything is built on it.
-2. **The app stops loading every checkpoint**, with version 2 as it is: they are read from the file when a fork asks. Most of what the app holds, gone without a new format.
+2. **The app stops loading every checkpoint** (built), with version 2 as it is: they are read from the file when a fork asks. With 100 states, what the app holds after 12 hours' samples went from 754 MB (the result and its reader) to 33 MB, its peak from 1,579 to 394 MB, and the run's time from 4.9 to 1.1 s; after a day's samples it holds 32 MB. With 3 states and 7 days it holds 1 MB, where it held 310 MB before the reader's share, and some 20 bytes a sample beside that, for where each checkpoint is.
 3. **The writer and the reader of version 3**, used by an ordinary run, with version 2 written beside it in the tests and the two compared bit for bit.
 4. **The adapter**, the one cache, and the result plots on it, spikes and all.
 5. **Saving, opening, extending, forking, tuning and the web**, and version 2 no longer written by a run.

@@ -37,7 +37,7 @@ import { createLocalModels } from './localModels.mjs';
 import { ollamaDownloadPage } from './suggestedLocalModels.mjs';
 import { alternativesPrompt, createRemoteAIProviders } from './aiRemoteProviders.mjs';
 import { openIndexedResult } from './indexedResultReader.mjs';
-import { defaultPlaybackSampleLimit, rendererResultProjection, resultSignalSeries, checkpointIndex } from './resultSession.mjs';
+import { defaultPlaybackSampleLimit, rendererResultProjection, resultSignalSeries } from './resultSession.mjs';
 import { createProviderToolchainStore, providerExecutionModes } from './providerToolchainStore.mjs';
 import { createGpuCrashWatch, softwareRenderingArgument, softwareRenderingRelaunch, softwareRenderingSwitches } from './softwareRendering.mjs';
 import { installSource } from './updateCheck.mjs';
@@ -1184,11 +1184,8 @@ async function closeCompletedEngineResults() {
     }));
 }
 
-// Stores the FULL (untrimmed-checkpoints) result server-side, mirroring exactly how a live run's
-// completedEngineResults entry is built (result: the raw decoded result, never
-// rendererResultProjection-trimmed) -- engineReadCheckpoint reads stored.result.checkpoints
-// directly, so an embedded session must keep the same shape a live one does, or forking after
-// reopening a saved project would only ever see the last checkpoint instead of every one.
+// A result kept in a project, stored as a run's own is (completedEngineResults): what the windows are shown of it, and its file,
+// open, for everything else of it, checkpoints included.
 // branchMetadata ({branchUuid, parentBranchUuid, forkTime, label}) is spread onto the returned
 // descriptor only when the caller has it (a multi-branch save); a legacy/single-result file has
 // none of it, matching bundle.resultBranches' own shape from projectFile.mjs.
@@ -1213,7 +1210,6 @@ async function createEmbeddedResultSession(resultBytes, branchMetadata = {}) {
         return {
             sessionId,
             result: rendererResultProjection(fullResult),
-            checkpointIndex: checkpointIndex(fullResult),
             ...branchMetadata
         };
     } catch (error) {
@@ -4424,6 +4420,7 @@ ipcMain.handle('engineStart', async (event, content, configuration) => {
     if (continued) runConfiguration.continuesResultPath = continued.path;
     execution = await startEngineRun(content, runConfiguration, await engineOptions(), {
         retainResult: true,
+        checkpoints: 'last',
         onUpdate: (result) => {
             const job = activeEngineJobs.get(execution.jobId);
             if (job) job.latestResult = result;
@@ -4444,8 +4441,7 @@ ipcMain.handle('engineStart', async (event, content, configuration) => {
         updateVisualizerResult(projectWindow, execution.jobId, result);
         if (!owner.isDestroyed()) owner.send('engineRunComplete', {
             jobId: execution.jobId,
-            result: rendererResultProjection(result),
-            checkpointIndex: checkpointIndex(result)
+            result: rendererResultProjection(result)
         });
     }).catch((error) => {
         if (updateTimer) clearTimeout(updateTimer);
@@ -4509,20 +4505,10 @@ ipcMain.handle('engineReadResultSample', async (event, jobId, time) => {
     return structuredClone(await stored.reader.readNearestSample(Number(time)));
 });
 
-// Reads from the in-memory `stored.result.checkpoints` (decoded once, in full, by
-// decodeResultFile -- see engineProtocol.mjs) rather than `stored.reader`, whose
-// indexedResultReader.mjs never copies a checkpoint's providerStates when building its
-// on-disk index. Fetching through the reader would silently drop provider state and make
-// any fork of a provider-bearing model fail to restore.
+// The checkpoint nearest a time, read from the result's file: a fork starts from it.
 ipcMain.handle('engineReadCheckpoint', async (event, jobId, time) => {
     if (!senderIsProjectWindow(event)) return null;
-    const stored = completedEngineResults.get(jobId);
-    const checkpoints = stored?.result.checkpoints ?? [];
-    if (!checkpoints.length) return null;
-    const target = Number(time);
-    const nearest = checkpoints.reduce((closest, candidate) =>
-        Math.abs(Number(candidate.time) - target) < Math.abs(Number(closest.time) - target) ? candidate : closest);
-    return structuredClone(nearest);
+    return await completedEngineResults.get(jobId)?.reader.readCheckpoint(Number(time)) ?? null;
 });
 
 ipcMain.handle('engineReleaseResult', async (event, jobId) => {

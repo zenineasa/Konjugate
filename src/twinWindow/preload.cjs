@@ -23,7 +23,7 @@ contextBridge.exposeInMainWorld('twin', Object.freeze({
     // 'keepScenario', 'renameScenario', 'deleteScenario'.
     askProject: (action, payload) => ipcRenderer.invoke('twinAskProject', action, payload),
     // The project's model, changed in the project window.
-    onModelChanged: (callback) => ipcRenderer.on('twinModelChanged', (_event, document) => callback(document)),
+    onModelChanged: (callback) => ipcRenderer.on('twinModelChanged', (_event, documentText) => callback(documentText)),
     // The engine's fit, for a refit on the latest window.
     fit: (content, csv, config) => ipcRenderer.invoke('engineFit', content, csv, config),
     // The simulated rig's model opened in the project window, for a demonstration; the window's context follows.

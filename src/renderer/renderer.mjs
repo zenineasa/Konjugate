@@ -65,7 +65,7 @@ import {
     latexForBinding,
     reconcileEquationBindings,
     timeBinding,
-    validateEquationLatex
+    bindingsRead, validateEquationLatex
 } from '../equationModel.mjs';
 import {
     checkSeveralEquations,
@@ -3610,7 +3610,7 @@ function previewOwnPart(node, stateId, latex, editor) {
     latex = displaySymbolsToStored(latex, term.parameters);
     term.expressionModel = normalizeSourceTermExpressionModel(definition, term, { ...(term.expressionModel ?? {}), latex, output: { stateId } });
     term.expression = latex;
-    editor?.diagnose(term.expressionModel.bindings, latex);
+    editor?.diagnose(sourceTermExpressionBindingCandidates(definition, term), latex);
     updateValidationStatus();
 }
 
@@ -4678,7 +4678,7 @@ function sourceTermExpressionBindingCandidates(definition, term) {
 }
 
 function normalizeSourceTermExpressionModel(definition, term, expressionModel = term.expressionModel) {
-    const bindings = sourceTermExpressionBindingCandidates(definition, term);
+    const candidates = sourceTermExpressionBindingCandidates(definition, term);
     const base = expressionModel ?? {
         latex: term.expression ?? '',
         output: { stateId: definition.states.find((state) => state.symbol === term.state)?.id ?? null },
@@ -4688,8 +4688,8 @@ function normalizeSourceTermExpressionModel(definition, term, expressionModel = 
     const output = definition.states.some((state) => state.id === base.output?.stateId)
         ? base.output
         : { stateId: definition.states[0]?.id ?? null };
-    const validation = validateEquationLatex(base.latex, bindings);
-    return { latex: base.latex ?? '', output, bindings, mathJson: validation.valid ? validation.mathJson : null };
+    const validation = validateEquationLatex(base.latex, candidates);
+    return { latex: base.latex ?? '', output, bindings: bindingsRead(candidates, validation), mathJson: validation.valid ? validation.mathJson : null };
 }
 
 function changeSourceTermModel(node, termId, mutate, describe = null) {
@@ -4906,8 +4906,9 @@ function renderSourceTermEditor(node, term) {
         sourceTermEquation.show(true);
         sourceTermEquation.load(term.expressionModel.latex);
         output.value = term.expressionModel.output.stateId ?? '';
-        sourceTermEquation.diagnose(term.expressionModel.bindings, term.expressionModel.latex);
-        sourceTermEquation.renderReferences(term.expressionModel.bindings);
+        const candidates = sourceTermExpressionBindingCandidates(definition, term);
+        sourceTermEquation.diagnose(candidates, term.expressionModel.latex);
+        sourceTermEquation.renderReferences(candidates);
     } else {
         sourceTermEquation.show(false);
         output.value = term.implementation.output?.stateId ?? '';
@@ -4939,7 +4940,7 @@ function previewSourceTermExpression(latex, origin) {
         () => cardEdit.changed(definition.title, `equation for ${cardEdit.stateName(definition.states.find((state) => state.symbol === term.state) ?? { symbol: term.state })}`));
     term.expressionModel = normalizeSourceTermExpressionModel(definition, term, { ...term.expressionModel, latex });
     term.expression = latex;
-    sourceTermEquation.diagnose(term.expressionModel.bindings, latex);
+    sourceTermEquation.diagnose(sourceTermExpressionBindingCandidates(definition, term), latex);
     updateValidationStatus();
 }
 
@@ -13811,6 +13812,7 @@ $('#parameterTuningRunSettings').addEventListener('click', () => openRunDialog()
 // and handed this project. Returns whether the window is there to be seen, as the main process answers once it is.
 async function openTwinWindow(log = null, { fresh = false } = {}) {
     if (activeResult) return false;
+    twinModelMissed = false;
     const opened = await window.engine.liveTwin.openWindow({
         document: serializeProjectDocument(), projectName: $('.documentTitle').textContent, projectPath: currentProjectPath, setup: projectTwinSetup,
         // A demonstration's model, opened as it ships and not saved as the person's own: picked again, it is opened afresh.
@@ -13821,6 +13823,8 @@ async function openTwinWindow(log = null, { fresh = false } = {}) {
     }).catch((error) => { console.error('The live twin\'s window could not be opened.', error); return false; });
     if (!opened) return false;
     twinWindowOpen = true;
+    // A change made while it was opening.
+    if (twinModelMissed) sendTwinModel();
     // A tutorial's "Open the live twin" is done by the window being brought up for it, not by one left open from before (minimized,
     // behind this window, or holding the project before), which the person may not see.
     if (tour.active) {
@@ -13893,15 +13897,24 @@ window.engine.liveTwin?.onRequest?.(async ({ id, action, payload }) => {
         window.engine.liveTwin.reply(id, null, error.message);
     }
 });
-// The model, handed to the twin window whenever it changes here (after a moment's quiet), for the twin to apply when asked.
+// The model, handed to the twin window, when one is open, whenever it changes here (after a moment's quiet), for the twin to
+// apply when asked. Handed over as text: the bridge to the other process copies an object value by value, which for a large
+// model (a robot with contact, 44 MB) held this window for half a minute at every change, a twin window open or not.
 let twinModelTimer = null;
+let twinModelSends = 0;
+function sendTwinModel() {
+    twinModelMissed = !twinWindowOpen;
+    if (!twinWindowOpen) return;
+    twinModelSends += 1;
+    window.engine.liveTwin.modelChanged(JSON.stringify(serializeProjectDocument()));
+}
 documentController.subscribe(() => {
     if (!window.engine.liveTwin?.modelChanged) return;
     clearTimeout(twinModelTimer);
-    twinModelTimer = setTimeout(() => window.engine.liveTwin.modelChanged(serializeProjectDocument()), 400);
+    twinModelTimer = setTimeout(sendTwinModel, 400);
 });
-// For the interaction tests: the twin setup the project keeps.
-window.__debugTwin = { setup: () => structuredClone(projectTwinSetup) };
+// For the interaction tests: the twin setup the project keeps, and how many times the model was handed to the twin window.
+window.__debugTwin = { setup: () => structuredClone(projectTwinSetup), modelSends: () => twinModelSends };
 // A demonstration's model is opened as it ships: nothing in it is the person's own work until they change the model, so it opens saved
 // (Save still asks where, since it has no file of its own), and what its twin keeps in it as it runs (its setup, layout and record) is
 // not counted as unsaved, so another demonstration can follow it without a prompt. Saved under a name, it is a project like any other.
@@ -18687,6 +18700,7 @@ const tutorialForkValues = new Map();
 // The live twin while a tutorial ran: whether its window is open, whether it was brought up since the tutorial started, and what it has
 // done (kept: it stops when its recording ends).
 let twinWindowOpen = false;
+let twinModelMissed = false; // The model changed with no twin window open to hand it to.
 const tutorialTwin = { windowShown: false, sawRunning: false, movesSeen: 0, sawAlarm: false, sawPlanTurn: false };
 // Whether a tutorial step is shown in the twin window now.
 let tutorialStepInTwin = false;

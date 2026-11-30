@@ -1023,9 +1023,9 @@ ipcMain.on('twinReply', (event, id, result, error) => {
     else request.resolve(result);
 });
 // The project's model, changed in the project window: handed to its twin window, which offers to apply it to the running twin.
-ipcMain.on('twinModelChanged', (event, document) => {
+ipcMain.on('twinModelChanged', (event, documentText) => {
     const twinWindow = projectWindowState.get(getWindowFromEvent(event))?.twinWindow;
-    if (twinWindow && !twinWindow.isDestroyed()) twinWindow.webContents.send('twinModelChanged', document);
+    if (twinWindow && !twinWindow.isDestroyed()) twinWindow.webContents.send('twinModelChanged', documentText);
 });
 // The twin's status (running, its moves, drifting past the warning), for the project window's toolbar chip.
 ipcMain.handle('twinStatus', (event, status) => {

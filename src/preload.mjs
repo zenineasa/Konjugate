@@ -328,7 +328,7 @@ contextBridge.exposeInMainWorld('engine', {
         // handed to the twin window when it changes.
         onRequest: (callback) => ipcRenderer.on('twinRequest', (_event, request) => callback(request)),
         reply: (id, result, error = null) => ipcRenderer.send('twinReply', id, result, error),
-        modelChanged: (document) => ipcRenderer.send('twinModelChanged', document),
+        modelChanged: (documentText) => ipcRenderer.send('twinModelChanged', documentText),
         onOpenConnections: (callback) => ipcRenderer.on('twinOpenConnections', () => callback()),
         onLoadDemoModel: (callback) => ipcRenderer.on('twinLoadDemoModel', (_event, variant) => callback(variant)),
         // A recording this twin made, read again to replay it, or shown in its folder.

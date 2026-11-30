@@ -7407,6 +7407,48 @@ export async function runInteractionTests(driver) {
     const twinEvents = (twin) => evaluate(twin, `[...document.querySelectorAll('#eventsList li')].map((item) => item.className + ': ' + item.innerText.replace(/\\s+/g, ' '))`);
     const setField = (handle, selector, value, kind = 'change') => evaluate(handle, `(() => { const field = document.querySelector(${JSON.stringify(selector)}); field.value = ${JSON.stringify(value)}; field.dispatchEvent(new Event('${kind}', { bubbles: true })); })()`);
 
+    // A robot with contact, 44 MB of equations, held its window for minutes: each of its hundreds of own parts was kept with a binding for
+    // each of its node's thousands of states, and the whole model was handed to the twin's process at every change, with no twin open.
+    await run('a node of many states and own parts is kept with the states its equations read, and the model goes to the twin only while its window is open', async () => {
+        const before = driver.allHandles();
+        await driver.simulateOsFileOpen(join(process.cwd(), 'examples', 'dataSources', 'simulatedTankRig.kjt'));
+        const opened = await driver.waitForNewHandle(before);
+        await waitFor(opened, `document.querySelectorAll('.node-label-container').length === 3`, 'The rig model did not load.');
+        const sends = () => evaluate(opened, `window.__debugTwin.modelSends()`);
+        const change = (name) => evaluate(opened, `(() => { const model = window.__debugProject.serialize(); model.nodes[0].name = ${JSON.stringify(name)}; return window.__debugProject.load(model, 'twinChanged.kjt'); })()`);
+        await change('Changed with no twin');
+        await new Promise((resolve) => setTimeout(resolve, 900));
+        assert.equal(await sends(), 0, 'With no twin window open, the model is handed to none.');
+        const twin = await openTwinWindow(opened);
+        await change('Changed with a twin');
+        await waitFor(opened, `window.__debugTwin.modelSends() > 0`, 'The change was not handed to the twin.', 5000);
+        await waitFor(twin, `document.body.textContent.includes('Changed with a twin')`, 'The twin does not show the change.', 5000);
+        await twin.close();
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        const sent = await sends();
+        await change('Changed after the twin');
+        await new Promise((resolve) => setTimeout(resolve, 900));
+        assert.equal(await sends(), sent, 'Once its window has closed, the model is handed to none again.');
+        // 400 states, 100 own parts each reading two of them.
+        const states = Array.from({ length: 400 }, (_, index) => ({ id: 1000 + index, name: `x${index}`, symbol: `x${index}`, initialValue: 0, unit: '' }));
+        const sourceTerms = Array.from({ length: 100 }, (_, index) => ({
+            id: 5000 + index, state: `x${index}`, parameters: [], expression: `\\mathrm{x${index + 100}}-\\mathrm{x${index}}`,
+            expressionModel: {
+                latex: `\\mathrm{x${index + 100}}-\\mathrm{x${index}}`, mathJson: ['Add', `x${index + 100}`, ['Negate', `x${index}`]], output: { stateId: 1000 + index },
+                bindings: [{ kind: 'state', stateId: 1100 + index, symbol: `x${index + 100}` }, { kind: 'state', stateId: 1000 + index, symbol: `x${index}` }]
+            }
+        }));
+        const many = { format: 'konjugate', version: 1, metadata: { units: 'SI' }, nodes: [{ id: 1, name: 'Many', type: 'custom', position: [0, 0, 0], states, sourceTerms, appearance: { type: 'primitive', shape: 'box', color: '#34727a' } }], edges: [], subsystems: [], edgeGroups: [], sharedParameters: [], runConfigurations: [] };
+        await evaluate(opened, `window.__debugProject.load(${JSON.stringify(many)}, 'manyStates.kjt')`);
+        // Said as a count and text, compared cheaply: a failing deepEqual of every binding is a diff of tens of thousands of lines, gigabytes.
+        const kept = await evaluate(opened, `(() => {
+            const read = window.__debugProject.serialize().nodes[0].sourceTerms.map((term) => term.expressionModel.bindings.filter(({ kind }) => kind === 'state').map(({ stateId }) => stateId));
+            return { count: read.flat().length, text: read.slice(0, 3).map((ids) => ids.slice(0, 5).join(' ')).join('; ') };
+        })()`);
+        assert.deepEqual(kept, { count: 200, text: '1000 1100; 1001 1101; 1002 1102' }, 'Each own part is kept with the two states it reads.');
+        await opened.close();
+    }, { skip: !driver.capabilities.multiWindow && 'opens its own windows; no web-edition equivalent' });
+
     await run('a data log runs as a live twin in its window: moves, forecasts, jumps, watched, estimated with its band, a sandbox and a draft scenario, and a refit', async () => {
         // Six hours of the rig with no noise: the heater on for two hours, off for one, on for two, then off; a reading a minute.
         const capacitance = 209000, heatLoss = 20, ambient = 293.15;

@@ -852,8 +852,9 @@ api.onContext(async (context) => {
 });
 
 // The project's model changed in the project window: the setup shows it, and a running twin offers it to the engineer.
-api.onModelChanged((model) => {
+api.onModelChanged((modelText) => {
     if (!state.context) return;
+    const model = JSON.parse(modelText);
     state.context = { ...state.context, document: model };
     renderModel();
     if (currentTwin()?.running) modelChanged(model);

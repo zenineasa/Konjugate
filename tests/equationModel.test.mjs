@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { latexForBinding, reconcileEquationBindings, validateEquationLatex } from '../src/equationModel.mjs';
+import { bindingsRead, latexForBinding, reconcileEquationBindings, validateEquationLatex } from '../src/equationModel.mjs';
 
 const source = { id: 1, states: [{ id: 2, symbol: 'temperature' }] };
 const target = { id: 3, states: [{ id: 4, symbol: 'temperature' }] };
@@ -170,4 +170,22 @@ test('the canvas reads e, pi, exp, fractions, roots and subtraction as operation
         assert.equal(validation.valid, true, `${latex}: ${validation.errors.join(' ')}`);
         assert.deepEqual(validation.mathJson, mathJson, latex);
     }
+});
+
+test('a node\'s own part is kept with the states its equation reads, its own parameters and the time, not its node\'s every state', () => {
+    const states = Array.from({ length: 2000 }, (_, index) => ({ kind: 'state', stateId: index + 1, symbol: `x${index}`, label: `x${index}` }));
+    const others = [{ kind: 'parameter', parameterId: 9000, symbol: 'k', label: 'k' }, { kind: 'parameter', parameterId: 9001, symbol: 'unused', label: 'unused' }, { kind: 'time', symbol: 't', label: 't (time)' }];
+    const candidates = [...states, ...others];
+    const latex = 'k\\cdot\\left(\\mathrm{x7}-\\mathrm{x1999}\\right)';
+    const validation = validateEquationLatex(latex, candidates);
+    assert.equal(validation.valid, true, validation.errors.join(' '));
+    const kept = bindingsRead(candidates, validation);
+    assert.deepEqual(kept, [states[7], states[1999], ...others]);
+    // Read back with only those, it is the same expression.
+    assert.deepEqual(validateEquationLatex(latex, kept).mathJson, validation.mathJson);
+    // A state and a parameter of one name are both kept, in the order they were offered.
+    const named = [{ kind: 'state', stateId: 1, symbol: 'k' }, { kind: 'state', stateId: 2, symbol: 'y' }, { kind: 'parameter', parameterId: 3, symbol: 'k' }];
+    assert.deepEqual(bindingsRead(named, validateEquationLatex('k', named)), [named[0], named[2]]);
+    // One that does not parse, or is empty, keeps its parameters and the time.
+    assert.deepEqual(bindingsRead(candidates, validateEquationLatex('', candidates)), others);
 });

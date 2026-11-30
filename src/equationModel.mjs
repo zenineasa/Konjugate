@@ -39,6 +39,20 @@ export function timeBinding(usedSymbols = new Set(), preferred = 't') {
     return { kind: 'time', symbol, label: `${symbol} (time)` };
 }
 
+// The bindings a node's own part is kept with: those of `candidates` (every state of its node, its own parameters and the
+// time) that are not a state, and the states its equation (`validation`, validateEquationLatex's answer) reads. A node of
+// thousands of states with hundreds of own parts (a robot with contact) would otherwise be written, at every validation and
+// save, with millions of bindings nothing reads.
+export function bindingsRead(candidates, validation) {
+    const read = new Set(validation.symbols);
+    const visit = (expression) => {
+        if (typeof expression === 'string') read.add(expression);
+        else if (Array.isArray(expression)) expression.slice(1).forEach(visit);
+    };
+    visit(validation.mathJson);
+    return candidates.filter((binding) => binding.kind !== 'state' || read.has(binding.symbol));
+}
+
 export function reconcileEquationBindings(existing = [], sourceNode, targetNode, parameters = []) {
     const previous = new Map(existing.map((binding) => [bindingKey(binding), binding]));
     const used = new Set();

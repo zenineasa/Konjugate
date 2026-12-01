@@ -195,6 +195,52 @@ export function openRoom(run) {
 }
 let waitTimer = null;
 
+// ---- What is drawn, and when (docs/proposals/twinFollowedStates.md, "Drawing it") ------------------------------------------------
+// Only what is in view is drawn: a strip, an input or a row out of view is drawn when it comes into view. And a move that comes while
+// the last drawing is still fresh waits for the next, so a burst of moves (a recording played fast, a twin catching up) is drawn once,
+// and the window is never kept drawing more than about half the time.
+const inView = new WeakSet();
+const seen = new IntersectionObserver((entries) => {
+    let entered = false;
+    for (const entry of entries) {
+        entry.target.dataset.seen = 'true';
+        if (entry.isIntersecting) {
+            entered ||= !inView.has(entry.target) && entry.target.dataset.stale === 'true';
+            inView.add(entry.target);
+        } else inView.delete(entry.target);
+    }
+    if (entered) scheduleView();
+}, { rootMargin: '200px 0px' });
+const watchView = (element) => {
+    if (!element) return;
+    element.dataset.stale = 'true';
+    seen.observe(element);
+};
+// Whether to draw an element now: it is in view, or not yet known not to be; one that is not is drawn when it comes into view.
+const drawNow = (element) => {
+    if (inView.has(element) || element.dataset.seen !== 'true') {
+        element.dataset.stale = 'false';
+        return true;
+    }
+    element.dataset.stale = 'true';
+    return false;
+};
+let viewTimer = null;
+let lastDrawn = { at: -Infinity, took: 0 };
+function scheduleView() {
+    if (viewTimer !== null) return;
+    const wait = Math.max(0, lastDrawn.at + Math.min(1000, 1.5 * lastDrawn.took) - performance.now());
+    // Drawn at once while the window keeps up; only moves that come faster than it draws wait, and are drawn together.
+    if (wait === 0) {
+        renderView();
+        return;
+    }
+    viewTimer = setTimeout(() => requestAnimationFrame(() => {
+        viewTimer = null;
+        renderView();
+    }), wait);
+}
+
 export function closeRoom() {
     $('#room').hidden = true;
     $('#setup').hidden = false;
@@ -343,6 +389,7 @@ function buildTiles() {
             moveTile(event.dataTransfer.getData('text/plain'), tile.name);
         });
         tile.element = section;
+        watchView(section);
         return section;
     }));
     for (const tile of twin.tiles) if (hidden.includes(tile.name)) tile.element = null;
@@ -448,6 +495,17 @@ function visibleTime(cycle) {
     return { start, end, ...unit };
 }
 
+// The stretch of the model a move added after the one before it ended (`previousNow`), as its move ran it: kept with the move once made,
+// since every drawing of every strip goes through every move held.
+function stretchOf(tile, item, previousNow) {
+    item.stretches ??= {};
+    const kept = item.stretches[tile.signal];
+    if (kept && kept.after === previousNow) return kept.rows;
+    const rows = (item.window[tile.signal] ?? []).filter((row) => row.time >= previousNow - 1e-9 && row.time <= item.now + 1e-9);
+    item.stretches[tile.signal] = { after: previousNow, rows };
+    return rows;
+}
+
 function drawTile(tile, cycle, past, time = visibleTime(cycle)) {
     if (!tile.element) return;
     $('.tileWaiting', tile.element)?.remove();
@@ -482,7 +540,7 @@ function drawTile(tile, cycle, past, time = visibleTime(cycle)) {
     const honesty = tile.estimated ? bandOf(tile, upTo) : null;
     if (honesty) facts.append(element('span', { className: `state ${honesty.word === 'honest' ? '' : 'lean'}`, textContent: honesty.text, title: honesty.title }));
     if (warnsAt && !alarm && !leaning) facts.append(element('span', { textContent: `warns at ${warnsAt}`, title: `When the jumps keep to one side by more than ${warnsAt}, on average a move, the room warns of a drift` }));
-    if (!globalThis.Plotly) return;
+    if (!globalThis.Plotly || !drawNow(tile.element)) return;
     // Only what is in the span is drawn (a little before it too, so a line enters from the edge): the plot stays readable, and quick.
     const from = time.start - (time.end - time.start) * 0.02;
     const inSpan = (points) => points.filter((point) => point.time >= from);
@@ -503,7 +561,11 @@ function drawTile(tile, cycle, past, time = visibleTime(cycle)) {
     for (const item of twin.cycles) {
         if (item.refit && Number.isFinite(previousNow) && item.index <= cycle.index && previousNow >= from) changes.push(previousNow);
         if (item.index >= cycle.index) break;
-        const added = (item.window[tile.signal] ?? []).filter((row) => row.time >= previousNow - 1e-9 && row.time <= item.now + 1e-9 && row.time >= from);
+        if (item.now < from) {
+            previousNow = item.now;
+            continue;
+        }
+        const added = stretchOf(tile, item, previousNow).filter((row) => row.time >= from);
         // The first move with new values ran its window again with them, so where its stretch starts the model is where those values
         // put it, not where the old ones had: a different run, not a jump in the temperature. The line breaks there, at the marker,
         // rather than drawing a cliff no system could make.
@@ -632,6 +694,7 @@ function renderInputs() {
             element('div', { className: 'plot' }));
         row.dataset.signal = input.signal;
         input.element = row;
+        watchView(row);
         return row;
     }));
 }
@@ -657,7 +720,7 @@ function drawInputs(cycle, time = visibleTime(cycle)) {
         if (projection?.held) kind.textContent += `, held at its limits for ${Math.max(1, Math.round(100 * projection.held.share))}% of it`;
         kind.classList.toggle('held', Boolean(projection?.held));
         kind.title = projection?.reason ?? '';
-        if (!globalThis.Plotly || !readings.length) continue;
+        if (!globalThis.Plotly || !readings.length || !drawNow(input.element)) continue;
         // Within the span, the value held from before it starting at its edge, and the last value held up to now, so a step is drawn
         // to the present.
         const before = readings.filter(([at]) => at < time.start).at(-1);
@@ -738,7 +801,18 @@ const everyFew = (points, count) => (points.length <= count ? points : Array.fro
 
 function drawInferred(cycle) {
     const upTo = (map) => [...map].filter(([time]) => time <= cycle.now + 1e-9).sort((a, b) => a[0] - b[0]);
-    const row = ({ name, kind, unit, history, spreads }) => {
+    // Each row is kept and filled again in place, and only while it is in view: one out of view is filled when it comes into view.
+    twin.inferredRows ??= new Map();
+    const row = ({ key, name, kind, unit, history, spreads }) => {
+        let made = twin.inferredRows.get(key);
+        if (!made) {
+            made = element('div', { className: 'inferredRow' });
+            made.setAttribute('role', 'row');
+            twin.inferredRows.set(key, made);
+            watchView(made);
+        }
+        if (!history.size || [...history.keys()].every((time) => time > cycle.now + 1e-9)) return null;
+        if (!drawNow(made)) return made;
         const shownAs = displayOf(unit);
         const raw = upTo(history);
         const points = raw.map(([time, value]) => [time, shownAs.at(value)]);
@@ -759,27 +833,34 @@ function drawInferred(cycle) {
         const units = shownAs.unit ? ` ${shownAs.unit}` : '';
         const number = element('div', { className: 'number', textContent: `${readable(latest)}${units}` });
         if (Number.isFinite(spread) && spread > 0) number.append(element('small', { textContent: ` ±${brief(spread)}` }));
-        const made = element('div', { className: 'inferredRow' },
+        made.replaceChildren(
             element('div', {}, element('strong', { textContent: name }), element('small', { textContent: kind })),
             number,
             element('span', { className: `trend ${trend.kind}`, textContent: trend.word, title: trend.said ?? (Number.isFinite(trend.change) ? `${trend.change > 0 ? '+' : ''}${shown(shownAs.by(trend.change))}${units} over the last ${dataClock(trend.span)}` : '') }),
             // Drawn at least four times the least movement the word counts (in the model's units; °C and K differ by an offset only), so a
             // slab that warmed a tenth of a degree, "steady", does not bend across the whole line.
             sparkline(everyFew(shownHistory, 120).map(([, value]) => shownAs.at(value)), undefined, { minSpan: 4 * trendFloor(shownHistory) }));
-        made.setAttribute('role', 'row');
         return made;
     };
     const rows = [
-        ...[...twin.tracked.values()].map((entry) => row({ ...entry, kind: 'a parameter, tracked' })),
-        ...[...twin.inferred.values()].filter((entry) => entry.lastSeen === twin.cycles.at(-1)?.index || cycle !== twin.cycles.at(-1))
-            .map((entry) => row({ ...entry, name: entry.target?.label ?? 'A state', kind: entry.spreads.size ? 'estimated' : 'carried by the model', unit: entry.target?.unit ?? '' }))
+        ...[...twin.tracked].map(([parameterId, entry]) => row({ ...entry, key: `p${parameterId}`, kind: 'a parameter, tracked' })),
+        ...[...twin.inferred].filter(([, entry]) => entry.lastSeen === twin.cycles.at(-1)?.index || cycle !== twin.cycles.at(-1))
+            .map(([stateId, entry]) => row({ ...entry, key: `s${stateId}`, name: entry.target?.label ?? 'A state', kind: entry.spreads.size ? 'estimated' : 'carried by the model', unit: entry.target?.unit ?? '' }))
     ].filter(Boolean);
-    $('#inferredRows').replaceChildren(...(rows.length ? rows : [element('p', { className: 'empty', textContent: 'Every state is measured: there is nothing left to infer.' })]));
+    const list = $('#inferredRows');
+    const wanted = rows.length ? rows : [twin.inferredEmpty ??= element('p', { className: 'empty', textContent: 'Every state is measured: there is nothing left to infer.' })];
+    // Put in order only when what is listed changed: moving a row makes the browser lay the list out again.
+    if (wanted.length !== list.children.length || wanted.some((made, index) => list.children[index] !== made)) list.replaceChildren(...wanted);
 }
 
 // ---- Time: following now, or a move scrubbed back to ------------------------------------------------------------------------------
 function renderView() {
+    if (viewTimer !== null) {
+        clearTimeout(viewTimer);
+        viewTimer = null;
+    }
     if (!twin?.cycles.length) return;
+    const started = performance.now();
     const following = twin.view === null;
     const cycle = following ? twin.cycles.at(-1) : twin.cycles[twin.view];
     const behind = twin.cycles.length - 1 - twin.cycles.indexOf(cycle);
@@ -802,6 +883,7 @@ function renderView() {
     $('#legendTried').hidden = !twin.sandbox || !following;
     drawInferred(cycle);
     askOlder();
+    lastDrawn = { at: performance.now(), took: performance.now() - started };
 }
 
 // ---- Events ----------------------------------------------------------------------------------------------------------------------
@@ -1023,9 +1105,12 @@ export function handleEvent(update) {
             : narrow.length ? `The model keeps to the readings, but more of ${narrow.map((tile) => tile.target?.label ?? tile.signal).join(', ')}'s readings fall outside the twin's band than an honest band lets through: it is surer than it should be`
             : 'Every measured signal is in step';
         cycleEvents(cycle, stats);
-        if (twin.view === null) renderView();
-        else {
-            $('#timeScrub').max = String(twin.cycles.length - 1);
+        // The moves that may be looked back at, kept current whether or not this move is drawn yet.
+        $('#timeScrub').max = String(twin.cycles.length - 1);
+        if (twin.view === null) {
+            $('#timeScrub').value = String(twin.cycles.length - 1);
+            scheduleView();
+        } else {
             $('#timeLabel').textContent = `${dataTime(twin.cycles[twin.view].now)} · ${plural(twin.cycles.length - 1 - twin.view, 'move')} ago`;
         }
         engineerCycle(twin, cycle);
@@ -1045,6 +1130,8 @@ export function handleEvent(update) {
         $('#roomStatus').textContent = update.message;
         addEvent('info', update.message);
     } else if (update.type === 'ended') {
+        // A move still waiting to be drawn is drawn now: the end is seen as it is.
+        if (viewTimer !== null) renderView();
         twin.running = false;
         twin.ended = update.reason;
         twin.recordedTo = update.recordedTo ?? null;
@@ -1068,6 +1155,7 @@ export function handleEvent(update) {
         engineerCycle(twin, null);
         reportStatus();
     } else if (update.type === 'error') {
+        if (viewTimer !== null) renderView();
         twin.running = false;
         twin.failed = update.message;
         $('#healthTwin').className = 'healthItem bad';

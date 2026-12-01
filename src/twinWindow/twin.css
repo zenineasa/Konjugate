@@ -420,3 +420,14 @@ input[type="number"] { font-variant-numeric: tabular-nums; }
 .forecastRow .forecastZoneLabel { grid-column: 1; color: var(--muted); }
 .forecastRow [hidden] { display: none; }
 .engineer .field.check { display: flex; gap: 6px; align-items: center; }
+
+/* What else to follow (follow.mjs). */
+.followLine { display: flex; gap: 12px; align-items: center; }
+.followPicker { margin-top: 10px; }
+.followRows { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 2px 14px; max-height: 340px; overflow: auto; padding: 6px 2px; }
+.followRow { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; cursor: pointer; }
+.followRow small { color: var(--muted); }
+.followRows > .status { grid-column: 1 / -1; }
+.followDialog { width: min(760px, calc(100vw - 32px)); }
+.followDialog footer { display: flex; gap: 8px; justify-content: flex-end; }
+.inlineButton { margin-left: 8px; padding: 1px 8px; font-size: 11.5px; text-transform: none; letter-spacing: 0; }

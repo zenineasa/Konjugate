@@ -134,3 +134,32 @@ test('how late a reading may come and still be applied is kept when it says some
     assert.deepEqual(late({ mode: 'within', seconds: 90 }), { mode: 'within', seconds: 90 });
     for (const given of [undefined, null, {}, { mode: 'automatic' }, { mode: 'within' }, { mode: 'within', seconds: 0 }, { mode: 'within', seconds: '90' }]) assert.equal(late(given), undefined);
 });
+
+test('what else a twin follows: all up to the threshold, none past it, and a choice kept as made', async () => {
+    const { followedStateIds, followThreshold, statesWithoutSensor } = await import('../src/twinSetup.mjs');
+    const few = Array.from({ length: followThreshold }, (_, index) => index + 1);
+    const many = Array.from({ length: followThreshold + 1 }, (_, index) => index + 1);
+    assert.deepEqual(followedStateIds(few, undefined), few);
+    assert.deepEqual(followedStateIds(many, undefined), []);
+    assert.deepEqual(followedStateIds(many, [5, 2, 99]), [2, 5], 'In the model\'s order, and only states it has.');
+    assert.deepEqual(followedStateIds(few, []), [], 'None, chosen.');
+    // Kept with the setup: an empty choice is a choice; what is not a list of ids is no choice.
+    const setup = (follow) => normalizeTwinSetup({ source: { kind: 'push' }, mapping: [], live: { follow } })?.live.follow;
+    assert.deepEqual(setup([]), []);
+    assert.deepEqual(setup([3, 3, 4, -1, 'x']), [3, 4]);
+    assert.equal(setup('all'), undefined);
+    // The states without a sensor: not the measured ones, nor one an input sets outright.
+    const document = {
+        sharedParameters: [{ id: 50, name: 'Outdoor', symbol: 'outdoor', value: 0, unit: 'K' }],
+        nodes: [
+            { id: 1, name: 'Room', states: [{ id: 2, name: 'Air', symbol: 'air', initialValue: 290, unit: 'K' }] },
+            { id: 3, name: 'Slab', states: [{ id: 4, name: 'Core', symbol: 'core', initialValue: 290, unit: 'K' }] },
+            { id: 5, name: 'Weather', states: [{ id: 6, name: 'Air', symbol: 'outside', initialValue: 280, unit: 'K' }],
+                sourceTerms: [{ id: 7, state: 'outside', expression: 'outdoor', setsValue: true, parameters: [{ id: 8, name: 'Outdoor', symbol: 'outdoor', value: 0, unit: 'K', sharedParameterId: 50 }],
+                    expressionModel: { latex: '\\mathrm{outdoor}', mathJson: 'outdoor', output: { stateId: 6 }, bindings: [{ kind: 'parameter', parameterId: 8, symbol: 'outdoor' }] } }] }
+        ],
+        edges: []
+    };
+    assert.deepEqual(statesWithoutSensor(document, { outputs: [2], inputs: [50] }), [4]);
+    assert.deepEqual(statesWithoutSensor(document, { outputs: [2] }), [4, 6]);
+});

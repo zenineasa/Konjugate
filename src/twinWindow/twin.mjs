@@ -18,6 +18,8 @@ import { unitConversion } from '../units.mjs';
 import { $, $$, cleanError, formatSpan, shown, sparkline, timingText } from './common.mjs';
 import { abandonRoom, addEvent, closeRoom, closeTileMenu, currentTwin, handleEvent, initRoom, modelChanged, openRoom, openTileMenu } from './room.mjs';
 import { initEngineer } from './engineer.mjs';
+import { followCandidates, followPicker, followSummary, openFollowDialog } from './follow.mjs';
+import { followedStateIds } from '../twinSetup.mjs';
 
 const api = window.twin;
 const confident = 0.75;
@@ -30,6 +32,7 @@ const state = {
     rows: [],           // one per signal: { signal, name, role, target, conversion, suggestion }
     log: null,          // a data log chosen or played: { content, header, observations, fileName, path, speed, logger }
     memory: {},
+    follow: undefined,  // the states without a sensor chosen to be followed (live.follow), or undefined for none chosen
     saved: null         // the setup as the project keeps it: its source, mapping, the twin's settings, the room's layout and record
 };
 
@@ -304,6 +307,7 @@ function offerSignals(signals) {
     });
     state.carry = null;
     $('#stepMapping').hidden = false;
+    $('#stepFollow').hidden = false;
     renderRows();
     $('#stepMapping').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
@@ -314,6 +318,39 @@ function conversionFor(row, target) {
     const found = unitConversion(row.signal.unit, target.unit);
     return found.error || found.identity ? null : { scale: found.scale, offset: found.offset, from: found.from, to: found.to, note: found.note ?? null };
 }
+
+// ---- Step 4: what else to follow (follow.mjs) ---------------------------------------------------------------------------------------
+function renderFollow() {
+    const candidates = followCandidates(state.context.document, state.candidates, state.rows);
+    $('#followSummary').textContent = followSummary(candidates, state.follow);
+    $('#followChange').hidden = !candidates.length;
+    if ($('#followPicker').hidden) return;
+    const chosen = new Set(followedStateIds(candidates.map((candidate) => candidate.id), state.follow));
+    followPicker({ search: $('#followSearch'), rows: $('#followRows'), count: $('#followCount'), all: $('#followAll'), none: $('#followNone') }, {
+        candidates, chosen,
+        onChange: () => {
+            state.follow = candidates.map((candidate) => candidate.id).filter((id) => chosen.has(id));
+            $('#followSummary').textContent = followSummary(candidates, state.follow);
+        }
+    });
+}
+$('#followChange').addEventListener('click', () => {
+    $('#followPicker').hidden = !$('#followPicker').hidden;
+    $('#followChange').textContent = $('#followPicker').hidden ? 'Change' : 'Done';
+    renderFollow();
+});
+// While the twin runs: the engine starts again from the latest move with the states chosen, and the choice is kept with the setup.
+$('#inferredChange').addEventListener('click', () => {
+    openFollowDialog({
+        candidates: followCandidates(state.context.document, state.candidates, state.rows), follow: state.follow,
+        apply: async (ids) => {
+            if (currentTwin()?.running) await api.liveTwin.setFollow(ids);
+            state.follow = ids;
+            await saveSetup(currentSetup());
+            addEvent('info', 'What the twin follows changed', followSummary(followCandidates(state.context.document, state.candidates, state.rows), ids));
+        }
+    });
+});
 
 function renderRows() {
     const filter = $('#mappingSearch').value.trim().toLowerCase();
@@ -423,6 +460,7 @@ function renderRows() {
     $('#openRoom').disabled = measured.length === 0;
     $('#setupStatus').className = 'status';
     $('#setupStatus').textContent = measured.length ? '' : 'Map at least one measured signal to a state, so there is something to compare.';
+    renderFollow();
 }
 
 function applySuggestion(row) {
@@ -469,7 +507,7 @@ function currentSetup() {
             source: row.signal.id, name: row.name, role: row.target ? row.role : null, target: row.target ? { kind: row.target.kind, id: row.target.id } : null,
             unit: row.signal.unit ?? '', conversion: row.conversion ? { scale: row.conversion.scale, offset: row.conversion.offset } : null
         })),
-        live: { ...(state.saved?.live ?? {}), speed: state.log?.speed ?? 'follow' }
+        live: { ...(state.saved?.live ?? {}), speed: state.log?.speed ?? 'follow', follow: state.follow }
     });
 }
 
@@ -537,6 +575,7 @@ function buildRun(setup) {
         estimator: { members: live.members, parameters: trackable, drift: Object.fromEntries(Object.entries(live.drift ?? {}).map(([id, value]) => [Number(id), value])), inputUncertainty: live.inputUncertainty !== false },
         alertAt: live.alert > 0 && tolerances[first.signal] > 0 ? live.alert / tolerances[first.signal] : null,
         ...(live.late ? { late: { ...live.late } } : {}),
+        ...(live.follow ? { follow: [...live.follow] } : {}),
         ...(fromReadings ? { timingFromReadings: fromReadings } : {}),
         // How each input is carried past now in the forecast (src/inputForecast.mjs): held, unless the engineer chose otherwise.
         inputForecasts: Object.fromEntries(Object.entries(live.inputs ?? {}).map(([name, { forecast, ...spans }]) => [name, { choice: forecast, ...spans }]))
@@ -821,6 +860,7 @@ api.onContext(async (context) => {
     const sameProject = !context.fresh && state.context && context.projectPath === state.context.projectPath && context.projectName === state.context.projectName;
     state.context = context;
     state.saved = normalizeTwinSetup(context.setup) ?? (sameProject ? state.saved : null);
+    state.follow = state.saved?.live?.follow;
     state.memory = await api.memory.get().catch(() => ({}));
     renderModel();
     // A twin in its room is left as it is; one that has stopped, its room left for the setup (a demonstration picked again), is not in

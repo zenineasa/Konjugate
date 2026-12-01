@@ -46,6 +46,7 @@ contextBridge.exposeInMainWorld('twin', Object.freeze({
         applyModel: (document) => ipcRenderer.invoke('liveTwinApplyModel', document),
         applyLate: () => ipcRenderer.invoke('liveTwinApplyLate'),
         setAlert: (alertAt) => ipcRenderer.invoke('liveTwinSetAlert', alertAt),
+        setFollow: (follow) => ipcRenderer.invoke('liveTwinSetFollow', follow),
         refitPlan: () => ipcRenderer.invoke('liveTwinRefitPlan'),
         applyRefit: (values, cycle) => ipcRenderer.invoke('liveTwinApplyRefit', values, cycle),
         detach: () => ipcRenderer.invoke('liveTwinDetach'),

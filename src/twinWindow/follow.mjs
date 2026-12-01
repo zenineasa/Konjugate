@@ -1,0 +1,100 @@
+/* Copyright © 2026 Zenin Easa Panthakkalakath */
+
+// What else the twin follows (docs/proposals/twinFollowedStates.md, step 4): of the states no sensor measures, those shown as it runs. Up to
+// followThreshold of them are followed until a choice is made, and none past it. Chosen in the setup's fourth step and, while the twin runs,
+// from the room's **What the twin infers**; kept with the setup as `live.follow`. The twin computes every state either way.
+
+import { followedStateIds, followThreshold, statesWithoutSensor } from '../twinSetup.mjs';
+import { $ } from './common.mjs';
+
+// The most rows a list draws at once; the rest are found by searching.
+const mostRows = 200;
+
+// The states that may be followed: { id, label, unit }, in the model's order.
+export function followCandidates(document, candidates, rows) {
+    const mapped = rows.filter((row) => row.target);
+    const ids = statesWithoutSensor(document, {
+        outputs: mapped.filter((row) => row.role === 'output' && row.target.kind === 'state').map((row) => row.target.id),
+        inputs: mapped.filter((row) => row.role === 'input' && row.target.kind === 'parameter').map((row) => row.target.id)
+    });
+    const byId = new Map(candidates.filter((candidate) => candidate.kind === 'state').map((candidate) => [candidate.id, candidate]));
+    return ids.map((id) => ({ id, label: byId.get(id)?.label ?? `State ${id}`, unit: byId.get(id)?.unit ?? '' }));
+}
+
+// In words: what is followed of those that may be.
+export function followSummary(candidates, follow) {
+    const count = candidates.length;
+    if (!count) return 'Every state has a sensor: there is nothing else to follow.';
+    const followed = followedStateIds(candidates.map((candidate) => candidate.id), follow).length;
+    const states = (number) => `${number.toLocaleString('en')} state${number === 1 ? '' : 's'}`;
+    if (!Array.isArray(follow)) {
+        return count <= followThreshold
+            ? `All ${states(count)} without a sensor are followed.`
+            : `${states(count)} have no sensor. None is followed yet: add the few you want to see, or none.`;
+    }
+    if (followed === count) return `All ${states(count)} without a sensor are followed.`;
+    return followed ? `${states(followed)} of ${count.toLocaleString('en')} without a sensor followed.` : `${states(count)} have no sensor; none is followed.`;
+}
+
+// A list to choose from, searched by name: each state a row with a box. `chosen` a Set of ids, changed in place; `onChange` told after.
+export function followPicker({ search, rows, count, all, none }, { candidates, chosen, onChange = () => {} }) {
+    const render = () => {
+        const words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+        const matching = candidates.filter((candidate) => words.every((word) => candidate.label.toLowerCase().includes(word)));
+        const items = matching.slice(0, mostRows).map((candidate) => {
+            const box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: chosen.has(candidate.id) });
+            box.dataset.stateId = String(candidate.id);
+            box.addEventListener('change', () => {
+                if (box.checked) chosen.add(candidate.id);
+                else chosen.delete(candidate.id);
+                say();
+                onChange();
+            });
+            const label = document.createElement('label');
+            label.className = 'followRow';
+            label.append(box, Object.assign(document.createElement('span'), { textContent: candidate.label }));
+            if (candidate.unit) label.append(Object.assign(document.createElement('small'), { textContent: candidate.unit }));
+            return label;
+        });
+        if (matching.length > mostRows) items.push(Object.assign(document.createElement('p'), { className: 'status', textContent: `${(matching.length - mostRows).toLocaleString('en')} more: search to find them.` }));
+        if (!matching.length) items.push(Object.assign(document.createElement('p'), { className: 'status', textContent: 'No state without a sensor matches.' }));
+        rows.replaceChildren(...items);
+        say();
+        return matching;
+    };
+    const say = () => { count.textContent = `${chosen.size.toLocaleString('en')} of ${candidates.length.toLocaleString('en')} followed`; };
+    search.oninput = render;
+    all.onclick = () => {
+        for (const candidate of render()) chosen.add(candidate.id);
+        render();
+        onChange();
+    };
+    none.onclick = () => {
+        chosen.clear();
+        render();
+        onChange();
+    };
+    render();
+}
+
+// The room's: what is followed, changed while the twin runs. `apply(ids)` is given the choice; resolves once it is in.
+export function openFollowDialog({ candidates, follow, apply }) {
+    const dialog = $('#followDialog');
+    const chosen = new Set(followedStateIds(candidates.map((candidate) => candidate.id), follow));
+    $('#followDialogSearch').value = '';
+    $('#followDialogStatus').textContent = '';
+    followPicker({ search: $('#followDialogSearch'), rows: $('#followDialogRows'), count: $('#followDialogCount'), all: $('#followDialogAll'), none: $('#followDialogNone') }, { candidates, chosen });
+    $('#followDialogApply').onclick = async () => {
+        $('#followDialogApply').disabled = true;
+        $('#followDialogStatus').textContent = 'Starting the twin\'s engine again from the latest move…';
+        try {
+            await apply(candidates.map((candidate) => candidate.id).filter((id) => chosen.has(id)));
+            dialog.close();
+        } catch (error) {
+            $('#followDialogStatus').textContent = `It was not changed: ${error.message}`;
+        } finally {
+            $('#followDialogApply').disabled = false;
+        }
+    };
+    dialog.showModal();
+}

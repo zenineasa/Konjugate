@@ -41,7 +41,8 @@ export function inputChanges(readings, most = 400) {
     return thinned(changes, most);
 }
 
-export function cycleEvent(cycle, stats) {
+// `shown`: the states followed, of those the cycle has (it has those the twin needs for itself as well); all of them when not given.
+export function cycleEvent(cycle, stats, shown = null) {
     return {
         type: 'cycle',
         cycle: {
@@ -59,7 +60,7 @@ export function cycleEvent(cycle, stats) {
             // What the twin infers of the states no sensor measures: each one's course from the anchor to the horizon, thinned, the
             // window and the forecast each on its own so the value at now is sent exactly, not read between two points either side of a
             // step.
-            inferred: Object.fromEntries(Object.entries(cycle.inferred ?? {}).map(([stateId, series]) => [stateId, [
+            inferred: Object.fromEntries(Object.entries(cycle.inferred ?? {}).filter(([stateId]) => !shown || shown.has(Number(stateId))).map(([stateId, series]) => [stateId, [
                 ...thinned(series.filter((point) => point.time <= cycle.now + 1e-9), 50),
                 ...thinned(series.filter((point) => point.time > cycle.now + 1e-9), 30)
             ]]))
@@ -144,7 +145,7 @@ export class LiveTwin {
                 // Only the latest move is looked into here (what each move made is sent to the window as it is made).
                 // What is let go of is in its record; a recording plays at its own pace, and readings that come late are judged by it.
                 detailedMoves: 2, keepMoves: 500, arrivalSpeed: Number.isFinite(source.speed) ? source.speed : 1, ...settings, ...timing, header, engineOptions, keepUp: settings.keepUp ?? (source.kind !== 'recording' || Number.isFinite(source.speed ?? Infinity)),
-                onCycle: (cycle) => { this.#onEvent(cycleEvent(cycle, this.#session.stats())); },
+                onCycle: (cycle) => { this.#onEvent(cycleEvent(cycle, this.#session.stats(), new Set(this.#session.followedStateIds))); },
                 // A move that fails (the engine refused a command, or stopped) stops the twin and says why, as soon as it happens.
                 onFailure: (error) => this.#fail(error)
             });
@@ -313,6 +314,12 @@ export class LiveTwin {
     // What came later than is applied, applied with the next move all the same; false when there is nothing.
     applyLate() {
         return this.#session?.applyLateReadings() ?? false;
+    }
+
+    // What is followed besides the measured states, changed while the twin runs (src/windowSession.mjs, setFollow): the ids followed.
+    async setFollow(follow) {
+        if (!this.#session) throw new Error('The live twin has not started yet.');
+        return this.#session.setFollow(follow);
     }
 
     // The warning changed while the twin runs: a multiple of the first measured signal's tolerance, or null for none.

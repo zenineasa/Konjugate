@@ -20,9 +20,9 @@
 // reaches neither the live session nor its record.
 
 import { EngineSession, EngineSessionError } from './engineSession.mjs';
-import { followableStates, forecastChoices, heldAt, pastChoices, projectInput, projectionError, statesSetByInputs } from './inputForecast.mjs';
-import { timingProblem } from './twinSetup.mjs';
-import { interpolate, replayTargets, ReplayError } from './dataLogReplay.mjs';
+import { followableStates, forecastChoices, heldAt, pastChoices, projectInput, projectionError } from './inputForecast.mjs';
+import { followedStateIds, statesWithoutSensor, timingProblem } from './twinSetup.mjs';
+import { interpolate, ReplayError } from './dataLogReplay.mjs';
 import { fitPlanFromLog } from './dataLogFit.mjs';
 import { countBefore, countUpTo, ReadingSeries } from './readingSeries.mjs';
 import { analyse, ensembleStatistics, explainedShareTogether, initialEnsemble, perturb, quantile, readingNoise, seededNormal } from './stateEstimator.mjs';
@@ -132,7 +132,9 @@ export class WindowSession {
     // its epoch); `state` the id of the state the input follows past now with 'model', a controller in the model, which the forecast
     // starts from the input's last reading. With the estimator, each member forecasts with each input moved by a draw of how far its
     // forecasts have been off (its score), so the band takes in what the inputs may do (`estimator.inputUncertainty`, on by default).
-    constructor({ document, header, mapping, window, stride, horizon, timeStep, tolerances = {}, engineOptions, onCycle = null, onFailure = null, trendCycles = 6, alertAt = null, keepUp = false, maxBehind = 3, corrections = {}, estimator = {}, inputForecasts = {}, detailedMoves = Infinity, record = null, keepMoves = Infinity, late = {}, arrivalSpeed = 1 }) {
+    // follow: the ids of the states without a sensor to report and show (src/twinSetup.mjs, followedStateIds); not given, all of them up to
+    // followThreshold, and none past it. Changed while running with setFollow.
+    constructor({ document, follow, header, mapping, window, stride, horizon, timeStep, tolerances = {}, engineOptions, onCycle = null, onFailure = null, trendCycles = 6, alertAt = null, keepUp = false, maxBehind = 3, corrections = {}, estimator = {}, inputForecasts = {}, detailedMoves = Infinity, record = null, keepMoves = Infinity, late = {}, arrivalSpeed = 1 }) {
         const timing = timingProblem({ window, stride, horizon, timeStep });
         if (timing) throw new Error(timing);
         this.document = document;
@@ -164,6 +166,7 @@ export class WindowSession {
         }
         Object.assign(this, { window, stride, horizon, timeStep, tolerances, engineOptions, onCycle, onFailure, trendCycles, alertAt, keepUp, maxBehind, corrections, inputForecasts, detailedMoves: Math.max(1, detailedMoves), record, keepMoves: Math.max(8, keepMoves), late, arrivalSpeed });
         this.estimated = this.outputs.filter((entry) => corrections[entry.signal]?.estimate);
+        this.follow = Array.isArray(follow) ? [...follow] : undefined;
         if (this.estimator.parameters.length && !this.estimated.length) throw new Error('A parameter is estimated from readings: choose "estimate" for at least one measured signal.');
         this.#useModel(document);
         for (const entry of [...this.inputs, ...this.outputs]) this.#readings.set(entry.signal, new ReadingSeries());
@@ -191,10 +194,40 @@ export class WindowSession {
         }
         this.document = prepared;
         this.estimatedParameters = estimatedParameters;
-        // What the twin infers: every state no sensor measures, except one an input sets outright (the outdoor air's temperature, set
-        // at every instant from the weather station's reading), which is that input again, shown with the inputs.
-        const givenByInputs = statesSetByInputs(prepared, new Set(this.inputs.map((entry) => entry.parameterId)));
-        this.inferredStateIds = replayTargets(prepared).states.map((state) => state.stateId).filter((stateId) => !this.outputs.some((entry) => entry.stateId === stateId) && !givenByInputs.has(stateId));
+        this.#chooseReported();
+    }
+
+    // What the twin infers (docs/proposals/twinFollowedStates.md, step 4): of the states no sensor measures (and no input sets outright,
+    // which are that input again), those followed (`follow`, src/twinSetup.mjs); and the states it needs for itself, those an input
+    // follows past now. Only these are reported by the engine; it computes every state either way, so the moves are the same.
+    #chooseReported() {
+        const candidates = statesWithoutSensor(this.document, { outputs: this.outputs.map((entry) => entry.stateId), inputs: this.inputs.map((entry) => entry.parameterId) });
+        this.followedStateIds = followedStateIds(candidates, this.follow);
+        const needed = Object.values(this.inputForecasts ?? {}).filter((setting) => setting.choice === 'model' && Number.isSafeInteger(setting.state)).map((setting) => setting.state);
+        this.inferredStateIds = [...new Set([...this.followedStateIds, ...needed.filter((stateId) => candidates.includes(stateId))])];
+    }
+
+    // What is followed, changed while the twin runs: the engine is started again from the latest move, as after a failure, so the moves
+    // after it are those it would have made anyway. Its past is what each move kept of it from then on.
+    async setFollow(follow) {
+        if (follow !== null && !(Array.isArray(follow) && follow.every((id) => Number.isSafeInteger(id)))) throw new Error('What is followed is a list of state ids, or none chosen.');
+        let refused = null;
+        this.#queue = this.#queue.then(async () => {
+            const before = { follow: this.follow, followedStateIds: this.followedStateIds, inferredStateIds: this.inferredStateIds };
+            this.follow = follow === null ? undefined : [...follow];
+            this.#chooseReported();
+            if (!this.#engine || (before.inferredStateIds.length === this.inferredStateIds.length && before.inferredStateIds.every((id, index) => id === this.inferredStateIds[index]))) return;
+            try {
+                await this.#restart(this.#nextCycle);
+            } catch (error) {
+                Object.assign(this, before);
+                await this.#restart(this.#nextCycle).catch(() => {});
+                throw error;
+            }
+        }).catch((error) => { refused = error; });
+        await this.idle();
+        if (refused) throw refused;
+        return this.followedStateIds;
     }
 
     // The warning, changed while the twin runs: from the next move on (a multiple of the first measured signal's tolerance, or null).

@@ -10,7 +10,7 @@ status: draft
 
 # What a live twin follows and shows
 
-**Status: proposed 1 December 2026; step 2 of [Order of work](#order-of-work), the session made lean, is built, and of step 4 the record, with the window drawing long ago from it and the session holding its last moves only, and the setting for readings that come late. Nothing else is. It adds two steps after the three of [The twin's control room](controlRoom.md), which keep their purpose, and tabs to the room. A twin of a few signals and states works as it does now, but for one line in its setup. The window's look changes for every twin.**
+**Status: proposed 1 December 2026; step 2 of [Order of work](#order-of-work), the session made lean, is built, and of step 4 the record, with the window drawing long ago from it and the session holding its last moves only, and the setting for readings that come late. Step 1 is measured, the window in part ([What was measured](#what-was-measured)), and step 3 is built: the states reported are the measured ones, those followed and those the twin needs, chosen in the setup's fourth step and in the room. Nothing else is. It adds two steps after the three of [The twin's control room](controlRoom.md), which keep their purpose, and tabs to the room. A twin of a few signals and states works as it does now, but for one line in its setup. The window's look changes for every twin.**
 
 ## Why
 
@@ -23,7 +23,7 @@ A robot with contact, a 44 MB model, held the project window for about half a mi
 - **The window looks like another application's.** It shares the project window's accent colour and little else ([How it looks](#how-it-looks)).
 - **The window is sent the whole model** when it opens and after each change, mostly to pass it on to the engine.
 
-All but the look and the memory are read from the code, and the number that fit is estimated from the strips' heights; how slow they are has not been measured. Measuring is the first step below.
+All but the look and the memory are read from the code, and the number that fit is estimated from the strips' heights; what a move and the window cost is measured ([What was measured](#what-was-measured)).
 
 ## From the user's side
 
@@ -245,7 +245,7 @@ The text sent today when the model changes goes away with this, so sending text 
 - **The reported states** become the measured ones, the followed ones and those the twin needs itself.
 - **Changing them** starts the engine again from the latest move, as recovering from a failed engine does, keeping the estimator's members. A test must show that the moves after it are the same as without it. If they are not, the engine's session gets a command to change what it reports.
 - **The rows** under **What the twin infers** are updated in place, where today all of them are rebuilt at each move.
-- **No limit on how many may be followed.** A person who follows hundreds is told what it costs once it is measured.
+- **No limit on how many may be followed.** A person who follows hundreds is told what it costs: some 4 MB of record an hour for each hundred states, with a move every 20 s ([What was measured](#what-was-measured)).
 
 ## Where the data lives
 
@@ -318,21 +318,91 @@ Estimates, to be measured in step 1 and held to by tests:
 | Changing tab, or dragging the time bar | Drawn within 200 ms |
 | Disk, 200 signals once a second | Some 150 to 300 MB a day, most of it the log |
 
+### What was measured
+
+Step 1, on 1 December 2026, on an 8 GB MacBook Air M1. First without the window, while the computer was in use for other work, so that some memory was in swap throughout (the tables below); then again with nothing else running, today's twin against the twin before step 2, and with the window, of which only part was run. Each model is a chain of heated masses, five of them measured, the first heated from one input; the twin moves every 20 s over a window of 60 s and a forecast of 60 s, at a time step of 1 s, with a record and its last 500 moves kept. An hour of data, 181 moves, run three times in a mixed order; the medians are given, and the three were within a few per cent of each other. What the window is sent is the move's event, as the main process sends it. The scripts are not kept in the repository.
+
+| States, followed | A move | Of which the engine | Sent to the window a move | Record an hour | The session's memory after an hour |
+|---|---|---|---|---|---|
+| 30, all | 2.4 ms | 1.0 ms | 100 KB | 2 MB | 4 MB |
+| 100, all | 5.7 ms | 2.3 ms | 288 KB | 5 MB | 6 MB |
+| 300, all | 16.5 ms | 6.1 ms | 822 KB | 13 MB | 8 MB |
+| 1,000, all | 57 ms | 20 ms | 2.7 MB | 38 MB | 22 MB |
+| 1,000, 30 | 12.6 ms | 10.9 ms | 122 KB | 5 MB | 6 MB |
+| 1,000, none | 10.9 ms | 10.3 ms | 42 KB | 3 MB | 5 MB |
+
+- **The engine is not where a large model costs.** Most of a move's time is the app taking up and sending states nobody asked for: with 1,000 states, following none makes a move five times quicker and what is sent sixty times smaller.
+- **The record does cost.** Every state of 1,000 followed is some 900 MB a day on the disk, and of 30 some 50 MB.
+- **The session's memory stays small**, and grew little between the half hour and the hour.
+
+With the estimator (32 members), the model's size is what counts, and what is followed hardly does:
+
+| States | A move, all followed or none | Of which the engine |
+|---|---|---|
+| 30 | 36 or 32 ms | 14 ms |
+| 100 | 92 or 78 ms | 42 ms |
+| 300 | 280 or 241 ms | 151 ms |
+| 1,000 | 1.24 or 1.14 s | 0.84 s |
+
+So a twin of 1,000 states with the estimator moves at most about once a second, and choosing what to follow does not change that.
+
+Many measured signals, on 300 states with none followed:
+
+| Measured signals | A move | Sent to the window a move | The session's memory at half an hour and an hour | Record an hour |
+|---|---|---|---|---|
+| 5 | 3.9 ms | 36 KB | 3 and 4 MB | 1 MB |
+| 20 | 5.2 ms | 129 KB | 6 and 10 MB | 4 MB |
+| 50 | 7.8 ms | 315 KB | 13 and 22 MB | 8 MB |
+| 200 | 24 ms | 1.3 MB | 46 and 80 MB | 30 MB |
+
+The memory grows until 500 moves are kept, past the hour measured; at 200 signals it should come to some 200 MB, estimated, not measured.
+
+A model of 43 MB (1,000 states, with a mesh) took 450 ms to its first move where the same model without the mesh took 100, and its engine 101 MB where it took 18; its moves cost the same. Handing that model about in the app took 17 ms as an object, 7 ms as text and 95 ms to put in a `.kjt` for the engine: the half minute the contact model held the project window for was not the copying alone.
+
+What this settles, and what not:
+
+- **The threshold** (decision 1). On the app's side, following every state is affordable to some 100. The record and the window argue for less, and the window is not measured yet: 30 is kept until it is.
+- **Tabs above eight signals** (decision 5). Depends on drawing, not measured. Of the data, 50 signals cost little and 200 weigh on memory.
+- **The budget's "a move's time outside the engine, under 5 ms"** is met with what is followed kept small, and missed by every state of 1,000 followed (37 ms).
+
+Again with nothing else running, today's twin against the twin before step 2 (an hour of data, three rounds; the moves' times as above, within a few per cent):
+
+| | A move, before → now | The session's memory after an hour, before → now |
+|---|---|---|
+| 30 states, all followed | 5.0 → 2.4 ms | 88 → 4 MB |
+| 300 states, all followed | 19 → 17 ms | 551 → 8 MB |
+| 1,000 states, all followed | 58 → 56 ms | 1,746 → 22 MB |
+| 300 states, 200 measured signals | 70 → 22 ms | 719 → 80 MB |
+| 1,000 states, with the estimator | 1.27 → 1.27 s | 257 → 21 MB |
+
+Before step 2 the memory doubled between the half hour and the hour; now it hardly grows.
+
+**The window**, the hour played as fast as it goes, one round (it was stopped there, so these are single readings):
+
+| | Played in | The window busy | Its slowest frames | Drawn again after a change |
+|---|---|---|---|---|
+| 30 states, 5 signals | 15 s | 14.9 s | 0.27 s | 0.40 s |
+| 100 states, 5 signals | 17 s | 16.6 s | 0.25 s | 0.40 s |
+| 300 states, 5 signals | 30 s | 28.5 s | 0.28 s | 0.49 s |
+| 300 states, 50 signals | 191 s | 190 s | 1.2 s | 5.1 s |
+| 300 states, 200 signals | not done in 10 minutes | | | |
+
+The twin before step 2 took 35 s for 300 states and 5 signals. **The window is where a twin is slow**, not the engine: it is busy for nearly all of a fast playback whatever the model, since every move draws everything again, and how long it takes grows with the strips, not the states. A move every 20 s live leaves it time enough for a few strips; fifty do not fit, and two hundred do not keep up. So the drawing comes before the look, and with the tabs: only what is in view is drawn, at most once a frame, a move's points added to a plot rather than the plot made again, and rows changed in place ([Order of work](#order-of-work)). Not measured: the window with 1,000 states, and the contact model, which is not in the repository. The new room is to be measured when it is built, and improved from there.
+
 ## Order of work
 
 Each step is of use by itself.
 
-1. **Measure**, on the contact model and on models of 30, 100, 300 and 1,000 states: opening the window, a move's time, the memory after an hour of moves, the rows' drawing, the drawing of 5, 20, 50 and 200 strips, and changing from eight strips to eight others. This sets the threshold and the number of signals above which tabs are offered.
+1. **Measure** (what a move costs is measured, [What was measured](#what-was-measured); the window is not), on the contact model and on models of 30, 100, 300 and 1,000 states: opening the window, a move's time, the memory after an hour of moves, the rows' drawing, the drawing of 5, 20, 50 and 200 strips, and changing from eight strips to eight others. This sets the threshold and the number of signals above which tabs are offered.
 2. **The session made lean** (built): each move's inputs from its anchor on, the readings kept sorted and compactly, and of an old move only what running again from it needs. The readings and the states are still kept, so that a late reading is applied as it is today and the moves do not change; letting go of them comes with the record. By itself, since a twin that ran for a working day was at risk.
-3. **The reported states and step 4**, with a plain searchable list: the part that makes a running twin of a large model usable.
-4. **The record on disk**, which is step 6 of [its own proposal](growingResults.md#order-of-work), and the window asking for what it draws: only what is in view is drawn, and what is drawn is thinned.
-5. **The look**: the shared parts and colours, then the room's frame, cards and time bar, then the setup. Before the tabs, so that what is new is built once, and after the record, which the time bar reads.
-6. **Tabs**: the Overview, the counts and **Show**, then step 5 and arranging, then a followed state as a strip.
-7. **The picker** everywhere, and step 1's counts and search.
-8. **The model straight to the engine**, the refit and scenarios with it.
-9. **The glow, Show in model and Pick on the canvas.**
+3. **The reported states and step 4**, with a plain searchable list (built): the part that makes a running twin of a large model usable.
+4. **The record on disk** (built), which is step 6 of [its own proposal](growingResults.md#order-of-work).
+5. **The new room**, built at once, since step 1 found the window the slow part: the drawing (only what is in view, at most once a frame, a move's points added to a plot, rows changed in place, what is drawn asked of the record and thinned), the look (the shared parts and colours, the room's frame, cards and time bar, then the setup) and tabs (the Overview, the counts and **Show**, then step 5 and arranging, then a followed state as a strip). Measured when built, and improved from there.
+6. **The picker** everywhere, and step 1's counts and search.
+7. **The model straight to the engine**, the refit and scenarios with it.
+8. **The glow, Show in model and Pick on the canvas.**
 
-Steps 2 to 8 are measured again against step 1's numbers.
+Steps 2 to 7 are measured again against step 1's numbers.
 
 ## Tests
 
@@ -345,11 +415,11 @@ Steps 2 to 8 are measured again against step 1's numbers.
 
 ## Open decisions
 
-1. **The threshold.** Proposed: 30 states without a sensor, to be settled by step 1.
+1. **The threshold.** Proposed: 30 states without a sensor. Step 1 so far allows up to some 100 on the app's side; the window's drawing is still to say.
 2. **Above the threshold, none or a few to start with.** Proposed: none, with the states of the nodes that have a sensor offered first in step 4.
 3. **Whether the operator may change what is followed.** Proposed: yes, as with a strip hidden or pinned.
 4. **Step 4 on a small model.** Proposed: one line with **Change**, so that the setup reads the same for every model.
-5. **Above how many measured signals tabs are offered.** Proposed: eight, to be settled by step 1.
+5. **Above how many measured signals tabs are offered.** Proposed: eight, to be settled by the window's part of step 1.
 6. **Where the tabs come from at first.** Proposed: subsystems, then the source's paths, then one tab, rather than empty for the person to fill.
 7. **Where the room opens.** Proposed: at the Overview, rather than at the tab last open.
 8. **What Pin to the top means with tabs.** Proposed: the top of every tab.

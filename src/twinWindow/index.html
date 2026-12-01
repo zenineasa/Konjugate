@@ -56,6 +56,26 @@
         </form>
     </dialog>
 
+    <!-- What the twin follows, changed while it runs (src/twinWindow/follow.mjs). -->
+    <dialog id="followDialog" class="demosDialog followDialog" aria-labelledby="followDialogTitle">
+        <form method="dialog">
+            <h2 id="followDialogTitle">What else to follow</h2>
+            <p class="hint">States no sensor measures, shown as the twin runs. The twin's engine starts again from its latest move; its moves are the same.</p>
+            <div class="mappingTools">
+                <input id="followDialogSearch" type="search" placeholder="Find a state" aria-label="Find a state">
+                <button id="followDialogAll" type="button" title="Follow every state the search shows">Follow these</button>
+                <button id="followDialogNone" type="button">None</button>
+                <span id="followDialogCount" class="status"></span>
+            </div>
+            <div id="followDialogRows" class="followRows" role="list" aria-label="States without a sensor"></div>
+            <p id="followDialogStatus" class="status" role="status"></p>
+            <footer>
+                <button type="submit" value="cancel">Cancel</button>
+                <button id="followDialogApply" type="button" class="primary">Follow these</button>
+            </footer>
+        </form>
+    </dialog>
+
     <!-- The setup: the model, where its readings come from, and how they map to it. Kept with the project. -->
     <main id="setup" class="setup">
         <section class="step" id="stepModel">
@@ -113,6 +133,21 @@
                 <span id="mappingCount" class="status"></span>
             </div>
             <div id="mappingRows" class="mappingRows" role="table" aria-label="Signals and what they map to"></div>
+        </section>
+
+        <section class="step" id="stepFollow" hidden>
+            <h2><span class="stepNumber">4</span>What else to follow</h2>
+            <p class="hint">States no sensor measures, shown as the twin runs. The twin works out every state either way: this changes what is shown and kept, not what it does. You can change it while it runs.</p>
+            <div class="followLine"><span id="followSummary"></span><button id="followChange" type="button">Change</button></div>
+            <div id="followPicker" class="followPicker" hidden>
+                <div class="mappingTools">
+                    <input id="followSearch" type="search" placeholder="Find a state" aria-label="Find a state">
+                    <button id="followAll" type="button" title="Follow every state the search shows">Follow these</button>
+                    <button id="followNone" type="button">None</button>
+                    <span id="followCount" class="status"></span>
+                </div>
+                <div id="followRows" class="followRows" role="list" aria-label="States without a sensor"></div>
+            </div>
         </section>
 
         <footer class="setupFooter">
@@ -195,7 +230,7 @@
                  engineer's view in the events' place. -->
             <aside class="sidebar" id="sidebar">
                 <section class="panel" id="inferredPanel" aria-label="What the twin infers">
-                    <h3>What the twin infers <small>what no sensor measures</small></h3>
+                    <h3>What the twin infers <small>what no sensor measures</small><button id="inferredChange" type="button" class="inlineButton" title="Choose which states without a sensor are followed">Change…</button></h3>
                     <div id="inferredRows" class="inferredRows" role="table"></div>
                 </section>
                 <section class="panel" id="eventsPanel" aria-label="Events">

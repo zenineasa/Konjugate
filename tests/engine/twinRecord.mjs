@@ -40,6 +40,31 @@ const made = (base, onFailure = null) => new TwinRecord({ base: join(directory, 
 const outcome = (cycles) => cycles.map(({ index, anchor, now, restored, jumps, window, forecast, model, inferred, trends }) => ({ index, anchor, now, restored, jumps, window, forecast, model, inferred, trends }));
 
 try {
+    // ---- What is followed changes what is reported and shown, never the moves; and it can be changed while the twin runs ----
+    {
+        const run = async (follow, change = null) => {
+            const session = twin(null, { follow, corrections: { level: { estimate: true, noise: 0.2 } } });
+            for (let from = 0; from < 1500; from += 250) {
+                if (change && from === 750) assert.deepEqual(await session.setFollow(change), change.filter((id) => session.inferredStateIds.includes(id)));
+                session.push(readingsOf(from, from + 250));
+                await session.idle();
+            }
+            await session.close();
+            return session;
+        };
+        const all = await run(undefined);
+        const candidates = all.followedStateIds;
+        assert.ok(candidates.length >= 1, `The tank has a state without a sensor (${candidates}).`);
+        const none = await run([]);
+        const one = await run([candidates[0]]);
+        const changed = await run([], [candidates[0]]);
+        for (const other of [none, one, changed]) assert.deepEqual(outcome(other.cycles).map(({ inferred: _inferred, ...rest }) => rest), outcome(all.cycles).map(({ inferred: _inferred, ...rest }) => rest));
+        assert.deepEqual([none.followedStateIds, one.followedStateIds, changed.followedStateIds], [[], [candidates[0]], [candidates[0]]]);
+        assert.deepEqual(Object.keys(none.cycles.at(-1).inferred), []);
+        assert.deepEqual(Object.keys(changed.cycles[0].inferred ?? {}), []);
+        assert.deepEqual(Object.keys(changed.cycles.at(-1).inferred).map(Number), [candidates[0]]);
+    }
+
     // ---- With a record, the moves are the same; and what is read back is what was read, and what the model did ----
     for (const options of [{}, { corrections: { level: { estimate: true, noise: 0.2 } } }]) {
         const name = options.corrections ? 'estimated' : 'plain';
@@ -233,7 +258,7 @@ try {
         assert.equal((await live.record.readSeries(['level'], { maxPoints: Infinity }))[0].samples.length, 600, 'Its record is still there to read.');
         await live.record.close();
     }
-    console.log('Twin record: the moves are the same with one as without, estimated or not; every reading and the model\'s line read back, late and corrected ones in their place, over an engine that died, a refit and a changed model; and the twin runs on when it cannot be written.');
+    console.log('Twin record: the moves are the same with one as without, estimated or not; every reading and the model\'s line read back, late and corrected ones in their place, over an engine that died, a refit and a changed model; the moves the same whatever is followed, changed while running or not; and the twin runs on when it cannot be written.');
 } finally {
     await rm(directory, { recursive: true, force: true });
 }

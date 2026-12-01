@@ -17,14 +17,16 @@
 //             (src/inputForecast.mjs; held when not given), spans in seconds, `plan` a programme by the clock, `state` the state the
 //             input follows past now with 'model'; `inputUncertainty` false to leave the inputs' uncertainty out of the
 //             estimator's band; `late` { mode: 'within', seconds } or { mode: 'never' }, how late a reading of an input may come and
-//             still be applied, by running the twin again from before it (as late as that keeps up with the data, when not given)
+//             still be applied, by running the twin again from before it (as late as that keeps up with the data, when not given);
+//             `follow` the ids of the states without a sensor it follows (absent: none chosen, so all up to followThreshold of them)
 //   layout    { order, tall, pinned, hidden, temperature, span, bounds }: the control room's strips by measured signal's name, in
 //             order, those drawn taller, pinned to the top, and hidden (`wide`, from when the room was tiles, is kept and unused); temperatures shown in 'C' (the default) or 'K'; how much of
 //             the past the plots show, 'all' or a span in seconds (four times the twin's window when not given); the window's place
 //             and size, { x, y, width, height, maximized }
 //   record    { startedAt, events: [{ at, kind, text, detail }] }: the last run's events, newest first
 
-import { forecastChoices } from './inputForecast.mjs';
+import { forecastChoices, statesSetByInputs } from './inputForecast.mjs';
+import { replayTargets } from './dataLogReplay.mjs';
 
 const finite = (value) => typeof value === 'number' && Number.isFinite(value);
 const positive = (value) => finite(value) && value > 0;
@@ -64,6 +66,25 @@ function normalizePlan(raw) {
         && (repeat !== 'weekly' || (Number.isInteger(point.day) && point.day >= 0 && point.day <= 6)))
         .slice(0, 500).map((point) => ({ ...(repeat === 'weekly' ? { day: point.day } : {}), at: point.at, value: point.value }));
     return points.length ? { repeat, timeZone, points } : null;
+}
+
+// Up to how many states without a sensor are followed when none have been chosen (docs/proposals/twinFollowedStates.md, open decision 1).
+export const followThreshold = 30;
+
+// The model's states that have no sensor, in the model's order: every state but those measured (`outputs`, state ids) and those an input
+// sets outright (`inputs`, the shared parameters' ids), which are that input again. These are what a twin may follow besides.
+export function statesWithoutSensor(document, { outputs = [], inputs = [] } = {}) {
+    const measured = new Set(outputs);
+    const givenByInputs = statesSetByInputs(document, new Set(inputs));
+    return replayTargets(document).states.map((state) => state.stateId).filter((stateId) => !measured.has(stateId) && !givenByInputs.has(stateId));
+}
+
+// Of those, the ones followed: the chosen ones (`follow`, a list of ids) when there is a choice, and else all of them up to followThreshold,
+// and none past it.
+export function followedStateIds(candidates, follow) {
+    if (!Array.isArray(follow)) return candidates.length <= followThreshold ? [...candidates] : [];
+    const chosen = new Set(follow);
+    return candidates.filter((stateId) => chosen.has(stateId));
 }
 
 export function normalizeTwinSetup(raw) {
@@ -107,6 +128,9 @@ export function normalizeTwinSetup(raw) {
     if (Object.keys(inputs).length) live.inputs = inputs;
     // The estimator's band takes in the inputs' own uncertainty unless this is false.
     if (raw.live?.inputUncertainty === false) live.inputUncertainty = false;
+    // What else the twin follows (docs/proposals/twinFollowedStates.md, step 4): the states without a sensor, chosen; none chosen when not
+    // given, which follows them all up to followThreshold of them, and none past it.
+    if (Array.isArray(raw.live?.follow)) live.follow = ids(raw.live.follow);
     if (raw.live?.late?.mode === 'never') live.late = { mode: 'never' };
     else if (raw.live?.late?.mode === 'within' && positive(raw.live.late.seconds)) live.late = { mode: 'within', seconds: raw.live.late.seconds };
     const setup = { source, mapping, live };

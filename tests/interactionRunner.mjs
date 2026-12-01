@@ -8018,6 +8018,72 @@ export async function runInteractionTests(driver) {
         await closeWhenValidated(opened);
     }, { skip: !driver.capabilities.multiWindow && 'opens its own windows; no web-edition equivalent' });
 
+    // What else a twin follows (docs/proposals/twinFollowedStates.md, step 4): a model of forty masses, two of them measured, follows none
+    // of the rest until some are chosen; the choice is kept with the setup, and changed while the twin runs.
+    await run('a twin of a large model follows only the states chosen, in its setup and while it runs', async () => {
+        const count = 40;
+        let next = 100;
+        const nodes = Array.from({ length: count }, (_, index) => ({
+            id: next++, name: `Mass ${index + 1}`, position: [index % 8, Math.floor(index / 8), 0], appearance: { type: 'primitive', shape: 'box', color: '#2e7591' },
+            states: [{ id: next++, name: 'Temperature', symbol: `mass${index + 1}`, initialValue: 293.15, unit: 'K' }], sourceTerms: []
+        }));
+        nodes[0].sourceTerms.push({ id: next++, state: 'mass1', expression: 'power/5000', parameters: [{ id: next, name: 'Power', symbol: 'power', value: 1000, unit: 'W', mode: 'constant', sharedParameterId: 1 }],
+            expressionModel: { latex: '\\frac{\\mathrm{power}}{5000}', bindings: [{ kind: 'parameter', parameterId: next++, symbol: 'power' }], output: { stateId: nodes[0].states[0].id }, mathJson: ['Divide', 'power', 5000] } });
+        const edges = nodes.slice(1).map((node, index) => {
+            const from = nodes[index];
+            const [k, m] = [next++, next++];
+            return { id: next++, name: `Conduction ${index + 1}`, source: { nodeId: from.id, stateId: from.states[0].id }, target: { nodeId: node.id, stateId: node.states[0].id }, directionality: 'directed',
+                equation: 'k a+m b', equationModel: { latex: 'k a+m b', output: { role: 'target', stateId: node.states[0].id }, mathJson: ['Add', ['Multiply', 'k', 'a'], ['Multiply', 'm', 'b']], bindings: [
+                    { kind: 'state', role: 'source', nodeId: from.id, stateId: from.states[0].id, symbol: 'a' }, { kind: 'state', role: 'target', nodeId: node.id, stateId: node.states[0].id, symbol: 'b' },
+                    { kind: 'parameter', parameterId: k, symbol: 'k' }, { kind: 'parameter', parameterId: m, symbol: 'm' }] },
+                parameters: [{ id: k, name: 'Conductance', symbol: 'k', value: 0.01, unit: '', mode: 'constant' }, { id: m, name: 'Conductance back', symbol: 'm', value: -0.01, unit: '', mode: 'constant' }], appearance: { color: '#d98b54', offset: 0 } };
+        });
+        const document = { format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [{ id: 1, name: 'Heater power', symbol: 'heaterPower', value: 1000, unit: 'W', mode: 'constant' }], nodes, edges,
+            runConfigurations: [{ id: 999999, name: 'Run', globalTimeStep: 1, outputInterval: 1, targetTime: 60 }], activeRunConfigurationId: 999999 };
+        const directory = await mkdtemp(join(tmpdir(), 'konjugate-follow-'));
+        const path = join(directory, 'forty.kjt');
+        await writeFile(path, await encodeProjectFile(JSON.stringify(document)));
+        const rows = Array.from({ length: 1800 }, (_, time) => `${time},1000,${(293 + time / 1000).toFixed(3)},${(293 + time / 3000).toFixed(3)}`);
+        const log = ['# konjugate data log: 1', '# source: Interaction test', '# time: seconds since 2026-11-06T09:00:00Z', '# inputs: heaterPower', '# outputs: mass1, mass20',
+            'time,heaterPower [W],mass1 [K],mass20 [K]', ...rows].join('\n') + '\n';
+        const before = driver.allHandles();
+        await driver.simulateOsFileOpen(path);
+        const opened = await driver.waitForNewHandle(before);
+        await waitFor(opened, `document.querySelector('.documentTitle').textContent === 'forty' && document.querySelector('#statusText').textContent === 'Project loaded'`, 'The model did not load.', 60000);
+        const twin = await openTwinWindow(opened);
+        await evaluate(twin, `window.__debugTwinWindow.offerLog(${JSON.stringify(log)}, 'forty.csv')`);
+        await waitFor(twin, `document.querySelectorAll('#mappingRows .mappingRow.confident').length === 3 && !document.querySelector('#stepFollow').hidden`, 'The log was not matched, or step 4 not shown.');
+        assert.equal(await evaluate(twin, `document.querySelector('#followSummary').textContent`), '38 states have no sensor. None is followed yet: add the few you want to see, or none.');
+        // Two chosen, by searching.
+        await evaluate(twin, `document.querySelector('#followChange').click()`);
+        assert.equal(await evaluate(twin, `document.querySelectorAll('#followRows input:checked').length`), 0);
+        await setField(twin, '#followSearch', 'Mass 3', 'input');
+        assert.deepEqual(await evaluate(twin, `[...document.querySelectorAll('#followRows .followRow span')].map((span) => span.textContent)`), ['Mass 3', 'Mass 13', 'Mass 23', ...Array.from({ length: 10 }, (_, index) => `Mass ${30 + index}`)].map((name) => `${name} · Temperature`));
+        await evaluate(twin, `(() => { const boxes = document.querySelectorAll('#followRows input'); boxes[0].click(); boxes[1].click(); })()`);
+        assert.equal(await evaluate(twin, `document.querySelector('#followSummary').textContent`), '2 states of 38 without a sensor followed.');
+        await evaluate(twin, `window.__debugTwinWindow.setSpeed('Infinity')`);
+        await evaluate(twin, `document.querySelector('#openRoom').click()`);
+        const inferred = `[...document.querySelectorAll('#inferredRows .inferredRow strong')].map((name) => name.textContent)`;
+        await waitFor(twin, `${inferred}.length === 2`, 'The room did not show the two followed states.', 60000);
+        assert.deepEqual(await evaluate(twin, inferred), ['Mass 3 · Temperature', 'Mass 13 · Temperature']);
+        await waitFor(twin, `window.__debugTwinWindow.summary()?.ended === 'played'`, 'The twin did not play the log.', 60000);
+        assert.deepEqual(await evaluate(opened, `window.__debugTwin.setup().live.follow`), [nodes[2].states[0].id, nodes[12].states[0].id], 'Kept with the setup.');
+        // Changed in the room: one more, and the choice kept.
+        await evaluate(twin, `document.querySelector('#inferredChange').click()`);
+        await waitFor(twin, `document.querySelector('#followDialog').open`, 'The dialog did not open.');
+        assert.equal(await evaluate(twin, `document.querySelectorAll('#followDialogRows input:checked').length`), 2);
+        await setField(twin, '#followDialogSearch', 'Mass 7 ', 'input');
+        await evaluate(twin, `document.querySelector('#followDialogRows input').click()`);
+        await evaluate(twin, `document.querySelector('#followDialogApply').click()`);
+        await waitFor(twin, `!document.querySelector('#followDialog').open`, 'The dialog did not close.');
+        assert.deepEqual(await evaluate(opened, `window.__debugTwin.setup().live.follow`), [nodes[2].states[0].id, nodes[6].states[0].id, nodes[12].states[0].id]);
+        assert.match((await twinEvents(twin)).join('\n'), /What the twin follows changed.*3 states of 38 without a sensor followed/);
+        await twin.close();
+        await evaluate(opened, `window.confirm = () => true; undefined`);
+        await closeWhenValidated(opened);
+        await rm(directory, { recursive: true, force: true });
+    }, { skip: !driver.capabilities.multiWindow && 'opens its own windows; no web-edition equivalent' });
+
     await run('a twin of a long log holds its latest readings, and draws those of long ago from its record', async () => {
         // Three and a half hours of readings a second, with one that stands out early on.
         const rows = Array.from({ length: 12600 }, (_, time) => `${time},${time % 2000 < 900 ? 1500 : 0},${(310 + Math.sin(time / 900) * 3 + (time === 1234 ? 40 : 0)).toFixed(3)}`);

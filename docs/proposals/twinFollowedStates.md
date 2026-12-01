@@ -405,6 +405,18 @@ The twin before step 2 took 35 s for 300 states and 5 signals. **The window is w
 
 The window is no longer where a twin is slow: an hour plays in a few seconds, and with up to fifty signals the window is busy for under a second of it. What is left is a room of very many signals: a tab of 200 strips takes 9 s to open, and with 200 signals the window is busy for 14 of the 18 seconds the hour takes to play, while showing the Overview; which of its parts that is has not been measured yet. A plant's subsystems or its source's paths cut such a room into tabs of a few dozen; a single tab of hundreds is what the chain, with neither, makes. Finding what keeps the window busy with 200 signals, and building a strip's plot only when it first comes into view, as its drawing already waits, are the next steps should a room of that kind turn out to be common.
 
+**Again on 2 December 2026**, after the log was read once for all its signals, what is hidden no longer drawn, a tab drawing the strips on the screen first, the events sent as text and a move sent whole only for the strips drawn; the same cases, three rounds (medians):
+
+| | Played in, 1 → 2 December | The window busy | The tab opened (its strips) | Its memory at most |
+|---|---|---|---|---|
+| 30, 100 and 300 states, 5 signals | 1.4, 1.9 and 3.5 s → 1.4, 1.8 and 3.4 s | the same | | the same |
+| 1,000 states, 5 signals | 8.9 → 8.6 s | the same | | the same |
+| 300 states, 20 signals | 3.7 → 4.1 s | 0.4 s | 0.63 → 0.27 s (20) | 521 MB |
+| 300 states, 50 signals | 5.1 → 4.2 s | 0.7 → 0.6 s | 1.6 → 0.29 s (50) | 582 MB |
+| 300 states, 200 signals | 18.4 → 8.4 s | 14.4 → 3.5 s | 9.3 → 0.5 s (200) | 879 MB |
+
+A room of two hundred signals now plays its hour in under nine seconds and opens a tab of all of them in half a second, its window busy for less than half of the playing.
+
 ### What was built of the new room
 
 Step 5, on 1 December 2026:

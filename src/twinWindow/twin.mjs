@@ -22,6 +22,7 @@ import { followCandidates, followPicker, followSummary, openFollowDialog } from 
 import { followedStateIds } from '../twinSetup.mjs';
 import { suggestTabs, tabsAbove } from '../twinTabs.mjs';
 import { arrangeTabs } from './tabs.mjs';
+import { draggableCard } from '../dragCard.mjs';
 
 const api = window.twin;
 const confident = 0.75;
@@ -38,6 +39,9 @@ const state = {
     tabs: undefined,    // the room's tabs as arranged in step 5 (null for one column), or undefined when not arranged here
     saved: null         // the setup as the project keeps it: its source, mapping, the twin's settings, the room's layout and record
 };
+
+// A tutorial's step, moved out of the way by dragging it; it stays where it is put while the window is open.
+draggableCard($('#tutorialBanner'));
 
 // ---- Window controls -------------------------------------------------------------------------------------------------------------
 $('#minimize').addEventListener('click', () => window.windowControls.minimize());

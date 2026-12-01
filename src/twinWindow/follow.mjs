@@ -29,10 +29,10 @@ export function followSummary(candidates, follow) {
     const states = (number) => `${number.toLocaleString('en')} state${number === 1 ? '' : 's'}`;
     if (!Array.isArray(follow)) {
         return count <= followThreshold
-            ? `All ${states(count)} without a sensor are followed.`
+            ? (count === 1 ? 'The one state without a sensor is followed.' : `All ${states(count)} without a sensor are followed.`)
             : `${states(count)} have no sensor. None is followed yet: add the few you want to see, or none.`;
     }
-    if (followed === count) return `All ${states(count)} without a sensor are followed.`;
+    if (followed === count) return count === 1 ? 'The one state without a sensor is followed.' : `All ${states(count)} without a sensor are followed.`;
     return followed ? `${states(followed)} of ${count.toLocaleString('en')} without a sensor followed.` : `${states(count)} have no sensor; none is followed.`;
 }
 

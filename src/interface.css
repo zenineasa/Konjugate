@@ -42,3 +42,7 @@
 /* Scrollbars. */
 ::-webkit-scrollbar { width: 8px; }
 ::-webkit-scrollbar-thumb { background: #2a3b46; border: 2px solid transparent; border-radius: 5px; background-clip: padding-box; }
+
+/* A card that can be moved by dragging it (src/dragCard.mjs). */
+.draggableCard { cursor: grab; touch-action: none; }
+.draggableCard.dragging { cursor: grabbing; user-select: none; }

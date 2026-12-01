@@ -6,6 +6,7 @@
 // shared by both editions; what this file knows about the page is only what it is handed: how to read the facts the checks need, and how
 // to fill a step in.
 
+import { draggableCard } from '../dragCard.mjs';
 import { brokenStepBefore, currentStepIndex, offersNext, stepLabel, stepText } from '../tutorials/steps.mjs';
 
 const element = (tag, className, text) => {
@@ -154,7 +155,7 @@ export function createTour({ getFacts, actions: pageActions = {}, edition, onFin
 
     // Where the card goes: a corner that covers neither the control a step points at nor anything the person is working in (the
     // editors and builders that open at the side, the panels, the timeline), the first of four that is clear, else the least covered.
-    // Someone who drags the card by its title puts it where they want it, and it stays there.
+    // Someone who drags the card (anywhere but its buttons and links) puts it where they want it, and it stays there.
     let dragged = null;
     const obstacleSelector = '.contextCard:not(.hidden), .componentLibraryPanel:not([hidden]):not(.hidden), .resultTransport, dialog[open]';
     function placeCard(targetRect) {
@@ -191,20 +192,11 @@ export function createTour({ getFacts, actions: pageActions = {}, edition, onFin
         Object.assign(card.style, { left: `${Math.max(8, chosen.left)}px`, top: `${Math.max(8, chosen.top)}px`, right: 'auto', bottom: 'auto' });
     }
 
-    title.addEventListener('pointerdown', (event) => {
-        const rect = card.getBoundingClientRect();
-        const offset = { x: event.clientX - rect.left, y: event.clientY - rect.top };
-        const move = (moved) => {
-            dragged = {
-                left: Math.min(Math.max(0, moved.clientX - offset.x), window.innerWidth - rect.width),
-                top: Math.min(Math.max(0, moved.clientY - offset.y), window.innerHeight - rect.height)
-            };
+    const cardDrag = draggableCard(card, {
+        onMove: (placed) => {
+            dragged = placed;
             placeCard(null);
-        };
-        const stop = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', stop); };
-        window.addEventListener('pointermove', move);
-        window.addEventListener('pointerup', stop);
-        event.preventDefault();
+        }
     });
 
     function render() {
@@ -339,6 +331,7 @@ export function createTour({ getFacts, actions: pageActions = {}, edition, onFin
             skipFailed = null;
             linkNote.textContent = '';
             dragged = null;
+            cardDrag.forget();
             delete card.dataset.spot;
             active = true;
             clearInterval(timer);

@@ -14633,11 +14633,25 @@ class Heater(Node):
         await waitFor(window, `!window.__debugTour.blockers().simulationRunning`, 'The project window was left busy.', 10000);
     };
 
+    // A tutorial's card is moved out of the way by dragging it anywhere but on its buttons (src/dragCard.mjs), and stays where it is put.
+    const dragCard = (handle, selector, [dx, dy] = [-60, -120]) => evaluate(handle, `(() => {
+        const card = document.querySelector(${JSON.stringify(selector)});
+        const before = card.getBoundingClientRect();
+        const at = { x: before.left + 40, y: before.top + 8 };
+        const fire = (type, x, y, target = card) => target.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y, pointerId: 1 }));
+        fire('pointerdown', at.x, at.y);
+        fire('pointermove', at.x + ${dx / 2}, at.y + ${dy / 2}, window);
+        fire('pointermove', at.x + ${dx}, at.y + ${dy}, window);
+        fire('pointerup', at.x + ${dx}, at.y + ${dy}, window);
+        const after = card.getBoundingClientRect();
+        return [Math.round(after.left - before.left), Math.round(after.top - before.top)];
+    })()`);
     await run('the live twin tutorial follows a person into the twin window, through a demonstration, to the drift warning', async () => {
         const { press, waitForStep, clean, readAndGoOn } = tutorialHelpers();
         await clean();
         assert.equal(await evaluate(window, `window.__debugTour.startTutorial('liveTwin')`), true);
         await waitForStep('welcome');
+        assert.deepEqual(await dragCard(window, '.tourFloating'), [-60, -120], 'The card was not moved by dragging it.');
         await press('.tourFloating .tourPrimary');
         await waitForStep('openTwin');
         const beforeTwin = driver.allHandles();
@@ -14646,6 +14660,7 @@ class Heater(Node):
         await waitForStep('chooseDemo');
         // The twin window covers the card, so the step is shown there too.
         await waitFor(twin, `!document.querySelector('#tutorialBanner').hidden && document.querySelector('#tutorialBannerTitle').textContent === 'Choose a demonstration'`, 'The step was not shown in the twin window.');
+        assert.deepEqual(await dragCard(twin, '#tutorialBanner', [300, -120]), [300, -120], 'The twin window\'s card was not moved by dragging it.');
         await evaluate(twin, `document.querySelector('#openDemos').click()`);
         await waitFor(twin, `document.querySelector('#demosDialog').open`, 'The demonstrations were not offered.');
         await evaluate(twin, `document.querySelector('[data-demo="drifting"]').click()`);

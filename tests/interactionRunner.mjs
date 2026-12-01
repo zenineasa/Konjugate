@@ -8047,6 +8047,18 @@ export async function runInteractionTests(driver) {
         // The recent span again: nothing of the record is needed.
         await evaluate(twin, `(() => { const span = document.querySelector('#timeSpan'); span.value = '900'; span.dispatchEvent(new Event('change')); })()`);
         await waitFor(twin, `${measured}.x[0] > 3`, 'The last quarter of an hour was not drawn.');
+        // How late a reading may come and still be applied: the engineer's, kept with the setup.
+        await evaluate(twin, `document.querySelector('#engineerToggle').click()`);
+        assert.deepEqual(await evaluate(twin, `[document.querySelector('#lateMode').value, document.querySelector('#lateAmountField').hidden]`), ['automatic', true]);
+        await evaluate(twin, `(() => { const mode = document.querySelector('#lateMode'); mode.value = 'within'; mode.dispatchEvent(new Event('change', { bubbles: true }));
+            const amount = document.querySelector('#lateAmount'); amount.value = '90'; amount.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        assert.equal(await evaluate(twin, `document.querySelector('#lateAmountField').hidden`), false);
+        const startedBefore = await evaluate(twin, `window.__debugTwinWindow.summary().startedAt`);
+        await evaluate(twin, `document.querySelector('#restartTwin').click()`);
+        await waitFor(twin, `window.__debugTwinWindow.summary()?.startedAt !== ${JSON.stringify(startedBefore)} && (window.__debugTwinWindow.summary()?.moves ?? 0) >= 2`, 'The twin did not start again.', 60000);
+        assert.deepEqual(await evaluate(twin, `window.__debugTwinWindow.twin().settings.late`), { mode: 'within', seconds: 5400 });
+        assert.deepEqual(await evaluate(opened, `window.__debugTwin.setup().live.late`), { mode: 'within', seconds: 5400 });
+        assert.deepEqual(await evaluate(twin, `[document.querySelector('#lateMode').value, document.querySelector('#lateAmount').value]`), ['within', '90']);
         await twin.close();
         await evaluate(opened, `window.confirm = () => true; undefined`);
         await closeWhenValidated(opened);

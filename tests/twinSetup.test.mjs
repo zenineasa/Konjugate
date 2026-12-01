@@ -127,3 +127,10 @@ test('a plan is kept with its points, repeat and time zone, and the model with t
     assert.equal(normalizeTwinSetup({ source: { kind: 'push' }, mapping, live: { inputs: { heater: { forecast: 'model' } } } }).live.inputs, undefined);
     assert.equal(normalizeTwinSetup({ source: { kind: 'push' }, mapping, live: { inputs: { setpoint: { forecast: 'plan', plan: { timeZone: 'Nowhere/Else', points: [{ at: 0, value: 1 }] } } } } }).live.inputs.setpoint.plan.timeZone, 'UTC');
 });
+
+test('how late a reading may come and still be applied is kept when it says something, and left out when it does not', () => {
+    const late = (given) => normalizeTwinSetup({ source: { kind: 'push' }, mapping: [], live: { late: given } }).live.late;
+    assert.deepEqual(late({ mode: 'never', seconds: 5 }), { mode: 'never' });
+    assert.deepEqual(late({ mode: 'within', seconds: 90 }), { mode: 'within', seconds: 90 });
+    for (const given of [undefined, null, {}, { mode: 'automatic' }, { mode: 'within' }, { mode: 'within', seconds: 0 }, { mode: 'within', seconds: '90' }]) assert.equal(late(given), undefined);
+});

@@ -12,6 +12,8 @@ import { stat } from 'node:fs/promises';
 import { openGrowingResult } from './growingResultReader.mjs';
 
 const modelStream = 1;
+const moveStream = 2;
+const firstReadingStream = 3;
 // How long what is recorded may be only in the engine: so many moves (a recording played fast makes many in a moment), or milliseconds.
 const flushMoves = 16;
 const flushEvery = 20000;
@@ -22,7 +24,8 @@ export class TwinRecord {
     #base;
     #cache;
     #onFailure;
-    #names = []; // a reading's signals, by stream from 2
+    #names = []; // a reading's signals, by stream from firstReadingStream
+    #kept = { pending: [], unsure: [] }; // the moves not yet given to the engine, and those since it last said all was in its file
     #files = []; // { path, reader }
     #pending = new Map(); // signal -> [{ time, value }] not yet given to the engine
     #unsure = new Map(); // signal -> those given since the engine last said all was in its file
@@ -57,27 +60,34 @@ export class TwinRecord {
         this.#active = false;
         for (const kept of [this.#pending, this.#unsure]) for (const name of this.#names) kept.set(name, []);
         this.#corrections.clear();
+        this.#kept = { pending: [], unsure: [] };
         this.#onFailure?.(message);
     }
 
     // A new engine, and the states it reports, in order: its file is started, and what the one before it may not have written is given again.
-    async begin(engine, stateIds) {
+    async begin(engine, stateIds, outputs = []) {
         if (this.#failed || !engine.features?.includes('record')) return;
         this.#stateIds = [...stateIds];
         for (const [name, readings] of this.#unsure) {
             if (readings.length) this.#pending.set(name, [...readings, ...this.#pending.get(name)]);
             this.#unsure.set(name, []);
         }
+        // (A move is of the engine it was made on: those of a model since changed have other states.)
+        this.#kept = { pending: [...this.#kept.unsure, ...this.#kept.pending].filter(({ states }) => states === engine.stateIds.length), unsure: [] };
         const path = `${this.#base}.${this.#files.length + 1}.kjr`;
         const [answer] = await engine.send([{
             type: 'startRecord', path,
-            streams: [{ id: modelStream, name: 'model', columns: stateIds }, ...this.#names.map((name, index) => ({ id: index + 2, name, columns: ['value'] }))]
+            streams: [
+                { id: modelStream, name: 'model', columns: stateIds },
+                { id: moveStream, name: 'moves', columns: ['index', 'now', ...outputs.map((signal) => `applied ${signal}`), ...engine.stateIds] },
+                ...this.#names.map((name, index) => ({ id: index + firstReadingStream, name, columns: ['value'] }))
+            ]
         }]);
         if (!answer.ok) {
             this.#fail(answer.message);
             return;
         }
-        this.#files.push({ path, reader: null, stateIds: [...stateIds] });
+        this.#files.push({ path, reader: null, stateIds: [...stateIds], outputs: [...outputs] });
         this.#active = true;
     }
 
@@ -98,6 +108,12 @@ export class TwinRecord {
         if (corrections.size > mostCorrections) corrections.delete(corrections.keys().next().value);
     }
 
+    // A move made: where it started from, what it set there of each measured signal (null where nothing), and the whole state it started with.
+    addMove({ index, anchor, now, applied, values }) {
+        if (!this.#active || this.#failed) return;
+        this.#kept.pending.push({ time: anchor, states: values.length, row: [index, now, ...applied.map((value) => value ?? NaN), ...values] });
+    }
+
     // Gives the engine what there is for it. Never rejects: a record that cannot go on ends, and the twin does not.
     async write(engine, { flush = this.#moves + 1 >= flushMoves || performance.now() - this.#flushedAt > flushEvery } = {}) {
         if (!this.#active || this.#failed) return;
@@ -111,10 +127,13 @@ export class TwinRecord {
             given.push([name, readings]);
             for (let from = 0; from < readings.length; from += mostInCommand) {
                 const part = readings.slice(from, from + mostInCommand);
-                commands.push({ type: 'recordSamples', stream: index + 2, times: part.map(({ time }) => time), values: part.map(({ value }) => value) });
+                commands.push({ type: 'recordSamples', stream: index + firstReadingStream, times: part.map(({ time }) => time), values: part.map(({ value }) => value) });
             }
         }
         for (const [name, readings] of given) this.#unsure.get(name).push(...readings);
+        for (const move of this.#kept.pending) commands.push({ type: 'recordSamples', stream: moveStream, times: [move.time], values: move.row });
+        this.#kept.unsure.push(...this.#kept.pending);
+        this.#kept.pending = [];
         if (flush) commands.push({ type: 'flushRecord' });
         if (!commands.length) return;
         try {
@@ -130,6 +149,7 @@ export class TwinRecord {
         this.#flushedAt = performance.now();
         // All it had been given by then is in its file. (Nothing else is given while this waits.)
         for (const name of this.#names) this.#unsure.set(name, []);
+        this.#kept.unsure = [];
     }
 
     async #open(file) {
@@ -151,7 +171,7 @@ export class TwinRecord {
             }
             for (const [place, name] of names.entries()) {
                 const state = /^model:(\d+)$/.exec(name);
-                const stream = state ? modelStream : this.#names.indexOf(name) + 2;
+                const stream = state ? modelStream : this.#names.indexOf(name) + firstReadingStream;
                 const column = state ? file.stateIds.findIndex((id) => Number(id) === Number(state[1])) : 0;
                 if (column < 0 || stream < 1 || (!state && !this.#names.includes(name))) continue;
                 const { startTime: first, endTime: last } = reader.describeStream(stream);
@@ -176,6 +196,25 @@ export class TwinRecord {
             }
         }
         return names.map((name, place) => ({ name, samples: answer[place] }));
+    }
+
+    // The moves that started between two times, in order, each once, as addMove was given them.
+    async readMoves({ startTime = -Infinity, endTime = Infinity } = {}) {
+        const moves = new Map();
+        const take = (time, row, outputs) => moves.set(row[0], {
+            index: row[0], anchor: time, now: row[1],
+            applied: outputs.map((_, place) => (Number.isNaN(row[2 + place]) ? null : row[2 + place])), values: row.slice(2 + outputs.length)
+        });
+        for (const file of this.#files) {
+            const reader = await this.#open(file);
+            const { startTime: first, endTime: last } = reader.describeStream(moveStream);
+            if (first === null || first > endTime || last < startTime) continue;
+            const columns = await reader.readStream(moveStream, { startTime, endTime, maxPoints: Infinity });
+            columns[0].samples.forEach(({ time }, place) => take(time, columns.map(({ samples }) => samples[place].value), file.outputs));
+        }
+        const outputs = this.#files.at(-1)?.outputs ?? [];
+        for (const { time, row } of [...this.#kept.unsure, ...this.#kept.pending]) if (time >= startTime && time <= endTime) take(time, row, outputs);
+        return [...moves.values()].sort((a, b) => a.anchor - b.anchor);
     }
 
     // How large it is on the disk, in bytes.

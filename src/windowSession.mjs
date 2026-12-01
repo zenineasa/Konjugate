@@ -57,6 +57,10 @@ function fitLine(points) {
     return { slope, mean: meanY, residual, standardErrorOfSlope: sxx > 0 && n > 2 ? residual / Math.sqrt(sxx) : Infinity };
 }
 
+// Readings from before what is held, kept until they are applied, and how far back the inputs' forecasts look.
+const mostVeryLate = 10000;
+const dayLong = 86400;
+
 export class WindowSession {
     #engine = null;
     #queue = Promise.resolve();
@@ -91,6 +95,15 @@ export class WindowSession {
     // Every move made. The last `detailedMoves` are whole; of an older one only what running again from it needs is kept (its place, the
     // state it started from, what it applied), so a twin that runs for days does not hold every series it ever computed.
     cycles = [];
+    // With a record, only the last `keepMoves` of them, and the readings those need: what came before is in the record, and is brought back
+    // (#recall) when a reading comes late enough to need it. How many moves were let go of; the readings that came from before what is held;
+    // the earliest change not applied, for being later than is applied (`late`); and whether it is to be applied all the same.
+    #letGo = 0;
+    #heldFrom = new Map(); // signal -> the time its readings are held from
+    #veryLate = [];
+    #broughtBack = new Map(); // signal -> the earliest reading that was said not to be applied and now is: the record had it when its time was brought back
+    #declined = null;
+    #applyLate = false;
 
     // document: the model; header and mapping: the log's description and how its signals map to the model (as replay maps them);
     // window, stride, horizon, timeStep in seconds; tolerances: { signal: tolerance } for the comparison; engineOptions: how to find
@@ -119,7 +132,7 @@ export class WindowSession {
     // its epoch); `state` the id of the state the input follows past now with 'model', a controller in the model, which the forecast
     // starts from the input's last reading. With the estimator, each member forecasts with each input moved by a draw of how far its
     // forecasts have been off (its score), so the band takes in what the inputs may do (`estimator.inputUncertainty`, on by default).
-    constructor({ document, header, mapping, window, stride, horizon, timeStep, tolerances = {}, engineOptions, onCycle = null, onFailure = null, trendCycles = 6, alertAt = null, keepUp = false, maxBehind = 3, corrections = {}, estimator = {}, inputForecasts = {}, detailedMoves = Infinity, record = null }) {
+    constructor({ document, header, mapping, window, stride, horizon, timeStep, tolerances = {}, engineOptions, onCycle = null, onFailure = null, trendCycles = 6, alertAt = null, keepUp = false, maxBehind = 3, corrections = {}, estimator = {}, inputForecasts = {}, detailedMoves = Infinity, record = null, keepMoves = Infinity, late = {}, arrivalSpeed = 1 }) {
         const timing = timingProblem({ window, stride, horizon, timeStep });
         if (timing) throw new Error(timing);
         this.document = document;
@@ -149,7 +162,7 @@ export class WindowSession {
             if (!state) throw new Error(`${signal} follows a state of the model past now: name one that is in it.`);
             if (state.why) throw new Error(`${signal} cannot follow ${state.label} past now: ${state.why}. Choose a controller's output in the input's unit, in the engineer's view.`);
         }
-        Object.assign(this, { window, stride, horizon, timeStep, tolerances, engineOptions, onCycle, onFailure, trendCycles, alertAt, keepUp, maxBehind, corrections, inputForecasts, detailedMoves: Math.max(1, detailedMoves), record });
+        Object.assign(this, { window, stride, horizon, timeStep, tolerances, engineOptions, onCycle, onFailure, trendCycles, alertAt, keepUp, maxBehind, corrections, inputForecasts, detailedMoves: Math.max(1, detailedMoves), record, keepMoves: Math.max(8, keepMoves), late, arrivalSpeed });
         this.estimated = this.outputs.filter((entry) => corrections[entry.signal]?.estimate);
         if (this.estimator.parameters.length && !this.estimated.length) throw new Error('A parameter is estimated from readings: choose "estimate" for at least one measured signal.');
         this.#useModel(document);
@@ -202,7 +215,7 @@ export class WindowSession {
     async #startEngine() {
         this.#engine = await EngineSession.start(JSON.stringify(this.document), this.#engineConfiguration(), this.engineOptions);
         this.#sent.clear();
-        await this.record?.begin(this.#engine, this.#engineConfiguration().reportedStateIds);
+        await this.record?.begin(this.#engine, this.#engineConfiguration().reportedStateIds, this.outputs.map((entry) => entry.signal));
         // An engine older than the twin would take an input from the model as held, saying nothing: refused, in words, instead.
         const following = Object.entries(this.inputForecasts).filter(([, setting]) => setting.choice === 'model').map(([signal]) => signal);
         if (following.length && !this.#engine.features?.includes('followState')) {
@@ -221,6 +234,12 @@ export class WindowSession {
             if (!readings) continue;
             if (this.#origin === null) this.#origin = observation.time;
             const time = observation.time - this.#origin;
+            if (time < (this.#heldFrom.get(observation.signal) ?? -Infinity)) {
+                // An input's is recorded once it has been taken in, or is said not to be: what is brought back for it is as it was before it.
+                if (this.inputs.some((entry) => entry.signal === observation.signal) && this.#veryLate.length < mostVeryLate) this.#veryLate.push({ ...observation, time, said: false });
+                else this.record?.add(observation.signal, time, observation.value, observation.quality !== 'bad', true);
+                continue;
+            }
             const before = this.record ? readings.at(time) : null;
             if (readings.put({ time, value: observation.value, quality: observation.quality, revision: observation.revision })) {
                 this.#touch(observation.signal, time);
@@ -400,23 +419,53 @@ export class WindowSession {
     // for a twin with the estimator, whose members' past cannot be run again: there the change is said not to have been applied.
     #correctionPlan(index, previous, estimating) {
         const changes = previous ? this.inputs.flatMap((entry) => {
-            const time = this.#changedFrom(entry, this.#anchor(index) + this.window);
+            const found = this.#changedFrom(entry, this.#anchor(index) + this.window);
+            const brought = this.#broughtBack.get(entry.signal) ?? null;
+            const time = found === null || brought === null ? found ?? brought : Math.min(found, brought);
             return time === null ? [] : [{ signal: entry.signal, time }];
         }) : [];
+        this.#broughtBack.clear();
         const skipping = previous !== null && index !== previous.index + 1;
         const logged = this.#restartFrom ?? previous?.restored ?? null;
         const plan = { origin: null, resendFrom: skipping ? logged.time : null, records: changes.map((change) => ({ ...change, applied: 'resent' })) };
-        if (!changes.length) return plan;
-        const start = estimating ? this.#ensemble.anchor : skipping ? logged.time : this.#anchor(index);
-        const earliest = Math.min(...changes.map((change) => change.time));
+        const start = estimating ? this.#ensemble.anchor : skipping ? logged?.time : this.#anchor(index);
+        // What came from before what is held and was not brought back is said as the rest is.
+        const notHeld = this.#veryLate.filter((reading) => !reading.said);
+        const lost = notHeld.filter((reading) => reading.lost).map(({ signal, time }) => ({ signal, time, applied: null, reason: 'the record of what it needs could not be read' }));
+        if (lost.length) this.#veryLate = this.#veryLate.filter((reading) => !reading.lost);
+        for (const { signal, time, lost: gone } of notHeld) {
+            if (gone) continue;
+            const record = plan.records.find((one) => one.signal === signal);
+            if (record) record.time = Math.min(record.time, time);
+            else plan.records.push({ signal, time, applied: null });
+        }
+        for (const reading of notHeld) {
+            reading.said = true;
+            this.record?.add(reading.signal, reading.time, reading.value, reading.quality !== 'bad', true);
+        }
+        const again = this.#applyLate ? this.#declined : null;
+        const earliest = Math.min(...plan.records.map((change) => change.time), again ?? Infinity);
+        plan.lost = lost;
         if (!(earliest < start - 1e-9)) return plan;
         if (estimating) {
+            this.#veryLate = []; // It never runs its past again, so they are not applied later either.
             plan.records = plan.records.map((record) => (record.time < start - 1e-9
                 ? { signal: record.signal, time: record.time, applied: null, reason: 'before the estimator\'s last analysis, which is not run again' } : record));
             return plan;
         }
+        if (this.#applyLate || this.#appliesFrom(earliest, start)) {
+            this.#applyLate = false;
+            this.#declined = null;
+        } else {
+            // Later than is applied: the engine has the reading for what it runs from here, and the twin goes on from where it is.
+            this.#declined = Math.min(this.#declined ?? Infinity, earliest);
+            plan.records = plan.records.map((record) => (record.time < start - 1e-9
+                ? { signal: record.signal, time: record.time, applied: null, reason: 'later than it applies readings', late: this.#anchor(index) + this.window - record.time, seconds: this.#secondsToRunFrom(record.time, start) } : record));
+            return plan;
+        }
+        if (again !== null && !plan.records.some((record) => record.time <= again)) plan.records.push({ signal: this.inputs[0].signal, time: again });
         // The states the twin logged that it can run again from: since its last restart, if it had one, and that restart's own.
-        const madeAfter = this.#rebase?.madeAfter ?? 0;
+        const madeAfter = Math.max(0, (this.#rebase?.madeAfter ?? 0) - this.#letGo);
         const states = [...(this.#rebase ? [this.#rebase.state] : []), ...this.cycles.slice(madeAfter).map((cycle) => cycle.restored)].sort((a, b) => a.time - b.time);
         const origin = states.filter((state) => state.time <= earliest + 1e-9).at(-1) ?? states[0];
         plan.origin = origin;
@@ -598,6 +647,7 @@ export class WindowSession {
         }
         const started = performance.now();
         const estimating = this.estimated.length > 0 && this.#ensemble !== null && previous !== null;
+        if (previous && !estimating) await this.#recallFor(index);
         const plan = this.#correctionPlan(index, previous, estimating);
         const projections = this.#projections(now);
         const projected = this.#projectionCommands(projections, now);
@@ -686,7 +736,7 @@ export class WindowSession {
             // Input readings that changed after they were sent (a correction, a reading marked bad or good, one that arrived late):
             // each { signal, time, applied }, applied 'resent', 'rebuilt' (run again from the logged state at `from`), or null with
             // the reason it was not.
-            ...(plan.records.length ? { inputCorrections: plan.records } : {}),
+            ...(plan.records.length || plan.lost?.length ? { inputCorrections: [...plan.records, ...(plan.lost ?? [])] } : {}),
             // Which states the data reaches: those compared with a measurement, and those the model carries alone, unchecked.
             observed: this.outputs.map((entry) => entry.stateId),
             unobserved: this.#engine.stateIds.filter((stateId) => !this.outputs.some((entry) => entry.stateId === stateId))
@@ -714,6 +764,8 @@ export class WindowSession {
         this.#refit = null;
         this.#restartFrom = null;
         this.#keep(cycle);
+        this.record?.addMove?.({ index, anchor: cycle.restored.time, now, applied: this.outputs.map((entry) => corrections[entry.signal]?.applied ?? null), values: cycle.restored.values });
+        this.#letGoOfOld(cycle);
         if (this.onCycle) await this.onCycle(cycle, index);
     }
 
@@ -726,6 +778,115 @@ export class WindowSession {
         if (old < 0) return;
         const { index, anchor, now, restored, jumps, corrections, wallSeconds } = this.cycles[old];
         this.cycles[old] = { index, anchor, now, restored, jumps, corrections, wallSeconds };
+    }
+
+    // Lets go of the moves before the last `keepMoves`, and of the readings none of those needs, when the record has them: half as many
+    // again at a time, so it is not done at every move. Not where a move's state is more than numbers (a program's memory, a provider's),
+    // which the record does not have.
+    #letGoOfOld(cycle) {
+        if (!this.record?.stream || !Number.isFinite(this.keepMoves) || this.cycles.length < 1.5 * this.keepMoves) return;
+        if (cycle.restored.providerStates.length || cycle.restored.programMemory?.length) return;
+        const dropped = this.cycles.length - this.keepMoves;
+        this.cycles.splice(0, dropped);
+        this.#letGo += dropped;
+        const from = this.cycles[0].restored.time;
+        for (const [signal, series] of this.#readings) {
+            const input = this.inputs.find((entry) => entry.signal === signal);
+            // An input's forecast looks back over its period, a day unless it is given.
+            const setting = this.inputForecasts[signal] ?? {};
+            const back = Math.max(setting.span > 0 ? setting.span : 0, setting.period > 0 ? setting.period : dayLong, this.horizon, this.window);
+            const heldFrom = input ? Math.min(from, cycle.now - back) : from;
+            if (!(heldFrom > (this.#heldFrom.get(signal) ?? -Infinity)) || heldFrom <= 0) continue;
+            series.letGoBefore(heldFrom);
+            this.#heldFrom.set(signal, heldFrom);
+            if (!input) continue;
+            const sent = this.#sent.get(input.parameterId);
+            if (sent && series.good.length) sent.splice(0, countBefore(sent, series.good[0].time));
+            for (const time of this.#touched.get(signal) ?? []) if (time < heldFrom) this.#touched.get(signal).delete(time);
+        }
+    }
+
+    // How long running the model again from a time to where a move starts would take, by how long the moves take.
+    #secondsToRunFrom(time, start) {
+        const perMove = middleOf(this.#wallTimes);
+        return Math.max(0, start - time) * perMove / (this.window + this.horizon);
+    }
+
+    // Whether a reading of an input from a time is applied, by running the twin again from before it: as late as was said, never, or, when
+    // nothing was said, as late as running again keeps up with the data, which comes a stride a stride's time.
+    #appliesFrom(time, start) {
+        if (this.late.mode === 'never') return false;
+        if (this.late.mode === 'within') return start - time <= this.late.seconds + 1e-9;
+        if (!this.keepUp) return true;
+        return this.#secondsToRunFrom(time, start) <= this.stride / (this.arrivalSpeed > 0 ? this.arrivalSpeed : 1);
+    }
+
+    // Applies, with the next move, what came later than is applied.
+    applyLateReadings() {
+        if (this.#declined === null && !this.#veryLate.length) return false;
+        this.#applyLate = true;
+        return true;
+    }
+
+    // Before a move: what a change in the inputs needs of what was let go of is brought back from the record, if it is to be applied.
+    async #recallFor(index) {
+        if (!this.#letGo && !this.#veryLate.length) return;
+        const now = this.#anchor(index) + this.window;
+        const changes = this.inputs.map((entry) => this.#changedFrom(entry, now)).filter((time) => time !== null);
+        const unsaid = this.#veryLate.filter((reading) => !reading.said || this.#applyLate).map(({ time }) => time);
+        const earliest = Math.min(...changes, ...unsaid, this.#applyLate ? this.#declined ?? Infinity : Infinity);
+        const held = this.cycles[0].restored.time;
+        if (!Number.isFinite(earliest) || (earliest >= held && !unsaid.length)) return;
+        if (!this.#applyLate && !this.#appliesFrom(earliest, this.#anchor(index))) return;
+        try {
+            await this.#recall(earliest, held);
+        } catch {
+            for (const reading of this.#veryLate) reading.lost = true; // Said not to have been applied (#correctionPlan).
+            this.#applyLate = false;
+            return;
+        }
+        const waiting = this.#veryLate.filter((reading) => !reading.said || this.#applyLate);
+        this.#veryLate = this.#veryLate.filter((reading) => !waiting.includes(reading));
+        for (const { signal, time, value, quality, revision, said } of waiting) {
+            const series = this.#readings.get(signal);
+            const known = series.at(time);
+            if (said) this.#broughtBack.set(signal, Math.min(time, this.#broughtBack.get(signal) ?? Infinity));
+            if (!series.put({ time, value, quality, revision: Math.max(revision, known?.revision ?? 0) })) continue;
+            this.#touch(signal, time);
+            if (!said) this.record?.add(signal, time, value, quality !== 'bad', Boolean(known) && known.quality !== 'bad');
+        }
+    }
+
+    // The moves from the last that started at or before a time, and the readings from there, back from the record. Not the moves from before
+    // a restart of the twin's own (a refit, a changed model): it runs again from that restart's state, which is held.
+    async #recall(time, held) {
+        const limit = this.#rebase?.state.time ?? -Infinity;
+        const moves = (await this.record.readMoves({ startTime: limit, endTime: held })).filter((move) => move.anchor < held - 1e-9 && move.index < this.cycles[0].index && move.index > (this.#rebase?.afterIndex ?? -1));
+        const first = Math.max(0, moves.findLastIndex((move) => move.anchor <= time + 1e-9));
+        const back = moves.slice(first).filter((move) => move.values.length === this.#engine.stateIds.length);
+        // It may run again from the restart's own state, before any move since.
+        const from = Math.min(back[0]?.anchor ?? held, time, back.length && back[0].anchor <= time + 1e-9 ? Infinity : Math.max(limit, 0));
+        for (const entry of [...this.inputs, ...this.outputs]) {
+            const series = this.#readings.get(entry.signal);
+            if (!(from < (this.#heldFrom.get(entry.signal) ?? -Infinity))) continue;
+            // With the two before, which are in force there.
+            let readings = [];
+            for (let reach = this.window; ; reach *= 8) {
+                const startTime = from - reach;
+                [{ samples: readings }] = await this.record.readSeries([entry.signal], { startTime, endTime: series.all[0]?.time ?? held, maxPoints: Infinity });
+                if (startTime <= 0 || readings.filter((reading) => reading.time < from).length >= 2) break;
+            }
+            readings = readings.slice(Math.max(0, countBefore(readings, from) - 2));
+            const earlier = series.takeBack(readings.map(({ time: at, value }) => ({ time: at, value, quality: 'good', revision: 0 })));
+            this.#heldFrom.set(entry.signal, from);
+            const sent = entry.parameterId === undefined ? null : this.#sent.get(entry.parameterId);
+            if (sent) this.#sent.set(entry.parameterId, [...earlier, ...sent]);
+        }
+        this.cycles.unshift(...back.map((move) => ({
+            index: move.index, anchor: move.anchor, now: move.now, restored: { time: move.anchor, values: move.values, providerStates: [] }, jumps: {},
+            corrections: Object.fromEntries(this.outputs.map((entry, place) => [entry.signal, { applied: move.applied[place] }])), wallSeconds: 0
+        })));
+        this.#letGo -= back.length;
     }
 
     // The estimator's first move: its members are spread about the state the move started from, each by how unsure it is, and the
@@ -976,7 +1137,7 @@ export class WindowSession {
             }) };
         // The measured states each move since set at its anchor, set there again: the values it applied (a nudged state's, worked out
         // from the prediction as it was then).
-        const resets = !origin ? [] : this.cycles.slice(this.#rebase?.madeAfter ?? 0)
+        const resets = !origin ? [] : this.cycles.slice(Math.max(0, (this.#rebase?.madeAfter ?? 0) - this.#letGo))
             .filter((cycle) => cycle.anchor > logged.time + 1e-9 && cycle.anchor < this.#anchor(index) - 1e-9)
             .flatMap((cycle) => [
                 { type: 'advanceTo', time: cycle.anchor, takeCheckpoints: true, discardSamples: true },
@@ -1137,7 +1298,7 @@ export class WindowSession {
                 throw error;
             }
             this.#restartFrom = from;
-            this.#rebase = { state: from, madeAfter: this.cycles.length };
+            this.#rebase = { state: from, madeAfter: this.#letGo + this.cycles.length, afterIndex: this.cycles.at(-1).index };
             this.#refit = { fromCycle: target.index, anchor: target.anchor, states };
             // The next move is the first made with the new values; its stretch of the record starts where the latest move ended.
             takesEffect = this.cycles.at(-1).now;
@@ -1187,7 +1348,7 @@ export class WindowSession {
                     { type: 'advanceTo', time: this.#anchor(this.#nextCycle), takeCheckpoints: true, discardSamples: true }
                 ]);
                 this.#restartFrom = from;
-                this.#rebase = { state: from, madeAfter: this.cycles.length };
+                this.#rebase = { state: from, madeAfter: this.#letGo + this.cycles.length, afterIndex: this.cycles.at(-1).index };
                 this.#ensemble = null;
                 outcome = { carried: newIds.filter((stateId) => oldIds.includes(stateId)), added: newIds.filter((stateId) => !oldIds.includes(stateId)), removed: oldIds.filter((stateId) => !newIds.includes(stateId)) };
                 // Where the twin's record starts with it, as for a refit.
@@ -1239,10 +1400,11 @@ export class WindowSession {
     }
 
     stats() {
-        const modelSeconds = this.cycles.length * (this.window + this.horizon);
+        const made = this.#letGo + this.cycles.length;
+        const modelSeconds = made * (this.window + this.horizon);
         const wallSeconds = this.#wallTotal;
         return {
-            cycles: this.cycles.length,
+            cycles: made,
             realTimeFactor: wallSeconds > 0 ? modelSeconds / wallSeconds : Infinity,
             cycleSeconds: { median: middleOf(this.#wallTimes), max: Math.max(0, this.#wallTimes.at(-1) ?? 0) },
             lagSeconds: this.cycles.length ? Math.max(0, this.#latest - this.cycles.at(-1).now) : null,

@@ -24,7 +24,8 @@ export function initEngineer(given) {
     $('#refitApply').addEventListener('click', () => applyRefit(false));
     $('#refitKeep').addEventListener('click', () => applyRefit(true));
     $('#alertAmount').addEventListener('change', () => setAlert());
-    for (const field of ['#members', '#inputUncertainty', '#timingWindow', '#timingStride', '#timingHorizon', '#timingStep']) $(field).addEventListener('change', () => markDirty());
+    $('#lateMode').addEventListener('change', () => { $('#lateAmountField').hidden = $('#lateMode').value !== 'within'; });
+    for (const field of ['#members', '#inputUncertainty', '#timingWindow', '#timingStride', '#timingHorizon', '#timingStep', '#lateMode', '#lateAmount']) $(field).addEventListener('change', () => markDirty());
     // The unit the window, the time between moves and the forecast are typed in: what they read is kept, only said in another unit.
     $('#timingUnit').addEventListener('change', () => {
         const from = Number($('#timingUnit').dataset.factor) || 60;
@@ -63,6 +64,9 @@ export function engineerOpened(twin) {
         : `Warn when it drifts by (${unit ? `${unit} ` : ''}a move)`;
     $('#alertAmount').value = live.alert > 0 ? String(Number(live.alert.toPrecision(2))) : '';
     showTiming(twin);
+    $('#lateMode').value = live.late?.mode ?? 'automatic';
+    $('#lateAmount').value = String(live.late?.seconds > 0 ? Number((live.late.seconds / 60).toPrecision(6)) : 60);
+    $('#lateAmountField').hidden = $('#lateMode').value !== 'within';
     $('#members').value = String(live.members);
     $('#inputUncertainty').checked = live.inputUncertainty !== false;
     renderTunable(twin);
@@ -641,6 +645,8 @@ function liveFromForm(twin) {
         untracked: $$('#trackRows input').filter((box) => !box.checked).map((box) => Number(box.dataset.parameterId)),
         inputs: inputsFromForm(twin, factor).inputs,
         inputUncertainty: $('#inputUncertainty').checked,
+        late: $('#lateMode').value === 'never' ? { mode: 'never' }
+            : $('#lateMode').value === 'within' && Number($('#lateAmount').value) > 0 ? { mode: 'within', seconds: 60 * Number($('#lateAmount').value) } : null,
         drift: Object.fromEntries($$('#driftRows input').filter((field) => Number(field.value) > 0).map((field) => [field.dataset.stateId, Number(field.value)]))
     };
 }

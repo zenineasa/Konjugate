@@ -139,6 +139,83 @@ try {
         for (const each of [session, plain]) await each.close();
         await record.close();
     }
+    // ---- Holding its last moves only, it applies what comes late as one that holds them all: brought back from the record ----
+    {
+        const late = [
+            [1500, [observation('power', 200.5, 900)]],
+            [2400, [observation('power', 800, 0, { revision: 1 }), observation('power', 801, 0, { revision: 1 })]],
+            [2800, [observation('power', 2700, 700, { revision: 1 })]],
+            [3300, [observation('power', 100, 0, { quality: 'bad', revision: 1 }), observation('level', 900.25, 1, { revision: 1 })]]
+        ];
+        const run = async (options, name) => {
+            const record = made(name);
+            const cycles = [];
+            const session = twin(record, { onCycle: (cycle) => { cycles.push(structuredClone(cycle)); }, corrections: { level: { gain: 0.3 } }, ...options });
+            for (let from = 0; from < 3600; from += 100) {
+                session.push(readingsOf(from, from + 100));
+                for (const [at, readings] of late) if (at === from) session.push(readings);
+                await session.idle();
+                if (from === 2000) await session.applyRefit({ values: [{ parameterId: heatLoss, value: 30 }], cycle: session.cycles.at(-1).index });
+            }
+            const held = session.cycles.length;
+            const stats = session.stats();
+            const [drawn] = await record.readSeries(['power'], { maxPoints: Infinity });
+            await session.close();
+            await record.close();
+            return { cycles, held, stats, drawn, files: record.paths.length };
+        };
+        const whole = await run({}, 'whole');
+        const lean = await run({ keepMoves: 20, detailedMoves: 2 }, 'lean');
+        const made_ = (cycles) => cycles.map(({ inputCorrections, ...cycle }) => ({ ...outcome([cycle])[0], corrections: cycle.corrections, inputs: cycle.inputs }));
+        assert.deepEqual(made_(lean.cycles), made_(whole.cycles));
+        assert.deepEqual(lean.cycles.map(({ inputCorrections }) => inputCorrections ?? null), whole.cycles.map(({ inputCorrections }) => inputCorrections ?? null));
+        assert.equal(whole.cycles.filter(({ inputCorrections }) => inputCorrections?.some(({ applied }) => applied === 'rebuilt')).length, 3, 'Three were late enough to run again for.');
+        assert.ok(lean.held <= 30 && whole.held > 150, `${lean.held} held of ${whole.held}.`);
+        assert.equal(lean.stats.cycles, whole.stats.cycles);
+        assert.deepEqual(lean.drawn, whole.drawn, 'And draws the same.');
+    }
+
+    // ---- How late is applied ----
+    {
+        const run = async (lateSetting, { anyway = false } = {}) => {
+            const record = made(`late-${JSON.stringify(lateSetting).replace(/\W/g, '')}-${anyway}`);
+            // Only watching its sensor, the model keeps what the input did to it.
+            const session = twin(record, { keepMoves: 20, detailedMoves: 2, late: lateSetting, corrections: { level: { gain: 0 } } });
+            session.push(readingsOf(0, 2000));
+            await session.idle();
+            session.push([observation('power', 150, 0, { revision: 1 }), observation('power', 151, 0, { revision: 1 }), ...readingsOf(2000, 2040)]);
+            await session.idle();
+            const first = session.cycles.filter((cycle) => cycle.inputCorrections).at(-1)?.inputCorrections ?? [];
+            const applied = anyway ? session.applyLateReadings() : null;
+            session.push(readingsOf(2040, 2100));
+            await session.idle();
+            const state = session.cycles.at(-1).restored.values;
+            const after = session.cycles.at(-1).inputCorrections ?? session.cycles.at(-2).inputCorrections ?? session.cycles.at(-3).inputCorrections ?? null;
+            const again = session.applyLateReadings();
+            await session.close();
+            const [drawn] = await record.readSeries(['power'], { startTime: 150, endTime: 150, maxPoints: Infinity });
+            await record.close();
+            return { first, state, applied, after, again, drawn: drawn.samples };
+        };
+        const automatic = await run({});
+        assert.deepEqual(automatic.first.map(({ applied, time }) => [applied, time]), [['rebuilt', 150]]);
+        const far = await run({ mode: 'within', seconds: 5000 });
+        assert.deepEqual([far.state, far.first[0].applied], [automatic.state, 'rebuilt']);
+        for (const setting of [{ mode: 'within', seconds: 100 }, { mode: 'never' }]) {
+            const declined = await run(setting);
+            assert.equal(declined.first[0].applied, null);
+            assert.equal(declined.first[0].reason, 'later than it applies readings');
+            assert.ok(declined.first[0].late > 1500 && declined.first[0].seconds >= 0, JSON.stringify(declined.first[0]));
+            assert.deepEqual(declined.drawn, [{ time: 150, value: 0 }], 'It is recorded and drawn all the same.');
+            assert.notDeepEqual(declined.state, automatic.state);
+            assert.equal(declined.again, true, 'It can still be applied.');
+            const anyway = await run(setting, { anyway: true });
+            assert.equal(anyway.applied, true);
+            assert.deepEqual(anyway.state, automatic.state, 'Applied anyway, the twin is where it would have been.');
+            assert.equal(anyway.again, false, 'Once.');
+        }
+    }
+
     // ---- As the app keeps it: read once the twin has played its log, and let go of without a word to the window, which may have another ----
     {
         const events = [];

@@ -142,7 +142,8 @@ export class LiveTwin {
                 record: this.record,
                 // Data that arrives in real time is kept up with; a recording played as fast as it can go gets every move.
                 // Only the latest move is looked into here (what each move made is sent to the window as it is made).
-                detailedMoves: 2, ...settings, ...timing, header, engineOptions, keepUp: settings.keepUp ?? (source.kind !== 'recording' || Number.isFinite(source.speed ?? Infinity)),
+                // What is let go of is in its record; a recording plays at its own pace, and readings that come late are judged by it.
+                detailedMoves: 2, keepMoves: 500, arrivalSpeed: Number.isFinite(source.speed) ? source.speed : 1, ...settings, ...timing, header, engineOptions, keepUp: settings.keepUp ?? (source.kind !== 'recording' || Number.isFinite(source.speed ?? Infinity)),
                 onCycle: (cycle) => { this.#onEvent(cycleEvent(cycle, this.#session.stats())); },
                 // A move that fails (the engine refused a command, or stopped) stops the twin and says why, as soon as it happens.
                 onFailure: (error) => this.#fail(error)
@@ -307,6 +308,11 @@ export class LiveTwin {
     async applyModel(document) {
         if (!this.#session) throw new Error('The live twin has not started yet.');
         return this.#session.applyModel(document);
+    }
+
+    // What came later than is applied, applied with the next move all the same; false when there is nothing.
+    applyLate() {
+        return this.#session?.applyLateReadings() ?? false;
     }
 
     // The warning changed while the twin runs: a multiple of the first measured signal's tolerance, or null for none.

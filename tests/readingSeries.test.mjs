@@ -51,6 +51,22 @@ test('a stretch comes with what was in force at its start', () => {
     assert.equal(series.lastGood(-1), undefined);
 });
 
+test('lets go of what is before a time but the two in force there, and takes it back', () => {
+    const series = new ReadingSeries();
+    for (const time of [0, 10, 20, 30, 40, 50]) series.put(reading(time, time, time === 25 ? { quality: 'bad' } : {}));
+    series.put(reading(15, 0, { quality: 'bad' }));
+    const before = series.goodAround(40, 50);
+    series.letGoBefore(40);
+    assert.deepEqual([times(series.good), times(series.all)], [[20, 30, 40, 50], [20, 30, 40, 50]]);
+    assert.deepEqual(series.goodAround(40, 50), before, 'What is looked at from there is the same.');
+    series.letGoBefore(5);
+    assert.deepEqual(times(series.good), [20, 30, 40, 50], 'Nothing is there before it.');
+    const back = [0, 10, 20].map((time) => reading(time, -time));
+    assert.deepEqual(times(series.takeBack(back)), [0, 10], 'Only what is not held.');
+    assert.deepEqual([times(series.good), times(series.all)], [[0, 10, 20, 30, 40, 50], [0, 10, 20, 30, 40, 50]]);
+    assert.equal(series.at(20).value, 20);
+});
+
 test('answers as sorting everything received would, however the readings come', () => {
     let seed = 7;
     const random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };

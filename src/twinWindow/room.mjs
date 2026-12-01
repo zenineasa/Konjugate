@@ -899,7 +899,11 @@ function cycleEvents(cycle, stats) {
     // An input reading the source changed after the twin had run on it (a logger's correction, a reading marked bad, one that came late).
     for (const correction of cycle.inputCorrections ?? []) {
         const what = `${inputName(correction.signal)}'s reading at ${dataTime(correction.time)} changed after the twin had run on it`;
-        if (correction.applied === null) addEvent('lean', `${what}: it is used from here, but the estimate made before it is kept`, `The estimator's members are not run again over the past (${correction.reason}).`, cycle.now);
+        if (correction.applied === null && Number.isFinite(correction.late)) {
+            addEvent('lean', `${what}: ${formatSpan(correction.late)} late, later than it applies readings`, `Running the twin again from before it takes about ${correction.seconds < 1 ? 'a second' : formatSpan(Math.ceil(correction.seconds))}, with the next move. How late is applied: Engineer, Readings that come late.`, cycle.now,
+                [{ label: 'Apply it anyway', run: () => applyLate() }]);
+        } else if (correction.applied === null && /record/.test(correction.reason ?? '')) addEvent('lean', `${what}, and could not be applied: ${correction.reason}`, '', cycle.now);
+        else if (correction.applied === null) addEvent('lean', `${what}: it is used from here, but the estimate made before it is kept`, `The estimator's members are not run again over the past (${correction.reason}).`, cycle.now);
         else if (correction.reason) addEvent('lean', `${what}: the twin was run again with it from ${dataTime(correction.from)}`, 'Before that, the twin had restarted (its first move, a refit or a model change), so it keeps what it ran on the reading as it was.', cycle.now);
         else addEvent('info', `${what}: the twin ${correction.applied === 'rebuilt' ? `was run again with it from ${dataTime(correction.from)}` : 'uses the corrected reading from this move on'}`, 'The moves already made keep their record.', cycle.now);
     }
@@ -908,6 +912,14 @@ function cycleEvents(cycle, stats) {
     if (stats.skipped > twin.stats.skipped) addEvent('lean', `The twin fell behind the data, and skipped ${plural(stats.skipped - twin.stats.skipped, 'move')} to keep up`, 'a longer stride or a shorter window (Engineer, Timing) keeps up', cycle.now);
     if (stats.recoveries > twin.stats.recoveries) addEvent('lean', 'The engine stopped, and was started again from the last move', '', cycle.now);
     twin.stats = { skipped: stats.skipped ?? 0, recoveries: stats.recoveries ?? 0, passedOver: stats.passedOver ?? 0 };
+}
+
+async function applyLate() {
+    try {
+        if (!await host.api.liveTwin.applyLate()) addEvent('info', 'There is nothing that came late left to apply');
+    } catch (error) {
+        addEvent('lean', 'What came late was not applied', cleanError(error));
+    }
 }
 
 // A reading held to be drawn; past twice what is held, all but the latest are let go of, for the record to give.

@@ -244,6 +244,18 @@
                         </div>
                     </section>
                     <section>
+                        <h3>Readings that come late</h3>
+                        <p class="hint">A reading of an input that comes late, or is corrected, changes what the twin ran on: it is run again from before it. However late it comes it is recorded and drawn; this is how late it is applied. (With an estimate, none from before its last analysis is.)</p>
+                        <div class="lateRow">
+                            <select id="lateMode" aria-label="How late a reading may come and still be applied">
+                                <option value="automatic">As late as keeps up with the data</option>
+                                <option value="within">Up to a time</option>
+                                <option value="never">Not applied</option>
+                            </select>
+                            <label id="lateAmountField" class="field inline" hidden><input id="lateAmount" type="number" min="0" step="any" value="60" aria-label="How late, in minutes"><span>min late</span></label>
+                        </div>
+                    </section>
+                    <section>
                         <h3>Each input, in the forecast</h3>
                         <p class="hint">What the forecast assumes of each input past now, where no reading has come yet: held at its last value, its average, its trend, the last day again, a plan you write by the clock, or a controller in the model (From the model, offered when the model has a state in the input's unit for it to follow). Automatic goes by what the input has been doing, then by the score, which says how each choice would have done against what then arrived.</p>
                         <div id="inputForecastRows" class="forecastRows"></div>

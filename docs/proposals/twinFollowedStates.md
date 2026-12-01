@@ -10,7 +10,7 @@ status: draft
 
 # What a live twin follows and shows
 
-**Status: proposed 1 December 2026; step 2 of [Order of work](#order-of-work), the session made lean, is built, and of step 4 the record of readings and of the model's line, with the window drawing long ago from it. Nothing else is. It adds two steps after the three of [The twin's control room](controlRoom.md), which keep their purpose, and tabs to the room. A twin of a few signals and states works as it does now, but for one line in its setup. The window's look changes for every twin.**
+**Status: proposed 1 December 2026; step 2 of [Order of work](#order-of-work), the session made lean, is built, and of step 4 the record, with the window drawing long ago from it and the session holding its last moves only, and the setting for readings that come late. Nothing else is. It adds two steps after the three of [The twin's control room](controlRoom.md), which keep their purpose, and tabs to the room. A twin of a few signals and states works as it does now, but for one line in its setup. The window's look changes for every twin.**
 
 ## Why
 
@@ -267,7 +267,7 @@ Measured on 1 December 2026, on the session the app uses with the tank's model (
 
 What is left:
 
-- **The readings, and the state each move started from, are still kept by the session**: about 1 MB an hour for the tank, and more for a model of many states.
+- **The session holds its last 500 moves** (to 750, let go of half as many again at a time) and the readings those need, a day of them for an input, whose forecast may repeat the last day; what came before is brought back from the record when a reading comes late enough to need it. For the tank that is 10 MB after one day and the same after three and a half; a move takes 0.6 ms, and 1.9 ms once there is a day to repeat. A model with programs' memory or providers' states holds every move, as before, since the record does not have those.
 - **The window kept the readings again**; it now holds each signal's latest 4,000 to 8,000 and what it infers over the moves it holds, and draws what came before from the record ([twinRecord.mjs](../../src/twinRecord.mjs)). It still holds a thousand moves with their windows, forecasts and inferred states (14 KB a move for the tank).
 - **Opening a log** reads the whole file as text in the window, passes it to the main process and turns every row into an object there.
 - **What arrives from a broker, a server or a script is already on disk**, in a data log in the `recordings` folder. A followed file is on disk too. The engine already forgets what it no longer needs.

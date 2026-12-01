@@ -4399,6 +4399,7 @@ ipcMain.handle('liveTwinDetach', async (event) => liveTwinFor(event).detach());
 ipcMain.handle('liveTwinRefitPlan', async (event) => liveTwinFor(event).refitPlan());
 ipcMain.handle('liveTwinApplyRefit', async (event, values, cycle) => liveTwinFor(event).applyRefit(values, cycle));
 ipcMain.handle('liveTwinApplyModel', async (event, document) => liveTwinFor(event).applyModel(document));
+ipcMain.handle('liveTwinApplyLate', async (event) => liveTwinFor(event).applyLate());
 ipcMain.handle('liveTwinSetAlert', async (event, alertAt) => liveTwinFor(event).setAlert(alertAt));
 ipcMain.handle('liveTwinSandboxSetInput', async (event, signal, value) => liveTwinFor(event).sandboxSetInput(signal, value));
 ipcMain.handle('liveTwinSandboxRunFor', async (event, seconds) => liveTwinFor(event).sandboxRunFor(seconds));

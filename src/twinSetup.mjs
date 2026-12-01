@@ -16,7 +16,8 @@
 //             { name: { forecast, span, damping, period, plan, state } } how each input is carried past now in the forecast
 //             (src/inputForecast.mjs; held when not given), spans in seconds, `plan` a programme by the clock, `state` the state the
 //             input follows past now with 'model'; `inputUncertainty` false to leave the inputs' uncertainty out of the
-//             estimator's band
+//             estimator's band; `late` { mode: 'within', seconds } or { mode: 'never' }, how late a reading of an input may come and
+//             still be applied, by running the twin again from before it (as late as that keeps up with the data, when not given)
 //   layout    { order, tall, pinned, hidden, temperature, span, bounds }: the control room's strips by measured signal's name, in
 //             order, those drawn taller, pinned to the top, and hidden (`wide`, from when the room was tiles, is kept and unused); temperatures shown in 'C' (the default) or 'K'; how much of
 //             the past the plots show, 'all' or a span in seconds (four times the twin's window when not given); the window's place
@@ -106,6 +107,8 @@ export function normalizeTwinSetup(raw) {
     if (Object.keys(inputs).length) live.inputs = inputs;
     // The estimator's band takes in the inputs' own uncertainty unless this is false.
     if (raw.live?.inputUncertainty === false) live.inputUncertainty = false;
+    if (raw.live?.late?.mode === 'never') live.late = { mode: 'never' };
+    else if (raw.live?.late?.mode === 'within' && positive(raw.live.late.seconds)) live.late = { mode: 'within', seconds: raw.live.late.seconds };
     const setup = { source, mapping, live };
     const signalNames = (list) => [...new Set((Array.isArray(list) ? list : []).filter((name) => names.has(name)))];
     if (raw.layout && typeof raw.layout === 'object') {

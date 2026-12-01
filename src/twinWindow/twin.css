@@ -223,6 +223,11 @@ button.small { height: 22px; padding: 0 8px; font-size: 11.5px; font-weight: 400
 .field.inline { display: flex; gap: 6px; align-items: center; }
 .field.inline input { width: 80px; }
 
+/* How late a reading may come and still be applied. */
+.lateRow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.lateRow select { min-width: 0; max-width: 100%; }
+.lateRow input { width: 80px; }
+
 /* A tile's options: one button, always there, opening a small menu (pin, wide, hide). */
 .tile header .tileEnd { display: flex; align-items: center; gap: 6px; flex: none; }
 .tileMenuButton { display: grid; place-items: center; width: 26px; height: 24px; padding: 0; color: var(--muted); background: transparent; border-color: transparent; }

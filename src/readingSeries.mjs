@@ -62,6 +62,24 @@ export class ReadingSeries {
         return found?.time === time ? found : undefined;
     }
 
+    // Lets go of the readings from before a time but the last two good ones, which are in force there (goodAround).
+    letGoBefore(time) {
+        const cut = Math.max(0, countBefore(this.good, time) - 2);
+        if (!cut) return;
+        const from = this.good[cut].time;
+        this.good.splice(0, cut);
+        this.#all.splice(0, countBefore(this.#all, from));
+    }
+
+    // Takes back good readings from before all there are here.
+    takeBack(readings) {
+        const first = this.#all[0]?.time ?? Infinity;
+        const earlier = readings.filter(({ time }) => time < first);
+        this.#all = [...earlier, ...this.#all];
+        this.good = [...earlier, ...this.good];
+        return earlier;
+    }
+
     // The good readings up to a time.
     goodUpTo(time) { return this.good.slice(0, countUpTo(this.good, time + 1e-9)); }
 

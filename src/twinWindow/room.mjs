@@ -514,6 +514,7 @@ function buildTiles() {
         return section;
     }));
     for (const tile of [...twin.tiles, ...(twin.stateTiles?.values() ?? [])]) if (!shownTiles.includes(tile)) tile.element = null;
+    tellDetailed();
     $('#hiddenTiles').hidden = hidden.length === 0;
     $('#hiddenTiles').textContent = `Show ${plural(hidden.length, 'hidden signal')}`;
 }
@@ -600,6 +601,19 @@ export function openTileMenu(button, items) {
     openMenu = { menu, button, cleanup: () => { document.removeEventListener('keydown', onKey); document.removeEventListener('pointerdown', onPointer, true); window.removeEventListener('resize', onResize); } };
     button.setAttribute('aria-expanded', 'true');
     choices[0]?.focus();
+}
+
+// The measured signals drawn as strips, told to the twin, whose moves then carry the model's values and the forecast for those only
+// (liveTwinHost.mjs, cycleEvent). Said when what is drawn changes, and again at a move until the twin has taken it: the room opens
+// before the twin's session is made.
+function tellDetailed() {
+    if (!twin?.running || !host.api.liveTwin.setDetailed) return;
+    const signals = twin.tiles.filter((tile) => tile.element).map((tile) => tile.signal);
+    const said = JSON.stringify(signals);
+    if (said === twin.detailed) return;
+    twin.detailed = said;
+    const asked = twin;
+    host.api.liveTwin.setDetailed(signals).then((taken) => { if (taken !== true && asked.detailed === said) asked.detailed = null; }).catch(() => { if (asked.detailed === said) asked.detailed = null; });
 }
 
 // Moves a tile to where another is: before it, or after it when coming from in front.
@@ -696,11 +710,21 @@ function drawTile(tile, cycle, past, time = visibleTime(cycle)) {
     // Up to the move before this one; this move's stretch, from where that one ended to now, is drawn as now. (Drawn whole, this move's
     // window hid the earlier moves' corrections within it, and read as an hour of the model running away to a step at now.)
     const earlier = { x: [], y: [] };
-    // Before the moves held here, the model's line from the twin's record.
+    // The model's line from the twin's record where the window holds no detail of it: before the moves held here, and over a move that
+    // came without this strip's detail (sent while it was not drawn, liveTwinHost.mjs, cycleEvent). Asked for once, over all of it.
     const firstHeld = twin.cycles[0]?.anchor ?? Infinity;
-    if (twin.letGo && from < firstHeld && tile.target) {
-        for (const { time: at, value } of older(`model:${tile.target.id}`, from, firstHeld)) { earlier.x.push(at / time.divisor); earlier.y.push(shownAs.at(value)); }
+    const detailed = (item) => (item.window[tile.signal] ?? []).some((row) => 'simulated' in row);
+    let needFrom = twin.letGo && from < firstHeld ? from : Infinity;
+    let needTo = twin.letGo && from < firstHeld ? firstHeld : -Infinity;
+    for (let index = 0, before = firstHeld; index < twin.cycles.length && twin.cycles[index].index <= cycle.index; before = twin.cycles[index].now, index += 1) {
+        const item = twin.cycles[index];
+        if (item.now < from || detailed(item)) continue;
+        needFrom = Math.min(needFrom, Math.max(from, before));
+        needTo = Math.max(needTo, item.now);
     }
+    const fromRecord = tile.target && needTo > needFrom ? older(`model:${tile.target.id}`, needFrom, needTo + 1e-9) : [];
+    const recorded = (after, upTo) => fromRecord.filter(({ time: at }) => at > after + 1e-9 && at <= upTo + 1e-9 && at >= from);
+    if (twin.letGo) for (const { time: at, value } of fromRecord.filter(({ time: at }) => at >= from && at < firstHeld)) { earlier.x.push(at / time.divisor); earlier.y.push(shownAs.at(value)); }
     let previousNow = -Infinity;
     // Where the twin took new values (a refit applied, or a parameter set): the start of the stretch of the first move made with them.
     const changes = [];
@@ -711,18 +735,23 @@ function drawTile(tile, cycle, past, time = visibleTime(cycle)) {
             previousNow = item.now;
             continue;
         }
-        const added = stretchOf(tile, item, previousNow).filter((row) => row.time >= from);
         // The first move with new values ran its window again with them, so where its stretch starts the model is where those values
         // put it, not where the old ones had: a different run, not a jump in the temperature. The line breaks there, at the marker,
         // rather than drawing a cliff no system could make.
         if (item.refit && earlier.x.length) { earlier.x.push(null); earlier.y.push(null); }
+        const added = detailed(item)
+            ? stretchOf(tile, item, previousNow).filter((row) => row.time >= from).map((row) => ({ time: row.time, value: row.simulated }))
+            : recorded(Number.isFinite(previousNow) ? previousNow : item.anchor - 1e-9, item.now);
         previousNow = item.now;
-        for (const row of added) { earlier.x.push(row.time / time.divisor); earlier.y.push(shownAs.at(row.simulated)); }
+        for (const point of added) { earlier.x.push(point.time / time.divisor); earlier.y.push(shownAs.at(point.value)); }
     }
     // This move's stretch joins the line before it as every earlier move's does, straight up or down where it set the model right (the
     // line broken instead where this move is the first with new values), so the right-hand end reads as the rest of the line does.
     const joined = earlier.x.length && earlier.x.at(-1) !== null && !cycle.refit ? [{ time: earlier.x.at(-1) * time.divisor, value: earlier.y.at(-1) }] : [];
-    const window = [...joined, ...inSpan(rows.filter((row) => row.time >= previousNow - 1e-9).map((row) => ({ time: row.time, value: shownAs.at(row.simulated) })))];
+    const latestStretch = detailed(cycle)
+        ? rows.filter((row) => row.time >= previousNow - 1e-9).map((row) => ({ time: row.time, value: shownAs.at(row.simulated) }))
+        : recorded(Number.isFinite(previousNow) ? previousNow - 1e-9 : cycle.anchor - 1e-9, cycle.now).map((point) => ({ time: point.time, value: shownAs.at(point.value) }));
+    const window = [...joined, ...inSpan(latestStretch)];
     // The forecast from where the system is: the state set at now toward the latest reading (src/windowSession.mjs), its line starting there.
     const startsAt = cycle.forecastFrom?.[tile.signal]?.applied;
     const forecast = [...(Number.isFinite(startsAt) ? [{ time: cycle.now, value: shownAs.at(startsAt) }] : []), ...(cycle.forecast?.[tile.signal] ?? []).map((point) => ({ time: point.time, value: shownAs.at(point.value) }))];
@@ -783,10 +812,13 @@ function drawStateTile(tile, cycle, time) {
     if (from < history[0][0]) for (const { time: at, value: held } of older(`model:${tile.stateId}`, from, history[0][0])) model.push([at, shownAs.at(held)]);
     for (const [at, held] of history) if (at >= from) model.push([at, shownAs.at(held)]);
     const forecast = (cycle.inferred?.[tile.stateId] ?? []).filter((point) => point.time >= cycle.now - 1e-9).map((point) => [point.time, shownAs.at(point.value)]);
+    // What was tried in the sandbox, while following now: its engine reports the followed states too (src/windowSession.mjs, Sandbox).
+    const tried = twin.view === null ? (twin.sandbox?.series?.[tile.name] ?? []).map((point) => [point.time, shownAs.at(point.value)]) : [];
     tile.drawn = { readings: [], unit, model };
     globalThis.Plotly.react($('.plot', tile.element), [
         { type: 'scatter', mode: 'lines', name: 'Model', x: model.map(([at]) => at / time.divisor), y: model.map(([, held]) => held), line: { width: 2, color: plotColors.model } },
-        { type: 'scatter', mode: 'lines', name: 'Forecast', x: forecast.map(([at]) => at / time.divisor), y: forecast.map(([, held]) => held), line: { width: 2, dash: 'dash', color: plotColors.model } }
+        { type: 'scatter', mode: 'lines', name: 'Forecast', x: forecast.map(([at]) => at / time.divisor), y: forecast.map(([, held]) => held), line: { width: 2, dash: 'dash', color: plotColors.model } },
+        ...(tried.length ? [{ type: 'scatter', mode: 'lines', name: 'Tried', x: tried.map(([at]) => at / time.divisor), y: tried.map(([, held]) => held), line: { width: 2, dash: 'dot', color: plotColors.input } }] : [])
     ], plotLayout({
         margin: stripMargin, showlegend: false, hovermode: false,
         xaxis: { gridcolor: plotColors.grid, zeroline: false, showticklabels: false, range: [time.start / time.divisor, time.end / time.divisor], fixedrange: true },
@@ -1673,6 +1705,7 @@ export function handleEvent(update) {
         for (const input of twin.inputs) for (const reading of cycle.inputChanges?.[input.signal] ?? []) hold(input.readings, reading.time, reading.value);
         collectInferred(cycle);
         letGoOfInferred();
+        tellDetailed();
         // How the twin keeps up with the data, in words: the engine's own speed beside the speed the data arrives at reads as a
         // contradiction, so the exact figure is kept for the tooltip.
         const arriving = arrivingSpeed();

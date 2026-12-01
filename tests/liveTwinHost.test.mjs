@@ -63,3 +63,15 @@ test('a move sent to the twin window says what it did about input readings that 
     const inputCorrections = [{ signal: 'heater', time: 100, applied: 'rebuilt', from: 0 }];
     assert.deepEqual(cycleEvent({ ...cycle, inputCorrections }, {}).cycle.inputCorrections, inputCorrections);
 });
+
+test('a move is sent whole for the signals drawn as strips, and for the others only their readings', () => {
+    const rows = [{ time: 10, measured: 1, simulated: 1.1, error: 0.1 }, { time: 20, measured: 2, simulated: 2.2, error: 0.2 }];
+    const cycle = { index: 2, anchor: 0, now: 20, jumps: {}, window: { a: rows, b: rows }, forecast: { a: [{ time: 30, value: 3 }], b: [{ time: 30, value: 3 }] }, trend: null, trends: {}, wallSeconds: 0, corrections: {}, observed: [], unobserved: [], inputs: {}, inferred: {} };
+    const everything = cycleEvent(cycle, {}).cycle;
+    assert.deepEqual([everything.window, everything.forecast], [cycle.window, cycle.forecast], 'With no say, every signal whole.');
+    const lean = cycleEvent(cycle, {}, null, new Set(['a'])).cycle;
+    assert.deepEqual(lean.window, { a: rows, b: [{ time: 10, measured: 1 }, { time: 20, measured: 2 }] });
+    assert.deepEqual(lean.forecast, { a: cycle.forecast.a });
+    const none = cycleEvent(cycle, {}, null, new Set()).cycle;
+    assert.deepEqual([Object.keys(none.forecast), none.window.a[0]], [[], { time: 10, measured: 1 }], 'On the Overview, readings only.');
+});

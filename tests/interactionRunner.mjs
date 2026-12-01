@@ -1862,7 +1862,8 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `!document.querySelector('#applyAssistantProposal').disabled`, 'The proposal was not ready.', 20000);
         await evaluate(window, `document.querySelector('#applyAssistantProposal').click()`);
         await waitFor(window, `window.konjugateAssistant.getTurnHistory().at(-1)?.after`, 'The applied turn did not keep its checkpoints.');
-        assert.equal(await nodeNames(), 1, 'The heat sink was not added.');
+        // The canvas puts a node's label on the page when it next draws, a moment after the model changes.
+        await waitFor(window, `[...document.querySelectorAll('.node-label-container')].filter((label) => label.textContent.includes('Heat sink')).length === 1`, 'The heat sink was not added.');
         await evaluate(window, `document.querySelector('#assistantButton').click()`);
         await waitFor(window, `Boolean(document.querySelector('.assistantTranscriptTurn:last-child [data-turn-action="restoreBefore"]'))`, 'The applied turn offered no checkpoints.');
 
@@ -1940,7 +1941,7 @@ export async function runInteractionTests(driver) {
         assert.match(await evaluate(window, `document.querySelector('#assistantForkNoteText').textContent`), new RegExp(`Forked from “${sourceTitle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}”`));
         await waitFor(window, `!document.querySelector('#openForkSource').hidden`, 'The fork offered no way back to where it came from.');
         assert.equal((await evaluate(window, `window.assistantHistory.list()`)).length, conversationsBefore + 1);
-        assert.ok(await evaluate(window, `[...document.querySelectorAll('.node-label-container')].some((label) => label.textContent.includes('Heat sink'))`), 'The model is not as the forked turn left it.');
+        await waitFor(window, `[...document.querySelectorAll('.node-label-container')].some((label) => label.textContent.includes('Heat sink'))`, 'The model is not as the forked turn left it.');
 
         // Edit and resend the same turn, in a new window: the model as it was before that turn, the fork open, the request ready.
         const before = driver.allHandles();
@@ -8228,10 +8229,14 @@ export async function runInteractionTests(driver) {
         await waitFor(twin, `document.querySelectorAll('#overview .overviewRow').length === 13`, 'The Overview does not have a row for each signal.');
         assert.equal(await evaluate(twin, `document.querySelectorAll('#tiles .tile').length`), 0, 'The Overview has rows, not strips.');
         assert.deepEqual(await evaluate(opened, `window.__debugTwin.setup().layout.tabs.map((tab) => [tab.name, tab.items.length])`), [['Boiler', 7], ['Cooling', 6]], 'Kept with the setup.');
+        // On the Overview no strip is drawn, so the moves came with the readings only: no model's values, no forecast.
+        assert.deepEqual(await evaluate(twin, `(() => { const cycle = window.__debugTwinWindow.twin().cycles.at(-1); return [Object.keys(cycle.forecast).length, Object.values(cycle.window).flat().some((row) => 'simulated' in row)]; })()`), [0, false]);
         // A row opens its signal's tab; the keys move along the tabs.
         await evaluate(twin, `[...document.querySelectorAll('#overview .overviewRow')].find((row) => row.textContent.includes('Mass 23')).click()`);
         assert.deepEqual(await evaluate(twin, tabs), ['Overview', 'Boiler', 'Cooling*']);
         assert.equal(await evaluate(twin, `document.querySelectorAll('#tiles .tile').length`), 6);
+        // Its strips draw the model's line all the same, from the twin's record.
+        await waitFor(twin, `(document.querySelector('#tiles .tile .plot')?.data ?? []).some((trace) => trace.name === 'Model, as each move ran it' && trace.x.length > 10)`, 'A strip opened after its moves did not draw the model from the record.', 10000);
         assert.equal(await evaluate(twin, `document.querySelectorAll('#inputRows .inputRow').length`), 0, 'The heater is read in the Boiler only.');
         await evaluate(twin, `document.querySelector('#roomTabs [aria-selected=true]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))`);
         assert.deepEqual(await evaluate(twin, tabs), ['Overview', 'Boiler*', 'Cooling']);
@@ -8793,12 +8798,19 @@ export async function runInteractionTests(driver) {
 
         // Trying something: the heater at half power for an hour, drawn dotted, and kept as a draft scenario. Half: the recording turns
         // the heater off at 2 h, and a slow runner can open the sandbox after that, when "off" is what it already has (nothing changed).
+        // A followed state drawn as a strip shows what was tried too.
+        await evaluate(twin, `document.querySelector('#inferredRows .inferredRow .stripButton').click()`);
+        await waitFor(twin, `Boolean(document.querySelector('#tiles .tile.followed'))`, 'The followed state was not drawn as a strip.');
         await evaluate(twin, `document.querySelector('#trySomething').click()`);
         await waitFor(twin, `!document.querySelector('#sandboxBar').hidden && document.querySelector('#sandboxInputs input') !== null`, 'The sandbox did not open.');
         await evaluate(twin, `(() => { const field = document.querySelector('#sandboxInputs input'); field.value = '500'; })()`);
         await evaluate(twin, `document.querySelector('#sandboxRun').click()`);
         await waitFor(twin, `/Ran ahead to .* with Heater power 500 W/.test(document.querySelector('#sandboxStatus').textContent)`, 'The sandbox did not run ahead.', 30000).catch(async (error) => { throw new Error(`${error.message} It said: ${await evaluate(twin, `document.querySelector('#sandboxStatus').textContent`)}`); });
         assert.equal(await evaluate(twin, `document.querySelector('#tiles .tile .plot').data.some((trace) => trace.name === 'Tried')`), true, 'What was tried is drawn on the tile.');
+        await waitFor(twin, `document.querySelector('#tiles .tile.followed .plot')?.data?.some((trace) => trace.name === 'Tried' && trace.x.length > 1)`, 'What was tried is not drawn on the followed state\'s strip.');
+        await evaluate(twin, `document.querySelector('#tiles .tile.followed .tileMenuButton').click()`);
+        await evaluate(twin, `[...document.querySelectorAll('.tileMenu button')].find((item) => item.textContent === 'Remove the strip').click()`);
+        await waitFor(twin, `!document.querySelector('#tiles .tile.followed')`, 'The followed state\'s strip was not removed.');
         await evaluate(twin, `document.querySelector('#sandboxBack').click()`);
         await waitFor(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => /kept as a draft scenario/.test(item.textContent)) && document.querySelector('#scenariosToggle').textContent === 'Scenarios (1)'`, 'What was tried was not kept.');
 

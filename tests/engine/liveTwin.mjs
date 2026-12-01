@@ -168,6 +168,7 @@ try {
                 assert.equal(sandbox.time, cycle.now, 'The sandbox starts from the live twin at now.');
                 await sandbox.setInput('heaterPower', 0);
                 collected.sandbox = await sandbox.runFor(7200);
+                collected.followed = [...session.inferredStateIds];
                 collected.live = cycle.forecast.tankTemperature;
                 await sandbox.close();
             }
@@ -177,6 +178,13 @@ try {
     const liveAtSameTime = detached.collected.live.findLast((sample) => sample.time <= sandboxEnd.time);
     assert.ok(sandboxEnd.value < liveAtSameTime.value - 5, `With the heater off the tank ends at ${sandboxEnd.value.toFixed(1)} K, against ${liveAtSameTime.value.toFixed(1)} K live.`);
     assert.ok(sameNumbers(outcome(detached.cycles), outcome(steady.cycles)), 'Nothing done in the sandbox reached the live twin.');
+    // The states followed run ahead with it, each as its strip is named, at the measured signal's times.
+    assert.ok(detached.collected.followed.length >= 1, 'The tank has a state without a sensor, followed.');
+    for (const stateId of detached.collected.followed) {
+        const ran = detached.collected.sandbox[`state:${stateId}`];
+        assert.deepEqual(ran?.map((sample) => sample.time), detached.collected.sandbox.tankTemperature.map((sample) => sample.time), `State ${stateId} ran ahead in the sandbox.`);
+        assert.ok(ran.every((sample) => Number.isFinite(sample.value)));
+    }
     assert.equal(heaterPowerParameterId, 40);
 
     // Already behind at the start: the whole log at once, to a twin that keeps up with live data, skips to the newest anchor,

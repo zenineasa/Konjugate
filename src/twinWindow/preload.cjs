@@ -50,6 +50,8 @@ contextBridge.exposeInMainWorld('twin', Object.freeze({
         applyLate: () => ipcRenderer.invoke('liveTwinApplyLate'),
         setAlert: (alertAt) => ipcRenderer.invoke('liveTwinSetAlert', alertAt),
         setFollow: (follow) => ipcRenderer.invoke('liveTwinSetFollow', follow),
+        // The measured signals drawn as strips, whose moves are sent whole; the others' readings only (null for all).
+        setDetailed: (signals) => ipcRenderer.invoke('liveTwinSetDetailed', signals),
         // A refit over the latest window, planned and run by the main process: the values found, and what they were.
         refit: () => ipcRenderer.invoke('liveTwinRefit'),
         applyRefit: (values, cycle) => ipcRenderer.invoke('liveTwinApplyRefit', values, cycle),

@@ -42,11 +42,17 @@ export function inputChanges(readings, most = 400) {
 }
 
 // `shown`: the states followed, of those the cycle has (it has those the twin needs for itself as well); all of them when not given.
-export function cycleEvent(cycle, stats, shown = null) {
+// `detailed`: the measured signals drawn as strips (docs/proposals/twinFollowedStates.md, "Where the data lives"), or null for all. Of the
+// others only the readings are sent, which the Overview's rows need; not the model's values over the window, nor the forecast, which a
+// strip opened later reads from the twin's record (the model's line) and from the next move (its forecast). A room of two hundred
+// signals on its Overview sends a fraction of a move's megabytes.
+export function cycleEvent(cycle, stats, shown = null, detailed = null) {
+    const window = detailed ? Object.fromEntries(Object.entries(cycle.window ?? {}).map(([signal, rows]) => [signal, detailed.has(signal) ? rows : rows.map(({ time, measured }) => ({ time, measured }))])) : cycle.window;
+    const forecast = detailed ? Object.fromEntries(Object.entries(cycle.forecast ?? {}).filter(([signal]) => detailed.has(signal))) : cycle.forecast;
     return {
         type: 'cycle',
         cycle: {
-            index: cycle.index, anchor: cycle.anchor, now: cycle.now, jumps: cycle.jumps, window: cycle.window, forecast: cycle.forecast, trend: cycle.trend, trends: cycle.trends, wallSeconds: cycle.wallSeconds,
+            index: cycle.index, anchor: cycle.anchor, now: cycle.now, jumps: cycle.jumps, window, forecast, trend: cycle.trend, trends: cycle.trends, wallSeconds: cycle.wallSeconds,
             corrections: cycle.corrections, observed: cycle.observed, unobserved: cycle.unobserved, refit: cycle.refit ?? null, estimate: cycle.estimate ?? null, runaway: cycle.runaway ?? [],
             // What the forecast assumed of each input past now, thinned, and how each choice has done against what arrived.
             projections: Object.fromEntries(Object.entries(cycle.projections ?? {}).map(([signal, projection]) => [signal, { ...projection, samples: thinned(projection.samples, 400) }])),
@@ -113,6 +119,7 @@ export class LiveTwin {
     #session = null;
     #source = null;
     #sandbox = null;
+    #detailed = null;
     #recording = null;
     #listener;
     // Events said while the twin is still being made (a recording's or a file's header is read at once, and a setup the session refuses
@@ -145,7 +152,7 @@ export class LiveTwin {
                 // Only the latest move is looked into here (what each move made is sent to the window as it is made).
                 // What is let go of is in its record; a recording plays at its own pace, and readings that come late are judged by it.
                 detailedMoves: 2, keepMoves: 500, arrivalSpeed: Number.isFinite(source.speed) ? source.speed : 1, ...settings, ...timing, header, engineOptions, keepUp: settings.keepUp ?? (source.kind !== 'recording' || Number.isFinite(source.speed ?? Infinity)),
-                onCycle: (cycle) => { this.#onEvent(cycleEvent(cycle, this.#session.stats(), new Set(this.#session.followedStateIds))); },
+                onCycle: (cycle) => { this.#onEvent(cycleEvent(cycle, this.#session.stats(), new Set(this.#session.followedStateIds), this.#detailed)); },
                 // A move that fails (the engine refused a command, or stopped) stops the twin and says why, as soon as it happens.
                 onFailure: (error) => this.#fail(error)
             });
@@ -323,6 +330,12 @@ export class LiveTwin {
         if (!this.#session) throw new Error('The live twin has not started yet.');
         const followed = await this.#session.setFollow(follow);
         return { followed, past: this.#session.pastOf(followed) };
+    }
+
+    // The measured signals drawn as strips, whose moves are sent whole (cycleEvent); null for all of them.
+    setDetailed(signals) {
+        this.#detailed = Array.isArray(signals) ? new Set(signals.map(String)) : null;
+        return true;
     }
 
     // The warning changed while the twin runs: a multiple of the first measured signal's tolerance, or null for none.

@@ -1471,13 +1471,16 @@ export class WindowSession {
 export class Sandbox {
     #engine;
     #session;
+    #followed = [];
 
     static async start(session, cycle) {
         const sandbox = new Sandbox();
         sandbox.#session = session;
+        // The measured states, and those followed, so that what is tried is drawn on a followed state's strip too.
+        sandbox.#followed = [...(session.inferredStateIds ?? [])];
         sandbox.#engine = await EngineSession.start(JSON.stringify(session.document), {
             globalTimeStep: session.timeStep, outputInterval: session.timeStep, checkpointInterval: session.stride,
-            reportedStateIds: session.outputs.map((entry) => entry.stateId), execution: { backend: 'serial' }
+            reportedStateIds: [...session.outputs.map((entry) => entry.stateId), ...sandbox.#followed], execution: { backend: 'serial' }
         }, session.engineOptions);
         await sandbox.#engine.run([
             ...session.inputs.filter((entry) => cycle.inputs[entry.signal].length).map((entry) => ({ type: 'appendInputSamples', parameterId: entry.parameterId, samples: cycle.inputs[entry.signal] })),
@@ -1499,7 +1502,8 @@ export class Sandbox {
         this.tried.push({ time: this.time, signal, value });
     }
 
-    // Runs ahead, and returns each measured signal's predicted series: at most about two thousand points of it, however far and however
+    // Runs ahead, and returns each measured signal's predicted series, and each followed state's as `state:<id>` (as its strip is named,
+    // src/twinTabs.mjs): at most about two thousand points of it, however far and however
     // fine the step (every step is computed; every n-th is kept, and the last). An hour of a motor at a millisecond is 3.6 million steps,
     // and keeping them all, then drawing them, froze the app.
     static drawnPoints = 2000;
@@ -1507,7 +1511,12 @@ export class Sandbox {
         const keepEvery = Math.max(1, Math.ceil(seconds / this.#session.timeStep / Sandbox.drawnPoints));
         const reply = await this.#engine.advanceTo(this.time + seconds, { keepEvery });
         this.time = reply.time;
-        return Object.fromEntries(this.#session.outputs.map((entry, position) => [entry.signal, reply.samples.map((sample) => ({ time: sample.time, value: sample.values[position] }))]));
+        const series = (position) => reply.samples.map((sample) => ({ time: sample.time, value: sample.values[position] }));
+        const measured = this.#session.outputs.length;
+        return Object.fromEntries([
+            ...this.#session.outputs.map((entry, position) => [entry.signal, series(position)]),
+            ...this.#followed.map((stateId, place) => [`state:${stateId}`, series(measured + place)])
+        ]);
     }
 
     async close() {

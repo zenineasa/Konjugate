@@ -4480,6 +4480,7 @@ ipcMain.handle('liveTwinApplyModel', async (event) => {
 });
 ipcMain.handle('liveTwinApplyLate', async (event) => liveTwinFor(event).applyLate());
 ipcMain.handle('liveTwinSetFollow', async (event, follow) => liveTwinFor(event).setFollow(follow));
+ipcMain.handle('liveTwinSetDetailed', async (event, signals) => liveTwins.get(event.sender.id)?.setDetailed(signals) ?? false);
 ipcMain.handle('liveTwinSetAlert', async (event, alertAt) => liveTwinFor(event).setAlert(alertAt));
 ipcMain.handle('liveTwinSandboxSetInput', async (event, signal, value) => liveTwinFor(event).sandboxSetInput(signal, value));
 ipcMain.handle('liveTwinSandboxRunFor', async (event, seconds) => liveTwinFor(event).sandboxRunFor(seconds));

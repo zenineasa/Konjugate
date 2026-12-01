@@ -51,11 +51,6 @@ export function initRoom(given) {
         twin.view = index >= twin.cycles.length - 1 ? null : index;
         renderView();
     });
-    $('#timeFollow').addEventListener('click', () => {
-        if (!twin) return;
-        twin.view = null;
-        renderView();
-    });
     $('#hiddenTiles').addEventListener('click', () => {
         if (!twin) return;
         twin.layout.hidden = [];
@@ -73,8 +68,8 @@ export function initRoom(given) {
     $('#arrangeTabs').addEventListener('click', async () => {
         if (!twin) return;
         const signals = [
-            ...twin.tiles.map((tile) => ({ name: tile.name, label: tile.target?.label ?? tile.name, kind: 'measured' })),
-            ...twin.inputs.map((input) => ({ name: twin.run.nameOf(input.signal), label: input.target?.label?.replace(/^Shared · /, '') ?? input.signal, kind: 'input' }))
+            ...twin.tiles.map((tile) => ({ name: tile.name, label: tile.target?.label ?? tile.name, kind: 'measured', group: tile.target ? host.whereIs(tile.target) : '' })),
+            ...twin.inputs.map((input) => ({ name: twin.run.nameOf(input.signal), label: input.target?.label?.replace(/^Shared · /, '') ?? input.signal, kind: 'input', group: 'Inputs' }))
         ];
         const arranged = await arrangeTabs({ signals, tabs: twin.layout.tabs ?? null });
         if (arranged === undefined) return;
@@ -388,6 +383,8 @@ function buildTiles() {
                 { label: 'Pin to the top', checked: isPinned, run: toggle('pinned') },
                 { label: 'Taller', checked: tall.includes(tile.name), run: toggle('tall') },
                 ...(tile.target ? [{ label: 'Show in model', run: () => host.askProject('showInModel', { stateId: tile.target.id }).catch(() => {}) }] : []),
+                // The node's other states, followed from the next move and drawn from before (docs/proposals/twinFollowedStates.md).
+                ...(tile.target && host.followNear(tile.target.id).ids.length ? [{ label: 'Follow more here…', run: () => host.followMore(tile.target.id) }] : []),
                 null,
                 { label: 'Hide this signal', danger: true, run: toggle('hidden') }
             ]);
@@ -809,6 +806,21 @@ function parameterInfo(parameterId) {
     return { name: found?.name ?? `Parameter ${parameterId}`, unit: found?.unit ?? '' };
 }
 
+// A state followed only now: its past, a point a move, from the moves the session holds (liveTwinHost.mjs, setFollow), before what the
+// moves have drawn of it. It is listed from its next move on.
+export function addPast(past) {
+    if (!twin) return;
+    const candidates = host.candidates();
+    for (const [key, points] of Object.entries(past)) {
+        const stateId = Number(key);
+        if (!twin.inferred.has(stateId)) twin.inferred.set(stateId, { history: new Map(), spreads: new Map() });
+        const entry = twin.inferred.get(stateId);
+        entry.target ??= candidates.find((candidate) => candidate.kind === 'state' && candidate.id === stateId);
+        const first = Math.min(...entry.history.keys());
+        for (const { time, value } of points) if (time < first - 1e-9 && Number.isFinite(value)) entry.history.set(time, value);
+    }
+}
+
 function collectInferred(cycle) {
     const candidates = host.candidates();
     for (const [key, series] of Object.entries(cycle.inferred ?? {})) {
@@ -907,7 +919,6 @@ function renderView() {
     $('#timeScrub').max = String(twin.cycles.length - 1);
     $('#timeScrub').value = String(following ? twin.cycles.length - 1 : twin.view);
     $('#timeLabel').textContent = following ? `Following now · ${dataClock(cycle.now)}` : `${dataTime(cycle.now)} · ${plural(behind, 'move')} ago`;
-    $('#timeFollow').hidden = following;
     $('#tiles').classList.toggle('past', !following);
     const time = visibleTime(cycle);
     countTabs(twin.cycles.at(-1));
@@ -961,6 +972,7 @@ function drawTimeBar(cycle, time) {
     const at = (time_) => `${100 * placeOn(extent, time_)}%`;
     const latest = twin.cycles.at(-1);
     $('#timeBarNow').style.left = at(latest.now);
+    $('#timeBarFill').style.width = at(latest.now);
     $('#timeBarForecast').style.left = at(latest.now);
     $('#timeBarForecast').style.width = `${100 * (placeOn(extent, extent.end) - placeOn(extent, latest.now))}%`;
     $('#timeBarShown').style.left = at(time.start);
@@ -971,7 +983,14 @@ function drawTimeBar(cycle, time) {
     $('#timeBarEnd span').textContent = dataTime(cycle.now);
     $('#timeBarStart').setAttribute('aria-valuetext', `from ${dataTime(time.start)}`);
     $('#timeBarEnd').setAttribute('aria-valuetext', twin.view === null ? `now, ${dataTime(cycle.now)}` : `${dataTime(cycle.now)}, ${plural(twin.cycles.length - 1 - twin.view, 'move')} ago`);
-    $('#timeBarSaid').textContent = `${formatSpan(Math.max(0, cycle.now - time.start))} shown, and the forecast`;
+    // As the project window's results bar: the time looked at on the left, what is shown and the record on the right, and the badge.
+    const behind = twin.cycles.length - 1 - twin.cycles.indexOf(cycle);
+    $('#timeBarTime').textContent = dataClock(cycle.now);
+    $('#timeBarExtent').textContent = `${formatSpan(Math.max(0, cycle.now - time.start))} shown · record ${formatSpan(Math.max(0, latest.now - extent.first))}`;
+    $('#timeBarMode b').textContent = twin.view === null ? 'Live' : 'Looking back';
+    $('#timeBarSaid').textContent = twin.view === null ? (twin.running ? 'Following now' : 'The latest move') : `${plural(behind, 'move')} ago`;
+    $('#timeBarMode').classList.toggle('back', twin.view !== null);
+    $('#timeBarMode').title = twin.view === null ? '' : 'Click the end of the bar, drag the end handle there, or press End on it, to follow now again';
     const span = twin.layout.span ?? 'recent';
     for (const button of document.querySelectorAll('.timeBarLengths button')) button.setAttribute('aria-pressed', String(button.dataset.span === String(span)));
     // The stretches when the twin leaned or was past the warning, so that there is something to aim for; before the first move held,

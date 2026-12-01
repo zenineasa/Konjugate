@@ -79,6 +79,7 @@
         <form method="dialog">
             <h2 id="followDialogTitle">What else to follow</h2>
             <p class="hint">States no sensor measures, shown as the twin runs. The twin's engine starts again from its latest move; its moves are the same.</p>
+            <p id="followDialogNear" class="followNear" hidden><span></span><button id="followDialogEvery" type="button">Show every state</button></p>
             <div class="mappingTools">
                 <input id="followDialogSearch" type="search" placeholder="Find a state" aria-label="Find a state">
                 <button id="followDialogAll" type="button" title="Tick every state the list shows">Follow all listed</button>
@@ -258,25 +259,33 @@
                      the start shows more of the past or less; dragging the end looks back, move by move; dragging between moves both. The
                      slider of moves and the menu of lengths behind it are kept, hidden, as the controls it sets. -->
                 <div id="timeBar" class="timeBar">
-                    <div class="timeBarLine">
-                        <div class="timeBarLengths" role="group" aria-label="How much of the past to show">
-                            <button type="button" data-span="900">15 min</button>
-                            <button type="button" data-span="recent" title="Four times the twin's window, and the forecast">Recent</button>
-                            <button type="button" data-span="21600">6 h</button>
-                            <button type="button" data-span="86400">Day</button>
-                            <button type="button" data-span="all">Everything</button>
+                    <!-- Tier 1, as the project window's results bar: the time looked at, the record's rail, and what is shown of it. -->
+                    <div class="timeBarTier">
+                        <output id="timeBarTime" class="transportReadout timeBarTime" aria-label="The time looked at">—</output>
+                        <div id="timeBarTrack" class="timeBarTrack">
+                            <div class="transportRail timeBarRail" aria-hidden="true">
+                                <div id="timeBarFill" class="timeBarFill"></div>
+                                <div id="timeBarForecast" class="timeBarForecast"></div>
+                            </div>
+                            <div id="timeBarMarks" class="timeBarMarks" aria-hidden="true"></div>
+                            <div id="timeBarShown" class="timeBarShown" title="Drag to move what is shown, keeping its length"></div>
+                            <div id="timeBarNow" class="timeBarNow" aria-hidden="true"></div>
+                            <div id="timeBarStart" class="transportThumb timeBarHandle start" role="slider" tabindex="0" aria-label="Start of what is shown"><span></span></div>
+                            <div id="timeBarEnd" class="transportThumb timeBarHandle end" role="slider" tabindex="0" aria-label="End of what is shown"><span></span></div>
                         </div>
-                        <span id="timeBarSaid" class="timeBarSaid"></span>
-                        <span class="spacer"></span>
-                        <button id="timeFollow" type="button" hidden>Follow now</button>
+                        <output id="timeBarExtent" class="transportReadout timeBarExtent" aria-label="What is shown, and the record"></output>
                     </div>
-                    <div id="timeBarTrack" class="timeBarTrack">
-                        <div id="timeBarMarks" class="timeBarMarks" aria-hidden="true"></div>
-                        <div id="timeBarForecast" class="timeBarForecast" aria-hidden="true"></div>
-                        <div id="timeBarNow" class="timeBarNow" aria-hidden="true"></div>
-                        <div id="timeBarShown" class="timeBarShown" title="Drag to move what is shown, keeping its length"></div>
-                        <div id="timeBarStart" class="timeBarHandle start" role="slider" tabindex="0" aria-label="Start of what is shown"><span></span></div>
-                        <div id="timeBarEnd" class="timeBarHandle end" role="slider" tabindex="0" aria-label="End of what is shown"><span></span></div>
+                    <!-- Tier 2: whether it follows now, and how much of the past to show. Back to now is the end of the bar: clicked, dragged
+                         to, or End on its handle. -->
+                    <div class="timeBarControls">
+                        <span id="timeBarMode" class="transportBadge timeBarMode"><b>Live</b><small id="timeBarSaid">Following now</small></span>
+                        <div class="transportButtons timeBarLengths" role="group" aria-label="How much of the past to show">
+                            <button class="transportButton" type="button" data-span="900">15 min</button>
+                            <button class="transportButton" type="button" data-span="recent" title="Four times the twin's window, and the forecast">Recent</button>
+                            <button class="transportButton" type="button" data-span="21600">6 h</button>
+                            <button class="transportButton" type="button" data-span="86400">Day</button>
+                            <button class="transportButton" type="button" data-span="all">Everything</button>
+                        </div>
                     </div>
                         <div class="timeControl" hidden>
                             <input id="timeScrub" type="range" min="0" max="0" value="0" step="1" aria-label="Which move to show">

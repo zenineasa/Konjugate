@@ -1460,10 +1460,6 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
     display: flex; align-items: center; justify-content: center; gap: 10px;
     width: 100%; padding: 2px 4px 6px; border-bottom: 1px solid rgb(255 255 255 / 6%);
 }
-.transportTimelineTrack output {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap;
-}
 .transportTimelineTrack #resultCurrentTime,
 .transportTimelineTrack #simulationProgress {
     flex: 1 1 0; min-width: 60px; text-align: right; color: #e0ecf2;
@@ -1473,29 +1469,17 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 }
 
 /* Custom Range Slider */
+/* Its rail and thumb are drawn as the twin's time bar draws them (interface.css, .transportRail and .transportThumb). */
 .transportTimelineTrack input[type="range"] {
-    flex: 0 1 420px; width: 100%; max-width: 420px; min-width: 140px; height: 6px;
+    flex: 0 1 420px; width: 100%; max-width: 420px; min-width: 140px;
     -webkit-appearance: none; appearance: none;
-    background-color: rgb(255 255 255 / 7%); border: 1px solid rgb(255 255 255 / 5%); border-radius: 3px;
     outline: none; cursor: pointer;
     background-image:
         var(--stability-marks, none),
         linear-gradient(to right, #42c9bc 0 var(--available-progress, 0%), rgb(255 255 255 / 7%) var(--available-progress, 0%) 100%);
     accent-color: var(--accent);
 }
-.transportTimelineTrack input[type="range"]::-webkit-slider-thumb {
-    -webkit-appearance: none; appearance: none;
-    width: 14px; height: 14px; border-radius: 50%;
-    background: #ffffff; border: 3px solid #35b5a7;
-    box-shadow: 0 1px 6px rgb(0 0 0 / 50%), 0 0 8px rgb(66 201 188 / 70%);
-    cursor: grab; transition: transform .12s ease, box-shadow .12s ease;
-}
-.transportTimelineTrack input[type="range"]::-webkit-slider-thumb:hover {
-    transform: scale(1.18); box-shadow: 0 2px 10px rgb(0 0 0 / 60%), 0 0 12px rgb(66 201 188 / 90%);
-}
-.transportTimelineTrack input[type="range"]::-webkit-slider-thumb:active {
-    cursor: grabbing; transform: scale(1.28);
-}
+.transportTimelineTrack input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; }
 
 /* Tier 2: Streamlined Control Bar with Grid Separation */
 .transportControlBar {
@@ -1517,19 +1501,7 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
     display: flex; align-items: center; justify-content: flex-end; gap: 5px; min-width: 0;
 }
 
-/* Status: Results Mode Badge */
-.resultMode {
-    display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px;
-    color: #5ce3d6; background: rgb(66 201 188 / 10%); border: 1px solid rgb(66 201 188 / 25%);
-    border-radius: 5px; font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; white-space: nowrap;
-    flex-shrink: 0;
-}
-.resultMode small {
-    color: #7b9ba7; font-size: 8.5px; font-weight: 500; letter-spacing: normal; text-transform: none;
-}
-.resultMode small::before {
-    content: "•"; margin-right: 4px; opacity: .6;
-}
+/* Status: Results Mode Badge (interface.css, .transportBadge) */
 
 /* Generic transport button rules */
 .resultTransport button {
@@ -1563,12 +1535,7 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 /* Playback Controls Capsule */
 .transportGroup { display: flex; align-items: center; gap: 4px; }
 .transportGroup[hidden] { display: none; }
-.playbackGroup {
-    display: inline-flex; align-items: center; gap: 1px; padding: 2px;
-    background: rgb(255 255 255 / 3%); border: 1px solid rgb(255 255 255 / 7%); border-radius: 6px;
-    flex-shrink: 0;
-}
-.playbackGroup button { width: 25px; height: 23px; border-radius: 4px; font-size: 10.5px; }
+/* The capsule (interface.css, .transportButtons), with the play button its own. */
 .playbackGroup .resultPlayPause {
     width: 30px; height: 23px; color: #041614;
     background: linear-gradient(135deg, #42c9bc 0%, #30b6a8 100%);

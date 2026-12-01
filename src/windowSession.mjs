@@ -230,6 +230,17 @@ export class WindowSession {
         return this.followedStateIds;
     }
 
+    // What states were at the start of each move held (`restored`, which has every state), for a state followed only now: its past, a
+    // point a move ({ stateId: [{ time, value }] }), with nothing for a state the engine does not have.
+    pastOf(stateIds) {
+        const order = this.#engine?.stateIds ?? [];
+        const moves = this.cycles.filter((cycle) => cycle.restored?.values?.length === order.length);
+        return Object.fromEntries(stateIds.filter((stateId) => order.includes(stateId)).map((stateId) => {
+            const position = order.indexOf(stateId);
+            return [stateId, moves.map((cycle) => ({ time: cycle.restored.time, value: cycle.restored.values[position] }))];
+        }));
+    }
+
     // The warning, changed while the twin runs: from the next move on (a multiple of the first measured signal's tolerance, or null).
     setAlert(alertAt) {
         if (alertAt !== null && !(alertAt > 0)) throw new Error('The warning is a positive multiple of the tolerance, or none.');

@@ -316,10 +316,13 @@ export class LiveTwin {
         return this.#session?.applyLateReadings() ?? false;
     }
 
-    // What is followed besides the measured states, changed while the twin runs (src/windowSession.mjs, setFollow): the ids followed.
+    // What is followed besides the measured states, changed while the twin runs (src/windowSession.mjs, setFollow): the ids followed,
+    // and the past of each, a point a move, so that one followed only now is drawn from before (docs/proposals/twinFollowedStates.md,
+    // "Follow more here").
     async setFollow(follow) {
         if (!this.#session) throw new Error('The live twin has not started yet.');
-        return this.#session.setFollow(follow);
+        const followed = await this.#session.setFollow(follow);
+        return { followed, past: this.#session.pastOf(followed) };
     }
 
     // The warning changed while the twin runs: a multiple of the first measured signal's tolerance, or null for none.

@@ -166,7 +166,7 @@ Results mode shows one instant of a run that is over, so its timeline has one pl
 - **The bar is the record**, from the first reading to the end of the latest forecast. **The stretch shown is marked on it with a handle at its start and one at its end**, each with its time, its length between them, and lines from the ends of the strips' axis down to the handles, since the two are to different scales.
 - **Within it**, the twin's own window has the tint it has in the strips, the forecast is dashed, and a line marks now. Along the whole bar are the events, and the stretches when a signal leaned or passed the warning, so that there is something to aim for.
 - **Dragging the start** shows more of the past or less. **Dragging the end** looks back: it goes from move to move, and the stretch ends with that move's own forecast, as scrubbing does today. **Dragging between them** moves both and keeps the length.
-- **Following now** is on while the end is at the end of the record: the stretch moves along with the twin and keeps its length. Looking back turns it off, and the latest move stays marked on the bar. Pressing it returns there.
+- **Following now** is on while the end is at the end of the record: the stretch moves along with the twin and keeps its length. Looking back turns it off, and the latest move stays marked on the bar. Clicking the end of the bar, or dragging the end handle there, returns to it.
 - **The lengths offered today stay as buttons** (15 minutes, Recent, 6 hours, Everything, and the rest in a menu). Everything puts the start at the first reading and keeps it there as the record grows.
 - **A long record** (a motor's twenty seconds in a day) would leave a stretch too thin to take hold of. The bar then shows forty times the stretch, the latest part or the part looked at, with how much lies before and after it. Everything shows it whole.
 - **How far back** the end goes is the first move in the record. The start may go before that, to readings with no moves, and that part of the bar is fainter.
@@ -174,6 +174,8 @@ Results mode shows one instant of a run that is over, so its timeline has one pl
 - **From the keyboard** each handle is a slider that says its time: arrows go a move, Page Up and Page Down the length shown, Home and End the ends of the record.
 
 The start is kept as `layout.span` is now, which already takes any number of seconds, and is written when a drag ends. Where the end is looking is not kept, as now.
+
+**It is drawn with Results mode's parts**, docked under the strips rather than floating over them: the time looked at and what is shown of the record in the same monospace readouts either side of the same slim rail, filled to now, with a round thumb for each handle and the stretch shown between them; under that, the same badge (**Live** · Following now, or **Looking back** · 3 moves ago) and the lengths in the same capsule. Results mode's step buttons are left out: the twin has nothing to play, a move is stepped to with the arrows on the end handle, and the end of the bar, clicked or dragged to, is now. The parts are one set of rules in [interface.css](../../src/interface.css), which Results mode's timeline uses too.
 
 ### The model in the room
 
@@ -410,7 +412,7 @@ Steps 6 and 8, on 1 December 2026:
 - **Show in model**, on a strip's menu and beside an input and a row, brings the project window forward, goes into the subsystem, selects the node and brings it to the middle of the view, glowing a moment.
 - **Pick on the canvas**, from step 4 and the room's list: the project window comes forward with a banner and the count chosen, the model locked as in Results; a node clicked offers its states (one with a sensor shown, not offered); what is chosen glows; **Back to the twin** brings the choice back, **Cancel** or Escape nothing.
 
-Not built: the picker for a tab's contents (arranging keeps its boxes), **Follow more here** on a strip, and **Go inside** offered on a box that glows.
+Built afterwards, on 1 December 2026: **the picker for a tab's contents** (each tab lists what is in it, each with Remove, and adds from the picker, grouped by subsystem and node), **Follow more here** on a strip's menu (the follow list opened at the strip's node's states without a sensor, **Show every state** widening it; a state followed only now is drawn from before, a point a move, from the state each move the session holds started from), and the time bar drawn with Results mode's parts. **Go inside** was left out ([Considered and left out](#considered-and-left-out)).
 
 ### What was built of the model's way to the engine
 
@@ -471,7 +473,8 @@ Steps 2 to 7 are measured again against step 1's numbers.
 - **One column of strips and lines**, the first eight in full and the rest as rows, with what leans brought up above them. It mixes two sizes in one list, and what comes up pushes down what is being read. The Overview and the counts do the same without moving a strip.
 - **A band of small cells along the top**, one a signal. The tabs' counts say how the parts are doing in less room, and the Overview says which signal.
 - **Going to the tab that leans.** It takes the screen from a person in the middle of something, and with two leaning it would go back and forth.
-- **Results mode's timeline for the room.** It has one playhead, for one instant, and its play button has nothing to do while a twin runs.
+- **Results mode's timeline for the room.** It has one playhead, for one instant, and its play button has nothing to do while a twin runs. Its look is taken instead ([The time bar](#the-time-bar)).
+- **Go inside, offered on a box that glows.** Pointing is done in the twin's window, so the button would be in a window the person is not in, and the glow is let go of on the way there. **Show in model** goes into the subsystem in one click.
 - **A database server for the record** (a time-series one, say). It would have to be installed and run beside a desktop app. A lab that has one is better served by reading from it as a source.
 - **Keeping averages only.** A spike an operator needs to see would be averaged away.
 - **More tabs so that each fits without scrolling.** "Boiler 2 of 3" says less than one Boiler that scrolls.

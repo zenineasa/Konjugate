@@ -501,32 +501,46 @@ input[type="number"] { font-variant-numeric: tabular-nums; }
 .arrangeTab { padding: 10px; background: var(--background); border: 1px solid var(--line); border-radius: 8px; }
 .arrangeTab header { display: flex; gap: 8px; margin-bottom: 6px; }
 .arrangeTab .arrangeName { flex: 1; }
-.arrangeTab .followRows { max-height: 220px; }
+.arrangeItems { display: flex; flex-direction: column; gap: 2px; max-height: 220px; margin-bottom: 8px; overflow: auto; }
+.arrangeItems .hint { margin: 4px 2px; }
+.arrangeItem { display: flex; gap: 8px; align-items: center; min-height: 28px; padding: 0 2px 0 8px; border-radius: 5px; }
+.arrangeItem:hover, .arrangeItem:focus-within { background: rgb(255 255 255 / 4%); }
+.arrangeItem span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arrangeItem small { color: var(--muted); }
+.arrangeItem .arrangeRemove { width: 24px; height: 24px; padding: 0; color: var(--muted); background: transparent; border-color: transparent; opacity: 0; }
+.arrangeItem:is(:hover, :focus-within) .arrangeRemove, .arrangeRemove:focus-visible { opacity: 1; }
+.arrangeItem .arrangeRemove:hover { color: var(--text); }
+.arrangeTab .pickerButton { width: 100%; }
 .arrangeInput span { color: #c3b9ff; }
 
 /* ---- The time bar ------------------------------------------------------------------------------------------------------------- */
-.timeBar { flex: none; display: flex; flex-direction: column; gap: 6px; margin: 2px 8px 0 11px; padding: 8px 14px 4px 64px; border-top: 1px solid rgb(255 255 255 / 7%); }
-.timeBarLine { display: flex; gap: 10px; align-items: center; }
-.timeBarLengths { display: flex; gap: 1px; padding: 2px; background: rgb(255 255 255 / 3%); border: 1px solid rgb(255 255 255 / 7%); border-radius: 7px; }
-.timeBarLengths button { height: 24px; padding: 0 9px; color: #a9bbc4; background: transparent; border: 1px solid transparent; border-radius: 5px; font-size: 11.5px; }
-.timeBarLengths button:hover:not(:disabled) { color: #f0f6f8; background: rgb(255 255 255 / 6%); border-color: transparent; }
-.timeBarLengths button[aria-pressed="true"] { color: var(--accent-bright); background: rgb(66 201 188 / 14%); border-color: rgb(66 201 188 / 38%); }
-.timeBarSaid { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.timeBarLine #timeFollow { height: 26px; font-size: 12px; }
-.timeBarTrack { position: relative; height: 30px; margin: 0 7px; background: rgb(255 255 255 / 3%); border: 1px solid rgb(255 255 255 / 7%); border-radius: 5px; touch-action: none; }
-.timeBarMarks { position: absolute; inset: 0; overflow: hidden; border-radius: 5px; }
-.timeBarMarks i { position: absolute; top: 0; bottom: 0; }
-.timeBarMarks i.lean { background: rgb(237 159 82 / 35%); }
-.timeBarMarks i.bad { background: rgb(224 112 122 / 45%); }
-.timeBarMarks i.unmoved { background: rgb(0 0 0 / 30%); }
-.timeBarForecast { position: absolute; top: 50%; height: 0; border-top: 2px dashed var(--plot-model); opacity: .7; }
-.timeBarNow { position: absolute; top: -3px; bottom: -3px; width: 0; border-left: 2px solid #d8e5ec; }
-.timeBarShown { position: absolute; top: 0; bottom: 0; background: rgb(57 135 229 / 16%); border: 1px solid rgb(57 135 229 / 55%); cursor: grab; }
+/* The time bar, in the project window's results bar's parts (interface.css): docked under the strips, not floating over them. */
+.timeBar { flex: none; display: flex; flex-direction: column; gap: 7px; margin: 2px 8px 6px 11px; padding: 9px 13px; color: #8da2ad; background: rgb(9 18 26 / 94%); border: 1px solid rgb(255 255 255 / 8%); border-radius: 12px; box-shadow: 0 0 0 1px rgb(255 255 255 / 4%) inset; user-select: none; }
+.timeBarTier { display: flex; align-items: center; gap: 10px; padding: 2px 4px 6px; border-bottom: 1px solid rgb(255 255 255 / 6%); }
+.timeBarTime { flex: 0 0 auto; min-width: 72px; color: #e0ecf2; text-align: right; }
+.timeBarExtent { flex: 0 0 auto; min-width: 150px; color: #6d8694; font-size: 10px; font-weight: 500; }
+.timeBarTrack { position: relative; flex: 1; height: 22px; margin: 0 7px; touch-action: none; cursor: pointer; }
+.timeBarRail { position: absolute; top: 50%; left: 0; right: 0; transform: translateY(-50%); overflow: hidden; pointer-events: none; }
+.timeBarFill { position: absolute; top: 0; bottom: 0; left: 0; background: #42c9bc; }
+.timeBarForecast { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(90deg, rgb(66 201 188 / 55%) 0 4px, transparent 4px 7px); }
+/* Where the twin leaned or was past the warning: ticks across the rail, as the project window marks a run's stability findings. */
+.timeBarMarks { position: absolute; top: 50%; left: 0; right: 0; height: 8px; transform: translateY(-50%); pointer-events: none; }
+.timeBarMarks i { position: absolute; top: 0; bottom: 0; min-width: 2px; border-radius: 1px; }
+.timeBarMarks i.lean { background: rgb(237 159 82 / 70%); }
+.timeBarMarks i.bad { background: rgb(224 112 122 / 70%); }
+.timeBarMarks i.unmoved { top: 2px; bottom: 2px; background: rgb(0 0 0 / 35%); }
+.timeBarShown { position: absolute; top: 50%; height: 14px; transform: translateY(-50%); background: rgb(66 201 188 / 14%); border: 1px solid rgb(66 201 188 / 45%); border-radius: 4px; cursor: grab; }
 .timeBarShown:active { cursor: grabbing; }
-.timeBarHandle { position: absolute; top: -4px; bottom: -4px; width: 12px; margin-left: -6px; background: var(--accent); border: 2px solid var(--background); border-radius: 4px; cursor: ew-resize; }
-.timeBarHandle:focus-visible { outline: none; box-shadow: 0 0 0 4px rgb(66 201 188 / 35%); }
-.timeBarHandle span { position: absolute; top: 100%; left: 50%; margin-top: 3px; padding: 1px 5px; transform: translateX(-50%); color: var(--text); background: var(--raised); border: 1px solid var(--line); border-radius: 4px; font-size: 11px; white-space: nowrap; pointer-events: none; }
-.timeBar { padding-bottom: 22px; }
+.timeBarNow { position: absolute; top: 50%; height: 12px; width: 0; transform: translateY(-50%); border-left: 2px solid #e0ecf2; pointer-events: none; }
+.timeBarHandle { position: absolute; top: 50%; margin: -7px 0 0 -7px; box-sizing: border-box; }
+.timeBarHandle:focus-visible { outline: none; box-shadow: 0 0 0 4px rgb(66 201 188 / 35%), 0 0 8px rgb(66 201 188 / 70%); }
+/* Each handle's time, said while it is pointed at, reached or dragged. */
+.timeBarHandle span { position: absolute; bottom: calc(100% + 7px); left: 50%; padding: 2px 6px; transform: translateX(-50%); color: #e0ecf2; background: #16242e; border: 1px solid #263744; border-radius: 4px; font: 500 10px ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; pointer-events: none; visibility: hidden; }
+.timeBarHandle:is(:hover, :focus-visible, :active) span { visibility: visible; }
+.timeBarControls { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.timeBarMode.back { color: #f1b97e; background: rgb(237 159 82 / 10%); border-color: rgb(237 159 82 / 28%); }
+.timeBarLengths .transportButton { width: auto; padding: 0 8px; }
+.timeBarLengths .transportButton[aria-pressed="true"] { color: #5ce3d6; background: rgb(66 201 188 / 12%); border-color: rgb(66 201 188 / 32%); }
 .trendColumn.overviewing .timeBar { visibility: hidden; }
 
 /* ---- The picker (picker.mjs) ---------------------------------------------------------------------------------------------------- */
@@ -564,3 +578,8 @@ input[type="number"] { font-variant-numeric: tabular-nums; }
 .showInModel svg { width: 14px; height: 14px; fill: currentColor; }
 :is(.inputRow, .inferredRow):is(:hover, :focus-within) .showInModel, .showInModel:focus-visible { opacity: 1; }
 .showInModel:hover:not(:disabled) { color: var(--accent); }
+
+/* The follow dialog opened from a strip (Follow more here): narrowed to its node's states, with the way back to all. */
+.followNear { display: flex; gap: 10px; align-items: center; margin: 0 0 8px; padding: 6px 6px 6px 10px; color: var(--accent-bright); background: rgb(66 201 188 / 10%); border: 1px solid rgb(66 201 188 / 28%); border-radius: 6px; }
+.followNear[hidden] { display: none; }
+.followNear span { flex: 1; }

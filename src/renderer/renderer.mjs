@@ -22293,7 +22293,8 @@ function refreshLabelDeclutter() {
             id: `n${id}`, left: (labelProbe.x * 0.5 + 0.5) * width, top: (-labelProbe.y * 0.5 + 0.5) * height - labelHeight / 2, width: labelWidth, height: labelHeight,
             // Nodes first, then the edges between the most-connected.
             priority: 1000 + (degree.get(id) ?? 0), shown: !declutteredNodeIds.has(id),
-            keep: !declutterNodes || classes.contains('selected') || classes.contains('peek') || classes.contains('hasStabilityFinding')
+            // What the twin window points at glows (glowForTwin), and is never what makes way.
+            keep: !declutterNodes || classes.contains('selected') || classes.contains('peek') || classes.contains('hasStabilityFinding') || classes.contains('twinGlow')
         });
     });
     const hierarchyLabel = (key, labelObject, element, priority, keep, centred) => {
@@ -22312,7 +22313,7 @@ function refreshLabelDeclutter() {
         const element = object.userData.labelElement;
         if (!element || !object.userData.labelObject) return;
         hierarchyLabel(`s${object.userData.id}`, object.userData.labelObject, element, 1000 + liveBoundaryCrossings(object.userData.id).length,
-            element.classList.contains('selected') || element.classList.contains('peek'));
+            element.classList.contains('selected') || element.classList.contains('peek') || element.classList.contains('twinGlow'));
     });
     subsystemTerminals.forEach(({ label, crossing }, edgeId) => {
         // Written after nodes and boxes: a terminal stands in for something that is not here.

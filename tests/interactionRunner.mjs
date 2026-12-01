@@ -8027,6 +8027,8 @@ export async function runInteractionTests(driver) {
             id: next++, name: `Mass ${index + 1}`, position: [index % 8, Math.floor(index / 8), 0], appearance: { type: 'primitive', shape: 'box', color: '#2e7591' },
             states: [{ id: next++, name: 'Temperature', symbol: `mass${index + 1}`, initialValue: 293.15, unit: 'K' }], sourceTerms: []
         }));
+        // Mass 20, measured, has a second state no sensor reads, which its strip's Follow more here offers.
+        nodes[19].states.push({ id: next++, name: 'Wall', symbol: 'wall20', initialValue: 293.15, unit: 'K' });
         nodes[0].sourceTerms.push({ id: next++, state: 'mass1', expression: 'power/5000', parameters: [{ id: next, name: 'Power', symbol: 'power', value: 1000, unit: 'W', mode: 'constant', sharedParameterId: 1 }],
             expressionModel: { latex: '\\frac{\\mathrm{power}}{5000}', bindings: [{ kind: 'parameter', parameterId: next++, symbol: 'power' }], output: { stateId: nodes[0].states[0].id }, mathJson: ['Divide', 'power', 5000] } });
         const edges = nodes.slice(1).map((node, index) => {
@@ -8053,7 +8055,7 @@ export async function runInteractionTests(driver) {
         const twin = await openTwinWindow(opened);
         await evaluate(twin, `window.__debugTwinWindow.offerLog(${JSON.stringify(log)}, 'forty.csv')`);
         await waitFor(twin, `document.querySelectorAll('#mappingRows .mappingRow.confident').length === 3 && !document.querySelector('#stepFollow').hidden`, 'The log was not matched, or step 4 not shown.');
-        assert.equal(await evaluate(twin, `document.querySelector('#followSummary').textContent`), '38 states have no sensor. None is followed yet: add the few you want to see, or none.');
+        assert.equal(await evaluate(twin, `document.querySelector('#followSummary').textContent`), '39 states have no sensor. None is followed yet: add the few you want to see, or none.');
         // Scrolled from the top of the setup to its foot, each step is marked on the left in turn, none passed over, the last at the foot.
         const marked = await evaluate(twin, `(async () => {
             const setup = document.querySelector('#setup');
@@ -8078,7 +8080,7 @@ export async function runInteractionTests(driver) {
         await setField(twin, '#followSearch', 'Mass 3', 'input');
         assert.deepEqual(await evaluate(twin, `[...document.querySelectorAll('#followRows .followRow span')].map((span) => span.textContent)`), ['Mass 3', 'Mass 13', 'Mass 23', ...Array.from({ length: 10 }, (_, index) => `Mass ${30 + index}`)].map((name) => `${name} · Temperature`));
         await evaluate(twin, `(() => { const boxes = document.querySelectorAll('#followRows input'); boxes[0].click(); boxes[1].click(); })()`);
-        assert.equal(await evaluate(twin, `document.querySelector('#followSummary').textContent`), '2 states of 38 without a sensor followed.');
+        assert.equal(await evaluate(twin, `document.querySelector('#followSummary').textContent`), '2 states of 39 without a sensor followed.');
         // Pick on the canvas: the project window comes forward with a banner, the model locked; a node clicked offers its states; what is
         // chosen glows. Cancel changes nothing; Back to the twin brings the choice back.
         // A node whose label is drawn (the project window draws those in view), neither measured nor chosen yet: its name.
@@ -8100,19 +8102,19 @@ export async function runInteractionTests(driver) {
         assert.ok((await evaluate(opened, `window.__debugTwinGlow()`)).length === 3, 'What is chosen glows.');
         await evaluate(opened, `document.querySelector('#twinPickCancel').click()`);
         await waitFor(opened, `document.querySelector('#twinPickBanner').hidden && !document.querySelector('#addButton').disabled`, 'Cancel did not end the picking.');
-        assert.equal(await evaluate(twin, `document.querySelector('#followSummary').textContent`), '2 states of 38 without a sensor followed.', 'Cancel changes nothing.');
+        assert.equal(await evaluate(twin, `document.querySelector('#followSummary').textContent`), '2 states of 39 without a sensor followed.', 'Cancel changes nothing.');
         await evaluate(twin, `document.querySelector('#followOnCanvas').click()`);
         await waitFor(opened, `!document.querySelector('#twinPickBanner').hidden`, 'Picking on the canvas did not start again.');
         await pickNode();
         await waitFor(opened, `!document.querySelector('#twinPickMenu').hidden`, 'The node\'s states were not offered again.');
         await evaluate(opened, `document.querySelector('#twinPickMenu input').click()`);
         await evaluate(opened, `document.querySelector('#twinPickBack').click()`);
-        await waitFor(twin, `document.querySelector('#followSummary').textContent === '3 states of 38 without a sensor followed.'`, 'What was picked did not come back to the twin.');
+        await waitFor(twin, `document.querySelector('#followSummary').textContent === '3 states of 39 without a sensor followed.'`, 'What was picked did not come back to the twin.');
         assert.equal(await evaluate(opened, `document.querySelector('#twinPickBanner').hidden`), true);
         // Back to the two chosen before, from the twin's own list.
         await setField(twin, '#followSearch', `${pickable} `, 'input');
         await evaluate(twin, `document.querySelector('#followRows input:checked').click()`);
-        assert.equal(await evaluate(twin, `document.querySelector('#followSummary').textContent`), '2 states of 38 without a sensor followed.');
+        assert.equal(await evaluate(twin, `document.querySelector('#followSummary').textContent`), '2 states of 39 without a sensor followed.');
         await evaluate(twin, `window.__debugTwinWindow.setSpeed('Infinity')`);
         await evaluate(twin, `document.querySelector('#openRoom').click()`);
         const inferred = `[...document.querySelectorAll('#inferredRows .inferredRow strong')].map((name) => name.textContent)`;
@@ -8129,7 +8131,20 @@ export async function runInteractionTests(driver) {
         await evaluate(twin, `document.querySelector('#followDialogApply').click()`);
         await waitFor(twin, `!document.querySelector('#followDialog').open`, 'The dialog did not close.');
         assert.deepEqual(await evaluate(opened, `window.__debugTwin.setup().live.follow`), [nodes[2].states[0].id, nodes[6].states[0].id, nodes[12].states[0].id]);
-        assert.match((await twinEvents(twin)).join('\n'), /What the twin follows changed.*3 states of 38 without a sensor followed/);
+        assert.match((await twinEvents(twin)).join('\n'), /What the twin follows changed.*3 states of 39 without a sensor followed/);
+        // Follow more here, on a measured strip: the follow list narrowed to its node's states without a sensor; Show every state widens it.
+        await evaluate(twin, `document.querySelector('#tiles .tile[data-signal="mass20"] .tileMenuButton').click()`);
+        await waitFor(twin, `[...document.querySelectorAll('.tileMenu button')].some((item) => item.textContent === 'Follow more here…')`, 'The strip did not offer Follow more here.');
+        await evaluate(twin, `[...document.querySelectorAll('.tileMenu button')].find((item) => item.textContent === 'Follow more here…').click()`);
+        await waitFor(twin, `document.querySelector('#followDialog').open`, 'Follow more here did not open the list.');
+        assert.deepEqual(await evaluate(twin, `[document.querySelector('#followDialogTitle').textContent, [...document.querySelectorAll('#followDialogRows .followRow span')].map((row) => row.textContent)]`), ['Follow more of Mass 20', ['Mass 20 · Wall']]);
+        await evaluate(twin, `document.querySelector('#followDialogEvery').click()`);
+        assert.ok(await evaluate(twin, `document.querySelectorAll('#followDialogRows .followRow').length`) > 30, 'Show every state lists them all again.');
+        await setField(twin, '#followDialogSearch', 'wall', 'input');
+        await evaluate(twin, `document.querySelector('#followDialogRows input').click()`);
+        await evaluate(twin, `document.querySelector('#followDialogApply').click()`);
+        await waitFor(twin, `!document.querySelector('#followDialog').open`, 'The dialog did not close.');
+        assert.ok((await evaluate(opened, `window.__debugTwin.setup().live.follow`)).includes(nodes[19].states[1].id), 'The wall is followed, and kept.');
         await twin.close();
         await evaluate(opened, `window.confirm = () => true; undefined`);
         await closeWhenValidated(opened);
@@ -8218,9 +8233,23 @@ export async function runInteractionTests(driver) {
         // Arranged in the room: a tab renamed, kept with the setup; then one column again.
         await evaluate(twin, `document.querySelector('#arrangeTabs').click()`);
         await waitFor(twin, `document.querySelector('#arrangeDialog').open`, 'Arranging did not open.');
+        // Each tab lists what is in it: one taken off, and one added from the tab's picker, found by its node.
+        const boilerItems = `[...document.querySelectorAll('#arrangeTabsList [data-tab="0"] .arrangeItem')].map((item) => item.dataset.signal)`;
+        assert.equal((await evaluate(twin, boilerItems)).length, 7);
+        const takenOff = (await evaluate(twin, boilerItems))[0];
+        await evaluate(twin, `document.querySelector('#arrangeTabsList [data-tab="0"] .arrangeItem .arrangeRemove').click()`);
+        assert.equal((await evaluate(twin, boilerItems)).includes(takenOff), false, 'Taken off the tab.');
+        await evaluate(twin, `document.querySelector('#arrangeTabsList [data-tab="0"] .pickerButton').click()`);
+        await waitFor(twin, `Boolean(document.querySelector('.pickerPopover'))`, 'The tab\'s picker did not open.');
+        await evaluate(twin, `(() => { const search = document.querySelector('.pickerSearch'); search.value = 'mass 23'; search.dispatchEvent(new Event('input')); })()`);
+        assert.deepEqual(await evaluate(twin, `[...document.querySelectorAll('.pickerHeading, .pickerItem .pickerLabel')].map((row) => row.textContent)`), ['Cooling › Mass 23', 'Mass 23 · Temperature']);
+        await evaluate(twin, `document.querySelector('.pickerSearch').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
+        await waitFor(twin, `!document.querySelector('.pickerPopover') && ${boilerItems}.length === 7 && ${boilerItems}.includes('mass23')`, 'The picker did not add to the tab.');
         await evaluate(twin, `(() => { const name = document.querySelector('#arrangeTabsList .arrangeName'); name.value = 'Furnace'; name.dispatchEvent(new Event('input')); document.querySelector('#arrangeDone').click(); })()`);
         await waitFor(twin, `JSON.stringify(${tabs}) === '["Overview*","Furnace","Cooling"]'`, 'The renamed tab did not reach the room.');
         assert.deepEqual(await evaluate(opened, `window.__debugTwin.setup().layout.tabs.map((tab) => tab.name)`), ['Furnace', 'Cooling']);
+        const furnace = await evaluate(opened, `window.__debugTwin.setup().layout.tabs[0].items`);
+        assert.ok(furnace.includes('mass23') && !furnace.includes(takenOff), `Kept as arranged: ${furnace.join(', ')}.`);
         await evaluate(twin, `document.querySelector('#arrangeTabs').click()`);
         await waitFor(twin, `document.querySelector('#arrangeDialog').open`, 'Arranging did not open again.');
         await evaluate(twin, `document.querySelector('#arrangeOneColumn').click()`);
@@ -8768,9 +8797,12 @@ export async function runInteractionTests(driver) {
         // Time scrubbed back to the first move, and following again.
         await evaluate(twin, `(() => { const scrub = document.querySelector('#timeScrub'); scrub.value = '0'; scrub.dispatchEvent(new Event('input')); })()`);
         assert.match(await evaluate(twin, `document.querySelector('#timeLabel').textContent`), /^at 1 h of data · \d+ moves? ago$/);
+        assert.deepEqual(await evaluate(twin, `[document.querySelector('#timeBarMode b').textContent, /^\\d+ moves? ago$/.test(document.querySelector('#timeBarSaid').textContent)]`), ['Looking back', true], 'The time bar says it looks back.');
         assert.equal(await evaluate(twin, `document.querySelector('#tiles').classList.contains('past')`), true);
-        await evaluate(twin, `document.querySelector('#timeFollow').click()`);
+        // Back to now: End on the bar's end handle.
+        await evaluate(twin, `document.querySelector('#timeBarEnd').dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }))`);
         assert.match(await evaluate(twin, `document.querySelector('#timeLabel').textContent`), /^Following now/);
+        assert.equal(await evaluate(twin, `document.querySelector('#timeBarMode b').textContent`), 'Live');
 
         // The estimator, tracking the heat loss: started again with the engineer's settings, and the heat loss found rising.
         await evaluate(twin, `(() => { const choice = document.querySelector('#correctionRows select'); choice.value = 'estimate'; choice.dispatchEvent(new Event('change')); })()`);

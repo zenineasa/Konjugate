@@ -5,6 +5,7 @@
 // the Overview).
 
 import { $ } from './common.mjs';
+import { enhanceSelect } from './picker.mjs';
 
 const element = (tag, properties = {}, ...children) => {
     const made = Object.assign(document.createElement(tag), properties);
@@ -12,8 +13,10 @@ const element = (tag, properties = {}, ...children) => {
     return made;
 };
 
-// `signals`: [{ name, label, kind: 'measured' | 'input' }]; `tabs`: the tabs as they are, or null. Resolves with the tabs arranged
-// ([{ name, items }], or null for one column), or undefined when cancelled.
+// `signals`: [{ name, label, kind: 'measured' | 'input', group }], `group` where it is in the model (its subsystems and node), which the
+// picker is grouped by; `tabs`: the tabs as they are, or null. Resolves with the tabs arranged ([{ name, items }], or null for one
+// column), or undefined when cancelled. Each tab lists what is in it, each with Remove, and adds from the picker (picker.mjs), so a room
+// of hundreds of signals is not a box for each in each tab.
 export function arrangeTabs({ signals, tabs }) {
     const dialog = $('#arrangeDialog');
     let arranged = structuredClone(tabs ?? [{ name: 'Signals', items: signals.map((signal) => signal.name) }]);
@@ -27,17 +30,44 @@ export function arrangeTabs({ signals, tabs }) {
                 arranged.splice(index, 1);
                 render();
             });
-            const boxes = signals.map((signal) => {
-                const box = element('input', { type: 'checkbox', checked: tab.items.includes(signal.name) });
-                box.dataset.signal = signal.name;
-                box.addEventListener('change', () => {
-                    tab.items = box.checked ? [...tab.items, signal.name] : tab.items.filter((item) => item !== signal.name);
-                    say();
+            const byName = new Map(signals.map((signal) => [signal.name, signal]));
+            const held = tab.items.filter((item) => byName.has(item)).map((item) => {
+                const signal = byName.get(item);
+                const off = element('button', { type: 'button', className: 'small arrangeRemove', textContent: '×', title: `Take ${signal.label} off this tab` });
+                off.setAttribute('aria-label', `Take ${signal.label} off ${tab.name || 'this tab'}`);
+                off.addEventListener('click', () => {
+                    tab.items = tab.items.filter((other) => other !== item);
+                    render();
                 });
-                return element('label', { className: `followRow${signal.kind === 'input' ? ' arrangeInput' : ''}` }, box, element('span', { textContent: signal.label }), signal.kind === 'input' ? element('small', { textContent: 'input' }) : null);
+                const row = element('div', { className: `arrangeItem${signal.kind === 'input' ? ' arrangeInput' : ''}` }, element('span', { textContent: signal.label }), signal.kind === 'input' ? element('small', { textContent: 'input' }) : null, off);
+                row.dataset.signal = signal.name;
+                return row;
             });
-            const card = element('section', { className: 'arrangeTab' }, element('header', {}, name, remove), element('div', { className: 'followRows' }, ...boxes));
+            // Added from the picker: what is not in this tab yet, grouped where it is in the model.
+            const add = element('select', { className: 'arrangeAddSignal' });
+            add.setAttribute('aria-label', `Add a signal to ${tab.name || 'this tab'}`);
+            const missing = signals.filter((signal) => !tab.items.includes(signal.name));
+            add.append(new Option('', ''), ...missing.map((signal) => new Option(signal.label, signal.name)));
+            add.value = '';
+            add.disabled = !missing.length;
+            add.addEventListener('change', () => {
+                if (!add.value) return;
+                tab.items = [...tab.items, add.value];
+                render();
+                // Ready for the next one.
+                $(`[data-tab="${index}"] .pickerButton`, $('#arrangeTabsList'))?.focus();
+            });
+            const list = element('div', { className: 'arrangeItems' }, ...(held.length ? held : [element('p', { className: 'hint', textContent: 'Nothing in this tab yet.' })]));
+            const card = element('section', { className: 'arrangeTab' }, element('header', {}, name, remove), list, add);
             card.dataset.tab = String(index);
+            enhanceSelect(add, {
+                placeholder: missing.length ? 'Add a signal…' : 'Every signal is in this tab',
+                searchLabel: 'Find a signal by its name, node or unit',
+                describe: (option) => {
+                    const signal = byName.get(option.value);
+                    return { group: signal?.kind === 'input' ? 'Inputs' : signal?.group ?? '', words: `${signal?.name ?? ''} ${signal?.group ?? ''}` };
+                }
+            });
             return card;
         }));
         say();

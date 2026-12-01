@@ -50,7 +50,7 @@ test('a state\'s place and a shared parameter\'s readers are told by their subsy
         edges: [{ id: 3, name: 'Pipe', source: { nodeId: 1 }, target: { nodeId: 2 }, parameters: [{ id: 30, name: 'Loss', value: 2, unit: 'W/K', tuning: { minimum: 0, maximum: 5 }, sharedParameterId: undefined }] }]
     };
     const outline = twinOutline(document);
-    assert.deepEqual(outline.states, [{ id: 10, node: 'Impeller', path: ['Plant', 'Pump'] }, { id: 20, node: 'Tank', path: [] }]);
+    assert.deepEqual(outline.states, [{ id: 10, nodeId: 1, node: 'Impeller', path: ['Plant', 'Pump'] }, { id: 20, nodeId: 2, node: 'Tank', path: [] }]);
     assert.deepEqual(outline.readers, { 50: ['Plant'] });
     assert.deepEqual(outline.shared, [{ id: 50, name: 'Speed', symbol: 'speed', unit: 'rad/s', value: 3, control: { minimum: 0, maximum: 10 } }]);
     assert.deepEqual(outline.tunable.map(({ parameterId, value }) => [parameterId, value]), [[30, 2]]);

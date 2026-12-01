@@ -46,10 +46,11 @@ export function followSummary(candidates, follow) {
 }
 
 // A list to choose from, searched by name: each state a row with a box. `chosen` a Set of ids, changed in place; `onChange` told after.
-export function followPicker({ search, rows, count, all, none, canvas = null }, { candidates, chosen, onChange = () => {}, pickOnCanvas = null }) {
+// `scope`: { ids } narrows what is listed to those states (a Set), until `ids` is null; the count is still of them all.
+export function followPicker({ search, rows, count, all, none, canvas = null }, { candidates, chosen, onChange = () => {}, pickOnCanvas = null, scope = { ids: null } }) {
     const render = () => {
         const words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-        const matching = candidates.filter((candidate) => words.every((word) => `${candidate.label} ${candidate.group ?? ''} ${candidate.unit}`.toLowerCase().includes(word)));
+        const matching = candidates.filter((candidate) => (!scope.ids || scope.ids.has(candidate.id)) && words.every((word) => `${candidate.label} ${candidate.group ?? ''} ${candidate.unit}`.toLowerCase().includes(word)));
         let group = null;
         const items = matching.slice(0, mostRows).flatMap((candidate) => {
             const heading = candidate.group && candidate.group !== group ? [Object.assign(document.createElement('h5'), { className: 'followGroup', textContent: candidate.group })] : [];
@@ -101,15 +102,28 @@ export function followPicker({ search, rows, count, all, none, canvas = null }, 
         };
     }
     render();
+    return { render };
 }
 
-// The room's: what is followed, changed while the twin runs. `apply(ids)` is given the choice; resolves once it is in.
-export function openFollowDialog({ candidates, follow, apply, pickOnCanvas = null }) {
+// The room's: what is followed, changed while the twin runs. `apply(ids)` is given the choice; resolves once it is in. `near`: { name,
+// ids }, opened from a strip's Follow more here: the list narrowed to its node's states, which Show every state widens.
+export function openFollowDialog({ candidates, follow, apply, pickOnCanvas = null, near = null }) {
     const dialog = $('#followDialog');
     const chosen = new Set(followedStateIds(candidates.map((candidate) => candidate.id), follow));
     $('#followDialogSearch').value = '';
     $('#followDialogStatus').textContent = '';
-    followPicker({ search: $('#followDialogSearch'), rows: $('#followDialogRows'), count: $('#followDialogCount'), all: $('#followDialogAll'), none: $('#followDialogNone'), canvas: $('#followDialogCanvas') }, { candidates, chosen, pickOnCanvas });
+    const scope = { ids: near ? new Set(near.ids) : null };
+    $('#followDialogTitle').textContent = near ? `Follow more of ${near.name}` : 'What else to follow';
+    $('#followDialogNear').hidden = !near;
+    if (near) $('#followDialogNear span').textContent = `${near.name}'s states without a sensor`;
+    const picker = followPicker({ search: $('#followDialogSearch'), rows: $('#followDialogRows'), count: $('#followDialogCount'), all: $('#followDialogAll'), none: $('#followDialogNone'), canvas: $('#followDialogCanvas') }, { candidates, chosen, pickOnCanvas, scope });
+    $('#followDialogEvery').onclick = () => {
+        scope.ids = null;
+        $('#followDialogNear').hidden = true;
+        $('#followDialogTitle').textContent = 'What else to follow';
+        picker.render();
+        $('#followDialogSearch').focus();
+    };
     $('#followDialogApply').onclick = async () => {
         $('#followDialogApply').disabled = true;
         $('#followDialogStatus').textContent = 'Starting the twin\'s engine again from the latest move…';

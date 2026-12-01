@@ -46,3 +46,46 @@
 /* A card that can be moved by dragging it (src/dragCard.mjs). */
 .draggableCard { cursor: grab; touch-action: none; }
 .draggableCard.dragging { cursor: grabbing; user-select: none; }
+
+/* The transport, as the project window's results bar and the twin's time bar draw it (docs/proposals/twinFollowedStates.md, "The time
+   bar"): the mode's badge, the capsule of step buttons, the monospace readouts, the slim rail and its round thumb. The project window's
+   rail and thumb are a range input's, the twin's are its own, both drawn here. */
+.transportBadge {
+    display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px;
+    color: #5ce3d6; background: rgb(66 201 188 / 10%); border: 1px solid rgb(66 201 188 / 25%);
+    border-radius: 5px; font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; white-space: nowrap;
+    flex-shrink: 0;
+}
+.transportBadge small { color: #7b9ba7; font-size: 8.5px; font-weight: 500; letter-spacing: normal; text-transform: none; }
+.transportBadge small::before { content: "•"; margin-right: 4px; opacity: .6; }
+.transportButtons {
+    display: inline-flex; align-items: center; gap: 1px; padding: 2px;
+    background: rgb(255 255 255 / 3%); border: 1px solid rgb(255 255 255 / 7%); border-radius: 6px;
+    flex-shrink: 0;
+}
+.transportButtons[hidden] { display: none; }
+.transportButtons .transportButton {
+    display: grid; place-items: center; width: 25px; height: 23px; padding: 0;
+    color: #8da1ae; background: transparent; border: 1px solid transparent; border-radius: 4px; font-size: 10.5px;
+    transition: all .12s ease;
+}
+.transportButtons .transportButton:hover { color: #f0f6f8; background: rgb(255 255 255 / 6%); border-color: transparent; }
+.transportReadout, .transportTimelineTrack output {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.transportRail, .transportTimelineTrack input[type="range"] {
+    height: 6px; background-color: rgb(255 255 255 / 7%); border: 1px solid rgb(255 255 255 / 5%); border-radius: 3px;
+}
+.transportThumb, .transportTimelineTrack input[type="range"]::-webkit-slider-thumb {
+    width: 14px; height: 14px; border-radius: 50%;
+    background: #ffffff; border: 3px solid #35b5a7;
+    box-shadow: 0 1px 6px rgb(0 0 0 / 50%), 0 0 8px rgb(66 201 188 / 70%);
+    cursor: grab; transition: transform .12s ease, box-shadow .12s ease;
+}
+.transportThumb:hover, .transportTimelineTrack input[type="range"]::-webkit-slider-thumb:hover {
+    transform: scale(1.18); box-shadow: 0 2px 10px rgb(0 0 0 / 60%), 0 0 12px rgb(66 201 188 / 90%);
+}
+.transportThumb:active, .transportTimelineTrack input[type="range"]::-webkit-slider-thumb:active {
+    cursor: grabbing; transform: scale(1.28);
+}

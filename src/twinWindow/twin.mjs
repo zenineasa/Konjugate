@@ -16,7 +16,7 @@ import { forecastLabels } from '../inputForecast.mjs';
 import { defaultTiming, medianGap, normalizeTwinSetup, timingProblem, twinSessionMapping } from '../twinSetup.mjs';
 import { unitConversion } from '../units.mjs';
 import { $, $$, cleanError, formatSpan, shown, sparkline, timingText } from './common.mjs';
-import { abandonRoom, addEvent, closeRoom, closeTileMenu, currentTwin, handleEvent, initRoom, modelChanged, openRoom, openTileMenu } from './room.mjs';
+import { abandonRoom, addEvent, addPast, closeRoom, closeTileMenu, currentTwin, handleEvent, initRoom, modelChanged, openRoom, openTileMenu } from './room.mjs';
 import { initEngineer } from './engineer.mjs';
 import { followCandidates, followPicker, followSummary, openFollowDialog } from './follow.mjs';
 import { followedStateIds } from '../twinSetup.mjs';
@@ -508,17 +508,26 @@ $('#followChange').addEventListener('click', () => {
     renderFollow();
 });
 // While the twin runs: the engine starts again from the latest move with the states chosen, and the choice is kept with the setup.
-$('#inferredChange').addEventListener('click', () => {
+// From a strip's Follow more here, narrowed to its node's states (`stateId`, the strip's state): what may be followed there.
+function followNear(stateId) {
+    const nodeId = placeOf(stateId)?.nodeId;
+    const near = state.context.outline.states.filter((entry) => entry.nodeId === nodeId).map((entry) => entry.id);
+    const candidates = followCandidates(state.context.outline, state.candidates, state.rows, subsystemsOf);
+    return { name: placeOf(stateId)?.node ?? 'the node', ids: candidates.filter((candidate) => near.includes(candidate.id)).map((candidate) => candidate.id) };
+}
+function openRoomFollow(near = null) {
     openFollowDialog({
-        candidates: followCandidates(state.context.outline, state.candidates, state.rows, subsystemsOf), follow: state.follow, pickOnCanvas,
+        candidates: followCandidates(state.context.outline, state.candidates, state.rows, subsystemsOf), follow: state.follow, pickOnCanvas, near,
         apply: async (ids) => {
-            if (currentTwin()?.running) await api.liveTwin.setFollow(ids);
+            // A state followed only now is drawn from before: its past, a point a move, from the moves the session holds.
+            if (currentTwin()?.running) addPast((await api.liveTwin.setFollow(ids))?.past ?? {});
             state.follow = ids;
             await saveSetup(currentSetup());
             addEvent('info', 'What the twin follows changed', followSummary(followCandidates(state.context.outline, state.candidates, state.rows, subsystemsOf), ids));
         }
     });
-});
+}
+$('#inferredChange').addEventListener('click', () => openRoomFollow());
 
 function renderRows() {
     const filter = $('#mappingSearch').value.trim().toLowerCase();
@@ -654,7 +663,7 @@ function renderRows() {
 
 // ---- Step 5: tabs (tabs.mjs) ---------------------------------------------------------------------------------------------------------
 function tabSignals() {
-    return state.rows.filter((row) => row.target && row.role).map((row) => ({ name: row.name, label: row.target.label?.replace(/^Shared · /, '') ?? row.name, kind: row.role === 'output' ? 'measured' : 'input' }));
+    return state.rows.filter((row) => row.target && row.role).map((row) => ({ name: row.name, label: row.target.label?.replace(/^Shared · /, '') ?? row.name, kind: row.role === 'output' ? 'measured' : 'input', group: whereIs(row.target) }));
 }
 function renderTabsStep() {
     if (!state.source) return;
@@ -857,6 +866,11 @@ initRoom({
     askProject: (action, payload) => api.askProject(action, payload),
     // The model's outline as the project window last gave it, which a change applied to the twin brings it up to.
     outline: () => state.context?.outline ?? null,
+    // Where a state or shared parameter is in the model, by its subsystems and node, for the pickers' groups.
+    whereIs: (candidate) => whereIs(candidate),
+    // Follow more here, on a strip: what may be followed of its node, and the dialog opened at it.
+    followNear: (stateId) => followNear(stateId),
+    followMore: (stateId) => openRoomFollow(followNear(stateId)),
     reportStatus: (status) => api.reportStatus?.(status).catch(() => {}),
     // A recording the twin made, offered in the setup as a log to play again.
     replayRecording: async (path) => {

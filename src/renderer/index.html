@@ -1804,7 +1804,7 @@
             <!-- Tier 2: Streamlined Status, Transport, and Action Controls -->
             <div class="transportControlBar">
                 <div class="transportStatusGroup">
-                    <span class="resultMode"><b>Results</b><small>Model locked</small></span>
+                    <span class="resultMode transportBadge"><b>Results</b><small>Model locked</small></span>
                     <button id="stabilitySummaryButton" class="executionButton stabilitySummaryButton" type="button" aria-label="Show numerical stability findings" aria-expanded="false" hidden><i></i> Stability <small id="stabilityFindingsCount"></small></button>
                     <button id="executionSummaryButton" class="executionButton" type="button" aria-label="Show execution summary" aria-expanded="false" hidden><span aria-hidden="true">⌁</span> <span id="executionSummaryBackend">Execution</span></button>
                 </div>
@@ -1813,15 +1813,15 @@
                         <button id="simulationPauseResume" class="executionButton" type="button" aria-label="Pause simulation"><span aria-hidden="true">❚❚</span> Pause</button>
                         <button id="simulationStop" class="executionButton" type="button" aria-label="Stop simulation"><span aria-hidden="true">■</span> Stop</button>
                     </div>
-                    <div id="resultPlaybackControls" class="transportGroup playbackGroup">
-                        <button id="resultStart" type="button" aria-label="First result sample">|◀</button>
+                    <div id="resultPlaybackControls" class="playbackGroup transportButtons">
+                        <button id="resultStart" class="transportButton" type="button" aria-label="First result sample">|◀</button>
                         <!-- Previous/Next use chevrons, not triangles, so they can't be mistaken for the
                              Play/Pause button beside them (both used to render as a plain ▶, indistinguishable
                              at a glance from #resultPlayPause's own ▶). -->
-                        <button id="resultPrevious" type="button" aria-label="Previous result sample">❮</button>
-                        <button id="resultPlayPause" class="resultPlayPause" type="button" aria-label="Play results">▶</button>
-                        <button id="resultNext" type="button" aria-label="Next result sample">❯</button>
-                        <button id="resultEnd" type="button" aria-label="Last result sample">▶|</button>
+                        <button id="resultPrevious" class="transportButton" type="button" aria-label="Previous result sample">❮</button>
+                        <button id="resultPlayPause" class="resultPlayPause transportButton" type="button" aria-label="Play results">▶</button>
+                        <button id="resultNext" class="transportButton" type="button" aria-label="Next result sample">❯</button>
+                        <button id="resultEnd" class="transportButton" type="button" aria-label="Last result sample">▶|</button>
                     </div>
                     <select id="resultPlaybackRate" aria-label="Result playback rate"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option></select>
                     <button id="continueRun" class="executionButton continueRunButton" type="button" hidden>Continue</button>

@@ -45,7 +45,10 @@ try {
         const run = async (follow, change = null) => {
             const session = twin(null, { follow, corrections: { level: { estimate: true, noise: 0.2 } } });
             for (let from = 0; from < 1500; from += 250) {
-                if (change && from === 750) assert.deepEqual(await session.setFollow(change), change.filter((id) => session.inferredStateIds.includes(id)));
+                if (change && from === 750) {
+                    assert.deepEqual(await session.setFollow(change), change.filter((id) => session.inferredStateIds.includes(id)));
+                    session.past = session.pastOf(change);
+                }
                 session.push(readingsOf(from, from + 250));
                 await session.idle();
             }
@@ -63,6 +66,12 @@ try {
         assert.deepEqual(Object.keys(none.cycles.at(-1).inferred), []);
         assert.deepEqual(Object.keys(changed.cycles[0].inferred ?? {}), []);
         assert.deepEqual(Object.keys(changed.cycles.at(-1).inferred).map(Number), [candidates[0]]);
+        // Followed only from the middle on, its past is still there to draw: a point a move, as the twin that followed it all along had it
+        // at the start of each move.
+        const past = changed.past[candidates[0]];
+        assert.ok(past.length > 10, `Its past, a point a move (${past.length}).`);
+        const startOf = new Map(one.cycles.map((cycle) => [cycle.anchor, cycle.inferred[candidates[0]][0].value]));
+        for (const { time, value } of past) assert.equal(value, startOf.get(time), `At ${time}.`);
     }
 
     // ---- With a record, the moves are the same; and what is read back is what was read, and what the model did ----

@@ -81,7 +81,7 @@ export function describeChange(before, after) {
 
 // The outline the twin's window is given:
 //   candidates  what signals are matched to: each state and shared parameter (signalMatching.mjs, mappingCandidates)
-//   states      each state, in the model's order: { id, node, path }, `path` the names of the subsystems its node is in, outermost first
+//   states      each state, in the model's order: { id, nodeId, node, path }, `path` the names of the subsystems its node is in, outermost first
 //   setBy       the states an input sets outright, by the shared parameter's id (inputForecast.mjs, statesSetByInputs)
 //   readers     where each shared parameter is read: the outermost subsystem of each node that reads it, null for the top level
 //   shared      each shared parameter: { id, name, symbol, unit, value, control }
@@ -97,7 +97,7 @@ export function twinOutline(document) {
         return path;
     };
     const paths = new Map([...nodes].map(([id, node]) => [id, pathOf(node)]));
-    const states = replayTargets(document).states.map((state) => ({ id: state.stateId, node: state.nodeName, path: paths.get(state.nodeId) ?? [] }));
+    const states = replayTargets(document).states.map((state) => ({ id: state.stateId, nodeId: state.nodeId, node: state.nodeName, path: paths.get(state.nodeId) ?? [] }));
     const shared = (document.sharedParameters ?? []).map((parameter) => ({
         id: parameter.id, name: parameter.name, symbol: parameter.symbol, unit: parameter.unit ?? '', value: parameter.value, ...(parameter.control ? { control: parameter.control } : {})
     }));

@@ -18,60 +18,72 @@
   "memoryBytes": 8589934592,
   "node": "v24.19.0",
   "loadAverage": [
-   1.31,
-   1.62,
-   3.38
+   1.04,
+   1.24,
+   1.32
   ],
   "engineBuild": {
    "buildType": "RelWithDebInfo",
    "compiler": "/usr/bin/c++",
    "compilerVersion": "Apple clang version 21.0.0 (clang-2100.3.34.2)",
    "flags": "-O2 -g -DNDEBUG",
-   "compileFlags": "-O2 -g -DNDEBUG -std=c++20 -arch arm64 -mmacosx-version-min=11.0",
+   "compileFlags": "-O2 -g -DNDEBUG -std=c++20 -arch arm64 -mmacosx-version-min=11.0 -ffp-contract=on",
    "optimisation": "-O2",
    "shipped": true
   }
  },
  "source": {
-  "konjugateVersion": "2.0.1",
-  "gitCommit": "e30c15f",
-  "fullCommit": "e30c15f0badb5e1ab66ea3b3ec36f25e2b8bad5e",
-  "commitUrl": "https://github.com/zenineasa/Konjugate/commit/e30c15f0badb5e1ab66ea3b3ec36f25e2b8bad5e"
+  "konjugateVersion": "2.1.8",
+  "gitCommit": "0705b42a",
+  "fullCommit": "0705b42a529dd38f02de01f6bac6245b6c014bb2",
+  "commitUrl": "https://github.com/zenineasa/Konjugate/commit/0705b42a529dd38f02de01f6bac6245b6c014bb2"
  },
  "sessions": [
-  "2026-11-25T06-49-56"
+  "2026-12-01T21-29-18",
+  "2026-12-01T23-32-13-openmodelica"
  ],
  "sessionParts": [
   {
-   "session": "2026-11-25T06-49-56",
+   "session": "2026-12-01T21-29-18",
    "part": "problems",
-   "startedAt": "2026-11-25T06:52:58.055Z",
-   "konjugateVersion": "2.0.1",
-   "gitCommit": "e30c15f",
-   "fullCommit": "e30c15f0badb5e1ab66ea3b3ec36f25e2b8bad5e",
-   "commitUrl": "https://github.com/zenineasa/Konjugate/commit/e30c15f0badb5e1ab66ea3b3ec36f25e2b8bad5e",
+   "startedAt": "2026-12-01T21:32:19.234Z",
+   "konjugateVersion": "2.1.8",
+   "gitCommit": "0705b42a",
+   "fullCommit": "0705b42a529dd38f02de01f6bac6245b6c014bb2",
+   "commitUrl": "https://github.com/zenineasa/Konjugate/commit/0705b42a529dd38f02de01f6bac6245b6c014bb2",
    "workingTreeChanges": false,
    "uncommittedSources": []
   },
   {
-   "session": "2026-11-25T06-49-56",
+   "session": "2026-12-01T21-29-18",
    "part": "scaling",
-   "startedAt": "2026-11-25T07:01:31.994Z",
-   "konjugateVersion": "2.0.1",
-   "gitCommit": "e30c15f",
-   "fullCommit": "e30c15f0badb5e1ab66ea3b3ec36f25e2b8bad5e",
-   "commitUrl": "https://github.com/zenineasa/Konjugate/commit/e30c15f0badb5e1ab66ea3b3ec36f25e2b8bad5e",
+   "startedAt": "2026-12-01T21:40:06.739Z",
+   "konjugateVersion": "2.1.8",
+   "gitCommit": "0705b42a",
+   "fullCommit": "0705b42a529dd38f02de01f6bac6245b6c014bb2",
+   "commitUrl": "https://github.com/zenineasa/Konjugate/commit/0705b42a529dd38f02de01f6bac6245b6c014bb2",
    "workingTreeChanges": false,
    "uncommittedSources": []
   },
   {
-   "session": "2026-11-25T06-49-56",
+   "session": "2026-12-01T21-29-18",
    "part": "comparisons",
-   "startedAt": "2026-11-25T08:01:08.076Z",
-   "konjugateVersion": "2.0.1",
-   "gitCommit": "e30c15f",
-   "fullCommit": "e30c15f0badb5e1ab66ea3b3ec36f25e2b8bad5e",
-   "commitUrl": "https://github.com/zenineasa/Konjugate/commit/e30c15f0badb5e1ab66ea3b3ec36f25e2b8bad5e",
+   "startedAt": "2026-12-01T22:26:20.335Z",
+   "konjugateVersion": "2.1.8",
+   "gitCommit": "0705b42a",
+   "fullCommit": "0705b42a529dd38f02de01f6bac6245b6c014bb2",
+   "commitUrl": "https://github.com/zenineasa/Konjugate/commit/0705b42a529dd38f02de01f6bac6245b6c014bb2",
+   "workingTreeChanges": false,
+   "uncommittedSources": []
+  },
+  {
+   "session": "2026-12-01T23-32-13-openmodelica",
+   "part": "openmodelica",
+   "startedAt": "2026-12-01T23:32:13.718Z",
+   "konjugateVersion": "2.1.8",
+   "gitCommit": "0705b42a",
+   "fullCommit": "0705b42a529dd38f02de01f6bac6245b6c014bb2",
+   "commitUrl": "https://github.com/zenineasa/Konjugate/commit/0705b42a529dd38f02de01f6bac6245b6c014bb2",
    "workingTreeChanges": false,
    "uncommittedSources": []
   }
@@ -208,6 +220,39 @@
     },
     "file": "sessions/2026-11-24T21-11-16/provenance.json"
    }
+  },
+  {
+   "session": "2026-11-25T06-49-56",
+   "part": "problems",
+   "startedAt": "2026-11-25T06:52:58.055Z",
+   "konjugateVersion": "2.0.1",
+   "gitCommit": "e30c15f",
+   "fullCommit": "e30c15f0badb5e1ab66ea3b3ec36f25e2b8bad5e",
+   "commitUrl": "https://github.com/zenineasa/Konjugate/commit/e30c15f0badb5e1ab66ea3b3ec36f25e2b8bad5e",
+   "workingTreeChanges": false,
+   "uncommittedSources": []
+  },
+  {
+   "session": "2026-11-25T06-49-56",
+   "part": "scaling",
+   "startedAt": "2026-11-25T07:01:31.994Z",
+   "konjugateVersion": "2.0.1",
+   "gitCommit": "e30c15f",
+   "fullCommit": "e30c15f0badb5e1ab66ea3b3ec36f25e2b8bad5e",
+   "commitUrl": "https://github.com/zenineasa/Konjugate/commit/e30c15f0badb5e1ab66ea3b3ec36f25e2b8bad5e",
+   "workingTreeChanges": false,
+   "uncommittedSources": []
+  },
+  {
+   "session": "2026-11-25T06-49-56",
+   "part": "comparisons",
+   "startedAt": "2026-11-25T08:01:08.076Z",
+   "konjugateVersion": "2.0.1",
+   "gitCommit": "e30c15f",
+   "fullCommit": "e30c15f0badb5e1ab66ea3b3ec36f25e2b8bad5e",
+   "commitUrl": "https://github.com/zenineasa/Konjugate/commit/e30c15f0badb5e1ab66ea3b3ec36f25e2b8bad5e",
+   "workingTreeChanges": false,
+   "uncommittedSources": []
   }
  ],
  "problems": [
@@ -220,35 +265,35 @@
    "backend": null,
    "workers": null,
    "wall": {
-    "minimum": 20.663624999986496,
-    "median": 21.11837499999092,
-    "interquartileRange": 0.6694375000079162,
-    "minimumOverMedian": 0.9784666197089208,
+    "minimum": 16.987708000000566,
+    "median": 17.111791999981506,
+    "interquartileRange": 0.1377504999982193,
+    "minimumOverMedian": 0.9927486262116163,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     20.663624999986496
+     16.987708000000566
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.03169929031036735,
+    "withinRunSpread": 0.008050033567400082,
     "noisy": false
    },
    "compute": {
-    "minimum": 6.676417,
-    "median": 6.709,
-    "interquartileRange": 0.08787099999999981,
-    "minimumOverMedian": 0.9951433894768222,
+    "minimum": 6.386202,
+    "median": 6.41449,
+    "interquartileRange": 0.046768999999999394,
+    "minimumOverMedian": 0.9955899845506034,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     6.676417
+     6.386202
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.01309748099567742,
+    "withinRunSpread": 0.007291148633796201,
     "noisy": false
    },
-   "peakResidentBytes": 9846784,
-   "substepsPerSecond": 7362032.659134383,
+   "peakResidentBytes": 9961472,
+   "substepsPerSecond": 7696593.374277857,
    "nodeStepsPerSecond": null
   },
   {
@@ -260,35 +305,35 @@
    "backend": null,
    "workers": null,
    "wall": {
-    "minimum": 37.01395799999591,
-    "median": 38.12179199999082,
-    "interquartileRange": 1.0997504999977536,
-    "minimumOverMedian": 0.9709396137517571,
+    "minimum": 33.033958000014536,
+    "median": 33.27674999998999,
+    "interquartileRange": 0.16304200000013225,
+    "minimumOverMedian": 0.9927038547942475,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     37.01395799999591
+     33.033958000014536
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.028848342176517265,
+    "withinRunSpread": 0.004899577032017289,
     "noisy": false
    },
    "compute": {
-    "minimum": 18.770223,
-    "median": 18.984924,
-    "interquartileRange": 0.2850235000000012,
-    "minimumOverMedian": 0.9886909739538595,
+    "minimum": 18.057857,
+    "median": 18.137165,
+    "interquartileRange": 0.09213300000000402,
+    "minimumOverMedian": 0.9956273210283966,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     18.770223
+     18.057857
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.015013149381056317,
+    "withinRunSpread": 0.005079790584691931,
     "noisy": false
    },
-   "peakResidentBytes": 9469952,
-   "substepsPerSecond": 6982975.109033067,
+   "peakResidentBytes": 9568256,
+   "substepsPerSecond": 7258447.11252282,
    "nodeStepsPerSecond": null
   },
   {
@@ -300,35 +345,35 @@
    "backend": null,
    "workers": null,
    "wall": {
-    "minimum": 240.24683299998287,
-    "median": 242.10499999998137,
-    "interquartileRange": 1.781562499993015,
-    "minimumOverMedian": 0.9923249540488687,
+    "minimum": 235.12991599997622,
+    "median": 238.98304200000712,
+    "interquartileRange": 3.6110630000039237,
+    "minimumOverMedian": 0.9838769898994307,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     240.24683299998287
+     235.12991599997622
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.007358635715880102,
+    "withinRunSpread": 0.015110122332461631,
     "noisy": false
    },
    "compute": {
-    "minimum": 219.80166,
-    "median": 221.942646,
-    "interquartileRange": 2.7186869999999885,
-    "minimumOverMedian": 0.9903534267136745,
+    "minimum": 218.137506,
+    "median": 221.719514,
+    "interquartileRange": 3.5938104999999894,
+    "minimumOverMedian": 0.9838444170502737,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     219.80166
+     218.137506
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.012249502513365497,
+    "withinRunSpread": 0.016208814619718088,
     "noisy": false
    },
-   "peakResidentBytes": 10076160,
-   "substepsPerSecond": 894479.14087637,
+   "peakResidentBytes": 10289152,
+   "substepsPerSecond": 901303.0523966841,
    "nodeStepsPerSecond": null
   },
   {
@@ -340,35 +385,35 @@
    "backend": null,
    "workers": null,
    "wall": {
-    "minimum": 70.15166699999827,
-    "median": 70.5492919999815,
-    "interquartileRange": 0.2758954999881098,
-    "minimumOverMedian": 0.9943638697326213,
+    "minimum": 67.24554099998204,
+    "median": 67.44891700000153,
+    "interquartileRange": 0.2506454999966081,
+    "minimumOverMedian": 0.9969847403180768,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     70.15166699999827
+     67.24554099998204
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.003910677090681252,
+    "withinRunSpread": 0.0037160789401051828,
     "noisy": false
    },
    "compute": {
-    "minimum": 37.193578,
-    "median": 37.347457,
-    "interquartileRange": 0.11795449999999619,
-    "minimumOverMedian": 0.9958797997946689,
+    "minimum": 36.951062,
+    "median": 37.038908,
+    "interquartileRange": 0.08856499999999556,
+    "minimumOverMedian": 0.9976282778099181,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     37.193578
+     36.951062
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0031583007110764245,
+    "withinRunSpread": 0.002391134209464155,
     "noisy": false
    },
-   "peakResidentBytes": 10682368,
-   "substepsPerSecond": 7048098.464740337,
+   "peakResidentBytes": 10715136,
+   "substepsPerSecond": 7094356.313764405,
    "nodeStepsPerSecond": null
   },
   {
@@ -380,35 +425,35 @@
    "backend": null,
    "workers": null,
    "wall": {
-    "minimum": 167.69745800000965,
-    "median": 168.69395800001803,
-    "interquartileRange": 2.6056249999965075,
-    "minimumOverMedian": 0.994092853046887,
+    "minimum": 164.37179199999082,
+    "median": 164.60074999998324,
+    "interquartileRange": 0.22095800000533927,
+    "minimumOverMedian": 0.9986090099832933,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     167.69745800000965
+     164.37179199999082
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.015445870325694944,
+    "withinRunSpread": 0.0013423875650953095,
     "noisy": false
    },
    "compute": {
-    "minimum": 134.987557,
-    "median": 135.865683,
-    "interquartileRange": 2.1598999999999933,
-    "minimumOverMedian": 0.9935368079664386,
+    "minimum": 133.690523,
+    "median": 134.054433,
+    "interquartileRange": 0.32560250000000224,
+    "minimumOverMedian": 0.9972853564641165,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     134.987557
+     133.690523
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.015897318235981586,
+    "withinRunSpread": 0.0024288827509344824,
     "noisy": false
    },
-   "peakResidentBytes": 10813440,
-   "substepsPerSecond": 1941986.401013243,
+   "peakResidentBytes": 11059200,
+   "substepsPerSecond": 1960827.0961734513,
    "nodeStepsPerSecond": null
   },
   {
@@ -420,35 +465,35 @@
    "backend": null,
    "workers": null,
    "wall": {
-    "minimum": 284.60691699999734,
-    "median": 285.6933330000029,
-    "interquartileRange": 2.1033325000025798,
-    "minimumOverMedian": 0.9961972651283202,
+    "minimum": 276.9144999999844,
+    "median": 277.57391700000153,
+    "interquartileRange": 0.4808960000082152,
+    "minimumOverMedian": 0.9976243553171564,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     284.60691699999734
+     276.9144999999844
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.007362203653532785,
+    "withinRunSpread": 0.0017324970775557868,
     "noisy": false
    },
    "compute": {
-    "minimum": 251.403873,
-    "median": 252.452234,
-    "interquartileRange": 1.1369680000000244,
-    "minimumOverMedian": 0.9958472896698549,
+    "minimum": 246.414238,
+    "median": 247.137208,
+    "interquartileRange": 0.5319235000000049,
+    "minimumOverMedian": 0.9970746209935334,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     251.403873
+     246.414238
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.004503695538697528,
+    "withinRunSpread": 0.002152340816280505,
     "noisy": false
    },
-   "peakResidentBytes": 10878976,
-   "substepsPerSecond": 1042720.6107520865,
+   "peakResidentBytes": 11124736,
+   "substepsPerSecond": 1063834.6311790636,
    "nodeStepsPerSecond": null
   },
   {
@@ -460,35 +505,35 @@
    "backend": null,
    "workers": null,
    "wall": {
-    "minimum": 94.12141699998756,
-    "median": 95.37779200001387,
-    "interquartileRange": 0.6261245000205236,
-    "minimumOverMedian": 0.9868273843031916,
+    "minimum": 90.2288750000007,
+    "median": 90.78787500000908,
+    "interquartileRange": 0.5979589999915333,
+    "minimumOverMedian": 0.9938427901301983,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     94.12141699998756
+     90.2288750000007
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.006564678075378727,
+    "withinRunSpread": 0.006586331049068761,
     "noisy": false
    },
    "compute": {
-    "minimum": 71.227915,
-    "median": 72.167909,
-    "interquartileRange": 0.8187494999999956,
-    "minimumOverMedian": 0.9869749032080173,
+    "minimum": 70.649391,
+    "median": 71.155994,
+    "interquartileRange": 0.4149630000000144,
+    "minimumOverMedian": 0.9928803889662478,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     71.227915
+     70.649391
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.011345063357731422,
+    "withinRunSpread": 0.005831736395953015,
     "noisy": false
    },
-   "peakResidentBytes": 10190848,
-   "substepsPerSecond": 1840177.4079727028,
+   "peakResidentBytes": 10321920,
+   "substepsPerSecond": 1855245.9992188753,
    "nodeStepsPerSecond": null
   },
   {
@@ -500,35 +545,35 @@
    "backend": null,
    "workers": null,
    "wall": {
-    "minimum": 153.02766700001666,
-    "median": 154.3264579999959,
-    "interquartileRange": 1.373166499994113,
-    "minimumOverMedian": 0.9915841326444538,
+    "minimum": 148.2690419999999,
+    "median": 149.2402080000029,
+    "interquartileRange": 0.8058544999948936,
+    "minimumOverMedian": 0.9934925981877285,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     153.02766700001666
+     148.2690419999999
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.008897803512046842,
+    "withinRunSpread": 0.005399714398648372,
     "noisy": false
    },
    "compute": {
-    "minimum": 130.604739,
-    "median": 131.584454,
-    "interquartileRange": 0.4517529999999681,
-    "minimumOverMedian": 0.9925544775980908,
+    "minimum": 128.615378,
+    "median": 129.416608,
+    "interquartileRange": 0.34867450000001554,
+    "minimumOverMedian": 0.9938089089771229,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     130.604739
+     128.615378
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.003433179120080311,
+    "withinRunSpread": 0.0026942021228064912,
     "noisy": false
    },
-   "peakResidentBytes": 10240000,
-   "substepsPerSecond": 1003577.6726294748,
+   "peakResidentBytes": 10305536,
+   "substepsPerSecond": 1019100.5308867497,
    "nodeStepsPerSecond": null
   },
   {
@@ -540,35 +585,35 @@
    "backend": null,
    "workers": null,
    "wall": {
-    "minimum": 49.07612499999232,
-    "median": 49.45975000000908,
-    "interquartileRange": 0.2446875000023283,
-    "minimumOverMedian": 0.9922436931036511,
+    "minimum": 45.29312499999651,
+    "median": 45.49804199999198,
+    "interquartileRange": 0.0854164999909699,
+    "minimumOverMedian": 0.9954961358557911,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     49.07612499999232
+     45.29312499999651
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.004947204545156079,
+    "withinRunSpread": 0.0018773665027384024,
     "noisy": false
    },
    "compute": {
-    "minimum": 25.436815,
-    "median": 25.646719,
-    "interquartileRange": 0.07032949999999971,
-    "minimumOverMedian": 0.9918155612809576,
+    "minimum": 24.868185,
+    "median": 24.936382,
+    "interquartileRange": 0.06809699999999808,
+    "minimumOverMedian": 0.9972651605994808,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     25.436815
+     24.868185
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.002742241609930678,
+    "withinRunSpread": 0.0027308291956707306,
     "noisy": false
    },
-   "peakResidentBytes": 10780672,
-   "substepsPerSecond": 5152846.37640365,
+   "peakResidentBytes": 10960896,
+   "substepsPerSecond": 5270670.1353556765,
    "nodeStepsPerSecond": null
   },
   {
@@ -580,35 +625,35 @@
    "backend": null,
    "workers": null,
    "wall": {
-    "minimum": 53.803249999997206,
-    "median": 54.0291670000006,
-    "interquartileRange": 1.5141664999973727,
-    "minimumOverMedian": 0.9958186103442352,
+    "minimum": 49.69633399997838,
+    "median": 49.999500000005355,
+    "interquartileRange": 0.1845000000175787,
+    "minimumOverMedian": 0.9939366193656548,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     53.803249999997206
+     49.69633399997838
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.028024983246500098,
+    "withinRunSpread": 0.003690036900720186,
     "noisy": false
    },
    "compute": {
-    "minimum": 29.160439,
-    "median": 29.243415,
-    "interquartileRange": 0.2008234999999985,
-    "minimumOverMedian": 0.9971625748907917,
+    "minimum": 28.249744,
+    "median": 28.398891,
+    "interquartileRange": 0.12395449999999997,
+    "minimumOverMedian": 0.9947481399889876,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     29.160439
+     28.249744
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.006867306708193913,
+    "withinRunSpread": 0.004364765511441978,
     "noisy": false
    },
-   "peakResidentBytes": 10829824,
-   "substepsPerSecond": 8989713.769398328,
+   "peakResidentBytes": 11026432,
+   "substepsPerSecond": 9279517.718815435,
    "nodeStepsPerSecond": null
   },
   {
@@ -620,35 +665,35 @@
    "backend": null,
    "workers": null,
    "wall": {
-    "minimum": 50.3192080000008,
-    "median": 50.57895799999824,
-    "interquartileRange": 0.6251664999872446,
-    "minimumOverMedian": 0.9948644651794241,
+    "minimum": 45.95204100001138,
+    "median": 46.16333300000406,
+    "interquartileRange": 0.34454149997327477,
+    "minimumOverMedian": 0.9954229474723443,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     50.3192080000008
+     45.95204100001138
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.01236020916024538,
+    "withinRunSpread": 0.007463531716248575,
     "noisy": false
    },
    "compute": {
-    "minimum": 31.2924,
-    "median": 31.440088,
-    "interquartileRange": 0.1988149999999962,
-    "minimumOverMedian": 0.9953025576773196,
+    "minimum": 30.306667,
+    "median": 30.452603,
+    "interquartileRange": 0.26596500000000134,
+    "minimumOverMedian": 0.9952077659830919,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     31.2924
+     30.306667
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.006323614615836832,
+    "withinRunSpread": 0.008733736160419565,
     "noisy": false
    },
-   "peakResidentBytes": 10649600,
-   "substepsPerSecond": 2094310.4395955568,
+   "peakResidentBytes": 10764288,
+   "substepsPerSecond": 2162428.484795111,
    "nodeStepsPerSecond": null
   },
   {
@@ -660,35 +705,35 @@
    "backend": null,
    "workers": null,
    "wall": {
-    "minimum": 35.579292000009445,
-    "median": 35.915792000014335,
-    "interquartileRange": 0.49449949999689125,
-    "minimumOverMedian": 0.9906308623236053,
+    "minimum": 31.522375000000466,
+    "median": 31.85899999999674,
+    "interquartileRange": 0.17516599997179583,
+    "minimumOverMedian": 0.9894339119245328,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     35.579292000009445
+     31.522375000000466
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.013768302812219592,
+    "withinRunSpread": 0.005498163783289298,
     "noisy": false
    },
    "compute": {
-    "minimum": 21.710558,
-    "median": 21.765956,
-    "interquartileRange": 0.09719549999999799,
-    "minimumOverMedian": 0.9974548326753946,
+    "minimum": 21.034886,
+    "median": 21.07711,
+    "interquartileRange": 0.038212500000000205,
+    "minimumOverMedian": 0.9979966892994343,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     21.710558
+     21.034886
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.004465482701517819,
+    "withinRunSpread": 0.0018129857461483194,
     "noisy": false
    },
-   "peakResidentBytes": 10764288,
-   "substepsPerSecond": 9055870.42028123,
+   "peakResidentBytes": 10960896,
+   "substepsPerSecond": 9346758.522960382,
    "nodeStepsPerSecond": null
   },
   {
@@ -700,35 +745,35 @@
    "backend": null,
    "workers": null,
    "wall": {
-    "minimum": 55.01249999998254,
-    "median": 55.56500000000233,
-    "interquartileRange": 0.46285399998305365,
-    "minimumOverMedian": 0.9900566903622826,
+    "minimum": 50.278332999994745,
+    "median": 50.75974999999744,
+    "interquartileRange": 0.4785005000012461,
+    "minimumOverMedian": 0.990515772831767,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     55.01249999998254
+     50.278332999994745
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.008329955907190394,
+    "withinRunSpread": 0.00942677022643473,
     "noisy": false
    },
    "compute": {
-    "minimum": 35.062411,
-    "median": 35.30021,
-    "interquartileRange": 0.157547000000001,
-    "minimumOverMedian": 0.9932635244946134,
+    "minimum": 33.756433,
+    "median": 33.966091,
+    "interquartileRange": 0.20223299999999256,
+    "minimumOverMedian": 0.9938274321881786,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     35.062411
+     33.756433
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.004463061267907499,
+    "withinRunSpread": 0.00595396744358933,
     "noisy": false
    },
-   "peakResidentBytes": 10715136,
-   "substepsPerSecond": 5607372.522100663,
+   "peakResidentBytes": 10911744,
+   "substepsPerSecond": 5824312.065199543,
    "nodeStepsPerSecond": null
   },
   {
@@ -740,35 +785,35 @@
    "backend": null,
    "workers": null,
    "wall": {
-    "minimum": 58.514832999993814,
-    "median": 60.21308300000965,
-    "interquartileRange": 1.7598540000180947,
-    "minimumOverMedian": 0.9717959965608212,
+    "minimum": 54.35016600001836,
+    "median": 54.53970900000422,
+    "interquartileRange": 0.24637500000244472,
+    "minimumOverMedian": 0.9965246789273143,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     58.514832999993814
+     54.35016600001836
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.029227103352568954,
+    "withinRunSpread": 0.004517350835194695,
     "noisy": false
    },
    "compute": {
-    "minimum": 34.032114,
-    "median": 34.254259,
-    "interquartileRange": 0.2362564999999961,
-    "minimumOverMedian": 0.9935148210329117,
+    "minimum": 33.204905,
+    "median": 33.287374,
+    "interquartileRange": 0.16727449999999777,
+    "minimumOverMedian": 0.9975225140919797,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     34.032114
+     33.204905
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.006897142337832972,
+    "withinRunSpread": 0.005025163595061532,
     "noisy": false
    },
-   "peakResidentBytes": 16023552,
-   "substepsPerSecond": 1504461.3449520061,
+   "peakResidentBytes": 17399808,
+   "substepsPerSecond": 1541940.866868916,
    "nodeStepsPerSecond": null
   },
   {
@@ -780,35 +825,35 @@
    "backend": null,
    "workers": null,
    "wall": {
-    "minimum": 113.20362499999464,
-    "median": 113.82083299997612,
-    "interquartileRange": 0.6670629999862285,
-    "minimumOverMedian": 0.9945773723165283,
+    "minimum": 108.26387499997509,
+    "median": 108.8919590000005,
+    "interquartileRange": 0.14023000000452157,
+    "minimumOverMedian": 0.9942320442593433,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     113.20362499999464
+     108.26387499997509
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.005860640643759552,
+    "withinRunSpread": 0.0012877902215398746,
     "noisy": false
    },
    "compute": {
-    "minimum": 81.323147,
-    "median": 81.377427,
-    "interquartileRange": 0.1474304999999987,
-    "minimumOverMedian": 0.9993329845633975,
+    "minimum": 79.575512,
+    "median": 79.916423,
+    "interquartileRange": 0.22274299999999414,
+    "minimumOverMedian": 0.995734155919366,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     81.323147
+     79.575512
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0018116879021008946,
+    "withinRunSpread": 0.002787199321971582,
     "noisy": false
    },
-   "peakResidentBytes": 21544960,
-   "substepsPerSecond": 818463.1615399732,
+   "peakResidentBytes": 22495232,
+   "substepsPerSecond": 836438.2248649559,
    "nodeStepsPerSecond": null
   },
   {
@@ -820,35 +865,35 @@
    "backend": null,
    "workers": null,
    "wall": {
-    "minimum": 50.65374999999767,
-    "median": 51.35800000000745,
-    "interquartileRange": 1.0072289999952773,
-    "minimumOverMedian": 0.9862874333110776,
+    "minimum": 46.54929200001061,
+    "median": 46.77366599999368,
+    "interquartileRange": 0.22454149997793138,
+    "minimumOverMedian": 0.9952029845173328,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     50.65374999999767
+     46.54929200001061
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.019611920246020702,
+    "withinRunSpread": 0.004800596557429595,
     "noisy": false
    },
    "compute": {
-    "minimum": 27.251346,
-    "median": 27.475447,
-    "interquartileRange": 0.15787450000000192,
-    "minimumOverMedian": 0.9918435903881747,
+    "minimum": 26.637988,
+    "median": 26.709401,
+    "interquartileRange": 0.06128399999999701,
+    "minimumOverMedian": 0.9973262972089865,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     27.251346
+     26.637988
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.00574602116573397,
+    "withinRunSpread": 0.0022944730209410913,
     "noisy": false
    },
-   "peakResidentBytes": 11550720,
-   "substepsPerSecond": 7214616.114741635,
+   "peakResidentBytes": 11747328,
+   "substepsPerSecond": 7380737.614267264,
    "nodeStepsPerSecond": null
   },
   {
@@ -860,35 +905,35 @@
    "backend": null,
    "workers": null,
    "wall": {
-    "minimum": 51.89091600000393,
-    "median": 53.66766700000153,
-    "interquartileRange": 1.1804380000248784,
-    "minimumOverMedian": 0.9668934556071246,
+    "minimum": 47.937999999994645,
+    "median": 49.548291999992216,
+    "interquartileRange": 1.5563744999817573,
+    "minimumOverMedian": 0.9675005548123067,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     51.89091600000393
+     47.937999999994645
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.021995329143427174,
+    "withinRunSpread": 0.031411264387922834,
     "noisy": false
    },
    "compute": {
-    "minimum": 36.624131,
-    "median": 36.785571,
-    "interquartileRange": 0.12453750000000241,
-    "minimumOverMedian": 0.995611322711288,
+    "minimum": 35.571078,
+    "median": 37.182871,
+    "interquartileRange": 1.2952885000000123,
+    "minimumOverMedian": 0.9566522714182022,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     36.624131
+     35.571078
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0033854986239034435,
+    "withinRunSpread": 0.03483562363971336,
     "noisy": false
    },
-   "peakResidentBytes": 10977280,
-   "substepsPerSecond": 419395.616513058,
+   "peakResidentBytes": 11075584,
+   "substepsPerSecond": 431811.48459993256,
    "nodeStepsPerSecond": null
   },
   {
@@ -900,35 +945,35 @@
    "backend": null,
    "workers": null,
    "wall": {
-    "minimum": 20.536374999996042,
-    "median": 21.046624999988126,
-    "interquartileRange": 1.0107290000014473,
-    "minimumOverMedian": 0.9757562079434412,
+    "minimum": 17.3452919999836,
+    "median": 17.409457999980077,
+    "interquartileRange": 0.08556249999674037,
+    "minimumOverMedian": 0.9963143022604983,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     20.536374999996042
+     17.3452919999836
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.04802332915619571,
+    "withinRunSpread": 0.004914713599747809,
     "noisy": false
    },
    "compute": {
-    "minimum": 8.076414,
-    "median": 8.327081,
-    "interquartileRange": 0.2318245000000001,
-    "minimumOverMedian": 0.9698973746022166,
+    "minimum": 7.99431,
+    "median": 8.055224,
+    "interquartileRange": 0.025438999999998657,
+    "minimumOverMedian": 0.9924379508254517,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     8.076414
+     7.99431
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.027839827665901186,
+    "withinRunSpread": 0.003158074809589237,
     "noisy": false
    },
-   "peakResidentBytes": 9666560,
-   "substepsPerSecond": 507155.77482778864,
+   "peakResidentBytes": 9748480,
+   "substepsPerSecond": 512364.4191931512,
    "nodeStepsPerSecond": null
   },
   {
@@ -940,35 +985,35 @@
    "backend": null,
    "workers": null,
    "wall": {
-    "minimum": 672.9085840000189,
-    "median": 675.4290829999954,
-    "interquartileRange": 2.9486459999752697,
-    "minimumOverMedian": 0.9962682995692435,
+    "minimum": 655.597207999992,
+    "median": 658.2355830000015,
+    "interquartileRange": 4.418708499986678,
+    "minimumOverMedian": 0.9959917466205871,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     672.9085840000189
+     655.597207999992
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.004365589333048144,
+    "withinRunSpread": 0.00671295902881426,
     "noisy": false
    },
    "compute": {
-    "minimum": 552.086847,
-    "median": 553.321585,
-    "interquartileRange": 2.5922875000001113,
-    "minimumOverMedian": 0.997768498404052,
+    "minimum": 537.997274,
+    "median": 540.842872,
+    "interquartileRange": 5.594838499999923,
+    "minimumOverMedian": 0.9947385864780333,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     552.086847
+     537.997274
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.004684956398366623,
+    "withinRunSpread": 0.0103446653171384,
     "noisy": false
    },
-   "peakResidentBytes": 11796480,
-   "substepsPerSecond": 5697886.151596725,
+   "peakResidentBytes": 11960320,
+   "substepsPerSecond": 5847107.693709244,
    "nodeStepsPerSecond": null
   },
   {
@@ -980,35 +1025,35 @@
    "backend": null,
    "workers": null,
    "wall": {
-    "minimum": 4703.0069169999915,
-    "median": 4720.747791000002,
-    "interquartileRange": 15.93416599999182,
-    "minimumOverMedian": 0.9962419356454855,
+    "minimum": 4664.265124999976,
+    "median": 4742.207292000006,
+    "interquartileRange": 31.048145500011742,
+    "minimumOverMedian": 0.9835641585867584,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     4703.0069169999915
+     4664.265124999976
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0033753478697527424,
+    "withinRunSpread": 0.0065471928130154166,
     "noisy": false
    },
    "compute": {
-    "minimum": 4597.110627,
-    "median": 4611.795442,
-    "interquartileRange": 14.022573499999453,
-    "minimumOverMedian": 0.9968158138875233,
+    "minimum": 4558.438986,
+    "median": 4636.032879,
+    "interquartileRange": 31.40016850000029,
+    "minimumOverMedian": 0.9832628682700936,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     4597.110627
+     4558.438986
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0030405887850737533,
+    "withinRunSpread": 0.006773068552260431,
     "noisy": false
    },
-   "peakResidentBytes": 12648448,
-   "substepsPerSecond": 684283.7284629043,
+   "peakResidentBytes": 12664832,
+   "substepsPerSecond": 690088.8680667316,
    "nodeStepsPerSecond": null
   },
   {
@@ -1020,35 +1065,35 @@
    "backend": null,
    "workers": null,
    "wall": {
-    "minimum": 660.9395000000368,
-    "median": 663.8119580000057,
-    "interquartileRange": 1.3793960000039078,
-    "minimumOverMedian": 0.9956727835867505,
+    "minimum": 650.1533339999733,
+    "median": 652.3498749999853,
+    "interquartileRange": 1.6982299999945099,
+    "minimumOverMedian": 0.9966328789439683,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     660.9395000000368
+     650.1533339999733
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0020779920930618367,
+    "withinRunSpread": 0.0026032502880368423,
     "noisy": false
    },
    "compute": {
-    "minimum": 589.114888,
-    "median": 591.885552,
-    "interquartileRange": 1.087543500000038,
-    "minimumOverMedian": 0.995318919357572,
+    "minimum": 581.667953,
+    "median": 584.231369,
+    "interquartileRange": 1.8781480000000101,
+    "minimumOverMedian": 0.9956123273483455,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     589.114888
+     581.667953
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0018374219413283433,
+    "withinRunSpread": 0.003214733236961828,
     "noisy": false
    },
-   "peakResidentBytes": 18825216,
-   "substepsPerSecond": 9344567.778093565,
+   "peakResidentBytes": 18939904,
+   "substepsPerSecond": 9464203.712113395,
    "nodeStepsPerSecond": null
   },
   {
@@ -1060,35 +1105,35 @@
    "backend": null,
    "workers": null,
    "wall": {
-    "minimum": 487.50366699998267,
-    "median": 492.2975420000148,
-    "interquartileRange": 2.4190420000231825,
-    "minimumOverMedian": 0.9902622406348882,
+    "minimum": 475.9054999999935,
+    "median": 485.30112499999814,
+    "interquartileRange": 6.114833999978146,
+    "minimumOverMedian": 0.9806395977342837,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     487.50366699998267
+     475.9054999999935
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.004913780373949358,
+    "withinRunSpread": 0.012600082062406447,
     "noisy": false
    },
    "compute": {
-    "minimum": 462.273418,
-    "median": 465.903887,
-    "interquartileRange": 1.6084574999999859,
-    "minimumOverMedian": 0.9922076868184617,
+    "minimum": 454.554928,
+    "median": 463.618631,
+    "interquartileRange": 6.09017399999999,
+    "minimumOverMedian": 0.9804500889439018,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     462.273418
+     454.554928
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0034523375848117487,
+    "withinRunSpread": 0.01313617182912563,
     "noisy": false
    },
-   "peakResidentBytes": 19709952,
-   "substepsPerSecond": 2977147.17396967,
+   "peakResidentBytes": 19873792,
+   "substepsPerSecond": 3027700.09788564,
    "nodeStepsPerSecond": null
   },
   {
@@ -1100,35 +1145,35 @@
    "backend": null,
    "workers": null,
    "wall": {
-    "minimum": 83.27566699997988,
-    "median": 83.68020800000522,
-    "interquartileRange": 1.399833499948727,
-    "minimumOverMedian": 0.9951656310411499,
+    "minimum": 78.84854099998483,
+    "median": 79.39941700000782,
+    "interquartileRange": 0.514437000034377,
+    "minimumOverMedian": 0.9930619641700527,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     83.27566699997988
+     78.84854099998483
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.01672837022523462,
+    "withinRunSpread": 0.006479102989311953,
     "noisy": false
    },
    "compute": {
-    "minimum": 61.244461,
-    "median": 61.457849,
-    "interquartileRange": 0.27028299999999206,
-    "minimumOverMedian": 0.9965278967052686,
+    "minimum": 60.17508,
+    "median": 60.691517,
+    "interquartileRange": 0.32639199999999846,
+    "minimumOverMedian": 0.9914907877488052,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     61.244461
+     60.17508
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.004397859742862007,
+    "withinRunSpread": 0.005377885018098962,
     "noisy": false
    },
-   "peakResidentBytes": 10551296,
-   "substepsPerSecond": 6420433.678075802,
+   "peakResidentBytes": 10649600,
+   "substepsPerSecond": 6534532.23493845,
    "nodeStepsPerSecond": null
   },
   {
@@ -1140,35 +1185,35 @@
    "backend": null,
    "workers": null,
    "wall": {
-    "minimum": 66.29604200000176,
-    "median": 66.7597919999971,
-    "interquartileRange": 0.3005204999935813,
-    "minimumOverMedian": 0.9930534534919557,
+    "minimum": 62.710000000020955,
+    "median": 63.67041599994991,
+    "interquartileRange": 0.3326460000243969,
+    "minimumOverMedian": 0.9849158202464122,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     66.29604200000176
+     62.710000000020955
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.004501519417460053,
+    "withinRunSpread": 0.00522449861211302,
     "noisy": false
    },
    "compute": {
-    "minimum": 51.573656,
-    "median": 52.054784,
-    "interquartileRange": 0.33273999999999404,
-    "minimumOverMedian": 0.9907572760267337,
+    "minimum": 51.437371,
+    "median": 52.356994,
+    "interquartileRange": 0.4483835000000056,
+    "minimumOverMedian": 0.9824355271427538,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     51.573656
+     51.437371
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0063921118181951165,
+    "withinRunSpread": 0.00856396568527226,
     "noisy": false
    },
-   "peakResidentBytes": 11075584,
-   "substepsPerSecond": 1116849.2689368385,
+   "peakResidentBytes": 11223040,
+   "substepsPerSecond": 1119808.3976725794,
    "nodeStepsPerSecond": null
   },
   {
@@ -1180,35 +1225,35 @@
    "backend": null,
    "workers": null,
    "wall": {
-    "minimum": 203.62570900004357,
-    "median": 204.2361249999958,
-    "interquartileRange": 1.046395500015933,
-    "minimumOverMedian": 0.997011224140919,
+    "minimum": 198.27033299999312,
+    "median": 198.92537499999162,
+    "interquartileRange": 0.8917495000059716,
+    "minimumOverMedian": 0.9967070968196062,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     203.62570900004357
+     198.27033299999312
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.005123459427248507,
+    "withinRunSpread": 0.0044828343292353185,
     "noisy": false
    },
    "compute": {
-    "minimum": 168.836351,
-    "median": 169.67555,
-    "interquartileRange": 0.5289159999999811,
-    "minimumOverMedian": 0.9950540958906573,
+    "minimum": 167.222517,
+    "median": 167.736494,
+    "interquartileRange": 0.9212765000000047,
+    "minimumOverMedian": 0.9969358069449098,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     168.836351
+     167.222517
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.003117219894085984,
+    "withinRunSpread": 0.005492403459917344,
     "noisy": false
    },
-   "peakResidentBytes": 13795328,
-   "substepsPerSecond": 4657954.257729723,
+   "peakResidentBytes": 13910016,
+   "substepsPerSecond": 4702907.324376657,
    "nodeStepsPerSecond": null
   },
   {
@@ -1220,35 +1265,35 @@
    "backend": null,
    "workers": null,
    "wall": {
-    "minimum": 501.9228329999605,
-    "median": 504.22287499997765,
-    "interquartileRange": 3.451937999983784,
-    "minimumOverMedian": 0.9954384417802996,
+    "minimum": 495.40487500000745,
+    "median": 500.58083400002215,
+    "interquartileRange": 3.7864169999957085,
+    "minimumOverMedian": 0.9896600935384304,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     501.9228329999605
+     495.40487500000745
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.006846055923154889,
+    "withinRunSpread": 0.007564047088537834,
     "noisy": false
    },
    "compute": {
-    "minimum": 480.92653,
-    "median": 482.861105,
-    "interquartileRange": 3.0459205000000225,
-    "minimumOverMedian": 0.9959935166034961,
+    "minimum": 478.452772,
+    "median": 483.73598,
+    "interquartileRange": 3.792453500000022,
+    "minimumOverMedian": 0.989078323262206,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     480.92653
+     478.452772
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.006308067617084259,
+    "withinRunSpread": 0.007839924373622202,
     "noisy": false
    },
-   "peakResidentBytes": 13598720,
-   "substepsPerSecond": 613216.3264106058,
+   "peakResidentBytes": 13729792,
+   "substepsPerSecond": 616386.8562558981,
    "nodeStepsPerSecond": null
   },
   {
@@ -1260,35 +1305,35 @@
    "backend": null,
    "workers": null,
    "wall": {
-    "minimum": 406.69670800003223,
-    "median": 409.21483299997635,
-    "interquartileRange": 1.7922709999838844,
-    "minimumOverMedian": 0.9938464473990749,
+    "minimum": 401.8843329999945,
+    "median": 403.6369579999591,
+    "interquartileRange": 1.0735214999876916,
+    "minimumOverMedian": 0.9956579174299377,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     406.69670800003223
+     401.8843329999945
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.004379780143463147,
+    "withinRunSpread": 0.002659621421455169,
     "noisy": false
    },
    "compute": {
-    "minimum": 364.196182,
-    "median": 365.446906,
-    "interquartileRange": 0.6232234999999946,
-    "minimumOverMedian": 0.9965775493526822,
+    "minimum": 362.145918,
+    "median": 363.915725,
+    "interquartileRange": 1.0674459999999613,
+    "minimumOverMedian": 0.995136766898435,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     364.196182
+     362.145918
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.001705373584418839,
+    "withinRunSpread": 0.0029332230697092336,
     "noisy": false
    },
-   "peakResidentBytes": 14925824,
-   "substepsPerSecond": 4112069.466999519,
+   "peakResidentBytes": 15122432,
+   "substepsPerSecond": 4135349.6631156285,
    "nodeStepsPerSecond": null
   },
   {
@@ -1300,35 +1345,35 @@
    "backend": null,
    "workers": null,
    "wall": {
-    "minimum": 236.28549999999814,
-    "median": 237.46554200001992,
-    "interquartileRange": 1.021979500015732,
-    "minimumOverMedian": 0.9950306811250043,
+    "minimum": 232.30937500001164,
+    "median": 233.14449999999488,
+    "interquartileRange": 0.3349579999630805,
+    "minimumOverMedian": 0.996417993990923,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     236.28549999999814
+     232.30937500001164
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.004303695986408193,
+    "withinRunSpread": 0.0014366969839009192,
     "noisy": false
    },
    "compute": {
-    "minimum": 216.415339,
-    "median": 217.427215,
-    "interquartileRange": 0.35699900000000184,
-    "minimumOverMedian": 0.9953461391666172,
+    "minimum": 215.84755,
+    "median": 216.653768,
+    "interquartileRange": 0.30171550000000025,
+    "minimumOverMedian": 0.9962787723128822,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     216.415339
+     215.84755
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.001641924172187929,
+    "withinRunSpread": 0.0013926159825662493,
     "noisy": false
    },
-   "peakResidentBytes": 15646720,
-   "substepsPerSecond": 865003.3812991417,
+   "peakResidentBytes": 15761408,
+   "substepsPerSecond": 867278.7807876439,
    "nodeStepsPerSecond": null
   },
   {
@@ -1340,35 +1385,35 @@
    "backend": null,
    "workers": null,
    "wall": {
-    "minimum": 37.98099999997066,
-    "median": 38.24712499999441,
-    "interquartileRange": 0.2257920000120066,
-    "minimumOverMedian": 0.9930419606696245,
+    "minimum": 34.12012500001583,
+    "median": 34.374208999972325,
+    "interquartileRange": 0.3262289999984205,
+    "minimumOverMedian": 0.9926082953659618,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     37.98099999997066
+     34.12012500001583
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0059035025511601094,
+    "withinRunSpread": 0.009490516567193826,
     "noisy": false
    },
    "compute": {
-    "minimum": 20.112367,
-    "median": 20.167149,
-    "interquartileRange": 0.11012999999999806,
-    "minimumOverMedian": 0.9972836021591351,
+    "minimum": 19.589836,
+    "median": 19.770644,
+    "interquartileRange": 0.14087549999999993,
+    "minimumOverMedian": 0.990854723801612,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     20.112367
+     19.589836
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0054608611261809025,
+    "withinRunSpread": 0.00712548867907388,
     "noisy": false
    },
-   "peakResidentBytes": 12091392,
-   "substepsPerSecond": 4773182.589597734,
+   "peakResidentBytes": 12206080,
+   "substepsPerSecond": 4900500.443189009,
    "nodeStepsPerSecond": null
   },
   {
@@ -1380,35 +1425,35 @@
    "backend": null,
    "workers": null,
    "wall": {
-    "minimum": 21.03295799996704,
-    "median": 21.353457999997772,
-    "interquartileRange": 0.305312500015134,
-    "minimumOverMedian": 0.9849907214077098,
+    "minimum": 17.582416000019293,
+    "median": 17.804124999966007,
+    "interquartileRange": 0.2055835000355728,
+    "minimumOverMedian": 0.9875473240079399,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     21.03295799996704
+     17.582416000019293
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.014298035475807517,
+    "withinRunSpread": 0.011546958923056613,
     "noisy": false
    },
    "compute": {
-    "minimum": 6.150561,
-    "median": 6.304227,
-    "interquartileRange": 0.07333350000000038,
-    "minimumOverMedian": 0.9756249259425461,
+    "minimum": 5.951155,
+    "median": 5.999201,
+    "interquartileRange": 0.05144250000000028,
+    "minimumOverMedian": 0.9919912668370338,
     "runs": 7,
     "sessions": 1,
     "sessionMinimums": [
-     6.150561
+     5.951155
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.011632433286428358,
+    "withinRunSpread": 0.008574891889770035,
     "noisy": false
    },
-   "peakResidentBytes": 10354688,
-   "substepsPerSecond": 7804166.156550598,
+   "peakResidentBytes": 10502144,
+   "substepsPerSecond": 8065661.203581491,
    "nodeStepsPerSecond": null
   }
  ],
@@ -1422,36 +1467,36 @@
    "backend": "serial",
    "workers": 1,
    "wall": {
-    "minimum": 99.73674999999639,
-    "median": 100.45562500000233,
-    "interquartileRange": 0.6820420000003651,
-    "minimumOverMedian": 0.9928438551847553,
+    "minimum": 95.72833300000639,
+    "median": 96.03341599999112,
+    "interquartileRange": 0.23341699999582488,
+    "minimumOverMedian": 0.9968231578892834,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     99.73674999999639
+     95.72833300000639
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.006789485407117314,
+    "withinRunSpread": 0.0024305810385402355,
     "noisy": false
    },
    "compute": {
-    "minimum": 73.442712,
-    "median": 74.001033,
-    "interquartileRange": 0.38811199999999246,
-    "minimumOverMedian": 0.9924552269425752,
+    "minimum": 72.813973,
+    "median": 73.089,
+    "interquartileRange": 0.2097440000000006,
+    "minimumOverMedian": 0.9962370945012247,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     73.442712
+     72.813973
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0052446835438093465,
+    "withinRunSpread": 0.0028697067958242772,
     "noisy": false
    },
-   "peakResidentBytes": 13172736,
-   "substepsPerSecond": 13616054.91910484,
-   "nodeStepsPerSecond": 13616054.91910484,
+   "peakResidentBytes": 13156352,
+   "substepsPerSecond": 13733627.747520382,
+   "nodeStepsPerSecond": 13733627.747520382,
    "speedUp": 1,
    "efficiency": 1
   },
@@ -1464,38 +1509,38 @@
    "backend": "threadPool",
    "workers": 4,
    "wall": {
-    "minimum": 656.7739580000052,
-    "median": 667.6995420000021,
-    "interquartileRange": 25.816666999991867,
-    "minimumOverMedian": 0.9836369754466645,
+    "minimum": 654.7088330000115,
+    "median": 661.0690410000097,
+    "interquartileRange": 6.150708000001032,
+    "minimumOverMedian": 0.9903789050681044,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     656.7739580000052
+     654.7088330000115
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.038665096163854766,
+    "withinRunSpread": 0.009304184008824188,
     "noisy": false
    },
    "compute": {
-    "minimum": 625.278116,
-    "median": 632.919023,
-    "interquartileRange": 24.75181299999997,
-    "minimumOverMedian": 0.987927512490014,
+    "minimum": 626.671236,
+    "median": 632.548024,
+    "interquartileRange": 6.153854999999908,
+    "minimumOverMedian": 0.9907093409875232,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     625.278116
+     626.671236
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.03910739304797285,
+    "withinRunSpread": 0.009728676347900356,
     "noisy": false
    },
-   "peakResidentBytes": 13860864,
-   "substepsPerSecond": 1599288.3397185775,
-   "nodeStepsPerSecond": 1599288.3397185775,
-   "speedUp": 0.11745607293890964,
-   "efficiency": 0.02936401823472741
+   "peakResidentBytes": 13844480,
+   "substepsPerSecond": 1595733.0455805378,
+   "nodeStepsPerSecond": 1595733.0455805378,
+   "speedUp": 0.11619166289610905,
+   "efficiency": 0.029047915724027262
   },
   {
    "problem": "scaling/graphScalability",
@@ -1506,38 +1551,38 @@
    "backend": "partitioned",
    "workers": 4,
    "wall": {
-    "minimum": 355.120333999992,
-    "median": 360.6100829999923,
-    "interquartileRange": 3.7286659999808762,
-    "minimumOverMedian": 0.9847764961136696,
+    "minimum": 358.54220900000655,
+    "median": 359.2399580000201,
+    "interquartileRange": 1.959208000000217,
+    "minimumOverMedian": 0.9980577077118644,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     355.120333999992
+     358.54220900000655
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.010339882814593833,
+    "withinRunSpread": 0.005453758571033201,
     "noisy": false
    },
    "compute": {
-    "minimum": 326.426543,
-    "median": 331.78766,
-    "interquartileRange": 5.059433000000013,
-    "minimumOverMedian": 0.9838417227452039,
+    "minimum": 333.764894,
+    "median": 334.684974,
+    "interquartileRange": 2.1280060000000276,
+    "minimumOverMedian": 0.9972509073562412,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     326.426543
+     333.764894
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.015249008959525537,
+    "withinRunSpread": 0.006358235849572462,
     "noisy": false
    },
-   "peakResidentBytes": 13877248,
-   "substepsPerSecond": 3063476.3668713057,
-   "nodeStepsPerSecond": 3063476.3668713057,
-   "speedUp": 0.22499001253093565,
-   "efficiency": 0.05624750313273391
+   "peakResidentBytes": 13975552,
+   "substepsPerSecond": 2996120.9761024173,
+   "nodeStepsPerSecond": 2996120.9761024173,
+   "speedUp": 0.21815947185865509,
+   "efficiency": 0.05453986796466377
   },
   {
    "problem": "scaling/graphScalability",
@@ -1548,36 +1593,36 @@
    "backend": "serial",
    "workers": 1,
    "wall": {
-    "minimum": 195.407583000022,
-    "median": 196.4126249999972,
-    "interquartileRange": 1.6824580000247806,
-    "minimumOverMedian": 0.9948830071387965,
+    "minimum": 189.0255419999885,
+    "median": 190.04041600000346,
+    "interquartileRange": 0.8662070000136737,
+    "minimumOverMedian": 0.9946596938620943,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     195.407583000022
+     189.0255419999885
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.008565936125668116,
+    "withinRunSpread": 0.004558014648913723,
     "noisy": false
    },
    "compute": {
-    "minimum": 176.276479,
-    "median": 176.670404,
-    "interquartileRange": 0.9324440000000038,
-    "minimumOverMedian": 0.9977702830180883,
+    "minimum": 173.624179,
+    "median": 174.712257,
+    "interquartileRange": 0.38745300000002203,
+    "minimumOverMedian": 0.9937721713480011,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     176.276479
+     173.624179
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.005277873253745454,
+    "withinRunSpread": 0.0022176635266066193,
     "noisy": false
    },
-   "peakResidentBytes": 13565952,
-   "substepsPerSecond": 5672906.593510982,
-   "nodeStepsPerSecond": 5672906.593510982,
+   "peakResidentBytes": 13713408,
+   "substepsPerSecond": 5759566.471441746,
+   "nodeStepsPerSecond": 5759566.471441746,
    "speedUp": 1,
    "efficiency": 1
   },
@@ -1590,38 +1635,38 @@
    "backend": "threadPool",
    "workers": 4,
    "wall": {
-    "minimum": 2508.9127500000177,
-    "median": 2556.591167000006,
-    "interquartileRange": 34.93983300001128,
-    "minimumOverMedian": 0.9813507855243293,
+    "minimum": 2489.1754580000124,
+    "median": 2534.589458000002,
+    "interquartileRange": 42.56491599997389,
+    "minimumOverMedian": 0.9820823053387805,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     2508.9127500000177
+     2489.1754580000124
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.013666570334360854,
+    "withinRunSpread": 0.0167936136030334,
     "noisy": false
    },
    "compute": {
-    "minimum": 2485.901532,
-    "median": 2534.946428,
-    "interquartileRange": 34.993433000000095,
-    "minimumOverMedian": 0.9806524921164921,
+    "minimum": 2470.966448,
+    "median": 2516.439925,
+    "interquartileRange": 42.73851000000013,
+    "minimumOverMedian": 0.9819294406561285,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     2485.901532
+     2470.966448
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.013804407309549696,
+    "withinRunSpread": 0.016983719569621806,
     "noisy": false
    },
-   "peakResidentBytes": 14188544,
-   "substepsPerSecond": 402268.5481011241,
-   "nodeStepsPerSecond": 402268.5481011241,
-   "speedUp": 0.07091048327170829,
-   "efficiency": 0.017727620817927073
+   "peakResidentBytes": 14270464,
+   "substepsPerSecond": 404699.95082668966,
+   "nodeStepsPerSecond": 404699.95082668966,
+   "speedUp": 0.07026569670362436,
+   "efficiency": 0.01756642417590609
   },
   {
    "problem": "scaling/graphScalability",
@@ -1632,38 +1677,38 @@
    "backend": "partitioned",
    "workers": 4,
    "wall": {
-    "minimum": 1337.4218330000003,
-    "median": 1342.7610830000194,
-    "interquartileRange": 3.0956240000086837,
-    "minimumOverMedian": 0.9960236783240023,
+    "minimum": 1326.3599580000155,
+    "median": 1341.0994580000115,
+    "interquartileRange": 8.429042000003392,
+    "minimumOverMedian": 0.9890093908307315,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     1337.4218330000003
+     1326.3599580000155
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0023054168304404445,
+    "withinRunSpread": 0.0062851729226508415,
     "noisy": false
    },
    "compute": {
-    "minimum": 1314.837622,
-    "median": 1319.73315,
-    "interquartileRange": 3.592788000000155,
-    "minimumOverMedian": 0.9962905167609073,
+    "minimum": 1308.080375,
+    "median": 1322.824427,
+    "interquartileRange": 8.313893000000007,
+    "minimumOverMedian": 0.9888541126856588,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     1314.837622
+     1308.080375
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0027223594406188515,
+    "withinRunSpread": 0.006284955758531671,
     "noisy": false
    },
-   "peakResidentBytes": 14647296,
-   "substepsPerSecond": 760550.1875424735,
-   "nodeStepsPerSecond": 760550.1875424735,
-   "speedUp": 0.1340671091627769,
-   "efficiency": 0.03351677729069422
+   "peakResidentBytes": 14761984,
+   "substepsPerSecond": 764479.0175833041,
+   "nodeStepsPerSecond": 764479.0175833041,
+   "speedUp": 0.13273204179062773,
+   "efficiency": 0.03318301044765693
   },
   {
    "problem": "scaling/graphScalability",
@@ -1674,36 +1719,36 @@
    "backend": "serial",
    "workers": 1,
    "wall": {
-    "minimum": 149.88641700000153,
-    "median": 149.9438749999972,
-    "interquartileRange": 0.6493760000157636,
-    "minimumOverMedian": 0.9996168032872588,
+    "minimum": 145.65387500001816,
+    "median": 146.25387499999488,
+    "interquartileRange": 0.6756659999955446,
+    "minimumOverMedian": 0.9958975445951314,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     149.88641700000153
+     145.65387500001816
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.004330793772108235,
+    "withinRunSpread": 0.0046198160561254755,
     "noisy": false
    },
    "compute": {
-    "minimum": 77.131804,
-    "median": 77.29795,
-    "interquartileRange": 0.32524000000000797,
-    "minimumOverMedian": 0.9978505768911078,
+    "minimum": 76.420664,
+    "median": 76.929338,
+    "interquartileRange": 0.480677,
+    "minimumOverMedian": 0.9933877761953444,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     77.131804
+     76.420664
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.004207614820315519,
+    "withinRunSpread": 0.006248292426486239,
     "noisy": false
    },
-   "peakResidentBytes": 46186496,
-   "substepsPerSecond": 12964820.581663046,
-   "nodeStepsPerSecond": 12964820.581663046,
+   "peakResidentBytes": 44548096,
+   "substepsPerSecond": 13085465.993857369,
+   "nodeStepsPerSecond": 13085465.993857369,
    "speedUp": 1,
    "efficiency": 1
   },
@@ -1716,38 +1761,38 @@
    "backend": "threadPool",
    "workers": 4,
    "wall": {
-    "minimum": 662.1659170000057,
-    "median": 682.699208999984,
-    "interquartileRange": 32.95524999999907,
-    "minimumOverMedian": 0.9699233692828568,
+    "minimum": 665.0753339999937,
+    "median": 705.9711659999739,
+    "interquartileRange": 63.783041000016965,
+    "minimumOverMedian": 0.9420715264736723,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     662.1659170000057
+     665.0753339999937
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.04827199089372292,
-    "noisy": false
-   },
-   "compute": {
-    "minimum": 581.591856,
-    "median": 605.142757,
-    "interquartileRange": 32.45845799999995,
-    "minimumOverMedian": 0.9610820740600884,
-    "runs": 5,
-    "sessions": 1,
-    "sessionMinimums": [
-     581.591856
-    ],
-    "betweenSessionSpread": null,
-    "withinRunSpread": 0.053637687346557716,
+    "withinRunSpread": 0.09034794064099116,
     "noisy": true
    },
-   "peakResidentBytes": 47366144,
-   "substepsPerSecond": 1719418.8496339605,
-   "nodeStepsPerSecond": 1719418.8496339605,
-   "speedUp": 0.13262187770387213,
-   "efficiency": 0.03315546942596803
+   "compute": {
+    "minimum": 589.928785,
+    "median": 630.463261,
+    "interquartileRange": 64.27605900000003,
+    "minimumOverMedian": 0.9357068389112684,
+    "runs": 5,
+    "sessions": 1,
+    "sessionMinimums": [
+     589.928785
+    ],
+    "betweenSessionSpread": null,
+    "withinRunSpread": 0.10195052269667468,
+    "noisy": true
+   },
+   "peakResidentBytes": 46661632,
+   "substepsPerSecond": 1695119.8609506742,
+   "nodeStepsPerSecond": 1695119.8609506742,
+   "speedUp": 0.1295421853334382,
+   "efficiency": 0.03238554633335955
   },
   {
    "problem": "scaling/graphScalability",
@@ -1758,38 +1803,38 @@
    "backend": "partitioned",
    "workers": 4,
    "wall": {
-    "minimum": 178.90741700000945,
-    "median": 180.04058400000213,
-    "interquartileRange": 1.09170799999265,
-    "minimumOverMedian": 0.9937060468544544,
+    "minimum": 177.71308399998816,
+    "median": 177.99400000000605,
+    "interquartileRange": 1.0266669999982696,
+    "minimumOverMedian": 0.9984217670257544,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     178.90741700000945
+     177.71308399998816
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0060636772872978304,
+    "withinRunSpread": 0.005767986561334847,
     "noisy": false
    },
    "compute": {
-    "minimum": 105.029286,
-    "median": 105.111698,
-    "interquartileRange": 0.2088900000000109,
-    "minimumOverMedian": 0.9992159578660788,
+    "minimum": 106.656432,
+    "median": 106.866292,
+    "interquartileRange": 1.31066899999999,
+    "minimumOverMedian": 0.9980362376566785,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     105.029286
+     106.656432
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0019873144852061175,
+    "withinRunSpread": 0.012264568887633812,
     "noisy": false
    },
-   "peakResidentBytes": 47251456,
-   "substepsPerSecond": 9521153.937959742,
-   "nodeStepsPerSecond": 9521153.937959742,
-   "speedUp": 0.734383779396539,
-   "efficiency": 0.18359594484913475
+   "peakResidentBytes": 46383104,
+   "substepsPerSecond": 9375899.617568307,
+   "nodeStepsPerSecond": 9375899.617568307,
+   "speedUp": 0.716512474371916,
+   "efficiency": 0.179128118592979
   },
   {
    "problem": "scaling/graphScalability",
@@ -1800,36 +1845,36 @@
    "backend": "serial",
    "workers": 1,
    "wall": {
-    "minimum": 253.61749999999302,
-    "median": 254.04558299999917,
-    "interquartileRange": 1.022249000001466,
-    "minimumOverMedian": 0.9983149362608436,
+    "minimum": 250.1686659999832,
+    "median": 251.3552909999853,
+    "interquartileRange": 1.0743329999677371,
+    "minimumOverMedian": 0.9952790928120858,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     253.61749999999302
+     250.1686659999832
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.004023880234128964,
+    "withinRunSpread": 0.004274161071738888,
     "noisy": false
    },
    "compute": {
-    "minimum": 187.173791,
-    "median": 187.604992,
-    "interquartileRange": 0.9508020000000101,
-    "minimumOverMedian": 0.9977015483681798,
+    "minimum": 186.778504,
+    "median": 187.198183,
+    "interquartileRange": 0.6066380000000038,
+    "minimumOverMedian": 0.9977581032397094,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     187.173791
+     186.778504
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.005068106076836218,
+    "withinRunSpread": 0.003240619060923277,
     "noisy": false
    },
-   "peakResidentBytes": 49430528,
-   "substepsPerSecond": 5342628.338387397,
-   "nodeStepsPerSecond": 5342628.338387397,
+   "peakResidentBytes": 48660480,
+   "substepsPerSecond": 5353935.161617955,
+   "nodeStepsPerSecond": 5353935.161617955,
    "speedUp": 1,
    "efficiency": 1
   },
@@ -1842,38 +1887,38 @@
    "backend": "threadPool",
    "workers": 4,
    "wall": {
-    "minimum": 2387.274624999991,
-    "median": 2515.709959,
-    "interquartileRange": 135.99595899999258,
-    "minimumOverMedian": 0.9489466845967163,
+    "minimum": 2501.506374999997,
+    "median": 2524.7867079999996,
+    "interquartileRange": 97.5734999999695,
+    "minimumOverMedian": 0.9907792872458347,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     2387.274624999991
+     2501.506374999997
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.05405867974305403,
-    "noisy": true
+    "withinRunSpread": 0.03864623482482684,
+    "noisy": false
    },
    "compute": {
-    "minimum": 2318.677221,
-    "median": 2446.947379,
-    "interquartileRange": 135.850414,
-    "minimumOverMedian": 0.9475795192406545,
+    "minimum": 2435.349257,
+    "median": 2458.73635,
+    "interquartileRange": 97.30755200000021,
+    "minimumOverMedian": 0.9904881655977469,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     2318.677221
+     2435.349257
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0555183226112195,
-    "noisy": true
+    "withinRunSpread": 0.03957624492760284,
+    "noisy": false
    },
-   "peakResidentBytes": 50348032,
-   "substepsPerSecond": 431280.3830318045,
-   "nodeStepsPerSecond": 431280.3830318045,
-   "speedUp": 0.08072438427599492,
-   "efficiency": 0.02018109606899873
+   "peakResidentBytes": 48922624,
+   "substepsPerSecond": 410618.7221917632,
+   "nodeStepsPerSecond": 410618.7221917632,
+   "speedUp": 0.07669475064536914,
+   "efficiency": 0.019173687661342285
   },
   {
    "problem": "scaling/graphScalability",
@@ -1884,38 +1929,38 @@
    "backend": "partitioned",
    "workers": 4,
    "wall": {
-    "minimum": 455.741417000012,
-    "median": 459.08874999999534,
-    "interquartileRange": 1.187041000026511,
-    "minimumOverMedian": 0.9927087453134424,
+    "minimum": 449.6652499999909,
+    "median": 452.4814999999944,
+    "interquartileRange": 5.823915999993915,
+    "minimumOverMedian": 0.9937759886315716,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     455.741417000012
+     449.6652499999909
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.00258564602166035,
+    "withinRunSpread": 0.012871058816756015,
     "noisy": false
    },
    "compute": {
-    "minimum": 387.859035,
-    "median": 391.574198,
-    "interquartileRange": 1.6690939999999728,
-    "minimumOverMedian": 0.9905122374789362,
+    "minimum": 383.780363,
+    "median": 386.476088,
+    "interquartileRange": 5.678541999999993,
+    "minimumOverMedian": 0.9930248595354236,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     387.859035
+     383.780363
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.004262522935691418,
+    "withinRunSpread": 0.014693126370084747,
     "noisy": false
    },
-   "peakResidentBytes": 51363840,
-   "substepsPerSecond": 2578256.298709143,
-   "nodeStepsPerSecond": 2578256.298709143,
-   "speedUp": 0.4825820055990187,
-   "efficiency": 0.12064550139975468
+   "peakResidentBytes": 49741824,
+   "substepsPerSecond": 2605657.027845377,
+   "nodeStepsPerSecond": 2605657.027845377,
+   "speedUp": 0.4866807215980459,
+   "efficiency": 0.12167018039951147
   },
   {
    "problem": "scaling/graphScalability",
@@ -1926,36 +1971,36 @@
    "backend": "serial",
    "workers": 1,
    "wall": {
-    "minimum": 642.3771660000202,
-    "median": 648.3714999999793,
-    "interquartileRange": 2.9748339999932796,
-    "minimumOverMedian": 0.9907547848726244,
+    "minimum": 660.1171249999898,
+    "median": 662.4253749999916,
+    "interquartileRange": 1.1874580000003334,
+    "minimumOverMedian": 0.9965154565523673,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     642.3771660000202
+     660.1171249999898
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.004588162804801529,
+    "withinRunSpread": 0.0017925913541587209,
     "noisy": false
    },
    "compute": {
-    "minimum": 93.415956,
-    "median": 98.874961,
-    "interquartileRange": 5.822754000000003,
-    "minimumOverMedian": 0.9447888024957096,
+    "minimum": 88.298582,
+    "median": 92.922246,
+    "interquartileRange": 0.8705389999999937,
+    "minimumOverMedian": 0.9502415815476521,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     93.415956
+     88.298582
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.058890076325794995,
-    "noisy": true
+    "withinRunSpread": 0.009368467051474344,
+    "noisy": false
    },
-   "peakResidentBytes": 399687680,
-   "substepsPerSecond": 10704809.358264236,
-   "nodeStepsPerSecond": 10704809.358264236,
+   "peakResidentBytes": 388153344,
+   "substepsPerSecond": 11325210.182877002,
+   "nodeStepsPerSecond": 11325210.182877002,
    "speedUp": 1,
    "efficiency": 1
   },
@@ -1968,38 +2013,38 @@
    "backend": "threadPool",
    "workers": 4,
    "wall": {
-    "minimum": 1240.7674169999955,
-    "median": 1247.1834590000217,
-    "interquartileRange": 27.40062499998021,
-    "minimumOverMedian": 0.9948555748124093,
+    "minimum": 1250.3631659999955,
+    "median": 1272.7234579999931,
+    "interquartileRange": 89.36995800002478,
+    "minimumOverMedian": 0.9824311464839853,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     1240.7674169999955
+     1250.3631659999955
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.021970003532559464,
-    "noisy": false
+    "withinRunSpread": 0.07021946318209943,
+    "noisy": true
    },
    "compute": {
-    "minimum": 676.942709,
-    "median": 678.65612,
-    "interquartileRange": 30.501990999999975,
-    "minimumOverMedian": 0.9974752883684304,
+    "minimum": 676.401246,
+    "median": 693.905874,
+    "interquartileRange": 84.88309200000003,
+    "minimumOverMedian": 0.9747737716945742,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     676.942709
+     676.401246
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.04494469305014147,
-    "noisy": false
+    "withinRunSpread": 0.12232652176684129,
+    "noisy": true
    },
-   "peakResidentBytes": 403652608,
-   "substepsPerSecond": 1477229.8847523297,
-   "nodeStepsPerSecond": 1477229.8847523297,
-   "speedUp": 0.13799684191590872,
-   "efficiency": 0.03449921047897718
+   "peakResidentBytes": 373751808,
+   "substepsPerSecond": 1478412.415579731,
+   "nodeStepsPerSecond": 1478412.415579731,
+   "speedUp": 0.13054171990688496,
+   "efficiency": 0.03263542997672124
   },
   {
    "problem": "scaling/graphScalability",
@@ -2010,38 +2055,38 @@
    "backend": "partitioned",
    "workers": 4,
    "wall": {
-    "minimum": 648.4153750000114,
-    "median": 650.4709169999987,
-    "interquartileRange": 2.747750000009546,
-    "minimumOverMedian": 0.9968399171334706,
+    "minimum": 671.2271670000046,
+    "median": 673.3517500000016,
+    "interquartileRange": 3.618416999990586,
+    "minimumOverMedian": 0.9968447650132385,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     648.4153750000114
+     671.2271670000046
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.00422424727716082,
+    "withinRunSpread": 0.005373739653889037,
     "noisy": false
    },
    "compute": {
-    "minimum": 89.606416,
-    "median": 90.741047,
-    "interquartileRange": 0.3695419999999956,
-    "minimumOverMedian": 0.9874959454677661,
+    "minimum": 89.745625,
+    "median": 90.083745,
+    "interquartileRange": 0.5897489999999976,
+    "minimumOverMedian": 0.9962466036464183,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     89.606416
+     89.745625
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.004072489928400271,
+    "withinRunSpread": 0.006546674985592547,
     "noisy": false
    },
-   "peakResidentBytes": 402784256,
-   "substepsPerSecond": 11159915.156075431,
-   "nodeStepsPerSecond": 11159915.156075431,
-   "speedUp": 1.0425141431836755,
-   "efficiency": 0.2606285357959189
+   "peakResidentBytes": 391692288,
+   "substepsPerSecond": 11142604.444506347,
+   "nodeStepsPerSecond": 11142604.444506347,
+   "speedUp": 0.9838761722368081,
+   "efficiency": 0.24596904305920203
   },
   {
    "problem": "scaling/graphScalability",
@@ -2052,36 +2097,36 @@
    "backend": "serial",
    "workers": 1,
    "wall": {
-    "minimum": 926.2578750000102,
-    "median": 937.0565420000057,
-    "interquartileRange": 12.421249000006355,
-    "minimumOverMedian": 0.9884759707488436,
+    "minimum": 916.6245000000054,
+    "median": 924.9574169999978,
+    "interquartileRange": 12.603457999997772,
+    "minimumOverMedian": 0.9909910263469,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     926.2578750000102
+     916.6245000000054
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.013255602456491126,
+    "withinRunSpread": 0.013625987281528877,
     "noisy": false
    },
    "compute": {
-    "minimum": 368.870332,
-    "median": 376.264631,
-    "interquartileRange": 10.043838999999991,
-    "minimumOverMedian": 0.9803481422626726,
+    "minimum": 338.353124,
+    "median": 345.019295,
+    "interquartileRange": 5.915466999999978,
+    "minimumOverMedian": 0.9806788458019428,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     368.870332
+     338.353124
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.026693550688796978,
+    "withinRunSpread": 0.01714532226378811,
     "noisy": false
    },
-   "peakResidentBytes": 432422912,
-   "substepsPerSecond": 2710979.748840305,
-   "nodeStepsPerSecond": 2710979.748840305,
+   "peakResidentBytes": 416858112,
+   "substepsPerSecond": 2955492.144355079,
+   "nodeStepsPerSecond": 2955492.144355079,
    "speedUp": 1,
    "efficiency": 1
   },
@@ -2094,38 +2139,38 @@
    "backend": "threadPool",
    "workers": 4,
    "wall": {
-    "minimum": 3581.6962080000085,
-    "median": 3623.2935419999994,
-    "interquartileRange": 134.33470899998792,
-    "minimumOverMedian": 0.9885194689533684,
+    "minimum": 3424.3897080000024,
+    "median": 3567.877708999993,
+    "interquartileRange": 264.2964169999759,
+    "minimumOverMedian": 0.9597833746829267,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     3581.6962080000085
+     3424.3897080000024
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.037075303847956334,
-    "noisy": false
+    "withinRunSpread": 0.07407664683497604,
+    "noisy": true
    },
    "compute": {
-    "minimum": 3017.056087,
-    "median": 3057.949704,
-    "interquartileRange": 133.4061740000002,
-    "minimumOverMedian": 0.986627112621732,
+    "minimum": 2838.669539,
+    "median": 2984.153041,
+    "interquartileRange": 273.23400100000026,
+    "minimumOverMedian": 0.9512479755558221,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     3017.056087
+     2838.669539
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.04362601969074119,
-    "noisy": false
+    "withinRunSpread": 0.09156165828158686,
+    "noisy": true
    },
-   "peakResidentBytes": 433750016,
-   "substepsPerSecond": 331448.9260934976,
-   "nodeStepsPerSecond": 331448.9260934976,
-   "speedUp": 0.12226167540915192,
-   "efficiency": 0.03056541885228798
+   "peakResidentBytes": 420216832,
+   "substepsPerSecond": 352277.70836343203,
+   "nodeStepsPerSecond": 352277.70836343203,
+   "speedUp": 0.11919426314032815,
+   "efficiency": 0.029798565785082037
   },
   {
    "problem": "scaling/graphScalability",
@@ -2136,38 +2181,38 @@
    "backend": "partitioned",
    "workers": 4,
    "wall": {
-    "minimum": 1034.9850000000151,
-    "median": 1040.5140419999952,
-    "interquartileRange": 5.96837499999674,
-    "minimumOverMedian": 0.9946862398998935,
+    "minimum": 1048.521458000003,
+    "median": 1053.5508330000157,
+    "interquartileRange": 1.111957999994047,
+    "minimumOverMedian": 0.9952262626135546,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     1034.9850000000151
+     1048.521458000003
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.005735986982477232,
+    "withinRunSpread": 0.0010554383947737151,
     "noisy": false
    },
    "compute": {
-    "minimum": 471.236953,
-    "median": 475.731628,
-    "interquartileRange": 4.696169000000054,
-    "minimumOverMedian": 0.9905520786606183,
+    "minimum": 461.611206,
+    "median": 472.48779,
+    "interquartileRange": 3.4205840000000194,
+    "minimumOverMedian": 0.9769801797417875,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     471.236953
+     461.611206
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.009871466859882721,
+    "withinRunSpread": 0.007239518295277047,
     "noisy": false
    },
-   "peakResidentBytes": 433487872,
-   "substepsPerSecond": 2122074.6667547524,
-   "nodeStepsPerSecond": 2122074.6667547524,
-   "speedUp": 0.782770386854615,
-   "efficiency": 0.19569259671365374
+   "peakResidentBytes": 420364288,
+   "substepsPerSecond": 2166325.2256488763,
+   "nodeStepsPerSecond": 2166325.2256488763,
+   "speedUp": 0.7329829076983023,
+   "efficiency": 0.18324572692457558
   },
   {
    "problem": "scaling/graphScalability",
@@ -2178,36 +2223,36 @@
    "backend": "serial",
    "workers": 1,
    "wall": {
-    "minimum": 6128.21970799999,
-    "median": 6359.575917000009,
-    "interquartileRange": 56.540999999968335,
-    "minimumOverMedian": 0.9636208118246418,
+    "minimum": 6351.024332999979,
+    "median": 6484.616500000004,
+    "interquartileRange": 95.27383200003533,
+    "minimumOverMedian": 0.9793986017523126,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     6128.21970799999
+     6351.024332999979
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.008890687168121789,
+    "withinRunSpread": 0.014692284732649228,
     "noisy": false
    },
    "compute": {
-    "minimum": 120.349209,
-    "median": 122.828334,
-    "interquartileRange": 3.5399599999999936,
-    "minimumOverMedian": 0.9798163427015139,
+    "minimum": 116.938082,
+    "median": 118.738625,
+    "interquartileRange": 3.836793,
+    "minimumOverMedian": 0.9848360800876715,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     120.349209
+     116.938082
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.028820386019401626,
+    "withinRunSpread": 0.032312931028130064,
     "noisy": false
    },
-   "peakResidentBytes": 2891153408,
-   "substepsPerSecond": 8309153.074699477,
-   "nodeStepsPerSecond": 8309153.074699477,
+   "peakResidentBytes": 3075014656,
+   "substepsPerSecond": 8551534.135817278,
+   "nodeStepsPerSecond": 8551534.135817278,
    "speedUp": 1,
    "efficiency": 1
   },
@@ -2220,38 +2265,38 @@
    "backend": "threadPool",
    "workers": 4,
    "wall": {
-    "minimum": 7050.1319169999915,
-    "median": 7123.286416999996,
-    "interquartileRange": 12.359875000023749,
-    "minimumOverMedian": 0.9897302318455962,
+    "minimum": 7018.412500000035,
+    "median": 7316.699291999976,
+    "interquartileRange": 105.42225000000326,
+    "minimumOverMedian": 0.9592320553167895,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     7050.1319169999915
+     7018.412500000035
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0017351366035944355,
+    "withinRunSpread": 0.014408443724791473,
     "noisy": false
    },
    "compute": {
-    "minimum": 668.641041,
-    "median": 707.817457,
-    "interquartileRange": 37.389749999999935,
-    "minimumOverMedian": 0.9446518087219202,
+    "minimum": 708.926293,
+    "median": 710.852332,
+    "interquartileRange": 2.1413769999999204,
+    "minimumOverMedian": 0.9972905216550657,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     668.641041
+     708.926293
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.05282400092033889,
-    "noisy": true
+    "withinRunSpread": 0.0030124076458680313,
+    "noisy": false
    },
-   "peakResidentBytes": 2912108544,
-   "substepsPerSecond": 1495570.7751717262,
-   "nodeStepsPerSecond": 1495570.7751717262,
-   "speedUp": 0.1799907597954341,
-   "efficiency": 0.04499768994885853
+   "peakResidentBytes": 3133800448,
+   "substepsPerSecond": 1410583.878569729,
+   "nodeStepsPerSecond": 1410583.878569729,
+   "speedUp": 0.164950973260065,
+   "efficiency": 0.04123774331501625
   },
   {
    "problem": "scaling/graphScalability",
@@ -2262,38 +2307,38 @@
    "backend": "partitioned",
    "workers": 4,
    "wall": {
-    "minimum": 6585.910208000045,
-    "median": 6721.894625000015,
-    "interquartileRange": 86.48374999995576,
-    "minimumOverMedian": 0.9797699272918949,
+    "minimum": 6771.772834000003,
+    "median": 6847.391250000044,
+    "interquartileRange": 18.98491699999431,
+    "minimumOverMedian": 0.9889566094240576,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     6585.910208000045
+     6771.772834000003
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.012865978243441382,
+    "withinRunSpread": 0.00277257663639334,
     "noisy": false
    },
    "compute": {
-    "minimum": 103.836418,
-    "median": 108.220708,
-    "interquartileRange": 5.125912999999997,
-    "minimumOverMedian": 0.9594875132400722,
+    "minimum": 106.947624,
+    "median": 108.989664,
+    "interquartileRange": 3.5515410000000003,
+    "minimumOverMedian": 0.9812639114109022,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     103.836418
+     106.947624
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.04736536190467352,
+    "withinRunSpread": 0.03258603494731391,
     "noisy": false
    },
-   "peakResidentBytes": 2853552128,
-   "substepsPerSecond": 9630532.517021148,
-   "nodeStepsPerSecond": 9630532.517021148,
-   "speedUp": 1.1590269706722742,
-   "efficiency": 0.28975674266806856
+   "peakResidentBytes": 3014918144,
+   "substepsPerSecond": 9350371.35560861,
+   "nodeStepsPerSecond": 9350371.35560861,
+   "speedUp": 1.0934144923126108,
+   "efficiency": 0.2733536230781527
   },
   {
    "problem": "scaling/graphScalability",
@@ -2304,36 +2349,36 @@
    "backend": "serial",
    "workers": 1,
    "wall": {
-    "minimum": 7281.921957999992,
-    "median": 7298.182499999995,
-    "interquartileRange": 11.425041000009514,
-    "minimumOverMedian": 0.9977719737756622,
+    "minimum": 7382.941125000012,
+    "median": 7630.286249999946,
+    "interquartileRange": 105.01466799993068,
+    "minimumOverMedian": 0.9675837685643922,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     7281.921957999992
+     7382.941125000012
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0015654638672038582,
+    "withinRunSpread": 0.013762873968185848,
     "noisy": false
    },
    "compute": {
-    "minimum": 570.758708,
-    "median": 572.173002,
-    "interquartileRange": 6.494916999999987,
-    "minimumOverMedian": 0.9975282056387553,
+    "minimum": 557.14925,
+    "median": 568.178917,
+    "interquartileRange": 11.48454199999992,
+    "minimumOverMedian": 0.9805876869591768,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     570.758708
+     557.14925
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.011351316782332185,
+    "withinRunSpread": 0.02021289712866963,
     "noisy": false
    },
-   "peakResidentBytes": 2770468864,
-   "substepsPerSecond": 1752053.8644151534,
-   "nodeStepsPerSecond": 1752053.8644151534,
+   "peakResidentBytes": 3009347584,
+   "substepsPerSecond": 1794851.2001048191,
+   "nodeStepsPerSecond": 1794851.2001048191,
    "speedUp": 1,
    "efficiency": 1
   },
@@ -2346,38 +2391,38 @@
    "backend": "threadPool",
    "workers": 4,
    "wall": {
-    "minimum": 10833.28804200003,
-    "median": 10958.661625000008,
-    "interquartileRange": 153.10737500002142,
-    "minimumOverMedian": 0.9885594074084774,
+    "minimum": 10714.249791000038,
+    "median": 11033.59145800001,
+    "interquartileRange": 164.72595899994485,
+    "minimumOverMedian": 0.9710573236089478,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     10833.28804200003
+     10714.249791000038
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.013971357109041252,
+    "withinRunSpread": 0.014929495951248832,
     "noisy": false
    },
    "compute": {
-    "minimum": 3960.879503,
-    "median": 4045.121081,
-    "interquartileRange": 160.44708200000014,
-    "minimumOverMedian": 0.9791745225141261,
+    "minimum": 3664.316209,
+    "median": 3948.917626,
+    "interquartileRange": 28.1596669999999,
+    "minimumOverMedian": 0.9279292596213806,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     3960.879503
+     3664.316209
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.03966434595830091,
+    "withinRunSpread": 0.007130983643364532,
     "noisy": false
    },
-   "peakResidentBytes": 2767929344,
-   "substepsPerSecond": 252469.17994919876,
-   "nodeStepsPerSecond": 252469.17994919876,
-   "speedUp": 0.1440989829576242,
-   "efficiency": 0.03602474573940605
+   "peakResidentBytes": 2994372608,
+   "substepsPerSecond": 272902.2122992225,
+   "nodeStepsPerSecond": 272902.2122992225,
+   "speedUp": 0.15204726290585258,
+   "efficiency": 0.038011815726463144
   },
   {
    "problem": "scaling/graphScalability",
@@ -2388,38 +2433,38 @@
    "backend": "partitioned",
    "workers": 4,
    "wall": {
-    "minimum": 7456.0084579999675,
-    "median": 7499.332958000014,
-    "interquartileRange": 32.37129199993797,
-    "minimumOverMedian": 0.9942228861896538,
+    "minimum": 7565.403749999998,
+    "median": 7694.624333999935,
+    "interquartileRange": 44.11254200001713,
+    "minimumOverMedian": 0.9832063817035284,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     7456.0084579999675
+     7565.403749999998
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.004316556176560404,
+    "withinRunSpread": 0.005732903919051483,
     "noisy": false
    },
    "compute": {
-    "minimum": 539.173541,
-    "median": 544.395084,
-    "interquartileRange": 6.642417000000023,
-    "minimumOverMedian": 0.9904085412351005,
+    "minimum": 537.114292,
+    "median": 551.636086,
+    "interquartileRange": 5.9189589999999725,
+    "minimumOverMedian": 0.973675047067171,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     539.173541
+     537.114292
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.012201463964726073,
+    "withinRunSpread": 0.010729825604628724,
     "noisy": false
    },
-   "peakResidentBytes": 2723037184,
-   "substepsPerSecond": 1854690.4177554958,
-   "nodeStepsPerSecond": 1854690.4177554958,
-   "speedUp": 1.058580706578107,
-   "efficiency": 0.26464517664452675
+   "peakResidentBytes": 2942894080,
+   "substepsPerSecond": 1861801.1378479574,
+   "nodeStepsPerSecond": 1861801.1378479574,
+   "speedUp": 1.0373011076011363,
+   "efficiency": 0.25932527690028406
   },
   {
    "problem": "scaling/graphScalability",
@@ -2430,36 +2475,36 @@
    "backend": "serial",
    "workers": 1,
    "wall": {
-    "minimum": 157.17733299999963,
-    "median": 157.3501249999972,
-    "interquartileRange": 0.036666000029072165,
-    "minimumOverMedian": 0.9989018629632638,
+    "minimum": 150.00324999995064,
+    "median": 150.45508400001563,
+    "interquartileRange": 0.3691259999759495,
+    "minimumOverMedian": 0.9969968844651009,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     157.17733299999963
+     150.00324999995064
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.00023302174071404655,
+    "withinRunSpread": 0.002453396656080503,
     "noisy": false
    },
    "compute": {
-    "minimum": 125.343869,
-    "median": 125.601289,
-    "interquartileRange": 0.21236899999999537,
-    "minimumOverMedian": 0.9979504987405026,
+    "minimum": 123.026346,
+    "median": 123.451061,
+    "interquartileRange": 0.49896400000000085,
+    "minimumOverMedian": 0.9965596488474086,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     125.343869
+     123.026346
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0016908186348310117,
+    "withinRunSpread": 0.004041795963179295,
     "noisy": false
    },
-   "peakResidentBytes": 15761408,
-   "substepsPerSecond": 7978052.759804311,
-   "nodeStepsPerSecond": 7978052.759804311,
+   "peakResidentBytes": 15679488,
+   "substepsPerSecond": 8128340.249981902,
+   "nodeStepsPerSecond": 8128340.249981902,
    "speedUp": 1,
    "efficiency": 1
   },
@@ -2472,38 +2517,38 @@
    "backend": "threadPool",
    "workers": 4,
    "wall": {
-    "minimum": 684.5995419999817,
-    "median": 694.2145420000888,
-    "interquartileRange": 8.569874999928288,
-    "minimumOverMedian": 0.9861498147641714,
+    "minimum": 693.5352909999201,
+    "median": 695.5294579999754,
+    "interquartileRange": 12.308041999931447,
+    "minimumOverMedian": 0.9971328791654783,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     684.5995419999817
+     693.5352909999201
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0123447068326137,
+    "withinRunSpread": 0.017695932010304418,
     "noisy": false
    },
    "compute": {
-    "minimum": 646.40841,
-    "median": 656.351372,
-    "interquartileRange": 8.267745999999988,
-    "minimumOverMedian": 0.9848511598753846,
+    "minimum": 660.688939,
+    "median": 662.719586,
+    "interquartileRange": 11.052057999999988,
+    "minimumOverMedian": 0.9969358880544689,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     646.40841
+     660.688939
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.01259652428973667,
+    "withinRunSpread": 0.0166768241553072,
     "noisy": false
    },
    "peakResidentBytes": 16302080,
-   "substepsPerSecond": 1547009.57557158,
-   "nodeStepsPerSecond": 1547009.57557158,
-   "speedUp": 0.19390816558218973,
-   "efficiency": 0.048477041395547434
+   "substepsPerSecond": 1513571.578046352,
+   "nodeStepsPerSecond": 1513571.578046352,
+   "speedUp": 0.1862091806564965,
+   "efficiency": 0.046552295164124124
   },
   {
    "problem": "scaling/graphScalability",
@@ -2514,38 +2559,38 @@
    "backend": "partitioned",
    "workers": 4,
    "wall": {
-    "minimum": 485.2628750000149,
-    "median": 488.18270799994934,
-    "interquartileRange": 2.1467069999780506,
-    "minimumOverMedian": 0.9940189749614509,
+    "minimum": 476.4114169999957,
+    "median": 477.0300409999909,
+    "interquartileRange": 3.85058199998457,
+    "minimumOverMedian": 0.9987031760123568,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     485.2628750000149
+     476.4114169999957
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.004397343381483052,
+    "withinRunSpread": 0.008071990585567007,
     "noisy": false
    },
    "compute": {
-    "minimum": 452.774173,
-    "median": 455.713609,
-    "interquartileRange": 3.463121000000001,
-    "minimumOverMedian": 0.9935498173810298,
+    "minimum": 446.535787,
+    "median": 447.766838,
+    "interquartileRange": 3.8856499999999983,
+    "minimumOverMedian": 0.9972506874213852,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     452.774173
+     446.535787
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.007599336363027071,
+    "withinRunSpread": 0.008677842283621723,
     "noisy": false
    },
-   "peakResidentBytes": 16367616,
-   "substepsPerSecond": 2208606.5408152156,
-   "nodeStepsPerSecond": 2208606.5408152156,
-   "speedUp": 0.2768352889244855,
-   "efficiency": 0.06920882223112138
+   "peakResidentBytes": 16531456,
+   "substepsPerSecond": 2239462.1643169667,
+   "nodeStepsPerSecond": 2239462.1643169667,
+   "speedUp": 0.27551284708116797,
+   "efficiency": 0.06887821177029199
   },
   {
    "problem": "scaling/graphScalability",
@@ -2556,36 +2601,36 @@
    "backend": "serial",
    "workers": 1,
    "wall": {
-    "minimum": 322.2260000000242,
-    "median": 325.05483399995137,
-    "interquartileRange": 5.009792000055313,
-    "minimumOverMedian": 0.9912973636936359,
+    "minimum": 318.72804199997336,
+    "median": 320.14158399996813,
+    "interquartileRange": 1.1154580001020804,
+    "minimumOverMedian": 0.995584634828336,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     322.2260000000242
+     318.72804199997336
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.015412144278574435,
+    "withinRunSpread": 0.003484264637430517,
     "noisy": false
    },
    "compute": {
-    "minimum": 298.171679,
-    "median": 301.885927,
-    "interquartileRange": 3.275118999999961,
-    "minimumOverMedian": 0.9876965182282247,
+    "minimum": 298.830298,
+    "median": 300.305799,
+    "interquartileRange": 1.055673000000013,
+    "minimumOverMedian": 0.9950866716363345,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     298.171679
+     298.830298
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.010848862789155327,
+    "withinRunSpread": 0.0035153267220124945,
     "noisy": false
    },
    "peakResidentBytes": 16400384,
-   "substepsPerSecond": 3353772.5761003615,
-   "nodeStepsPerSecond": 3353772.5761003615,
+   "substepsPerSecond": 3346380.8947511734,
+   "nodeStepsPerSecond": 3346380.8947511734,
    "speedUp": 1,
    "efficiency": 1
   },
@@ -2598,38 +2643,38 @@
    "backend": "threadPool",
    "workers": 4,
    "wall": {
-    "minimum": 2706.7708750000456,
-    "median": 2719.420124999946,
-    "interquartileRange": 4.616874999948777,
-    "minimumOverMedian": 0.9953485488014101,
+    "minimum": 2708.0383750000037,
+    "median": 2746.624625000055,
+    "interquartileRange": 25.95616699999664,
+    "minimumOverMedian": 0.9859513929756417,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     2706.7708750000456
+     2708.0383750000037
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0016977424552776187,
+    "withinRunSpread": 0.009450205449896934,
     "noisy": false
    },
    "compute": {
-    "minimum": 2679.033235,
-    "median": 2691.586598,
-    "interquartileRange": 14.763045000000147,
-    "minimumOverMedian": 0.9953360731513049,
+    "minimum": 2685.537366,
+    "median": 2723.147033,
+    "interquartileRange": 17.237609999999677,
+    "minimumOverMedian": 0.9861888959559533,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     2679.033235
+     2685.537366
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.005484885758819694,
+    "withinRunSpread": 0.006330032786004058,
     "noisy": false
    },
-   "peakResidentBytes": 16908288,
-   "substepsPerSecond": 373268.9788747619,
-   "nodeStepsPerSecond": 373268.9788747619,
-   "speedUp": 0.11129823814970329,
-   "efficiency": 0.02782455953742582
+   "peakResidentBytes": 17022976,
+   "substepsPerSecond": 372364.9548356349,
+   "nodeStepsPerSecond": 372364.9548356349,
+   "speedUp": 0.11127393041828934,
+   "efficiency": 0.027818482604572335
   },
   {
    "problem": "scaling/graphScalability",
@@ -2640,38 +2685,38 @@
    "backend": "partitioned",
    "workers": 4,
    "wall": {
-    "minimum": 1635.188916999963,
-    "median": 1655.1050830000313,
-    "interquartileRange": 11.32854200003203,
-    "minimumOverMedian": 0.9879668268772589,
+    "minimum": 1641.4738749999087,
+    "median": 1663.967042000033,
+    "interquartileRange": 18.53620700002648,
+    "minimumOverMedian": 0.986482204014637,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     1635.188916999963
+     1641.4738749999087
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.00684460589021816,
+    "withinRunSpread": 0.011139768115687301,
     "noisy": false
    },
    "compute": {
-    "minimum": 1609.384519,
-    "median": 1628.419008,
-    "interquartileRange": 11.308999000000085,
-    "minimumOverMedian": 0.988311061891019,
+    "minimum": 1618.095824,
+    "median": 1640.851328,
+    "interquartileRange": 18.59979999999996,
+    "minimumOverMedian": 0.986131891651795,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     1609.384519
+     1618.095824
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0069447721651748765,
+    "withinRunSpread": 0.011335457199934666,
     "noisy": false
    },
    "peakResidentBytes": 17350656,
-   "substepsPerSecond": 621355.5481578483,
-   "nodeStepsPerSecond": 621355.5481578483,
-   "speedUp": 0.18527062705019098,
-   "efficiency": 0.046317656762547746
+   "substepsPerSecond": 618010.370688652,
+   "nodeStepsPerSecond": 618010.370688652,
+   "speedUp": 0.1846802232399804,
+   "efficiency": 0.0461700558099951
   },
   {
    "problem": "scaling/graphScalability",
@@ -2682,36 +2727,36 @@
    "backend": "serial",
    "workers": 1,
    "wall": {
-    "minimum": 241.34483300009742,
-    "median": 243.08595799992327,
-    "interquartileRange": 0.29095900000538677,
-    "minimumOverMedian": 0.9928374102142651,
+    "minimum": 235.82641700003296,
+    "median": 237.47287499997765,
+    "interquartileRange": 1.5617089999141172,
+    "minimumOverMedian": 0.9930667534136485,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     241.34483300009742
+     235.82641700003296
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0011969387388698059,
+    "withinRunSpread": 0.006576367932187051,
     "noisy": false
    },
    "compute": {
-    "minimum": 128.071538,
-    "median": 128.316287,
-    "interquartileRange": 0.46318899999999985,
-    "minimumOverMedian": 0.998092611579386,
+    "minimum": 125.627986,
+    "median": 126.157713,
+    "interquartileRange": 0.11863999999999919,
+    "minimumOverMedian": 0.9958010732169821,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     128.071538
+     125.627986
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.003609744412258437,
+    "withinRunSpread": 0.0009404101990973726,
     "noisy": false
    },
-   "peakResidentBytes": 73023488,
-   "substepsPerSecond": 7811634.150907127,
-   "nodeStepsPerSecond": 7811634.150907127,
+   "peakResidentBytes": 73203712,
+   "substepsPerSecond": 7963575.88666589,
+   "nodeStepsPerSecond": 7963575.88666589,
    "speedUp": 1,
    "efficiency": 1
   },
@@ -2724,38 +2769,38 @@
    "backend": "threadPool",
    "workers": 4,
    "wall": {
-    "minimum": 736.4639169999864,
-    "median": 758.9895410001045,
-    "interquartileRange": 81.45883300004061,
-    "minimumOverMedian": 0.9703215620462483,
+    "minimum": 747.6114999999991,
+    "median": 756.8653329999652,
+    "interquartileRange": 15.721707999939099,
+    "minimumOverMedian": 0.9877734748884759,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     736.4639169999864
+     747.6114999999991
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.10732536958638986,
-    "noisy": true
+    "withinRunSpread": 0.020772133845295068,
+    "noisy": false
    },
    "compute": {
-    "minimum": 615.179026,
-    "median": 637.543087,
-    "interquartileRange": 82.61033199999997,
-    "minimumOverMedian": 0.9649214908670165,
+    "minimum": 629.401664,
+    "median": 638.087272,
+    "interquartileRange": 17.60193800000002,
+    "minimumOverMedian": 0.986388056334714,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     615.179026
+     629.401664
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.1295760767930654,
-    "noisy": true
+    "withinRunSpread": 0.027585471098379815,
+    "noisy": false
    },
-   "peakResidentBytes": 74465280,
-   "substepsPerSecond": 1626271.3091912204,
-   "nodeStepsPerSecond": 1626271.3091912204,
-   "speedUp": 0.2081858005347536,
-   "efficiency": 0.0520464501336884
+   "peakResidentBytes": 74760192,
+   "substepsPerSecond": 1589522.3308465865,
+   "nodeStepsPerSecond": 1589522.3308465865,
+   "speedUp": 0.19959906874348526,
+   "efficiency": 0.049899767185871316
   },
   {
    "problem": "scaling/graphScalability",
@@ -2766,38 +2811,38 @@
    "backend": "partitioned",
    "workers": 4,
    "wall": {
-    "minimum": 251.96241699997336,
-    "median": 253.54495800007135,
-    "interquartileRange": 1.3351679999614134,
-    "minimumOverMedian": 0.9937583416661847,
+    "minimum": 247.49491700006183,
+    "median": 249.57533400005195,
+    "interquartileRange": 2.8712090000044554,
+    "minimumOverMedian": 0.9916641722294973,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     251.96241699997336
+     247.49491700006183
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.005266000990487209,
+    "withinRunSpread": 0.01150437807289024,
     "noisy": false
    },
    "compute": {
-    "minimum": 137.582778,
-    "median": 137.967215,
-    "interquartileRange": 0.0976880000000051,
-    "minimumOverMedian": 0.9972135626568963,
+    "minimum": 133.50874,
+    "median": 134.718224,
+    "interquartileRange": 3.921762000000001,
+    "minimumOverMedian": 0.9910221203628694,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     137.582778
+     133.50874
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0007080522716937143,
+    "withinRunSpread": 0.029110849917380156,
     "noisy": false
    },
-   "peakResidentBytes": 74235904,
-   "substepsPerSecond": 7271607.788003816,
-   "nodeStepsPerSecond": 7271607.788003816,
-   "speedUp": 0.9308689638466234,
-   "efficiency": 0.23271724096165586
+   "peakResidentBytes": 74645504,
+   "substepsPerSecond": 7493501.923544481,
+   "nodeStepsPerSecond": 7493501.923544481,
+   "speedUp": 0.940971999286339,
+   "efficiency": 0.23524299982158475
   },
   {
    "problem": "scaling/graphScalability",
@@ -2808,36 +2853,36 @@
    "backend": "serial",
    "workers": 1,
    "wall": {
-    "minimum": 398.5754579999484,
-    "median": 401.3937089999672,
-    "interquartileRange": 3.7712909998372197,
-    "minimumOverMedian": 0.9929788361480797,
+    "minimum": 397.3717919999035,
+    "median": 399.03424999990966,
+    "interquartileRange": 0.7764159999787807,
+    "minimumOverMedian": 0.9958337962217365,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     398.5754579999484
+     397.3717919999035
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.009395491048509503,
+    "withinRunSpread": 0.0019457377405046221,
     "noisy": false
    },
    "compute": {
-    "minimum": 292.256203,
-    "median": 292.48388,
-    "interquartileRange": 1.2644559999999956,
-    "minimumOverMedian": 0.9992215741941061,
+    "minimum": 290.426169,
+    "median": 293.005827,
+    "interquartileRange": 0.13416599999999335,
+    "minimumOverMedian": 0.99119588157542,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     292.256203
+     290.426169
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.004323164750139377,
+    "withinRunSpread": 0.00045789533052526405,
     "noisy": false
    },
-   "peakResidentBytes": 78626816,
-   "substepsPerSecond": 3423188.249660521,
-   "nodeStepsPerSecond": 3423188.249660521,
+   "peakResidentBytes": 79085568,
+   "substepsPerSecond": 3444758.4508130187,
+   "nodeStepsPerSecond": 3444758.4508130187,
    "speedUp": 1,
    "efficiency": 1
   },
@@ -2850,38 +2895,38 @@
    "backend": "threadPool",
    "workers": 4,
    "wall": {
-    "minimum": 2594.122667000047,
-    "median": 2609.0581249999814,
-    "interquartileRange": 18.30191699997522,
-    "minimumOverMedian": 0.9942755365023022,
+    "minimum": 2516.170334000024,
+    "median": 2525.2776669999585,
+    "interquartileRange": 90.53545800002757,
+    "minimumOverMedian": 0.996393532038497,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     2594.122667000047
+     2516.170334000024
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.007014760163679891,
+    "withinRunSpread": 0.035851684423908965,
     "noisy": false
    },
    "compute": {
-    "minimum": 2483.509078,
-    "median": 2500.838404,
-    "interquartileRange": 19.480011000000104,
-    "minimumOverMedian": 0.9930705934568653,
+    "minimum": 2406.624317,
+    "median": 2416.334557,
+    "interquartileRange": 91.0609770000001,
+    "minimumOverMedian": 0.995981417402706,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     2483.509078
+     2406.624317
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.007789392136989953,
+    "withinRunSpread": 0.037685583205438584,
     "noisy": false
    },
-   "peakResidentBytes": 80068608,
-   "substepsPerSecond": 402836.4578420116,
-   "nodeStepsPerSecond": 402836.4578420116,
-   "speedUp": 0.11767873352625612,
-   "efficiency": 0.02941968338156403
+   "peakResidentBytes": 80429056,
+   "substepsPerSecond": 415705.93005854683,
+   "nodeStepsPerSecond": 415705.93005854683,
+   "speedUp": 0.12067781703545383,
+   "efficiency": 0.030169454258863457
   },
   {
    "problem": "scaling/graphScalability",
@@ -2892,38 +2937,38 @@
    "backend": "partitioned",
    "workers": 4,
    "wall": {
-    "minimum": 599.9962079999968,
-    "median": 612.5603750000009,
-    "interquartileRange": 3.4534589999821037,
-    "minimumOverMedian": 0.9794890960748088,
+    "minimum": 594.8437919999706,
+    "median": 603.0503749999916,
+    "interquartileRange": 16.686291000107303,
+    "minimumOverMedian": 0.9863915464773217,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     599.9962079999968
+     594.8437919999706
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.005637744687586262,
+    "withinRunSpread": 0.027669812824687383,
     "noisy": false
    },
    "compute": {
-    "minimum": 489.811529,
-    "median": 502.909121,
-    "interquartileRange": 3.44121100000001,
-    "minimumOverMedian": 0.9739563442914768,
+    "minimum": 485.816148,
+    "median": 493.144252,
+    "interquartileRange": 16.494790000000023,
+    "minimumOverMedian": 0.985140039713978,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     489.811529
+     485.816148
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.006842610038882173,
+    "withinRunSpread": 0.033448204928078575,
     "noisy": false
    },
-   "peakResidentBytes": 80461824,
-   "substepsPerSecond": 2042516.23485163,
-   "nodeStepsPerSecond": 2042516.23485163,
-   "speedUp": 0.5966707308761612,
-   "efficiency": 0.1491676827190403
+   "peakResidentBytes": 80543744,
+   "substepsPerSecond": 2059314.0102868709,
+   "nodeStepsPerSecond": 2059314.0102868709,
+   "speedUp": 0.5978108595105818,
+   "efficiency": 0.14945271487764544
   },
   {
    "problem": "scaling/graphScalability",
@@ -2934,36 +2979,36 @@
    "backend": "serial",
    "workers": 1,
    "wall": {
-    "minimum": 1134.125124999904,
-    "median": 1139.7600409999723,
-    "interquartileRange": 2.047749000019394,
-    "minimumOverMedian": 0.995056050574361,
+    "minimum": 1142.872791999951,
+    "median": 1157.362833000021,
+    "interquartileRange": 7.9536670001689345,
+    "minimumOverMedian": 0.9874801224068082,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     1134.125124999904
+     1142.872791999951
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0017966492299754556,
+    "withinRunSpread": 0.006872232953560545,
     "noisy": false
    },
    "compute": {
-    "minimum": 195.917789,
-    "median": 197.214376,
-    "interquartileRange": 2.3186729999999898,
-    "minimumOverMedian": 0.9934254944984335,
+    "minimum": 190.48126,
+    "median": 190.703294,
+    "interquartileRange": 2.5965809999999863,
+    "minimumOverMedian": 0.9988357096757856,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     195.917789
+     190.48126
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.01175711957225669,
+    "withinRunSpread": 0.013615816200846464,
     "noisy": false
    },
-   "peakResidentBytes": 634732544,
-   "substepsPerSecond": 5104181.734104808,
-   "nodeStepsPerSecond": 5104181.734104808,
+   "peakResidentBytes": 611188736,
+   "substepsPerSecond": 5249860.274968782,
+   "nodeStepsPerSecond": 5249860.274968782,
    "speedUp": 1,
    "efficiency": 1
   },
@@ -2976,38 +3021,38 @@
    "backend": "threadPool",
    "workers": 4,
    "wall": {
-    "minimum": 1630.7065840000287,
-    "median": 1659.9320830000797,
-    "interquartileRange": 32.993207999970764,
-    "minimumOverMedian": 0.982393557363365,
+    "minimum": 1680.346707999939,
+    "median": 1693.6621659999946,
+    "interquartileRange": 7.940916000050493,
+    "minimumOverMedian": 0.9921380672796728,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     1630.7065840000287
+     1680.346707999939
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.019876239719603745,
+    "withinRunSpread": 0.0046886068304902535,
     "noisy": false
    },
    "compute": {
-    "minimum": 675.807292,
-    "median": 708.488081,
-    "interquartileRange": 41.44245999999998,
-    "minimumOverMedian": 0.9538724928810765,
+    "minimum": 707.954215,
+    "median": 722.066127,
+    "interquartileRange": 10.211794000000054,
+    "minimumOverMedian": 0.9804562055020758,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     675.807292
+     707.954215
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.05849422327826004,
-    "noisy": true
+    "withinRunSpread": 0.01414246371371476,
+    "noisy": false
    },
-   "peakResidentBytes": 640172032,
-   "substepsPerSecond": 1479711.7637493617,
-   "nodeStepsPerSecond": 1479711.7637493617,
-   "speedUp": 0.28990185711106536,
-   "efficiency": 0.07247546427776634
+   "peakResidentBytes": 617496576,
+   "substepsPerSecond": 1412520.7235329477,
+   "nodeStepsPerSecond": 1412520.7235329477,
+   "speedUp": 0.2690587271946675,
+   "efficiency": 0.06726468179866688
   },
   {
    "problem": "scaling/graphScalability",
@@ -3018,38 +3063,38 @@
    "backend": "partitioned",
    "workers": 4,
    "wall": {
-    "minimum": 1088.392332999967,
-    "median": 1093.596375000081,
-    "interquartileRange": 1.8747499999590218,
-    "minimumOverMedian": 0.9952413503564205,
+    "minimum": 1100.7330410000868,
+    "median": 1110.6809160000412,
+    "interquartileRange": 6.317917000036687,
+    "minimumOverMedian": 0.9910434447403849,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     1088.392332999967
+     1100.7330410000868
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0017142979282085522,
+    "withinRunSpread": 0.005688327681715972,
     "noisy": false
    },
    "compute": {
-    "minimum": 135.825415,
-    "median": 137.090962,
-    "interquartileRange": 0.2227929999999958,
-    "minimumOverMedian": 0.9907685599288449,
+    "minimum": 131.990412,
+    "median": 132.660333,
+    "interquartileRange": 0.47586999999998625,
+    "minimumOverMedian": 0.9949501031329386,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     135.825415
+     131.990412
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0016251472507720517,
+    "withinRunSpread": 0.0035871310529575276,
     "noisy": false
    },
-   "peakResidentBytes": 638287872,
-   "substepsPerSecond": 7362392.377008382,
-   "nodeStepsPerSecond": 7362392.377008382,
-   "speedUp": 1.4424236362539369,
-   "efficiency": 0.3606059090634842
+   "peakResidentBytes": 616251392,
+   "substepsPerSecond": 7576307.891212583,
+   "nodeStepsPerSecond": 7576307.891212583,
+   "speedUp": 1.4431446732661157,
+   "efficiency": 0.36078616831652893
   },
   {
    "problem": "scaling/graphScalability",
@@ -3060,36 +3105,36 @@
    "backend": "serial",
    "workers": 1,
    "wall": {
-    "minimum": 1628.9697079999605,
-    "median": 1632.8679579999298,
-    "interquartileRange": 7.188833000021987,
-    "minimumOverMedian": 0.9976126361100599,
+    "minimum": 1618.3238330000313,
+    "median": 1623.8494580000406,
+    "interquartileRange": 3.6499169999733567,
+    "minimumOverMedian": 0.9965972061185926,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     1628.9697079999605
+     1618.3238330000313
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0044025807260174655,
+    "withinRunSpread": 0.0022476941947984844,
     "noisy": false
    },
    "compute": {
-    "minimum": 676.217832,
-    "median": 680.244464,
-    "interquartileRange": 5.403039000000035,
-    "minimumOverMedian": 0.9940806104083194,
+    "minimum": 649.88725,
+    "median": 651.82055,
+    "interquartileRange": 2.7724570000000313,
+    "minimumOverMedian": 0.9970339996184532,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     676.217832
+     649.88725
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.007942790108469057,
+    "withinRunSpread": 0.004253405327585991,
     "noisy": false
    },
-   "peakResidentBytes": 686227456,
-   "substepsPerSecond": 1478813.4128944413,
-   "nodeStepsPerSecond": 1478813.4128944413,
+   "peakResidentBytes": 663126016,
+   "substepsPerSecond": 1538728.4486655185,
+   "nodeStepsPerSecond": 1538728.4486655185,
    "speedUp": 1,
    "efficiency": 1
   },
@@ -3102,38 +3147,38 @@
    "backend": "threadPool",
    "workers": 4,
    "wall": {
-    "minimum": 4374.921415999997,
-    "median": 4425.707208000007,
-    "interquartileRange": 151.06904099998064,
-    "minimumOverMedian": 0.9885248188338785,
+    "minimum": 4301.884583999985,
+    "median": 4345.324957999983,
+    "interquartileRange": 205.84062500006985,
+    "minimumOverMedian": 0.9900029630879454,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     4374.921415999997
+     4301.884583999985
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.03413444087012916,
+    "withinRunSpread": 0.047370594141896316,
     "noisy": false
    },
    "compute": {
-    "minimum": 3406.321874,
-    "median": 3459.439505,
-    "interquartileRange": 154.64321399999972,
-    "minimumOverMedian": 0.9846455962235421,
+    "minimum": 3312.080829,
+    "median": 3355.535667,
+    "interquartileRange": 204.141666,
+    "minimumOverMedian": 0.9870498059587456,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     3406.321874
+     3312.080829
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.04470181189076747,
-    "noisy": false
+    "withinRunSpread": 0.060837280916912984,
+    "noisy": true
    },
-   "peakResidentBytes": 692142080,
-   "substepsPerSecond": 293571.78710352257,
-   "nodeStepsPerSecond": 293571.78710352257,
-   "speedUp": 0.19851847741150958,
-   "efficiency": 0.049629619352877394
+   "peakResidentBytes": 669319168,
+   "substepsPerSecond": 301924.998702983,
+   "nodeStepsPerSecond": 301924.998702983,
+   "speedUp": 0.1962172071133352,
+   "efficiency": 0.0490543017783338
   },
   {
    "problem": "scaling/graphScalability",
@@ -3144,38 +3189,38 @@
    "backend": "partitioned",
    "workers": 4,
    "wall": {
-    "minimum": 1656.2442499999888,
-    "median": 1659.7915829999838,
-    "interquartileRange": 2.9921249999897555,
-    "minimumOverMedian": 0.9978627840770325,
+    "minimum": 1656.1986670000479,
+    "median": 1675.765875000041,
+    "interquartileRange": 11.150875000050291,
+    "minimumOverMedian": 0.9883234237599017,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     1656.2442499999888
+     1656.1986670000479
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.001802711274497278,
+    "withinRunSpread": 0.006654196249252312,
     "noisy": false
    },
    "compute": {
-    "minimum": 688.818663,
-    "median": 692.390424,
-    "interquartileRange": 4.387126999999964,
-    "minimumOverMedian": 0.9948414061255128,
+    "minimum": 673.076126,
+    "median": 696.948753,
+    "interquartileRange": 10.824623999999972,
+    "minimumOverMedian": 0.9657469406505991,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     688.818663
+     673.076126
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.006336204037391429,
+    "withinRunSpread": 0.0155314489815867,
     "noisy": false
    },
-   "peakResidentBytes": 691617792,
-   "substepsPerSecond": 1451760.8969024115,
-   "nodeStepsPerSecond": 1451760.8969024115,
-   "speedUp": 0.9817066062857244,
-   "efficiency": 0.2454266515714311
+   "peakResidentBytes": 669007872,
+   "substepsPerSecond": 1485716.0451416755,
+   "nodeStepsPerSecond": 1485716.0451416755,
+   "speedUp": 0.9655479148579992,
+   "efficiency": 0.2413869787144998
   },
   {
    "problem": "scaling/graphScalability",
@@ -3186,36 +3231,36 @@
    "backend": "serial",
    "workers": 1,
    "wall": {
-    "minimum": 13521.737791999942,
-    "median": 13692.58941600006,
-    "interquartileRange": 47.075041999924,
-    "minimumOverMedian": 0.9875223291366295,
+    "minimum": 15461.81883299991,
+    "median": 15506.483666000073,
+    "interquartileRange": 46.294249000027776,
+    "minimumOverMedian": 0.9971196027441027,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     13521.737791999942
+     15461.81883299991
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0034379941273135583,
+    "withinRunSpread": 0.0029854769138624106,
     "noisy": false
    },
    "compute": {
-    "minimum": 211.610167,
-    "median": 212.218084,
-    "interquartileRange": 1.1018740000000093,
-    "minimumOverMedian": 0.9971354137755762,
+    "minimum": 204.369833,
+    "median": 205.575834,
+    "interquartileRange": 1.2542539999999747,
+    "minimumOverMedian": 0.9941335468448106,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     211.610167
+     204.369833
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.00519217768453705,
+    "withinRunSpread": 0.006101174323826286,
     "noisy": false
    },
-   "peakResidentBytes": 3360342016,
-   "substepsPerSecond": 4718865.894567344,
-   "nodeStepsPerSecond": 4718865.894567344,
+   "peakResidentBytes": 3467608064,
+   "substepsPerSecond": 4886044.018052312,
+   "nodeStepsPerSecond": 4886044.018052312,
    "speedUp": 1,
    "efficiency": 1
   },
@@ -3228,38 +3273,38 @@
    "backend": "threadPool",
    "workers": 4,
    "wall": {
-    "minimum": 14129.610791999963,
-    "median": 14251.245958000072,
-    "interquartileRange": 102.5688749999972,
-    "minimumOverMedian": 0.9914649451452469,
+    "minimum": 16080.364375000005,
+    "median": 16236.550625000033,
+    "interquartileRange": 208.9348329999484,
+    "minimumOverMedian": 0.9903805769090177,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     14129.610791999963
+     16080.364375000005
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.007197186498800071,
+    "withinRunSpread": 0.01286817858210866,
     "noisy": false
    },
    "compute": {
-    "minimum": 712.098373,
-    "median": 714.455376,
-    "interquartileRange": 33.08179499999994,
-    "minimumOverMedian": 0.9967009794044857,
+    "minimum": 729.951127,
+    "median": 775.183623,
+    "interquartileRange": 46.17937699999993,
+    "minimumOverMedian": 0.9416493142296429,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     712.098373
+     729.951127
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.04630351469284758,
-    "noisy": false
+    "withinRunSpread": 0.059572178294071014,
+    "noisy": true
    },
-   "peakResidentBytes": 3297607680,
-   "substepsPerSecond": 1402278.1652950076,
-   "nodeStepsPerSecond": 1402278.1652950076,
-   "speedUp": 0.2971642332343877,
-   "efficiency": 0.07429105830859692
+   "peakResidentBytes": 3390242816,
+   "substepsPerSecond": 1367981.9964165902,
+   "nodeStepsPerSecond": 1367981.9964165902,
+   "speedUp": 0.27997741963894524,
+   "efficiency": 0.06999435490973631
   },
   {
    "problem": "scaling/graphScalability",
@@ -3270,38 +3315,38 @@
    "backend": "partitioned",
    "workers": 4,
    "wall": {
-    "minimum": 13532.124584000092,
-    "median": 13736.743250000058,
-    "interquartileRange": 74.28370899986476,
-    "minimumOverMedian": 0.9851042811038953,
+    "minimum": 15403.054459000006,
+    "median": 15607.424709000043,
+    "interquartileRange": 177.89991599996574,
+    "minimumOverMedian": 0.9869055751470526,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     13532.124584000092
+     15403.054459000006
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0054076652411672935,
+    "withinRunSpread": 0.011398415774344854,
     "noisy": false
    },
    "compute": {
-    "minimum": 141.549708,
-    "median": 144.973209,
-    "interquartileRange": 0.18812600000001112,
-    "minimumOverMedian": 0.9763852850908474,
+    "minimum": 144.035125,
+    "median": 145.133375,
+    "interquartileRange": 1.2326240000000155,
+    "minimumOverMedian": 0.9924328225675176,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     141.549708
+     144.035125
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0012976604525599701,
+    "withinRunSpread": 0.008493043037137498,
     "noisy": false
    },
-   "peakResidentBytes": 3277062144,
-   "substepsPerSecond": 7054482.938248096,
-   "nodeStepsPerSecond": 7054482.938248096,
-   "speedUp": 1.4949530450461965,
-   "efficiency": 0.37373826126154913
+   "peakResidentBytes": 3552329728,
+   "substepsPerSecond": 6932753.382204515,
+   "nodeStepsPerSecond": 6932753.382204515,
+   "speedUp": 1.4188888508966129,
+   "efficiency": 0.3547222127241532
   },
   {
    "problem": "scaling/graphScalability",
@@ -3312,36 +3357,36 @@
    "backend": "serial",
    "workers": 1,
    "wall": {
-    "minimum": 14462.726249999832,
-    "median": 14555.084541999968,
-    "interquartileRange": 180.79450000007637,
-    "minimumOverMedian": 0.993654568495729,
+    "minimum": 16243.639333999949,
+    "median": 16673.289333999855,
+    "interquartileRange": 174.02125000022352,
+    "minimumOverMedian": 0.974231239475718,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     14462.726249999832
+     16243.639333999949
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.01242139813605191,
+    "withinRunSpread": 0.010437127702532138,
     "noisy": false
    },
    "compute": {
-    "minimum": 791.064542,
-    "median": 804.974835,
-    "interquartileRange": 10.979583999999932,
-    "minimumOverMedian": 0.9827195927186966,
+    "minimum": 781.855247,
+    "median": 787.452666,
+    "interquartileRange": 24.079748999999993,
+    "minimumOverMedian": 0.9928917390953375,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     791.064542
+     781.855247
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.01363966117027737,
+    "withinRunSpread": 0.030579297067234758,
     "noisy": false
    },
-   "peakResidentBytes": 3232251904,
-   "substepsPerSecond": 1262299.0249005498,
-   "nodeStepsPerSecond": 1262299.0249005498,
+   "peakResidentBytes": 3520004096,
+   "substepsPerSecond": 1277167.357808881,
+   "nodeStepsPerSecond": 1277167.357808881,
    "speedUp": 1,
    "efficiency": 1
   },
@@ -3354,38 +3399,38 @@
    "backend": "threadPool",
    "workers": 4,
    "wall": {
-    "minimum": 17883.71158299991,
-    "median": 18068.540042000124,
-    "interquartileRange": 426.57379100006074,
-    "minimumOverMedian": 0.989770703190707,
+    "minimum": 19853.545417000074,
+    "median": 20164.87716699997,
+    "interquartileRange": 90.80858399975114,
+    "minimumOverMedian": 0.9845606919684394,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     17883.71158299991
+     19853.545417000074
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.023608647406403317,
+    "withinRunSpread": 0.0045033045948011195,
     "noisy": false
    },
    "compute": {
-    "minimum": 4032.570375,
-    "median": 4231.973001,
-    "interquartileRange": 124.19779300000027,
-    "minimumOverMedian": 0.9528818766204599,
+    "minimum": 3889.843333,
+    "median": 4051.05021,
+    "interquartileRange": 110.01458300000013,
+    "minimumOverMedian": 0.9602061518264914,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     4032.570375
+     3889.843333
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.029347491813074604,
+    "withinRunSpread": 0.02715705244245791,
     "noisy": false
    },
-   "peakResidentBytes": 3221487616,
-   "substepsPerSecond": 247623.70080150184,
-   "nodeStepsPerSecond": 247623.70080150184,
-   "speedUp": 0.19616881255296134,
-   "efficiency": 0.049042203138240335
+   "peakResidentBytes": 3398139904,
+   "substepsPerSecond": 256709.5675881299,
+   "nodeStepsPerSecond": 256709.5675881299,
+   "speedUp": 0.20099916116595948,
+   "efficiency": 0.05024979029148987
   },
   {
    "problem": "scaling/graphScalability",
@@ -3396,38 +3441,38 @@
    "backend": "partitioned",
    "workers": 4,
    "wall": {
-    "minimum": 14359.48595800018,
-    "median": 14672.438165999949,
-    "interquartileRange": 217.04891599994153,
-    "minimumOverMedian": 0.9786707427586939,
+    "minimum": 16565.15087500005,
+    "median": 16863.83737500012,
+    "interquartileRange": 130.37416699994355,
+    "minimumOverMedian": 0.9822883431950751,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     14359.48595800018
+     16565.15087500005
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.014792968526724019,
+    "withinRunSpread": 0.007730990527293474,
     "noisy": false
    },
    "compute": {
-    "minimum": 728.941416,
-    "median": 741.701501,
-    "interquartileRange": 22.360207999999943,
-    "minimumOverMedian": 0.9827961990331742,
+    "minimum": 728.275915,
+    "median": 745.059835,
+    "interquartileRange": 7.959420000000023,
+    "minimumOverMedian": 0.9774730575833551,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     728.941416
+     728.275915
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.03014717911431049,
+    "withinRunSpread": 0.01068292723093847,
     "noisy": false
    },
-   "peakResidentBytes": 3446063104,
-   "substepsPerSecond": 1369876.8900791886,
-   "nodeStepsPerSecond": 1369876.8900791886,
-   "speedUp": 1.0852237568567513,
-   "efficiency": 0.27130593921418783
+   "peakResidentBytes": 3366174720,
+   "substepsPerSecond": 1371128.6882252584,
+   "nodeStepsPerSecond": 1371128.6882252584,
+   "speedUp": 1.0735701001453548,
+   "efficiency": 0.2683925250363387
   },
   {
    "problem": "scaling/graphScalability",
@@ -3438,36 +3483,36 @@
    "backend": "serial",
    "workers": 1,
    "wall": {
-    "minimum": 198.45966699998826,
-    "median": 199.18091699993238,
-    "interquartileRange": 1.141541999997571,
-    "minimumOverMedian": 0.9963789201756493,
+    "minimum": 191.45562499994412,
+    "median": 192.10045900009573,
+    "interquartileRange": 1.016582999844104,
+    "minimumOverMedian": 0.9966432459167041,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     198.45966699998826
+     191.45562499994412
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.005731181566946791,
+    "withinRunSpread": 0.005291934257396009,
     "noisy": false
    },
    "compute": {
-    "minimum": 165.388376,
-    "median": 166.102648,
-    "interquartileRange": 0.372745000000009,
-    "minimumOverMedian": 0.9956998156946902,
+    "minimum": 162.620698,
+    "median": 163.289075,
+    "interquartileRange": 0.15249299999999266,
+    "minimumOverMedian": 0.995906786782888,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     165.388376
+     162.620698
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0022440641644677997,
+    "withinRunSpread": 0.0009338836661300988,
     "noisy": false
    },
-   "peakResidentBytes": 16596992,
-   "substepsPerSecond": 6046374.141795794,
-   "nodeStepsPerSecond": 6046374.141795794,
+   "peakResidentBytes": 16564224,
+   "substepsPerSecond": 6149278.734494179,
+   "nodeStepsPerSecond": 6149278.734494179,
    "speedUp": 1,
    "efficiency": 1
   },
@@ -3480,38 +3525,38 @@
    "backend": "threadPool",
    "workers": 4,
    "wall": {
-    "minimum": 795.5580840001348,
-    "median": 804.5274159999099,
-    "interquartileRange": 12.964332999894395,
-    "minimumOverMedian": 0.9888514277805841,
+    "minimum": 783.7171249999665,
+    "median": 794.2114579998888,
+    "interquartileRange": 18.01691700005904,
+    "minimumOverMedian": 0.986786474944153,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     795.5580840001348
+     783.7171249999665
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.016114221519451424,
+    "withinRunSpread": 0.022685289690269818,
     "noisy": false
    },
    "compute": {
-    "minimum": 754.482422,
-    "median": 764.777159,
-    "interquartileRange": 13.29848400000003,
-    "minimumOverMedian": 0.9865389062959712,
+    "minimum": 746.942071,
+    "median": 759.109512,
+    "interquartileRange": 17.62595299999998,
+    "minimumOverMedian": 0.9839714286177987,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     754.482422
+     746.942071
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.01738870446574102,
+    "withinRunSpread": 0.023219249293242924,
     "noisy": false
    },
-   "peakResidentBytes": 17317888,
-   "substepsPerSecond": 1325411.9258990502,
-   "nodeStepsPerSecond": 1325411.9258990502,
-   "speedUp": 0.21920772595547625,
-   "efficiency": 0.05480193148886906
+   "peakResidentBytes": 17203200,
+   "substepsPerSecond": 1338791.9074650703,
+   "nodeStepsPerSecond": 1338791.9074650703,
+   "speedUp": 0.21771527446872113,
+   "efficiency": 0.05442881861718028
   },
   {
    "problem": "scaling/graphScalability",
@@ -3522,38 +3567,38 @@
    "backend": "partitioned",
    "workers": 4,
    "wall": {
-    "minimum": 541.6500829998404,
-    "median": 543.222415999975,
-    "interquartileRange": 1.7244170000776649,
-    "minimumOverMedian": 0.9971055447017216,
+    "minimum": 539.0438339998946,
+    "median": 540.1169999998529,
+    "interquartileRange": 1.911250000121072,
+    "minimumOverMedian": 0.9980130860536539,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     541.6500829998404
+     539.0438339998946
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0031744216536118497,
+    "withinRunSpread": 0.0035385851586259877,
     "noisy": false
    },
    "compute": {
-    "minimum": 506.699991,
-    "median": 508.155742,
-    "interquartileRange": 1.4550380000000018,
-    "minimumOverMedian": 0.997135226703785,
+    "minimum": 507.612105,
+    "median": 508.496771,
+    "interquartileRange": 1.9409499999999866,
+    "minimumOverMedian": 0.9982602328068667,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     506.699991
+     507.612105
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.002863370183072736,
+    "withinRunSpread": 0.0038170350544860913,
     "noisy": false
    },
-   "peakResidentBytes": 17383424,
-   "substepsPerSecond": 1973554.4064771852,
-   "nodeStepsPerSecond": 1973554.4064771852,
-   "speedUp": 0.3264029582349055,
-   "efficiency": 0.08160073955872638
+   "peakResidentBytes": 17350656,
+   "substepsPerSecond": 1970008.18173948,
+   "nodeStepsPerSecond": 1970008.18173948,
+   "speedUp": 0.32036410558018513,
+   "efficiency": 0.08009102639504628
   },
   {
    "problem": "scaling/graphScalability",
@@ -3564,36 +3609,36 @@
    "backend": "serial",
    "workers": 1,
    "wall": {
-    "minimum": 480.2863330000546,
-    "median": 483.9917920001317,
-    "interquartileRange": 17.077833999879658,
-    "minimumOverMedian": 0.9923439631387879,
+    "minimum": 494.57433299999684,
+    "median": 494.7690410001669,
+    "interquartileRange": 2.460501000052318,
+    "minimumOverMedian": 0.9996064668885174,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     480.2863330000546
+     494.57433299999684
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.035285379384853315,
+    "withinRunSpread": 0.0049730294261711655,
     "noisy": false
    },
    "compute": {
-    "minimum": 455.52268,
-    "median": 457.27925,
-    "interquartileRange": 18.95219800000001,
-    "minimumOverMedian": 0.9961586492280154,
+    "minimum": 473.088591,
+    "median": 473.372927,
+    "interquartileRange": 2.2989370000000235,
+    "minimumOverMedian": 0.9993993403851759,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     455.52268
+     473.088591
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.041445567451398706,
+    "withinRunSpread": 0.0048565029153009075,
     "noisy": false
    },
-   "peakResidentBytes": 17252352,
-   "substepsPerSecond": 2195280.37550183,
-   "nodeStepsPerSecond": 2195280.37550183,
+   "peakResidentBytes": 17203200,
+   "substepsPerSecond": 2113769.0044188784,
+   "nodeStepsPerSecond": 2113769.0044188784,
    "speedUp": 1,
    "efficiency": 1
   },
@@ -3606,38 +3651,38 @@
    "backend": "threadPool",
    "workers": 4,
    "wall": {
-    "minimum": 3145.651000000071,
-    "median": 3169.1025419998914,
-    "interquartileRange": 79.51374900015071,
-    "minimumOverMedian": 0.9925999421953001,
+    "minimum": 3179.0717080000322,
+    "median": 3196.7729579999577,
+    "interquartileRange": 11.366876000072807,
+    "minimumOverMedian": 0.9944627753573716,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     3145.651000000071
+     3179.0717080000322
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.025090304888011866,
+    "withinRunSpread": 0.0035557345327346694,
     "noisy": false
    },
    "compute": {
-    "minimum": 3117.901393,
-    "median": 3141.47489,
-    "interquartileRange": 83.62086799999997,
-    "minimumOverMedian": 0.9924960415647315,
+    "minimum": 3154.755798,
+    "median": 3172.540462,
+    "interquartileRange": 11.558950000000095,
+    "minimumOverMedian": 0.9943941884388803,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     3117.901393
+     3154.755798
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.026618346772779702,
+    "withinRunSpread": 0.003643436589210031,
     "noisy": false
    },
    "peakResidentBytes": 17989632,
-   "substepsPerSecond": 320728.55230287265,
-   "nodeStepsPerSecond": 320728.55230287265,
-   "speedUp": 0.1460991296975247,
-   "efficiency": 0.036524782424381175
+   "substepsPerSecond": 316981.745666008,
+   "nodeStepsPerSecond": 316981.745666008,
+   "speedUp": 0.14996044742985207,
+   "efficiency": 0.03749011185746302
   },
   {
    "problem": "scaling/graphScalability",
@@ -3648,38 +3693,38 @@
    "backend": "partitioned",
    "workers": 4,
    "wall": {
-    "minimum": 1757.701916999882,
-    "median": 1778.576374999946,
-    "interquartileRange": 153.4560000000056,
-    "minimumOverMedian": 0.9882633895887296,
+    "minimum": 2014.5202500000596,
+    "median": 2027.5044589999598,
+    "interquartileRange": 5.382208000170067,
+    "minimumOverMedian": 0.993595965255581,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     1757.701916999882
+     2014.5202500000596
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.08628024197162197,
-    "noisy": true
+    "withinRunSpread": 0.0026545973678522863,
+    "noisy": false
    },
    "compute": {
-    "minimum": 1729.484804,
-    "median": 1751.297096,
-    "interquartileRange": 153.46243800000002,
-    "minimumOverMedian": 0.9875450647124239,
+    "minimum": 1990.309587,
+    "median": 2002.626811,
+    "interquartileRange": 12.70635799999991,
+    "minimumOverMedian": 0.993849466144993,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     1729.484804
+     1990.309587
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.08762787213575099,
-    "noisy": true
+    "withinRunSpread": 0.006344845644833379,
+    "noisy": false
    },
-   "peakResidentBytes": 18382848,
-   "substepsPerSecond": 578206.8727560788,
-   "nodeStepsPerSecond": 578206.8727560788,
-   "speedUp": 0.26338634427226804,
-   "efficiency": 0.06584658606806701
+   "peakResidentBytes": 18333696,
+   "substepsPerSecond": 502434.3984130143,
+   "nodeStepsPerSecond": 502434.3984130143,
+   "speedUp": 0.2376959816151456,
+   "efficiency": 0.0594239954037864
   },
   {
    "problem": "scaling/graphScalability",
@@ -3690,36 +3735,36 @@
    "backend": "serial",
    "workers": 1,
    "wall": {
-    "minimum": 286.88245900021866,
-    "median": 288.46945800003596,
-    "interquartileRange": 1.6280829997267574,
-    "minimumOverMedian": 0.9944985545061859,
+    "minimum": 287.3349589998834,
+    "median": 287.99666699999943,
+    "interquartileRange": 0.4622080000117421,
+    "minimumOverMedian": 0.997702376187166,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     286.88245900021866
+     287.3349589998834
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.005643866116760806,
+    "withinRunSpread": 0.0016049074623899833,
     "noisy": false
    },
    "compute": {
-    "minimum": 164.743085,
-    "median": 165.155853,
-    "interquartileRange": 0.8006719999999916,
-    "minimumOverMedian": 0.9975007364710229,
+    "minimum": 165.389835,
+    "median": 165.443633,
+    "interquartileRange": 0.11448899999999185,
+    "minimumOverMedian": 0.9996748258060798,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     164.743085
+     165.389835
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.004847978351696634,
+    "withinRunSpread": 0.0006920121247578735,
     "noisy": false
    },
-   "peakResidentBytes": 77250560,
-   "substepsPerSecond": 6070057.508028333,
-   "nodeStepsPerSecond": 6070057.508028333,
+   "peakResidentBytes": 77545472,
+   "substepsPerSecond": 6046320.803210185,
+   "nodeStepsPerSecond": 6046320.803210185,
    "speedUp": 1,
    "efficiency": 1
   },
@@ -3732,38 +3777,38 @@
    "backend": "threadPool",
    "workers": 4,
    "wall": {
-    "minimum": 731.5895000000019,
-    "median": 754.8090000001248,
-    "interquartileRange": 50.64500000001863,
-    "minimumOverMedian": 0.9692379131672793,
+    "minimum": 759.4035000000149,
+    "median": 786.5726659998763,
+    "interquartileRange": 26.678083000006154,
+    "minimumOverMedian": 0.9654587971661531,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     731.5895000000019
+     759.4035000000149
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.06709644426604645,
-    "noisy": true
+    "withinRunSpread": 0.03391687018019305,
+    "noisy": false
    },
    "compute": {
-    "minimum": 601.197135,
-    "median": 625.164413,
-    "interquartileRange": 50.40536600000007,
-    "minimumOverMedian": 0.9616624403091224,
+    "minimum": 627.32374,
+    "median": 655.353403,
+    "interquartileRange": 28.24403700000005,
+    "minimumOverMedian": 0.9572296979435996,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     601.197135
+     627.32374
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0806273756980471,
-    "noisy": true
+    "withinRunSpread": 0.04309741411383203,
+    "noisy": false
    },
-   "peakResidentBytes": 78774272,
-   "substepsPerSecond": 1663347.9133263,
-   "nodeStepsPerSecond": 1663347.9133263,
-   "speedUp": 0.27402506666968734,
-   "efficiency": 0.06850626666742184
+   "peakResidentBytes": 79069184,
+   "substepsPerSecond": 1594073.2611203268,
+   "nodeStepsPerSecond": 1594073.2611203268,
+   "speedUp": 0.26364351363460276,
+   "efficiency": 0.06591087840865069
   },
   {
    "problem": "scaling/graphScalability",
@@ -3774,38 +3819,38 @@
    "backend": "partitioned",
    "workers": 4,
    "wall": {
-    "minimum": 293.18070799997076,
-    "median": 294.49212499987334,
-    "interquartileRange": 2.1450000000186265,
-    "minimumOverMedian": 0.9955468520596157,
+    "minimum": 298.0724170000758,
+    "median": 299.86754100001417,
+    "interquartileRange": 0.4244590001180768,
+    "minimumOverMedian": 0.9940136101628343,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     293.18070799997076
+     298.0724170000758
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.007283726177803733,
+    "withinRunSpread": 0.001415488314282261,
     "noisy": false
    },
    "compute": {
-    "minimum": 168.400072,
-    "median": 168.537611,
-    "interquartileRange": 1.3920249999999896,
-    "minimumOverMedian": 0.9991839269633411,
+    "minimum": 169.660156,
+    "median": 171.73412,
+    "interquartileRange": 0.5470210000000009,
+    "minimumOverMedian": 0.9879234015931139,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     168.400072
+     169.660156
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.00825943237085513,
+    "withinRunSpread": 0.0031852784991124707,
     "noisy": false
    },
-   "peakResidentBytes": 78725120,
-   "substepsPerSecond": 5938239.7413701825,
-   "nodeStepsPerSecond": 5938239.7413701825,
-   "speedUp": 0.9782839344629259,
-   "efficiency": 0.24457098361573149
+   "peakResidentBytes": 78856192,
+   "substepsPerSecond": 5894135.8040481815,
+   "nodeStepsPerSecond": 5894135.8040481815,
+   "speedUp": 0.9748301480991212,
+   "efficiency": 0.2437075370247803
   },
   {
    "problem": "scaling/graphScalability",
@@ -3816,36 +3861,36 @@
    "backend": "serial",
    "workers": 1,
    "wall": {
-    "minimum": 574.2116670000833,
-    "median": 586.1798330000602,
-    "interquartileRange": 11.58683400019072,
-    "minimumOverMedian": 0.9795827742167041,
+    "minimum": 582.5869169998914,
+    "median": 598.3800419999752,
+    "interquartileRange": 0.42866800003685057,
+    "minimumOverMedian": 0.9736068653839152,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     574.2116670000833
+     582.5869169998914
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.01976668822072821,
+    "withinRunSpread": 0.0007163808448625837,
     "noisy": false
    },
    "compute": {
-    "minimum": 456.422655,
-    "median": 469.044582,
-    "interquartileRange": 10.94265299999995,
-    "minimumOverMedian": 0.9730901336794463,
+    "minimum": 464.67929,
+    "median": 479.926706,
+    "interquartileRange": 0.6428230000000212,
+    "minimumOverMedian": 0.9682296988073841,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     456.422655
+     464.67929
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.023329665067957122,
+    "withinRunSpread": 0.001339419107050111,
     "noisy": false
    },
-   "peakResidentBytes": 84590592,
-   "substepsPerSecond": 2190951.7177669457,
-   "nodeStepsPerSecond": 2190951.7177669457,
+   "peakResidentBytes": 84836352,
+   "substepsPerSecond": 2152021.8815863305,
+   "nodeStepsPerSecond": 2152021.8815863305,
    "speedUp": 1,
    "efficiency": 1
   },
@@ -3858,38 +3903,38 @@
    "backend": "threadPool",
    "workers": 4,
    "wall": {
-    "minimum": 2690.671375000151,
-    "median": 2737.3274999998976,
-    "interquartileRange": 152.52583399997093,
-    "minimumOverMedian": 0.9829555926356096,
+    "minimum": 2626.1203330000862,
+    "median": 2692.426332999952,
+    "interquartileRange": 81.41758300014772,
+    "minimumOverMedian": 0.975373142363384,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     2690.671375000151
+     2626.1203330000862
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.05572071080277265,
-    "noisy": true
+    "withinRunSpread": 0.030239483993395173,
+    "noisy": false
    },
    "compute": {
-    "minimum": 2567.801978,
-    "median": 2614.886055,
-    "interquartileRange": 153.55789699999968,
-    "minimumOverMedian": 0.981993832232204,
+    "minimum": 2505.895213,
+    "median": 2563.521264,
+    "interquartileRange": 78.4834609999998,
+    "minimumOverMedian": 0.977520743904389,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     2567.801978
+     2505.895213
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.05872450797860853,
-    "noisy": true
+    "withinRunSpread": 0.03061549053723777,
+    "noisy": false
    },
-   "peakResidentBytes": 85999616,
-   "substepsPerSecond": 389438.12979647145,
-   "nodeStepsPerSecond": 389438.12979647145,
-   "speedUp": 0.1777483851599401,
-   "efficiency": 0.044437096289985024
+   "peakResidentBytes": 86245376,
+   "substepsPerSecond": 399058.98491374793,
+   "nodeStepsPerSecond": 399058.98491374793,
+   "speedUp": 0.18543444577784107,
+   "efficiency": 0.04635861144446027
   },
   {
    "problem": "scaling/graphScalability",
@@ -3900,38 +3945,38 @@
    "backend": "partitioned",
    "workers": 4,
    "wall": {
-    "minimum": 762.1645839998964,
-    "median": 768.9565000000875,
-    "interquartileRange": 6.7320000000763685,
-    "minimumOverMedian": 0.9911673599219327,
+    "minimum": 748.9441670000087,
+    "median": 765.3024170000572,
+    "interquartileRange": 10.46841700002551,
+    "minimumOverMedian": 0.9786251165073124,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     762.1645839998964
+     748.9441670000087
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.008754721496047698,
+    "withinRunSpread": 0.01367879777651967,
     "noisy": false
    },
    "compute": {
-    "minimum": 638.349211,
-    "median": 646.683685,
-    "interquartileRange": 5.446811000000025,
-    "minimumOverMedian": 0.9871119773185557,
+    "minimum": 627.039132,
+    "median": 642.325081,
+    "interquartileRange": 10.951131000000032,
+    "minimumOverMedian": 0.9762021607871794,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     638.349211
+     627.039132
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.008422681948439793,
+    "withinRunSpread": 0.017049203470228546,
     "noisy": false
    },
-   "peakResidentBytes": 86081536,
-   "substepsPerSecond": 1566540.6689129598,
-   "nodeStepsPerSecond": 1566540.6689129598,
-   "speedUp": 0.7150046512707291,
-   "efficiency": 0.17875116281768227
+   "peakResidentBytes": 86130688,
+   "substepsPerSecond": 1594796.7981047793,
+   "nodeStepsPerSecond": 1594796.7981047793,
+   "speedUp": 0.7410690438376021,
+   "efficiency": 0.18526726095940052
   },
   {
    "problem": "scaling/graphScalability",
@@ -3942,36 +3987,36 @@
    "backend": "serial",
    "workers": 1,
    "wall": {
-    "minimum": 1325.2597920000553,
-    "median": 1328.971499999985,
-    "interquartileRange": 4.783166999928653,
-    "minimumOverMedian": 0.9972070823189738,
+    "minimum": 1342.7451249998994,
+    "median": 1353.0851670000702,
+    "interquartileRange": 1.334165999898687,
+    "minimumOverMedian": 0.9923581735633864,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     1325.2597920000553
+     1342.7451249998994
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.003599149417371785,
+    "withinRunSpread": 0.0009860177558938667,
     "noisy": false
    },
    "compute": {
-    "minimum": 252.700499,
-    "median": 252.947539,
-    "interquartileRange": 3.1467039999999997,
-    "minimumOverMedian": 0.9990233547992732,
+    "minimum": 247.711252,
+    "median": 248.985166,
+    "interquartileRange": 0.11921100000000706,
+    "minimumOverMedian": 0.9948835747106316,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     252.700499
+     247.711252
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.012440144752703048,
+    "withinRunSpread": 0.0004787875595769712,
     "noisy": false
    },
-   "peakResidentBytes": 685457408,
-   "substepsPerSecond": 3957253.7607058696,
-   "nodeStepsPerSecond": 3957253.7607058696,
+   "peakResidentBytes": 661815296,
+   "substepsPerSecond": 4036958.321134318,
+   "nodeStepsPerSecond": 4036958.321134318,
    "speedUp": 1,
    "efficiency": 1
   },
@@ -3984,38 +4029,38 @@
    "backend": "threadPool",
    "workers": 4,
    "wall": {
-    "minimum": 1857.4639580000658,
-    "median": 1860.840833999915,
-    "interquartileRange": 5.899167000083253,
-    "minimumOverMedian": 0.9981852956264988,
+    "minimum": 1868.9559579999186,
+    "median": 1902.0752499999944,
+    "interquartileRange": 25.329457000130787,
+    "minimumOverMedian": 0.982587811917496,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     1857.4639580000658
+     1868.9559579999186
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0031701620537866603,
+    "withinRunSpread": 0.013316748115055312,
     "noisy": false
    },
    "compute": {
-    "minimum": 746.390662,
-    "median": 751.53525,
-    "interquartileRange": 1.9794150000000172,
-    "minimumOverMedian": 0.9931545619450318,
+    "minimum": 737.170997,
+    "median": 763.141749,
+    "interquartileRange": 13.413377999999966,
+    "minimumOverMedian": 0.9659686394643835,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     746.390662
+     737.170997
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0026338285529521298,
+    "withinRunSpread": 0.017576522340150422,
     "noisy": false
    },
-   "peakResidentBytes": 690126848,
-   "substepsPerSecond": 1339780.9631224994,
-   "nodeStepsPerSecond": 1339780.9631224994,
-   "speedUp": 0.3385633179317562,
-   "efficiency": 0.08464082948293905
+   "peakResidentBytes": 668286976,
+   "substepsPerSecond": 1356537.3625245865,
+   "nodeStepsPerSecond": 1356537.3625245865,
+   "speedUp": 0.3360295684557432,
+   "efficiency": 0.0840073921139358
   },
   {
    "problem": "scaling/graphScalability",
@@ -4026,38 +4071,38 @@
    "backend": "partitioned",
    "workers": 4,
    "wall": {
-    "minimum": 1311.3108330001123,
-    "median": 1312.7301659998484,
-    "interquartileRange": 2.8990829999092966,
-    "minimumOverMedian": 0.9989187930341685,
+    "minimum": 1324.3421660000458,
+    "median": 1331.467749999836,
+    "interquartileRange": 7.961165999993682,
+    "minimumOverMedian": 0.9946483240019962,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     1311.3108330001123
+     1324.3421660000458
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0022084378610292645,
+    "withinRunSpread": 0.005979240578673169,
     "noisy": false
    },
    "compute": {
-    "minimum": 201.263083,
-    "median": 202.559154,
-    "interquartileRange": 1.1757460000000037,
-    "minimumOverMedian": 0.9936015184976532,
+    "minimum": 198.698632,
+    "median": 199.614625,
+    "interquartileRange": 0.7978279999999813,
+    "minimumOverMedian": 0.995411192942401,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     201.263083
+     198.698632
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.005804457496894975,
+    "withinRunSpread": 0.003996841413799121,
     "noisy": false
    },
-   "peakResidentBytes": 690601984,
-   "substepsPerSecond": 4968621.095802254,
-   "nodeStepsPerSecond": 4968621.095802254,
-   "speedUp": 1.2555730302511565,
-   "efficiency": 0.31389325756278913
+   "peakResidentBytes": 667500544,
+   "substepsPerSecond": 5032747.281319984,
+   "nodeStepsPerSecond": 5032747.281319984,
+   "speedUp": 1.2466681300553695,
+   "efficiency": 0.31166703251384237
   },
   {
    "problem": "scaling/graphScalability",
@@ -4068,36 +4113,36 @@
    "backend": "serial",
    "workers": 1,
    "wall": {
-    "minimum": 2070.1860829999205,
-    "median": 2086.7694580000825,
-    "interquartileRange": 66.14904199982993,
-    "minimumOverMedian": 0.9920530871598747,
+    "minimum": 2061.167208999861,
+    "median": 2141.955667000031,
+    "interquartileRange": 72.35112600005232,
+    "minimumOverMedian": 0.9622828524208812,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     2070.1860829999205
+     2061.167208999861
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.031699257311934126,
+    "withinRunSpread": 0.03377806885302415,
     "noisy": false
    },
    "compute": {
-    "minimum": 970.570961,
-    "median": 978.647325,
-    "interquartileRange": 69.97017200000005,
-    "minimumOverMedian": 0.9917474213706148,
+    "minimum": 939.766961,
+    "median": 1031.014375,
+    "interquartileRange": 82.07045500000004,
+    "minimumOverMedian": 0.9114974376569678,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     970.570961
+     939.766961
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.07149682036886991,
+    "withinRunSpread": 0.07960165928821317,
     "noisy": true
    },
-   "peakResidentBytes": 752271360,
-   "substepsPerSecond": 1030321.3677129579,
-   "nodeStepsPerSecond": 1030321.3677129579,
+   "peakResidentBytes": 728727552,
+   "substepsPerSecond": 1064093.5907513779,
+   "nodeStepsPerSecond": 1064093.5907513779,
    "speedUp": 1,
    "efficiency": 1
   },
@@ -4110,38 +4155,38 @@
    "backend": "threadPool",
    "workers": 4,
    "wall": {
-    "minimum": 4622.597291999962,
-    "median": 4717.9016669997945,
-    "interquartileRange": 52.684791000559926,
-    "minimumOverMedian": 0.9797994147130162,
+    "minimum": 4621.438708000118,
+    "median": 4699.338457999984,
+    "interquartileRange": 63.105791999958456,
+    "minimumOverMedian": 0.9834232518691536,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     4622.597291999962
+     4621.438708000118
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.011166996414756394,
+    "withinRunSpread": 0.013428654386987053,
     "noisy": false
    },
    "compute": {
-    "minimum": 3491.786458,
-    "median": 3588.035078,
-    "interquartileRange": 56.74259200000006,
-    "minimumOverMedian": 0.9731751173253163,
+    "minimum": 3475.433705,
+    "median": 3550.88604,
+    "interquartileRange": 49.13495299999977,
+    "minimumOverMedian": 0.9787511246066348,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     3491.786458
+     3475.433705
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.015814391656290283,
+    "withinRunSpread": 0.013837378177306915,
     "noisy": false
    },
-   "peakResidentBytes": 758185984,
-   "substepsPerSecond": 286386.356104025,
-   "nodeStepsPerSecond": 286386.356104025,
-   "speedUp": 0.27795828086117175,
-   "efficiency": 0.06948957021529294
+   "peakResidentBytes": 735313920,
+   "substepsPerSecond": 287733.8729152942,
+   "nodeStepsPerSecond": 287733.8729152942,
+   "speedUp": 0.27040278732636625,
+   "efficiency": 0.06760069683159156
   },
   {
    "problem": "scaling/graphScalability",
@@ -4152,38 +4197,38 @@
    "backend": "partitioned",
    "workers": 4,
    "wall": {
-    "minimum": 2073.175707999617,
-    "median": 2112.8401660001837,
-    "interquartileRange": 33.19108400028199,
-    "minimumOverMedian": 0.9812269481436187,
+    "minimum": 2091.1814589998685,
+    "median": 2117.0868749998044,
+    "interquartileRange": 9.84741699998267,
+    "minimumOverMedian": 0.987763649991955,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     2073.175707999617
+     2091.1814589998685
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.015709226156522767,
+    "withinRunSpread": 0.00465139957942613,
     "noisy": false
    },
    "compute": {
-    "minimum": 944.60292,
-    "median": 984.635873,
-    "interquartileRange": 37.762253999999984,
-    "minimumOverMedian": 0.9593423781341349,
+    "minimum": 939.019789,
+    "median": 967.510832,
+    "interquartileRange": 13.463334000000032,
+    "minimumOverMedian": 0.9705522232334034,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     944.60292
+     939.019789
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0383514911811465,
+    "withinRunSpread": 0.013915434902335058,
     "noisy": false
    },
-   "peakResidentBytes": 758644736,
-   "substepsPerSecond": 1058645.8911221658,
-   "nodeStepsPerSecond": 1058645.8911221658,
-   "speedUp": 1.0274909599051418,
-   "efficiency": 0.25687273997628546
+   "peakResidentBytes": 735084544,
+   "substepsPerSecond": 1064940.2831701133,
+   "nodeStepsPerSecond": 1064940.2831701133,
+   "speedUp": 1.000795693561257,
+   "efficiency": 0.25019892339031424
   },
   {
    "problem": "scaling/graphScalability",
@@ -4194,36 +4239,36 @@
    "backend": "serial",
    "workers": 1,
    "wall": {
-    "minimum": 15024.712834000122,
-    "median": 15284.576708000153,
-    "interquartileRange": 94.03541600052267,
-    "minimumOverMedian": 0.9829982943613993,
+    "minimum": 17030.88991600019,
+    "median": 17428.181583000114,
+    "interquartileRange": 24.20083300000988,
+    "minimumOverMedian": 0.9772040665798747,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     15024.712834000122
+     17030.88991600019
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.006152307505598325,
+    "withinRunSpread": 0.0013886034457901207,
     "noisy": false
    },
    "compute": {
-    "minimum": 280.813625,
-    "median": 284.031166,
-    "interquartileRange": 3.4406249999999545,
-    "minimumOverMedian": 0.9886718734239186,
+    "minimum": 276.259748,
+    "median": 280.536292,
+    "interquartileRange": 2.874711999999988,
+    "minimumOverMedian": 0.9847558261731071,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     280.813625
+     276.259748
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.01211354742669315,
+    "withinRunSpread": 0.01024720181301886,
     "noisy": false
    },
-   "peakResidentBytes": 3871047680,
-   "substepsPerSecond": 3561080.770208354,
-   "nodeStepsPerSecond": 3561080.770208354,
+   "peakResidentBytes": 3817373696,
+   "substepsPerSecond": 3619781.771465309,
+   "nodeStepsPerSecond": 3619781.771465309,
    "speedUp": 1,
    "efficiency": 1
   },
@@ -4236,38 +4281,38 @@
    "backend": "threadPool",
    "workers": 4,
    "wall": {
-    "minimum": 15862.153667000122,
-    "median": 16189.483957999852,
-    "interquartileRange": 679.3090830002911,
-    "minimumOverMedian": 0.9797813017481646,
+    "minimum": 18437.215624999953,
+    "median": 18482.858874999918,
+    "interquartileRange": 19.33358300034888,
+    "minimumOverMedian": 0.9975305091972703,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     15862.153667000122
+     18437.215624999953
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.04195989722480427,
+    "withinRunSpread": 0.0010460277347299155,
     "noisy": false
    },
    "compute": {
-    "minimum": 733.641667,
-    "median": 763.648209,
-    "interquartileRange": 88.80520999999999,
-    "minimumOverMedian": 0.9607063283245388,
+    "minimum": 798.354291,
+    "median": 811.754791,
+    "interquartileRange": 10.414626999999996,
+    "minimumOverMedian": 0.9834919360519057,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     733.641667
+     798.354291
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.1162907330278306,
-    "noisy": true
+    "withinRunSpread": 0.012829769673635343,
+    "noisy": false
    },
-   "peakResidentBytes": 4034265088,
-   "substepsPerSecond": 1363063.2568746945,
-   "nodeStepsPerSecond": 1363063.2568746945,
-   "speedUp": 0.38276673426728913,
-   "efficiency": 0.09569168356682228
+   "peakResidentBytes": 3642015744,
+   "substepsPerSecond": 1252576.7209786312,
+   "nodeStepsPerSecond": 1252576.7209786312,
+   "speedUp": 0.346036529288223,
+   "efficiency": 0.08650913232205575
   },
   {
    "problem": "scaling/graphScalability",
@@ -4278,38 +4323,38 @@
    "backend": "partitioned",
    "workers": 4,
    "wall": {
-    "minimum": 15395.49204199994,
-    "median": 15698.871000000276,
-    "interquartileRange": 137.71025000000373,
-    "minimumOverMedian": 0.9806751098215706,
+    "minimum": 17706.598959000083,
+    "median": 18012.30725000007,
+    "interquartileRange": 129.62375000002794,
+    "minimumOverMedian": 0.9830278105543648,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     15395.49204199994
+     17706.598959000083
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.008771984303839513,
+    "withinRunSpread": 0.007196399006575209,
     "noisy": false
    },
    "compute": {
-    "minimum": 271.572583,
-    "median": 274.884166,
-    "interquartileRange": 1.5286290000000236,
-    "minimumOverMedian": 0.9879528055464643,
+    "minimum": 273.023915,
+    "median": 275.375333,
+    "interquartileRange": 3.05433400000004,
+    "minimumOverMedian": 0.9914610434624512,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     271.572583
+     273.023915
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.005560993280347853,
+    "withinRunSpread": 0.011091530845284678,
     "noisy": false
    },
-   "peakResidentBytes": 3967352832,
-   "substepsPerSecond": 3682256.835182806,
-   "nodeStepsPerSecond": 3682256.835182806,
-   "speedUp": 1.0340278900687114,
-   "efficiency": 0.25850697251717786
+   "peakResidentBytes": 3641163776,
+   "substepsPerSecond": 3662682.8093062835,
+   "nodeStepsPerSecond": 3662682.8093062835,
+   "speedUp": 1.011851829902886,
+   "efficiency": 0.2529629574757215
   },
   {
    "problem": "scaling/graphScalability",
@@ -4320,36 +4365,36 @@
    "backend": "serial",
    "workers": 1,
    "wall": {
-    "minimum": 16745.249416999985,
-    "median": 16902.916665999684,
-    "interquartileRange": 356.58575000055134,
-    "minimumOverMedian": 0.9906721868115904,
+    "minimum": 18777.441124999896,
+    "median": 18850.50558399968,
+    "interquartileRange": 138.362959000282,
+    "minimumOverMedian": 0.9961240053390504,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     16745.249416999985
+     18777.441124999896
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.02109610767459001,
+    "withinRunSpread": 0.00734001315687387,
     "noisy": false
    },
    "compute": {
-    "minimum": 1113.058375,
-    "median": 1168.719542,
-    "interquartileRange": 3.3922909999998865,
-    "minimumOverMedian": 0.9523742309427389,
+    "minimum": 1148.331958,
+    "median": 1169.508457,
+    "interquartileRange": 16.27549900000008,
+    "minimumOverMedian": 0.9818928209768388,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     1113.058375
+     1148.331958
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0029025706151834725,
+    "withinRunSpread": 0.013916529549302852,
     "noisy": false
    },
-   "peakResidentBytes": 3464396800,
-   "substepsPerSecond": 898425.4756629453,
-   "nodeStepsPerSecond": 898425.4756629453,
+   "peakResidentBytes": 3611738112,
+   "substepsPerSecond": 870828.3288933773,
+   "nodeStepsPerSecond": 870828.3288933773,
    "speedUp": 1,
    "efficiency": 1
   },
@@ -4362,38 +4407,38 @@
    "backend": "threadPool",
    "workers": 4,
    "wall": {
-    "minimum": 20136.37616700027,
-    "median": 20433.38183300011,
-    "interquartileRange": 297.0622910000384,
-    "minimumOverMedian": 0.9854646837989309,
+    "minimum": 22112.556667000055,
+    "median": 22348.612124999985,
+    "interquartileRange": 332.4778339997865,
+    "minimumOverMedian": 0.9894375786433794,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     20136.37616700027
+     22112.556667000055
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.014538087401679145,
+    "withinRunSpread": 0.014876889541962406,
     "noisy": false
    },
    "compute": {
-    "minimum": 4043.034834,
-    "median": 4062.927459,
-    "interquartileRange": 18.118711000000076,
-    "minimumOverMedian": 0.9951038690203698,
+    "minimum": 3675.210002,
+    "median": 4039.780956,
+    "interquartileRange": 17.91058299999986,
+    "minimumOverMedian": 0.9097547718624375,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     4043.034834
+     3675.210002
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.0044595211661641624,
+    "withinRunSpread": 0.004433553005738725,
     "noisy": false
    },
-   "peakResidentBytes": 3312418816,
-   "substepsPerSecond": 247338.95231138638,
-   "nodeStepsPerSecond": 247338.95231138638,
-   "speedUp": 0.27530269233391425,
-   "efficiency": 0.06882567308347856
+   "peakResidentBytes": 3575382016,
+   "substepsPerSecond": 272093.2952010398,
+   "nodeStepsPerSecond": 272093.2952010398,
+   "speedUp": 0.312453426436882,
+   "efficiency": 0.0781133566092205
   },
   {
    "problem": "scaling/graphScalability",
@@ -4404,38 +4449,38 @@
    "backend": "partitioned",
    "workers": 4,
    "wall": {
-    "minimum": 17003.114957999904,
-    "median": 17434.07258399995,
-    "interquartileRange": 138.41612499998882,
-    "minimumOverMedian": 0.9752807254917846,
+    "minimum": 19242.39925000025,
+    "median": 19600.784208999947,
+    "interquartileRange": 214.91270800027996,
+    "minimumOverMedian": 0.9817157846758428,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     17003.114957999904
+     19242.39925000025
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.007939402817848749,
+    "withinRunSpread": 0.010964495384914247,
     "noisy": false
    },
    "compute": {
-    "minimum": 1252.395877,
-    "median": 1257.522752,
-    "interquartileRange": 31.026333000000022,
-    "minimumOverMedian": 0.99592303599132,
+    "minimum": 1259.474208,
+    "median": 1300.946249,
+    "interquartileRange": 9.55037399999992,
+    "minimumOverMedian": 0.9681216337478368,
     "runs": 5,
     "sessions": 1,
     "sessionMinimums": [
-     1252.395877
+     1259.474208
     ],
     "betweenSessionSpread": null,
-    "withinRunSpread": 0.024672581828563227,
+    "withinRunSpread": 0.007341098071762009,
     "noisy": false
    },
-   "peakResidentBytes": 3560898560,
-   "substepsPerSecond": 798469.5720936169,
-   "nodeStepsPerSecond": 798469.5720936169,
-   "speedUp": 0.8887432444014666,
-   "efficiency": 0.22218581110036664
+   "peakResidentBytes": 3331588096,
+   "substepsPerSecond": 793982.1186080215,
+   "nodeStepsPerSecond": 793982.1186080215,
+   "speedUp": 0.9117550408781375,
+   "efficiency": 0.22793876021953438
   }
  ],
  "statistic": "minimum over all runs of all combined sessions (those timed from the source commit); median and interquartile range over all runs; between-session spread of the session minimums; flagged noisy when a session's interquartile range exceeds 5 % of its median"

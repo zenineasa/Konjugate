@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { normalizeTabs, suggestTabs, tabsAbove } from '../src/twinTabs.mjs';
 import { normalizeTwinSetup } from '../src/twinSetup.mjs';
+import { twinOutline } from '../src/twinOutline.mjs';
 
 test('tabs are kept with their names and the signals there are, and nothing else', () => {
     assert.equal(normalizeTabs(undefined, ['a']), null);
@@ -22,7 +23,7 @@ const node = (id, subsystemId, readsHeater = false) => ({ id, name: `Node ${id}`
 const measured = (count, source = (index) => `s${index}`) => Array.from({ length: count }, (_, index) => ({ name: `m${index}`, source: source(index), role: 'output', target: { kind: 'state', id: (index + 1) * 10 } }));
 
 test('up to eight measured signals keep one column', () => {
-    assert.equal(suggestTabs({ document: { nodes: [] }, mapping: measured(tabsAbove) }), null);
+    assert.equal(suggestTabs({ outline: twinOutline({ nodes: [] }), mapping: measured(tabsAbove) }), null);
 });
 
 test('tabs come from the top-level subsystems, an input in each whose nodes read it', () => {
@@ -31,7 +32,7 @@ test('tabs come from the top-level subsystems, an input in each whose nodes read
         nodes: Array.from({ length: 10 }, (_, index) => node(index + 1, index < 4 ? 1 : index < 8 ? 3 : null, index === 0 ? 1 : index === 5 ? 2 : false))
     };
     const mapping = [...measured(10), { name: 'gas', role: 'input', target: { kind: 'parameter', id: 901 } }, { name: 'speed', role: 'input', target: { kind: 'parameter', id: 902 } }, { name: 'outdoor', role: 'input', target: { kind: 'parameter', id: 999 } }];
-    assert.deepEqual(suggestTabs({ document, mapping, projectName: 'Plant' }), [
+    assert.deepEqual(suggestTabs({ outline: twinOutline(document), mapping, projectName: 'Plant' }), [
         { name: 'Boiler', items: ['m0', 'm1', 'm2', 'm3', 'gas', 'outdoor'] },
         { name: 'Line', items: ['m4', 'm5', 'm6', 'm7', 'speed', 'outdoor'] },
         { name: 'Plant', items: ['m8', 'm9', 'outdoor'] }
@@ -41,7 +42,7 @@ test('tabs come from the top-level subsystems, an input in each whose nodes read
 test('without subsystems, from the first part of the source\'s paths that differs, and else one tab', () => {
     const document = { nodes: Array.from({ length: 12 }, (_, index) => node(index + 1)) };
     const byPath = measured(12, (index) => `plant/${index < 6 ? 'line1' : 'line2'}/sensor${index}`);
-    assert.deepEqual(suggestTabs({ document, mapping: [...byPath, { name: 'valve', source: 'plant/line2/valve', role: 'input', target: { kind: 'parameter', id: 1 } }] }).map(({ name, items }) => [name, items.length, items.includes('valve')]),
+    assert.deepEqual(suggestTabs({ outline: twinOutline(document), mapping: [...byPath, { name: 'valve', source: 'plant/line2/valve', role: 'input', target: { kind: 'parameter', id: 1 } }] }).map(({ name, items }) => [name, items.length, items.includes('valve')]),
         [['line1', 6, false], ['line2', 7, true]]);
-    assert.deepEqual(suggestTabs({ document, mapping: measured(12), projectName: 'House' }), [{ name: 'House', items: measured(12).map((entry) => entry.name) }]);
+    assert.deepEqual(suggestTabs({ outline: twinOutline(document), mapping: measured(12), projectName: 'House' }), [{ name: 'House', items: measured(12).map((entry) => entry.name) }]);
 });

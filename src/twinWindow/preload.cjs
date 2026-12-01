@@ -12,7 +12,8 @@ contextBridge.exposeInMainWorld('windowControls', Object.freeze({
 }));
 
 contextBridge.exposeInMainWorld('twin', Object.freeze({
-    // The project's model, its name, and the twin's saved setup, when the window opens and whenever the project window opens it again.
+    // The outline of the project's model and its revision (src/twinOutline.mjs), its name, and the twin's saved setup, when the window
+    // opens and whenever the project window opens it again. The model itself goes from the project window to the engine's side.
     onContext: (callback) => ipcRenderer.on('twinContext', (_event, context) => callback(context)),
     // The setup, handed to the project window to be kept with the project.
     saveSetup: (setup) => ipcRenderer.invoke('twinSaveSetup', setup),
@@ -22,10 +23,9 @@ contextBridge.exposeInMainWorld('twin', Object.freeze({
     // Asked of the project window: 'keepValues' (fitted or set values kept in the model, undoable there), 'scenarios',
     // 'keepScenario', 'renameScenario', 'deleteScenario'.
     askProject: (action, payload) => ipcRenderer.invoke('twinAskProject', action, payload),
-    // The project's model, changed in the project window.
-    onModelChanged: (callback) => ipcRenderer.on('twinModelChanged', (_event, documentText) => callback(documentText)),
-    // The engine's fit, for a refit on the latest window.
-    fit: (content, csv, config) => ipcRenderer.invoke('engineFit', content, csv, config),
+    // The project's model, changed in the project window: as text, its outline, its revision and what changed from the version the twin
+    // runs, in words ({ revision, outline, change }).
+    onModelChanged: (callback) => ipcRenderer.on('twinModelChanged', (_event, text) => callback(text)),
     // The simulated rig's model opened in the project window, for a demonstration; the window's context follows.
     openDemoModel: (variant) => ipcRenderer.invoke('twinOpenDemoModel', variant),
     // A step the project window's tutorial asks of this window ("Skip this step"), done as its buttons here do it.
@@ -37,17 +37,20 @@ contextBridge.exposeInMainWorld('twin', Object.freeze({
         save: (memory) => ipcRenderer.invoke('twinMemorySave', memory)
     }),
     liveTwin: Object.freeze({
+        // `settings.revision`: the model's, as this window was last told it; the model comes from the project window.
         start: (settings, source, projectPath) => ipcRenderer.invoke('liveTwinStart', settings, source, projectPath),
         stop: () => ipcRenderer.invoke('liveTwinStop'),
         onEvent: (callback) => ipcRenderer.on('liveTwinEvent', (_event, update) => callback(update)),
         listen: (url, seconds) => ipcRenderer.invoke('liveTwinListen', url, seconds),
         browseOpcUa: (url, security, trustServer) => ipcRenderer.invoke('liveTwinBrowseOpcUa', url, security, trustServer),
         demo: (variant) => ipcRenderer.invoke('liveTwinDemo', variant),
-        applyModel: (document) => ipcRenderer.invoke('liveTwinApplyModel', document),
+        // The project window's model, as it is now, applied to the twin from its latest move.
+        applyModel: () => ipcRenderer.invoke('liveTwinApplyModel'),
         applyLate: () => ipcRenderer.invoke('liveTwinApplyLate'),
         setAlert: (alertAt) => ipcRenderer.invoke('liveTwinSetAlert', alertAt),
         setFollow: (follow) => ipcRenderer.invoke('liveTwinSetFollow', follow),
-        refitPlan: () => ipcRenderer.invoke('liveTwinRefitPlan'),
+        // A refit over the latest window, planned and run by the main process: the values found, and what they were.
+        refit: () => ipcRenderer.invoke('liveTwinRefit'),
         applyRefit: (values, cycle) => ipcRenderer.invoke('liveTwinApplyRefit', values, cycle),
         detach: () => ipcRenderer.invoke('liveTwinDetach'),
         sandboxSetInput: (signal, value) => ipcRenderer.invoke('liveTwinSandboxSetInput', signal, value),

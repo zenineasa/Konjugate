@@ -65,7 +65,12 @@ export function latestReadings(observations, signal) {
 // shorter, so the comparison is not made against a model sampled more coarsely than the data.
 export function suggestedReplayTimeStep(document, observations, mapping) {
     const configuration = (document.runConfigurations ?? []).find((item) => item.id === document.activeRunConfigurationId) ?? document.runConfigurations?.[0];
-    let step = Number(configuration?.globalTimeStep) > 0 ? Number(configuration.globalTimeStep) : Infinity;
+    return replayTimeStep(Number(configuration?.globalTimeStep) > 0 ? Number(configuration.globalTimeStep) : null, observations, mapping);
+}
+
+// The same from the model's own step (null for none), as a twin's outline of the model gives it (src/twinOutline.mjs).
+export function replayTimeStep(modelStep, observations, mapping) {
+    let step = modelStep > 0 ? modelStep : Infinity;
     for (const entry of mapping) {
         if (entry.role !== 'output' || entry.stateId === null) continue;
         const times = latestReadings(observations, entry.signal).map((reading) => reading.time);

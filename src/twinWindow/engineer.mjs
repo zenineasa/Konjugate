@@ -6,10 +6,11 @@
 // measured signal, the parameters the estimator tracks, and the twin's timing take effect when it starts again.
 
 import { enhanceSelect } from './picker.mjs';
-import { $, $$, cleanError, dataClock, element, formatSpan, shown, tunableParameters, withValues } from './common.mjs';
-import { addEvent, baselineTakes, currentTwin, notYet } from './room.mjs';
-import { followableStates, forecastChoices, forecastLabels, parsePlan, planText, scoreSentence } from '../inputForecast.mjs';
-import { modelTimeStep, timingProblem } from '../twinSetup.mjs';
+import { $, $$, cleanError, dataClock, element, formatSpan, shown } from './common.mjs';
+import { withOutlineValues } from '../twinOutline.mjs';
+import { addEvent, currentTwin, notYet } from './room.mjs';
+import { followableStatesIn, forecastChoices, forecastLabels, parsePlan, planText, scoreSentence } from '../inputForecast.mjs';
+import { timingProblem } from '../twinSetup.mjs';
 
 let host = null;
 let on = false;
@@ -191,7 +192,7 @@ function renderInputForecasts(twin) {
         // one a signal measures, one an input sets, one in another unit, nor one with no unit that is no controller's output
         // (src/inputForecast.mjs, followableStates). With none, the choice says so and cannot be made; one kept from before that it
         // may not follow is shown, and said.
-        const states = followableStates(twin.baseline, { parameterId: input.target?.id, measured: twin.tiles.map((tile) => tile.target?.id), inputParameters: twin.inputs.map((other) => other.target?.id) });
+        const states = followableStatesIn(twin.outline, { parameterId: input.target?.id, measured: twin.tiles.map((tile) => tile.target?.id), inputParameters: twin.inputs.map((other) => other.target?.id) });
         const fitting = states.filter((candidate) => !candidate.why);
         const follow = element('select', { className: 'forecastState' });
         const options = (list) => list.map((candidate) => new Option(candidate.label, String(candidate.id)));
@@ -360,7 +361,7 @@ export function showTiming(twin) {
 // A time step longer than the one the model's own runs take, said: a stiff model (a motor's current, which settles in milliseconds)
 // can run away at a longer one, its values growing without end.
 function timingNote(twin, live) {
-    const own = modelTimeStep(twin.settings.document);
+    const own = twin.outline.timeStep;
     const longer = own && live.timeStep > own * (1 + 1e-9);
     $('#timingNote').className = longer ? 'status warning' : 'status';
     $('#timingNote').textContent = longer ? `The model's own runs step every ${formatSpan(own)}: a longer step can make a fast model run away. Shorten it if the twin's values grow without end.` : '';
@@ -383,7 +384,7 @@ function markDirty() {
 // ---- Tunable parameters ------------------------------------------------------------------------------------------------------------
 function renderTunable(twin) {
     const tracked = new Set(twin.settings.estimator?.parameters ?? []);
-    const parameters = tunableParameters(twin.settings.document);
+    const parameters = twin.outline.tunable;
     if (!parameters.length) {
         $('#tunableRows').replaceChildren(element('p', { className: 'hint', textContent: 'Nothing is marked tunable: in the project window, mark a parameter "Tunable" with bounds in its relationship\'s editor.' }));
         return;
@@ -449,9 +450,7 @@ async function keepInModel(twin, values) {
     } catch (error) {
         return `the model was left as it was: ${cleanError(error)}`;
     }
-    const model = withValues(twin.settings.document, values);
-    twin.settings = { ...twin.settings, document: model };
-    baselineTakes(model);
+    twin.outline = withOutlineValues(twin.outline, values);
     return 'kept in the model too (Undo in the project window takes it back)';
 }
 
@@ -463,29 +462,18 @@ async function runRefit() {
     $('#refitApply').hidden = true;
     $('#refitKeep').hidden = true;
     $('#refitStatus').className = 'status';
-    let plan;
-    try {
-        plan = await host.api.liveTwin.refitPlan();
-    } catch (error) {
-        $('#refitStatus').textContent = cleanError(error);
-        return;
-    }
-    refit = { running: true, plan };
+    refit = { running: true };
     refreshButtons(twin);
-    $('#refitStatus').textContent = `Refitting on the window from ${dataClock(plan.anchor)} to ${dataClock(plan.now)}…`;
+    $('#refitStatus').textContent = 'Refitting on the window the twin last moved on…';
     try {
-        const result = await host.api.fit(JSON.stringify(plan.document), plan.csv, { backend: 'nlopt-bobyqa', maxIterations: 400 });
-        if (!result.available) throw new Error('The native fitting engine is unavailable.');
-        const states = new Map(plan.document.nodes.flatMap((node) => (node.states ?? []).map((state) => [state.id, { node, state }])));
-        const parameters = new Map(tunableParametersOf(plan.document));
-        refit = { plan, report: result.report };
-        refit.rows = result.report.finalParameters.map((entry) => {
-            const state = states.get(entry.parameterId);
-            const parameter = parameters.get(entry.parameterId);
-            return state
-                ? `${state.node.name} · ${state.state.name} at ${dataClock(plan.anchor)}: ${shown(state.state.initialValue)} → ${shown(entry.value)}`
-                : `${parameter?.name ?? entry.parameterId}: ${shown(parameter?.value)} → ${shown(entry.value)}${parameter?.unit ? ` ${parameter.unit}` : ''}`;
-        });
+        // Planned and run by the main process, on the session's own model (docs/proposals/twinFollowedStates.md, "What the twin's window
+        // is given"): the values found come back, with what they were.
+        const found = await host.api.liveTwin.refit();
+        const plan = { anchor: found.anchor, now: found.now, cycle: found.cycle, tunable: found.tunable };
+        refit = { plan, report: { finalParameters: found.values } };
+        refit.rows = found.rows.map((row) => (row.kind === 'state'
+            ? `${row.label} at ${dataClock(plan.anchor)}: ${shown(row.from)} → ${shown(row.to)}`
+            : `${row.name}: ${shown(row.from)} → ${shown(row.to)}${row.unit ? ` ${row.unit}` : ''}`));
         $('#refitRows').replaceChildren(...refit.rows.map((text) => element('div', { textContent: text })));
         $('#refitStatus').className = 'status good';
         $('#refitStatus').textContent = 'Apply it to run the twin on from that window with these values.';
@@ -497,11 +485,6 @@ async function runRefit() {
         if (currentTwin() === twin) refreshButtons(twin);
     }
 }
-
-const tunableParametersOf = (model) => [
-    ...(model.sharedParameters ?? []), ...model.edges.flatMap((edge) => edge.parameters ?? []),
-    ...model.nodes.flatMap((node) => (node.sourceTerms ?? []).flatMap((term) => term.parameters ?? []))
-].map((parameter) => [parameter.id, parameter]);
 
 async function applyRefit(keep) {
     const twin = currentTwin();
@@ -619,7 +602,7 @@ function renderCorrections(twin) {
     document.getElementById('driftSearch').oninput = narrow;
     narrow();
     const tracked = new Set(live.untracked);
-    $('#trackRows').replaceChildren(...tunableParameters(twin.settings.document).map((parameter) => {
+    $('#trackRows').replaceChildren(...twin.outline.tunable.map((parameter) => {
         const box = element('input', { type: 'checkbox', checked: !tracked.has(parameter.parameterId) });
         box.dataset.parameterId = String(parameter.parameterId);
         box.addEventListener('change', () => markDirty());

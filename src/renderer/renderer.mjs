@@ -147,6 +147,7 @@ import { describeLoggerCsv, readLoggerCsv } from '../loggerCsv.mjs';
 import { formatDataLog } from '../dataLogFormat.mjs';
 import { fitPlanFromLog } from '../dataLogFit.mjs';
 import { draftScenario, modelFingerprint, normalizeScenarios, withScenario } from '../scenarios.mjs';
+import { describeChange, sameTwinModel, twinModel, twinOutline, withValues } from '../twinOutline.mjs';
 import { objectiveTemplate, objectiveTemplateIds, programBindingsProblem } from '../objectiveTemplates.mjs';
 import { mayTakeOfferedTour } from '../firstLaunchTour.mjs';
 import { clearInterfaceTimer, interfaceNow, setInterfaceTimer } from './interfaceClock.mjs';
@@ -13874,8 +13875,10 @@ $('#parameterTuningRunSettings').addEventListener('click', () => openRunDialog()
 async function openTwinWindow(log = null, { fresh = false } = {}) {
     if (activeResult) return false;
     twinModelMissed = false;
+    // The model's outline, not the model (docs/proposals/twinFollowedStates.md, "What the twin's window is given"): the model goes to the
+    // engine's side when the twin starts, asked of this window by the main process (twinRequestHandlers.twinModel).
     const opened = await window.engine.liveTwin.openWindow({
-        document: serializeProjectDocument(), projectName: $('.documentTitle').textContent, projectPath: currentProjectPath, setup: projectTwinSetup,
+        outline: twinOutline(serializeProjectDocument()), revision: twinRevision, projectName: $('.documentTitle').textContent, projectPath: currentProjectPath, setup: projectTwinSetup,
         // A demonstration's model, opened as it ships and not saved as the person's own: picked again, it is opened afresh.
         demonstration: demonstrationProject,
         // Opened afresh (a demonstration picked again): the twin starts from this setup, not from the one it had.
@@ -14032,7 +14035,19 @@ window.__debugTwinGlow = () => twinGlowing.map((label) => label.textContent.trim
 // What the twin window asks of this one (src/twinWindow/): values kept in the model, as an undoable edit here, and the project's
 // scenarios, kept, renamed and deleted. A change to the scenarios is unsaved work in the project, as one made here is.
 const twinRequestHandlers = {
-    keepValues: async (values) => applyFittedValues(values),
+    // Kept in the model: the version the twin runs has them too, so the change they make is not offered back to it.
+    keepValues: async (values) => {
+        const outcome = await applyFittedValues(values);
+        if (twinRuns) twinRuns = withValues(twinRuns, values);
+        return outcome;
+    },
+    // Asked by the main process only, as the twin starts or a change is applied: the model, as text, for the engine's side; it becomes
+    // the version the twin runs, which a change is said against.
+    twinModel: () => {
+        const document = serializeProjectDocument();
+        twinRuns = twinModel(document);
+        return { text: JSON.stringify(document), revision: twinRevision };
+    },
     // What is pointed at in the twin window glows here (docs/proposals/twinFollowedStates.md, "The node glows"): not a selection, not
     // an edit and not saved. Says how many things glow.
     glow: (request) => glowForTwin(request),
@@ -14042,8 +14057,11 @@ const twinRequestHandlers = {
         const fingerprint = modelFingerprint(serializeProjectDocument());
         return projectScenarios.map((scenario) => ({ ...scenario, modelChanged: Boolean(scenario.modelFingerprint && scenario.modelFingerprint !== fingerprint) }));
     },
+    // Tried with the version the twin runs: the model as it is here, unless it has changed since (then the scenario says so).
     keepScenario: (draft) => {
-        const scenario = draftScenario({ id: crypto.randomUUID(), ...draft });
+        const document = serializeProjectDocument();
+        const tried = !twinRuns || sameTwinModel(twinRuns, document) ? document : twinRuns;
+        const scenario = draftScenario({ id: crypto.randomUUID(), ...draft, document: tried });
         if (!scenario) return { kept: false };
         const { scenarios, dropped } = withScenario(projectScenarios, scenario);
         projectScenarios = scenarios;
@@ -14077,18 +14095,24 @@ window.engine.liveTwin?.onRequest?.(async ({ id, action, payload }) => {
         window.engine.liveTwin.reply(id, null, error.message);
     }
 });
-// The model, handed to the twin window, when one is open, whenever it changes here (after a moment's quiet), for the twin to
-// apply when asked. Handed over as text: the bridge to the other process copies an object value by value, which for a large
-// model (a robot with contact, 44 MB) held this window for half a minute at every change, a twin window open or not.
+// The model's outline, handed to the twin window, when one is open, whenever the model changes here (after a moment's quiet), with
+// what changed from the version the twin runs, in words, and the model's revision, which the twin window gives back when it starts
+// and applies a change (src/twinOutline.mjs). The model itself goes to the engine's side then, asked of this window as text.
+// Handed over as text: the bridge to the other process copies an object value by value, slowly for a large one.
 let twinModelTimer = null;
 let twinModelSends = 0;
+let twinRevision = 0;
+let twinRuns = null; // The version the twin runs (twinModel), as it was taken from here, with values kept from the twin since.
 function sendTwinModel() {
     twinModelMissed = !twinWindowOpen;
     if (!twinWindowOpen) return;
     twinModelSends += 1;
-    window.engine.liveTwin.modelChanged(JSON.stringify(serializeProjectDocument()));
+    const document = serializeProjectDocument();
+    const change = twinRuns && !sameTwinModel(twinRuns, document) ? describeChange(twinRuns, document) : null;
+    window.engine.liveTwin.modelChanged(JSON.stringify({ revision: twinRevision, outline: twinOutline(document), change }));
 }
 documentController.subscribe(() => {
+    twinRevision += 1;
     if (!window.engine.liveTwin?.modelChanged) return;
     clearTimeout(twinModelTimer);
     twinModelTimer = setTimeout(sendTwinModel, 400);

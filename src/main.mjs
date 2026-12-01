@@ -58,6 +58,7 @@ import { guideKindSuffix } from './exampleGuide/guideKind.mjs';
 import { auxiliaryWindowPresentation, auxiliaryWindowBounds } from './windowLifecycle.mjs';
 import { parseKjtPathFromArgv } from './fileAssociation.mjs';
 import { LiveTwin } from './liveTwinHost.mjs';
+import { describeRefit } from './twinOutline.mjs';
 import { listenToBroker } from './mqttSource.mjs';
 import { PushServiceHost } from './pushServiceHost.mjs';
 import { pushCliUsage, runPushCli } from './pushCli.mjs';
@@ -1005,13 +1006,24 @@ ipcMain.handle('twinSaveSetup', (event, setup) => {
     return true;
 });
 // What the twin window asks of the project window that owns it, and its answer: values kept in the model (an undoable edit there),
-// scenarios kept, renamed or deleted. Each request has its own id; one the project window does not answer in a minute fails.
+// scenarios kept, renamed or deleted. Each request has its own id; one the project window does not answer in a minute fails (unless
+// `waits`, as choosing on the canvas, which takes as long as the person does).
 const twinRequests = new Map();
 let twinRequestCount = 0;
+function askProjectWindow(projectWindow, action, payload = null, { waits = false } = {}) {
+    const id = ++twinRequestCount;
+    return new Promise((resolve, reject) => {
+        const timer = waits ? null : setTimeout(() => { twinRequests.delete(id); reject(new Error('The project window did not answer.')); }, 60000);
+        twinRequests.set(id, { resolve, reject, timer, owner: projectWindow.webContents.id });
+        projectWindow.webContents.send('twinRequest', { id, action, payload });
+    });
+}
+// Asked of the project window by the main process only: the model as text, for the engine's side.
+const projectOnlyRequests = new Set(['twinModel']);
 ipcMain.handle('twinAskProject', (event, action, payload) => {
     const projectWindow = projectWindowForAuxSender(event, 'twinWindow');
     if (!projectWindow || projectWindow.isDestroyed()) throw new Error('This twin\'s project window has closed.');
-    const id = ++twinRequestCount;
+    if (projectOnlyRequests.has(action)) throw new Error(`The twin window cannot ask for ${action}.`);
     if (action === 'showInModel' || action === 'pickStates') {
         if (projectWindow.isMinimized()) projectWindow.restore();
         projectWindow.show();
@@ -1020,11 +1032,7 @@ ipcMain.handle('twinAskProject', (event, action, payload) => {
     // Choosing on the canvas takes as long as the person does; and the twin window comes back once it is done.
     const picking = action === 'pickStates';
     const twinWindow = BrowserWindow.fromWebContents(event.sender);
-    const answer = new Promise((resolve, reject) => {
-        const timer = picking ? null : setTimeout(() => { twinRequests.delete(id); reject(new Error('The project window did not answer.')); }, 60000);
-        twinRequests.set(id, { resolve, reject, timer, owner: projectWindow.webContents.id });
-        projectWindow.webContents.send('twinRequest', { id, action, payload });
-    });
+    const answer = askProjectWindow(projectWindow, action, payload, { waits: picking });
     if (picking) answer.finally(() => { if (twinWindow && !twinWindow.isDestroyed()) { twinWindow.show(); twinWindow.focus(); } }).catch(() => {});
     return answer;
 });
@@ -1036,7 +1044,25 @@ ipcMain.on('twinReply', (event, id, result, error) => {
     if (error) request.reject(new Error(error));
     else request.resolve(result);
 });
-// The project's model, changed in the project window: handed to its twin window, which offers to apply it to the running twin.
+// The model a twin window's twin is to run, asked of its project window as text, which also keeps a record of it as the version the
+// twin runs (docs/proposals/twinFollowedStates.md, "What the twin's window is given"). `revision`: the model's, as the twin window was
+// last told it; when the model has changed since, the mapping is checked again, and a mapped state or input that has gone is said.
+async function modelForTwin(event, { revision = null, mapping = [] } = {}) {
+    const projectWindow = projectWindowForAuxSender(event, 'twinWindow');
+    if (!projectWindow || projectWindow.isDestroyed()) throw new Error('This twin\'s project window has closed.');
+    const answer = await askProjectWindow(projectWindow, 'twinModel');
+    const document = JSON.parse(answer.text);
+    if (revision !== null && answer.revision !== revision) {
+        const states = new Set((document.nodes ?? []).flatMap((node) => (node.states ?? []).map((state) => state.id)));
+        const shared = new Set((document.sharedParameters ?? []).map((parameter) => parameter.id));
+        const gone = mapping.filter((entry) => (entry.role === 'output' ? !states.has(entry.stateId) : entry.role === 'input' && entry.parameterId !== null && !shared.has(entry.parameterId)));
+        if (gone.length) throw new Error(`The model changed in the project window just now, and ${gone.length === 1 ? 'a state or input a signal is matched to is' : `${gone.length} states or inputs signals are matched to are`} no longer in it. Check the mapping, and start again.`);
+    }
+    return document;
+}
+
+// The project's model, changed in the project window: its outline handed to its twin window, with what changed from the version the twin
+// runs, in words, and its revision (src/twinOutline.mjs). The model itself goes to the engine's side when it is applied (modelForTwin).
 ipcMain.on('twinModelChanged', (event, documentText) => {
     const twinWindow = projectWindowState.get(getWindowFromEvent(event))?.twinWindow;
     if (twinWindow && !twinWindow.isDestroyed()) twinWindow.webContents.send('twinModelChanged', documentText);
@@ -4121,8 +4147,9 @@ ipcMain.handle('engineInfer', async (event, csvContent, config) => {
 
 // A fit reports after every simulation, which for a quick model is many a second: they are handed to the window in batches, so
 // the plot gets every point without a message for each. `engineFitStop` asks the running fit to end now and report the best it found.
-ipcMain.handle('engineFit', async (event, content, csvContent, config) => {
-    const owner = event.sender;
+ipcMain.handle('engineFit', async (event, content, csvContent, config) => runFit(event.sender, content, csvContent, config));
+// A fit for a window (its progress sent to it), stopped if the window goes.
+async function runFit(owner, content, csvContent, config) {
     const active = { owner, controller: new AbortController(), completion: null, requestStop: null };
     activeFittingOperations.add(active);
     let batch = [];
@@ -4148,7 +4175,7 @@ ipcMain.handle('engineFit', async (event, content, csvContent, config) => {
         flush();
         activeFittingOperations.delete(active);
     }
-});
+}
 ipcMain.handle('engineCheckObjective', async (event, objective) => checkObjectiveWithEngine(objective, await engineOptions()));
 
 // The code editor's Test for a tuning objective written as a program (src/objectiveTest.mjs): the program run once on the trial the
@@ -4398,6 +4425,11 @@ ipcMain.handle('liveTwinReadRecord', async (event, names, options) => await twin
 
 ipcMain.handle('liveTwinStart', async (event, settings, source, projectPath = null) => {
     const owner = event.sender;
+    // A twin window gives the revision of the model it was told of, not the model: that comes from its project window, as text.
+    if (!settings.document && projectWindowForAuxSender(event, 'twinWindow')) {
+        const { revision = null, ...rest } = settings;
+        settings = { ...rest, document: await modelForTwin(event, { revision, mapping: rest.mapping ?? [] }) };
+    }
     await liveTwins.get(owner.id)?.stop();
     await closeTwinRecord(owner.id);
     if (source.kind === 'push' && !pushServiceHost().state().listening) throw new Error('The push service is not listening: start it in Settings › Push service.');
@@ -4422,9 +4454,21 @@ ipcMain.handle('liveTwinStop', async (event) => {
     return true;
 });
 ipcMain.handle('liveTwinDetach', async (event) => liveTwinFor(event).detach());
-ipcMain.handle('liveTwinRefitPlan', async (event) => liveTwinFor(event).refitPlan());
+// A refit over the latest window, planned and run here (docs/proposals/twinFollowedStates.md, "What the twin's window is given"): the
+// window is given the values found, what they were, and the move to apply them from.
+ipcMain.handle('liveTwinRefit', async (event) => {
+    const plan = liveTwinFor(event).refitPlan();
+    const result = await runFit(event.sender, JSON.stringify(plan.document), plan.csv, { backend: 'nlopt-bobyqa', maxIterations: 400 });
+    if (!result.available) throw new Error('The native fitting engine is unavailable.');
+    const values = result.report.finalParameters;
+    return { anchor: plan.anchor, now: plan.now, cycle: plan.cycle, tunable: plan.tunable, values, rows: describeRefit(plan.document, values) };
+});
 ipcMain.handle('liveTwinApplyRefit', async (event, values, cycle) => liveTwinFor(event).applyRefit(values, cycle));
-ipcMain.handle('liveTwinApplyModel', async (event, document) => liveTwinFor(event).applyModel(document));
+// A change to the model applied: the model from the project window, as it is now.
+ipcMain.handle('liveTwinApplyModel', async (event) => {
+    const twin = liveTwinFor(event);
+    return twin.applyModel(await modelForTwin(event));
+});
 ipcMain.handle('liveTwinApplyLate', async (event) => liveTwinFor(event).applyLate());
 ipcMain.handle('liveTwinSetFollow', async (event, follow) => liveTwinFor(event).setFollow(follow));
 ipcMain.handle('liveTwinSetAlert', async (event, alertAt) => liveTwinFor(event).setAlert(alertAt));

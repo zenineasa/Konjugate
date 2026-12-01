@@ -10,7 +10,7 @@ status: draft
 
 # What a live twin follows and shows
 
-**Status: proposed 1 December 2026; step 2 of [Order of work](#order-of-work), the session made lean, is built, and of step 4 the record, with the window drawing long ago from it and the session holding its last moves only, and the setting for readings that come late. Step 1 is measured, the window in part ([What was measured](#what-was-measured)), and step 3 is built: the states reported are the measured ones, those followed and those the twin needs, chosen in the setup's fourth step and in the room. So are step 5, the new room ([What was built of the new room](#what-was-built-of-the-new-room)), and steps 6 and 8, the picker and the glow ([What was built of the picker and the glow](#what-was-built-of-the-picker-and-the-glow)). Step 7, the model straight to the engine, is not. It adds two steps after the three of [The twin's control room](controlRoom.md), which keep their purpose, and tabs to the room. A twin of a few signals and states works as it does now, but for one line in its setup. The window's look changes for every twin.**
+**Status: proposed 1 December 2026; step 2 of [Order of work](#order-of-work), the session made lean, is built, and of step 4 the record, with the window drawing long ago from it and the session holding its last moves only, and the setting for readings that come late. Step 1 is measured, the window in part ([What was measured](#what-was-measured)), and step 3 is built: the states reported are the measured ones, those followed and those the twin needs, chosen in the setup's fourth step and in the room. So are step 5, the new room ([What was built of the new room](#what-was-built-of-the-new-room)), steps 6 and 8, the picker and the glow ([What was built of the picker and the glow](#what-was-built-of-the-picker-and-the-glow)), and step 7, the model straight to the engine ([What was built of the model's way to the engine](#what-was-built-of-the-models-way-to-the-engine)). It adds two steps after the three of [The twin's control room](controlRoom.md), which keep their purpose, and tabs to the room. A twin of a few signals and states works as it does now, but for one line in its setup. The window's look changes for every twin.**
 
 ## Why
 
@@ -412,6 +412,18 @@ Steps 6 and 8, on 1 December 2026:
 
 Not built: the picker for a tab's contents (arranging keeps its boxes), **Follow more here** on a strip, and **Go inside** offered on a box that glows.
 
+### What was built of the model's way to the engine
+
+Step 7, on 1 December 2026:
+
+- **The outline** ([twinOutline.mjs](../../src/twinOutline.mjs)) is what the window is given in place of the model: the states and shared parameters signals are matched to, each state's node and subsystems, the states each input sets, the outermost subsystem of each node that reads a shared parameter, the shared parameters' values and controls, the controllers' outputs, the tunable parameters with their bounds, and the model's own time step. The rules that read it are the model's own, given the outline: what may be followed ([twinSetup.mjs](../../src/twinSetup.mjs), `statesWithoutSensorIn`), what an input's forecast may follow ([inputForecast.mjs](../../src/inputForecast.mjs), `followableStatesIn`), matching, tabs and the time step. [twinOutline.test.mjs](../../tests/twinOutline.test.mjs) checks that the outline answers as the model does for the three twins the app ships.
+- **A change** is said in words in the project window, against a record of the version the twin runs (`twinModel`), taken when the main process asks for the model and given the values kept from the twin since; a value kept from the twin is so not offered back as a change. The window is sent the outline, the words and the revision, a count of the model's changes.
+- **Starting and Apply** send the revision; the main process asks the project window for the model as text (`modelForTwin` in [main.mjs](../../src/main.mjs)), which the twin window cannot ask for itself. A model changed since the revision the window gave has its mapping checked again before the twin starts, and a mapped state or input that has gone is said; on Apply, the session refuses such a change as before.
+- **A refit** is planned and run in the main process on the session's own model, and the window is given the values found and what they were (`describeRefit`).
+- **A scenario kept** is fingerprinted in the project window: with the model there as the twin runs it, or else with its record of the version the twin runs, so that the scenario says the model has changed since. The proposal had the session hold it; the project window's record serves as well and keeps the model off the bridge.
+
+The model still goes through the bridge as text once when the twin starts and once for each change applied, and the outline once for each change, after a moment's quiet, while the twin's window is open.
+
 ## Order of work
 
 Each step is of use by itself.
@@ -422,7 +434,7 @@ Each step is of use by itself.
 4. **The record on disk** (built), which is step 6 of [its own proposal](growingResults.md#order-of-work).
 5. **The new room** (built, but for what is listed under [What was built of the new room](#what-was-built-of-the-new-room)), built at once, since step 1 found the window the slow part: the drawing (only what is in view, at most once a frame, a move's points added to a plot, rows changed in place, what is drawn asked of the record and thinned), the look (the shared parts and colours, the room's frame, cards and time bar, then the setup) and tabs (the Overview, the counts and **Show**, then step 5 and arranging, then a followed state as a strip). Measured when built, and improved from there.
 6. **The picker** everywhere, and step 1's counts and search (built, but for what is listed under [What was built of the picker and the glow](#what-was-built-of-the-picker-and-the-glow)).
-7. **The model straight to the engine**, the refit and scenarios with it.
+7. **The model straight to the engine**, the refit and scenarios with it (built, as above).
 8. **The glow, Show in model and Pick on the canvas** (built, as above).
 
 Steps 2 to 7 are measured again against step 1's numbers.

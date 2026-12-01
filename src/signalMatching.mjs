@@ -6,6 +6,7 @@
 //
 //   suggestMapping(signals, document, { memory })   one suggestion per signal, each model quantity used once
 //   rememberMapping(memory, mapping, document)       the memory with these confirmed matches added
+// `document` the model, or a twin's outline of it (src/twinOutline.mjs), which carries its candidates.
 //
 // signals: [{ id, name, unit, values, role }]: `name` as the source calls it (a tag, a topic, a column), `unit` as the source gives
 // it, `values` a few recent readings (for plausibility and behaviour), `role` when the source declares it (a Konjugate data log says
@@ -274,7 +275,7 @@ function judge(signal, words, candidate) {
 // alternatives: the next best, each { target, confidence } }. Each model quantity is suggested for one signal at most, the most
 // confident pairs first. A suggestion below `floor` is left as no match. memory: what rememberMapping keeps.
 export function suggestMapping(signals, document, { memory = {}, floor = 0.35 } = {}) {
-    const candidates = mappingCandidates(document);
+    const candidates = document.candidates ?? mappingCandidates(document);
     const findByLabel = (entry) => candidates.find((candidate) => candidate.kind === entry.kind && (candidate.label === entry.label || candidate.symbol === entry.symbol));
     const options = signals.map((signal) => {
         const words = nameWords(signal.name);
@@ -314,7 +315,7 @@ export function suggestMapping(signals, document, { memory = {}, floor = 0.35 } 
 // The memory with a mapping's confirmed matches added: by the signal's own name, the quantity it was matched to by its label and
 // symbol (ids differ from one project to another), and the conversion confirmed. mapping: [{ name, role, target, conversion }].
 export function rememberMapping(memory, mapping, document) {
-    const candidates = mappingCandidates(document);
+    const candidates = document.candidates ?? mappingCandidates(document);
     const next = { ...memory };
     for (const entry of mapping) {
         if (!entry.target) continue;

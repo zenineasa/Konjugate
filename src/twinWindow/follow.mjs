@@ -4,17 +4,17 @@
 // followThreshold of them are followed until a choice is made, and none past it. Chosen in the setup's fourth step and, while the twin runs,
 // from the room's **What the twin infers**; kept with the setup as `live.follow`. The twin computes every state either way.
 
-import { followedStateIds, followThreshold, statesWithoutSensor } from '../twinSetup.mjs';
+import { followedStateIds, followThreshold, statesWithoutSensorIn } from '../twinSetup.mjs';
 import { $ } from './common.mjs';
 
 // The most rows a list draws at once; the rest are found by searching.
 const mostRows = 200;
 
 // The states that may be followed: { id, label, unit, group }, in the model's order; `group` the subsystems a state's node is in, by
-// `groupOf(candidate)`, which the list is headed by.
-export function followCandidates(document, candidates, rows, groupOf = () => '') {
+// `groupOf(candidate)`, which the list is headed by. `outline`: the model's (src/twinOutline.mjs).
+export function followCandidates(outline, candidates, rows, groupOf = () => '') {
     const mapped = rows.filter((row) => row.target);
-    const ids = statesWithoutSensor(document, {
+    const ids = statesWithoutSensorIn(outline, {
         outputs: mapped.filter((row) => row.role === 'output' && row.target.kind === 'state').map((row) => row.target.id),
         inputs: mapped.filter((row) => row.role === 'input' && row.target.kind === 'parameter').map((row) => row.target.id)
     });

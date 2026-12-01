@@ -75,9 +75,17 @@ export const followThreshold = 30;
 // The model's states that have no sensor, in the model's order: every state but those measured (`outputs`, state ids) and those an input
 // sets outright (`inputs`, the shared parameters' ids), which are that input again. These are what a twin may follow besides.
 export function statesWithoutSensor(document, { outputs = [], inputs = [] } = {}) {
+    return withoutSensor(replayTargets(document).states.map((state) => state.stateId), statesSetByInputs(document, new Set(inputs)), outputs);
+}
+
+// The same of a twin's outline of the model (src/twinOutline.mjs), which says the states each input sets.
+export function statesWithoutSensorIn(outline, { outputs = [], inputs = [] } = {}) {
+    return withoutSensor(outline.states.map((state) => state.id), new Set(inputs.flatMap((id) => outline.setBy[id] ?? [])), outputs);
+}
+
+function withoutSensor(stateIds, givenByInputs, outputs) {
     const measured = new Set(outputs);
-    const givenByInputs = statesSetByInputs(document, new Set(inputs));
-    return replayTargets(document).states.map((state) => state.stateId).filter((stateId) => !measured.has(stateId) && !givenByInputs.has(stateId));
+    return stateIds.filter((stateId) => !measured.has(stateId) && !givenByInputs.has(stateId));
 }
 
 // Of those, the ones followed: the chosen ones (`follow`, a list of ids) when there is a choice, and else all of them up to followThreshold,

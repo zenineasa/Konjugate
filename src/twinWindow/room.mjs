@@ -6,11 +6,10 @@
 // the twin has made. "Try something" opens a sandbox from now, which never changes the twin, and keeps what was tried as a draft
 // scenario. A change to the model in the project window is offered to the engineer to apply.
 
-import { $, $$, ago, clock, cleanError, dataClock, dataTime, describeChange, element, formatSpan, plotLayout, plural, readable, sameTwinModel, shown, sparkline, stepOf, timingText, trendFloor, trendOf, valueAt } from './common.mjs';
+import { $, $$, ago, clock, cleanError, dataClock, dataTime, element, formatSpan, plotLayout, plural, readable, shown, sparkline, stepOf, timingText, trendFloor, trendOf, valueAt } from './common.mjs';
 import { engineerCycle, engineerOpened, engineerWaits, showEngineer, showTiming, engineerOn } from './engineer.mjs';
 import { liveRange } from '../inputBindings.mjs';
 import { forecastLabels } from '../inputForecast.mjs';
-import { modelTimeStep } from '../twinSetup.mjs';
 import { plotColors } from '../plotColors.mjs';
 import { arrangeTabs } from './tabs.mjs';
 import { createHumanInput } from '../renderer/humanInput.mjs';
@@ -104,7 +103,7 @@ export function initRoom(given) {
     $('#modelApply').addEventListener('click', () => applyModelChange());
     $('#modelDismiss').addEventListener('click', () => {
         if (!twin?.pending) return;
-        twin.dismissed = twin.pending;
+        twin.dismissed = twin.pending?.change ?? null;
         $('#modelBanner').hidden = true;
     });
     $('#trySomething').addEventListener('click', () => openSandbox());
@@ -171,8 +170,9 @@ export function openRoom(run) {
         olderWanted: new Map(), // name → { start, end }, to be read
         inferred: new Map(),    // stateId → { target, history: Map(time → value), spreads: Map(time → spread) }
         tracked: new Map(),     // parameterId → { name, unit, history: Map(time → value), spreads }
-        // The model the twin runs, as the project last had it when the twin took it; a change to it from the project window is offered.
-        baseline: settings.document, pending: null, dismissed: null,
+        // The outline of the model the twin runs (src/twinOutline.mjs), as the project window gave it when the twin took the model; a
+        // change to the model there is offered as `pending`, { revision, change }, `change` said in words by the project window.
+        outline: run.outline, pending: null, dismissed: null,
         sandbox: null, scenarios: []
     };
     twin.tab = twin.layout.tabs?.length ? 'overview' : null;
@@ -805,11 +805,7 @@ function triedInput(sandbox, signal) {
 }
 
 function parameterInfo(parameterId) {
-    const found = [
-        ...(twin.settings.document.sharedParameters ?? []),
-        ...(twin.settings.document.edges ?? []).flatMap((edge) => edge.parameters ?? []),
-        ...(twin.settings.document.nodes ?? []).flatMap((node) => (node.sourceTerms ?? []).flatMap((term) => term.parameters ?? []))
-    ].find((candidate) => candidate.id === parameterId);
+    const found = twin.outline.tunable.find((candidate) => candidate.parameterId === parameterId) ?? twin.outline.shared.find((candidate) => candidate.id === parameterId);
     return { name: found?.name ?? `Parameter ${parameterId}`, unit: found?.unit ?? '' };
 }
 
@@ -1319,7 +1315,7 @@ function cycleEvents(cycle, stats) {
         const shownAs = displayOf(tile?.target?.unit);
         const unit = shownAs.unit ? ` ${shownAs.unit}` : '';
         const value = Number.isFinite(runaway.value) ? `${Number(shownAs.at(runaway.value).toPrecision(3))}${unit}` : 'a value that is not a number';
-        const own = modelTimeStep(twin.settings.document);
+        const own = twin.outline.timeStep;
         const step = Number(twin.settings.timeStep);
         addEvent('bad', `The model ran away: ${tile?.target?.label ?? tile?.name ?? runaway.signal} reached ${value}, against a reading of ${Number(shownAs.at(runaway.reading).toPrecision(3))}${unit}`,
             own && step > own * (1 + 1e-9)
@@ -1516,45 +1512,35 @@ export function handleEvent(update) {
 }
 
 // ---- A change to the model in the project window -------------------------------------------------------------------------------
-export function modelChanged(model) {
+// { revision, change }: what changed from the version the twin runs, in words, or null where nothing it runs on has (a node moved,
+// a value kept from here), worked out in the project window (src/twinOutline.mjs).
+export function modelChanged({ revision, change }) {
     if (!twin?.running) return;
-    if (sameTwinModel(model, twin.baseline)) {
-        twin.baseline = model;
-        twin.pending = null;
-        refreshBanner();
-        return;
-    }
-    twin.pending = model;
+    twin.pending = change ? { revision, change } : null;
     refreshBanner();
 }
 
-// Values the twin and the model now both have (set or refitted here, and kept in the model): the model's next change is expected.
-export function baselineTakes(model) {
-    if (twin) twin.baseline = model;
-}
-
 function refreshBanner() {
-    if (!twin?.pending || twin.pending === twin.dismissed) {
+    if (!twin?.pending || twin.pending.change === twin.dismissed) {
         $('#modelBanner').hidden = true;
         return;
     }
     $('#modelBanner').hidden = false;
     const engineer = engineerOn();
-    $('#modelBannerText').textContent = `The model has changed in the project window: ${describeChange(twin.baseline, twin.pending)}.${engineer ? ' Applied, the twin starts again from its latest move with it.' : ' An engineer can apply it to the twin (Engineer).'}`;
+    $('#modelBannerText').textContent = `The model has changed in the project window: ${twin.pending.change}.${engineer ? ' Applied, the twin starts again from its latest move with it.' : ' An engineer can apply it to the twin (Engineer).'}`;
     $('#modelApply').hidden = !engineer;
 }
 
 async function applyModelChange() {
     if (!twin?.pending || !twin.running) return;
-    const model = twin.pending;
-    const said = describeChange(twin.baseline, model);
+    const said = twin.pending.change;
     $('#modelApply').disabled = true;
     $('#modelBannerText').textContent = 'Applying the change to the twin…';
     try {
-        const outcome = await host.api.liveTwin.applyModel(model);
+        // The model goes from the project window to the engine's side, as it is now.
+        const outcome = await host.api.liveTwin.applyModel();
         const takesEffect = Number.isFinite(outcome?.takesEffect) ? outcome.takesEffect : twin.cycles.at(-1).now;
-        twin.baseline = model;
-        twin.settings = { ...twin.settings, document: model };
+        twin.outline = host.outline() ?? twin.outline;
         twin.pending = null;
         addEvent('info', 'The model\'s change was applied to the twin', `${said}; the twin runs on with it from ${dataClock(takesEffect)} of data, its latest window run again with it${outcome.added.length ? `, ${plural(outcome.added.length, 'new state')} at ${outcome.added.length === 1 ? 'its' : 'their'} initial value${outcome.added.length === 1 ? '' : 's'}` : ''}`, takesEffect);
         engineerOpened(twin);
@@ -1593,7 +1579,7 @@ async function openSandbox() {
             if (!input.target?.symbol) return label;
             // A control bound to the input's parameter (by its symbol) moves this field, and while the sandbox follows the controls,
             // the input itself.
-            const shared = (twin.settings.document?.sharedParameters ?? []).find((parameter) => parameter.id === input.target.id);
+            const shared = twin.outline.shared.find((parameter) => parameter.id === input.target.id);
             const range = liveRange(shared ?? { value: Number(field.value) || 0 });
             field.addEventListener('input', () => steering.sliderMoved(input.signal));
             sandboxTargets.push({
@@ -1789,7 +1775,7 @@ export async function closeSandbox() {
         try {
             const kept = await host.askProject('keepScenario', {
                 logFileName: twin.run.logFileName ?? '', startedAt: sandbox.startedAt, ranFor: sandbox.ranFor,
-                settings: { window: twin.settings.window, stride: twin.settings.stride, horizon: twin.settings.horizon }, tried, document: twin.settings.document,
+                settings: { window: twin.settings.window, stride: twin.settings.stride, horizon: twin.settings.horizon }, tried,
                 inputs: Object.fromEntries(twin.inputs.map((input) => [input.signal, { name: input.target?.label.replace(/^Shared · /, '') ?? input.signal, unit: input.target?.unit ?? '' }]))
             });
             if (kept?.kept) addEvent('info', `What was tried is kept as a draft scenario, "${kept.name}"`, kept.dropped ? `the oldest, "${kept.dropped}", made room for it` : 'with the project', sandbox.startedAt);

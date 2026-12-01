@@ -7,13 +7,13 @@
 // are remembered across projects.
 
 import { readDataLog } from '../dataLog.mjs';
-import { defaultTolerance, latestReadings, suggestedReplayTimeStep } from '../dataLogReplay.mjs';
+import { defaultTolerance, latestReadings, replayTimeStep } from '../dataLogReplay.mjs';
 import { suggestSymbol } from '../csvImport.mjs';
 import { describeLoggerCsv, readLoggerCsv } from '../loggerCsv.mjs';
 import { readingNoise } from '../stateEstimator.mjs';
-import { mappingCandidates, rememberMapping, suggestMapping } from '../signalMatching.mjs';
+import { rememberMapping, suggestMapping } from '../signalMatching.mjs';
 import { forecastLabels } from '../inputForecast.mjs';
-import { defaultTiming, medianGap, modelTimeStep, normalizeTwinSetup, timingProblem, twinSessionMapping } from '../twinSetup.mjs';
+import { defaultTiming, medianGap, normalizeTwinSetup, timingProblem, twinSessionMapping } from '../twinSetup.mjs';
 import { unitConversion } from '../units.mjs';
 import { $, $$, cleanError, formatSpan, shown, sparkline, timingText } from './common.mjs';
 import { abandonRoom, addEvent, closeRoom, closeTileMenu, currentTwin, handleEvent, initRoom, modelChanged, openRoom, openTileMenu } from './room.mjs';
@@ -97,9 +97,9 @@ window.windowControls.onMaximizedChange((maximized) => {
 const largeModel = 40;
 
 function renderModel() {
-    const { document: model, projectName } = state.context;
+    const { outline, projectName } = state.context;
     $('#projectName').textContent = projectName ? `· ${projectName}` : '';
-    state.candidates = mappingCandidates(model);
+    state.candidates = outline.candidates;
     const states = state.candidates.filter((candidate) => candidate.kind === 'state');
     const parameters = state.candidates.filter((candidate) => candidate.kind === 'parameter');
     const chip = (candidate) => {
@@ -352,7 +352,7 @@ function twinNames(signals) {
 
 function offerSignals(signals) {
     state.signals = signals;
-    const suggestions = suggestMapping(signals, state.context.document, { memory: state.memory });
+    const suggestions = suggestMapping(signals, state.context.outline, { memory: state.memory });
     const names = twinNames(signals);
     const saved = state.saved?.source?.kind === state.source.kind ? state.saved.mapping : [];
     state.rows = signals.map((signal, index) => {
@@ -392,13 +392,16 @@ const subsystemsOf = (candidate) => whereIs(candidate).split(' › ').slice(0, -
 
 // Where a model quantity is, for the picker's groups: a state under its subsystems and node, a shared parameter under Shared parameters.
 function whereIs(candidate) {
-    const model = state.context.document;
     if (candidate.kind !== 'state') return 'Shared parameters';
-    const node = model.nodes.find((item) => (item.states ?? []).some((own) => own.id === candidate.id));
-    const subsystems = new Map((model.subsystems ?? []).map((subsystem) => [subsystem.id, subsystem]));
-    const path = [];
-    for (let at = subsystems.get(node?.subsystemId), seen = 0; at && seen < 50; at = subsystems.get(at.parentSubsystemId), seen += 1) path.unshift(at.name);
-    return [...path, node?.name ?? node?.title ?? 'Model'].join(' › ');
+    const place = placeOf(candidate.id);
+    return [...(place?.path ?? []), place?.node ?? 'Model'].join(' › ');
+}
+// A state's node and subsystems, from the outline (src/twinOutline.mjs), looked up by its id.
+let places = { outline: null, byId: new Map() };
+function placeOf(stateId) {
+    const { outline } = state.context;
+    if (places.outline !== outline) places = { outline, byId: new Map(outline.states.map((entry) => [entry.id, entry])) };
+    return places.byId.get(stateId);
 }
 
 // ---- The steps on the left (as Settings lists its pages) -----------------------------------------------------------------------------
@@ -486,7 +489,7 @@ const pickOnCanvas = (candidates, chosen) => api.askProject('pickStates', { cand
 
 // ---- Step 4: what else to follow (follow.mjs) ---------------------------------------------------------------------------------------
 function renderFollow() {
-    const candidates = followCandidates(state.context.document, state.candidates, state.rows, subsystemsOf);
+    const candidates = followCandidates(state.context.outline, state.candidates, state.rows, subsystemsOf);
     $('#followSummary').textContent = followSummary(candidates, state.follow);
     $('#followChange').hidden = !candidates.length;
     if ($('#followPicker').hidden) return;
@@ -507,12 +510,12 @@ $('#followChange').addEventListener('click', () => {
 // While the twin runs: the engine starts again from the latest move with the states chosen, and the choice is kept with the setup.
 $('#inferredChange').addEventListener('click', () => {
     openFollowDialog({
-        candidates: followCandidates(state.context.document, state.candidates, state.rows, subsystemsOf), follow: state.follow, pickOnCanvas,
+        candidates: followCandidates(state.context.outline, state.candidates, state.rows, subsystemsOf), follow: state.follow, pickOnCanvas,
         apply: async (ids) => {
             if (currentTwin()?.running) await api.liveTwin.setFollow(ids);
             state.follow = ids;
             await saveSetup(currentSetup());
-            addEvent('info', 'What the twin follows changed', followSummary(followCandidates(state.context.document, state.candidates, state.rows, subsystemsOf), ids));
+            addEvent('info', 'What the twin follows changed', followSummary(followCandidates(state.context.outline, state.candidates, state.rows, subsystemsOf), ids));
         }
     });
 });
@@ -757,7 +760,8 @@ function buildRun(setup) {
     }));
     const first = mapping.find((entry) => entry.role === 'output');
     const saved = { ...liveDefaults, ...setup.live };
-    const timeStep = saved.timeStep ?? (state.log ? suggestedReplayTimeStep(state.context.document, state.log.observations.map((observation) => ({ ...observation, signal: rows.find((row) => row.signal.id === observation.signal)?.name ?? observation.signal })), mapping) : modelTimeStep(state.context.document) ?? 60);
+    const { outline } = state.context;
+    const timeStep = saved.timeStep ?? (state.log ? replayTimeStep(outline.timeStep, state.log.observations.map((observation) => ({ ...observation, signal: rows.find((row) => row.signal.id === observation.signal)?.name ?? observation.signal })), mapping) : outline.timeStep ?? 60);
     // Timing not kept with the setup follows how often the readings come (src/twinSetup.mjs, defaultTiming): a fast system read every
     // 50 ms is not left with an hour's window.
     const timing = defaultTiming({ spacing: logSpacing(rows), timeStep });
@@ -776,9 +780,10 @@ function buildRun(setup) {
     // A default that is not the usual hour, said, so a person knows where it came from and where to change it.
     state.timingChosen = !problem && !('window' in (setup.live ?? {})) && timing.stride !== 600 ? `The readings come every ${formatSpan(logSpacing(rows))}, so the twin uses ${timingText(timing)} and a ${formatSpan(timing.horizon)} forecast. Change it under Engineer, Timing.` : null;
     const estimating = Object.values(live.corrections).some((correction) => correction.estimate);
-    const trackable = estimating ? tunableIds(state.context.document).filter((id) => !live.untracked.includes(id)) : [];
+    const trackable = estimating ? outline.tunable.map((parameter) => parameter.parameterId).filter((id) => !live.untracked.includes(id)) : [];
+    // The model's revision, as this window was told it, in place of the model, which the main process asks the project window for.
     let settings = {
-        document: state.context.document, mapping, window: live.window, stride: live.stride, horizon: live.horizon, timeStep: live.timeStep,
+        revision: state.context.revision, mapping, window: live.window, stride: live.stride, horizon: live.horizon, timeStep: live.timeStep,
         tolerances, corrections: structuredClone(live.corrections), conversions,
         estimator: { members: live.members, parameters: trackable, drift: Object.fromEntries(Object.entries(live.drift ?? {}).map(([id, value]) => [Number(id), value])), inputUncertainty: live.inputUncertainty !== false },
         alertAt: live.alert > 0 && tolerances[first.signal] > 0 ? live.alert / tolerances[first.signal] : null,
@@ -798,19 +803,14 @@ function buildRun(setup) {
     }
     const names = Object.fromEntries(rows.map((row) => [byId ? row.signal.id : row.name, row.name]));
     const sourceLabel = state.source.kind === 'file' ? `${state.log.fileName}${state.log.speed === 'follow' ? ', followed as it grows' : `, played at ${state.log.speed === 'Infinity' ? 'full speed' : `${state.log.speed}×`}`}` : state.source.url ?? 'the push service';
-    return { settings, source: twinSource(), sourceLabel, logFileName: state.log?.fileName ?? '', nameOf: (signal) => names[signal] ?? signal, layout: setup.layout, live };
+    return { settings, outline, source: twinSource(), sourceLabel, logFileName: state.log?.fileName ?? '', nameOf: (signal) => names[signal] ?? signal, layout: setup.layout, live };
 }
-
-const tunableIds = (model) => [
-    ...(model.sharedParameters ?? []), ...model.edges.flatMap((edge) => edge.parameters ?? []),
-    ...model.nodes.flatMap((node) => (node.sourceTerms ?? []).flatMap((term) => term.parameters ?? []))
-].filter((parameter) => parameter.tuning && !parameter.sharedParameterId).map((parameter) => parameter.id);
 
 // The room's tabs: as arranged here, or as kept with the setup, or suggested for a room of more than tabsAbove measured signals.
 function tabsFor(setup) {
     if (state.tabs !== undefined) return state.tabs;
     if (setup.layout?.tabs) return setup.layout.tabs;
-    return suggestTabs({ document: state.context.document, mapping: setup.mapping, projectName: state.context.projectName || 'Signals' });
+    return suggestTabs({ outline: state.context.outline, mapping: setup.mapping, projectName: state.context.projectName || 'Signals' });
 }
 
 async function startTwin(carried = null) {
@@ -840,7 +840,7 @@ async function startTwin(carried = null) {
 }
 
 $('#openRoom').addEventListener('click', async () => {
-    state.memory = rememberMapping(state.memory, state.rows.filter((row) => row.target).map((row) => ({ name: row.signal.name, role: row.role, target: row.target, conversion: row.conversion })), state.context.document);
+    state.memory = rememberMapping(state.memory, state.rows.filter((row) => row.target).map((row) => ({ name: row.signal.name, role: row.role, target: row.target, conversion: row.conversion })), state.context.outline);
     await api.memory.save(state.memory).catch(() => {});
     await startTwin();
 });
@@ -855,6 +855,8 @@ initRoom({
     saveRecord: (record) => saveSetup(normalizeTwinSetup({ ...state.saved, record })),
     backToSetup: () => closeRoom(),
     askProject: (action, payload) => api.askProject(action, payload),
+    // The model's outline as the project window last gave it, which a change applied to the twin brings it up to.
+    outline: () => state.context?.outline ?? null,
     reportStatus: (status) => api.reportStatus?.(status).catch(() => {}),
     // A recording the twin made, offered in the setup as a log to play again.
     replayRecording: async (path) => {
@@ -1112,12 +1114,12 @@ api.onContext(async (context) => {
 });
 
 // The project's model changed in the project window: the setup shows it, and a running twin offers it to the engineer.
-api.onModelChanged((modelText) => {
+api.onModelChanged((text) => {
     if (!state.context) return;
-    const model = JSON.parse(modelText);
-    state.context = { ...state.context, document: model };
+    const { revision, outline, change } = JSON.parse(text);
+    state.context = { ...state.context, outline, revision };
     renderModel();
-    if (currentTwin()?.running) modelChanged(model);
+    if (currentTwin()?.running) modelChanged({ revision, change });
     else if (state.signals.length && $('#room').hidden) {
         offerSignals(state.signals);
         continueDemo();

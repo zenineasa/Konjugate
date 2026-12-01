@@ -318,11 +318,24 @@ export function projectionError(readings, samples, { now, horizon, last }) {
 // checked anyway (the input has no unit) or it is a controller's output (`controller`, below): a heater in watts is not handed to a
 // floor whose unit nobody wrote down. `parameterId` is the input's shared parameter; `inputParameters` every mapped input's.
 export function followableStates(document, { parameterId, measured = [], inputParameters = [] }) {
-    const unit = String((document.sharedParameters ?? []).find((parameter) => parameter.id === parameterId)?.unit ?? '').trim();
-    const setByInputs = statesSetByInputs(document, new Set(inputParameters));
+    return followable((document.nodes ?? []).flatMap((node) => (node.states ?? []).map((state) => ({ id: state.id, label: `${node.name} · ${state.name}`, unit: state.unit }))), {
+        unit: (document.sharedParameters ?? []).find((parameter) => parameter.id === parameterId)?.unit,
+        setByInputs: statesSetByInputs(document, new Set(inputParameters)), controllers: controllerOutputs(document), measured
+    });
+}
+
+// The same from a twin's outline of the model (src/twinOutline.mjs), which says the states each input sets and the controllers' outputs.
+export function followableStatesIn(outline, { parameterId, measured = [], inputParameters = [] }) {
+    return followable(outline.candidates.filter((candidate) => candidate.kind === 'state').map(({ id, label, unit }) => ({ id, label, unit })), {
+        unit: outline.shared.find((parameter) => parameter.id === parameterId)?.unit,
+        setByInputs: new Set(inputParameters.flatMap((id) => outline.setBy[id] ?? [])), controllers: new Set(outline.controllers), measured
+    });
+}
+
+function followable(states, { unit: parameterUnit, setByInputs, controllers, measured }) {
+    const unit = String(parameterUnit ?? '').trim();
     const measuredStates = new Set(measured);
-    const controllers = controllerOutputs(document);
-    return (document.nodes ?? []).flatMap((node) => (node.states ?? []).map((state) => {
+    return states.map((state) => {
         const stateUnit = String(state.unit ?? '').trim();
         const stated = Boolean(unit && stateUnit);
         const controller = controllers.has(state.id);
@@ -330,8 +343,8 @@ export function followableStates(document, { parameterId, measured = [], inputPa
             : setByInputs.has(state.id) ? 'an input sets it'
             : stated && stateUnit !== unit ? `it is in ${stateUnit}, and the input in ${unit}`
             : !stated && unit && !controller ? `its unit is not stated, so it cannot be checked against the input's ${unit}, and it is no controller's output` : null;
-        return { id: state.id, label: `${node.name} · ${state.name}`, unit: stateUnit, stated, controller, why };
-    }));
+        return { id: state.id, label: state.label, unit: stateUnit, stated, controller, why };
+    });
 }
 
 // The states that are a controller's output: those of a node that is a controller (`type` "Controller", as the library's PID blocks and

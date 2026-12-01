@@ -324,11 +324,11 @@ contextBridge.exposeInMainWorld('engine', {
         focusWindow: () => ipcRenderer.invoke('twinFocusWindow'),
         // The twin's window closed (its twin ends with it): a tutorial starting puts away one left from before.
         closeWindow: () => ipcRenderer.invoke('twinCloseWindow'),
-        // What the twin window asks of this window (values kept in the model, scenarios), answered by id; and this window's model,
-        // handed to the twin window when it changes.
+        // What the twin window asks of this window (values kept in the model, scenarios), and the main process (the model as text, as the
+        // twin starts), answered by id; and the outline of this window's model, handed to the twin window when it changes.
         onRequest: (callback) => ipcRenderer.on('twinRequest', (_event, request) => callback(request)),
         reply: (id, result, error = null) => ipcRenderer.send('twinReply', id, result, error),
-        modelChanged: (documentText) => ipcRenderer.send('twinModelChanged', documentText),
+        modelChanged: (text) => ipcRenderer.send('twinModelChanged', text),
         onOpenConnections: (callback) => ipcRenderer.on('twinOpenConnections', () => callback()),
         onLoadDemoModel: (callback) => ipcRenderer.on('twinLoadDemoModel', (_event, variant) => callback(variant)),
         // A recording this twin made, read again to replay it, or shown in its folder.
@@ -336,7 +336,7 @@ contextBridge.exposeInMainWorld('engine', {
         showRecording: (path) => ipcRenderer.invoke('liveTwinShowRecording', path),
         onEvent: (callback) => ipcRenderer.on('liveTwinEvent', (_event, update) => callback(update)),
         detach: () => ipcRenderer.invoke('liveTwinDetach'),
-        refitPlan: () => ipcRenderer.invoke('liveTwinRefitPlan'),
+        refit: () => ipcRenderer.invoke('liveTwinRefit'),
         applyRefit: (values, cycle) => ipcRenderer.invoke('liveTwinApplyRefit', values, cycle),
         sandboxSetInput: (signal, value) => ipcRenderer.invoke('liveTwinSandboxSetInput', signal, value),
         sandboxRunFor: (seconds) => ipcRenderer.invoke('liveTwinSandboxRunFor', seconds),

@@ -25,35 +25,16 @@ export function normalizeTabs(raw, names) {
     return tabs.length ? tabs : null;
 }
 
-// The top-level subsystem a node is in, by its name; null at the top level.
-function topSubsystem(document, nodeId) {
-    const subsystems = new Map((document.subsystems ?? []).map((subsystem) => [subsystem.id, subsystem]));
-    let current = subsystems.get(document.nodes?.find((node) => node.id === nodeId)?.subsystemId);
-    const seen = new Set();
-    while (current?.parentSubsystemId && subsystems.has(current.parentSubsystemId) && !seen.has(current.id)) {
-        seen.add(current.id);
-        current = subsystems.get(current.parentSubsystemId);
-    }
-    return current?.name ?? null;
-}
-
-// The nodes that read a shared parameter, by its id: through a term's own parameter that takes its value from it, or a relationship's.
-function readersOf(document, parameterId) {
-    const takes = (parameters) => (parameters ?? []).some((parameter) => parameter.sharedParameterId === parameterId);
-    return new Set([
-        ...(document.nodes ?? []).filter((node) => (node.sourceTerms ?? []).some((term) => takes(term.parameters))).map((node) => node.id),
-        ...(document.edges ?? []).filter((edge) => takes(edge.parameters)).flatMap((edge) => [edge.source?.nodeId, edge.target?.nodeId])
-    ]);
-}
-
-// The tabs to start with, or null where the room keeps one column. `mapping`: the setup's, [{ name, source, role, target }], `target`
-// a state's or a shared parameter's id by its kind.
-export function suggestTabs({ document, mapping, projectName = 'Signals' }) {
+// The tabs to start with, or null where the room keeps one column. `outline`: the twin's outline of the model (src/twinOutline.mjs);
+// `mapping`: the setup's, [{ name, source, role, target }], `target` a state's or a shared parameter's id by its kind.
+export function suggestTabs({ outline, mapping, projectName = 'Signals' }) {
     const mapped = mapping.filter((entry) => entry.target && entry.role);
     const measured = mapped.filter((entry) => entry.role === 'output' && entry.target.kind === 'state');
     const inputs = mapped.filter((entry) => entry.role === 'input');
     if (measured.length <= tabsAbove) return null;
-    const nodeOf = (stateId) => (document.nodes ?? []).find((node) => (node.states ?? []).some((state) => state.id === stateId))?.id;
+    // The outermost subsystem a state's node is in, by its name; null at the top level.
+    const places = new Map((outline?.states ?? []).map((state) => [state.id, state.path[0] ?? null]));
+    const topOf = (stateId) => places.get(stateId) ?? null;
     const grouped = (groupOf) => {
         const groups = new Map();
         for (const entry of measured) {
@@ -64,13 +45,13 @@ export function suggestTabs({ document, mapping, projectName = 'Signals' }) {
         return groups;
     };
     // 1. The model's subsystems, an input in each whose nodes read its shared parameter (in every tab when none does).
-    const bySubsystem = grouped((entry) => topSubsystem(document, nodeOf(entry.target.id)));
+    const bySubsystem = grouped((entry) => topOf(entry.target.id));
     if (bySubsystem.size > 1) {
         return [...bySubsystem].map(([name, items]) => {
             const there = (input) => {
-                const readers = readersOf(document, input.target.id);
-                const anywhere = [...bySubsystem.keys()].some((group) => [...readers].some((nodeId) => (topSubsystem(document, nodeId) ?? projectName) === group));
-                return !anywhere || [...readers].some((nodeId) => (topSubsystem(document, nodeId) ?? projectName) === name);
+                const readers = (outline?.readers?.[input.target.id] ?? []).map((top) => top ?? projectName);
+                const anywhere = [...bySubsystem.keys()].some((group) => readers.includes(group));
+                return !anywhere || readers.includes(name);
             };
             return { name, items: [...items, ...inputs.filter(there).map((input) => input.name)] };
         });

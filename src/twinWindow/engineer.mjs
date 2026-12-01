@@ -8,7 +8,7 @@
 import { enhanceSelect } from './picker.mjs';
 import { $, $$, cleanError, dataClock, element, formatSpan, shown } from './common.mjs';
 import { withOutlineValues } from '../twinOutline.mjs';
-import { addEvent, currentTwin, notYet } from './room.mjs';
+import { addEvent, currentTwin, notYet, onTabShown } from './room.mjs';
 import { followableStatesIn, forecastChoices, forecastLabels, parsePlan, planText, scoreSentence } from '../inputForecast.mjs';
 import { timingProblem } from '../twinSetup.mjs';
 
@@ -21,6 +21,10 @@ export const engineerOn = () => on;
 
 // host: { api, states() → the model's states, restartWith(live), saveLive(partial), askProject(action, payload) }
 export function initEngineer(given) {
+    for (const button of $$('.engineerAll')) button.addEventListener('click', () => {
+        showAll = !showAll;
+        engineerTabChanged();
+    });
     host = given;
     $('#refitRun').addEventListener('click', () => runRefit());
     $('#refitApply').addEventListener('click', () => applyRefit(false));
@@ -39,6 +43,25 @@ export function initEngineer(given) {
         showTimingUnit(to);
     });
     $('#restartTwin').addEventListener('click', () => restart());
+}
+
+// The rows for each signal and input are the open tab's (docs/proposals/twinFollowedStates.md, "The room with tabs"), with All; on the
+// Overview, and in a room with no tabs, they are all. Rows of other tabs are hidden, not left out, so their settings still count.
+let showAll = false;
+export function engineerTabChanged() {
+    const twin = currentTwin();
+    const narrowed = Boolean(twin?.layout?.tabs) && Boolean(twin.tab) && twin.tab !== 'overview';
+    for (const button of $$('.engineerAll')) {
+        button.hidden = !narrowed;
+        button.setAttribute('aria-pressed', String(showAll));
+        button.textContent = showAll ? 'This tab' : 'All';
+        button.title = showAll ? 'Only the signals in the tab open' : 'Every signal, not only those in the tab open';
+    }
+    const narrow = (rows, field) => {
+        for (const row of rows) row.hidden = narrowed && !showAll && !onTabShown(row.querySelector(`[${field}]`)?.getAttribute(field));
+    };
+    narrow($$('#correctionRows .correctionRow'), 'data-signal');
+    narrow($$('#inputForecastRows .forecastRow'), 'data-input');
 }
 
 export function showEngineer(visible) {
@@ -265,6 +288,7 @@ function renderInputForecasts(twin) {
         return made;
     }));
     showInputScores(twin, twin.cycles.at(-1));
+    engineerTabChanged();
 }
 
 // The score beside each input: how its forecasts would have done, by the choice that came closest, against holding it; and what the
@@ -578,6 +602,7 @@ function renderCorrections(twin) {
         noise.addEventListener('change', () => markDirty());
         return element('div', { className: 'correctionRow' }, element('span', { textContent: tile.target?.label ?? tile.name }), choice, gain, noise);
     }));
+    engineerTabChanged();
     // How far each state may drift in an hour, beyond what the model says: empty for the estimator's own choice, shown as a hint.
     const used = new Map((twin.cycles.at(-1)?.estimate?.states ?? []).map((entry) => [entry.stateId, entry.drift]));
     $('#driftRows').replaceChildren(...host.states().map((candidate) => {

@@ -19,7 +19,8 @@
 //             estimator's band; `late` { mode: 'within', seconds } or { mode: 'never' }, how late a reading of an input may come and
 //             still be applied, by running the twin again from before it (as late as that keeps up with the data, when not given);
 //             `follow` the ids of the states without a sensor it follows (absent: none chosen, so all up to followThreshold of them)
-//   layout    { order, tall, pinned, hidden, tabs, temperature, span, bounds }: `tabs` [{ name, items }] the room's tabs, each the signals in it by name (src/twinTabs.mjs); the control room's strips by measured signal's name, in
+//   layout    { order, tall, pinned, hidden, tabs, strips, temperature, span, bounds }: `tabs` [{ name, items }] the room's tabs, each the signals in it by name (src/twinTabs.mjs);
+//             `strips` the followed states drawn as strips in a room with no tabs, as `state:<id>` (a tab lists them the same way); the control room's strips by measured signal's name, in
 //             order, those drawn taller, pinned to the top, and hidden (`wide`, from when the room was tiles, is kept and unused); temperatures shown in 'C' (the default) or 'K'; how much of
 //             the past the plots show, 'all' or a span in seconds (four times the twin's window when not given); the window's place
 //             and size, { x, y, width, height, maximized }
@@ -27,7 +28,7 @@
 
 import { forecastChoices, statesSetByInputs } from './inputForecast.mjs';
 import { replayTargets } from './dataLogReplay.mjs';
-import { normalizeTabs } from './twinTabs.mjs';
+import { isStateStrip, normalizeTabs } from './twinTabs.mjs';
 
 const finite = (value) => typeof value === 'number' && Number.isFinite(value);
 const positive = (value) => finite(value) && value > 0;
@@ -143,11 +144,14 @@ export function normalizeTwinSetup(raw) {
     if (raw.live?.late?.mode === 'never') live.late = { mode: 'never' };
     else if (raw.live?.late?.mode === 'within' && positive(raw.live.late.seconds)) live.late = { mode: 'within', seconds: raw.live.late.seconds };
     const setup = { source, mapping, live };
-    const signalNames = (list) => [...new Set((Array.isArray(list) ? list : []).filter((name) => names.has(name)))];
+    // The signals mapped, by name, and the followed states' strips (`state:<id>`).
+    const signalNames = (list) => [...new Set((Array.isArray(list) ? list : []).filter((name) => names.has(name) || isStateStrip(name)))];
     if (raw.layout && typeof raw.layout === 'object') {
         const layout = {};
         for (const key of ['order', 'wide', 'tall', 'pinned', 'hidden']) if (signalNames(raw.layout[key]).length) layout[key] = signalNames(raw.layout[key]);
         if (raw.layout.temperature === 'C' || raw.layout.temperature === 'K') layout.temperature = raw.layout.temperature;
+        const strips = [...new Set((Array.isArray(raw.layout.strips) ? raw.layout.strips : []).filter(isStateStrip))];
+        if (strips.length) layout.strips = strips;
         // The room's tabs (src/twinTabs.mjs), of the signals mapped.
         const tabs = normalizeTabs(raw.layout.tabs, [...names]);
         if (tabs) layout.tabs = tabs;

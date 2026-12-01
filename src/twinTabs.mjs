@@ -10,17 +10,22 @@ export const tabsAbove = 8;
 const mostTabs = 50;
 const mostName = 60;
 
-// The tabs kept with a setup, of the signals it has (`names`): each with a name and what is in it, in order; null for none.
+// A followed state drawn as a strip, by the name the layout keeps it under (docs/proposals/twinFollowedStates.md, "The room with tabs").
+export const isStateStrip = (name) => typeof name === 'string' && /^state:\d+$/.test(name);
+
+// The tabs kept with a setup, of the signals it has (`names`) and followed states' strips: each with a name and what is in it, in order;
+// null for none.
 export function normalizeTabs(raw, names) {
     if (!Array.isArray(raw)) return null;
-    const known = new Set(names);
+    const known = new Set(names.filter((name) => !isStateStrip(name)));
+    const keeps = (item) => known.has(item) || isStateStrip(item);
     const taken = new Set();
     const tabs = [];
     for (const tab of raw.slice(0, mostTabs)) {
         const name = typeof tab?.name === 'string' ? tab.name.trim().slice(0, mostName) : '';
         if (!name || taken.has(name)) continue;
         taken.add(name);
-        tabs.push({ name, items: [...new Set((Array.isArray(tab.items) ? tab.items : []).filter((item) => known.has(item)))] });
+        tabs.push({ name, items: [...new Set((Array.isArray(tab.items) ? tab.items : []).filter(keeps))] });
     }
     return tabs.length ? tabs : null;
 }

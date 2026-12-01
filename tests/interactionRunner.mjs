@@ -6878,7 +6878,8 @@ export async function runInteractionTests(driver) {
             document.querySelector('#chartMode').value = 'scatter';
             document.querySelector('#chartMode').dispatchEvent(new Event('change', { bubbles: true }));
         })()`);
-        await waitFor(analysisWindow, `document.querySelector('#analysisPlot').data[0]?.type === 'scatter'`, 'Scatter mode did not render during a live run.', 3000);
+        // The add-on reads its series from the result's file, so the plot is drawn a moment after the mode is chosen.
+        await waitFor(analysisWindow, `document.querySelector('#analysisPlot').data?.[0]?.type === 'scatter'`, 'Scatter mode did not render during a live run.', 3000);
 
         // A genuine mouse drag on the native range input, not a scripted .value= + dispatchEvent
         // -- Chromium moves a native <input type=range>'s own displayed value on a real click
@@ -8145,6 +8146,20 @@ export async function runInteractionTests(driver) {
         await evaluate(twin, `document.querySelector('#followDialogApply').click()`);
         await waitFor(twin, `!document.querySelector('#followDialog').open`, 'The dialog did not close.');
         assert.ok((await evaluate(opened, `window.__debugTwin.setup().live.follow`)).includes(nodes[19].states[1].id), 'The wall is followed, and kept.');
+        // Each strip has a swatch of its node's colour on the canvas.
+        assert.equal(await evaluate(twin, `getComputedStyle(document.querySelector('#tiles .tile[data-signal="mass20"] .swatch')).backgroundColor`), 'rgb(46, 117, 145)');
+        // A followed state drawn as a strip, from beside it under What the twin infers: drawn with its model line, gone from the list while
+        // it is a strip, kept with the setup; removed, it is listed again.
+        const mass3 = nodes[2].states[0].id;
+        const inferredRow = (label) => `[...document.querySelectorAll('#inferredRows .inferredRow')].find((row) => row.querySelector('strong')?.textContent.includes(${JSON.stringify(label)}))`;
+        await evaluate(twin, `${inferredRow('Mass 3 · Temperature')}.querySelector('.stripButton').click()`);
+        await waitFor(twin, `Boolean(document.querySelector('#tiles .tile.followed[data-signal="state:${mass3}"] .plot')?.data?.find((trace) => trace.name === 'Model')?.x.length)`, 'The followed state was not drawn as a strip.', 10000);
+        assert.equal(await evaluate(twin, `Boolean(${inferredRow('Mass 3 · Temperature')})`), false, 'A state drawn as a strip leaves the list.');
+        assert.deepEqual(await evaluate(opened, `window.__debugTwin.setup().layout.strips`), [`state:${mass3}`]);
+        await evaluate(twin, `document.querySelector('#tiles .tile[data-signal="state:${mass3}"] .tileMenuButton').click()`);
+        await evaluate(twin, `[...document.querySelectorAll('.tileMenu button')].find((item) => item.textContent === 'Remove the strip').click()`);
+        await waitFor(twin, `!document.querySelector('#tiles .tile.followed') && Boolean(${inferredRow('Mass 3 · Temperature')})`, 'Removing the strip did not list the state again.');
+        assert.equal(await evaluate(opened, `window.__debugTwin.setup().layout?.strips ?? null`), null);
         await twin.close();
         await evaluate(opened, `window.confirm = () => true; undefined`);
         await closeWhenValidated(opened);
@@ -8250,6 +8265,35 @@ export async function runInteractionTests(driver) {
         assert.deepEqual(await evaluate(opened, `window.__debugTwin.setup().layout.tabs.map((tab) => tab.name)`), ['Furnace', 'Cooling']);
         const furnace = await evaluate(opened, `window.__debugTwin.setup().layout.tabs[0].items`);
         assert.ok(furnace.includes('mass23') && !furnace.includes(takenOff), `Kept as arranged: ${furnace.join(', ')}.`);
+        // A strip's menu shows it in another tab too, or moves it there; a strip dropped on a tab moves to it.
+        await evaluate(twin, `document.querySelector('#roomTabs [data-tab="Furnace"]').click()`);
+        const tabItems = async () => evaluate(opened, `Object.fromEntries(window.__debugTwin.setup().layout.tabs.map((tab) => [tab.name, tab.items]))`);
+        const [first, second, third] = await evaluate(twin, `[...document.querySelectorAll('#tiles .tile')].map((tile) => tile.querySelector('header small').textContent)`);
+        const choose = async (name, ...labels) => {
+            await evaluate(twin, `[...document.querySelectorAll('#tiles .tile')].find((tile) => tile.querySelector('header small').textContent === ${JSON.stringify(name)}).querySelector('.tileMenuButton').click()`);
+            for (const label of labels) {
+                await waitFor(twin, `[...document.querySelectorAll('.tileMenu button')].some((item) => item.textContent === ${JSON.stringify(label)})`, `The menu did not offer ${label}.`);
+                await evaluate(twin, `[...document.querySelectorAll('.tileMenu button')].find((item) => item.textContent === ${JSON.stringify(label)}).click()`);
+            }
+        };
+        await choose(first, 'Also show in…', 'Cooling');
+        let items = await tabItems();
+        assert.ok(items.Furnace.includes(first) && items.Cooling.includes(first), 'Also shown in Cooling, and still in the Furnace.');
+        await choose(second, 'Move to…', 'Cooling');
+        items = await tabItems();
+        assert.ok(!items.Furnace.includes(second) && items.Cooling.includes(second), 'Moved to Cooling.');
+        await evaluate(twin, `(() => { const data = new DataTransfer(); data.setData('text/plain', ${JSON.stringify(third)}); document.querySelector('#roomTabs [data-tab="Cooling"]').dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true })); })()`);
+        items = await tabItems();
+        assert.ok(!items.Furnace.includes(third) && items.Cooling.includes(third), 'Dropped on Cooling, moved there.');
+        // The engineer's rows for each signal are the tab's, with All.
+        await evaluate(twin, `document.querySelector('#engineerToggle').click()`);
+        const shownRows = `[...document.querySelectorAll('#correctionRows .correctionRow')].filter((row) => !row.hidden).length`;
+        const furnaceMeasured = await evaluate(twin, `document.querySelectorAll('#tiles .tile').length`);
+        assert.equal(await evaluate(twin, shownRows), furnaceMeasured, 'Only the Furnace\'s signals.');
+        await evaluate(twin, `document.querySelector('.engineerAll').click()`);
+        assert.equal(await evaluate(twin, shownRows), 12, 'All of them.');
+        await evaluate(twin, `document.querySelector('.engineerAll').click()`);
+        await evaluate(twin, `document.querySelector('#engineerToggle').click()`);
         await evaluate(twin, `document.querySelector('#arrangeTabs').click()`);
         await waitFor(twin, `document.querySelector('#arrangeDialog').open`, 'Arranging did not open again.');
         await evaluate(twin, `document.querySelector('#arrangeOneColumn').click()`);
@@ -8399,7 +8443,8 @@ export async function runInteractionTests(driver) {
         await waitFor(opened, `JSON.stringify(window.__debugTwin.setup()?.live?.inputs) === JSON.stringify({ outdoorTemperature: { forecast: 'mean' }, solarGain: { forecast: 'plan', plan: { repeat: 'daily', timeZone: 'UTC', points: [{ at: 27000, value: 0 }, { at: 43200, value: 1500 }, { at: 63000, value: 0 }] } }, livingRoomHeater: { forecast: 'automatic' } })`, 'The inputs\' forecasts were not kept with the project.');
         await waitFor(twin, `(window.__debugTwinWindow.summary()?.moves ?? 0) >= 12`, 'The twin did not move on after starting again.', 60000);
         const kindOf = (name) => evaluate(twin, `[...document.querySelectorAll('#inputRows .inputRow')].find((row) => row.querySelector('strong').textContent === ${JSON.stringify(name)}).querySelector('.inputKind').textContent`);
-        assert.equal(await kindOf('Outdoor temperature'), 'input · ahead: hold the average');
+        // Said at the room's next drawing, which may come a moment after the move.
+        await waitFor(twin, `[...document.querySelectorAll('#inputRows .inputRow')].find((row) => row.querySelector('strong').textContent === 'Outdoor temperature')?.querySelector('.inputKind').textContent === 'input · ahead: hold the average'`, 'The outdoor temperature\'s forecast was not said beside it.').catch(async (error) => { throw new Error(`${error.message} It said: ${await kindOf('Outdoor temperature')}`); });
         assert.match(await kindOf('Living room heater'), /^input · ahead: .+ \(automatic\)$/);
         assert.equal(await kindOf('Solar gain'), 'input · ahead: from a plan');
         assert.equal(await kindOf('Kitchen heater'), 'input');

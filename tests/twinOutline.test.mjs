@@ -44,13 +44,13 @@ test('a state\'s place and a shared parameter\'s readers are told by their subsy
         subsystems: [{ id: 1, name: 'Plant' }, { id: 2, name: 'Pump', parentSubsystemId: 1 }],
         sharedParameters: [{ id: 50, name: 'Speed', symbol: 'speed', unit: 'rad/s', value: 3, control: { minimum: 0, maximum: 10 } }],
         nodes: [
-            { id: 1, name: 'Impeller', subsystemId: 2, states: [{ id: 10, name: 'Flow', symbol: 'q', initialValue: 0 }], sourceTerms: [{ id: 11, parameters: [{ id: 12, sharedParameterId: 50 }] }] },
+            { id: 1, name: 'Impeller', subsystemId: 2, appearance: { type: 'primitive', shape: 'box', color: '#3a7bd5' }, states: [{ id: 10, name: 'Flow', symbol: 'q', initialValue: 0 }], sourceTerms: [{ id: 11, parameters: [{ id: 12, sharedParameterId: 50 }] }] },
             { id: 2, name: 'Tank', states: [{ id: 20, name: 'Level', symbol: 'h', initialValue: 1 }] }
         ],
         edges: [{ id: 3, name: 'Pipe', source: { nodeId: 1 }, target: { nodeId: 2 }, parameters: [{ id: 30, name: 'Loss', value: 2, unit: 'W/K', tuning: { minimum: 0, maximum: 5 }, sharedParameterId: undefined }] }]
     };
     const outline = twinOutline(document);
-    assert.deepEqual(outline.states, [{ id: 10, nodeId: 1, node: 'Impeller', path: ['Plant', 'Pump'] }, { id: 20, nodeId: 2, node: 'Tank', path: [] }]);
+    assert.deepEqual(outline.states, [{ id: 10, nodeId: 1, node: 'Impeller', path: ['Plant', 'Pump'], color: '#3a7bd5' }, { id: 20, nodeId: 2, node: 'Tank', path: [], color: null }]);
     assert.deepEqual(outline.readers, { 50: ['Plant'] });
     assert.deepEqual(outline.shared, [{ id: 50, name: 'Speed', symbol: 'speed', unit: 'rad/s', value: 3, control: { minimum: 0, maximum: 10 } }]);
     assert.deepEqual(outline.tunable.map(({ parameterId, value }) => [parameterId, value]), [[30, 2]]);

@@ -46,3 +46,10 @@ test('without subsystems, from the first part of the source\'s paths that differ
         [['line1', 6, false], ['line2', 7, true]]);
     assert.deepEqual(suggestTabs({ outline: twinOutline(document), mapping: measured(12), projectName: 'House' }), [{ name: 'House', items: measured(12).map((entry) => entry.name) }]);
 });
+
+test('a followed state drawn as a strip is kept in a tab and, with no tabs, in the layout\'s strips', () => {
+    assert.deepEqual(normalizeTabs([{ name: 'Boiler', items: ['a', 'state:12', 'state:x', 'gone'] }], ['a']), [{ name: 'Boiler', items: ['a', 'state:12'] }]);
+    const setup = normalizeTwinSetup({ source: { kind: 'push' }, mapping: [{ source: 'a', name: 'a', role: 'output', target: { kind: 'state', id: 2 } }],
+        layout: { strips: ['state:7', 'a', 'state:7', 'state:'], pinned: ['state:7', 'a', 'nope'], tabs: [{ name: 'One', items: ['state:9'] }] } });
+    assert.deepEqual([setup.layout.strips, setup.layout.pinned, setup.layout.tabs], [['state:7'], ['state:7', 'a'], [{ name: 'One', items: ['state:9'] }]]);
+});

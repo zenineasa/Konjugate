@@ -7,11 +7,12 @@
 // scenario. A change to the model in the project window is offered to the engineer to apply.
 
 import { $, $$, ago, clock, cleanError, dataClock, dataTime, element, formatSpan, plotLayout, plural, readable, shown, sparkline, stepOf, timingText, trendFloor, trendOf, valueAt } from './common.mjs';
-import { engineerCycle, engineerOpened, engineerWaits, showEngineer, showTiming, engineerOn } from './engineer.mjs';
+import { engineerCycle, engineerOpened, engineerTabChanged, engineerWaits, showEngineer, showTiming, engineerOn } from './engineer.mjs';
 import { liveRange } from '../inputBindings.mjs';
 import { forecastLabels } from '../inputForecast.mjs';
 import { plotColors } from '../plotColors.mjs';
 import { arrangeTabs } from './tabs.mjs';
+import { isStateStrip } from '../twinTabs.mjs';
 import { createHumanInput } from '../renderer/humanInput.mjs';
 import { createSteering } from '../renderer/inputSteering.mjs';
 
@@ -154,7 +155,7 @@ export function openRoom(run) {
     const parameter = (parameterId) => candidates.find((candidate) => candidate.kind === 'parameter' && candidate.id === parameterId);
     twin = {
         run, settings, running: true, cycles: [], firstIndex: 0, events: [], startedAt: new Date(), drift: 'good', drifts: {}, stats: { skipped: 0, recoveries: 0 }, view: null,
-        layout: { order: [], wide: [], tall: [], pinned: [], hidden: [], ...structuredClone(run.layout ?? {}) },
+        layout: { order: [], wide: [], tall: [], pinned: [], hidden: [], strips: [], ...structuredClone(run.layout ?? {}) },
         tiles: settings.mapping.filter((entry) => entry.role === 'output').map((entry) => ({
             signal: entry.signal, name: run.nameOf(entry.signal), target: state(entry.stateId), measured: new Map(), tolerance: settings.tolerances[entry.signal],
             estimated: Boolean(settings.corrections?.[entry.signal]?.estimate)
@@ -366,10 +367,87 @@ function refreshTemperatureButton() {
 }
 
 // ---- Tiles, and how they are laid out ------------------------------------------------------------------------------------------
+// ---- The model in the room (docs/proposals/twinFollowedStates.md, "The model in the room") ---------------------------------------------
+// Each strip, row and input has a swatch of its node's colour on the canvas, so that the blue Bedroom is blue in both windows; a shared
+// parameter, which has no one node, an outline.
+let colours = { outline: null, byState: new Map() };
+function colourOf(stateId) {
+    if (colours.outline !== twin.outline) colours = { outline: twin.outline, byState: new Map((twin.outline?.states ?? []).map((state) => [state.id, state.color])) };
+    return colours.byState.get(stateId) ?? null;
+}
+function swatch(target) {
+    if (target?.kind === 'parameter') return element('span', { className: 'swatch shared', title: 'A shared parameter' });
+    const colour = target?.kind === 'state' ? colourOf(target.id) : null;
+    if (!colour) return null;
+    const made = element('span', { className: 'swatch', title: 'Its node\'s colour on the canvas' });
+    made.style.background = colour;
+    return made;
+}
+
+// A followed state drawn as a strip (docs/proposals/twinFollowedStates.md, "The room with tabs"): named `state:<id>` where the layout keeps
+// it, in a tab or, in a room with no tabs, in `layout.strips`. It is drawn from what the twin infers, not judged as a measured signal is,
+// and leaves the list of what the twin infers while it is drawn.
+const stateKey = (stateId) => `state:${stateId}`;
+const stateIdOf = (name) => (isStateStrip(name) ? Number(name.slice(6)) : null);
+function stateTiles() {
+    const names = new Set([...(twin.layout.tabs ? twin.layout.tabs.flatMap((tab) => tab.items) : twin.layout.strips ?? [])].filter(isStateStrip));
+    twin.stateTiles ??= new Map();
+    return [...names].map((name) => {
+        if (!twin.stateTiles.has(name)) {
+            const stateId = stateIdOf(name);
+            twin.stateTiles.set(name, { signal: name, name, stateId, followed: true, target: host.candidates().find((candidate) => candidate.kind === 'state' && candidate.id === stateId) ?? null });
+        }
+        return twin.stateTiles.get(name);
+    });
+}
+const drawnAsStrip = (stateId) => Boolean(twin.stateTiles?.get(stateKey(stateId))?.element);
+// A strip put in a tab: `move`, from the tab open (where it is dragged from); else also shown there.
+function placeIn(name, tabName, { move = false } = {}) {
+    const tab = tabNamed(tabName);
+    if (!tab) return;
+    if (!tab.items.includes(name)) tab.items.push(name);
+    const open = twin.tab && twin.tab !== 'overview' && twin.tab !== tabName ? tabNamed(twin.tab) : null;
+    if (move && open) open.items = open.items.filter((item) => item !== name);
+    saveLayout();
+    showTab();
+    renderView();
+}
+// A followed state drawn as a strip, or no longer: in the room with no tabs, its strips; else the tab named.
+function showAsStrip(stateId, tabName = null) {
+    const name = stateKey(stateId);
+    if (tabName) placeIn(name, tabName);
+    else if (!twin.layout.strips.includes(name)) twin.layout.strips.push(name);
+    saveLayout();
+    buildTiles();
+    renderView();
+}
+function removeStrip(name) {
+    if (twin.layout.tabs) {
+        const open = twin.tab && twin.tab !== 'overview' ? tabNamed(twin.tab) : null;
+        if (open) open.items = open.items.filter((item) => item !== name);
+    } else twin.layout.strips = twin.layout.strips.filter((item) => item !== name);
+    saveLayout();
+    buildTiles();
+    renderView();
+}
+// The strip's place in the tabs, from its menu: moved from the tab open, or also shown in another.
+function tabChoices(name, menuButton) {
+    const tabs = twin.layout.tabs ?? [];
+    if (!tabs.length) return [];
+    const open = twin.tab && twin.tab !== 'overview' ? twin.tab : null;
+    const others = tabs.filter((tab) => tab.name !== open);
+    const without = tabs.filter((tab) => !tab.items.includes(name));
+    return [
+        ...(open && others.length ? [{ label: 'Move to…', run: () => openTileMenu(menuButton, others.map((tab) => ({ label: tab.name, run: () => placeIn(name, tab.name, { move: true }) }))) }] : []),
+        ...(without.length ? [{ label: 'Also show in…', run: () => openTileMenu(menuButton, without.map((tab) => ({ label: tab.name, run: () => placeIn(name, tab.name) }))) }] : [])
+    ];
+}
+
 function orderedTiles() {
     const { order, pinned } = twin.layout;
-    const rank = (tile) => (order.includes(tile.name) ? order.indexOf(tile.name) : order.length + twin.tiles.indexOf(tile));
-    return [...twin.tiles].sort((a, b) => (pinned.includes(b.name) - pinned.includes(a.name)) || rank(a) - rank(b));
+    const all = [...twin.tiles, ...stateTiles()];
+    const rank = (tile) => (order.includes(tile.name) ? order.indexOf(tile.name) : order.length + all.indexOf(tile));
+    return all.sort((a, b) => (pinned.includes(b.name) - pinned.includes(a.name)) || rank(a) - rank(b));
 }
 
 function saveLayout() {
@@ -383,7 +461,7 @@ function buildTiles() {
     const shownTiles = orderedTiles().filter((tile) => !hidden.includes(tile.name) && inColumn(tile.name));
     $('#tiles').replaceChildren(...shownTiles.map((tile) => {
         const label = tile.target?.label ?? tile.signal;
-        const section = element('section', { className: `tile${tall.includes(tile.name) ? ' tall' : ''}${pinned.includes(tile.name) ? ' pinned' : ''}`, draggable: true });
+        const section = element('section', { className: `tile${tall.includes(tile.name) ? ' tall' : ''}${pinned.includes(tile.name) ? ' pinned' : ''}${tile.followed ? ' followed' : ''}`, draggable: true });
         section.dataset.signal = tile.signal;
         if (tile.target) section.dataset.glow = `state:${tile.target.id}`;
         const toggle = (list) => () => {
@@ -405,14 +483,15 @@ function buildTiles() {
                 { label: 'Taller', checked: tall.includes(tile.name), run: toggle('tall') },
                 ...(tile.target ? [{ label: 'Show in model', run: () => host.askProject('showInModel', { stateId: tile.target.id }).catch(() => {}) }] : []),
                 // The node's other states, followed from the next move and drawn from before (docs/proposals/twinFollowedStates.md).
-                ...(tile.target && host.followNear(tile.target.id).ids.length ? [{ label: 'Follow more here…', run: () => host.followMore(tile.target.id) }] : []),
+                ...(tile.target && !tile.followed && host.followNear(tile.target.id).ids.length ? [{ label: 'Follow more here…', run: () => host.followMore(tile.target.id) }] : []),
+                ...tabChoices(tile.name, menuButton),
                 null,
-                { label: 'Hide this signal', danger: true, run: toggle('hidden') }
+                tile.followed ? { label: 'Remove the strip', title: 'It is still followed, and listed under What the twin infers', run: () => removeStrip(tile.name) } : { label: 'Hide this signal', danger: true, run: toggle('hidden') }
             ]);
         });
         // A strip's header: its name, what the twin makes of it (the facts), its value (at the pointer, or the latest), its options.
         const header = element('header', {},
-            element('div', { className: 'stripName' }, element('span', { className: 'grip', textContent: '⋮⋮', title: 'Drag to move' }), pinMark, pinMark ? ' ' : null, element('strong', { textContent: label }), ' ', element('small', { textContent: tile.name })),
+            element('div', { className: 'stripName' }, element('span', { className: 'grip', textContent: '⋮⋮', title: 'Drag to move' }), pinMark, pinMark ? ' ' : null, swatch(tile.target), element('strong', { textContent: label }), ' ', element('small', { textContent: tile.followed ? 'followed, no sensor' : tile.name })),
             element('div', { className: 'facts' }),
             element('span', { className: 'tileEnd' }, element('span', { className: 'value', textContent: '—' }), menuButton));
         section.append(header, element('p', { className: 'tileWaiting', textContent: 'Waiting for the twin\'s first move.' }), element('div', { className: 'plot' }));
@@ -434,9 +513,21 @@ function buildTiles() {
         watchView(section);
         return section;
     }));
-    for (const tile of twin.tiles) if (!shownTiles.includes(tile)) tile.element = null;
+    for (const tile of [...twin.tiles, ...(twin.stateTiles?.values() ?? [])]) if (!shownTiles.includes(tile)) tile.element = null;
     $('#hiddenTiles').hidden = hidden.length === 0;
     $('#hiddenTiles').textContent = `Show ${plural(hidden.length, 'hidden signal')}`;
+}
+
+// Show as a strip, beside a followed state under What the twin infers: in a room with no tabs, at once; with tabs, in the tab chosen.
+function stripButton(stateId) {
+    const button = element('button', { type: 'button', className: 'showInModel stripButton', title: 'Show as a strip', innerHTML: icon(stripIcon) });
+    button.setAttribute('aria-label', 'Show as a strip');
+    button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        if (!twin.layout.tabs) showAsStrip(stateId);
+        else openTileMenu(button, twin.layout.tabs.map((tab) => ({ label: `Show in ${tab.name}`, checked: tab.items.includes(stateKey(stateId)), run: () => showAsStrip(stateId, tab.name) })));
+    });
+    return button;
 }
 
 // Show in model: the project window brought forward, into the subsystem, the node in view (renderer.mjs, showInModelForTwin).
@@ -451,6 +542,7 @@ function showInModelButton(what) {
 }
 
 // The icons the room draws (24-unit paths, filled with the text colour).
+const stripIcon = 'M3 5h18v2H3zm0 6h4l3-4 4 8 3-4h4v2h-3l-4 5-4-8-2 3H3z';
 const locateIcon = 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm8.94 3A8.99 8.99 0 0 0 13 3.06V1h-2v2.06A8.99 8.99 0 0 0 3.06 11H1v2h2.06A8.99 8.99 0 0 0 11 20.94V23h2v-2.06A8.99 8.99 0 0 0 20.94 13H23v-2h-2.06zM12 19a7 7 0 1 1 0-14 7 7 0 0 1 0 14z';
 const pinIcon = 'M16 3l5 5-2 1-3 3 1 5-2 2-4-4-5 5-1-1 5-5-4-4 2-2 5 1 3-3z';
 const moreIcon = 'M5 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z';
@@ -663,6 +755,46 @@ function drawTile(tile, cycle, past, time = visibleTime(cycle)) {
     tile.changes = changes;
 }
 
+// A followed state's strip: the model's line as the twin infers it (from the twin's record before what the window holds), the move's
+// forecast after now, dashed; no readings and no jumps, since no sensor measures it.
+function drawStateTile(tile, cycle, time) {
+    if (!tile.element) return;
+    const entry = twin.inferred.get(tile.stateId);
+    const shownAs = displayOf(tile.target?.unit);
+    const unit = shownAs.unit ? ` ${shownAs.unit}` : '';
+    const history = entry ? [...entry.history].filter(([at]) => at <= cycle.now + 1e-9).sort((a, b) => a[0] - b[0]) : [];
+    const waiting = $('.tileWaiting', tile.element);
+    if (!history.length) {
+        if (waiting) waiting.textContent = entry || twin.cycles.length < 2 ? 'Waiting for the twin\'s next move.' : 'Not followed: follow it under What the twin infers to draw it.';
+        return;
+    }
+    waiting?.remove();
+    const latest = history.at(-1)[1];
+    const value = $('.value', tile.element);
+    value.dataset.latest = `${shown(shownAs.at(latest))}${unit}`;
+    if (!cursorTime) value.textContent = value.dataset.latest;
+    const spread = [...(entry.spreads ?? [])].filter(([at]) => at <= cycle.now + 1e-9).at(-1)?.[1];
+    $('.facts', tile.element).replaceChildren(element('span', Number.isFinite(spread) && spread > 0
+        ? { textContent: `estimated, ±${brief(shownAs.by(spread))}${unit}`, title: 'The estimator\'s spread of it at the move, one standard deviation' }
+        : { textContent: 'carried by the model', title: 'No sensor measures it: this is the model\'s value, set right only through the states it is coupled to' }));
+    if (!globalThis.Plotly || !drawNow(tile.element)) return;
+    const from = time.start - (time.end - time.start) * 0.02;
+    const model = [];
+    if (from < history[0][0]) for (const { time: at, value: held } of older(`model:${tile.stateId}`, from, history[0][0])) model.push([at, shownAs.at(held)]);
+    for (const [at, held] of history) if (at >= from) model.push([at, shownAs.at(held)]);
+    const forecast = (cycle.inferred?.[tile.stateId] ?? []).filter((point) => point.time >= cycle.now - 1e-9).map((point) => [point.time, shownAs.at(point.value)]);
+    tile.drawn = { readings: [], unit, model };
+    globalThis.Plotly.react($('.plot', tile.element), [
+        { type: 'scatter', mode: 'lines', name: 'Model', x: model.map(([at]) => at / time.divisor), y: model.map(([, held]) => held), line: { width: 2, color: plotColors.model } },
+        { type: 'scatter', mode: 'lines', name: 'Forecast', x: forecast.map(([at]) => at / time.divisor), y: forecast.map(([, held]) => held), line: { width: 2, dash: 'dash', color: plotColors.model } }
+    ], plotLayout({
+        margin: stripMargin, showlegend: false, hovermode: false,
+        xaxis: { gridcolor: plotColors.grid, zeroline: false, showticklabels: false, range: [time.start / time.divisor, time.end / time.divisor], fixedrange: true },
+        yaxis: { gridcolor: plotColors.grid, zeroline: false, nticks: 4, fixedrange: true, title: { text: shownAs.unit, standoff: 4, font: { size: 10 } } },
+        shapes: [{ type: 'rect', xref: 'x', yref: 'paper', x0: Math.max(cycle.anchor, time.start) / time.divisor, x1: cycle.now / time.divisor, y0: 0, y1: 1, fillcolor: plotColors.window, line: { width: 0 }, layer: 'below' }]
+    }), { displayModeBar: false, responsive: true });
+}
+
 // An input as the room names it (its parameter's label, not the identifier the readings carry), and its unit.
 const inputName = (signal) => twin?.inputs.find((input) => input.signal === signal)?.target?.label?.replace(/^Shared · /, '') ?? signal;
 const inputUnit = (signal) => {
@@ -720,7 +852,7 @@ function showCursor(event) {
     $('#trendColumn').classList.add('pointing');
     line.style.left = `${event.clientX - column.left}px`;
     $('#trendCursorTime').textContent = dataTime(cursorTime);
-    for (const tile of twin.tiles) {
+    for (const tile of [...twin.tiles, ...stateTiles()]) {
         if (!tile.element || !tile.drawn) continue;
         const read = valueAtTime(tile.drawn.readings, cursorTime) ?? valueAtTime(tile.drawn.model, cursorTime);
         $('.value', tile.element).textContent = read === null ? '—' : `${shown(read)}${tile.drawn.unit}`;
@@ -750,7 +882,7 @@ function renderInputs() {
     }
     $('#inputRows').replaceChildren(...twin.inputs.filter((input) => inColumn(twin.run.nameOf(input.signal))).map((input) => {
         const row = element('div', { className: 'inputRow' },
-            element('header', {}, element('strong', { textContent: input.target?.label.replace(/^Shared · /, '') ?? input.signal }), element('small', { className: 'inputKind', textContent: 'input' }), element('span', { className: 'latest', textContent: '—' })),
+            element('header', {}, swatch(input.target), element('strong', { textContent: input.target?.label.replace(/^Shared · /, '') ?? input.signal }), element('small', { className: 'inputKind', textContent: 'input' }), element('span', { className: 'latest', textContent: '—' })),
             element('div', { className: 'plot' }));
         row.dataset.signal = input.signal;
         if (input.target) {
@@ -879,7 +1011,7 @@ function drawInferred(cycle) {
     const upTo = (map) => [...map].filter(([time]) => time <= cycle.now + 1e-9).sort((a, b) => a[0] - b[0]);
     // Each row is kept and filled again in place, and only while it is in view: one out of view is filled when it comes into view.
     twin.inferredRows ??= new Map();
-    const row = ({ key, name, kind, unit, history, spreads }) => {
+    const row = ({ key, name, kind, unit, history, spreads, target = null }) => {
         let made = twin.inferredRows.get(key);
         if (!made) {
             made = element('div', { className: 'inferredRow' });
@@ -911,7 +1043,7 @@ function drawInferred(cycle) {
         const number = element('div', { className: 'number', textContent: `${readable(latest)}${units}` });
         if (Number.isFinite(spread) && spread > 0) number.append(element('small', { textContent: ` ±${brief(spread)}` }));
         made.replaceChildren(
-            element('div', {}, element('strong', { textContent: name }, key.startsWith('s') ? showInModelButton({ stateId: Number(key.slice(1)) }) : null), element('small', { textContent: kind })),
+            element('div', {}, element('strong', {}, swatch(target), name, key.startsWith('s') ? showInModelButton({ stateId: Number(key.slice(1)) }) : null, key.startsWith('s') ? stripButton(Number(key.slice(1))) : null), element('small', { textContent: kind })),
             number,
             element('span', { className: `trend ${trend.kind}`, textContent: trend.word, title: trend.said ?? (Number.isFinite(trend.change) ? `${trend.change > 0 ? '+' : ''}${shown(shownAs.by(trend.change))}${units} over the last ${dataClock(trend.span)}` : '') }),
             // Drawn at least four times the least movement the word counts (in the model's units; °C and K differ by an offset only), so a
@@ -921,7 +1053,7 @@ function drawInferred(cycle) {
     };
     const rows = [
         ...[...twin.tracked].map(([parameterId, entry]) => row({ ...entry, key: `p${parameterId}`, kind: 'a parameter, tracked' })),
-        ...[...twin.inferred].filter(([, entry]) => entry.lastSeen === twin.cycles.at(-1)?.index || cycle !== twin.cycles.at(-1))
+        ...[...twin.inferred].filter(([stateId, entry]) => (entry.lastSeen === twin.cycles.at(-1)?.index || cycle !== twin.cycles.at(-1)) && !drawnAsStrip(stateId))
             .map(([stateId, entry]) => row({ ...entry, key: `s${stateId}`, name: entry.target?.label ?? 'A state', kind: entry.spreads.size ? 'estimated' : 'carried by the model', unit: entry.target?.unit ?? '' }))
     ].filter(Boolean);
     const list = $('#inferredRows');
@@ -951,6 +1083,7 @@ function renderView() {
     countTabs(twin.cycles.at(-1));
     if (overview) drawOverview(cycle);
     for (const tile of twin.tiles) drawTile(tile, cycle, !following, time);
+    for (const tile of stateTiles()) drawStateTile(tile, cycle, time);
     drawInputs(cycle, time);
     // The axis and the time bar are hidden on the Overview: drawn when a tab is opened, not at every move meanwhile.
     if (!overview) drawAxis(time);
@@ -1177,10 +1310,11 @@ function initTimeBar() {
 const tabNamed = (name) => twin.layout.tabs?.find((tab) => tab.name === name) ?? null;
 // Whether a signal (by its name in the twin) is drawn in the column: every one without tabs, none on the Overview, the open tab's else.
 function inColumn(name) {
-    if (!twin.tab) return true;
+    if (!twin.tab) return !isStateStrip(name) || (twin.layout.strips ?? []).includes(name);
     if (twin.tab === 'overview') return false;
     return tabNamed(twin.tab)?.items.includes(name) ?? false;
 }
+export const onTabShown = (name) => !twin?.tab || twin.tab === 'overview' || inColumn(name);
 function driftsIn(cycle, names) {
     const counts = { lean: 0, bad: 0 };
     if (!cycle) return counts;
@@ -1207,6 +1341,21 @@ function renderTabs() {
         button.setAttribute('aria-selected', String(twin.tab === key));
         button.tabIndex = twin.tab === key ? 0 : -1;
         button.addEventListener('click', () => openTab(key));
+        if (key !== 'overview') {
+            button.addEventListener('dragover', (event) => {
+                if (!event.dataTransfer?.types.includes('text/plain') || key === twin.tab) return;
+                event.preventDefault();
+                event.dataTransfer.dropEffect = event.altKey ? 'copy' : 'move';
+                button.classList.add('dropTarget');
+            });
+            button.addEventListener('dragleave', () => button.classList.remove('dropTarget'));
+            button.addEventListener('drop', (event) => {
+                event.preventDefault();
+                button.classList.remove('dropTarget');
+                const name = event.dataTransfer?.getData('text/plain');
+                if (name) placeIn(name, key, { move: !event.altKey });
+            });
+        }
         button.addEventListener('keydown', (event) => {
             const buttons = [...$('#roomTabs').children];
             const at = buttons.indexOf(button);
@@ -1230,7 +1379,7 @@ function countTabs(cycle) {
             count.hidden = !counts[kind];
             count.textContent = String(counts[kind]);
         }
-        button.title = countLabel(counts);
+        button.title = countLabel(counts) || (button.dataset.tab === 'overview' ? '' : 'Drop a strip here to move it to this tab, with Option held to show it here too');
     }
 }
 // What is shown for the open tab: its strips and inputs, or the Overview's rows.
@@ -1244,6 +1393,7 @@ function showTab() {
     buildTiles();
     renderInputs();
     renderTabs();
+    engineerTabChanged();
 }
 function openTab(key) {
     twin.tab = key;
@@ -1280,7 +1430,7 @@ function drawOverview(cycle) {
         const drift = driftOf(trendOfSignal(cycle, tile.signal));
         const jump = cycle.jumps?.[tile.signal]?.jump;
         const row = element('button', { type: 'button', className: `overviewRow ${drift}` },
-            element('strong', { textContent: tile.target?.label ?? tile.name }),
+            element('strong', {}, swatch(tile.target), tile.target?.label ?? tile.name),
             element('span', { className: 'number', textContent: Number.isFinite(latest) ? `${shown(shownAs.at(latest))}${unit}` : '—' }),
             sparkline(everyFew(readings, 80).map(([, value]) => shownAs.at(value)), plotColors.measured),
             element('small', { textContent: `jumps ${Number.isFinite(jump) ? brief(shownAs.by(jump)) : '—'} of ±${brief(shownAs.by(tile.tolerance))}${unit}` }),
@@ -1296,7 +1446,7 @@ function drawOverview(cycle) {
         const unit = shownAs.unit ? ` ${shownAs.unit}` : '';
         const readings = [...input.readings].filter(([time]) => time <= cycle.now + 1e-9).sort((a, b) => a[0] - b[0]);
         const row = element('button', { type: 'button', className: 'overviewRow input' },
-            element('strong', { textContent: input.target?.label?.replace(/^Shared · /, '') ?? name }),
+            element('strong', {}, swatch(input.target), input.target?.label?.replace(/^Shared · /, '') ?? name),
             element('span', { className: 'number', textContent: readings.length ? `${shown(shownAs.at(readings.at(-1)[1]))}${unit}` : '—' }),
             sparkline(everyFew(readings, 80).map(([, value]) => shownAs.at(value)), plotColors.input),
             element('small', { textContent: 'input' }), element('span'));

@@ -1705,9 +1705,16 @@ ipcMain.handle('applicationOpenExternal', (event, url) => {
 });
 
 ipcMain.handle('diagnosticsList', () => listDiagnostics());
+// Each project window is told; one that cannot be (its page gone, or going) is passed over, and never makes logging fail for the code that
+// logged. What Electron logs of it is kept and not passed on again (src/diagnosticsLog.mjs).
 onDiagnostic((entry) => {
     for (const window of projectWindows) {
-        if (!window.isDestroyed()) window.webContents.send('diagnosticsIssue', entry);
+        if (window.isDestroyed() || window.webContents.isDestroyed()) continue;
+        try {
+            window.webContents.send('diagnosticsIssue', entry);
+        } catch {
+            // Passed over.
+        }
     }
 });
 

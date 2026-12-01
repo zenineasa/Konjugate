@@ -8,6 +8,9 @@ const maxEntries = 200;
 const entries = [];
 let nextId = 1;
 let listener = null;
+// Whether the listener is passing an entry on: one recorded meanwhile is kept but not passed on. Passing an entry to a window whose page
+// has gone makes Electron log an error, which would be passed on to that window again, and so on until the stack ran out.
+let telling = false;
 
 export function recordDiagnostic({ severity = 'error', message, detail }) {
     const entry = {
@@ -19,7 +22,14 @@ export function recordDiagnostic({ severity = 'error', message, detail }) {
     };
     entries.push(entry);
     if (entries.length > maxEntries) entries.shift();
-    listener?.(entry);
+    if (listener && !telling) {
+        telling = true;
+        try {
+            listener(entry);
+        } finally {
+            telling = false;
+        }
+    }
     return entry;
 }
 

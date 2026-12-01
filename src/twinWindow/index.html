@@ -83,6 +83,7 @@
                 <input id="followDialogSearch" type="search" placeholder="Find a state" aria-label="Find a state">
                 <button id="followDialogAll" type="button" title="Tick every state the list shows">Follow all listed</button>
                 <button id="followDialogNone" type="button" title="Untick every state">Follow none</button>
+                <button id="followDialogCanvas" type="button" title="Choose in the project window, by clicking the nodes">Pick on the canvas</button>
                 <span id="followDialogCount" class="status"></span>
             </div>
             <div id="followDialogRows" class="followRows" role="list" aria-label="States without a sensor"></div>
@@ -170,6 +171,7 @@
                     <input id="followSearch" type="search" placeholder="Find a state" aria-label="Find a state">
                     <button id="followAll" type="button" title="Tick every state the list shows">Follow all listed</button>
                     <button id="followNone" type="button" title="Untick every state">Follow none</button>
+                    <button id="followOnCanvas" type="button" title="Choose in the project window, by clicking the nodes">Pick on the canvas</button>
                     <span id="followCount" class="status"></span>
                 </div>
                 <div id="followRows" class="followRows" role="list" aria-label="States without a sensor"></div>
@@ -339,6 +341,7 @@
                             </div>
                             <h4>How far each state may drift in an hour</h4>
                             <p class="hint">Beyond what the model says. Empty, the estimator chooses (shown faintly, once it has run).</p>
+                            <input id="driftSearch" type="search" placeholder="Find a state to set how far it may drift" aria-label="Find a state to set how far it may drift" hidden>
                             <div id="driftRows" class="driftRows"></div>
                             <label class="field inline"><span>Ensemble members</span><input id="members" type="number" min="4" max="1000" step="1" value="32"></label>
                             <label class="field inline check"><input id="inputUncertainty" type="checkbox" checked><span>Widen the forecast's band by how far the inputs' forecasts have been off</span></label>

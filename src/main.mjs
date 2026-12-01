@@ -1012,11 +1012,21 @@ ipcMain.handle('twinAskProject', (event, action, payload) => {
     const projectWindow = projectWindowForAuxSender(event, 'twinWindow');
     if (!projectWindow || projectWindow.isDestroyed()) throw new Error('This twin\'s project window has closed.');
     const id = ++twinRequestCount;
-    return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => { twinRequests.delete(id); reject(new Error('The project window did not answer.')); }, 60000);
+    if (action === 'showInModel' || action === 'pickStates') {
+        if (projectWindow.isMinimized()) projectWindow.restore();
+        projectWindow.show();
+        projectWindow.focus();
+    }
+    // Choosing on the canvas takes as long as the person does; and the twin window comes back once it is done.
+    const picking = action === 'pickStates';
+    const twinWindow = BrowserWindow.fromWebContents(event.sender);
+    const answer = new Promise((resolve, reject) => {
+        const timer = picking ? null : setTimeout(() => { twinRequests.delete(id); reject(new Error('The project window did not answer.')); }, 60000);
         twinRequests.set(id, { resolve, reject, timer, owner: projectWindow.webContents.id });
         projectWindow.webContents.send('twinRequest', { id, action, payload });
     });
+    if (picking) answer.finally(() => { if (twinWindow && !twinWindow.isDestroyed()) { twinWindow.show(); twinWindow.focus(); } }).catch(() => {});
+    return answer;
 });
 ipcMain.on('twinReply', (event, id, result, error) => {
     const request = twinRequests.get(id);

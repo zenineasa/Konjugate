@@ -53,19 +53,28 @@ export function arrangeTabs({ signals, tabs }) {
         arranged.push({ name: `Tab ${number}`, items: [] });
         render();
     };
-    $('#arrangeOneColumn').onclick = () => {
-        arranged = null;
-        dialog.close('one');
-    };
     render();
     dialog.showModal();
+    // Answered from the button pressed, at once: a dialog's close event can wait while its window is behind another.
     return new Promise((resolve) => {
-        dialog.addEventListener('close', () => {
-            if (dialog.returnValue === 'one') resolve(null);
-            else if (dialog.returnValue === 'done') {
+        let answered = false;
+        const answer = (value) => {
+            if (answered) return;
+            answered = true;
+            resolve(value);
+        };
+        $('#arrangeOneColumn').onclick = () => {
+            answer(null);
+            dialog.close('one');
+        };
+        dialog.querySelector('form').onsubmit = (event) => {
+            if (event.submitter?.value !== 'done') answer(undefined);
+            else {
                 const named = arranged.map((tab) => ({ name: tab.name.trim() || 'Untitled', items: tab.items }));
-                resolve(named.length ? named : null);
-            } else resolve(undefined);
-        }, { once: true });
+                answer(named.length ? named : null);
+            }
+        };
+        // Escape.
+        dialog.addEventListener('close', () => answer(undefined), { once: true });
     });
 }

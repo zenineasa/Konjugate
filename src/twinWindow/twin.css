@@ -528,3 +528,39 @@ input[type="number"] { font-variant-numeric: tabular-nums; }
 .timeBarHandle span { position: absolute; top: 100%; left: 50%; margin-top: 3px; padding: 1px 5px; transform: translateX(-50%); color: var(--text); background: var(--raised); border: 1px solid var(--line); border-radius: 4px; font-size: 11px; white-space: nowrap; pointer-events: none; }
 .timeBar { padding-bottom: 22px; }
 .trendColumn.overviewing .timeBar { visibility: hidden; }
+
+/* ---- The picker (picker.mjs) ---------------------------------------------------------------------------------------------------- */
+.pickerBacked { position: absolute !important; width: 1px !important; height: 1px !important; opacity: 0; pointer-events: none; }
+.pickerButton { min-width: 0; max-width: 100%; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; padding-right: 26px;
+    background: #091521 linear-gradient(45deg, transparent 50%, var(--muted) 50%) no-repeat calc(100% - 13px) 13px / 5px 5px, #091521 linear-gradient(135deg, var(--muted) 50%, transparent 50%) no-repeat calc(100% - 9px) 13px / 5px 5px;
+    border-color: #2c404b; }
+.pickerButton.empty { color: var(--muted); }
+.pickerPopover { position: fixed; z-index: 9500; display: flex; flex-direction: column; gap: 6px; padding: 8px; background: var(--surface); border: 1px solid #3a4d58; border-radius: 8px; box-shadow: 0 16px 40px rgb(0 0 0 / 55%); }
+.pickerSearch { width: 100%; }
+.pickerList { position: relative; height: 330px; overflow-y: auto; }
+.pickerSpacer { position: relative; }
+.pickerHeading, .pickerItem { position: absolute; left: 0; right: 0; height: 30px; display: flex; gap: 8px; align-items: center; padding: 0 8px; overflow: hidden; white-space: nowrap; }
+.pickerHeading { color: #a9bbc4; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.pickerItem { border-radius: 5px; cursor: pointer; }
+.pickerItem.active { background: rgb(66 201 188 / 14%); }
+.pickerItem.chosen .pickerLabel::before { content: '✓ '; color: var(--accent); }
+.pickerItem.disabled { color: var(--faint); cursor: default; }
+.pickerLabel { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pickerReason { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--muted); font-size: 11.5px; text-overflow: ellipsis; }
+.pickerWarning { flex: none; color: var(--lean); font-size: 11.5px; }
+.pickerSaid { margin: 0; color: var(--muted); font-size: 11.5px; }
+
+/* Step 1 of a large model: its counts and a search. */
+.modelCounts { margin: 0 0 8px; }
+.modelSearch { width: min(420px, 100%); }
+.modelFound { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+
+.followGroup { grid-column: 1 / -1; margin: 8px 0 0; color: #a9bbc4; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.followGroup:first-child { margin-top: 0; }
+#driftSearch { width: 100%; margin-bottom: 6px; }
+
+/* Show in model, on an input and a row: quiet until the row is pointed at. */
+.showInModel { display: inline-grid; place-items: center; width: 22px; height: 22px; margin-left: 4px; padding: 0; vertical-align: middle; color: var(--muted); background: transparent; border: 0; opacity: 0; }
+.showInModel svg { width: 14px; height: 14px; fill: currentColor; }
+:is(.inputRow, .inferredRow):is(:hover, :focus-within) .showInModel, .showInModel:focus-visible { opacity: 1; }
+.showInModel:hover:not(:disabled) { color: var(--accent); }

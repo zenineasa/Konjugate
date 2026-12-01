@@ -5,6 +5,7 @@
 // model (an undoable edit in the project window), so there is one model; the warning is taken at once; what a move does with each
 // measured signal, the parameters the estimator tracks, and the twin's timing take effect when it starts again.
 
+import { enhanceSelect } from './picker.mjs';
 import { $, $$, cleanError, dataClock, element, formatSpan, shown, tunableParameters, withValues } from './common.mjs';
 import { addEvent, baselineTakes, currentTwin, notYet } from './room.mjs';
 import { followableStates, forecastChoices, forecastLabels, parsePlan, planText, scoreSentence } from '../inputForecast.mjs';
@@ -257,7 +258,10 @@ function renderInputForecasts(twin) {
         });
         const score = element('small', { className: 'forecastScore' });
         score.dataset.input = input.signal;
-        return element('div', { className: 'forecastRow' }, element('span', { textContent: label }), choice, ...fields, repeat, zoneLabel, zone, programme, follow, followNote, score);
+        const made = element('div', { className: 'forecastRow' }, element('span', { textContent: label }), choice, ...fields, repeat, zoneLabel, zone, programme, follow, followNote, score);
+        // The state it follows, from the picker (picker.mjs): grouped as the list is, searched, one it may not follow shown with why.
+        enhanceSelect(follow, { placeholder: 'Choose a state…', searchLabel: 'Find a state' });
+        return made;
     }));
     showInputScores(twin, twin.cycles.at(-1));
 }
@@ -598,8 +602,22 @@ function renderCorrections(twin) {
         field.dataset.stateId = String(candidate.id);
         field.setAttribute('aria-label', `How far ${candidate.label} may drift in an hour`);
         field.addEventListener('change', () => markDirty());
-        return element('label', { className: 'field inline' }, element('span', { textContent: `${candidate.label}${candidate.unit ? ` (${candidate.unit})` : ''}` }), field);
+        const row = element('label', { className: 'field inline' }, element('span', { textContent: `${candidate.label}${candidate.unit ? ` (${candidate.unit})` : ''}` }), field);
+        row.dataset.words = `${candidate.label} ${candidate.symbol ?? ''} ${candidate.unit ?? ''}`.toLowerCase();
+        return row;
     }));
+    // Of many states, those with a value and those found by searching: every row is kept, as the twin is started again from all of them.
+    const many = document.querySelectorAll('#driftRows label').length > 20;
+    document.getElementById('driftSearch').hidden = !many;
+    const narrow = () => {
+        const words = document.getElementById('driftSearch').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+        for (const row of document.querySelectorAll('#driftRows label')) {
+            const set = Number(row.querySelector('input').value) > 0;
+            row.hidden = many && !set && !(words.length && words.every((word) => row.dataset.words.includes(word)));
+        }
+    };
+    document.getElementById('driftSearch').oninput = narrow;
+    narrow();
     const tracked = new Set(live.untracked);
     $('#trackRows').replaceChildren(...tunableParameters(twin.settings.document).map((parameter) => {
         const box = element('input', { type: 'checkbox', checked: !tracked.has(parameter.parameterId) });

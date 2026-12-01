@@ -3070,3 +3070,17 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 #assistantButton.showingWhere { animation: assistantButtonGlow 0.6s ease-in-out 2; border-radius: 6px; }
 @media (prefers-reduced-motion: reduce) { #assistantButton.showingWhere { animation: none; box-shadow: 0 0 0 2px rgb(66 201 188 / 60%); border-radius: 6px; } }
 .assistantWhereHint { pointer-events: none; position: fixed; z-index: 60; max-width: 260px; padding: 8px 10px; color: #d7e7ea; background: #102029; border: 1px solid #2f4a54; border-radius: 6px; box-shadow: 0 8px 22px rgb(0 0 0 / 40%); font-size: 10px; line-height: 1.4; }
+
+/* What is pointed at in the twin window (renderer.mjs, glowForTwin): an outline and a glow, held still for less motion. */
+.node-label-container.twinGlow, .subsystem-label.twinGlow { outline: 2px solid #6ce0d5; outline-offset: 3px; box-shadow: 0 0 0 6px rgb(66 201 188 / 28%), 0 0 26px rgb(66 201 188 / 60%); animation: twinGlow 1.1s ease-in-out infinite alternate; }
+@keyframes twinGlow { from { box-shadow: 0 0 0 4px rgb(66 201 188 / 22%), 0 0 14px rgb(66 201 188 / 40%); } to { box-shadow: 0 0 0 8px rgb(66 201 188 / 32%), 0 0 30px rgb(66 201 188 / 70%); } }
+@media (prefers-reduced-motion: reduce) { .node-label-container.twinGlow, .subsystem-label.twinGlow { animation: none; } }
+
+/* Choosing what the twin follows on the canvas (renderer.mjs, startTwinPick). */
+.twinPickBanner button.primary { color: #06201d; background: #42c9bc; border-color: #42c9bc; font-weight: 700; }
+.twinPickMenu { position: fixed; z-index: 120; display: flex; flex-direction: column; gap: 2px; min-width: 220px; max-width: 360px; max-height: 50vh; overflow: auto; padding: 8px; color: #d8e5ec; background: #111d27; border: 1px solid #354954; border-radius: 8px; box-shadow: 0 12px 30px rgb(0 0 0 / 50%); font-size: 11px; }
+.twinPickMenu[hidden] { display: none; }
+.twinPickMenu strong { margin: 0 0 4px; font-size: 11px; }
+.twinPickMenu label { display: flex; gap: 8px; align-items: center; padding: 4px 2px; cursor: pointer; }
+.twinPickMenu label.measured { color: #718692; cursor: default; }
+.twinPickMenu input { margin: 0; accent-color: #42c9bc; }

@@ -23,6 +23,7 @@ import { followedStateIds } from '../twinSetup.mjs';
 import { suggestTabs, tabsAbove } from '../twinTabs.mjs';
 import { arrangeTabs } from './tabs.mjs';
 import { draggableCard } from '../dragCard.mjs';
+import { enhanceSelect } from './picker.mjs';
 
 const api = window.twin;
 const confident = 0.75;
@@ -42,6 +43,26 @@ const state = {
 
 // A tutorial's step, moved out of the way by dragging it; it stays where it is put while the window is open.
 draggableCard($('#tutorialBanner'));
+
+// What is pointed at here, or reached with the keyboard, glows on the project window's canvas: anything marked data-glow
+// ("state:12", "parameter:40"). A moment's pause before it is said, a little longer before it is let go of.
+let glowing = null;
+let glowTimer = null;
+function sendGlow(key) {
+    if (key === glowing) return;
+    glowing = key;
+    clearTimeout(glowTimer);
+    glowTimer = setTimeout(() => {
+        const [kind, id] = key ? key.split(':') : [];
+        api.askProject('glow', key ? { [kind === 'state' ? 'stateIds' : 'parameterIds']: [Number(id)] } : null).catch(() => {});
+    }, key ? 60 : 250);
+}
+const glowOf = (target) => target?.closest?.('[data-glow]')?.dataset.glow ?? null;
+document.addEventListener('pointerover', (event) => sendGlow(glowOf(event.target)));
+document.addEventListener('focusin', (event) => sendGlow(glowOf(event.target)));
+document.addEventListener('pickeractive', (event) => sendGlow(event.detail ?? null));
+document.documentElement.addEventListener('pointerleave', () => sendGlow(null));
+window.addEventListener('blur', () => sendGlow(null));
 
 // ---- Window controls -------------------------------------------------------------------------------------------------------------
 $('#minimize').addEventListener('click', () => window.windowControls.minimize());
@@ -72,6 +93,9 @@ window.windowControls.onMaximizedChange((maximized) => {
 });
 
 // ---- Step 1: the model ---------------------------------------------------------------------------------------------------------
+// Above how many states and shared parameters step 1 shows counts and a search rather than every one.
+const largeModel = 40;
+
 function renderModel() {
     const { document: model, projectName } = state.context;
     $('#projectName').textContent = projectName ? `· ${projectName}` : '';
@@ -91,6 +115,25 @@ function renderModel() {
         ...states.map(chip),
         ...(parameters.length ? [Object.assign(document.createElement('span'), { className: 'hint', textContent: ` and ${parameters.length} shared parameter${parameters.length === 1 ? '' : 's'} to drive with inputs:` }), ...parameters.map(chip)] : [])
     );
+    // A large model: its counts and a search, not a chip for every state (docs/proposals/twinFollowedStates.md, "From the user's side").
+    if (state.candidates.length > largeModel) {
+        const search = Object.assign(document.createElement('input'), { type: 'search', placeholder: 'Find a state or shared parameter', className: 'modelSearch' });
+        search.setAttribute('aria-label', 'Find a state or shared parameter');
+        const found = Object.assign(document.createElement('div'), { className: 'modelFound' });
+        const show = () => {
+            const words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+            if (!words.length) {
+                found.replaceChildren();
+                return;
+            }
+            const matching = state.candidates.filter((candidate) => words.every((word) => `${candidate.label} ${candidate.symbol ?? ''} ${candidate.unit ?? ''} ${whereIs(candidate)}`.toLowerCase().includes(word)));
+            found.replaceChildren(...matching.slice(0, 60).map(chip), ...(matching.length > 60 ? [Object.assign(document.createElement('span'), { className: 'hint', textContent: ` and ${(matching.length - 60).toLocaleString('en')} more` })] : []),
+                ...(matching.length ? [] : [Object.assign(document.createElement('span'), { className: 'hint', textContent: 'Nothing matches.' })]));
+        };
+        search.addEventListener('input', show);
+        const count = (number, word) => `${number.toLocaleString('en')} ${word}${number === 1 ? '' : 's'}`;
+        summary.replaceChildren(Object.assign(document.createElement('p'), { className: 'modelCounts', textContent: `${count(states.length, 'state')} to compare with sensors, ${count(parameters.length, 'shared parameter')} to drive with inputs.` }), search, found);
+    }
     // Guidance, not a fault: a twin is often opened before its model is built (a tutorial does exactly that), so this reads as the next step.
     if (!states.length) summary.replaceChildren(Object.assign(document.createElement('p'), { className: 'status modelEmpty', textContent: 'No states yet, so there is nothing to compare with readings. Add a node with a state in the project window, or see a demonstration (the link under the sources below).' }));
 }
@@ -344,6 +387,20 @@ function conversionFor(row, target) {
     return found.error || found.identity ? null : { scale: found.scale, offset: found.offset, from: found.from, to: found.to, note: found.note ?? null };
 }
 
+// The subsystems a state's node is in, by name, for the follow list's headings ('' at the top level).
+const subsystemsOf = (candidate) => whereIs(candidate).split(' › ').slice(0, -1).join(' › ');
+
+// Where a model quantity is, for the picker's groups: a state under its subsystems and node, a shared parameter under Shared parameters.
+function whereIs(candidate) {
+    const model = state.context.document;
+    if (candidate.kind !== 'state') return 'Shared parameters';
+    const node = model.nodes.find((item) => (item.states ?? []).some((own) => own.id === candidate.id));
+    const subsystems = new Map((model.subsystems ?? []).map((subsystem) => [subsystem.id, subsystem]));
+    const path = [];
+    for (let at = subsystems.get(node?.subsystemId), seen = 0; at && seen < 50; at = subsystems.get(at.parentSubsystemId), seen += 1) path.unshift(at.name);
+    return [...path, node?.name ?? node?.title ?? 'Model'].join(' › ');
+}
+
 // ---- The steps on the left (as Settings lists its pages) -----------------------------------------------------------------------------
 function renderSteps() {
     const said = {
@@ -424,15 +481,18 @@ new MutationObserver((mutations) => {
     });
 }).observe(document.getElementById('setup'), { subtree: true, attributes: true, attributeFilter: ['hidden', 'disabled'], childList: true, characterData: true });
 
+// Pick on the canvas (renderer.mjs, startTwinPick): the states chosen there, or null when it was cancelled.
+const pickOnCanvas = (candidates, chosen) => api.askProject('pickStates', { candidates, chosen });
+
 // ---- Step 4: what else to follow (follow.mjs) ---------------------------------------------------------------------------------------
 function renderFollow() {
-    const candidates = followCandidates(state.context.document, state.candidates, state.rows);
+    const candidates = followCandidates(state.context.document, state.candidates, state.rows, subsystemsOf);
     $('#followSummary').textContent = followSummary(candidates, state.follow);
     $('#followChange').hidden = !candidates.length;
     if ($('#followPicker').hidden) return;
     const chosen = new Set(followedStateIds(candidates.map((candidate) => candidate.id), state.follow));
-    followPicker({ search: $('#followSearch'), rows: $('#followRows'), count: $('#followCount'), all: $('#followAll'), none: $('#followNone') }, {
-        candidates, chosen,
+    followPicker({ search: $('#followSearch'), rows: $('#followRows'), count: $('#followCount'), all: $('#followAll'), none: $('#followNone'), canvas: $('#followOnCanvas') }, {
+        candidates, chosen, pickOnCanvas,
         onChange: () => {
             state.follow = candidates.map((candidate) => candidate.id).filter((id) => chosen.has(id));
             $('#followSummary').textContent = followSummary(candidates, state.follow);
@@ -447,12 +507,12 @@ $('#followChange').addEventListener('click', () => {
 // While the twin runs: the engine starts again from the latest move with the states chosen, and the choice is kept with the setup.
 $('#inferredChange').addEventListener('click', () => {
     openFollowDialog({
-        candidates: followCandidates(state.context.document, state.candidates, state.rows), follow: state.follow,
+        candidates: followCandidates(state.context.document, state.candidates, state.rows, subsystemsOf), follow: state.follow, pickOnCanvas,
         apply: async (ids) => {
             if (currentTwin()?.running) await api.liveTwin.setFollow(ids);
             state.follow = ids;
             await saveSetup(currentSetup());
-            addEvent('info', 'What the twin follows changed', followSummary(followCandidates(state.context.document, state.candidates, state.rows), ids));
+            addEvent('info', 'What the twin follows changed', followSummary(followCandidates(state.context.document, state.candidates, state.rows, subsystemsOf), ids));
         }
     });
 });
@@ -466,6 +526,7 @@ function renderRows() {
         const usingSuggestion = row.target && suggestion.target && row.target.kind === suggestion.target.kind && row.target.id === suggestion.target.id;
         element.className = `mappingRow ${!row.target ? 'unused' : usingSuggestion && suggestion.confidence >= confident || row.kept ? 'confident' : 'check'}`;
         element.dataset.signal = row.signal.id;
+        if (row.target) element.dataset.glow = `${row.target.kind}:${row.target.id}`;
         element.setAttribute('role', 'row');
         // The signal: its name, unit, latest value and its course.
         const signal = document.createElement('div');
@@ -554,6 +615,25 @@ function renderRows() {
             why.append(Object.assign(document.createElement('small'), { textContent: suggestion.reasons.join('; ') }));
         }
         element.append(signal, role, target, conversion, why);
+        // The picker over the list (picker.mjs): grouped by subsystem and node, searched, the suggestions first with their reasons, a unit
+        // that cannot match marked.
+        const suggested = new Map([suggestion, ...(suggestion.alternatives ?? [])].filter((entry) => entry?.target).map((entry) => [`${entry.target.kind}:${entry.target.id}`, entry]));
+        enhanceSelect(target, {
+            placeholder: row.role ? 'Choose…' : '—', searchLabel: 'Find by node, name, symbol or unit',
+            describe: (option) => {
+                const [kind, id] = option.value.split(':');
+                const candidate = state.candidates.find((item) => item.kind === kind && item.id === Number(id));
+                const offered = suggested.get(option.value);
+                const unitCheck = candidate?.unit && row.signal.unit ? unitConversion(row.signal.unit, candidate.unit) : null;
+                return {
+                    group: candidate ? whereIs(candidate) : '',
+                    words: candidate ? `${candidate.words?.join(' ') ?? ''} ${candidate.symbol ?? ''} ${candidate.unit ?? ''}` : '',
+                    suggested: Boolean(offered),
+                    reason: offered ? `${Math.round(offered.confidence * 100)}%${offered.reasons?.length ? `, ${offered.reasons.join(', ')}` : ''}` : '',
+                    warning: unitCheck?.error ? `${candidate.unit} cannot be ${row.signal.unit}` : ''
+                };
+            }
+        });
         return element;
     }));
     const mapped = state.rows.filter((row) => row.target);

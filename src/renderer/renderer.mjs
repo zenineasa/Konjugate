@@ -1391,6 +1391,10 @@ function createNodeLabel(definition, geometry) {
     });
     wrapper.addEventListener('click', (event) => {
         event.stopPropagation();
+        if (twinPick) {
+            openTwinPickMenu(definition, event);
+            return;
+        }
         if (activeEndpointPick) {
             chooseEndpointNode(definition.id);
             return;
@@ -13911,10 +13915,129 @@ window.engine.liveTwin?.onBoundsChanged?.((bounds) => {
     if (!demonstrationProject) addonDataUnsaved = true;
     updateHistoryControls();
 });
+// ---- What the twin points at, on the canvas ---------------------------------------------------------------------------------------
+// A state's node glows, or the box of the subsystem in view that holds it; a parameter, the nodes whose equations use it and the ends of
+// the relationships that do (a shared parameter, every place). Pointing never changes what the canvas shows.
+function objectsForTwin(request) {
+    return [...new Set(nodesForTwin(request).map(displayObjectForNode).filter(Boolean))];
+}
+// The nodes of what the twin points at, by id.
+function nodesForTwin({ stateIds = [], parameterIds = [] } = {}) {
+    const live = (items) => items.filter((item) => !item.deleted);
+    const nodeIds = new Set();
+    for (const stateId of stateIds) {
+        const node = live(model.nodes).find((candidate) => candidate.states?.some((state) => state.id === stateId));
+        if (node) nodeIds.add(node.id);
+    }
+    const uses = (parameters, parameterId) => (parameters ?? []).some((parameter) => parameter.id === parameterId || parameter.sharedParameterId === parameterId);
+    for (const parameterId of parameterIds) {
+        for (const node of live(model.nodes)) if (node.sourceTerms?.some((term) => uses(term.parameters, parameterId))) nodeIds.add(node.id);
+        for (const edge of live(model.relationships)) if (uses(edge.parameters, parameterId)) for (const end of [edge.source?.nodeId, edge.target?.nodeId]) if (end !== undefined) nodeIds.add(end);
+    }
+    return [...nodeIds];
+}
+const labelOfObject = (object) => object.children.find((child) => child.element?.classList.contains('node-label-container') || child.element?.classList.contains('subsystem-label'))?.element ?? null;
+let twinGlowing = [];
+// Show in model's glow is held a moment, though the twin window, left for this one, lets go of what it pointed at.
+let twinGlowHeldUntil = 0;
+function glowForTwin(request, { hold = false, picking = false } = {}) {
+    // While states are chosen here, what is chosen glows, whatever the twin window points at.
+    if (twinPick && !picking) return twinGlowing.length;
+    if (!request && performance.now() < twinGlowHeldUntil) return twinGlowing.length;
+    twinGlowHeldUntil = hold ? performance.now() + 4000 : 0;
+    for (const label of twinGlowing) label.classList.remove('twinGlow');
+    twinGlowing = request ? objectsForTwin(request).map(labelOfObject).filter(Boolean) : [];
+    for (const label of twinGlowing) label.classList.add('twinGlow');
+    return twinGlowing.length;
+}
+// Show in model: into the subsystem the node is in, the node selected and brought to the middle of the view (the main process brings
+// this window forward).
+function showInModelForTwin({ stateId, parameterId } = {}) {
+    const node = stateId !== undefined
+        ? model.nodes.find((candidate) => !candidate.deleted && candidate.states?.some((state) => state.id === stateId))
+        : model.nodes.find((candidate) => candidate.id === nodesForTwin({ parameterIds: [parameterId] })[0]);
+    if (!node) return false;
+    if ((node.subsystemId ?? null) !== activeSubsystemId) enterSubsystem(node.subsystemId ?? null);
+    const object = nodeObjects.get(node.id);
+    if (!object) return false;
+    selectNode(object);
+    cameraAnimation = null;
+    const offset = camera.position.clone().sub(orbitControls.target);
+    orbitControls.target.copy(object.position);
+    camera.position.copy(object.position).add(offset);
+    orbitControls.update();
+    glowForTwin(stateId !== undefined ? { stateIds: [stateId] } : { parameterIds: [parameterId] }, { hold: true });
+    return true;
+}
+// Pick on the canvas: the twin window asks for the states it follows to be chosen here. A node clicked offers its states that may be
+// followed; what is chosen glows; the model is locked as in Results meanwhile. Back to the twin answers with the states chosen, Cancel
+// (or Escape) with null.
+let twinPick = null;
+function startTwinPick({ candidates = [], chosen = [] } = {}) {
+    finishTwinPick(null);
+    return new Promise((resolve) => {
+        twinPick = { candidates: new Set(candidates), chosen: new Set(chosen), resolve, wasLocked: canvas.classList.contains('resultModeLocked') };
+        if (!twinPick.wasLocked) setResultModeLocked(true);
+        hideCards();
+        $('#twinPickBanner').hidden = false;
+        sayTwinPick();
+    });
+}
+function sayTwinPick() {
+    const count = twinPick.chosen.size;
+    $('#twinPickTitle').textContent = `Choosing what the twin follows · ${count} chosen`;
+    glowForTwin({ stateIds: [...twinPick.chosen] }, { picking: true });
+}
+function finishTwinPick(answer) {
+    if (!twinPick) return;
+    const { resolve, wasLocked } = twinPick;
+    twinPick = null;
+    $('#twinPickBanner').hidden = true;
+    $('#twinPickMenu').hidden = true;
+    glowForTwin(null);
+    if (!wasLocked) setResultModeLocked(false);
+    resolve(answer);
+}
+function openTwinPickMenu(definition, event) {
+    const menu = $('#twinPickMenu');
+    const rows = (definition.states ?? []).map((state) => {
+        const box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: twinPick.chosen.has(state.id), disabled: !twinPick.candidates.has(state.id) });
+        box.dataset.stateId = String(state.id);
+        box.addEventListener('change', () => {
+            if (box.checked) twinPick.chosen.add(state.id);
+            else twinPick.chosen.delete(state.id);
+            sayTwinPick();
+        });
+        const label = document.createElement('label');
+        label.className = twinPick.candidates.has(state.id) ? '' : 'measured';
+        label.append(box, `${state.name ?? state.symbol}${state.unit ? ` (${state.unit})` : ''}${twinPick.candidates.has(state.id) ? '' : ' · has a sensor'}`);
+        return label;
+    });
+    const title = document.createElement('strong');
+    title.textContent = definition.title ?? definition.name;
+    menu.replaceChildren(title, ...rows);
+    menu.hidden = false;
+    const { width, height } = menu.getBoundingClientRect();
+    Object.assign(menu.style, { left: `${Math.min(event.clientX + 8, window.innerWidth - width - 8)}px`, top: `${Math.min(event.clientY + 8, window.innerHeight - height - 8)}px` });
+}
+$('#twinPickBack').addEventListener('click', () => finishTwinPick(twinPick ? [...twinPick.chosen] : null));
+$('#twinPickCancel').addEventListener('click', () => finishTwinPick(null));
+document.addEventListener('keydown', (event) => { if (twinPick && event.key === 'Escape') finishTwinPick(null); });
+document.addEventListener('pointerdown', (event) => {
+    if (twinPick && !$('#twinPickMenu').hidden && !$('#twinPickMenu').contains(event.target) && !event.target.closest?.('.node-label-container')) $('#twinPickMenu').hidden = true;
+}, true);
+window.__debugTwinPick = () => (twinPick ? { chosen: [...twinPick.chosen].sort((a, b) => a - b), title: $('#twinPickTitle').textContent } : null);
+window.__debugTwinGlow = () => twinGlowing.map((label) => label.textContent.trim().split('\n')[0]);
+
 // What the twin window asks of this one (src/twinWindow/): values kept in the model, as an undoable edit here, and the project's
 // scenarios, kept, renamed and deleted. A change to the scenarios is unsaved work in the project, as one made here is.
 const twinRequestHandlers = {
     keepValues: async (values) => applyFittedValues(values),
+    // What is pointed at in the twin window glows here (docs/proposals/twinFollowedStates.md, "The node glows"): not a selection, not
+    // an edit and not saved. Says how many things glow.
+    glow: (request) => glowForTwin(request),
+    showInModel: (request) => showInModelForTwin(request),
+    pickStates: (request) => startTwinPick(request),
     scenarios: () => {
         const fingerprint = modelFingerprint(serializeProjectDocument());
         return projectScenarios.map((scenario) => ({ ...scenario, modelChanged: Boolean(scenario.modelFingerprint && scenario.modelFingerprint !== fingerprint) }));

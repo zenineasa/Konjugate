@@ -10,7 +10,7 @@ status: draft
 
 # What a live twin follows and shows
 
-**Status: proposed 1 December 2026; step 2 of [Order of work](#order-of-work), the session made lean, is built, and of step 4 the record, with the window drawing long ago from it and the session holding its last moves only, and the setting for readings that come late. Step 1 is measured, the window in part ([What was measured](#what-was-measured)), and step 3 is built: the states reported are the measured ones, those followed and those the twin needs, chosen in the setup's fourth step and in the room. So is step 5, the new room ([What was built of the new room](#what-was-built-of-the-new-room)). Nothing else is. It adds two steps after the three of [The twin's control room](controlRoom.md), which keep their purpose, and tabs to the room. A twin of a few signals and states works as it does now, but for one line in its setup. The window's look changes for every twin.**
+**Status: proposed 1 December 2026; step 2 of [Order of work](#order-of-work), the session made lean, is built, and of step 4 the record, with the window drawing long ago from it and the session holding its last moves only, and the setting for readings that come late. Step 1 is measured, the window in part ([What was measured](#what-was-measured)), and step 3 is built: the states reported are the measured ones, those followed and those the twin needs, chosen in the setup's fourth step and in the room. So are step 5, the new room ([What was built of the new room](#what-was-built-of-the-new-room)), and steps 6 and 8, the picker and the glow ([What was built of the picker and the glow](#what-was-built-of-the-picker-and-the-glow)). Step 7, the model straight to the engine, is not. It adds two steps after the three of [The twin's control room](controlRoom.md), which keep their purpose, and tabs to the room. A twin of a few signals and states works as it does now, but for one line in its setup. The window's look changes for every twin.**
 
 ## Why
 
@@ -400,6 +400,18 @@ Step 5, on 1 December 2026:
 
 Not built yet: the setup one step at a time (decision 10), since its steps are reached from tests and tutorials as one page, the steps on the left jump to them; a followed state as a strip, **Move to…**, **Also show in…** and dragging a strip onto a tab; the bar showing forty times the stretch of a long record; the node's colour on each strip; the engineer's card in tabs. The new room is to be measured, and improved from there.
 
+### What was built of the picker and the glow
+
+Steps 6 and 8, on 1 December 2026:
+
+- **The picker** ([picker.mjs](../../src/twinWindow/picker.mjs)) takes over a list's own select, which stays, hidden, as the value the window reads and sets: the mapping row's target and the state an input's forecast follows. Grouped by subsystem and node, searched by the node's name, the state's, its symbol and its unit, the suggestions first with their reasons, a unit that cannot match marked, only the rows in view built, and the keyboard used throughout. Step 4's list and the room's are headed by subsystem; the engineer's drift rows, past twenty states, by a search, those with a value always shown.
+- **Step 1 of a large model** (above 40 states and shared parameters) gives its counts and a search in place of a chip for each.
+- **The glow**: pointing at a strip, an input, a row, a mapping row, a state in a list or the picker, or reaching it with the keyboard, makes its node glow on the canvas, or the box of the subsystem in view that holds it; a parameter, the nodes whose equations use it and the ends of the relationships that do. An outline and a glow, held still for less motion; not a selection, an edit or saved.
+- **Show in model**, on a strip's menu and beside an input and a row, brings the project window forward, goes into the subsystem, selects the node and brings it to the middle of the view, glowing a moment.
+- **Pick on the canvas**, from step 4 and the room's list: the project window comes forward with a banner and the count chosen, the model locked as in Results; a node clicked offers its states (one with a sensor shown, not offered); what is chosen glows; **Back to the twin** brings the choice back, **Cancel** or Escape nothing.
+
+Not built: the picker for a tab's contents (arranging keeps its boxes), **Follow more here** on a strip, and **Go inside** offered on a box that glows.
+
 ## Order of work
 
 Each step is of use by itself.
@@ -409,9 +421,9 @@ Each step is of use by itself.
 3. **The reported states and step 4**, with a plain searchable list (built): the part that makes a running twin of a large model usable.
 4. **The record on disk** (built), which is step 6 of [its own proposal](growingResults.md#order-of-work).
 5. **The new room** (built, but for what is listed under [What was built of the new room](#what-was-built-of-the-new-room)), built at once, since step 1 found the window the slow part: the drawing (only what is in view, at most once a frame, a move's points added to a plot, rows changed in place, what is drawn asked of the record and thinned), the look (the shared parts and colours, the room's frame, cards and time bar, then the setup) and tabs (the Overview, the counts and **Show**, then step 5 and arranging, then a followed state as a strip). Measured when built, and improved from there.
-6. **The picker** everywhere, and step 1's counts and search.
+6. **The picker** everywhere, and step 1's counts and search (built, but for what is listed under [What was built of the picker and the glow](#what-was-built-of-the-picker-and-the-glow)).
 7. **The model straight to the engine**, the refit and scenarios with it.
-8. **The glow, Show in model and Pick on the canvas.**
+8. **The glow, Show in model and Pick on the canvas** (built, as above).
 
 Steps 2 to 7 are measured again against step 1's numbers.
 

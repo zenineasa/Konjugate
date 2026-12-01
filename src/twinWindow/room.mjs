@@ -369,6 +369,7 @@ function buildTiles() {
         const label = tile.target?.label ?? tile.signal;
         const section = element('section', { className: `tile${tall.includes(tile.name) ? ' tall' : ''}${pinned.includes(tile.name) ? ' pinned' : ''}`, draggable: true });
         section.dataset.signal = tile.signal;
+        if (tile.target) section.dataset.glow = `state:${tile.target.id}`;
         const toggle = (list) => () => {
             twin.layout[list] = twin.layout[list].includes(tile.name) ? twin.layout[list].filter((name) => name !== tile.name) : [...twin.layout[list], tile.name];
             buildTiles();
@@ -386,6 +387,7 @@ function buildTiles() {
             openTileMenu(menuButton, [
                 { label: 'Pin to the top', checked: isPinned, run: toggle('pinned') },
                 { label: 'Taller', checked: tall.includes(tile.name), run: toggle('tall') },
+                ...(tile.target ? [{ label: 'Show in model', run: () => host.askProject('showInModel', { stateId: tile.target.id }).catch(() => {}) }] : []),
                 null,
                 { label: 'Hide this signal', danger: true, run: toggle('hidden') }
             ]);
@@ -419,7 +421,19 @@ function buildTiles() {
     $('#hiddenTiles').textContent = `Show ${plural(hidden.length, 'hidden signal')}`;
 }
 
+// Show in model: the project window brought forward, into the subsystem, the node in view (renderer.mjs, showInModelForTwin).
+function showInModelButton(what) {
+    const button = element('button', { type: 'button', className: 'showInModel', title: 'Show in model', innerHTML: icon(locateIcon) });
+    button.setAttribute('aria-label', 'Show in model');
+    button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        host.askProject('showInModel', what).catch(() => {});
+    });
+    return button;
+}
+
 // The icons the room draws (24-unit paths, filled with the text colour).
+const locateIcon = 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm8.94 3A8.99 8.99 0 0 0 13 3.06V1h-2v2.06A8.99 8.99 0 0 0 3.06 11H1v2h2.06A8.99 8.99 0 0 0 11 20.94V23h2v-2.06A8.99 8.99 0 0 0 20.94 13H23v-2h-2.06zM12 19a7 7 0 1 1 0-14 7 7 0 0 1 0 14z';
 const pinIcon = 'M16 3l5 5-2 1-3 3 1 5-2 2-4-4-5 5-1-1 5-5-4-4 2-2 5 1 3-3z';
 const moreIcon = 'M5 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z';
 const checkIcon = 'M9.5 16.2 5.3 12l-1.4 1.4 5.6 5.6 11-11-1.4-1.4z';
@@ -717,6 +731,10 @@ function renderInputs() {
             element('header', {}, element('strong', { textContent: input.target?.label.replace(/^Shared · /, '') ?? input.signal }), element('small', { className: 'inputKind', textContent: 'input' }), element('span', { className: 'latest', textContent: '—' })),
             element('div', { className: 'plot' }));
         row.dataset.signal = input.signal;
+        if (input.target) {
+            row.dataset.glow = `parameter:${input.target.id}`;
+            row.querySelector('header').append(showInModelButton({ parameterId: input.target.id }));
+        }
         input.element = row;
         watchView(row);
         return row;
@@ -836,6 +854,7 @@ function drawInferred(cycle) {
             twin.inferredRows.set(key, made);
             watchView(made);
         }
+        made.dataset.glow = key.startsWith('s') ? `state:${key.slice(1)}` : `parameter:${key.slice(1)}`;
         if (!history.size || [...history.keys()].every((time) => time > cycle.now + 1e-9)) return null;
         if (!drawNow(made)) return made;
         const shownAs = displayOf(unit);
@@ -859,7 +878,7 @@ function drawInferred(cycle) {
         const number = element('div', { className: 'number', textContent: `${readable(latest)}${units}` });
         if (Number.isFinite(spread) && spread > 0) number.append(element('small', { textContent: ` ±${brief(spread)}` }));
         made.replaceChildren(
-            element('div', {}, element('strong', { textContent: name }), element('small', { textContent: kind })),
+            element('div', {}, element('strong', { textContent: name }, key.startsWith('s') ? showInModelButton({ stateId: Number(key.slice(1)) }) : null), element('small', { textContent: kind })),
             number,
             element('span', { className: `trend ${trend.kind}`, textContent: trend.word, title: trend.said ?? (Number.isFinite(trend.change) ? `${trend.change > 0 ? '+' : ''}${shown(shownAs.by(trend.change))}${units} over the last ${dataClock(trend.span)}` : '') }),
             // Drawn at least four times the least movement the word counts (in the model's units; °C and K differ by an offset only), so a
@@ -1170,6 +1189,7 @@ function drawOverview(cycle) {
             element('small', { textContent: `jumps ${Number.isFinite(jump) ? brief(shownAs.by(jump)) : '—'} of ±${brief(shownAs.by(tile.tolerance))}${unit}` }),
             element('span', { className: `state ${drift}`, textContent: drift === 'bad' ? 'past the warning' : drift === 'lean' ? `leaning ${trendOfSignal(cycle, tile.signal)?.direction ?? ''} the readings`.replace('  ', ' ') : 'in step' }));
         row.dataset.signal = tile.signal;
+        if (tile.target) row.dataset.glow = `state:${tile.target.id}`;
         row.addEventListener('click', () => showSignal(tile.name));
         return row;
     };
@@ -1184,6 +1204,7 @@ function drawOverview(cycle) {
             sparkline(everyFew(readings, 80).map(([, value]) => shownAs.at(value)), plotColors.input),
             element('small', { textContent: 'input' }), element('span'));
         row.dataset.signal = input.signal;
+        if (input.target) row.dataset.glow = `parameter:${input.target.id}`;
         row.addEventListener('click', () => showSignal(name));
         return row;
     };

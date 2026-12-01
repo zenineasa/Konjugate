@@ -10,15 +10,16 @@ import { $ } from './common.mjs';
 // The most rows a list draws at once; the rest are found by searching.
 const mostRows = 200;
 
-// The states that may be followed: { id, label, unit }, in the model's order.
-export function followCandidates(document, candidates, rows) {
+// The states that may be followed: { id, label, unit, group }, in the model's order; `group` the subsystems a state's node is in, by
+// `groupOf(candidate)`, which the list is headed by.
+export function followCandidates(document, candidates, rows, groupOf = () => '') {
     const mapped = rows.filter((row) => row.target);
     const ids = statesWithoutSensor(document, {
         outputs: mapped.filter((row) => row.role === 'output' && row.target.kind === 'state').map((row) => row.target.id),
         inputs: mapped.filter((row) => row.role === 'input' && row.target.kind === 'parameter').map((row) => row.target.id)
     });
     const byId = new Map(candidates.filter((candidate) => candidate.kind === 'state').map((candidate) => [candidate.id, candidate]));
-    return ids.map((id) => ({ id, label: byId.get(id)?.label ?? `State ${id}`, unit: byId.get(id)?.unit ?? '' }));
+    return ids.map((id) => ({ id, label: byId.get(id)?.label ?? `State ${id}`, unit: byId.get(id)?.unit ?? '', group: byId.get(id) ? groupOf(byId.get(id)) : '' }));
 }
 
 // In words: what is followed of those that may be.
@@ -45,13 +46,17 @@ export function followSummary(candidates, follow) {
 }
 
 // A list to choose from, searched by name: each state a row with a box. `chosen` a Set of ids, changed in place; `onChange` told after.
-export function followPicker({ search, rows, count, all, none }, { candidates, chosen, onChange = () => {} }) {
+export function followPicker({ search, rows, count, all, none, canvas = null }, { candidates, chosen, onChange = () => {}, pickOnCanvas = null }) {
     const render = () => {
         const words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-        const matching = candidates.filter((candidate) => words.every((word) => candidate.label.toLowerCase().includes(word)));
-        const items = matching.slice(0, mostRows).map((candidate) => {
+        const matching = candidates.filter((candidate) => words.every((word) => `${candidate.label} ${candidate.group ?? ''} ${candidate.unit}`.toLowerCase().includes(word)));
+        let group = null;
+        const items = matching.slice(0, mostRows).flatMap((candidate) => {
+            const heading = candidate.group && candidate.group !== group ? [Object.assign(document.createElement('h5'), { className: 'followGroup', textContent: candidate.group })] : [];
+            group = candidate.group ?? group;
             const box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: chosen.has(candidate.id) });
             box.dataset.stateId = String(candidate.id);
+            box.dataset.glow = `state:${candidate.id}`;
             box.addEventListener('change', () => {
                 if (box.checked) chosen.add(candidate.id);
                 else chosen.delete(candidate.id);
@@ -60,9 +65,10 @@ export function followPicker({ search, rows, count, all, none }, { candidates, c
             });
             const label = document.createElement('label');
             label.className = 'followRow';
+            label.dataset.glow = `state:${candidate.id}`;
             label.append(box, Object.assign(document.createElement('span'), { textContent: candidate.label }));
             if (candidate.unit) label.append(Object.assign(document.createElement('small'), { textContent: candidate.unit }));
-            return label;
+            return [...heading, label];
         });
         if (matching.length > mostRows) items.push(Object.assign(document.createElement('p'), { className: 'status', textContent: `${(matching.length - mostRows).toLocaleString('en')} more: search to find them.` }));
         if (!matching.length) items.push(Object.assign(document.createElement('p'), { className: 'status', textContent: 'No state without a sensor matches.' }));
@@ -82,16 +88,28 @@ export function followPicker({ search, rows, count, all, none }, { candidates, c
         render();
         onChange();
     };
+    // Pick on the canvas: chosen in the project window, by clicking the nodes; what comes back takes the place of what was ticked.
+    if (canvas) {
+        canvas.hidden = !pickOnCanvas;
+        canvas.onclick = async () => {
+            const picked = await pickOnCanvas(candidates.map((candidate) => candidate.id), [...chosen]).catch(() => null);
+            if (!picked) return;
+            chosen.clear();
+            for (const id of picked) chosen.add(id);
+            render();
+            onChange();
+        };
+    }
     render();
 }
 
 // The room's: what is followed, changed while the twin runs. `apply(ids)` is given the choice; resolves once it is in.
-export function openFollowDialog({ candidates, follow, apply }) {
+export function openFollowDialog({ candidates, follow, apply, pickOnCanvas = null }) {
     const dialog = $('#followDialog');
     const chosen = new Set(followedStateIds(candidates.map((candidate) => candidate.id), follow));
     $('#followDialogSearch').value = '';
     $('#followDialogStatus').textContent = '';
-    followPicker({ search: $('#followDialogSearch'), rows: $('#followDialogRows'), count: $('#followDialogCount'), all: $('#followDialogAll'), none: $('#followDialogNone') }, { candidates, chosen });
+    followPicker({ search: $('#followDialogSearch'), rows: $('#followDialogRows'), count: $('#followDialogCount'), all: $('#followDialogAll'), none: $('#followDialogNone'), canvas: $('#followDialogCanvas') }, { candidates, chosen, pickOnCanvas });
     $('#followDialogApply').onclick = async () => {
         $('#followDialogApply').disabled = true;
         $('#followDialogStatus').textContent = 'Starting the twin\'s engine again from the latest move…';

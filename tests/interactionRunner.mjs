@@ -8049,7 +8049,7 @@ export async function runInteractionTests(driver) {
         const before = driver.allHandles();
         await driver.simulateOsFileOpen(path);
         const opened = await driver.waitForNewHandle(before);
-        await waitFor(opened, `document.querySelector('.documentTitle').textContent === 'forty' && document.querySelector('#statusText').textContent === 'Project loaded'`, 'The model did not load.', 60000);
+        await waitFor(opened, `document.querySelector('.documentTitle').textContent === 'forty' && document.querySelector('#statusText').textContent === 'Project loaded' `, 'The model did not load.', 60000);
         const twin = await openTwinWindow(opened);
         await evaluate(twin, `window.__debugTwinWindow.offerLog(${JSON.stringify(log)}, 'forty.csv')`);
         await waitFor(twin, `document.querySelectorAll('#mappingRows .mappingRow.confident').length === 3 && !document.querySelector('#stepFollow').hidden`, 'The log was not matched, or step 4 not shown.');
@@ -8078,6 +8078,40 @@ export async function runInteractionTests(driver) {
         await setField(twin, '#followSearch', 'Mass 3', 'input');
         assert.deepEqual(await evaluate(twin, `[...document.querySelectorAll('#followRows .followRow span')].map((span) => span.textContent)`), ['Mass 3', 'Mass 13', 'Mass 23', ...Array.from({ length: 10 }, (_, index) => `Mass ${30 + index}`)].map((name) => `${name} · Temperature`));
         await evaluate(twin, `(() => { const boxes = document.querySelectorAll('#followRows input'); boxes[0].click(); boxes[1].click(); })()`);
+        assert.equal(await evaluate(twin, `document.querySelector('#followSummary').textContent`), '2 states of 38 without a sensor followed.');
+        // Pick on the canvas: the project window comes forward with a banner, the model locked; a node clicked offers its states; what is
+        // chosen glows. Cancel changes nothing; Back to the twin brings the choice back.
+        // A node whose label is drawn (the project window draws those in view), neither measured nor chosen yet: its name.
+        const taken = new Set(['Mass 1', 'Mass 20', 'Mass 3', 'Mass 13']);
+        const pickable = await evaluate(opened, `[...document.querySelectorAll('.node-label-container')].map((label) => label.querySelector('strong').textContent).find((name) => !${JSON.stringify([...taken])}.includes(name))`);
+        assert.ok(pickable, 'A node to pick is in view.');
+        const pickNode = async () => {
+            const label = `document.querySelector('.node-label-container[data-node="${nodes.find((node) => node.name === pickable).id}"]')`;
+            await waitFor(opened, `Boolean(${label})`, `${pickable}'s label was not drawn.`);
+            await evaluate(opened, `${label}.click()`);
+        };
+        await evaluate(twin, `document.querySelector('#followOnCanvas').click()`);
+        await waitFor(opened, `!document.querySelector('#twinPickBanner').hidden`, 'Picking on the canvas did not start.');
+        assert.deepEqual(await evaluate(opened, `[document.querySelector('#twinPickTitle').textContent, document.querySelector('#addButton').disabled]`), ['Choosing what the twin follows · 2 chosen', true]);
+        await pickNode();
+        await waitFor(opened, `!document.querySelector('#twinPickMenu').hidden`, 'The node\'s states were not offered.');
+        await evaluate(opened, `document.querySelector('#twinPickMenu input').click()`);
+        assert.equal(await evaluate(opened, `document.querySelector('#twinPickTitle').textContent`), 'Choosing what the twin follows · 3 chosen');
+        assert.ok((await evaluate(opened, `window.__debugTwinGlow()`)).length === 3, 'What is chosen glows.');
+        await evaluate(opened, `document.querySelector('#twinPickCancel').click()`);
+        await waitFor(opened, `document.querySelector('#twinPickBanner').hidden && !document.querySelector('#addButton').disabled`, 'Cancel did not end the picking.');
+        assert.equal(await evaluate(twin, `document.querySelector('#followSummary').textContent`), '2 states of 38 without a sensor followed.', 'Cancel changes nothing.');
+        await evaluate(twin, `document.querySelector('#followOnCanvas').click()`);
+        await waitFor(opened, `!document.querySelector('#twinPickBanner').hidden`, 'Picking on the canvas did not start again.');
+        await pickNode();
+        await waitFor(opened, `!document.querySelector('#twinPickMenu').hidden`, 'The node\'s states were not offered again.');
+        await evaluate(opened, `document.querySelector('#twinPickMenu input').click()`);
+        await evaluate(opened, `document.querySelector('#twinPickBack').click()`);
+        await waitFor(twin, `document.querySelector('#followSummary').textContent === '3 states of 38 without a sensor followed.'`, 'What was picked did not come back to the twin.');
+        assert.equal(await evaluate(opened, `document.querySelector('#twinPickBanner').hidden`), true);
+        // Back to the two chosen before, from the twin's own list.
+        await setField(twin, '#followSearch', `${pickable} `, 'input');
+        await evaluate(twin, `document.querySelector('#followRows input:checked').click()`);
         assert.equal(await evaluate(twin, `document.querySelector('#followSummary').textContent`), '2 states of 38 without a sensor followed.');
         await evaluate(twin, `window.__debugTwinWindow.setSpeed('Infinity')`);
         await evaluate(twin, `document.querySelector('#openRoom').click()`);
@@ -8141,6 +8175,21 @@ export async function runInteractionTests(driver) {
         await evaluate(twin, `window.__debugTwinWindow.offerLog(${JSON.stringify(log)}, 'plant.csv')`);
         await waitFor(twin, `document.querySelectorAll('#mappingRows .mappingRow.confident').length === 13 && !document.querySelector('#stepTabs').hidden`, 'The log was not matched, or step 5 not shown.');
         assert.equal(await evaluate(twin, `document.querySelector('#tabsSummary').textContent`), '2 tabs: Boiler, Cooling. The room opens at the Overview.');
+        // A large model's first step gives its counts and a search, not a chip for every state.
+        assert.equal(await evaluate(twin, `document.querySelector('.modelCounts').textContent`), '40 states to compare with sensors, 1 shared parameter to drive with inputs.');
+        assert.equal(await evaluate(twin, `document.querySelectorAll('#modelSummary .chip').length`), 0);
+        // The picker (src/twinWindow/picker.mjs): the suggestion first, the rest under their subsystem and node, searched, chosen with Enter.
+        await evaluate(twin, `document.querySelector('#mappingRows .mappingRow[data-signal="mass21"] .pickerButton').click()`);
+        await waitFor(twin, `Boolean(document.querySelector('.pickerPopover'))`, 'The picker did not open.');
+        assert.deepEqual(await evaluate(twin, `[document.querySelector('.pickerHeading').textContent, document.querySelector('.pickerItem.active .pickerLabel').textContent]`), ['Suggested', 'Mass 21 · Temperature (K)']);
+        assert.ok(await evaluate(twin, `document.querySelectorAll('.pickerItem').length`) < 30, 'Only the rows in view are built.');
+        await evaluate(twin, `(() => { const search = document.querySelector('.pickerSearch'); search.value = 'cooling 22'; search.dispatchEvent(new Event('input')); })()`);
+        assert.deepEqual(await evaluate(twin, `[...document.querySelectorAll('.pickerHeading, .pickerItem .pickerLabel')].map((row) => row.textContent)`), ['Cooling › Mass 22', 'Mass 22 · Temperature (K)']);
+        await evaluate(twin, `document.querySelector('.pickerSearch').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
+        await waitFor(twin, `!document.querySelector('.pickerPopover') && document.querySelector('#mappingRows .mappingRow[data-signal="mass21"] select[data-field="target"]').value === 'state:${nodes[21].states[0].id}'`, 'Enter did not choose.');
+        assert.equal(await evaluate(twin, `document.querySelector('#mappingRows .mappingRow[data-signal="mass21"] .pickerButton').textContent`), 'Mass 22 · Temperature (K)');
+        await evaluate(twin, `(() => { const target = document.querySelector('#mappingRows .mappingRow[data-signal="mass21"] select[data-field="target"]'); target.value = 'state:${nodes[20].states[0].id}'; target.dispatchEvent(new Event('change')); })()`);
+        await waitFor(twin, `document.querySelectorAll('#mappingRows .mappingRow.confident').length === 13`, 'The match was not put back.');
         await evaluate(twin, `window.__debugTwinWindow.setSpeed('Infinity')`);
         await evaluate(twin, `document.querySelector('#openRoom').click()`);
         const tabs = `[...document.querySelectorAll('#roomTabs [role=tab]')].map((tab) => tab.firstChild.textContent + (tab.getAttribute('aria-selected') === 'true' ? '*' : ''))`;
@@ -8157,6 +8206,15 @@ export async function runInteractionTests(driver) {
         await evaluate(twin, `document.querySelector('#roomTabs [aria-selected=true]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))`);
         assert.deepEqual(await evaluate(twin, tabs), ['Overview', 'Boiler*', 'Cooling']);
         assert.deepEqual([await evaluate(twin, `document.querySelectorAll('#tiles .tile').length`), await evaluate(twin, `document.querySelectorAll('#inputRows .inputRow').length`)], [6, 1]);
+        // Pointing at a strip makes its node glow on the canvas, here the box of the subsystem in view that holds it; pointing at nothing
+        // lets it go; Show in model goes into the subsystem, the node glowing (docs/proposals/twinFollowedStates.md, "The node glows").
+        const glowing = `[...document.querySelectorAll('.twinGlow')].map((label) => (label.className.includes('subsystem') ? 'box ' : 'node ') + label.querySelector('strong').textContent)`;
+        await evaluate(twin, `document.querySelector('#tiles .tile').dispatchEvent(new PointerEvent('pointerover', { bubbles: true }))`);
+        await waitFor(opened, `JSON.stringify(${glowing}) === '["box Boiler"]'`, 'Pointing at a strip did not make its subsystem glow.');
+        await evaluate(twin, `document.querySelector('#roomTabs').dispatchEvent(new PointerEvent('pointerover', { bubbles: true }))`);
+        await waitFor(opened, `${glowing}.length === 0`, 'The glow was not let go of.');
+        await evaluate(twin, `document.querySelector('#inputRows .inputRow .showInModel').click()`);
+        await waitFor(opened, `JSON.stringify(${glowing}) === '["node Mass 1"]'`, 'Show in model did not go into the subsystem to the heated node.');
         // Arranged in the room: a tab renamed, kept with the setup; then one column again.
         await evaluate(twin, `document.querySelector('#arrangeTabs').click()`);
         await waitFor(twin, `document.querySelector('#arrangeDialog').open`, 'Arranging did not open.');

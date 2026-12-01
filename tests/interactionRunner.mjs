@@ -8084,6 +8084,78 @@ export async function runInteractionTests(driver) {
         await rm(directory, { recursive: true, force: true });
     }, { skip: !driver.capabilities.multiWindow && 'opens its own windows; no web-edition equivalent' });
 
+    // A room of many signals in tabs (docs/proposals/twinFollowedStates.md, "Step 5: tabs"): twelve measured signals in two subsystems are
+    // put in a tab each, the room opens at the Overview, a tab shows its own strips and inputs only, and arranging renames a tab or goes
+    // back to one column, kept with the setup.
+    await run('a room of many signals opens at the Overview with a tab for each subsystem, arranged from the room', async () => {
+        const count = 40;
+        let next = 100;
+        const nodes = Array.from({ length: count }, (_, index) => ({
+            id: next++, name: `Mass ${index + 1}`, subsystemId: index < 20 ? 1 : 2, position: [index % 8, Math.floor(index / 8), 0], appearance: { type: 'primitive', shape: 'box', color: '#2e7591' },
+            states: [{ id: next++, name: 'Temperature', symbol: `mass${index + 1}`, initialValue: 293.15, unit: 'K' }], sourceTerms: []
+        }));
+        nodes[0].sourceTerms.push({ id: next++, state: 'mass1', expression: 'power/5000', parameters: [{ id: next, name: 'Power', symbol: 'power', value: 1000, unit: 'W', mode: 'constant', sharedParameterId: 3 }],
+            expressionModel: { latex: '\\frac{\\mathrm{power}}{5000}', bindings: [{ kind: 'parameter', parameterId: next++, symbol: 'power' }], output: { stateId: nodes[0].states[0].id }, mathJson: ['Divide', 'power', 5000] } });
+        const edges = nodes.slice(1).map((node, index) => {
+            const from = nodes[index];
+            const [k, m] = [next++, next++];
+            return { id: next++, name: `Conduction ${index + 1}`, source: { nodeId: from.id, stateId: from.states[0].id }, target: { nodeId: node.id, stateId: node.states[0].id }, directionality: 'directed',
+                equation: 'k a+m b', equationModel: { latex: 'k a+m b', output: { role: 'target', stateId: node.states[0].id }, mathJson: ['Add', ['Multiply', 'k', 'a'], ['Multiply', 'm', 'b']], bindings: [
+                    { kind: 'state', role: 'source', nodeId: from.id, stateId: from.states[0].id, symbol: 'a' }, { kind: 'state', role: 'target', nodeId: node.id, stateId: node.states[0].id, symbol: 'b' },
+                    { kind: 'parameter', parameterId: k, symbol: 'k' }, { kind: 'parameter', parameterId: m, symbol: 'm' }] },
+                parameters: [{ id: k, name: 'Conductance', symbol: 'k', value: 0.01, unit: '', mode: 'constant' }, { id: m, name: 'Conductance back', symbol: 'm', value: -0.01, unit: '', mode: 'constant' }], appearance: { color: '#d98b54', offset: 0 } };
+        });
+        const document = { format: 'konjugate', version: 1, metadata: { units: 'SI' }, subsystems: [{ id: 1, name: 'Boiler' }, { id: 2, name: 'Cooling' }],
+            sharedParameters: [{ id: 3, name: 'Heater power', symbol: 'heaterPower', value: 1000, unit: 'W', mode: 'constant' }], nodes, edges,
+            runConfigurations: [{ id: 999999, name: 'Run', globalTimeStep: 1, outputInterval: 1, targetTime: 60 }], activeRunConfigurationId: 999999 };
+        const directory = await mkdtemp(join(tmpdir(), 'konjugate-tabs-'));
+        const path = join(directory, 'plant.kjt');
+        await writeFile(path, await encodeProjectFile(JSON.stringify(document)));
+        const measured = [1, 2, 3, 4, 5, 6, 21, 22, 23, 24, 25, 26].map((number) => `mass${number}`);
+        const rows = Array.from({ length: 1200 }, (_, time) => [time, 1000, ...measured.map(() => (293 + time / 2000).toFixed(3))].join(','));
+        const log = ['# konjugate data log: 1', '# source: Interaction test', '# time: seconds since 2026-11-06T09:00:00Z', '# inputs: heaterPower', `# outputs: ${measured.join(', ')}`,
+            `time,heaterPower [W],${measured.map((name) => `${name} [K]`).join(',')}`, ...rows].join('\n') + '\n';
+        const before = driver.allHandles();
+        await driver.simulateOsFileOpen(path);
+        const opened = await driver.waitForNewHandle(before);
+        await waitFor(opened, `document.querySelector('.documentTitle').textContent === 'plant' && document.querySelector('#statusText').textContent === 'Project loaded'`, 'The model did not load.', 60000);
+        const twin = await openTwinWindow(opened);
+        await evaluate(twin, `window.__debugTwinWindow.offerLog(${JSON.stringify(log)}, 'plant.csv')`);
+        await waitFor(twin, `document.querySelectorAll('#mappingRows .mappingRow.confident').length === 13 && !document.querySelector('#stepTabs').hidden`, 'The log was not matched, or step 5 not shown.');
+        assert.equal(await evaluate(twin, `document.querySelector('#tabsSummary').textContent`), '2 tabs: Boiler, Cooling. The room opens at the Overview.');
+        await evaluate(twin, `window.__debugTwinWindow.setSpeed('Infinity')`);
+        await evaluate(twin, `document.querySelector('#openRoom').click()`);
+        const tabs = `[...document.querySelectorAll('#roomTabs [role=tab]')].map((tab) => tab.firstChild.textContent + (tab.getAttribute('aria-selected') === 'true' ? '*' : ''))`;
+        await waitFor(twin, `!document.querySelector('#roomTabs').hidden && window.__debugTwinWindow.summary()?.ended === 'played'`, 'The room did not open with its tabs, or the log did not play.', 60000);
+        assert.deepEqual(await evaluate(twin, tabs), ['Overview*', 'Boiler', 'Cooling']);
+        await waitFor(twin, `document.querySelectorAll('#overview .overviewRow').length === 13`, 'The Overview does not have a row for each signal.');
+        assert.equal(await evaluate(twin, `document.querySelectorAll('#tiles .tile').length`), 0, 'The Overview has rows, not strips.');
+        assert.deepEqual(await evaluate(opened, `window.__debugTwin.setup().layout.tabs.map((tab) => [tab.name, tab.items.length])`), [['Boiler', 7], ['Cooling', 6]], 'Kept with the setup.');
+        // A row opens its signal's tab; the keys move along the tabs.
+        await evaluate(twin, `[...document.querySelectorAll('#overview .overviewRow')].find((row) => row.textContent.includes('Mass 23')).click()`);
+        assert.deepEqual(await evaluate(twin, tabs), ['Overview', 'Boiler', 'Cooling*']);
+        assert.equal(await evaluate(twin, `document.querySelectorAll('#tiles .tile').length`), 6);
+        assert.equal(await evaluate(twin, `document.querySelectorAll('#inputRows .inputRow').length`), 0, 'The heater is read in the Boiler only.');
+        await evaluate(twin, `document.querySelector('#roomTabs [aria-selected=true]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))`);
+        assert.deepEqual(await evaluate(twin, tabs), ['Overview', 'Boiler*', 'Cooling']);
+        assert.deepEqual([await evaluate(twin, `document.querySelectorAll('#tiles .tile').length`), await evaluate(twin, `document.querySelectorAll('#inputRows .inputRow').length`)], [6, 1]);
+        // Arranged in the room: a tab renamed, kept with the setup; then one column again.
+        await evaluate(twin, `document.querySelector('#arrangeTabs').click()`);
+        await waitFor(twin, `document.querySelector('#arrangeDialog').open`, 'Arranging did not open.');
+        await evaluate(twin, `(() => { const name = document.querySelector('#arrangeTabsList .arrangeName'); name.value = 'Furnace'; name.dispatchEvent(new Event('input')); document.querySelector('#arrangeDone').click(); })()`);
+        await waitFor(twin, `JSON.stringify(${tabs}) === '["Overview*","Furnace","Cooling"]'`, 'The renamed tab did not reach the room.');
+        assert.deepEqual(await evaluate(opened, `window.__debugTwin.setup().layout.tabs.map((tab) => tab.name)`), ['Furnace', 'Cooling']);
+        await evaluate(twin, `document.querySelector('#arrangeTabs').click()`);
+        await waitFor(twin, `document.querySelector('#arrangeDialog').open`, 'Arranging did not open again.');
+        await evaluate(twin, `document.querySelector('#arrangeOneColumn').click()`);
+        await waitFor(twin, `document.querySelector('#roomTabs').hidden && document.querySelectorAll('#tiles .tile').length === 12`, 'One column did not come back.');
+        assert.equal(await evaluate(opened, `window.__debugTwin.setup().layout?.tabs ?? null`), null);
+        await twin.close();
+        await evaluate(opened, `window.confirm = () => true; undefined`);
+        await closeWhenValidated(opened);
+        await rm(directory, { recursive: true, force: true });
+    }, { skip: !driver.capabilities.multiWindow && 'opens its own windows; no web-edition equivalent' });
+
     await run('a twin of a long log holds its latest readings, and draws those of long ago from its record', async () => {
         // Three and a half hours of readings a second, with one that stands out early on.
         const rows = Array.from({ length: 12600 }, (_, time) => `${time},${time % 2000 < 900 ? 1500 : 0},${(310 + Math.sin(time / 900) * 3 + (time === 1234 ? 40 : 0)).toFixed(3)}`);

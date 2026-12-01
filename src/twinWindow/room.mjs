@@ -11,6 +11,8 @@ import { engineerCycle, engineerOpened, engineerWaits, showEngineer, showTiming,
 import { liveRange } from '../inputBindings.mjs';
 import { forecastLabels } from '../inputForecast.mjs';
 import { modelTimeStep } from '../twinSetup.mjs';
+import { plotColors } from '../plotColors.mjs';
+import { arrangeTabs } from './tabs.mjs';
 import { createHumanInput } from '../renderer/humanInput.mjs';
 import { createSteering } from '../renderer/inputSteering.mjs';
 
@@ -68,9 +70,30 @@ export function initRoom(given) {
     // The column scrolls when its strips do not all fit: a fade at its foot says there is more below.
     new ResizeObserver(() => markMoreBelow()).observe($('#trendScroll'));
     new MutationObserver(() => markMoreBelow()).observe($('#trendScroll'), { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
+    $('#healthDrift').addEventListener('click', () => { if (twin?.layout.tabs) openTab('overview'); });
+    $('#arrangeTabs').addEventListener('click', async () => {
+        if (!twin) return;
+        const signals = [
+            ...twin.tiles.map((tile) => ({ name: tile.name, label: tile.target?.label ?? tile.name, kind: 'measured' })),
+            ...twin.inputs.map((input) => ({ name: twin.run.nameOf(input.signal), label: input.target?.label?.replace(/^Shared · /, '') ?? input.signal, kind: 'input' }))
+        ];
+        const arranged = await arrangeTabs({ signals, tabs: twin.layout.tabs ?? null });
+        if (arranged === undefined) return;
+        if (arranged) twin.layout.tabs = arranged;
+        else delete twin.layout.tabs;
+        saveLayout();
+        twin.tab = arranged ? (arranged.some((tab) => tab.name === twin.tab) ? twin.tab : 'overview') : null;
+        showTab();
+        renderView();
+    });
+    // Operator and Engineer are one switch: Operator is the engineer's view off.
+    $('#operatorToggle').addEventListener('click', () => {
+        if ($('#engineerToggle').getAttribute('aria-pressed') === 'true') $('#engineerToggle').click();
+    });
     $('#engineerToggle').addEventListener('click', () => {
         const on = $('#engineerToggle').getAttribute('aria-pressed') !== 'true';
         $('#engineerToggle').setAttribute('aria-pressed', String(on));
+        $('#operatorToggle').setAttribute('aria-pressed', String(!on));
         // The engineer's view takes the events' place in the sidebar while it is on.
         $('#sidebar').classList.toggle('engineering', on);
         showEngineer(on);
@@ -115,11 +138,9 @@ export function initRoom(given) {
     $('#timeSpan').addEventListener('change', () => {
         if (!twin) return;
         const value = $('#timeSpan').value;
-        if (value === 'recent') delete twin.layout.span;
-        else twin.layout.span = value === 'all' ? 'all' : Number(value);
-        saveLayout();
-        renderView();
+        setSpan(value === 'recent' ? 'recent' : value === 'all' ? 'all' : Number(value));
     });
+    initTimeBar();
     $('#temperatureUnit').addEventListener('click', () => {
         if (!twin) return;
         twin.layout.temperature = twin.layout.temperature === 'K' ? 'C' : 'K';
@@ -154,7 +175,8 @@ export function openRoom(run) {
         baseline: settings.document, pending: null, dismissed: null,
         sandbox: null, scenarios: []
     };
-    buildTiles();
+    twin.tab = twin.layout.tabs?.length ? 'overview' : null;
+    showTab();
     refreshTemperatureButton();
     // Run ahead starts at the twin's own forecast horizon, in whole minutes: an hour for the tank, a minute for the motor (an hour of a
     // motor is millions of steps, and tells nothing its first minute does not).
@@ -342,7 +364,7 @@ function saveLayout() {
 function buildTiles() {
     closeTileMenu();
     const { tall, pinned, hidden } = twin.layout;
-    const shownTiles = orderedTiles().filter((tile) => !hidden.includes(tile.name));
+    const shownTiles = orderedTiles().filter((tile) => !hidden.includes(tile.name) && inColumn(tile.name));
     $('#tiles').replaceChildren(...shownTiles.map((tile) => {
         const label = tile.target?.label ?? tile.signal;
         const section = element('section', { className: `tile${tall.includes(tile.name) ? ' tall' : ''}${pinned.includes(tile.name) ? ' pinned' : ''}`, draggable: true });
@@ -392,7 +414,7 @@ function buildTiles() {
         watchView(section);
         return section;
     }));
-    for (const tile of twin.tiles) if (hidden.includes(tile.name)) tile.element = null;
+    for (const tile of twin.tiles) if (!shownTiles.includes(tile)) tile.element = null;
     $('#hiddenTiles').hidden = hidden.length === 0;
     $('#hiddenTiles').textContent = `Show ${plural(hidden.length, 'hidden signal')}`;
 }
@@ -534,7 +556,7 @@ function drawTile(tile, cycle, past, time = visibleTime(cycle)) {
     facts.append(element('span', {
         className: 'jumps',
         title: `How far each move set the model right (the latest last). A jump larger than ±${within} leans the strip amber${warnsAt ? `; when the jumps keep to one side by more than ${warnsAt}, on average a move, the room warns of a drift` : ''}.`
-    }, `jumps`, sparkline(jumps, '#e0a14c'), `${Number.isFinite(jump) ? brief(shownAs.by(jump)) : '—'} of ±${within}`));
+    }, `jumps`, sparkline(jumps, plotColors.model), `${Number.isFinite(jump) ? brief(shownAs.by(jump)) : '—'} of ±${within}`));
     if (alarm) facts.append(element('span', { className: 'state', textContent: 'drifting past the warning' }));
     else if (leaning) facts.append(element('span', { className: 'state', textContent: `leaning ${trend.direction} the readings` }));
     const honesty = tile.estimated ? bandOf(tile, upTo) : null;
@@ -586,22 +608,22 @@ function drawTile(tile, cycle, past, time = visibleTime(cycle)) {
     const traces = [
         ...(band ? [
             { type: 'scatter', mode: 'lines', name: 'Band', x: hours(band), y: band.map((point) => shownAs.at(point.high)), line: { width: 0 }, hoverinfo: 'skip', showlegend: false },
-            { type: 'scatter', mode: 'lines', name: 'Band (10–90%)', x: hours(band), y: band.map((point) => shownAs.at(point.low)), line: { width: 0 }, fill: 'tonexty', fillcolor: 'rgba(75,143,226,.18)', hoverinfo: 'skip' }
+            { type: 'scatter', mode: 'lines', name: 'Band (10–90%)', x: hours(band), y: band.map((point) => shownAs.at(point.low)), line: { width: 0 }, fill: 'tonexty', fillcolor: plotColors.band, hoverinfo: 'skip' }
         ] : []),
-        { type: 'scatter', mode: 'markers', name: 'Measured', x: shownMeasured.map(([at]) => at / time.divisor), y: shownMeasured.map(([, value]) => value), marker: { size: 3, color: '#e0894c' } },
-        ...(earlier.x.length ? [{ type: 'scatter', mode: 'lines', name: 'Model, as each move ran it', x: earlier.x, y: earlier.y, connectgaps: false, line: { width: 2, color: '#4b8fe2' }, legendgroup: 'model', showlegend: false }] : []),
-        { type: 'scatter', mode: 'lines', name: 'Model', x: hours(window), y: window.map((point) => point.value), line: { width: 2, color: '#4b8fe2' }, legendgroup: 'model' },
-        { type: 'scatter', mode: 'lines', name: 'Forecast', x: hours(forecast), y: forecast.map((point) => point.value), line: { width: 2, dash: 'dash', color: '#4b8fe2' } },
-        ...(sandbox ? [{ type: 'scatter', mode: 'lines', name: 'Tried', x: hours(sandbox), y: sandbox.map((point) => point.value), line: { width: 2, dash: 'dot', color: '#9b8cf0' } }] : [])
+        { type: 'scatter', mode: 'markers', name: 'Measured', x: shownMeasured.map(([at]) => at / time.divisor), y: shownMeasured.map(([, value]) => value), marker: { size: 3, color: plotColors.measured } },
+        ...(earlier.x.length ? [{ type: 'scatter', mode: 'lines', name: 'Model, as each move ran it', x: earlier.x, y: earlier.y, connectgaps: false, line: { width: 2, color: plotColors.model }, legendgroup: 'model', showlegend: false }] : []),
+        { type: 'scatter', mode: 'lines', name: 'Model', x: hours(window), y: window.map((point) => point.value), line: { width: 2, color: plotColors.model }, legendgroup: 'model' },
+        { type: 'scatter', mode: 'lines', name: 'Forecast', x: hours(forecast), y: forecast.map((point) => point.value), line: { width: 2, dash: 'dash', color: plotColors.model } },
+        ...(sandbox ? [{ type: 'scatter', mode: 'lines', name: 'Tried', x: hours(sandbox), y: sandbox.map((point) => point.value), line: { width: 2, dash: 'dot', color: plotColors.input } }] : [])
     ];
     // What the pointer line reads at a time: the measured readings drawn, else the model.
     tile.drawn = { readings: shownMeasured, unit, model: [...earlier.x.map((x, index) => [x, earlier.y[index]]).filter(([x]) => x !== null).map(([x, y]) => [x * time.divisor, y]), ...window.map((point) => [point.time, point.value])] };
     globalThis.Plotly.react($('.plot', tile.element), traces, plotLayout({
         margin: stripMargin, showlegend: false, hovermode: false,
-        xaxis: { gridcolor: '#17252f', zeroline: false, showticklabels: false, range: [time.start / time.divisor, time.end / time.divisor], fixedrange: true },
-        yaxis: { gridcolor: '#17252f', zeroline: false, nticks: 4, fixedrange: true, title: { text: shownAs.unit, standoff: 4, font: { size: 10 } } },
+        xaxis: { gridcolor: plotColors.grid, zeroline: false, showticklabels: false, range: [time.start / time.divisor, time.end / time.divisor], fixedrange: true },
+        yaxis: { gridcolor: plotColors.grid, zeroline: false, nticks: 4, fixedrange: true, title: { text: shownAs.unit, standoff: 4, font: { size: 10 } } },
         shapes: [
-            { type: 'rect', xref: 'x', yref: 'paper', x0: Math.max(cycle.anchor, time.start) / time.divisor, x1: cycle.now / time.divisor, y0: 0, y1: 1, fillcolor: 'rgba(57,135,229,.10)', line: { width: 0 }, layer: 'below' },
+            { type: 'rect', xref: 'x', yref: 'paper', x0: Math.max(cycle.anchor, time.start) / time.divisor, x1: cycle.now / time.divisor, y0: 0, y1: 1, fillcolor: plotColors.window, line: { width: 0 }, layer: 'below' },
             ...changes.map((at) => ({ type: 'line', xref: 'x', yref: 'paper', x0: at / time.divisor, x1: at / time.divisor, y0: 0, y1: 1, line: { color: '#42c9bc', width: 1, dash: 'dot' } }))
         ],
         annotations: changes.map((at) => ({ x: at / time.divisor, y: 1, xref: 'x', yref: 'paper', text: 'new values', showarrow: false, xanchor: 'left', yanchor: 'top', xshift: 3, font: { size: 10, color: '#42c9bc' } }))
@@ -629,7 +651,7 @@ function drawAxis(time) {
     if (!globalThis.Plotly) return;
     globalThis.Plotly.react($('#timeAxis'), [{ type: 'scatter', mode: 'lines', x: [time.start / time.divisor, time.end / time.divisor], y: [0, 0], line: { width: 0 }, hoverinfo: 'skip' }], plotLayout({
         margin: { ...stripMargin, t: 0, b: 30 }, showlegend: false, hovermode: false,
-        xaxis: { gridcolor: '#17252f', zeroline: false, showgrid: false, range: [time.start / time.divisor, time.end / time.divisor], title: { text: time.title, standoff: 4, font: { size: 11 } }, fixedrange: true },
+        xaxis: { gridcolor: plotColors.grid, zeroline: false, showgrid: false, range: [time.start / time.divisor, time.end / time.divisor], title: { text: time.title, standoff: 4, font: { size: 11 } }, fixedrange: true },
         yaxis: { visible: false, fixedrange: true }
     }), { displayModeBar: false, responsive: true, staticPlot: true });
     twin.shownTime = time;
@@ -684,11 +706,13 @@ function hideCursor() {
 
 // ---- Inputs and what the twin infers ---------------------------------------------------------------------------------------------
 function renderInputs() {
+    for (const input of twin.inputs) input.element = null;
+    if (twin.tab === 'overview') return;
     if (!twin.inputs.length) {
         $('#inputRows').replaceChildren(element('p', { className: 'empty', textContent: 'No input is mapped: the model runs on its own parameter values.' }));
         return;
     }
-    $('#inputRows').replaceChildren(...twin.inputs.map((input) => {
+    $('#inputRows').replaceChildren(...twin.inputs.filter((input) => inColumn(twin.run.nameOf(input.signal))).map((input) => {
         const row = element('div', { className: 'inputRow' },
             element('header', {}, element('strong', { textContent: input.target?.label.replace(/^Shared · /, '') ?? input.signal }), element('small', { className: 'inputKind', textContent: 'input' }), element('span', { className: 'latest', textContent: '—' })),
             element('div', { className: 'plot' }));
@@ -701,6 +725,7 @@ function renderInputs() {
 
 function drawInputs(cycle, time = visibleTime(cycle)) {
     for (const input of twin.inputs) {
+        if (!input.element) continue;
         const shownAs = displayOf(input.target?.unit);
         const readings = withOlder(input.signal, input.readings, time).filter(([at]) => at <= cycle.now + 1e-9).map(([at, value]) => [at, shownAs.at(value)]);
         const unit = shownAs.unit ? ` ${shownAs.unit}` : '';
@@ -730,14 +755,14 @@ function drawInputs(cycle, time = visibleTime(cycle)) {
         const low = Math.min(...y, ...tried.map(([, value]) => value), ...assumed.map(([, value]) => value));
         const high = Math.max(...y, ...tried.map(([, value]) => value), ...assumed.map(([, value]) => value));
         const pad = (high - low || Math.abs(high) || 1) * 0.15;
-        const traces = [{ type: 'scatter', mode: 'lines', name: 'Received', x, y, line: { shape: 'hv', width: 1.5, color: '#9b8cf0' } }];
-        if (assumed.length > 1) traces.push({ type: 'scatter', mode: 'lines', name: 'Assumed', x: assumed.map(([at]) => at / time.divisor), y: assumed.map(([, value]) => value), line: { shape: 'hv', width: 1.5, dash: 'dot', color: '#6f6a9e' } });
-        if (tried.length > 1) traces.push({ type: 'scatter', mode: 'lines', name: 'Tried', x: tried.map(([at]) => at / time.divisor), y: tried.map(([, value]) => value), line: { shape: 'hv', width: 2, dash: 'dot', color: '#d6ccff' } });
+        const traces = [{ type: 'scatter', mode: 'lines', name: 'Received', x, y, line: { shape: 'hv', width: 1.5, color: plotColors.input } }];
+        if (assumed.length > 1) traces.push({ type: 'scatter', mode: 'lines', name: 'Assumed', x: assumed.map(([at]) => at / time.divisor), y: assumed.map(([, value]) => value), line: { shape: 'hv', width: 1.5, dash: 'dot', color: plotColors.inputAssumed } });
+        if (tried.length > 1) traces.push({ type: 'scatter', mode: 'lines', name: 'Tried', x: tried.map(([at]) => at / time.divisor), y: tried.map(([, value]) => value), line: { shape: 'hv', width: 2, dash: 'dot', color: plotColors.tried } });
         globalThis.Plotly.react($('.plot', input.element), traces,
             plotLayout({
-                margin: stripMargin, showlegend: false, hovermode: false, font: { color: '#9fb2bb', size: 10 },
-                xaxis: { gridcolor: '#17252f', zeroline: false, showticklabels: false, range: [time.start / time.divisor, time.end / time.divisor], fixedrange: true },
-                yaxis: { gridcolor: '#17252f', zeroline: false, fixedrange: true, range: [low - pad, high + pad], tickvals: low === high ? [low] : [low, high], ticktext: (low === high ? [low] : [low, high]).map((value) => `${shown(value)}${unit}`) }
+                margin: stripMargin, showlegend: false, hovermode: false, font: { color: plotColors.label, size: 10 },
+                xaxis: { gridcolor: plotColors.grid, zeroline: false, showticklabels: false, range: [time.start / time.divisor, time.end / time.divisor], fixedrange: true },
+                yaxis: { gridcolor: plotColors.grid, zeroline: false, fixedrange: true, range: [low - pad, high + pad], tickvals: low === high ? [low] : [low, high], ticktext: (low === high ? [low] : [low, high]).map((value) => `${shown(value)}${unit}`) }
             }), { displayModeBar: false, responsive: true });
     }
 }
@@ -870,6 +895,8 @@ function renderView() {
     $('#timeFollow').hidden = following;
     $('#tiles').classList.toggle('past', !following);
     const time = visibleTime(cycle);
+    countTabs(twin.cycles.at(-1));
+    if (twin.tab === 'overview') drawOverview(cycle);
     for (const tile of twin.tiles) drawTile(tile, cycle, !following, time);
     drawInputs(cycle, time);
     drawAxis(time);
@@ -882,8 +909,308 @@ function renderView() {
     $('#legendBand').lastChild.textContent = twin.settings?.estimator?.inputUncertainty === false ? 'Band (10–90%)' : 'Band (10–90%, with inputs)';
     $('#legendTried').hidden = !twin.sandbox || !following;
     drawInferred(cycle);
+    drawTimeBar(cycle, time);
     askOlder();
     lastDrawn = { at: performance.now(), took: performance.now() - started };
+}
+
+// ---- The time bar (docs/proposals/twinFollowedStates.md, "The time bar") -----------------------------------------------------------
+// The bar is the record, from the first reading to the end of the latest forecast; on it, the stretch the strips show, a handle at each
+// end. The end goes from move to move (looking back, as the slider of moves did); the start says how much of the past is shown (as the
+// menu of lengths did), and is kept with the layout when a drag ends. Following now is on while the end is at the latest move.
+function setSpan(span, { save = true } = {}) {
+    if (span === 'recent') delete twin.layout.span;
+    else twin.layout.span = span;
+    const offered = [...$('#timeSpan').options].some((option) => option.value === String(span));
+    $('#timeSpan').value = offered ? String(span) : 'recent';
+    if (save) saveLayout();
+    renderView();
+}
+function viewTo(index) {
+    const last = twin.cycles.length - 1;
+    twin.view = index >= last ? null : Math.max(0, index);
+    renderView();
+}
+// The record's extent, and where a time is on the bar, from 0 to 1.
+function recordExtent() {
+    const first = Number.isFinite(twin.firstTime) ? twin.firstTime : twin.cycles[0]?.anchor ?? 0;
+    const latest = twin.cycles.at(-1);
+    const forecastEnd = latest ? Math.max(latest.now, ...Object.values(latest.forecast ?? {}).map((series) => series.at(-1)?.time ?? latest.now)) : first;
+    const end = Math.max(forecastEnd, ...Object.values(twin.sandbox?.series ?? {}).map((series) => series.at(-1)?.time ?? 0));
+    return { first, end: end > first ? end : first + 1 };
+}
+const placeOn = (extent, time) => Math.min(1, Math.max(0, (time - extent.first) / (extent.end - extent.first)));
+function drawTimeBar(cycle, time) {
+    if (!twin.cycles.length) return;
+    const extent = recordExtent();
+    const at = (time_) => `${100 * placeOn(extent, time_)}%`;
+    const latest = twin.cycles.at(-1);
+    $('#timeBarNow').style.left = at(latest.now);
+    $('#timeBarForecast').style.left = at(latest.now);
+    $('#timeBarForecast').style.width = `${100 * (placeOn(extent, extent.end) - placeOn(extent, latest.now))}%`;
+    $('#timeBarShown').style.left = at(time.start);
+    $('#timeBarShown').style.width = `${100 * (placeOn(extent, time.end) - placeOn(extent, time.start))}%`;
+    $('#timeBarStart').style.left = at(time.start);
+    $('#timeBarEnd').style.left = at(time.end);
+    $('#timeBarStart span').textContent = dataTime(time.start);
+    $('#timeBarEnd span').textContent = dataTime(cycle.now);
+    $('#timeBarStart').setAttribute('aria-valuetext', `from ${dataTime(time.start)}`);
+    $('#timeBarEnd').setAttribute('aria-valuetext', twin.view === null ? `now, ${dataTime(cycle.now)}` : `${dataTime(cycle.now)}, ${plural(twin.cycles.length - 1 - twin.view, 'move')} ago`);
+    $('#timeBarSaid').textContent = `${formatSpan(Math.max(0, cycle.now - time.start))} shown, and the forecast`;
+    const span = twin.layout.span ?? 'recent';
+    for (const button of document.querySelectorAll('.timeBarLengths button')) button.setAttribute('aria-pressed', String(button.dataset.span === String(span)));
+    // The stretches when the twin leaned or was past the warning, so that there is something to aim for; before the first move held,
+    // readings with no moves, fainter.
+    const marks = [];
+    if (twin.cycles[0].anchor > extent.first) marks.push({ from: extent.first, to: twin.cycles[0].anchor, kind: 'unmoved' });
+    for (const [index, item] of twin.cycles.entries()) {
+        const drift = driftOf(item.trend);
+        if (drift === 'good') continue;
+        const to = twin.cycles[index + 1]?.now ?? item.now;
+        const last = marks.at(-1);
+        if (last?.kind === drift && Math.abs(last.to - (twin.cycles[index - 1]?.now ?? -Infinity)) < 1e-9) last.to = to;
+        else marks.push({ from: twin.cycles[index - 1]?.now ?? item.anchor, to, kind: drift });
+    }
+    $('#timeBarMarks').replaceChildren(...marks.map((mark) => {
+        const made = element('i', { className: mark.kind });
+        made.style.left = at(mark.from);
+        made.style.width = `${100 * (placeOn(extent, mark.to) - placeOn(extent, mark.from))}%`;
+        return made;
+    }));
+}
+// The move nearest a time, by its now.
+function moveNearest(time) {
+    let best = 0;
+    twin.cycles.forEach((item, index) => { if (Math.abs(item.now - time) < Math.abs(twin.cycles[best].now - time)) best = index; });
+    return best;
+}
+const viewed = () => (twin.view === null ? twin.cycles.at(-1) : twin.cycles[twin.view]);
+function initTimeBar() {
+    const track = $('#timeBarTrack');
+    const timeAt = (event) => {
+        const box = track.getBoundingClientRect();
+        const extent = recordExtent();
+        return extent.first + Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)) * (extent.end - extent.first);
+    };
+    // The start: how much of the past, up to the move looked at (to the first reading, Everything).
+    const startTo = (time, save) => {
+        const cycle = viewed();
+        const extent = recordExtent();
+        if (time <= extent.first + (extent.end - extent.first) * 0.005) setSpan('all', { save });
+        else setSpan(Math.max(twin.settings.stride ?? 1, Math.round(cycle.now - time)), { save });
+    };
+    const drag = (handle, onMove) => handle.addEventListener('pointerdown', (event) => {
+        if (!twin?.cycles.length) return;
+        event.preventDefault();
+        event.stopPropagation();
+        handle.setPointerCapture(event.pointerId);
+        const begin = { x: event.clientX, time: timeAt(event), view: twin.view ?? twin.cycles.length - 1 };
+        const move = (moved) => onMove(moved, begin, false);
+        const end = (ended) => {
+            handle.removeEventListener('pointermove', move);
+            onMove(ended, begin, true);
+        };
+        handle.addEventListener('pointermove', move);
+        handle.addEventListener('pointerup', end, { once: true });
+        handle.addEventListener('pointercancel', end, { once: true });
+    });
+    drag($('#timeBarStart'), (event, _begin, done) => startTo(timeAt(event), done));
+    drag($('#timeBarEnd'), (event) => viewTo(moveNearest(timeAt(event) - (twin.settings.horizon ?? 0))));
+    // Between them: both move, the length kept.
+    drag($('#timeBarShown'), (event, begin) => {
+        const shift = timeAt(event) - begin.time;
+        viewTo(moveNearest(twin.cycles[Math.min(begin.view, twin.cycles.length - 1)].now + shift));
+    });
+    // A click on the bar elsewhere looks at the move there.
+    track.addEventListener('pointerdown', (event) => {
+        if (!twin?.cycles.length || event.target !== track && !event.target.closest('#timeBarMarks')) return;
+        viewTo(moveNearest(timeAt(event)));
+    });
+    // From the keyboard each handle is a slider: arrows a move, Page Up and Page Down the length shown, Home and End the record's ends.
+    $('#timeBarEnd').addEventListener('keydown', (event) => {
+        if (!twin?.cycles.length) return;
+        const at = twin.view ?? twin.cycles.length - 1;
+        const shown = Math.max(1, Math.round((viewed().now - (twin.shownTime?.start ?? viewed().anchor)) / Math.max(1, twin.settings.stride ?? 1)));
+        const to = { ArrowLeft: at - 1, ArrowDown: at - 1, ArrowRight: at + 1, ArrowUp: at + 1, PageDown: at - shown, PageUp: at + shown, Home: 0, End: twin.cycles.length - 1 }[event.key];
+        if (to === undefined) return;
+        event.preventDefault();
+        viewTo(Math.min(twin.cycles.length - 1, Math.max(0, to)));
+    });
+    $('#timeBarStart').addEventListener('keydown', (event) => {
+        if (!twin?.cycles.length) return;
+        const cycle = viewed();
+        const start = twin.shownTime?.start ?? cycle.anchor;
+        const stride = twin.settings.stride ?? 1;
+        const length = cycle.now - start;
+        const to = { ArrowLeft: start - stride, ArrowDown: start - stride, ArrowRight: start + stride, ArrowUp: start + stride, PageDown: start - length, PageUp: start + length, Home: -Infinity, End: cycle.now - stride }[event.key];
+        if (to === undefined) return;
+        event.preventDefault();
+        startTo(Math.min(cycle.now - stride, to), true);
+    });
+    for (const button of document.querySelectorAll('.timeBarLengths button')) {
+        button.addEventListener('click', () => {
+            if (!twin) return;
+            setSpan(button.dataset.span === 'recent' || button.dataset.span === 'all' ? button.dataset.span : Number(button.dataset.span));
+        });
+    }
+}
+
+// ---- Tabs (docs/proposals/twinFollowedStates.md, "The room with tabs") --------------------------------------------------------------
+// The Overview first, where the room opens, then each tab, counting what leans and what is past the warning among its signals. A tab
+// never opens by itself: an event about a signal offers Show, and the health bar's drift opens the Overview.
+const tabNamed = (name) => twin.layout.tabs?.find((tab) => tab.name === name) ?? null;
+// Whether a signal (by its name in the twin) is drawn in the column: every one without tabs, none on the Overview, the open tab's else.
+function inColumn(name) {
+    if (!twin.tab) return true;
+    if (twin.tab === 'overview') return false;
+    return tabNamed(twin.tab)?.items.includes(name) ?? false;
+}
+function driftsIn(cycle, names) {
+    const counts = { lean: 0, bad: 0 };
+    if (!cycle) return counts;
+    for (const tile of twin.tiles) {
+        if (names && !names.includes(tile.name)) continue;
+        const drift = driftOf(trendOfSignal(cycle, tile.signal));
+        if (drift !== 'good') counts[drift] += 1;
+    }
+    return counts;
+}
+const countLabel = ({ lean, bad }) => [bad ? `${bad} past the warning` : '', lean ? `${lean} leaning` : ''].filter(Boolean).join(', ');
+function renderTabs() {
+    const tabs = twin.layout.tabs ?? null;
+    $('#roomTabs').hidden = !tabs;
+    $('#arrangeTabs').textContent = tabs ? 'Arrange tabs…' : 'Arrange in tabs…';
+    if (!tabs) {
+        $('#roomTabs').replaceChildren();
+        return;
+    }
+    const entries = [{ key: 'overview', name: 'Overview' }, ...tabs.map((tab) => ({ key: tab.name, name: tab.name }))];
+    $('#roomTabs').replaceChildren(...entries.map(({ key, name }) => {
+        const button = element('button', { type: 'button', role: 'tab' }, element('span', { textContent: name }), element('span', { className: 'tabCount bad', hidden: true }), element('span', { className: 'tabCount lean', hidden: true }));
+        button.dataset.tab = key;
+        button.setAttribute('aria-selected', String(twin.tab === key));
+        button.tabIndex = twin.tab === key ? 0 : -1;
+        button.addEventListener('click', () => openTab(key));
+        button.addEventListener('keydown', (event) => {
+            const buttons = [...$('#roomTabs').children];
+            const at = buttons.indexOf(button);
+            const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: buttons.length - 1 }[event.key];
+            if (to === undefined) return;
+            event.preventDefault();
+            const next = buttons[(to + buttons.length) % buttons.length];
+            next.focus();
+            next.click();
+        });
+        return button;
+    }));
+    countTabs(twin.cycles.at(-1));
+}
+// The counts follow the drift the events report, not a strip's own colour, so that one large jump does not make them flicker.
+function countTabs(cycle) {
+    for (const button of $('#roomTabs').children) {
+        const counts = driftsIn(cycle, button.dataset.tab === 'overview' ? null : tabNamed(button.dataset.tab)?.items ?? []);
+        for (const kind of ['bad', 'lean']) {
+            const count = button.querySelector(`.tabCount.${kind}`);
+            count.hidden = !counts[kind];
+            count.textContent = String(counts[kind]);
+        }
+        button.title = countLabel(counts);
+    }
+}
+// What is shown for the open tab: its strips and inputs, or the Overview's rows.
+function showTab() {
+    const overview = twin.tab === 'overview';
+    $('#trendColumn').classList.toggle('overviewing', overview);
+    $('#overview').hidden = !overview;
+    $('#tiles').hidden = overview;
+    $('#inputRows').hidden = overview;
+    if (!overview) $('#overview').replaceChildren();
+    buildTiles();
+    renderInputs();
+    renderTabs();
+}
+function openTab(key) {
+    twin.tab = key;
+    showTab();
+    renderView();
+}
+// A signal's strip: its tab opened (the first it is in) and the strip brought into view.
+function showSignal(name) {
+    if (!twin.layout.tabs) return;
+    const tab = twin.layout.tabs.find((candidate) => candidate.items.includes(name));
+    if (!tab) {
+        openTab('overview');
+        return;
+    }
+    openTab(tab.name);
+    const tile = twin.tiles.find((candidate) => candidate.name === name);
+    const input = twin.inputs.find((candidate) => twin.run.nameOf(candidate.signal) === name);
+    (tile?.element ?? input?.element)?.scrollIntoView({ block: 'nearest' });
+}
+const showAction = (tile) => (twin.layout.tabs ? [{ label: 'Show', run: () => showSignal(tile.name) }] : []);
+
+// The Overview: a row for each measured signal and each input, grouped by tab, what leans or is past the warning at the top, worst
+// first. The rows hold still while the pointer or the keyboard is among them.
+function drawOverview(cycle) {
+    const list = $('#overview');
+    if (list.children.length && list.matches(':hover, :focus-within')) return;
+    const search = twin.overviewSearch ?? '';
+    const matches = (name) => !search || name.toLowerCase().includes(search.toLowerCase());
+    const tileRow = (tile) => {
+        const shownAs = displayOf(tile.target?.unit);
+        const unit = shownAs.unit ? ` ${shownAs.unit}` : '';
+        const readings = [...tile.measured].filter(([time]) => time <= cycle.now + 1e-9).sort((a, b) => a[0] - b[0]);
+        const latest = readings.at(-1)?.[1];
+        const drift = driftOf(trendOfSignal(cycle, tile.signal));
+        const jump = cycle.jumps?.[tile.signal]?.jump;
+        const row = element('button', { type: 'button', className: `overviewRow ${drift}` },
+            element('strong', { textContent: tile.target?.label ?? tile.name }),
+            element('span', { className: 'number', textContent: Number.isFinite(latest) ? `${shown(shownAs.at(latest))}${unit}` : '—' }),
+            sparkline(everyFew(readings, 80).map(([, value]) => shownAs.at(value)), plotColors.measured),
+            element('small', { textContent: `jumps ${Number.isFinite(jump) ? brief(shownAs.by(jump)) : '—'} of ±${brief(shownAs.by(tile.tolerance))}${unit}` }),
+            element('span', { className: `state ${drift}`, textContent: drift === 'bad' ? 'past the warning' : drift === 'lean' ? `leaning ${trendOfSignal(cycle, tile.signal)?.direction ?? ''} the readings`.replace('  ', ' ') : 'in step' }));
+        row.dataset.signal = tile.signal;
+        row.addEventListener('click', () => showSignal(tile.name));
+        return row;
+    };
+    const inputRow = (input) => {
+        const name = twin.run.nameOf(input.signal);
+        const shownAs = displayOf(input.target?.unit);
+        const unit = shownAs.unit ? ` ${shownAs.unit}` : '';
+        const readings = [...input.readings].filter(([time]) => time <= cycle.now + 1e-9).sort((a, b) => a[0] - b[0]);
+        const row = element('button', { type: 'button', className: 'overviewRow input' },
+            element('strong', { textContent: input.target?.label?.replace(/^Shared · /, '') ?? name }),
+            element('span', { className: 'number', textContent: readings.length ? `${shown(shownAs.at(readings.at(-1)[1]))}${unit}` : '—' }),
+            sparkline(everyFew(readings, 80).map(([, value]) => shownAs.at(value)), plotColors.input),
+            element('small', { textContent: 'input' }), element('span'));
+        row.dataset.signal = input.signal;
+        row.addEventListener('click', () => showSignal(name));
+        return row;
+    };
+    const rank = { bad: 0, lean: 1 };
+    const attention = twin.tiles.filter((tile) => driftOf(trendOfSignal(cycle, tile.signal)) !== 'good' && matches(tile.target?.label ?? tile.name))
+        .sort((a, b) => rank[driftOf(trendOfSignal(cycle, a.signal))] - rank[driftOf(trendOfSignal(cycle, b.signal))]);
+    const group = (title, rows) => (rows.length ? element('section', {}, element('h4', { textContent: title }), ...rows) : null);
+    const placed = new Set((twin.layout.tabs ?? []).flatMap((tab) => tab.items));
+    const groups = [
+        group('Needs attention', attention.map(tileRow)),
+        ...(twin.layout.tabs ?? []).map((tab) => group(tab.name, [
+            ...twin.tiles.filter((tile) => tab.items.includes(tile.name) && !attention.includes(tile) && matches(tile.target?.label ?? tile.name)).map(tileRow),
+            ...twin.inputs.filter((input) => tab.items.includes(twin.run.nameOf(input.signal)) && matches(input.target?.label ?? input.signal)).map(inputRow)
+        ])),
+        group('In no tab', twin.tiles.filter((tile) => !placed.has(tile.name) && !attention.includes(tile) && matches(tile.target?.label ?? tile.name)).map(tileRow))
+    ].filter(Boolean);
+    const searchBox = twin.overviewSearchBox ??= (() => {
+        const box = element('input', { type: 'search', placeholder: 'Find a signal', className: 'overviewSearch' });
+        box.setAttribute('aria-label', 'Find a signal');
+        box.addEventListener('input', () => {
+            twin.overviewSearch = box.value;
+            list.replaceChildren();
+            drawOverview(twin.view === null ? twin.cycles.at(-1) : twin.cycles[twin.view]);
+        });
+        return box;
+    })();
+    list.replaceChildren(searchBox, ...(groups.length ? groups : [element('p', { className: 'empty', textContent: 'No signal matches.' })]));
 }
 
 // ---- Events ----------------------------------------------------------------------------------------------------------------------
@@ -959,9 +1286,9 @@ function cycleEvents(cycle, stats) {
         const unit = shownAs.unit ? ` ${shownAs.unit}` : '';
         const jumps = `the model is put right by ${brief(shownAs.by(Math.abs(trend.mean)))}${unit} a move on average`;
         const advice = estimating ? '' : '. An engineer can refit on the latest window to find what changed, or estimate the signal and track the tunable parameters as it goes';
-        if (drift === 'bad') addEvent('bad', `${name} is drifting past the warning`, `${jumps}; it warns at ${brief(shownAs.by(twin.settings.alertAt * (tile.tolerance ?? 0)))}${unit} a move on average${advice}`, cycle.now);
-        else if (drift === 'lean') addEvent('lean', `${name} is leaning ${trend.direction} the readings`, jumps, cycle.now);
-        else addEvent('good', `${name} is back in step with the readings`, '', cycle.now);
+        if (drift === 'bad') addEvent('bad', `${name} is drifting past the warning`, `${jumps}; it warns at ${brief(shownAs.by(twin.settings.alertAt * (tile.tolerance ?? 0)))}${unit} a move on average${advice}`, cycle.now, showAction(tile));
+        else if (drift === 'lean') addEvent('lean', `${name} is leaning ${trend.direction} the readings`, jumps, cycle.now, showAction(tile));
+        else addEvent('good', `${name} is back in step with the readings`, '', cycle.now, showAction(tile));
     }
     // The model running away, said once a run, with the likeliest cause: a time step too long for it.
     const runaway = cycle.runaway?.[0];

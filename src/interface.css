@@ -1,0 +1,44 @@
+/* Copyright © 2026 Zenin Easa Panthakkalakath */
+
+/* What Konjugate's windows share (docs/proposals/twinFollowedStates.md, "One source for both"): the colours, the window controls, the
+   toolstrip's tools and groups, a card's small label and the scrollbars. Read by the project window before its own styles.css and by
+   the twin's window before twin.css; each window's own sheet says only what is its own. */
+
+:root {
+    --accent: #42c9bc;
+    --accent-bright: #6ce0d5;
+    --orange: #ed9f52;
+    --early-finding: #7fa3ad;
+    --blue: #63bee8;
+    --purple: #c18de1;
+    --surface: #111d27;
+    --raised: #16242e;
+    --border: #263744;
+    --muted: #718692;
+}
+
+/* The window controls at the right of the title bar. */
+.windowControls { display: flex; height: 100%; flex-shrink: 0; margin-left: auto; -webkit-app-region: no-drag; }
+.windowControls button { display: grid; width: 46px; height: 100%; padding: 0; place-items: center; background: transparent; border: 0; font-size: 17px; flex-shrink: 0; }
+.windowControls button:hover { background: #1a2730; }
+.windowControls .closeButton:hover { background: #d64853; }
+
+/* The toolstrip's tools, alone or in a group. */
+.toolButton, .squareTool {
+    display: flex; height: 30px; align-items: center; justify-content: center; gap: 6px; padding: 0 8px;
+    color: #9cafba; background: transparent; border: 1px solid transparent; border-radius: 6px; font-size: 11px;
+    transition: background .12s ease, border-color .12s ease, color .12s ease;
+}
+.toolGroup { display: flex; align-items: center; gap: 1px; padding: 2px; background: rgb(255 255 255 / 3%); border: 1px solid rgb(255 255 255 / 7%); border-radius: 7px; }
+.squareTool { width: 30px; padding: 0; font-size: 15px; }
+.toolSvg { display: block; flex-shrink: 0; }
+.toolButton:hover, .squareTool:hover { color: #f0f6f8; background: rgb(255 255 255 / 6%); border-color: transparent; }
+.toolButton.active, .squareTool.active { color: var(--accent-bright); background: rgb(66 201 188 / 14%); border-color: rgb(66 201 188 / 38%); }
+.squareTool:disabled { color: #344852; background: transparent; border-color: transparent; cursor: default; opacity: .45; }
+
+/* The small label over a card's title. */
+.contextKicker { color: #657985; font-size: 7px; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; }
+
+/* Scrollbars. */
+::-webkit-scrollbar { width: 8px; }
+::-webkit-scrollbar-thumb { background: #2a3b46; border: 2px solid transparent; border-radius: 5px; background-clip: padding-box; }

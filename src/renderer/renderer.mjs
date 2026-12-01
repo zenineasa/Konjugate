@@ -2,6 +2,7 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { plotColors, resultPalette } from '../plotColors.mjs';
 import { DragControls } from 'three/addons/controls/DragControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
@@ -813,7 +814,7 @@ let activeBranchUuid = null;
 // ordering). Passes every adjacent-pair gate for line-chart use against this app's actual panel
 // surface (#091219); a 9th simultaneous branch folds back to slot 1 rather than generating a
 // new hue, matching "a 9th series is never a generated hue."
-const branchColors = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#008300', '#9085e9', '#e66767'];
+const branchColors = resultPalette;
 let activeResultSampleIndex = 0;
 let resultPlaybackTimer = null;
 let resultPlaying = false;
@@ -15015,13 +15016,13 @@ async function drawParameterTuningPlot(run) {
     $('#parameterTuningLogField').hidden = false;
     const { attempts, best } = convergenceTraces(run.events);
     const log = $('#parameterTuningLogScale').checked && [...attempts.y, ...best.y].every((value) => value > 0);
-    const axis = { gridcolor: '#1d303a', zerolinecolor: '#2b414c', automargin: true };
+    const axis = { gridcolor: plotColors.grid, zerolinecolor: plotColors.zeroLine, automargin: true };
     await globalThis.Plotly.react(element, [
         { type: 'scatter', mode: 'markers', name: 'Each simulation', x: attempts.x, y: attempts.y, marker: { size: 4, color: 'rgba(57,135,229,.55)' }, hovertemplate: `Simulation %{x}<br>${parameterTuningObjectiveWord()} %{y:.4g}<extra></extra>` },
         { type: 'scatter', mode: 'lines', name: 'Best so far', x: best.x, y: best.y, line: { width: 2, color: '#42c9bc', shape: 'hv' }, hovertemplate: 'Best after %{x}: %{y:.4g}<extra></extra>' }
     ], {
-        autosize: true, margin: { l: 48, r: 12, t: 8, b: 32 }, paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(7,15,21,.52)',
-        font: { color: '#8297a1', family: 'system-ui, sans-serif', size: 9 }, showlegend: true, legend: { orientation: 'h', x: 0, y: 1.12, yanchor: 'bottom' },
+        autosize: true, margin: { l: 48, r: 12, t: 8, b: 32 }, paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: plotColors.plotBackground,
+        font: { color: plotColors.label, family: 'system-ui, sans-serif', size: 9 }, showlegend: true, legend: { orientation: 'h', x: 0, y: 1.12, yanchor: 'bottom' },
         xaxis: { ...axis, title: { text: 'Simulation', standoff: 4 } }, yaxis: { ...axis, type: log ? 'log' : 'linear', title: { text: parameterTuningGoal === 'objective' ? 'Objective' : 'Loss', standoff: 4 } }
     }, { responsive: true, displaylogo: false, modeBarButtonsToRemove: ['lasso2d', 'select2d'] });
     run.lastDrawAt = Date.now();

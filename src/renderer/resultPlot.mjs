@@ -65,6 +65,7 @@ export function paddedRange(values, paddingRatio = 0.08) {
 }
 
 
+import { plotColors } from '../plotColors.mjs';
 import { isPhoneLayout } from './phoneLayout.mjs';
 
 // A plot narrower than this is a phone's: a legend of a node's nine states, laid out as it is for a desktop, fills the whole plot, and the
@@ -153,8 +154,8 @@ export class ResultPlot {
             autosize: true,
             margin: { l: 48, r: Math.max(18, 42 * (units.length - 1)), t: 42, b: 38 },
             paper_bgcolor: 'rgba(0,0,0,0)',
-            plot_bgcolor: 'rgba(7,15,21,.52)',
-            font: { color: '#8297a1', family: 'system-ui, sans-serif', size: 9 },
+            plot_bgcolor: plotColors.plotBackground,
+            font: { color: plotColors.label, family: 'system-ui, sans-serif', size: 9 },
             hovermode: 'x unified',
             showlegend: true,
             legend: {
@@ -163,7 +164,7 @@ export class ResultPlot {
                 itemclick: 'toggle',
                 itemdoubleclick: 'toggleothers'
             },
-            xaxis: { title: 'Time (s)', range: paddedRange(times, 0.04), gridcolor: '#1d303a', zerolinecolor: '#2b414c' },
+            xaxis: { title: 'Time (s)', range: paddedRange(times, 0.04), gridcolor: plotColors.grid, zerolinecolor: plotColors.zeroLine },
             shapes: [this.cursorShape(currentTime)]
         };
         units.forEach((unit, index) => {
@@ -173,8 +174,8 @@ export class ResultPlot {
                 range: paddedRange(series
                     .filter((item) => (item.unit || 'Value') === unit)
                     .flatMap((item) => item.samples.map((sample) => sample.value))),
-                gridcolor: index ? 'rgba(0,0,0,0)' : '#1d303a',
-                zerolinecolor: '#2b414c',
+                gridcolor: index ? 'rgba(0,0,0,0)' : plotColors.grid,
+                zerolinecolor: plotColors.zeroLine,
                 // tickmode 'auto': each unit's axis picks its own round ticks (plotly 4 otherwise syncs an overlaying axis to the first one's grid).
                 ...(index ? { overlaying: 'y', side: 'right', anchor: 'free', position: Math.max(.74, 1 - (index - 1) * .08), tickmode: 'auto' } : {})
             };
@@ -219,8 +220,8 @@ export class ResultPlot {
 // this app's real panel surface (#111d27): worst adjacent CVD Delta E 9.4, normal-vision 26.5,
 // both >= 3:1 contrast. A same-hue lighten/darken pair was tried first and, in real use, wasn't
 // distinguishable enough -- two genuinely different hues read far more clearly at a glance.
-const simulatedColor = '#3987e5';
-const measuredColor = '#d95926';
+const simulatedColor = plotColors.model;
+const measuredColor = plotColors.measured;
 
 // A one-shot, static comparison for the digital-twin tuning review step: measured versus
 // simulated (with the just-fitted parameter values applied) for each mapped signal, plus a
@@ -288,15 +289,15 @@ export async function renderMeasuredVsSimulatedComparison(element, entries, { si
         autosize: true,
         margin: { l: 48, r: 18, t: 34, b: 34 },
         paper_bgcolor: 'rgba(0,0,0,0)',
-        plot_bgcolor: 'rgba(7,15,21,.52)',
-        font: { color: '#8297a1', family: 'system-ui, sans-serif', size: 9 },
+        plot_bgcolor: plotColors.plotBackground,
+        font: { color: plotColors.label, family: 'system-ui, sans-serif', size: 9 },
         hovermode: 'x unified',
         showlegend: true,
         legend: { orientation: 'h', x: 0, y: 1.14, yanchor: 'bottom', tracegroupgap: 12 },
-        xaxis: { range: paddedRange(allTimes, 0.04), gridcolor: '#1d303a', zerolinecolor: '#2b414c', anchor: 'y', automargin: true },
-        xaxis2: { matches: 'x', gridcolor: '#1d303a', zerolinecolor: '#2b414c', anchor: 'y2', automargin: true },
-        yaxis: { domain: [0.32, 1], gridcolor: '#1d303a', zerolinecolor: '#2b414c', automargin: true },
-        yaxis2: { domain: [0, 0.2], gridcolor: '#1d303a', zerolinecolor: '#2b414c', automargin: true },
+        xaxis: { range: paddedRange(allTimes, 0.04), gridcolor: plotColors.grid, zerolinecolor: plotColors.zeroLine, anchor: 'y', automargin: true },
+        xaxis2: { matches: 'x', gridcolor: plotColors.grid, zerolinecolor: plotColors.zeroLine, anchor: 'y2', automargin: true },
+        yaxis: { domain: [0.32, 1], gridcolor: plotColors.grid, zerolinecolor: plotColors.zeroLine, automargin: true },
+        yaxis2: { domain: [0, 0.2], gridcolor: plotColors.grid, zerolinecolor: plotColors.zeroLine, automargin: true },
         // A horizontal paper-referenced annotation instead of a rotated yaxis2.title: a rotated
         // title needs vertical room along its own axis span to draw, and this subplot's domain
         // (20% of a container that's already only ~250px of actual plotting area) isn't tall
@@ -305,7 +306,7 @@ export async function renderMeasuredVsSimulatedComparison(element, entries, { si
         annotations: [{
             text: 'Residual', xref: 'paper', yref: 'paper', x: 0, y: 0.2,
             xanchor: 'left', yanchor: 'bottom', showarrow: false,
-            font: { color: '#8297a1', size: 9 }
+            font: { color: plotColors.label, size: 9 }
         }]
     };
     await globalThis.Plotly.newPlot(element, traces, layout, {
@@ -328,10 +329,10 @@ export async function renderBeforeAfterComparison(element, entries) {
             { type: 'scatter', mode: 'lines', name: labelFor(entry, 'After tuning'), legendrank: 2, x: entry.times, y: entry.after, line: { width: 2, color: simulatedColor }, hovertemplate: `${entry.name} after<br>%{y:.6g}${unitSuffix}<br>t = %{x:.6g} s<extra></extra>` }
         ];
     });
-    const axis = { gridcolor: '#1d303a', zerolinecolor: '#2b414c', automargin: true };
+    const axis = { gridcolor: plotColors.grid, zerolinecolor: plotColors.zeroLine, automargin: true };
     await globalThis.Plotly.newPlot(element, traces, {
-        autosize: true, margin: { l: 48, r: 18, t: 34, b: 34 }, paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(7,15,21,.52)',
-        font: { color: '#8297a1', family: 'system-ui, sans-serif', size: 9 }, hovermode: 'x unified', showlegend: true,
+        autosize: true, margin: { l: 48, r: 18, t: 34, b: 34 }, paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: plotColors.plotBackground,
+        font: { color: plotColors.label, family: 'system-ui, sans-serif', size: 9 }, hovermode: 'x unified', showlegend: true,
         legend: { orientation: 'h', x: 0, y: 1.14, yanchor: 'bottom' }, xaxis: { ...axis, title: { text: 'Time (s)', standoff: 4 } }, yaxis: axis
     }, { responsive: true, displaylogo: false, scrollZoom: true, modeBarButtonsToRemove: ['lasso2d', 'select2d'] });
 }

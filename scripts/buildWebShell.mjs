@@ -90,6 +90,8 @@ for (const absolutePath of visitedModules) {
 // import statement) is never missed by the graph walk above.
 await cp(join(srcDirectory, 'renderer', 'webShims'), join(outputDirectory, 'renderer', 'webShims'), { recursive: true });
 await cp(join(srcDirectory, 'renderer', 'styles.css'), join(outputDirectory, 'renderer', 'styles.css'));
+// What every window shares (src/interface.css), which the page reads before styles.css.
+await cp(join(srcDirectory, 'interface.css'), join(outputDirectory, 'interface.css'));
 // The guide's own stylesheet, shared with the desktop's guide window, which webShims/guidePanel.mjs loads.
 await cp(join(srcDirectory, 'exampleGuide', 'guideContent.css'), join(outputDirectory, 'exampleGuide', 'guideContent.css'));
 // The code editor's own stylesheet, shared with the desktop's editor window, which webShims/providerEditor.mjs loads.

@@ -20,6 +20,8 @@ import { abandonRoom, addEvent, closeRoom, closeTileMenu, currentTwin, handleEve
 import { initEngineer } from './engineer.mjs';
 import { followCandidates, followPicker, followSummary, openFollowDialog } from './follow.mjs';
 import { followedStateIds } from '../twinSetup.mjs';
+import { suggestTabs, tabsAbove } from '../twinTabs.mjs';
+import { arrangeTabs } from './tabs.mjs';
 
 const api = window.twin;
 const confident = 0.75;
@@ -33,6 +35,7 @@ const state = {
     log: null,          // a data log chosen or played: { content, header, observations, fileName, path, speed, logger }
     memory: {},
     follow: undefined,  // the states without a sensor chosen to be followed (live.follow), or undefined for none chosen
+    tabs: undefined,    // the room's tabs as arranged in step 5 (null for one column), or undefined when not arranged here
     saved: null         // the setup as the project keeps it: its source, mapping, the twin's settings, the room's layout and record
 };
 
@@ -40,6 +43,24 @@ const state = {
 $('#minimize').addEventListener('click', () => window.windowControls.minimize());
 $('#maximize').addEventListener('click', () => window.windowControls.toggleMaximize());
 $('#close').addEventListener('click', () => window.windowControls.close());
+// The interface size, the twin's window's own (the project window's A− and A+ leave it alone): kept on this computer.
+const interfaceSizes = [0.85, 1, 1.15, 1.3, 1.5];
+let interfaceSize = 1;
+try { interfaceSize = interfaceSizes.includes(Number(localStorage.getItem('twinInterfaceSize'))) ? Number(localStorage.getItem('twinInterfaceSize')) : 1; } catch { /* kept for this window only */ }
+function applyInterfaceSize() {
+    document.documentElement.style.zoom = String(interfaceSize);
+    $('#uiSmaller').disabled = interfaceSize === interfaceSizes[0];
+    $('#uiLarger').disabled = interfaceSize === interfaceSizes.at(-1);
+    try { localStorage.setItem('twinInterfaceSize', String(interfaceSize)); } catch { /* kept for this window only */ }
+    window.dispatchEvent(new Event('resize'));
+}
+for (const [button, step] of [['#uiSmaller', -1], ['#uiLarger', 1]]) {
+    $(button).addEventListener('click', () => {
+        interfaceSize = interfaceSizes[Math.max(0, Math.min(interfaceSizes.length - 1, interfaceSizes.indexOf(interfaceSize) + step))];
+        applyInterfaceSize();
+    });
+}
+applyInterfaceSize();
 // The button says what it will do, as the project window's and the example guide's do.
 window.windowControls.onMaximizedChange((maximized) => {
     $('#maximize').textContent = maximized ? '❐' : '□';
@@ -319,6 +340,50 @@ function conversionFor(row, target) {
     return found.error || found.identity ? null : { scale: found.scale, offset: found.offset, from: found.from, to: found.to, note: found.note ?? null };
 }
 
+// ---- The steps on the left (as Settings lists its pages) -----------------------------------------------------------------------------
+function renderSteps() {
+    const said = {
+        stepModel: () => {
+            const states = state.candidates.filter((candidate) => candidate.kind === 'state').length;
+            const parameters = state.candidates.length - states;
+            return [true, `${states.toLocaleString('en')} state${states === 1 ? '' : 's'}, ${parameters.toLocaleString('en')} shared parameter${parameters === 1 ? '' : 's'}`];
+        },
+        stepSource: () => [Boolean(state.source && state.signals.length), state.source ? ($('#sourceStatus').textContent || 'Chosen') : 'Not chosen yet'],
+        stepMapping: () => [!$('#openRoom').disabled, $('#mappingCount').textContent],
+        stepFollow: () => [!$('#stepFollow').hidden, $('#followSummary').textContent],
+        stepTabs: () => [!$('#stepTabs').hidden, $('#tabsSummary').textContent]
+    };
+    for (const button of document.querySelectorAll('#setupSteps button')) {
+        const step = document.getElementById(button.dataset.step);
+        const [done, text] = state.context ? said[button.dataset.step]() : [false, ''];
+        button.disabled = step.hidden;
+        button.classList.toggle('done', done && !step.hidden);
+        button.querySelector('small').textContent = step.hidden ? '' : text;
+    }
+}
+for (const button of document.querySelectorAll('#setupSteps button')) {
+    button.addEventListener('click', () => document.getElementById(button.dataset.step).scrollIntoView({ behavior: 'smooth', block: 'start' }));
+}
+// The step in view is marked as the page being read.
+const stepInView = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        for (const button of document.querySelectorAll('#setupSteps button')) button.classList.toggle('current', button.dataset.step === entry.target.id);
+    }
+}, { root: document.getElementById('setup'), rootMargin: '0px 0px -60% 0px' });
+for (const id of ['stepModel', 'stepSource', 'stepMapping', 'stepFollow', 'stepTabs']) stepInView.observe(document.getElementById(id));
+// Said again whenever the steps change (a step shown, a signal mapped, a summary rewritten), at most once a frame.
+let stepsPending = false;
+new MutationObserver((mutations) => {
+    // (What renderSteps itself writes is left alone, or it would say them again every frame.)
+    if (stepsPending || mutations.every((mutation) => mutation.target.closest?.('#setupSteps') ?? mutation.target.parentElement?.closest('#setupSteps'))) return;
+    stepsPending = true;
+    requestAnimationFrame(() => {
+        stepsPending = false;
+        renderSteps();
+    });
+}).observe(document.getElementById('setup'), { subtree: true, attributes: true, attributeFilter: ['hidden', 'disabled'], childList: true, characterData: true });
+
 // ---- Step 4: what else to follow (follow.mjs) ---------------------------------------------------------------------------------------
 function renderFollow() {
     const candidates = followCandidates(state.context.document, state.candidates, state.rows);
@@ -461,7 +526,30 @@ function renderRows() {
     $('#setupStatus').className = 'status';
     $('#setupStatus').textContent = measured.length ? '' : 'Map at least one measured signal to a state, so there is something to compare.';
     renderFollow();
+    renderTabsStep();
 }
+
+// ---- Step 5: tabs (tabs.mjs) ---------------------------------------------------------------------------------------------------------
+function tabSignals() {
+    return state.rows.filter((row) => row.target && row.role).map((row) => ({ name: row.name, label: row.target.label?.replace(/^Shared · /, '') ?? row.name, kind: row.role === 'output' ? 'measured' : 'input' }));
+}
+function renderTabsStep() {
+    if (!state.source) return;
+    const setup = currentSetup();
+    const measured = state.rows.filter((row) => row.target && row.role === 'output').length;
+    const tabs = setup ? tabsFor(setup) : null;
+    $('#stepTabs').hidden = $('#stepMapping').hidden || (measured <= tabsAbove && !tabs);
+    $('#tabsSummary').textContent = tabs
+        ? `${tabs.length} tab${tabs.length === 1 ? '' : 's'}: ${tabs.map((tab) => tab.name).join(', ')}. The room opens at the Overview.`
+        : 'One column, no tabs.';
+}
+$('#stepTabsArrange').addEventListener('click', async () => {
+    const setup = currentSetup();
+    const arranged = await arrangeTabs({ signals: tabSignals(), tabs: setup ? tabsFor(setup) : null });
+    if (arranged === undefined) return;
+    state.tabs = arranged;
+    renderTabsStep();
+});
 
 function applySuggestion(row) {
     const { suggestion } = row;
@@ -598,8 +686,18 @@ const tunableIds = (model) => [
     ...model.nodes.flatMap((node) => (node.sourceTerms ?? []).flatMap((term) => term.parameters ?? []))
 ].filter((parameter) => parameter.tuning && !parameter.sharedParameterId).map((parameter) => parameter.id);
 
+// The room's tabs: as arranged here, or as kept with the setup, or suggested for a room of more than tabsAbove measured signals.
+function tabsFor(setup) {
+    if (state.tabs !== undefined) return state.tabs;
+    if (setup.layout?.tabs) return setup.layout.tabs;
+    return suggestTabs({ document: state.context.document, mapping: setup.mapping, projectName: state.context.projectName || 'Signals' });
+}
+
 async function startTwin(carried = null) {
-    const setup = currentSetup();
+    let setup = currentSetup();
+    const tabs = tabsFor(setup);
+    const { tabs: _kept, ...layout } = setup.layout ?? {};
+    setup = normalizeTwinSetup({ ...setup, layout: tabs ? { ...layout, tabs } : layout });
     let run;
     try {
         run = { ...buildRun(setup), carried };
@@ -861,6 +959,7 @@ api.onContext(async (context) => {
     state.context = context;
     state.saved = normalizeTwinSetup(context.setup) ?? (sameProject ? state.saved : null);
     state.follow = state.saved?.live?.follow;
+    state.tabs = undefined;
     state.memory = await api.memory.get().catch(() => ({}));
     renderModel();
     // A twin in its room is left as it is; one that has stopped, its room left for the setup (a demonstration picked again), is not in

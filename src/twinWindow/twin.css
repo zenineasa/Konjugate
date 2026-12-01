@@ -3,18 +3,18 @@
 /* The twin's window: its setup and its control room (docs/proposals/controlRoom.md). Sized to be read from a little further away
    than the project window, as a control room is. */
 :root {
-    --background: #08111f;
-    --panel: #0d1924;
-    --panelRaised: #112130;
-    --line: #22343f;
-    --text: #c8d6dc;
-    --muted: #7f939d;
-    --faint: #56697a;
-    --accent: #42c9bc;
+    /* The project window's (src/interface.css), and the twin's own where a control room needs more: a text a step brighter and larger. */
+    --background: #081018;
+    --panel: var(--surface);
+    --panelRaised: var(--raised);
+    --line: var(--border);
+    --text: #d8e5ec;
+    --muted: #8095a0;
+    --faint: #5d717c;
     --accentText: #07201d;
     --good: #4fbf8f;
-    --lean: #e0a14c;
-    --bad: #d4707a;
+    --lean: var(--orange);
+    --bad: #e0707a;
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
@@ -28,7 +28,7 @@ input, select { height: 30px; padding: 0 8px; color: var(--text); background: #0
 input:focus, select:focus { border-color: var(--accent); }
 [hidden] { display: none !important; }
 
-.titleBar { display: flex; align-items: center; justify-content: space-between; height: 38px; padding: 0 0 0 14px; background: #060e1a; border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
+.titleBar { display: flex; align-items: center; justify-content: space-between; height: 38px; padding: 0 0 0 14px; background: #070d13; border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
 .titleBar .title { display: flex; gap: 8px; align-items: center; }
 .titleBar img { width: 18px; height: 18px; }
 .titleBar #projectName { color: var(--muted); }
@@ -36,12 +36,24 @@ input:focus, select:focus { border-color: var(--accent); }
 .titleTools button { display: grid; place-items: center; width: 40px; height: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--muted); }
 .titleTools button:hover, .titleTools button[aria-expanded="true"] { color: var(--text); background: #142432; }
 .titleTools svg { width: 16px; height: 16px; fill: currentColor; }
-.windowControls { display: flex; height: 100%; -webkit-app-region: no-drag; }
-.windowControls button { width: 44px; height: 100%; border: 0; border-radius: 0; background: transparent; color: var(--muted); }
-.windowControls button:hover { background: #142432; }
-.windowControls .close:hover { color: #fff; background: #b8404c; }
+.windowControls { margin-left: 0; }
+.windowControls button { border-radius: 0; color: var(--muted); }
+.windowControls button:disabled { opacity: .35; cursor: default; }
+.windowControls .uiZoomButton { width: 34px; font-size: 11px; font-weight: 650; letter-spacing: -.04em; }
+.windowControls .closeButton:hover { color: #fff; }
 
-.setup { flex: 1; overflow-y: auto; padding: 24px 32px 0; }
+.setup { flex: 1; overflow-y: auto; padding: 24px 32px 0 260px; }
+/* The steps on the left, as Settings lists its pages. */
+.setupSteps { position: fixed; top: 39px; left: 0; bottom: 0; width: 236px; display: flex; flex-direction: column; gap: 2px; padding: 16px 10px; background: #070d13; border-right: 1px solid rgb(255 255 255 / 6%); }
+.setupSteps button { display: flex; gap: 10px; align-items: flex-start; height: auto; padding: 8px 10px; text-align: left; background: transparent; border: 1px solid transparent; border-radius: 6px; }
+.setupSteps button:hover:not(:disabled) { background: rgb(255 255 255 / 4%); border-color: transparent; }
+.setupSteps button.current { background: rgb(66 201 188 / 10%); border-color: rgb(66 201 188 / 30%); }
+.setupSteps button > span:last-child { display: flex; flex-direction: column; min-width: 0; }
+.setupSteps strong { font-size: 12.5px; font-weight: 600; }
+.setupSteps small { overflow: hidden; color: var(--muted); font-size: 11.5px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.stepTick { flex: none; width: 16px; height: 16px; margin-top: 1px; border: 1.5px solid var(--faint); border-radius: 50%; }
+.setupSteps button.done .stepTick { background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%2307201d' d='M9.5 16.2 5.3 12l-1.4 1.4 5.6 5.6 11-11-1.4-1.4z'/%3E%3C/svg%3E") center / 12px no-repeat; border-color: var(--accent); }
+@media (max-width: 900px) { .setupSteps { display: none; } .setup { padding-left: 32px; } }
 .step { max-width: 1100px; margin: 0 auto 26px; }
 .step h2 { display: flex; gap: 10px; align-items: center; margin: 0 0 6px; font-size: 17px; font-weight: 650; }
 .stepNumber { display: grid; place-items: center; width: 24px; height: 24px; color: var(--accentText); background: var(--accent); border-radius: 50%; font-size: 13px; }
@@ -116,12 +128,12 @@ input:focus, select:focus { border-color: var(--accent); }
 .trendLegend { flex: 1 1 auto; display: flex; flex-wrap: wrap; gap: 16px; color: var(--muted); font-size: 11px; }
 .trendHeader .timeControl input { width: 160px; }
 .trendLegend span { display: inline-flex; align-items: center; gap: 6px; }
-.trendLegend i { display: inline-block; width: 16px; height: 0; border-top: 2px solid #4b8fe2; }
-.trendLegend i.measured { width: 4px; height: 4px; border: 0; border-radius: 50%; background: #e0894c; }
+.trendLegend i { display: inline-block; width: 16px; height: 0; border-top: 2px solid var(--plot-model); }
+.trendLegend i.measured { width: 4px; height: 4px; border: 0; border-radius: 50%; background: var(--plot-measured); }
 .trendLegend i.forecast { border-top-style: dashed; }
-.trendLegend i.band { height: 8px; border: 0; background: rgba(75, 143, 226, .3); }
-.trendLegend i.tried { border-top-style: dotted; border-color: #9b8cf0; }
-.trendLegend i.input { border-color: #9b8cf0; }
+.trendLegend i.band { height: 8px; border: 0; background: var(--plot-band); }
+.trendLegend i.tried { border-top-style: dotted; border-color: var(--plot-input); }
+.trendLegend i.input { border-color: var(--plot-input); }
 .trendScroll { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
 /* More strips below than fit: a fade at the column's foot, with a chevron, until it is scrolled to its end. */
 .trendScroll::after { content: ''; position: sticky; bottom: 0; flex: none; height: 30px; margin-top: -30px; pointer-events: none; opacity: 0; transition: opacity .2s;
@@ -150,7 +162,7 @@ input:focus, select:focus { border-color: var(--accent); }
 
 /* The inputs, at the foot of the column: a short step strip each, in its own units, on the same time axis. */
 .inputRows { flex: none; }
-.inputRow { display: flex; flex-direction: column; padding: 2px 0 0 8px; border-left: 3px solid #9b8cf0; border-bottom: 1px solid var(--line); }
+.inputRow { display: flex; flex-direction: column; padding: 2px 0 0 8px; border-left: 3px solid var(--plot-input); border-bottom: 1px solid var(--line); }
 .inputRow header { display: flex; gap: 8px; align-items: baseline; }
 .inputRow .inputKind { color: var(--faint); font-size: 11px; }
 /* An input the forecast held at its limits (src/twinWindow/room.mjs): said in the warning's colour. */
@@ -351,7 +363,7 @@ input[type="number"] { font-variant-numeric: tabular-nums; }
 .inputBindingSlot .inputBindingChipNote { background: #2a2614; border-color: #6a5a2f; }
 .inputBindingSlot .inputBindButton { color: var(--muted); border-style: dashed; }
 .sandboxFollow { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-#sandboxFollow[aria-pressed="true"] { color: var(--accentText); background: #9b8cf0; border-color: #9b8cf0; }
+#sandboxFollow[aria-pressed="true"] { color: var(--accentText); background: var(--plot-input); border-color: var(--plot-input); }
 .inputBindingDialog { width: min(380px, calc(100vw - 32px)); padding: 0; color: var(--text); background: var(--panel); border: 1px solid #3a4d58; border-radius: 10px; box-shadow: 0 20px 55px rgb(0 0 0 / 60%); }
 .inputBindingDialog::backdrop { background: rgb(2 7 11 / 62%); }
 .inputBindingDialog form { display: grid; gap: 8px; padding: 18px; }
@@ -431,3 +443,85 @@ input[type="number"] { font-variant-numeric: tabular-nums; }
 .followDialog { width: min(760px, calc(100vw - 32px)); }
 .followDialog footer { display: flex; gap: 8px; justify-content: flex-end; }
 .inlineButton { margin-left: 8px; padding: 1px 8px; font-size: 11.5px; text-transform: none; letter-spacing: 0; }
+
+/* ---- The room's look (docs/proposals/twinFollowedStates.md, "How it looks") ------------------------------------------------------ */
+/* The toolstrip: the project window's, across the top of the room. */
+.room { padding: 0 16px 10px; }
+.health.roomTools { gap: 6px; height: 44px; margin: 0 -16px; padding: 0 12px; background: rgb(9 18 24 / 92%); border-bottom: 1px solid rgb(255 255 255 / 7%); box-shadow: 0 4px 16px rgb(0 0 0 / 24%); }
+.health.roomTools .toolButton { height: 30px; padding: 0 10px; color: #a9bbc4; background: transparent; border: 1px solid transparent; font-size: 12px; }
+.health.roomTools .toolButton:hover:not(:disabled) { color: #f0f6f8; background: rgb(255 255 255 / 6%); border-color: transparent; }
+.health.roomTools .toolButton[aria-pressed="true"], .health.roomTools .toolButton[aria-pressed="true"]:hover:not(:disabled) { color: var(--accent-bright); background: rgb(66 201 188 / 14%); border-color: rgb(66 201 188 / 38%); filter: none; }
+.health.roomTools #roomStop { color: #f0b3b9; border-color: rgb(224 112 122 / 35%); }
+.health.roomTools #roomStop:hover:not(:disabled) { background: rgb(224 112 122 / 14%); border-color: var(--bad); }
+/* How the twin is doing: readouts, as the project window's Model valid, not pills. */
+.health.roomTools .healthItem { padding: 0 8px; background: transparent; border: 0; border-radius: 0; color: #b9c9d0; font-size: 12px; }
+.health.roomTools .healthItem + .healthItem { border-left: 1px solid rgb(255 255 255 / 8%); }
+/* The strips sit on the background, as a model sits on the canvas. */
+.trendColumn { padding-left: 4px; background: transparent; border: 0; border-radius: 0; }
+/* In step has no colour of its own: a strip's left edge is coloured only when it leans or is past the warning. */
+.tile.good { border-left-color: transparent; }
+.tile { border-left-color: transparent; }
+/* The sidebar's cards, as the project window's: a surface, a hairline border, a small label over the title. */
+.panel { background: var(--surface); border: 1px solid rgb(255 255 255 / 8%); box-shadow: 0 8px 24px rgb(0 0 0 / 22%); }
+.panel h3, .engineer h3 { display: flex; align-items: baseline; gap: 6px; color: #a9bbc4; font-size: 11px; letter-spacing: .1em; }
+.contextKicker { font-size: 11px; }
+
+/* ---- Tabs (src/twinWindow/tabs.mjs) ------------------------------------------------------------------------------------------- */
+/* The row of tabs over the strips, underlined in the accent as the project window's cards' tabs are. */
+.roomTabs { display: flex; gap: 2px; margin: 6px 0 4px; overflow-x: auto; border-bottom: 1px solid rgb(255 255 255 / 7%); scrollbar-width: none; }
+.roomTabs button { flex: none; display: flex; gap: 7px; align-items: center; height: 34px; padding: 0 12px; color: var(--muted); background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 0; font-size: 12.5px; }
+.roomTabs button:hover:not(:disabled) { color: var(--text); border-color: transparent; border-bottom-color: rgb(255 255 255 / 18%); }
+.roomTabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+/* What leans and what is past the warning in a tab: in amber and red, and in two shapes (a triangle and a square). */
+.tabCount { display: inline-flex; align-items: center; gap: 3px; font-size: 11.5px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.tabCount::before { content: ''; width: 8px; height: 8px; }
+.tabCount.lean { color: var(--lean); }
+.tabCount.lean::before { background: var(--lean); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.tabCount.bad { color: var(--bad); }
+.tabCount.bad::before { background: var(--bad); }
+/* The Overview: a row for every signal, what needs attention at the top. */
+.overview { display: flex; flex-direction: column; gap: 14px; padding: 6px 10px 12px 2px; }
+.overview h4 { margin: 0 0 4px; color: #a9bbc4; font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+.overviewRow { display: grid; grid-template-columns: minmax(180px, 1.4fr) 110px 140px minmax(140px, 1fr) minmax(120px, 1fr); gap: 12px; align-items: center; width: 100%; height: auto; padding: 7px 10px; text-align: left; background: transparent; border: 0; border-left: 3px solid transparent; border-bottom: 1px solid var(--line); border-radius: 0; }
+.overviewRow:hover:not(:disabled) { background: rgb(255 255 255 / 3%); border-color: var(--line); }
+.overviewRow.lean { border-left-color: var(--lean); }
+.overviewRow.bad { border-left-color: var(--bad); }
+.overviewRow strong { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.overviewRow .number { font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.overviewRow small { color: var(--muted); font-size: 12px; }
+.overviewRow .state.lean { color: var(--lean); }
+.overviewRow .state.bad { color: var(--bad); }
+.overviewRow.input { border-left-color: var(--plot-input); }
+.trendColumn.overviewing .timeAxis, .trendColumn.overviewing .trendLegend { visibility: hidden; }
+/* Arranging. */
+.arrangeTabsList { display: grid; gap: 12px; max-height: 60vh; overflow: auto; }
+.arrangeTab { padding: 10px; background: var(--background); border: 1px solid var(--line); border-radius: 8px; }
+.arrangeTab header { display: flex; gap: 8px; margin-bottom: 6px; }
+.arrangeTab .arrangeName { flex: 1; }
+.arrangeTab .followRows { max-height: 220px; }
+.arrangeInput span { color: #c3b9ff; }
+
+/* ---- The time bar ------------------------------------------------------------------------------------------------------------- */
+.timeBar { flex: none; display: flex; flex-direction: column; gap: 6px; margin: 2px 8px 0 11px; padding: 8px 14px 4px 64px; border-top: 1px solid rgb(255 255 255 / 7%); }
+.timeBarLine { display: flex; gap: 10px; align-items: center; }
+.timeBarLengths { display: flex; gap: 1px; padding: 2px; background: rgb(255 255 255 / 3%); border: 1px solid rgb(255 255 255 / 7%); border-radius: 7px; }
+.timeBarLengths button { height: 24px; padding: 0 9px; color: #a9bbc4; background: transparent; border: 1px solid transparent; border-radius: 5px; font-size: 11.5px; }
+.timeBarLengths button:hover:not(:disabled) { color: #f0f6f8; background: rgb(255 255 255 / 6%); border-color: transparent; }
+.timeBarLengths button[aria-pressed="true"] { color: var(--accent-bright); background: rgb(66 201 188 / 14%); border-color: rgb(66 201 188 / 38%); }
+.timeBarSaid { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.timeBarLine #timeFollow { height: 26px; font-size: 12px; }
+.timeBarTrack { position: relative; height: 30px; margin: 0 7px; background: rgb(255 255 255 / 3%); border: 1px solid rgb(255 255 255 / 7%); border-radius: 5px; touch-action: none; }
+.timeBarMarks { position: absolute; inset: 0; overflow: hidden; border-radius: 5px; }
+.timeBarMarks i { position: absolute; top: 0; bottom: 0; }
+.timeBarMarks i.lean { background: rgb(237 159 82 / 35%); }
+.timeBarMarks i.bad { background: rgb(224 112 122 / 45%); }
+.timeBarMarks i.unmoved { background: rgb(0 0 0 / 30%); }
+.timeBarForecast { position: absolute; top: 50%; height: 0; border-top: 2px dashed var(--plot-model); opacity: .7; }
+.timeBarNow { position: absolute; top: -3px; bottom: -3px; width: 0; border-left: 2px solid #d8e5ec; }
+.timeBarShown { position: absolute; top: 0; bottom: 0; background: rgb(57 135 229 / 16%); border: 1px solid rgb(57 135 229 / 55%); cursor: grab; }
+.timeBarShown:active { cursor: grabbing; }
+.timeBarHandle { position: absolute; top: -4px; bottom: -4px; width: 12px; margin-left: -6px; background: var(--accent); border: 2px solid var(--background); border-radius: 4px; cursor: ew-resize; }
+.timeBarHandle:focus-visible { outline: none; box-shadow: 0 0 0 4px rgb(66 201 188 / 35%); }
+.timeBarHandle span { position: absolute; top: 100%; left: 50%; margin-top: 3px; padding: 1px 5px; transform: translateX(-50%); color: var(--text); background: var(--raised); border: 1px solid var(--line); border-radius: 4px; font-size: 11px; white-space: nowrap; pointer-events: none; }
+.timeBar { padding-bottom: 22px; }
+.trendColumn.overviewing .timeBar { visibility: hidden; }

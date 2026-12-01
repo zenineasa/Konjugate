@@ -19,7 +19,7 @@
 //             estimator's band; `late` { mode: 'within', seconds } or { mode: 'never' }, how late a reading of an input may come and
 //             still be applied, by running the twin again from before it (as late as that keeps up with the data, when not given);
 //             `follow` the ids of the states without a sensor it follows (absent: none chosen, so all up to followThreshold of them)
-//   layout    { order, tall, pinned, hidden, temperature, span, bounds }: the control room's strips by measured signal's name, in
+//   layout    { order, tall, pinned, hidden, tabs, temperature, span, bounds }: `tabs` [{ name, items }] the room's tabs, each the signals in it by name (src/twinTabs.mjs); the control room's strips by measured signal's name, in
 //             order, those drawn taller, pinned to the top, and hidden (`wide`, from when the room was tiles, is kept and unused); temperatures shown in 'C' (the default) or 'K'; how much of
 //             the past the plots show, 'all' or a span in seconds (four times the twin's window when not given); the window's place
 //             and size, { x, y, width, height, maximized }
@@ -27,6 +27,7 @@
 
 import { forecastChoices, statesSetByInputs } from './inputForecast.mjs';
 import { replayTargets } from './dataLogReplay.mjs';
+import { normalizeTabs } from './twinTabs.mjs';
 
 const finite = (value) => typeof value === 'number' && Number.isFinite(value);
 const positive = (value) => finite(value) && value > 0;
@@ -139,6 +140,9 @@ export function normalizeTwinSetup(raw) {
         const layout = {};
         for (const key of ['order', 'wide', 'tall', 'pinned', 'hidden']) if (signalNames(raw.layout[key]).length) layout[key] = signalNames(raw.layout[key]);
         if (raw.layout.temperature === 'C' || raw.layout.temperature === 'K') layout.temperature = raw.layout.temperature;
+        // The room's tabs (src/twinTabs.mjs), of the signals mapped.
+        const tabs = normalizeTabs(raw.layout.tabs, [...names]);
+        if (tabs) layout.tabs = tabs;
         // How much of the past the plots show: 'all', or a span in seconds; the twin's own recent span when not given.
         if (raw.layout.span === 'all' || positive(raw.layout.span)) layout.span = raw.layout.span;
         const bounds = raw.layout.bounds;

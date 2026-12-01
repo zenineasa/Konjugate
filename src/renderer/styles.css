@@ -9,16 +9,6 @@
     --title-height: 38px;
     --tools-height: 44px;
     --dock-width: 0px;
-    --accent: #42c9bc;
-    --accent-bright: #6ce0d5;
-    --orange: #ed9f52;
-    --early-finding: #7fa3ad;
-    --blue: #63bee8;
-    --purple: #c18de1;
-    --surface: #111d27;
-    --raised: #16242e;
-    --border: #263744;
-    --muted: #718692;
     --math-keyboard-inset: 0px;
     --rail-width: 44px;
 }
@@ -494,8 +484,6 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .passwordDialog .runModeSwitch input:checked::after { background: var(--accent); transform: translateX(12px); }
 .derivedTimeStep { display: flex; justify-content: space-between; margin-top: 12px; padding: 8px; color: #657984; background: #0a151d; border: 1px solid #293b46; border-radius: 4px; font-size: 8px; }
 .derivedTimeStep strong { color: #86c9c3; }
-.windowControls { display: flex; height: 100%; flex-shrink: 0; margin-left: auto; -webkit-app-region: no-drag; }
-.windowControls button { display: grid; width: 46px; height: 100%; padding: 0; place-items: center; background: transparent; border: 0; font-size: 17px; flex-shrink: 0; }
 .windowControls .uiZoomButton { width: 34px; color: #7f929c; font-size: 9px; font-weight: 650; letter-spacing: -.04em; }
 .windowControls .uiZoomButton:disabled { color: #344751; cursor: default; }
 .windowControls .titleAssistantControl { position: relative; width: 38px; color: #82cfc8; font-size: 15px; }
@@ -513,9 +501,7 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
     line-height: 13px; text-align: center;
 }
 .windowControlDivider { width: 1px; height: 17px; align-self: center; background: #263944; flex-shrink: 0; }
-.windowControls button:hover { background: #1a2730; }
 .windowControls :is(.uiZoomButton, .titleAssistantControl):disabled:hover { background: transparent; }
-.windowControls .closeButton:hover { background: #d64853; }
 
 .toolstrip {
     position: fixed; z-index: 40; top: var(--title-height); display: flex; width: 100%; height: var(--tools-height);
@@ -541,18 +527,7 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .toolstripLeft .toolGroup {
     flex-shrink: 0;
 }
-.toolButton, .squareTool {
-    display: flex; height: 30px; align-items: center; justify-content: center; gap: 6px; padding: 0 8px;
-    color: #9cafba; background: transparent; border: 1px solid transparent; border-radius: 6px; font-size: 11px;
-    transition: background .12s ease, border-color .12s ease, color .12s ease;
-}
-.toolGroup { display: flex; align-items: center; gap: 1px; padding: 2px; background: rgb(255 255 255 / 3%); border: 1px solid rgb(255 255 255 / 7%); border-radius: 7px; }
 .createToolGroup { background: rgb(255 255 255 / 3%); border: 1px solid rgb(255 255 255 / 7%); border-radius: 7px; }
-.squareTool { width: 30px; padding: 0; font-size: 15px; }
-.toolSvg { display: block; flex-shrink: 0; }
-.toolButton:hover, .squareTool:hover { color: #f0f6f8; background: rgb(255 255 255 / 6%); border-color: transparent; }
-.toolButton.active, .squareTool.active { color: var(--accent-bright); background: rgb(66 201 188 / 14%); border-color: rgb(66 201 188 / 38%); }
-.squareTool:disabled { color: #344852; background: transparent; border-color: transparent; cursor: default; opacity: .45; }
 .historyTool { font-size: 13px; }
 /* Edit and Organise sit in the strip as two groups; on a phone they float over the canvas as one (below). */
 .selectionActions { display: contents; }
@@ -1045,7 +1020,6 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .editorCard > header { display: flex; align-items: center; justify-content: space-between; padding: 13px 14px 11px; }
 .editorCard > header strong, .contextKicker { display: block; }
 .editorCard > header strong { margin-top: 3px; color: #d5e1e6; font-size: 12px; }
-.contextKicker { color: #657985; font-size: 7px; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; }
 .editorCard > header button { color: #60747f; background: transparent; border: 0; font-size: 16px; }
 .cardTabs { display: flex; height: 31px; padding: 0 10px; border-top: 1px solid #23343e; border-bottom: 1px solid #293a45; }
 .cardTabs button { position: relative; padding: 0 9px; color: #647985; background: transparent; border: 0; font-size: 8px; }
@@ -1761,8 +1735,6 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .viewCube [data-tooltip]::after { top: auto; bottom: calc(100% + 7px); }
 .modelStatus { position: absolute; z-index: 8; right: 12px; top: 12px; display: flex; align-items: center; gap: 13px; padding: 6px 9px; color: #607581; background: rgb(9 18 25 / 74%); border: 1px solid #22343e; border-radius: 5px; font-size: 7px; }
 .modelStatus i { width: 5px; height: 5px; background: var(--accent); border-radius: 50%; box-shadow: 0 0 6px var(--accent); }
-::-webkit-scrollbar { width: 8px; }
-::-webkit-scrollbar-thumb { background: #2a3b46; border: 2px solid transparent; border-radius: 5px; background-clip: padding-box; }
 
 @media (max-width: 960px) {
     /* Toolstrip: collapse status text into glowing indicator dot, hide "Details" text */

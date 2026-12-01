@@ -3,6 +3,8 @@
 // What the twin window's setup, control room and engineer's view share: finding elements, showing numbers, small drawings, and
 // reading the model the twin runs.
 
+import { plotColorProperties, plotColors } from '../plotColors.mjs';
+
 export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 export const cleanError = (error) => String(error?.message ?? error).replace(/^Error invoking remote method '[^']*': (Error: )?/, '').replace(/^(ReplayError|ENGINE_FAILURE): /, '');
@@ -49,8 +51,8 @@ export function sparkline(values, color = '#42c9bc', { minSpan = 0 } = {}) {
 }
 
 export const plotLayout = (extra = {}) => ({
-    paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)', font: { color: '#9fb2bb', size: 11 }, showlegend: false,
-    xaxis: { gridcolor: '#17252f', zeroline: false }, yaxis: { gridcolor: '#17252f', zeroline: false }, ...extra
+    paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: plotColors.plotBackground, font: { color: plotColors.label, size: 11 }, showlegend: false,
+    xaxis: { gridcolor: plotColors.grid, zeroline: false }, yaxis: { gridcolor: plotColors.grid, zeroline: false }, ...extra
 });
 
 export function valueAt(series, time) {
@@ -194,3 +196,6 @@ export function describeChange(before, after) {
     if (edgesChanged) said.push(`${plural(edgesChanged, 'relationship')} changed`);
     return said.length ? said.join('; ') : 'something the twin runs on changed';
 }
+
+// The plots' colours for what is drawn in HTML (swatches, the legend, an input's edge).
+plotColorProperties();

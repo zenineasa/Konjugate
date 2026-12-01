@@ -7,6 +7,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="color-scheme" content="dark">
     <title>Live twin</title>
+    <link rel="stylesheet" href="../interface.css">
     <link rel="stylesheet" href="twin.css">
     <script src="../../node_modules/plotly.js-dist-min/plotly.min.js"></script>
     <script type="module" src="twin.mjs"></script>
@@ -25,7 +26,7 @@
     <header class="titleBar">
         <div class="title"><img src="../../assets/icon.svg" alt=""><strong>Live twin</strong><span id="projectName"></span></div>
         <div class="titleTools"><button id="moreMenu" type="button" aria-label="More" title="More" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg></button></div>
-        <div class="windowControls"><button id="minimize" type="button" aria-label="Minimize">−</button><button id="maximize" type="button" aria-label="Maximize">□</button><button id="close" class="close" type="button" aria-label="Close">×</button></div>
+        <div class="windowControls"><button id="uiSmaller" class="uiZoomButton" type="button" aria-label="Smaller interface" title="Smaller interface">A−</button><button id="uiLarger" class="uiZoomButton" type="button" aria-label="Larger interface" title="Larger interface">A+</button><button id="minimize" type="button" aria-label="Minimize">−</button><button id="maximize" type="button" aria-label="Maximize">□</button><button id="close" class="close closeButton" type="button" aria-label="Close">×</button></div>
     </header>
 
     <!-- The demonstrations: a model, a recording made for it, and its twin running, from nothing in one click. Each replaces the project
@@ -56,6 +57,23 @@
         </form>
     </dialog>
 
+    <!-- The room's tabs arranged (src/twinWindow/tabs.mjs), from the setup's fifth step or from the room. -->
+    <dialog id="arrangeDialog" class="demosDialog followDialog" aria-labelledby="arrangeTitle">
+        <form method="dialog">
+            <h2 id="arrangeTitle">Arrange in tabs</h2>
+            <p class="hint">Each tab is what you want to see together. A signal may be in several tabs; one in none is still judged, and is in the Overview. Arranging does not change the twin.</p>
+            <div id="arrangeTabsList" class="arrangeTabsList"></div>
+            <p id="arrangeStatus" class="status" role="status"></p>
+            <footer>
+                <button id="arrangeAdd" type="button">Add a tab</button>
+                <button id="arrangeOneColumn" type="button">One column, no tabs</button>
+                <span class="spacer"></span>
+                <button type="submit" value="cancel">Cancel</button>
+                <button type="submit" value="done" class="primary" id="arrangeDone">Done</button>
+            </footer>
+        </form>
+    </dialog>
+
     <!-- What the twin follows, changed while it runs (src/twinWindow/follow.mjs). -->
     <dialog id="followDialog" class="demosDialog followDialog" aria-labelledby="followDialogTitle">
         <form method="dialog">
@@ -78,6 +96,14 @@
 
     <!-- The setup: the model, where its readings come from, and how they map to it. Kept with the project. -->
     <main id="setup" class="setup">
+        <!-- The steps, as Settings lists its pages: each with a tick once done and what was chosen in it; chosen, the page shows it. -->
+        <nav id="setupSteps" class="setupSteps" aria-label="Setup steps">
+            <button type="button" data-step="stepModel"><span class="stepTick" aria-hidden="true"></span><span><strong>Model</strong><small></small></span></button>
+            <button type="button" data-step="stepSource"><span class="stepTick" aria-hidden="true"></span><span><strong>Where the readings come from</strong><small></small></span></button>
+            <button type="button" data-step="stepMapping"><span class="stepTick" aria-hidden="true"></span><span><strong>How they map to the model</strong><small></small></span></button>
+            <button type="button" data-step="stepFollow"><span class="stepTick" aria-hidden="true"></span><span><strong>What else to follow</strong><small></small></span></button>
+            <button type="button" data-step="stepTabs"><span class="stepTick" aria-hidden="true"></span><span><strong>Tabs</strong><small></small></span></button>
+        </nav>
         <section class="step" id="stepModel">
             <h2><span class="stepNumber">1</span>Model</h2>
             <p class="hint">The open project. A twin compares its states with sensors' readings, and drives its shared parameters with what is done to the real system.</p>
@@ -150,6 +176,12 @@
             </div>
         </section>
 
+        <section class="step" id="stepTabs" hidden>
+            <h2><span class="stepNumber">5</span>Tabs</h2>
+            <p class="hint">The control room shows a few strips at a time: each tab is a part of the plant to see together, and the Overview shows every signal in a row. Arranged from here or from the room, while the twin runs.</p>
+            <div class="followLine"><span id="tabsSummary"></span><button id="stepTabsArrange" type="button">Arrange…</button></div>
+        </section>
+
         <footer class="setupFooter">
             <span id="setupStatus" class="status" role="status"></span>
             <button id="openRoom" type="button" class="primary" aria-describedby="setupStatus" disabled>Open the control room</button>
@@ -159,18 +191,23 @@
     <!-- The control room: the twin running (docs/proposals/controlRoom.md, "The control room"). The operator's view by default; the
          Engineer switch opens what changes the twin. -->
     <main id="room" class="room" hidden>
-        <div class="health" id="health">
+        <!-- The room's toolstrip, as the project window's (src/interface.css): the tools on the left, how the twin is doing on the right as
+             readouts, and Stop where Run is. -->
+        <div class="health roomTools" id="health">
+            <div class="toolGroup"><button id="roomSetup" class="toolButton" type="button">Setup</button></div>
+            <div class="toolGroup" role="group" aria-label="View">
+                <button id="operatorToggle" class="toolButton" type="button" aria-pressed="true" title="What an operator watches: the strips, what the twin infers and the events">Operator</button>
+                <button id="engineerToggle" class="toolButton" type="button" aria-pressed="false" title="Refit, the estimator, the twin's settings, the tunable parameters, and model changes">Engineer</button>
+            </div>
+            <div class="toolGroup"><button id="trySomething" class="toolButton" type="button" aria-describedby="tryWhy" title="A copy of the twin from now, to try what an input would do; the twin itself is not changed">Try something…</button></div>
+            <span id="tryWhy" class="healthWhy" hidden></span>
+            <button id="hiddenTiles" class="toolButton" type="button" hidden></button>
+            <button id="temperatureUnit" class="toolButton" type="button" hidden>°C</button>
+            <span class="spacer"></span>
             <span id="healthTwin" class="healthItem"></span>
             <span id="healthSource" class="healthItem"></span>
             <span id="healthDrift" class="healthItem"></span>
-            <span class="spacer"></span>
-            <button id="hiddenTiles" type="button" hidden></button>
-            <button id="temperatureUnit" type="button" hidden>°C</button>
-            <span id="tryWhy" class="healthWhy" hidden></span>
-            <button id="trySomething" type="button" aria-describedby="tryWhy" title="A copy of the twin from now, to try what an input would do; the twin itself is not changed">Try something…</button>
-            <button id="engineerToggle" type="button" aria-pressed="false" title="Refit, the estimator, the twin's settings, the tunable parameters, and model changes">Engineer</button>
-            <button id="roomSetup" type="button">Setup</button>
-            <button id="roomStop" type="button">Stop</button>
+            <button id="roomStop" class="toolButton stopTool" type="button">Stop</button>
         </div>
         <div id="modelBanner" class="banner" hidden>
             <span id="modelBannerText"></span>
@@ -199,31 +236,61 @@
             <!-- One column of strips on one time axis: every measured signal, then the inputs at the foot, then the axis. A line through
                  them all follows the pointer, and each strip says its value there. -->
             <div class="trendColumn" id="trendColumn">
+                <!-- The tabs (src/twinWindow/tabs.mjs): the Overview first, then each tab with what leans and what is past the warning in it. -->
+                <div id="roomTabs" class="roomTabs" role="tablist" aria-label="What to see" hidden></div>
                 <div class="trendHeader">
                     <div class="trendLegend" aria-hidden="true">
                         <span><i class="measured"></i>Measured</span><span><i class="model"></i>Model</span><span><i class="forecast"></i>Forecast</span>
                         <span id="legendBand" hidden><i class="band"></i>Band (10–90%)</span><span id="legendTried" hidden><i class="tried"></i>Tried</span><span><i class="input"></i>Input</span>
                     </div>
-                    <div class="timeControl" title="Scrub back through the moves the twin has made">
-                        <input id="timeScrub" type="range" min="0" max="0" value="0" step="1" aria-label="Which move to show">
-                        <span id="timeLabel">Following now</span>
-                        <button id="timeFollow" type="button" hidden>Follow now</button>
-                    </div>
-                    <label class="spanControl"><span>Show</span><select id="timeSpan" aria-label="How much of the past the plots show" title="How much of the past the plots show">
-                        <option value="recent" title="Four times the twin's window, and the forecast">Recent</option>
-                        <option value="900">Last 15 minutes</option>
-                        <option value="3600">Last hour</option>
-                        <option value="21600">Last 6 hours</option>
-                        <option value="86400">Last day</option>
-                        <option value="604800">Last week</option>
-                        <option value="all">Everything</option>
-                    </select></label>
+                    <button id="arrangeTabs" type="button" class="small" title="Signals in tabs, each a part of the plant to see together">Arrange in tabs…</button>
                 </div>
                 <div class="trendScroll" id="trendScroll">
+                    <div id="overview" class="overview" role="table" aria-label="Every signal" hidden></div>
                     <div id="tiles" class="tiles"></div>
                     <div id="inputRows" class="inputRows" aria-label="Inputs: what was done, as the twin received it"></div>
                 </div>
                 <div id="timeAxis" class="timeAxis"></div>
+                <!-- The time bar (docs/proposals/twinFollowedStates.md, "The time bar"): the whole record, from the first reading to the end of
+                     the latest forecast, with the stretch the strips show marked on it by a handle at its start and one at its end. Dragging
+                     the start shows more of the past or less; dragging the end looks back, move by move; dragging between moves both. The
+                     slider of moves and the menu of lengths behind it are kept, hidden, as the controls it sets. -->
+                <div id="timeBar" class="timeBar">
+                    <div class="timeBarLine">
+                        <div class="timeBarLengths" role="group" aria-label="How much of the past to show">
+                            <button type="button" data-span="900">15 min</button>
+                            <button type="button" data-span="recent" title="Four times the twin's window, and the forecast">Recent</button>
+                            <button type="button" data-span="21600">6 h</button>
+                            <button type="button" data-span="86400">Day</button>
+                            <button type="button" data-span="all">Everything</button>
+                        </div>
+                        <span id="timeBarSaid" class="timeBarSaid"></span>
+                        <span class="spacer"></span>
+                        <button id="timeFollow" type="button" hidden>Follow now</button>
+                    </div>
+                    <div id="timeBarTrack" class="timeBarTrack">
+                        <div id="timeBarMarks" class="timeBarMarks" aria-hidden="true"></div>
+                        <div id="timeBarForecast" class="timeBarForecast" aria-hidden="true"></div>
+                        <div id="timeBarNow" class="timeBarNow" aria-hidden="true"></div>
+                        <div id="timeBarShown" class="timeBarShown" title="Drag to move what is shown, keeping its length"></div>
+                        <div id="timeBarStart" class="timeBarHandle start" role="slider" tabindex="0" aria-label="Start of what is shown"><span></span></div>
+                        <div id="timeBarEnd" class="timeBarHandle end" role="slider" tabindex="0" aria-label="End of what is shown"><span></span></div>
+                    </div>
+                        <div class="timeControl" hidden>
+                            <input id="timeScrub" type="range" min="0" max="0" value="0" step="1" aria-label="Which move to show">
+                            <span id="timeLabel">Following now</span>
+                            
+                        </div>
+                        <label class="spanControl" hidden><span>Show</span><select id="timeSpan" aria-label="How much of the past the plots show" title="How much of the past the plots show">
+                            <option value="recent" title="Four times the twin's window, and the forecast">Recent</option>
+                            <option value="900">Last 15 minutes</option>
+                            <option value="3600">Last hour</option>
+                            <option value="21600">Last 6 hours</option>
+                            <option value="86400">Last day</option>
+                            <option value="604800">Last week</option>
+                            <option value="all">Everything</option>
+                        </select></label>
+                </div>
                 <div id="trendCursor" class="trendCursor" hidden><span id="trendCursorTime"></span></div>
             </div>
             <!-- Beside it: what the twin infers of what no sensor measures, and what happened; while the Engineer button is on, the

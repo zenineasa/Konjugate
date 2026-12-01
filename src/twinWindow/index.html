@@ -81,15 +81,15 @@
             <p class="hint">States no sensor measures, shown as the twin runs. The twin's engine starts again from its latest move; its moves are the same.</p>
             <div class="mappingTools">
                 <input id="followDialogSearch" type="search" placeholder="Find a state" aria-label="Find a state">
-                <button id="followDialogAll" type="button" title="Follow every state the search shows">Follow these</button>
-                <button id="followDialogNone" type="button">None</button>
+                <button id="followDialogAll" type="button" title="Tick every state the list shows">Follow all listed</button>
+                <button id="followDialogNone" type="button" title="Untick every state">Follow none</button>
                 <span id="followDialogCount" class="status"></span>
             </div>
             <div id="followDialogRows" class="followRows" role="list" aria-label="States without a sensor"></div>
             <p id="followDialogStatus" class="status" role="status"></p>
             <footer>
                 <button type="submit" value="cancel">Cancel</button>
-                <button id="followDialogApply" type="button" class="primary">Follow these</button>
+                <button id="followDialogApply" type="button" class="primary">Follow the ticked states</button>
             </footer>
         </form>
     </dialog>
@@ -163,13 +163,13 @@
 
         <section class="step" id="stepFollow" hidden>
             <h2><span class="stepNumber">4</span>What else to follow</h2>
-            <p class="hint">States no sensor measures, shown as the twin runs. The twin works out every state either way: this changes what is shown and kept, not what it does. You can change it while it runs.</p>
-            <div class="followLine"><span id="followSummary"></span><button id="followChange" type="button">Change</button></div>
+            <p class="hint">Of the states no sensor measures, those the control room shows under <strong>What the twin infers</strong> as the twin runs, and keeps in its record. The twin works out every state either way: following one only shows it. It can be changed while the twin runs.</p>
+            <div class="followLine"><span id="followSummary"></span><button id="followChange" type="button">Choose…</button></div>
             <div id="followPicker" class="followPicker" hidden>
                 <div class="mappingTools">
                     <input id="followSearch" type="search" placeholder="Find a state" aria-label="Find a state">
-                    <button id="followAll" type="button" title="Follow every state the search shows">Follow these</button>
-                    <button id="followNone" type="button">None</button>
+                    <button id="followAll" type="button" title="Tick every state the list shows">Follow all listed</button>
+                    <button id="followNone" type="button" title="Untick every state">Follow none</button>
                     <span id="followCount" class="status"></span>
                 </div>
                 <div id="followRows" class="followRows" role="list" aria-label="States without a sensor"></div>

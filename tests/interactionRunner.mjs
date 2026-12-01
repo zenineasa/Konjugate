@@ -8054,6 +8054,24 @@ export async function runInteractionTests(driver) {
         await evaluate(twin, `window.__debugTwinWindow.offerLog(${JSON.stringify(log)}, 'forty.csv')`);
         await waitFor(twin, `document.querySelectorAll('#mappingRows .mappingRow.confident').length === 3 && !document.querySelector('#stepFollow').hidden`, 'The log was not matched, or step 4 not shown.');
         assert.equal(await evaluate(twin, `document.querySelector('#followSummary').textContent`), '38 states have no sensor. None is followed yet: add the few you want to see, or none.');
+        // Scrolled from the top of the setup to its foot, each step is marked on the left in turn, none passed over, the last at the foot.
+        const marked = await evaluate(twin, `(async () => {
+            const setup = document.querySelector('#setup');
+            const seen = [];
+            for (let top = 0; ; top += 40) {
+                setup.scrollTop = top;
+                setup.dispatchEvent(new Event('scroll'));
+                await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                const step = document.querySelector('#setupSteps button.current')?.dataset.step;
+                if (step !== seen.at(-1)) seen.push(step);
+                if (setup.scrollTop + setup.clientHeight >= setup.scrollHeight - 1) break;
+            }
+            return seen;
+        })()`);
+        assert.deepEqual(marked, ['stepModel', 'stepSource', 'stepMapping', 'stepFollow']);
+        // A step chosen on the left is the one marked.
+        await evaluate(twin, `document.querySelector('#setupSteps [data-step="stepSource"]').click()`);
+        await waitFor(twin, `document.querySelector('#setupSteps button.current')?.dataset.step === 'stepSource'`, 'The step chosen was not marked.');
         // Two chosen, by searching.
         await evaluate(twin, `document.querySelector('#followChange').click()`);
         assert.equal(await evaluate(twin, `document.querySelectorAll('#followRows input:checked').length`), 0);

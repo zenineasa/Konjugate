@@ -25,7 +25,15 @@ export function followCandidates(document, candidates, rows) {
 export function followSummary(candidates, follow) {
     const count = candidates.length;
     if (!count) return 'Every state has a sensor: there is nothing else to follow.';
-    const followed = followedStateIds(candidates.map((candidate) => candidate.id), follow).length;
+    const followedIds = followedStateIds(candidates.map((candidate) => candidate.id), follow);
+    const followed = followedIds.length;
+    // Up to three states without a sensor are named, which says more than a count.
+    if (count <= 3) {
+        const names = candidates.filter((candidate) => followedIds.includes(candidate.id)).map((candidate) => candidate.label);
+        const listed = names.length <= 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+        if (!followed) return `${count === 1 ? 'The one state' : `The ${count} states`} without a sensor ${count === 1 ? 'is' : 'are'} not followed.`;
+        return `${listed} ${followed === 1 ? 'is' : 'are'} followed${followed < count ? `, of the ${count} states without a sensor` : ''}.`;
+    }
     const states = (number) => `${number.toLocaleString('en')} state${number === 1 ? '' : 's'}`;
     if (!Array.isArray(follow)) {
         return count <= followThreshold

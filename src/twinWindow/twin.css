@@ -54,7 +54,9 @@ input:focus, select:focus { border-color: var(--accent); }
 .stepTick { flex: none; width: 16px; height: 16px; margin-top: 1px; border: 1.5px solid var(--faint); border-radius: 50%; }
 .setupSteps button.done .stepTick { background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%2307201d' d='M9.5 16.2 5.3 12l-1.4 1.4 5.6 5.6 11-11-1.4-1.4z'/%3E%3C/svg%3E") center / 12px no-repeat; border-color: var(--accent); }
 @media (max-width: 900px) { .setupSteps { display: none; } .setup { padding-left: 32px; } }
-.step { max-width: 1100px; margin: 0 auto 26px; }
+.step { max-width: 1100px; margin: 0 auto 40px; }
+/* Each step set apart from the one before it, so that where one ends and the next begins reads at a glance. */
+.step + .step { padding-top: 32px; border-top: 1px solid rgb(255 255 255 / 7%); }
 .step h2 { display: flex; gap: 10px; align-items: center; margin: 0 0 6px; font-size: 17px; font-weight: 650; }
 .stepNumber { display: grid; place-items: center; width: 24px; height: 24px; color: var(--accentText); background: var(--accent); border-radius: 50%; font-size: 13px; }
 .hint { margin: 0 0 12px; color: var(--muted); }
@@ -437,7 +439,8 @@ input[type="number"] { font-variant-numeric: tabular-nums; }
 .followLine { display: flex; gap: 12px; align-items: center; }
 .followPicker { margin-top: 10px; }
 .followRows { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 2px 14px; max-height: 340px; overflow: auto; padding: 6px 2px; }
-.followRow { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; cursor: pointer; }
+.followRow { display: flex; gap: 8px; align-items: center; padding: 3px 0; cursor: pointer; }
+.followRow input[type="checkbox"] { flex: none; width: 15px; height: 15px; margin: 0; padding: 0; accent-color: var(--accent); }
 .followRow small { color: var(--muted); }
 .followRows > .status { grid-column: 1 / -1; }
 .followDialog { width: min(760px, calc(100vw - 32px)); }

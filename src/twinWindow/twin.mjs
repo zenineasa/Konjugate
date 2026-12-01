@@ -361,21 +361,57 @@ function renderSteps() {
         const step = document.getElementById(button.dataset.step);
         const [done, text] = state.context ? said[button.dataset.step]() : [false, ''];
         button.disabled = step.hidden;
+        // Tabs are a step only for a room of many signals (or one already arranged): listed only then.
+        button.hidden = button.dataset.step === 'stepTabs' && step.hidden;
         button.classList.toggle('done', done && !step.hidden);
         button.querySelector('small').textContent = step.hidden ? '' : text;
     }
+    markCurrentStep();
 }
 for (const button of document.querySelectorAll('#setupSteps button')) {
-    button.addEventListener('click', () => document.getElementById(button.dataset.step).scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    button.addEventListener('click', () => {
+        const setup = document.getElementById('setup');
+        const step = document.getElementById(button.dataset.step);
+        chosenStep = button.dataset.step;
+        markCurrentStep();
+        const before = setup.scrollTop;
+        step.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        // A page that cannot scroll there (the step is in view already) ends no scroll: it is let go of at once.
+        requestAnimationFrame(() => { if (setup.scrollTop === before) chosenStep = null; });
+    });
 }
-// The step in view is marked as the page being read.
-const stepInView = new IntersectionObserver((entries) => {
-    for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
-        for (const button of document.querySelectorAll('#setupSteps button')) button.classList.toggle('current', button.dataset.step === entry.target.id);
+// The step being read is marked: the one at a reading line that goes down the page as it is scrolled, from its top when the page is at its
+// top to its foot when it is at its end. So every step is marked for a share of the scrolling as long as it is, none is passed over, and
+// the last is marked at the end however short it is. A step chosen on the left stays marked while the page scrolls to it.
+let chosenStep = null;
+function markCurrentStep() {
+    const setup = document.getElementById('setup');
+    const shownSteps = [...document.querySelectorAll('#setup > .step')].filter((step) => !step.hidden);
+    if (!shownSteps.length) return;
+    let current = chosenStep && !document.getElementById(chosenStep)?.hidden ? document.getElementById(chosenStep) : null;
+    if (!current) {
+        const view = setup.getBoundingClientRect();
+        const range = setup.scrollHeight - setup.clientHeight;
+        const line = range > 0 ? (setup.scrollTop / range) * setup.scrollHeight : setup.scrollTop + 0.35 * setup.clientHeight;
+        const topOf = (step) => step.getBoundingClientRect().top - view.top + setup.scrollTop;
+        current = shownSteps.filter((step) => topOf(step) <= line + 1).at(-1) ?? shownSteps[0];
     }
-}, { root: document.getElementById('setup'), rootMargin: '0px 0px -60% 0px' });
-for (const id of ['stepModel', 'stepSource', 'stepMapping', 'stepFollow', 'stepTabs']) stepInView.observe(document.getElementById(id));
+    for (const button of document.querySelectorAll('#setupSteps button')) button.classList.toggle('current', button.dataset.step === current.id);
+}
+let markPending = false;
+document.getElementById('setup').addEventListener('scroll', () => {
+    if (markPending) return;
+    markPending = true;
+    requestAnimationFrame(() => {
+        markPending = false;
+        markCurrentStep();
+    });
+}, { passive: true });
+// Once the page has come to rest, what is in view is marked again.
+document.getElementById('setup').addEventListener('scrollend', () => {
+    chosenStep = null;
+    markCurrentStep();
+});
 // Said again whenever the steps change (a step shown, a signal mapped, a summary rewritten), at most once a frame.
 let stepsPending = false;
 new MutationObserver((mutations) => {
@@ -405,7 +441,7 @@ function renderFollow() {
 }
 $('#followChange').addEventListener('click', () => {
     $('#followPicker').hidden = !$('#followPicker').hidden;
-    $('#followChange').textContent = $('#followPicker').hidden ? 'Change' : 'Done';
+    $('#followChange').textContent = $('#followPicker').hidden ? 'Choose…' : 'Hide the list';
     renderFollow();
 });
 // While the twin runs: the engine starts again from the latest move with the states chosen, and the choice is kept with the setup.

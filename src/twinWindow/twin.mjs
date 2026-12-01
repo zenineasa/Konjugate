@@ -7,7 +7,7 @@
 // are remembered across projects.
 
 import { readDataLog } from '../dataLog.mjs';
-import { defaultTolerance, latestReadings, replayTimeStep } from '../dataLogReplay.mjs';
+import { defaultTolerance, latestReadingsBySignal, replayTimeStep } from '../dataLogReplay.mjs';
 import { suggestSymbol } from '../csvImport.mjs';
 import { describeLoggerCsv, readLoggerCsv } from '../loggerCsv.mjs';
 import { readingNoise } from '../stateEstimator.mjs';
@@ -23,6 +23,7 @@ import { followedStateIds } from '../twinSetup.mjs';
 import { suggestTabs, tabsAbove } from '../twinTabs.mjs';
 import { arrangeTabs } from './tabs.mjs';
 import { draggableCard } from '../dragCard.mjs';
+import { eventFromText } from '../twinEventText.mjs';
 import { enhanceSelect } from './picker.mjs';
 
 const api = window.twin;
@@ -707,11 +708,11 @@ $('#useAllSuggestions').addEventListener('click', () => {
 const liveDefaults = { corrections: {}, members: 32, untracked: [] };
 
 // How often a log's measured signals are read: the median gap between one signal's readings, the most often read of them (0 when the
-// source is not a log, or a signal has fewer than two).
-function logSpacing(rows) {
+// source is not a log, or a signal has fewer than two). `readings`: the log's, by signal (latestReadingsBySignal).
+function logSpacing(rows, readings) {
     if (!state.log) return 0;
     const spacings = rows.filter((row) => row.role === 'output').map((row) => {
-        const gap = medianGap(latestReadings(state.log.observations, row.signal.id).filter((reading) => reading.quality !== 'bad').map((reading) => reading.time));
+        const gap = medianGap((readings.get(row.signal.id) ?? []).filter((reading) => reading.quality !== 'bad').map((reading) => reading.time));
         return gap > 0 ? gap : Infinity;
     });
     const spacing = Math.min(...spacings);
@@ -770,10 +771,14 @@ function buildRun(setup) {
     const first = mapping.find((entry) => entry.role === 'output');
     const saved = { ...liveDefaults, ...setup.live };
     const { outline } = state.context;
-    const timeStep = saved.timeStep ?? (state.log ? replayTimeStep(outline.timeStep, state.log.observations.map((observation) => ({ ...observation, signal: rows.find((row) => row.signal.id === observation.signal)?.name ?? observation.signal })), mapping) : outline.timeStep ?? 60);
+    // The log read once for all its signals (a room of hundreds read it once for each, holding the window for seconds).
+    const readings = state.log ? latestReadingsBySignal(state.log.observations) : null;
+    const idOfRow = new Map(rows.map((row) => [row.name, row.signal.id]));
+    const timeStep = saved.timeStep ?? (state.log ? replayTimeStep(outline.timeStep, (name) => readings.get(idOfRow.get(name) ?? name) ?? [], mapping) : outline.timeStep ?? 60);
     // Timing not kept with the setup follows how often the readings come (src/twinSetup.mjs, defaultTiming): a fast system read every
     // 50 ms is not left with an hour's window.
-    const timing = defaultTiming({ spacing: logSpacing(rows), timeStep });
+    const spacing = logSpacing(rows, readings);
+    const timing = defaultTiming({ spacing, timeStep });
     let live = { ...timing, ...saved, timeStep, alert: saved.alert ?? 0.25 * tolerances[first.signal] };
     // Timing kept with the setup that the twin cannot run with (from a file written elsewhere): the defaults instead, said, since
     // timing is changed only in the room, which the twin would never reach.
@@ -787,7 +792,7 @@ function buildRun(setup) {
     // kept, the twin waits for its first few readings and chooses from their spacing, as it does from a log's, and says so.
     const fromReadings = !state.log && !problem && !('window' in (setup.live ?? {})) ? { step: !('timeStep' in (setup.live ?? {})) } : null;
     // A default that is not the usual hour, said, so a person knows where it came from and where to change it.
-    state.timingChosen = !problem && !('window' in (setup.live ?? {})) && timing.stride !== 600 ? `The readings come every ${formatSpan(logSpacing(rows))}, so the twin uses ${timingText(timing)} and a ${formatSpan(timing.horizon)} forecast. Change it under Engineer, Timing.` : null;
+    state.timingChosen = !problem && !('window' in (setup.live ?? {})) && timing.stride !== 600 ? `The readings come every ${formatSpan(spacing)}, so the twin uses ${timingText(timing)} and a ${formatSpan(timing.horizon)} forecast. Change it under Engineer, Timing.` : null;
     const estimating = Object.values(live.corrections).some((correction) => correction.estimate);
     const trackable = estimating ? outline.tunable.map((parameter) => parameter.parameterId).filter((id) => !live.untracked.includes(id)) : [];
     // The model's revision, as this window was told it, in place of the model, which the main process asks the project window for.
@@ -904,7 +909,8 @@ initEngineer({
         });
     }
 });
-api.liveTwin.onEvent((update) => handleEvent(update));
+// Sent as text (src/twinEventText.mjs), read here.
+api.liveTwin.onEvent((text) => handleEvent(eventFromText(text)));
 // Where a tutorial's step points in this window (its `twinTarget`, by name): the next thing to press or set here, as this window stands.
 const visibleHere = (selector) => {
     const found = typeof selector === 'string' ? document.querySelector(selector) : selector;

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readDataLog } from '../src/dataLog.mjs';
 import {
-    compareReplay, defaultTolerance, guessReplayMapping, interpolate, latestReadings, replayPlan, ReplayError, replaySentence, replayTargets, suggestedReplayTimeStep
+    compareReplay, defaultTolerance, guessReplayMapping, interpolate, latestReadings, latestReadingsBySignal, replayPlan, ReplayError, replaySentence, replayTargets, replayTimeStep, suggestedReplayTimeStep
 } from '../src/dataLogReplay.mjs';
 import { tankRigProject } from '../scripts/generateTankRigModel.mjs';
 
@@ -123,4 +123,18 @@ test('the sentence says how long the model stayed in step and by how much it mis
 test('the first guess at a tolerance is a twentieth of the range covered', () => {
     assert.equal(defaultTolerance(readingsOf([293.15, 318.2])), 1.3);
     assert.equal(defaultTolerance(readingsOf([5, 5])), 0.05);
+});
+
+test('every signal\'s readings read in one pass are each signal\'s latest readings, and give the same time step', () => {
+    const observations = [
+        { signal: 'a', time: 10, value: 1, quality: 'good', revision: 0 }, { signal: 'b', time: 0, value: 5, quality: 'good', revision: 0 },
+        { signal: 'a', time: 0, value: 2, quality: 'good', revision: 0 }, { signal: 'a', time: 10, value: 3, quality: 'bad', revision: 1 },
+        { signal: 'b', time: 4, value: 6, quality: 'good', revision: 0 }, { signal: 'a', time: 10, value: 9, quality: 'good', revision: 0 }
+    ];
+    const bySignal = latestReadingsBySignal(observations);
+    assert.deepEqual([...bySignal.keys()].sort(), ['a', 'b']);
+    for (const signal of ['a', 'b']) assert.deepEqual(bySignal.get(signal), latestReadings(observations, signal));
+    const mapping = [{ signal: 'a', role: 'output', stateId: 1 }, { signal: 'b', role: 'output', stateId: 2 }];
+    assert.equal(replayTimeStep(60, (signal) => bySignal.get(signal) ?? [], mapping), replayTimeStep(60, observations, mapping));
+    assert.equal(replayTimeStep(60, observations, mapping), 4);
 });

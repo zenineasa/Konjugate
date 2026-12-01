@@ -61,6 +61,18 @@ export function latestReadings(observations, signal) {
     return [...byTime.values()].sort((a, b) => a.time - b.time).map(({ time, value, quality }) => ({ time, value, quality }));
 }
 
+// Every signal's readings at once, each as latestReadings gives one's: one pass over the log, for a log read for many signals.
+export function latestReadingsBySignal(observations) {
+    const bySignal = new Map();
+    for (const observation of observations) {
+        let byTime = bySignal.get(observation.signal);
+        if (!byTime) bySignal.set(observation.signal, byTime = new Map());
+        const known = byTime.get(observation.time);
+        if (!known || observation.revision >= known.revision) byTime.set(observation.time, observation);
+    }
+    return new Map([...bySignal].map(([signal, byTime]) => [signal, [...byTime.values()].sort((a, b) => a.time - b.time).map(({ time, value, quality }) => ({ time, value, quality }))]));
+}
+
 // A time step that resolves the readings: the model's own step, or the shortest gap between two readings of a mapped output if that is
 // shorter, so the comparison is not made against a model sampled more coarsely than the data.
 export function suggestedReplayTimeStep(document, observations, mapping) {
@@ -69,11 +81,13 @@ export function suggestedReplayTimeStep(document, observations, mapping) {
 }
 
 // The same from the model's own step (null for none), as a twin's outline of the model gives it (src/twinOutline.mjs).
+// `observations` the log's, or a signal's readings by its name (`readingsOf(signal)`, as latestReadingsBySignal gives them).
 export function replayTimeStep(modelStep, observations, mapping) {
+    const readingsOf = typeof observations === 'function' ? observations : (signal) => latestReadings(observations, signal);
     let step = modelStep > 0 ? modelStep : Infinity;
     for (const entry of mapping) {
         if (entry.role !== 'output' || entry.stateId === null) continue;
-        const times = latestReadings(observations, entry.signal).map((reading) => reading.time);
+        const times = readingsOf(entry.signal).map((reading) => reading.time);
         for (let index = 1; index < times.length; index += 1) step = Math.min(step, times[index] - times[index - 1]);
     }
     return Number.isFinite(step) ? step : 1;

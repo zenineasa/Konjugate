@@ -40,7 +40,8 @@ contextBridge.exposeInMainWorld('twin', Object.freeze({
         // `settings.revision`: the model's, as this window was last told it; the model comes from the project window.
         start: (settings, source, projectPath) => ipcRenderer.invoke('liveTwinStart', settings, source, projectPath),
         stop: () => ipcRenderer.invoke('liveTwinStop'),
-        onEvent: (callback) => ipcRenderer.on('liveTwinEvent', (_event, update) => callback(update)),
+        // As text (src/twinEventText.mjs), read in the page: an update crosses the bridge as one string, not value by value.
+        onEvent: (callback) => ipcRenderer.on('liveTwinEvent', (_event, text) => callback(text)),
         listen: (url, seconds) => ipcRenderer.invoke('liveTwinListen', url, seconds),
         browseOpcUa: (url, security, trustServer) => ipcRenderer.invoke('liveTwinBrowseOpcUa', url, security, trustServer),
         demo: (variant) => ipcRenderer.invoke('liveTwinDemo', variant),

@@ -217,10 +217,14 @@ let waitTimer = null;
 // the last drawing is still fresh waits for the next, so a burst of moves (a recording played fast, a twin catching up) is drawn once,
 // and the window is never kept drawing more than about half the time.
 const inView = new WeakSet();
+// Watched, and not yet reported on by the observer (just made): measured together before a drawing (measureUnseen).
+const unseen = new Set();
+let nearView = new WeakSet();
 const seen = new IntersectionObserver((entries) => {
     let entered = false;
     for (const entry of entries) {
         entry.target.dataset.seen = 'true';
+        unseen.delete(entry.target);
         if (entry.isIntersecting) {
             entered ||= !inView.has(entry.target) && entry.target.dataset.stale === 'true';
             inView.add(entry.target);
@@ -231,11 +235,28 @@ const seen = new IntersectionObserver((entries) => {
 const watchView = (element) => {
     if (!element) return;
     element.dataset.stale = 'true';
+    unseen.add(element);
     seen.observe(element);
 };
-// Whether to draw an element now: it is in view, or not yet known not to be; one that is not is drawn when it comes into view.
+// What the observer has not reported on yet, measured all at once (one layout, before anything is drawn), against what scrolls it:
+// near the view, within the observer's margin, is drawn now; the rest when it comes into view, as the observer says. A tab of two
+// hundred strips draws the few on the screen, not every one. Something with no size (inside what is hidden) is drawn, as before.
+function measureUnseen() {
+    nearView = new WeakSet();
+    const boxes = [];
+    for (const element of unseen) {
+        if (!element.isConnected) unseen.delete(element);
+        else if (element.dataset.seen !== 'true') boxes.push([element, element.getBoundingClientRect(), element.closest('.trendScroll, .inferredRows')?.getBoundingClientRect() ?? null]);
+    }
+    for (const [element, box, view] of boxes) {
+        const top = view?.top ?? 0;
+        const bottom = view?.bottom ?? window.innerHeight;
+        if ((!box.width && !box.height) || (box.bottom >= top - 200 && box.top <= bottom + 200)) nearView.add(element);
+    }
+}
+// Whether to draw an element now: it is in view, or just made and near it; one that is not is drawn when it comes into view.
 const drawNow = (element) => {
-    if (inView.has(element) || element.dataset.seen !== 'true') {
+    if (inView.has(element) || (element.dataset.seen !== 'true' && nearView.has(element))) {
         element.dataset.stale = 'false';
         return true;
     }
@@ -921,11 +942,14 @@ function renderView() {
     $('#timeLabel').textContent = following ? `Following now · ${dataClock(cycle.now)}` : `${dataTime(cycle.now)} · ${plural(behind, 'move')} ago`;
     $('#tiles').classList.toggle('past', !following);
     const time = visibleTime(cycle);
+    const overview = twin.tab === 'overview';
+    measureUnseen();
     countTabs(twin.cycles.at(-1));
-    if (twin.tab === 'overview') drawOverview(cycle);
+    if (overview) drawOverview(cycle);
     for (const tile of twin.tiles) drawTile(tile, cycle, !following, time);
     drawInputs(cycle, time);
-    drawAxis(time);
+    // The axis and the time bar are hidden on the Overview: drawn when a tab is opened, not at every move meanwhile.
+    if (!overview) drawAxis(time);
     // The legend names what is drawn: the band only while a signal is estimated, what was tried only in a sandbox.
     $('#legendBand').hidden = !twin.tiles.some((tile) => tile.estimated);
     // What the band takes in, said where it is named: the inputs' uncertainty is on for every twin with an estimator unless turned off.
@@ -935,7 +959,7 @@ function renderView() {
     $('#legendBand').lastChild.textContent = twin.settings?.estimator?.inputUncertainty === false ? 'Band (10–90%)' : 'Band (10–90%, with inputs)';
     $('#legendTried').hidden = !twin.sandbox || !following;
     drawInferred(cycle);
-    drawTimeBar(cycle, time);
+    if (!overview) drawTimeBar(cycle, time);
     askOlder();
     lastDrawn = { at: performance.now(), took: performance.now() - started };
 }

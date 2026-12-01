@@ -59,6 +59,7 @@ import { auxiliaryWindowPresentation, auxiliaryWindowBounds } from './windowLife
 import { parseKjtPathFromArgv } from './fileAssociation.mjs';
 import { LiveTwin } from './liveTwinHost.mjs';
 import { describeRefit } from './twinOutline.mjs';
+import { eventText } from './twinEventText.mjs';
 import { listenToBroker } from './mqttSource.mjs';
 import { PushServiceHost } from './pushServiceHost.mjs';
 import { pushCliUsage, runPushCli } from './pushCli.mjs';
@@ -4446,7 +4447,8 @@ ipcMain.handle('liveTwinStart', async (event, settings, source, projectPath = nu
     // The twin is named before it is made, so an event can never find it unassigned (a LiveTwin sends none while it is being made).
     let twin = null;
     twin = new LiveTwin(settings, source, await engineOptions(), (update) => {
-        if (!owner.isDestroyed()) owner.send('liveTwinEvent', update);
+        // As text: a move's update for a room of many signals is megabytes, which the bridge into the page copies slowly as an object.
+        if (!owner.isDestroyed()) owner.send('liveTwinEvent', eventText(update));
         if (update.type === 'ended' || update.type === 'error') {
             if (twin && liveTwins.get(owner.id) === twin) liveTwins.delete(owner.id);
         }

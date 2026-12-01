@@ -11,6 +11,7 @@
 #include "partitionPlan.hpp"
 #include "projectContainer.hpp"
 #include "providerRuntime.hpp"
+#include "resultWriter.hpp"
 #include "simulationRunner.hpp"
 #include "validationReport.hpp"
 #include "engineProtocol.pb.h"
@@ -425,6 +426,7 @@ int main(int argc, char** argv) {
     if (argc < 3) {
         std::cerr << "Usage: konjugateEngine capabilities | <inspect|validate|run> <project.kjt> [--report report.json] [--configuration run.json --output result.bin --control-stream protobuf]\n"
                       "       konjugateEngine session <project.kjt> --configuration session.json   (protobuf commands on stdin, events on stdout)\n"
+                      "       konjugateEngine convert <result> --output <result>   (a result written as it grew, as a project keeps it)\n"
                       "       konjugateEngine infer <series.csv> --report report.json [--skeleton-threshold X] [--coefficient-threshold X] [--validation-fraction X] [--lags 1] [--ridge-penalties 0.01,0.1,1.0,10.0] [--degrees 1,3]\n"
                       "       konjugateEngine fit <project.kjt> <measured.csv> --report report.json [--backend nlopt-bobyqa] [--max-iterations 200] [--max-seconds 600] [--stop-file path] [--progress-stream] [--objective-file objective.json]\n";
         std::_Exit(64);
@@ -433,13 +435,19 @@ int main(int argc, char** argv) {
     const auto report = optionPath(argc, argv, "--report");
     const auto configurationPath = optionPath(argc, argv, "--configuration");
     const auto outputPath = optionPath(argc, argv, "--output");
-    if ((command != "inspect" && command != "validate" && command != "run" && command != "infer" && command != "fit" && command != "session") ||
+    if ((command != "inspect" && command != "validate" && command != "run" && command != "infer" && command != "fit" && command != "session" && command != "convert") ||
         ((command == "inspect" || command == "validate" || command == "infer" || command == "fit") && report.empty()) ||
         (command == "run" && (configurationPath.empty() || outputPath.empty())) ||
+        (command == "convert" && outputPath.empty()) ||
         (command == "session" && configurationPath.empty()) ||
         (command == "fit" && argc < 4)) {
         std::cerr << "The selected command requires its report, configuration, and output paths.\n";
         std::_Exit(64);
+    }
+    // A result written as it grew, as the version a project keeps (docs/resultFileFormat.md).
+    if (command == "convert") {
+        konjugate::convertToVersion2(argv[2], outputPath);
+        std::_Exit(0);
     }
     // infer takes a CSV, not a .kjt project -- every other command still requires the container
     // extension check below. fit takes both a .kjt project (argv[2]) and a measured CSV

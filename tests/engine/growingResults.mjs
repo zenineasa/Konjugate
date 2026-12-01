@@ -12,8 +12,9 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { copyFile, mkdtemp, readdir, readFile, rm, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { stripEdgeGroups } from '../../src/edgeGroups.mjs';
+import { resultForProject, startEngineRun } from '../../src/engineAdapter.mjs';
 import { decodeResultFile } from '../../src/engineProtocol.mjs';
 import { openGrowingResult } from '../../src/growingResultReader.mjs';
 import { openIndexedResult } from '../../src/indexedResultReader.mjs';
@@ -51,6 +52,19 @@ async function same(wholePath, growingPath) {
     const { samples, checkpoints, stabilityFindings, interventions, sampleCount, parts, ...metadata } = decodeResultFile(await readFile(wholePath));
     const reader = await openGrowingResult(growingPath);
     const old = await openIndexedResult(wholePath);
+    // As a project keeps it: turned into version 2, what version 2 is.
+    const converted = `${growingPath}.2`;
+    const done = spawnSync(executable, ['convert', growingPath, '--output', converted], { encoding: 'utf8' });
+    assert.equal(done.status, 0, done.stderr);
+    const turned = decodeResultFile(await readFile(converted));
+    const plain = decodeResultFile(await readFile(wholePath));
+    assert.deepEqual(turned.checkpoints.map(withoutUuid), plain.checkpoints.map(withoutUuid));
+    const { checkpoints: _turnedCheckpoints, ...turnedRest } = turned;
+    const { checkpoints: _plainCheckpoints, ...plainRest } = plain;
+    assert.deepEqual({ ...turnedRest, execution: null }, { ...plainRest, execution: null });
+    const kept = await openIndexedResult(converted);
+    assert.equal(kept.metadata.resultVersion, 2);
+    await kept.close();
     assert.equal(reader.complete, true);
     const read = reader.metadata;
     assert.equal(read.sampleCount, sampleCount);
@@ -255,6 +269,27 @@ try {
     }
     await asBefore.close();
     await drawn.close();
+
+    // ---- As the app runs it: shown as it goes, its result read from its file, and kept as version 2 ----
+    const engineOptions = { applicationPath: root, resourcesPath: '', packaged: false };
+    if (executable === join(root, 'out', 'engine', basename(executable))) {
+        const updates = [];
+        const execution = await startEngineRun(JSON.stringify(tank), { name: 'Run', globalTimeStep: 1, outputInterval: 1, targetTime: 6000, pacing: { mode: 'limitedRatio', simulationSecondsPerWallSecond: 4000 } }, engineOptions,
+            { retainResult: true, growing: true, onUpdate: (result) => updates.push(result) });
+        const shown = await execution.completion;
+        assert.equal((await readFile(execution.resultPath)).subarray(0, 4).toString('latin1'), 'KJR\x03');
+        assert.ok(updates.some((update) => update.lifecycle === 'running' && update.snapshotMode === 'live' && update.samples.length), 'Shown as it goes.');
+        assert.deepEqual([shown.lifecycle, shown.sampleCount, shown.samples.length, shown.checkpoints.length, shown.samples.at(-1).time], ['completed', 6001, 4000, 1, 6000]);
+        const kept = await resultForProject(execution.resultPath, engineOptions);
+        assert.equal(kept.subarray(0, 4).toString('latin1'), 'KJR\x02');
+        assert.equal(decodeResultFile(kept).samples.length, 6001);
+        const again = join(directory, 'kept.bin');
+        await writeFile(again, kept);
+        assert.deepEqual(await resultForProject(again, engineOptions), kept, 'One of version 2 already is kept as it is.');
+        await writeFile(join(directory, 'torn.bin'), 'KJR\x03torn');
+        await assert.rejects(resultForProject(join(directory, 'torn.bin'), engineOptions), /could not be prepared for saving: .*header that cannot be read/);
+        await execution.cleanup();
+    }
 
     // ---- Memory ----
     let memory = '';

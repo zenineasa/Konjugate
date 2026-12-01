@@ -90,4 +90,8 @@ bool isGrowingResult(const std::filesystem::path& path);
 // `begin` is given the header before the first sample.
 GrowingResult readGrowingResult(const std::filesystem::path& path, const std::function<void(const protocol::ResultRunHeader&)>& begin, const ResultSampleVisitor& visit);
 
+// The same result as a file of version 2, which a project keeps (a Konjugate that does not know version 3 opens it too): as the engine
+// would have written it, its checkpoints' uuids aside. Read and written a block at a time.
+void convertToVersion2(const std::filesystem::path& from, const std::filesystem::path& to);
+
 }

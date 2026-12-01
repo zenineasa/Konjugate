@@ -394,4 +394,104 @@ GrowingResult readGrowingResult(const std::filesystem::path& path, const std::fu
     return result;
 }
 
+namespace {
+
+void appendBigEndian(std::string& target, std::uint32_t number) {
+    for (int shift = 24; shift >= 0; shift -= 8) target.push_back(static_cast<char>((number >> shift) & 0xff));
+}
+
+std::uint32_t sectionLength(std::uint64_t length) {
+    if (length > 0xffffffffu) throw std::runtime_error("A binary result section is too large to serialize.");
+    return static_cast<std::uint32_t>(length);
+}
+
+}
+
+void convertToVersion2(const std::filesystem::path& from, const std::filesystem::path& to) {
+    std::ofstream out(to, std::ios::binary | std::ios::trunc);
+    if (!out) throw std::runtime_error("The simulation result could not be created.");
+    std::uint64_t position = 0;
+    const auto write = [&](const std::string& bytes) {
+        out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        if (!out) throw std::runtime_error("The simulation result could not be written: the disk may be full.");
+        position += bytes.size();
+    };
+    // The header, whose length is written once it is known. Its parts are written one after another, as they are parts of one message.
+    write(std::string("KJR\x02\0\0\0\0", 8));
+    protocol::ResultRunHeader header;
+    const auto read = [&](const ResultSampleVisitor& visit) {
+        return readGrowingResult(from, [&](const protocol::ResultRunHeader& found) { header = found; }, visit);
+    };
+    const auto note = read([](auto&&...) {}).note;
+    protocol::ResultFile beginning;
+    beginning.set_result_version(2);
+    auto metadata = std::string(note.metadata_json());
+    const std::string version = "\"resultVersion\":3";
+    if (const auto at = metadata.find(version); at != std::string::npos) metadata.replace(at, version.size(), "\"resultVersion\":2");
+    beginning.set_metadata_json(metadata);
+    *beginning.mutable_state_table() = header.state_table();
+    write(beginning.SerializeAsString());
+    read([&](std::uint64_t sample, double time, const std::vector<double>& states, const std::vector<double>&, const protocol::ResultCheckpoint* extra, bool checkpointed) {
+        if (!checkpointed) return;
+        protocol::ResultFile one;
+        auto* checkpoint = one.add_checkpoints();
+        if (extra) *checkpoint = *extra;
+        checkpoint->set_uuid(checkpointUuid(header.run_uuid(), sample));
+        checkpoint->set_time(time);
+        for (const auto value : states) checkpoint->add_values(value);
+        if (checkpoint->solver_kind().empty()) checkpoint->set_solver_kind(header.solver_kind());
+        checkpoint->set_solver_version(1);
+        write(one.SerializeAsString());
+    });
+    protocol::ResultFile ending;
+    *ending.mutable_stability_findings() = note.stability_findings();
+    *ending.mutable_interventions() = note.interventions();
+    if (header.part_table().parts_size()) *ending.mutable_part_table() = header.part_table();
+    write(ending.SerializeAsString());
+    const auto headerLength = sectionLength(position - 8);
+
+    protocol::ResultIndex batches;
+    batches.set_result_version(2);
+    protocol::SampleBatch batch;
+    const auto partCount = static_cast<std::uint32_t>(header.part_table().parts_size());
+    const auto writeBatch = [&] {
+        if (!batch.times_size()) return;
+        batch.set_state_count(static_cast<std::uint32_t>(header.state_table().states_size()));
+        if (partCount) batch.set_part_count(partCount);
+        const auto payload = batch.SerializeAsString();
+        auto* entry = batches.add_batches();
+        entry->set_start_time(batch.times(0));
+        entry->set_end_time(batch.times(batch.times_size() - 1));
+        entry->set_offset(position);
+        entry->set_length(sectionLength(payload.size()));
+        entry->set_sample_count(static_cast<std::uint32_t>(batch.times_size()));
+        std::string length;
+        appendBigEndian(length, sectionLength(payload.size()));
+        write(length);
+        write(payload);
+        batch.Clear();
+    };
+    std::uint64_t sampleCount = 0;
+    read([&](std::uint64_t, double time, const std::vector<double>& states, const std::vector<double>& parts, const protocol::ResultCheckpoint*, bool) {
+        batch.add_times(time);
+        for (const auto value : states) batch.add_values(value);
+        for (const auto value : parts) batch.add_part_values(value);
+        ++sampleCount;
+        if (batch.times_size() == 4096) writeBatch();
+    });
+    writeBatch();
+    batches.set_sample_count(sampleCount);
+    std::string end = batches.SerializeAsString();
+    const auto indexLength = sectionLength(end.size());
+    appendBigEndian(end, indexLength);
+    end += "KJIX";
+    write(end);
+    out.seekp(4);
+    std::string length;
+    appendBigEndian(length, headerLength);
+    out.write(length.data(), 4);
+    out.close();
+    if (!out) throw std::runtime_error("The simulation result could not be written: the disk may be full.");
+}
+
 }

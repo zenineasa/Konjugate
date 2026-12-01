@@ -1,10 +1,13 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { access, copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { openResult } from './resultFile.mjs';
+import { defaultPlaybackSampleLimit } from './resultSession.mjs';
 import { encodeProjectFile } from './projectFile.mjs';
 import { decodeResultFile, encodeEngineCommand, FramedEngineEventDecoder } from './engineProtocol.mjs';
 import { heldUntil, parameterScheduleCommand } from './parameterSchedule.mjs';
@@ -379,8 +382,31 @@ export function buildProvidersConfiguration(configuration, options, resolvedDocu
     };
 }
 
+const execute = promisify(execFile);
+
+// A result's file as a project keeps it: one written as it grew is turned into version 2 by the engine, which a Konjugate that does not
+// know the newer one opens too.
+export async function resultForProject(path, options) {
+    const bytes = await readFile(path);
+    if (bytes.subarray(0, 4).toString('latin1') !== 'KJR\x03') return bytes;
+    const executable = await resolveEnginePath(options);
+    if (!executable) throw new Error('The native simulation engine is unavailable.');
+    const directory = await mkdtemp(join(tmpdir(), 'konjugateResult-'));
+    try {
+        const output = join(directory, 'result.bin');
+        await execute(executable, ['convert', path, '--output', output]);
+        return await readFile(output);
+    } catch (error) {
+        throw new Error(`The simulation results could not be prepared for saving: ${String(error.stderr || error.message).trim()}`, { cause: error });
+    } finally {
+        await rm(directory, { recursive: true, force: true });
+    }
+}
+
 // `checkpoints`: 'all' of them in the result, or the 'last' one, for a caller that reads the others from the result it retains.
-export async function startEngineRun(content, configuration, options, { onUpdate, retainResult = false, checkpoints = 'all' } = {}) {
+// `growing`: the result is written as the run goes (docs/resultFileFormat.md, Version 3), and read from its file: what is given of it
+// holds some of its samples and its last checkpoint.
+export async function startEngineRun(content, configuration, options, { onUpdate, retainResult = false, checkpoints = 'all', growing = false } = {}) {
     const executable = await resolveEnginePath(options);
     if (!executable) return { available: false };
     const directory = await mkdtemp(join(tmpdir(), 'konjugateRun-'));
@@ -403,6 +429,7 @@ export async function startEngineRun(content, configuration, options, { onUpdate
     await writeFile(configurationPath, JSON.stringify({
         ...engineConfiguration,
         ...(continuesResult ? { continuesResult } : {}),
+        ...(growing ? { resultVersion: 3 } : {}),
         pacing: initialPacing,
         // During-run phase of docs/proposals/numericalStabilityDiagnostics.md: every interactive
         // run through this app monitors every node by default (Tier 1 is cheap by design
@@ -473,7 +500,8 @@ export async function startEngineRun(content, configuration, options, { onUpdate
         if (polling) return null;
         polling = true;
         try {
-            const bytes = await readFile(outputPath);
+            // (What is shown of a growing result's run while it goes is in a file of its own beside it.)
+            const bytes = await readFile(growing ? `${outputPath}.live` : outputPath);
             let snapshot = decodeResultFile(bytes, { checkpoints, ...(onUpdate ? { maximumSamples: 4000 } : {}) });
             lastSnapshotError = null;
             if (snapshot.snapshotMode === 'live') {
@@ -492,6 +520,16 @@ export async function startEngineRun(content, configuration, options, { onUpdate
             polling = false;
         }
     };
+    const readGrown = async () => {
+        const reader = await openResult(outputPath);
+        try {
+            const result = { ...reader.metadata, samples: await reader.readSamples({ maximumSamples: defaultPlaybackSampleLimit }) };
+            onUpdate?.(structuredClone(result));
+            return result;
+        } finally {
+            await reader.close();
+        }
+    };
     // Without a consumer, nobody needs an in-progress snapshot -- skip the recurring read+decode of
     // the (growing) result file and just decode it once at the end, in finalize below.
     const pollTimer = onUpdate ? setInterval(readSnapshot, 100) : null;
@@ -505,7 +543,12 @@ export async function startEngineRun(content, configuration, options, { onUpdate
             child.stdin.destroy();
             clearInterval(pollTimer);
             while (polling) await new Promise((resolvePolling) => setTimeout(resolvePolling, 5));
-            const result = await readSnapshot();
+            let result = null;
+            try {
+                result = growing && code === 0 ? await readGrown() : await readSnapshot();
+            } catch (error) {
+                lastSnapshotError = error;
+            }
             let failure = processError;
             try {
                 if (failure) throw failure;

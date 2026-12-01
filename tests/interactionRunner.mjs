@@ -9317,6 +9317,16 @@ export async function runInteractionTests(driver) {
             assert.equal(await evaluate(opened, `document.querySelector('#saveContentDialog input[value="modelAndResults"]').checked`), true, 'Model and results is offered first.');
             await evaluate(opened, `document.querySelector('#saveContentDialog form').requestSubmit()`);
             await waitFor(opened, `/saved with simulation results/.test(document.querySelector('#statusText').textContent)`, 'The project was not saved with its results.', 15000);
+            // Its results are kept as version 2, which a Konjugate that does not know version 3 opens too, whatever the runs were written as.
+            const { decodeProjectBundle: decodeSaved } = await import('../src/projectFile.mjs');
+            const { decodeResultFile: decodeSavedResult } = await import('../src/engineProtocol.mjs');
+            const savedBranches = (await decodeSaved(await readFile(projectPath))).resultBranches;
+            assert.equal(savedBranches.length, 2);
+            for (const branch of savedBranches) {
+                const bytes = Buffer.from(branch.result ?? branch.buffer);
+                assert.equal(bytes.subarray(0, 4).toString('latin1'), 'KJR\x02');
+                assert.ok(decodeSavedResult(bytes).checkpoints.length > 1);
+            }
             await closeResultsIn(opened);
             await closeWhenValidated(opened);
             for (let attempt = 0; attempt < 50 && !await opened.isDestroyed(); attempt += 1) await new Promise((resolve) => setTimeout(resolve, 100));

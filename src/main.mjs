@@ -12,7 +12,7 @@ import { decodeProjectBundle, encodeProjectFile, inspectProjectFile } from './pr
 import { createLintScheduler, lintHash } from './lintScheduler.mjs';
 import { pythonProgramLintScript } from './pythonProgramLint.mjs';
 import { decodeObjectiveRunResult, encodeObjectiveRunRequest, frame, objectiveErrorLine } from './objectiveTest.mjs';
-import { checkObjectiveWithEngine, describeProgramWithEngine, testProgramWithEngine, checkSubstepConvergenceWithEngine, cppProviderSdkPath, fitWithEngine, pythonProviderSdkPath, getEngineCapabilities, inferWithEngine, resolveEnginePath, startEngineRun, validateWithEngine } from './engineAdapter.mjs';
+import { checkObjectiveWithEngine, describeProgramWithEngine, testProgramWithEngine, checkSubstepConvergenceWithEngine, cppProviderSdkPath, fitWithEngine, pythonProviderSdkPath, getEngineCapabilities, inferWithEngine, resolveEnginePath, resultForProject, startEngineRun, validateWithEngine } from './engineAdapter.mjs';
 import { generateFmuPackage, mergeFmuPackages } from './fmiExport.mjs';
 import { executionProjectDocument } from './subsystems.mjs';
 import { applyRootPortSignals } from './components.mjs';
@@ -2559,7 +2559,7 @@ ipcMain.handle('projectSave', async (event, { path: existingPath, content, sugge
         const stored = jobId ? completedEngineResults.get(jobId) : null;
         if (jobId && !stored?.path) throw new Error('The simulation results are no longer available.');
         if (!stored) continue;
-        resolvedBranches.push({ buffer: await readFile(stored.path), ...branchMetadata });
+        resolvedBranches.push({ buffer: await resultForProject(stored.path, await engineOptions()), ...branchMetadata });
     }
     // The FMUs it keeps, from the library; one the library no longer has (removed while Undo could still bring its node back) from the
     // copy the file being saved over, or the window's own project file (Save As), already holds.
@@ -4423,7 +4423,7 @@ ipcMain.handle('engineStart', async (event, content, configuration) => {
     if (continued) runConfiguration.continuesResultPath = continued.path;
     execution = await startEngineRun(content, runConfiguration, await engineOptions(), {
         retainResult: true,
-        checkpoints: 'last',
+        growing: true,
         onUpdate: (result) => {
             const job = activeEngineJobs.get(execution.jobId);
             if (job) job.latestResult = result;

@@ -10,7 +10,7 @@ status: draft
 
 # Results written as they grow
 
-**Status: proposed 1 December 2026; steps 1 to 4 of [Order of work](#order-of-work) are done: writing blocks as a run goes is measured ([What was measured](#what-was-measured)), the app no longer loads every checkpoint, the writer and the reader of version 3 are built and compared with version 2, and the app reads either through one adapter and one cache, with the plots drawn so that no spike is missed ([What was built](#what-was-built)). No run of the app uses version 3 yet. The figures in [Why](#why) are from before it. It changes the [embedded binary result storage](../resultFileFormat.md), and is where a live twin's record goes ([What a live twin follows and shows](twinFollowedStates.md)).**
+**Status: proposed 1 December 2026; steps 1 to 4 of [Order of work](#order-of-work), and 5 for the desktop app's window, are done: writing blocks as a run goes is measured ([What was measured](#what-was-measured)), the app no longer loads every checkpoint, the writer and the reader of version 3 are built and compared with version 2, and the app reads either through one adapter and one cache, with the plots drawn so that no spike is missed ([What was built](#what-was-built)). Runs in the desktop app's window are written as version 3, and projects keep version 2. The figures in [Why](#why) are from before it. It changes the [embedded binary result storage](../resultFileFormat.md), and is where a live twin's record goes ([What a live twin follows and shows](twinFollowedStates.md)).**
 
 ## Why
 
@@ -165,7 +165,7 @@ What turned out otherwise than designed:
 
 Left as it was: what add-ons are given (step 7), playback, which asks for the samples themselves, and a plot zoomed into, which shows the stretches of the whole run and is not read again.
 
-Not done here: forking and extending from version 3 in the app, the web, tuning and the stability check, which are step 5's.
+Step 5 built forking, extending and saving on it, for the desktop app's window.
 
 ## Order of work
 
@@ -173,7 +173,7 @@ Not done here: forking and extending from version 3 in the app, the web, tuning 
 2. **The app stops loading every checkpoint** (built), with version 2 as it is: they are read from the file when a fork asks. With 100 states, what the app holds after 12 hours' samples went from 754 MB (the result and its reader) to 33 MB, its peak from 1,579 to 394 MB, and the run's time from 4.9 to 1.1 s; after a day's samples it holds 32 MB. With 3 states and 7 days it holds 1 MB, where it held 310 MB before the reader's share, and some 20 bytes a sample beside that, for where each checkpoint is.
 3. **The writer and the reader of version 3** (built), for a run whose configuration asks for it, compared with version 2 bit for bit ([What was built](#what-was-built)).
 4. **The adapter**, the one cache, and the result plots on it, spikes and all (built, for node and relationship plots, on the desktop and the web).
-5. **Saving, opening, extending, forking, tuning and the web**, and version 2 no longer written by a run.
+5. **Saving, opening, extending, forking, tuning and the web**, and version 2 no longer written by a run. Built for runs in the desktop app's window, with saving by `konjugateEngine convert`: 100 states and 86,400 samples, run and opened, in 1.26 s where it was 2.59 s, the engine at 39 MB where it was 627 MB and the app at 353 MB at its peak where it was 502 MB; preparing them for saving takes 0.6 s and 19 MB. Left as version 2, since they hold no long run open: the command line, launcher add-ons, tuning, the stability check and the web edition. Not built: offering what a crash left (decision 5).
 6. **The twin's record.**
 7. **Add-ons, then the Python reader.**
 

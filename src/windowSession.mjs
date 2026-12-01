@@ -119,7 +119,7 @@ export class WindowSession {
     // its epoch); `state` the id of the state the input follows past now with 'model', a controller in the model, which the forecast
     // starts from the input's last reading. With the estimator, each member forecasts with each input moved by a draw of how far its
     // forecasts have been off (its score), so the band takes in what the inputs may do (`estimator.inputUncertainty`, on by default).
-    constructor({ document, header, mapping, window, stride, horizon, timeStep, tolerances = {}, engineOptions, onCycle = null, onFailure = null, trendCycles = 6, alertAt = null, keepUp = false, maxBehind = 3, corrections = {}, estimator = {}, inputForecasts = {}, detailedMoves = Infinity }) {
+    constructor({ document, header, mapping, window, stride, horizon, timeStep, tolerances = {}, engineOptions, onCycle = null, onFailure = null, trendCycles = 6, alertAt = null, keepUp = false, maxBehind = 3, corrections = {}, estimator = {}, inputForecasts = {}, detailedMoves = Infinity, record = null }) {
         const timing = timingProblem({ window, stride, horizon, timeStep });
         if (timing) throw new Error(timing);
         this.document = document;
@@ -149,7 +149,7 @@ export class WindowSession {
             if (!state) throw new Error(`${signal} follows a state of the model past now: name one that is in it.`);
             if (state.why) throw new Error(`${signal} cannot follow ${state.label} past now: ${state.why}. Choose a controller's output in the input's unit, in the engineer's view.`);
         }
-        Object.assign(this, { window, stride, horizon, timeStep, tolerances, engineOptions, onCycle, onFailure, trendCycles, alertAt, keepUp, maxBehind, corrections, inputForecasts, detailedMoves: Math.max(1, detailedMoves) });
+        Object.assign(this, { window, stride, horizon, timeStep, tolerances, engineOptions, onCycle, onFailure, trendCycles, alertAt, keepUp, maxBehind, corrections, inputForecasts, detailedMoves: Math.max(1, detailedMoves), record });
         this.estimated = this.outputs.filter((entry) => corrections[entry.signal]?.estimate);
         if (this.estimator.parameters.length && !this.estimated.length) throw new Error('A parameter is estimated from readings: choose "estimate" for at least one measured signal.');
         this.#useModel(document);
@@ -202,6 +202,7 @@ export class WindowSession {
     async #startEngine() {
         this.#engine = await EngineSession.start(JSON.stringify(this.document), this.#engineConfiguration(), this.engineOptions);
         this.#sent.clear();
+        await this.record?.begin(this.#engine, this.#engineConfiguration().reportedStateIds);
         // An engine older than the twin would take an input from the model as held, saying nothing: refused, in words, instead.
         const following = Object.entries(this.inputForecasts).filter(([, setting]) => setting.choice === 'model').map(([signal]) => signal);
         if (following.length && !this.#engine.features?.includes('followState')) {
@@ -220,7 +221,11 @@ export class WindowSession {
             if (!readings) continue;
             if (this.#origin === null) this.#origin = observation.time;
             const time = observation.time - this.#origin;
-            if (readings.put({ time, value: observation.value, quality: observation.quality, revision: observation.revision })) this.#touch(observation.signal, time);
+            const before = this.record ? readings.at(time) : null;
+            if (readings.put({ time, value: observation.value, quality: observation.quality, revision: observation.revision })) {
+                this.#touch(observation.signal, time);
+                this.record?.add(observation.signal, time, observation.value, observation.quality !== 'bad', Boolean(before) && before.quality !== 'bad');
+            }
             this.#latest = Math.max(this.#latest, time);
         }
         this.#queue = this.#queue.then(() => this.#runDueCycles()).catch((error) => this.#failed(error));
@@ -611,11 +616,13 @@ export class WindowSession {
                     : [...this.#catchUp(index, previous, plan.origin), { type: 'restoreCheckpoint', time: anchor, overrides }];
                 // Two checkpoints are taken: the next anchor's, for the next move, and now's, for the forecast to start from.
                 const nextAnchor = anchor + this.stride;
+                await this.record?.write(this.#engine);
+                const recordStream = this.record?.stream || undefined;
                 const toNow = await this.#engine.run([
                     ...this.#inputCommands(now, estimating ? null : plan.resendFrom),
                     ...start,
-                    { type: 'advanceTo', time: nextAnchor, takeCheckpoints: true },
-                    ...(now > nextAnchor + 1e-9 ? [{ type: 'advanceTo', time: now - this.timeStep }, { type: 'advanceTo', time: now, takeCheckpoints: true }] : [])
+                    { type: 'advanceTo', time: nextAnchor, takeCheckpoints: true, recordStream },
+                    ...(now > nextAnchor + 1e-9 ? [{ type: 'advanceTo', time: now - this.timeStep, recordStream }, { type: 'advanceTo', time: now, takeCheckpoints: true, recordStream }] : [])
                 ]);
                 forecastFrom = this.#correctionsAtNow(toNow, now, computed);
                 // A controller the forecast hands an input to starts from what the input was doing: the engine sets its state to the
@@ -1248,6 +1255,7 @@ export class WindowSession {
     async close() {
         this.#closed = true;
         await this.#queue.catch(() => {});
+        if (this.#engine?.alive) await this.record?.write(this.#engine, { flush: true });
         await this.#engine?.close();
     }
 }

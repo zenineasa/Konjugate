@@ -23,6 +23,7 @@ import { DataLogWriter } from './dataLogWriter.mjs';
 import { followMqtt } from './mqttSource.mjs';
 import { followOpcUa } from './opcuaSource.mjs';
 import { followPush } from './pushSource.mjs';
+import { TwinRecord } from './twinRecord.mjs';
 import { timingFromReadings } from './twinSetup.mjs';
 import { WindowSession } from './windowSession.mjs';
 
@@ -124,7 +125,8 @@ export class LiveTwin {
     // the twin waits for its first few readings and chooses the window, the time between moves and the forecast from their spacing,
     // and with `step` the time step too (src/twinSetup.mjs, timingFromReadings); it says what it chose with a 'timing' event. conversions: { signal: { scale, offset, unit } }, a mapping's unit conversions (docs/proposals/controlRoom.md), applied to
     // each reading as it reaches the twin, so the twin works in the model's units; a recording keeps what the source sent.
-    constructor(settings, source, engineOptions, onEvent) {
+    // recording: { base, cache } for the twin's record (src/twinRecord.mjs), left out for none.
+    constructor(settings, source, engineOptions, onEvent, recording = null) {
         this.settings = settings;
         this.engineOptions = engineOptions;
         this.#listener = onEvent;
@@ -132,7 +134,12 @@ export class LiveTwin {
         const converting = Object.keys(conversions).length > 0;
         let header = null;
         const begin = (timing) => {
+            this.record = recording ? new TwinRecord({
+                ...recording, signals: (settings.mapping ?? []).map(({ signal }) => signal),
+                onFailure: (message) => this.#onEvent({ type: 'note', message: `The twin's record ended: ${message} The twin runs on, and plots of long ago show less.` })
+            }) : null;
             this.#session = new WindowSession({
+                record: this.record,
                 // Data that arrives in real time is kept up with; a recording played as fast as it can go gets every move.
                 // Only the latest move is looked into here (what each move made is sent to the window as it is made).
                 detailedMoves: 2, ...settings, ...timing, header, engineOptions, keepUp: settings.keepUp ?? (source.kind !== 'recording' || Number.isFinite(source.speed ?? Infinity)),
@@ -241,6 +248,9 @@ export class LiveTwin {
         }
     }
 
+    // The twin's record, kept to be read after the twin has stopped, until whoever started it closes it.
+    record = null;
+
     get session() { return this.#session; }
 
     #onEvent(event) {
@@ -259,7 +269,9 @@ export class LiveTwin {
         }
     }
 
-    async stop() {
+    // `quiet`: without saying so, for one that has ended already and is let go of as another takes its place: its window would take what it
+    // said for the new one's.
+    async stop({ quiet = false } = {}) {
         if (this.#stopped) return;
         this.#stopped = true;
         try {
@@ -274,7 +286,7 @@ export class LiveTwin {
         await this.#session?.close();
         // Readings that came after a later one (a source sending what it buffered) reached the twin, but a log's rows only go
         // forward, so the recording could not hold them: said, not lost in silence.
-        this.#onEvent({ type: 'ended', stats, reason: 'stopped', recordedTo: this.recordedTo ?? null, recordingLate: writer?.late ?? 0 });
+        if (!quiet) this.#onEvent({ type: 'ended', stats, reason: 'stopped', recordedTo: this.recordedTo ?? null, recordingLate: writer?.late ?? 0 });
     }
 
     // A refit over the latest window (src/windowSession.mjs, refitPlan): the plan for the engine's fit, which the window runs.

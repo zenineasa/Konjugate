@@ -32,7 +32,11 @@ public:
     void flush();
     // The run's end: everything, the last note and the index.
     void finish(const protocol::ResultFile& metadata);
-    std::uint64_t sampleCount() const { return firstSample + count; }
+    std::uint64_t sampleCount() const { return run.firstSample + run.count; }
+
+    // The next sample of another of the header's streams, whose times go forward: one that does not is left out, and false.
+    bool addTo(std::uint32_t stream, double time, const double* values, std::size_t count);
+    std::size_t columnsOf(std::uint32_t stream) const;
 
 private:
     struct Level {
@@ -44,33 +48,43 @@ private:
         double startTime = 0, endTime = 0;
         std::vector<double> lowSoFar, highSoFar;
     };
+    // Samples with times and columns of their own: the run's (0), or another.
+    struct Stream {
+        std::uint32_t id = 0;
+        std::size_t columnCount = 0;
+        std::size_t blockSize = 0;
+        std::size_t groupsPerFrame = 0;
+        // The block being filled: the number of the stream's first sample in it, how many it has, how many of those are in the file
+        // already (as a part of it), its times, and its columns one after another.
+        std::uint64_t firstSample = 0;
+        std::size_t count = 0;
+        std::size_t written = 0;
+        double lastTime = 0;
+        std::vector<double> times;
+        std::vector<double> columns;
+        std::vector<std::uint32_t> uncheckpointed;
+        std::vector<Level> levels;
+    };
 
-    void writeFrame(char kind, const std::string& payload, protocol::ResultFrame frame, std::size_t dataStart = 0);
-    void writeBlock(std::size_t from, std::size_t to);
+    void makeRoom(Stream& stream);
+    void writeFrame(char kind, std::uint32_t stream, const std::string& payload, protocol::ResultFrame frame, std::size_t dataStart = 0);
+    void writeBlock(Stream& stream, std::size_t from, std::size_t to);
     void writeExtras();
     void writeIndex();
-    void writeSummary(std::size_t level);
-    void addToLevel(std::size_t level, double startTime, double endTime, const double* low, const double* high, std::size_t stride);
+    void writeSummary(Stream& stream, std::size_t level);
+    void addToLevel(Stream& stream, std::size_t level, double startTime, double endTime, const double* low, const double* high, std::size_t stride);
+    // The sample whose time and columns are in place: counted, and its block written when it is full.
+    bool endSample(Stream& stream);
 
-    std::ofstream stream;
+    std::ofstream file;
     std::uint64_t position = 0;
-    std::size_t columnCount = 0;
     std::size_t stateCount = 0;
-    std::size_t blockSize = 0;
-    // The block being filled: the number of the run's first sample in it, how many it has, how many of those are in the file already (as
-    // a part of it), its times, and its columns one after another.
-    std::uint64_t firstSample = 0;
-    std::size_t count = 0;
-    std::size_t written = 0;
-    std::vector<double> times;
-    std::vector<double> columns;
-    std::vector<std::uint32_t> uncheckpointed;
+    Stream run;
+    std::vector<Stream> others;
     protocol::ResultCheckpointExtras extras;
     std::size_t extraBytes = 0;
     std::uint64_t extrasFirst = 0;
     protocol::ResultFrameIndex index;
-    std::vector<Level> levels;
-    std::size_t groupsPerFrame = 0;
     std::chrono::steady_clock::time_point lastFlush;
 };
 

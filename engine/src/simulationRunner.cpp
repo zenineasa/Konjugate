@@ -1047,7 +1047,14 @@ public:
 
 private:
     // A session's commands; each throws, leaving the session as it was, when it cannot be carried out.
-    std::uint32_t advanceTo(double time, bool takeCheckpoints);
+    std::uint32_t advanceTo(double time, bool takeCheckpoints, std::uint32_t recordStream = 0);
+    // A session's record (protocol StartRecord), when it keeps one.
+    std::optional<ResultWriter> record;
+    // Why the record ended before it was told to (a full disk): the session goes on without it, and says so to what records next.
+    std::string recordFailure;
+    void startRecord(const protocol::StartRecord& command);
+    void recordSamples(const protocol::RecordSamples& command);
+    void flushRecord(bool finish);
     const ProviderCheckpointStates& restoreCheckpoint(const protocol::RestoreCheckpoint& command);
     ProviderCheckpointStates restoreState(const protocol::RestoreState& command);
     void retainFrom(double time);
@@ -2877,7 +2884,50 @@ void Simulation::restoreProviderStates(const std::vector<std::pair<EntityId, std
 // Steps to `time` and holds there: a whole number of steps after the time the session was last restored to, counted from that
 // time (so a step ends at that time plus n steps, exactly as a run started there would have it). On the way, the reported
 // states' samples are sent at every output time, and a checkpoint is kept at every checkpoint time.
-std::uint32_t Simulation::advanceTo(double time, bool takeCheckpoints) {
+void Simulation::startRecord(const protocol::StartRecord& command) {
+    if (record) flushRecord(true);
+    recordFailure.clear();
+    protocol::ResultRunHeader header;
+    header.set_result_version(3);
+    header.set_run_uuid(createUuid());
+    *header.mutable_streams() = command.streams();
+    const std::string path(command.path());
+    record.emplace(std::filesystem::path(std::u8string(path.begin(), path.end())), header);
+}
+
+void Simulation::recordSamples(const protocol::RecordSamples& command) {
+    if (!record) throw std::runtime_error(recordFailure.empty() ? "The session keeps no record." : recordFailure);
+    const auto columns = record->columnsOf(command.stream());
+    if (!columns || static_cast<std::size_t>(command.values_size()) != columns * static_cast<std::size_t>(command.times_size())) {
+        throw std::runtime_error("The record has no such stream, or it has another number of columns.");
+    }
+    for (int sample = 0; sample < command.times_size(); ++sample) {
+        record->addTo(command.stream(), command.times(sample), command.values().data() + static_cast<std::size_t>(sample) * columns, columns);
+    }
+}
+
+void Simulation::flushRecord(bool finish) {
+    if (!record) {
+        if (!recordFailure.empty()) throw std::runtime_error(recordFailure);
+        return;
+    }
+    if (!finish) {
+        record->flush();
+        return;
+    }
+    protocol::ResultFile note;
+    note.set_result_version(3);
+    note.set_metadata_json("{\"resultVersion\":3}");
+    record->finish(note);
+    record.reset();
+}
+
+std::uint32_t Simulation::advanceTo(double time, bool takeCheckpoints, std::uint32_t recordStream) {
+    if (!record && !recordFailure.empty()) recordStream = 0;
+    if (recordStream && (!record || record->columnsOf(recordStream) != reportedIndexes.size())) {
+        throw std::runtime_error("The record has no stream for the reported states.");
+    }
+    std::vector<double> recorded(recordStream ? reportedIndexes.size() : 0);
     const auto stepsTarget = (time - baseTime) / globalTimeStep;
     const auto rounded = std::round(stepsTarget);
     if (!std::isfinite(time) || std::abs(stepsTarget - rounded) > 1e-9 * std::max(1.0, std::abs(rounded))) {
@@ -2906,6 +2956,15 @@ std::uint32_t Simulation::advanceTo(double time, bool takeCheckpoints) {
         if (stepsSinceBase % outputSteps == 0) {
             batch->add_times(elapsed);
             for (const auto index : reportedIndexes) batch->add_values(states[index]);
+            if (recordStream && record) {
+                for (std::size_t place = 0; place < reportedIndexes.size(); ++place) recorded[place] = states[reportedIndexes[place]];
+                try {
+                    record->addTo(recordStream, elapsed, recorded.data(), recorded.size());
+                } catch (const std::exception& error) {
+                    recordFailure = error.what();
+                    record.reset();
+                }
+            }
             if (batch->times_size() >= 4096) flush();
         }
         if (const auto key = takeCheckpoints ? checkpointKey(elapsed) : -1; key >= 0) {
@@ -3138,6 +3197,7 @@ void Simulation::serveSession() {
             if (algebraicIndexes.contains(executionPlan.stateIndexes.at(stateId))) info->add_algebraic_state_ids(stateId);
         }
         info->add_features("followState");
+        info->add_features("record");
         writeFramedEvent(*eventStream, event);
     }
     std::uint64_t failedBatch = 0;
@@ -3152,7 +3212,7 @@ void Simulation::serveSession() {
         };
         try {
             if (command->has_advance_to()) {
-                const auto taken = advanceTo(command->advance_to().time(), command->advance_to().take_checkpoints());
+                const auto taken = advanceTo(command->advance_to().time(), command->advance_to().take_checkpoints(), command->advance_to().record_stream());
                 reply(*command, true, "", nullptr, elapsedNanoseconds(), taken);
             } else if (command->has_restore_checkpoint()) {
                 const auto restored = restoreCheckpoint(command->restore_checkpoint());
@@ -3163,6 +3223,9 @@ void Simulation::serveSession() {
             } else {
                 if (command->has_retain_checkpoints_from()) retainFrom(command->retain_checkpoints_from().time());
                 else if (command->has_append_input_samples()) appendInputSamples(command->append_input_samples());
+                else if (command->has_start_record()) startRecord(command->start_record());
+                else if (command->has_record_samples()) recordSamples(command->record_samples());
+                else if (command->has_flush_record()) flushRecord(command->flush_record().finish());
                 else applyControlCommand(runControl, *command, currentTime);
                 reply(*command, true, "", nullptr, elapsedNanoseconds());
             }
@@ -3170,6 +3233,12 @@ void Simulation::serveSession() {
             if (command->batch()) failedBatch = command->batch();
             reply(*command, false, error.what(), nullptr, elapsedNanoseconds());
         }
+    }
+    // The session is over: its record ends whole.
+    try {
+        flushRecord(true);
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
     }
 }
 

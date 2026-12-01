@@ -162,6 +162,28 @@ message ScheduleParameterValue {
 message AdvanceTo {
     double time = 1;
     bool take_checkpoints = 2;
+    // A stream of the session's record (StartRecord) the advance's samples go to as well: those after the last it has, so going over a
+    // time again adds nothing. Its columns are the reported states. 0: none.
+    uint32 record_stream = 3;
+}
+
+// A session's record, in a file of its own (docs/resultFileFormat.md, Version 3): what it computes and is told to keep, written as it goes.
+// Starting one ends the one before it.
+message StartRecord {
+    string path = 1;
+    repeated ResultStream streams = 2;
+}
+
+// Samples for a stream, sample by sample, each with a value for every column; their times go forward.
+message RecordSamples {
+    uint32 stream = 1;
+    repeated double times = 2;
+    repeated double values = 3;
+}
+
+// Everything recorded so far is in the file when this is answered. With `finish`, the record ends.
+message FlushRecord {
+    bool finish = 1;
 }
 
 // Readings of an input, driving a shared parameter from the first of them on, held between them; with `replace`, the readings
@@ -224,6 +246,9 @@ message EngineCommand {
         RestoreCheckpoint restore_checkpoint = 9;
         RestoreState restore_state = 10;
         RetainCheckpointsFrom retain_checkpoints_from = 11;
+        StartRecord start_record = 14;
+        RecordSamples record_samples = 15;
+        FlushRecord flush_record = 16;
     }
     // Commands sent together share a batch number; once one fails, the rest of its batch is not carried out. 0 is no batch.
     uint64 batch = 12;
@@ -357,6 +382,14 @@ message ResultRunHeader {
     string run_uuid = 4;
     // The method that made every checkpoint, but those whose extra says another.
     string solver_kind = 5;
+    // Streams besides the run's samples (stream 0, which a record does not have): each with times and columns of its own.
+    repeated ResultStream streams = 6;
+}
+
+message ResultStream {
+    uint32 id = 1;
+    string name = 2;
+    repeated string columns = 3;
 }
 
 message ResultCheckpointExtra {
@@ -382,6 +415,7 @@ message ResultFrame {
     double end_time = 7;
     uint64 data_offset = 8;
     uint32 level = 9;
+    uint32 stream = 10;
 }
 
 message ResultFrameIndex {

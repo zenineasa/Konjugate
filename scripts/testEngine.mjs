@@ -54,6 +54,7 @@ await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'opcuaSource
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'twinSetup.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'twinModelChange.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'houseTwin.mjs'), executable]);
+await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'twinRecord.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'motorTwin.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'liveTwinTimingFromReadings.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'twinInputForecast.mjs'), executable]);

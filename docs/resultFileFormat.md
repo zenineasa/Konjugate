@@ -34,11 +34,11 @@ The bounded renderer projection does not limit active playback cadence. While pl
 
 A run whose configuration says `resultVersion: 3` writes its result a part at a time while it runs ([Results written as they grow](proposals/growingResults.md)). A run started in the desktop app's window is written so, and read from its file while it is open ([growingResultReader.mjs](../src/growingResultReader.mjs)). A saved project keeps version 2, above, which an older Konjugate opens too: the engine turns one into the other (`konjugateEngine convert <result> --output <result>`), exactly, but for the checkpoints' uuids. The command line, launcher add-ons, tuning, the stability check and the web edition write version 2.
 
-The file is the four bytes `KJR\x03`, then frames, never changed once written. A frame is twelve bytes (its kind, three zero bytes, its payload's length and a CRC-32 of those eight bytes and the payload, the last two as little-endian 32-bit numbers) and its payload. All numbers in it are little-endian.
+The file is the four bytes `KJR\x03`, then frames, never changed once written. A frame is twelve bytes (its kind, a zero byte, its stream's number in sixteen bits, its payload's length and a CRC-32 of those eight bytes and the payload, the last two as little-endian 32-bit numbers) and its payload. All numbers in it are little-endian.
 
 | Kind | Payload |
 |---|---|
-| `H`, first and once | `ResultRunHeader`: the state table, the part table, the run's uuid and its method |
+| `H`, first and once | `ResultRunHeader`: the state table, the part table, the run's uuid and its method, and any other streams |
 | `B`, a whole block; `T`, a part of one | The first sample's number (64 bits), the count, the columns, how many samples have no checkpoint and a zero (32 bits each); those samples' places in the block (32 bits each, with a zero more if their number is odd); then, as doubles, the times, and each state's values together, then each part's |
 | `C` | `ResultCheckpointExtras`: what checkpoints need besides their samples' values |
 | `S` | The first group's number (64 bits), the groups, the columns, the level and a zero (32 bits each); then, as doubles, the groups' start times, their end times, and each column's lowest values and highest values. A group of level *n* is 16ⁿ samples; a value that is not a number is passed over where there is one that is |
@@ -46,6 +46,8 @@ The file is the four bytes `KJR\x03`, then frames, never changed once written. A
 | `I` | `ResultFrameIndex`: the frames since the index before it, and where that is |
 
 A block is 4,096 samples, or the power of two that keeps it within 1 MB. What has not been written for a second is written as a part, and a block or a part takes the place of those before it that it covers. Every sample has a checkpoint but those a block names, so a checkpoint is its sample's values with its extra, when it has one. The newest sample is written when the next one comes, since a change made while the run is held may still revise it.
+
+A file may have streams besides the run's samples (stream 0): samples with times and columns of their own, which the header names. Their blocks and summaries are as the run's, smaller (512 samples to a block), and they have no checkpoints. **A live twin's record** is a file with only those, kept by its engine's session (`StartRecord`, `RecordSamples`, `FlushRecord` and `AdvanceTo`'s `record_stream` in `protocol/engineProtocol.proto`): one for the model's line, with a column for each state reported, and one for each signal's readings, in the model's units and the twin's time. Each engine a twin has had leaves a file, read together as one ([twinRecord.mjs](../src/twinRecord.mjs)): beside the recording of what a broker, a server or a script sent, with its name, a number and `.kjr`; for a twin that plays a log, in a folder of the app's own that goes with the twin's window.
 
 A finished file ends with the place of its last index (64 bits) and `KJIX`. One without them is still growing, or was left by an engine that ended without warning: it is read up to its last whole frame, the last index on the way saying where those before it are. What is shown of a run while it goes is in a file of its own beside it (`.live`), a version 2 result without samples.
 

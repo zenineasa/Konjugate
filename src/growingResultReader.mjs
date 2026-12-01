@@ -45,7 +45,7 @@ export async function openGrowingResult(path, { cache = new ColumnCache(64 * 102
         if (head.length < frameHeaderLength || !'HBTSCNI'.includes(String.fromCharCode(head[0])) || head[0] === 0) return null;
         const payload = await readUpTo(head.readUInt32LE(4), position + frameHeaderLength);
         if (payload.length !== head.readUInt32LE(4) || crc32(payload, crc32(head.subarray(0, 8))) !== head.readUInt32LE(8)) return null;
-        return { kind: String.fromCharCode(head[0]), payload };
+        return { kind: String.fromCharCode(head[0]), stream: head.readUInt16LE(2), payload };
     };
     try {
         if ((await readUpTo(4, 0)).toString('latin1') !== 'KJR\x03') throw new Error('Unsupported KJR result format.');
@@ -56,17 +56,22 @@ export async function openGrowingResult(path, { cache = new ColumnCache(64 * 102
         const stateCount = header.stateIds.length;
         const columnCount = stateCount + header.parts.length;
 
-        // Where everything is: the blocks in order (a whole block in place of the parts of it), the checkpoints' extras and the summaries,
-        // the last of these by level, and the last note.
-        const blocks = [];
+        // Where everything is, for the run's samples (stream 0) and any other stream: the blocks in order (a whole block in place of the
+        // parts of it) and the summaries by level, from 1; the checkpoints' extras; and the last note.
+        const tables = new Map();
+        const tableOf = (stream) => {
+            if (!tables.has(stream)) tables.set(stream, { blocks: [], summaries: [] });
+            return tables.get(stream);
+        };
+        const { blocks, summaries } = tableOf(0);
         const extraFrames = [];
-        const summaries = []; // by level, from 1: frames in order
         let note = { metadata: null, stabilityFindings: [], interventions: [] };
         let position = 4 + frameHeaderLength + first.payload.length;
         let complete = false;
         const takeAll = async (frames) => {
             const notes = frames.filter((frame) => frame.kind === 'N');
             for (const frame of frames) {
+                const { blocks, summaries } = tableOf(frame.stream);
                 if (frame.kind === 'B' || frame.kind === 'T') {
                     while (blocks.length && blocks.at(-1).firstSample >= frame.firstSample) blocks.pop();
                     blocks.push(frame);
@@ -76,8 +81,8 @@ export async function openGrowingResult(path, { cache = new ColumnCache(64 * 102
             if (notes.length) note = decodeResultNote((await readFrame(notes.at(-1).offset)).payload);
         };
         // What an index says of a frame, read from the frame itself.
-        const described = ({ kind, payload }, offset) => {
-            const frame = { kind, offset, length: payload.length, firstSample: 0, count: 0, startTime: 0, endTime: 0, dataOffset: 0, level: 0 };
+        const described = ({ kind, stream, payload }, offset) => {
+            const frame = { kind, stream, offset, length: payload.length, firstSample: 0, count: 0, startTime: 0, endTime: 0, dataOffset: 0, level: 0 };
             if (kind === 'B' || kind === 'T') {
                 const count = payload.readUInt32LE(8);
                 const without = payload.readUInt32LE(16);
@@ -154,10 +159,11 @@ export async function openGrowingResult(path, { cache = new ColumnCache(64 * 102
         };
         if (!await readIndexes()) await scan();
 
-        const sampleCount = () => (blocks.length ? blocks.at(-1).firstSample + blocks.at(-1).count : 0);
         const owner = cache.owner();
         const cached = (key, length, offset) => cache.get(owner, key, async () => doubles(await readExactly(8 * length, offset)));
         // A block's times (column -1) or one of its columns.
+        const sampleCountOf = (blocks) => (blocks.length ? blocks.at(-1).firstSample + blocks.at(-1).count : 0);
+        const sampleCount = () => sampleCountOf(blocks);
         const blockColumn = (block, column) => cached(`${block.offset}:${column}`, block.count, block.dataOffset + 8 * block.count * (column + 1));
         // A block whole, its numbers column by column; and one of its samples.
         const wholeBlock = async (block) => ({ times: await blockColumn(block, -1), all: await cached(`${block.offset}:all`, block.count * columnCount, block.dataOffset + 8 * block.count) });
@@ -195,68 +201,86 @@ export async function openGrowingResult(path, { cache = new ColumnCache(64 * 102
             };
         };
 
-        // The number of the first sample at or after a time, or past it with `after`.
-        const sampleAt = async (time, after = false) => {
-            const counting = after ? countUpTo : countBefore;
-            for (const block of blocks) {
-                if (after ? block.endTime <= time : block.endTime < time) continue;
-                return block.firstSample + counting(await blockColumn(block, -1), time, (at) => at);
-            }
-            return sampleCount();
-        };
-
-        // The run's samples a column at a time, and, where the summaries have them, in stretches, for readSeries.
-        const source = {
-            sampleAt,
-            async columns(columns, from, to, visit) {
+        // A stream's samples a column at a time, and, where its summaries have them, in stretches, for readSeriesFrom.
+        const sourceOf = ({ blocks, summaries }) => {
+            // The number of the first sample at or after a time, or past it with `after`.
+            const sampleAt = async (time, after = false) => {
+                const counting = after ? countUpTo : countBefore;
                 for (const block of blocks) {
-                    const low = Math.max(from, block.firstSample);
-                    const high = Math.min(to, block.firstSample + block.count);
-                    if (low >= high) continue;
-                    await giveWay();
-                    const times = await blockColumn(block, -1);
-                    for (const [place, column] of columns.entries()) {
-                        const values = await blockColumn(block, column);
-                        for (let sample = low; sample < high; sample += 1) visit(place, sample, times[sample - block.firstSample], values[sample - block.firstSample]);
-                    }
+                    if (after ? block.endTime <= time : block.endTime < time) continue;
+                    return block.firstSample + counting(await blockColumn(block, -1), time, (at) => at);
                 }
-            },
-            // As many groups of a summary as make up the samples asked for, of the highest level that does not make the stretches much longer.
-            stretchOf(each) {
-                let size = 1;
-                for (let level = 1; summaries[level]?.length && 4 * groupSize ** level <= each; level += 1) size = groupSize ** level;
-                return Math.ceil(each / size) * size;
-            },
-            // From the summaries of the highest level whose groups fall whole into the stretches, and the samples themselves where there
-            // are none.
-            async stretches(columns, from, to, each, take) {
-                let level = 0;
-                while (each % groupSize ** (level + 1) === 0 && summaries[level + 1]?.length) level += 1;
-                const size = groupSize ** level;
-                const takeSamples = (low, high) => source.columns(columns, low, high, (place, sample, time, value) => take(place, sample, time, time, value, value));
-                let at = from;
-                for (const frame of level ? summaries[level] : []) {
-                    if (frame.firstSample >= to) break;
-                    if (frame.firstSample + frame.count <= at) continue;
-                    const groups = frame.count / size;
-                    const firstGroup = Math.max(0, Math.ceil((at - frame.firstSample) / size));
-                    const lastGroup = Math.min(groups, Math.floor((to - frame.firstSample) / size));
-                    if (firstGroup >= lastGroup) continue;
-                    await takeSamples(at, frame.firstSample + firstGroup * size);
-                    await giveWay();
-                    const part = (number, key) => cached(`${frame.offset}:${key}`, groups, frame.dataOffset + 8 * groups * number);
-                    const [starts, ends] = [await part(0, 's'), await part(1, 'e')];
-                    for (const [place, column] of columns.entries()) {
-                        const [low, high] = [await part(2 + 2 * column, `l${column}`), await part(3 + 2 * column, `h${column}`)];
-                        for (let group = firstGroup; group < lastGroup; group += 1) take(place, frame.firstSample + group * size, starts[group], ends[group], low[group], high[group]);
+                return sampleCountOf(blocks);
+            };
+
+            // The run's samples a column at a time, and, where the summaries have them, in stretches, for readSeries.
+            const source = {
+                sampleAt,
+                async columns(columns, from, to, visit) {
+                    for (const block of blocks) {
+                        const low = Math.max(from, block.firstSample);
+                        const high = Math.min(to, block.firstSample + block.count);
+                        if (low >= high) continue;
+                        await giveWay();
+                        const times = await blockColumn(block, -1);
+                        for (const [place, column] of columns.entries()) {
+                            const values = await blockColumn(block, column);
+                            for (let sample = low; sample < high; sample += 1) visit(place, sample, times[sample - block.firstSample], values[sample - block.firstSample]);
+                        }
                     }
-                    at = frame.firstSample + lastGroup * size;
+                },
+                // As many groups of a summary as make up the samples asked for, of the highest level that does not make the stretches much longer.
+                stretchOf(each) {
+                    let size = 1;
+                    for (let level = 1; summaries[level]?.length && 4 * groupSize ** level <= each; level += 1) size = groupSize ** level;
+                    return Math.ceil(each / size) * size;
+                },
+                // From the summaries of the highest level whose groups fall whole into the stretches, and the samples themselves where there
+                // are none.
+                async stretches(columns, from, to, each, take) {
+                    let level = 0;
+                    while (each % groupSize ** (level + 1) === 0 && summaries[level + 1]?.length) level += 1;
+                    const size = groupSize ** level;
+                    const takeSamples = (low, high) => source.columns(columns, low, high, (place, sample, time, value) => take(place, sample, time, time, value, value));
+                    let at = from;
+                    for (const frame of level ? summaries[level] : []) {
+                        if (frame.firstSample >= to) break;
+                        if (frame.firstSample + frame.count <= at) continue;
+                        const groups = frame.count / size;
+                        const firstGroup = Math.max(0, Math.ceil((at - frame.firstSample) / size));
+                        const lastGroup = Math.min(groups, Math.floor((to - frame.firstSample) / size));
+                        if (firstGroup >= lastGroup) continue;
+                        await takeSamples(at, frame.firstSample + firstGroup * size);
+                        await giveWay();
+                        const part = (number, key) => cached(`${frame.offset}:${key}`, groups, frame.dataOffset + 8 * groups * number);
+                        const [starts, ends] = [await part(0, 's'), await part(1, 'e')];
+                        for (const [place, column] of columns.entries()) {
+                            const [low, high] = [await part(2 + 2 * column, `l${column}`), await part(3 + 2 * column, `h${column}`)];
+                            for (let group = firstGroup; group < lastGroup; group += 1) take(place, frame.firstSample + group * size, starts[group], ends[group], low[group], high[group]);
+                        }
+                        at = frame.firstSample + lastGroup * size;
+                    }
+                    await takeSamples(at, to);
                 }
-                await takeSamples(at, to);
-            }
+            };
+            return source;
         };
+        const source = sourceOf(tableOf(0));
+        const { sampleAt } = source;
         const reader = {
             stateIds: [...header.stateIds],
+            streams: header.streams,
+            // Another stream's columns (or only some of them), drawn as a run's signals are; and what it covers.
+            readStream(id, options, only = null) {
+                const stream = header.streams.find((candidate) => candidate.id === id);
+                if (!stream) return Promise.resolve([]);
+                const columns = stream.columns.map((_, column) => column);
+                return readSeriesFrom(sourceOf(tableOf(id)), columns, only ?? columns, options);
+            },
+            describeStream(id) {
+                const { blocks } = tableOf(id);
+                return { sampleCount: sampleCountOf(blocks), startTime: blocks[0]?.startTime ?? null, endTime: blocks.at(-1)?.endTime ?? null };
+            },
             get complete() { return complete; },
             get metadata() {
                 return {

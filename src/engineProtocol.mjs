@@ -175,7 +175,8 @@ export function encodeEngineCommand(sequence, command) {
         ]);
         payloadField = 6;
     } else if (command.type === 'advanceTo') {
-        payload = concatBytes([encodedDoubleField(1, Number(command.time)), ...(command.takeCheckpoints ? [encodedField(2, 0, encodeVarint(1))] : [])]);
+        payload = concatBytes([encodedDoubleField(1, Number(command.time)), ...(command.takeCheckpoints ? [encodedField(2, 0, encodeVarint(1))] : []),
+            ...(command.recordStream ? [encodedField(3, 0, encodeVarint(command.recordStream))] : [])]);
         payloadField = 7;
     } else if (command.type === 'appendInputSamples') {
         if (!Number.isSafeInteger(command.parameterId) || command.parameterId <= 0) throw new Error('An input requires a positive safe integer parameter identifier.');
@@ -221,6 +222,26 @@ export function encodeEngineCommand(sequence, command) {
     } else if (command.type === 'retainCheckpointsFrom') {
         payload = encodedDoubleField(1, Number(command.time));
         payloadField = 11;
+    } else if (command.type === 'startRecord') {
+        const text = (number, value) => {
+            const bytes = new TextEncoder().encode(value);
+            return encodedField(number, 2, concatBytes([encodeVarint(bytes.length), bytes]));
+        };
+        payload = concatBytes([text(1, command.path), ...command.streams.map((stream) => encodedMessageField(2, concatBytes([
+            encodedField(1, 0, encodeVarint(stream.id)), text(2, stream.name), ...stream.columns.map((column) => text(3, String(column)))
+        ])))]);
+        payloadField = 14;
+    } else if (command.type === 'recordSamples') {
+        const packed = (number, values) => {
+            const bytes = new Uint8Array(8 * values.length);
+            values.forEach((value, index) => writeDoubleLE(bytes, 8 * index, value));
+            return encodedField(number, 2, concatBytes([encodeVarint(bytes.length), bytes]));
+        };
+        payload = concatBytes([encodedField(1, 0, encodeVarint(command.stream)), packed(2, command.times), packed(3, command.values)]);
+        payloadField = 15;
+    } else if (command.type === 'flushRecord') {
+        payload = command.finish ? encodedField(1, 0, encodeVarint(1)) : new Uint8Array();
+        payloadField = 16;
     } else {
         throw new Error('Unsupported engine command.');
     }
@@ -530,13 +551,22 @@ export function checkpointPayloadTime(buffer) {
 // The frames of a result written as it grows (docs/resultFileFormat.md, Version 3), but for its blocks and summaries, which are packed
 // numbers (src/growingResultReader.mjs).
 export function decodeResultRunHeader(buffer) {
-    const header = { resultVersion: 0, stateIds: [], parts: [], runUuid: '', solverKind: '' };
+    const header = { resultVersion: 0, stateIds: [], parts: [], runUuid: '', solverKind: '', streams: [] };
     for (const field of fields(buffer)) {
         if (field.number === 1 && field.wireType === 0) header.resultVersion = field.value;
         else if (field.number === 2 && field.wireType === 2) header.stateIds = decodedStateTable(field.value);
         else if (field.number === 3 && field.wireType === 2) header.parts = decodedPartTable(field.value);
         else if (field.number === 4 && field.wireType === 2) header.runUuid = decodeUtf8(field.value);
         else if (field.number === 5 && field.wireType === 2) header.solverKind = decodeUtf8(field.value);
+        else if (field.number === 6 && field.wireType === 2) {
+            const stream = { id: 0, name: '', columns: [] };
+            for (const item of fields(field.value)) {
+                if (item.number === 1 && item.wireType === 0) stream.id = item.value;
+                else if (item.number === 2 && item.wireType === 2) stream.name = decodeUtf8(item.value);
+                else if (item.number === 3 && item.wireType === 2) stream.columns.push(decodeUtf8(item.value));
+            }
+            header.streams.push(stream);
+        }
     }
     return header;
 }
@@ -573,7 +603,7 @@ export function decodeResultFrameIndex(buffer) {
     for (const field of fields(buffer)) {
         if (field.number === 1 && field.wireType === 0) index.previous = field.value;
         else if (field.number === 2 && field.wireType === 2) {
-            const frame = { kind: '', offset: 0, length: 0, firstSample: 0, count: 0, startTime: 0, endTime: 0, dataOffset: 0, level: 0 };
+            const frame = { kind: '', offset: 0, length: 0, firstSample: 0, count: 0, startTime: 0, endTime: 0, dataOffset: 0, level: 0, stream: 0 };
             for (const item of fields(field.value)) {
                 if (item.number === 1 && item.wireType === 0) frame.kind = String.fromCharCode(item.value);
                 else if (item.number === 2 && item.wireType === 0) frame.offset = item.value;
@@ -584,6 +614,7 @@ export function decodeResultFrameIndex(buffer) {
                 else if (item.number === 7 && item.wireType === 1) frame.endTime = readDoubleLE(item.value);
                 else if (item.number === 8 && item.wireType === 0) frame.dataOffset = item.value;
                 else if (item.number === 9 && item.wireType === 0) frame.level = item.value;
+                else if (item.number === 10 && item.wireType === 0) frame.stream = item.value;
             }
             index.frames.push(frame);
         }

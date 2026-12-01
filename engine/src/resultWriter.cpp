@@ -88,34 +88,55 @@ std::string checkpointUuid(std::string_view runUuid, std::uint64_t sample) {
 }
 
 ResultWriter::ResultWriter(const std::filesystem::path& path, const protocol::ResultRunHeader& header)
-    : stream(path, std::ios::binary | std::ios::trunc), lastFlush(std::chrono::steady_clock::now()) {
-    if (!stream) throw std::runtime_error("The simulation result could not be created.");
+    : file(path, std::ios::binary | std::ios::trunc), lastFlush(std::chrono::steady_clock::now()) {
+    if (!file) throw std::runtime_error("The simulation result could not be created.");
     stateCount = static_cast<std::size_t>(header.state_table().states_size());
-    columnCount = stateCount + static_cast<std::size_t>(header.part_table().parts_size());
-    blockSize = powerOfTwoWithin(mostBlockSamples, groupSize, sizeof(double) * (columnCount + 1));
-    groupsPerFrame = powerOfTwoWithin(mostBlockSamples, groupSize, 2 * sizeof(double) * (columnCount + 1));
-    times.resize(blockSize);
-    columns.resize(blockSize * columnCount);
-    stream.write("KJR\x03", 4);
+    run.columnCount = stateCount + static_cast<std::size_t>(header.part_table().parts_size());
+    for (const auto& described : header.streams()) {
+        if (!described.id() || described.id() > 0xffff || columnsOf(described.id())) throw std::runtime_error("A record's streams are numbered from 1, each once.");
+        if (!described.columns_size()) throw std::runtime_error("A record's stream has at least one column.");
+        Stream stream;
+        stream.id = described.id();
+        stream.columnCount = static_cast<std::size_t>(described.columns_size());
+        others.push_back(std::move(stream));
+    }
+    file.write("KJR\x03", 4);
     position = 4;
-    writeFrame('H', header.SerializeAsString(), {});
-    stream.flush();
+    writeFrame('H', 0, header.SerializeAsString(), {});
+    file.flush();
 }
 
-void ResultWriter::writeFrame(char kind, const std::string& payload, protocol::ResultFrame frame, std::size_t dataStart) {
+std::size_t ResultWriter::columnsOf(std::uint32_t id) const {
+    for (const auto& stream : others) if (stream.id == id) return stream.columnCount;
+    return 0;
+}
+
+// A stream's buffers, when it has its first sample. The run's are large, since there is one of it; a record may have hundreds of streams.
+void ResultWriter::makeRoom(Stream& stream) {
+    if (stream.blockSize) return;
+    const auto most = stream.id ? mostBlockSamples / 8 : mostBlockSamples;
+    stream.blockSize = powerOfTwoWithin(most, groupSize, sizeof(double) * (stream.columnCount + 1));
+    stream.groupsPerFrame = powerOfTwoWithin(stream.id ? most / 2 : most, groupSize, 2 * sizeof(double) * (stream.columnCount + 1));
+    stream.times.resize(stream.blockSize);
+    stream.columns.resize(stream.blockSize * stream.columnCount);
+}
+
+void ResultWriter::writeFrame(char kind, std::uint32_t stream, const std::string& payload, protocol::ResultFrame frame, std::size_t dataStart) {
     if (payload.size() > 0xffffffffu) throw std::runtime_error("A part of the simulation result is too large to write.");
     std::string head;
     head.push_back(kind);
-    head.append(3, '\0');
+    head.push_back('\0');
+    append(head, static_cast<std::uint16_t>(stream));
     append(head, static_cast<std::uint32_t>(payload.size()));
     append(head, crc32(crc32(0, head.data(), head.size()), payload.data(), payload.size()));
-    stream.write(head.data(), static_cast<std::streamsize>(head.size()));
-    stream.write(payload.data(), static_cast<std::streamsize>(payload.size()));
-    if (!stream) throw std::runtime_error("The simulation result could not be written: the disk may be full.");
+    file.write(head.data(), static_cast<std::streamsize>(head.size()));
+    file.write(payload.data(), static_cast<std::streamsize>(payload.size()));
+    if (!file) throw std::runtime_error("The simulation result could not be written: the disk may be full.");
     if (kind != 'I') {
         frame.set_kind(static_cast<std::uint32_t>(kind));
         frame.set_offset(position);
         frame.set_length(static_cast<std::uint32_t>(payload.size()));
+        frame.set_stream(stream);
         if (dataStart) frame.set_data_offset(position + frameHeaderSize + dataStart);
         *index.add_frames() = std::move(frame);
     }
@@ -125,35 +146,35 @@ void ResultWriter::writeFrame(char kind, const std::string& payload, protocol::R
 void ResultWriter::writeIndex() {
     if (!index.frames_size()) return;
     const auto offset = position;
-    writeFrame('I', index.SerializeAsString(), {});
+    writeFrame('I', 0, index.SerializeAsString(), {});
     index.Clear();
     index.set_previous(offset);
 }
 
 // The block's samples from one to another. A whole block takes the place of the parts of it written before: whoever reads the file goes by
 // the last frame that has a sample.
-void ResultWriter::writeBlock(std::size_t from, std::size_t to) {
+void ResultWriter::writeBlock(Stream& stream, std::size_t from, std::size_t to) {
     if (from == to) return;
     std::string payload;
     std::vector<std::uint32_t> without;
-    for (const auto sample : uncheckpointed) if (sample >= from && sample < to) without.push_back(sample - static_cast<std::uint32_t>(from));
-    payload.reserve(24 + 4 * (without.size() + 1) + sizeof(double) * (to - from) * (columnCount + 1));
-    append(payload, firstSample + from);
+    for (const auto sample : stream.uncheckpointed) if (sample >= from && sample < to) without.push_back(sample - static_cast<std::uint32_t>(from));
+    payload.reserve(24 + 4 * (without.size() + 1) + sizeof(double) * (to - from) * (stream.columnCount + 1));
+    append(payload, stream.firstSample + from);
     append(payload, static_cast<std::uint32_t>(to - from));
-    append(payload, static_cast<std::uint32_t>(columnCount));
+    append(payload, static_cast<std::uint32_t>(stream.columnCount));
     append(payload, static_cast<std::uint32_t>(without.size()));
     append(payload, std::uint32_t{0});
     for (const auto sample : without) append(payload, sample);
     if (without.size() % 2) append(payload, std::uint32_t{0});
     const auto dataStart = payload.size();
-    appendDoubles(payload, times.data() + from, to - from);
-    for (std::size_t column = 0; column < columnCount; ++column) appendDoubles(payload, columns.data() + column * blockSize + from, to - from);
+    appendDoubles(payload, stream.times.data() + from, to - from);
+    for (std::size_t column = 0; column < stream.columnCount; ++column) appendDoubles(payload, stream.columns.data() + column * stream.blockSize + from, to - from);
     protocol::ResultFrame frame;
-    frame.set_first_sample(firstSample + from);
+    frame.set_first_sample(stream.firstSample + from);
     frame.set_count(to - from);
-    frame.set_start_time(times[from]);
-    frame.set_end_time(times[to - 1]);
-    writeFrame(to - from == blockSize ? 'B' : 'T', payload, frame, dataStart);
+    frame.set_start_time(stream.times[from]);
+    frame.set_end_time(stream.times[to - 1]);
+    writeFrame(to - from == stream.blockSize ? 'B' : 'T', stream.id, payload, frame, dataStart);
 }
 
 void ResultWriter::writeExtras() {
@@ -161,26 +182,26 @@ void ResultWriter::writeExtras() {
     protocol::ResultFrame frame;
     frame.set_first_sample(extrasFirst);
     frame.set_count(extras.extras(extras.extras_size() - 1).sample() - extrasFirst + 1);
-    writeFrame('C', extras.SerializeAsString(), frame);
+    writeFrame('C', 0, extras.SerializeAsString(), frame);
     extras.Clear();
     extraBytes = 0;
 }
 
-void ResultWriter::writeSummary(std::size_t number) {
-    auto& level = levels[number];
+void ResultWriter::writeSummary(Stream& stream, std::size_t number) {
+    auto& level = stream.levels[number];
     if (!level.groups) return;
     std::string payload;
     append(payload, level.firstGroup);
     append(payload, static_cast<std::uint32_t>(level.groups));
-    append(payload, static_cast<std::uint32_t>(columnCount));
+    append(payload, static_cast<std::uint32_t>(stream.columnCount));
     append(payload, static_cast<std::uint32_t>(number + 1));
     append(payload, std::uint32_t{0});
     const auto dataStart = payload.size();
     appendDoubles(payload, level.startTimes.data(), level.groups);
     appendDoubles(payload, level.endTimes.data(), level.groups);
-    for (std::size_t column = 0; column < columnCount; ++column) {
-        appendDoubles(payload, level.low.data() + column * groupsPerFrame, level.groups);
-        appendDoubles(payload, level.high.data() + column * groupsPerFrame, level.groups);
+    for (std::size_t column = 0; column < stream.columnCount; ++column) {
+        appendDoubles(payload, level.low.data() + column * stream.groupsPerFrame, level.groups);
+        appendDoubles(payload, level.high.data() + column * stream.groupsPerFrame, level.groups);
     }
     std::uint64_t samplesPerGroup = 1;
     for (std::size_t power = 0; power <= number; ++power) samplesPerGroup *= groupSize;
@@ -190,34 +211,34 @@ void ResultWriter::writeSummary(std::size_t number) {
     frame.set_start_time(level.startTimes.front());
     frame.set_end_time(level.endTimes[level.groups - 1]);
     frame.set_level(static_cast<std::uint32_t>(number + 1));
-    writeFrame('S', payload, frame, dataStart);
+    writeFrame('S', stream.id, payload, frame, dataStart);
     level.firstGroup += level.groups;
     level.groups = 0;
 }
 
 // Takes a value of each column (its lowest and highest over the stretch) into the group being filled at a level, and, when the group is
 // full, that group into the level above.
-void ResultWriter::addToLevel(std::size_t number, double startTime, double endTime, const double* low, const double* high, std::size_t stride) {
-    if (levels.size() == number) {
-        levels.emplace_back();
-        auto& made = levels.back();
-        made.startTimes.resize(groupsPerFrame);
-        made.endTimes.resize(groupsPerFrame);
-        made.low.resize(groupsPerFrame * columnCount);
-        made.high.resize(groupsPerFrame * columnCount);
-        made.lowSoFar.resize(columnCount);
-        made.highSoFar.resize(columnCount);
+void ResultWriter::addToLevel(Stream& stream, std::size_t number, double startTime, double endTime, const double* low, const double* high, std::size_t stride) {
+    if (stream.levels.size() == number) {
+        stream.levels.emplace_back();
+        auto& made = stream.levels.back();
+        made.startTimes.resize(stream.groupsPerFrame);
+        made.endTimes.resize(stream.groupsPerFrame);
+        made.low.resize(stream.groupsPerFrame * stream.columnCount);
+        made.high.resize(stream.groupsPerFrame * stream.columnCount);
+        made.lowSoFar.resize(stream.columnCount);
+        made.highSoFar.resize(stream.columnCount);
     }
-    auto& level = levels[number];
+    auto& level = stream.levels[number];
     if (!level.members) {
         level.startTime = startTime;
-        for (std::size_t column = 0; column < columnCount; ++column) {
+        for (std::size_t column = 0; column < stream.columnCount; ++column) {
             level.lowSoFar[column] = low[column * stride];
             level.highSoFar[column] = high[column * stride];
         }
     } else {
         // A value that is not a number (a part not worked out, a model that ran away) is passed over while there is one that is.
-        for (std::size_t column = 0; column < columnCount; ++column) {
+        for (std::size_t column = 0; column < stream.columnCount; ++column) {
             level.lowSoFar[column] = std::fmin(level.lowSoFar[column], low[column * stride]);
             level.highSoFar[column] = std::fmax(level.highSoFar[column], high[column * stride]);
         }
@@ -227,80 +248,110 @@ void ResultWriter::addToLevel(std::size_t number, double startTime, double endTi
     level.members = 0;
     level.startTimes[level.groups] = level.startTime;
     level.endTimes[level.groups] = level.endTime;
-    for (std::size_t column = 0; column < columnCount; ++column) {
-        level.low[column * groupsPerFrame + level.groups] = level.lowSoFar[column];
-        level.high[column * groupsPerFrame + level.groups] = level.highSoFar[column];
+    for (std::size_t column = 0; column < stream.columnCount; ++column) {
+        level.low[column * stream.groupsPerFrame + level.groups] = level.lowSoFar[column];
+        level.high[column * stream.groupsPerFrame + level.groups] = level.highSoFar[column];
     }
     const auto finished = level.groups++;
-    if (level.groups == groupsPerFrame) writeSummary(number);
-    // (The buffers stay as they were after writing; `level` is found again, since a level made above moves them all.)
-    addToLevel(number + 1, levels[number].startTimes[finished], levels[number].endTimes[finished],
-        std::vector<double>(levels[number].lowSoFar).data(), std::vector<double>(levels[number].highSoFar).data(), 1);
+    if (level.groups == stream.groupsPerFrame) writeSummary(stream, number);
+    // (The buffers stay as they were after writing; the level is found again, since one made above moves them all.)
+    addToLevel(stream, number + 1, stream.levels[number].startTimes[finished], stream.levels[number].endTimes[finished],
+        std::vector<double>(stream.levels[number].lowSoFar).data(), std::vector<double>(stream.levels[number].highSoFar).data(), 1);
+}
+
+bool ResultWriter::endSample(Stream& stream) {
+    const auto time = stream.times[stream.count];
+    addToLevel(stream, 0, time, time, stream.columns.data() + stream.count, stream.columns.data() + stream.count, stream.blockSize);
+    stream.lastTime = time;
+    if (++stream.count < stream.blockSize) return false;
+    writeBlock(stream, 0, stream.count);
+    stream.firstSample += stream.count;
+    stream.count = 0;
+    stream.written = 0;
+    stream.uncheckpointed.clear();
+    return true;
 }
 
 void ResultWriter::add(double time, const std::vector<double>& states, const std::vector<std::size_t>& stateOrder,
                        const std::vector<double>& parts, const protocol::ResultCheckpoint* extra, bool checkpointed) {
-    times[count] = time;
-    for (std::size_t state = 0; state < stateCount; ++state) columns[state * blockSize + count] = states[stateOrder[state]];
-    for (std::size_t part = stateCount; part < columnCount; ++part) {
-        columns[part * blockSize + count] = parts.size() == columnCount - stateCount ? parts[part - stateCount] : std::numeric_limits<double>::quiet_NaN();
+    makeRoom(run);
+    const auto count = run.count;
+    run.times[count] = time;
+    for (std::size_t state = 0; state < stateCount; ++state) run.columns[state * run.blockSize + count] = states[stateOrder[state]];
+    for (std::size_t part = stateCount; part < run.columnCount; ++part) {
+        run.columns[part * run.blockSize + count] = parts.size() == run.columnCount - stateCount ? parts[part - stateCount] : std::numeric_limits<double>::quiet_NaN();
     }
-    if (!checkpointed) uncheckpointed.push_back(static_cast<std::uint32_t>(count));
+    if (!checkpointed) run.uncheckpointed.push_back(static_cast<std::uint32_t>(count));
     if (extra) {
-        if (!extras.extras_size()) extrasFirst = firstSample + count;
+        if (!extras.extras_size()) extrasFirst = run.firstSample + count;
         auto* kept = extras.add_extras();
-        kept->set_sample(firstSample + count);
+        kept->set_sample(run.firstSample + count);
         *kept->mutable_checkpoint() = *extra;
         extraBytes += extra->ByteSizeLong() + 16;
     }
-    addToLevel(0, time, time, columns.data() + count, columns.data() + count, blockSize);
-    ++count;
-    if (extraBytes >= mostBlockBytes) writeExtras();
-    if (count == blockSize) {
-        writeBlock(0, count);
-        writeExtras();
-        firstSample += count;
-        count = 0;
-        written = 0;
-        uncheckpointed.clear();
+    const auto filled = endSample(run);
+    if (extraBytes >= mostBlockBytes || filled) writeExtras();
+    if (filled) {
         if (index.frames_size() >= indexEvery) writeIndex();
-        stream.flush();
+        file.flush();
         lastFlush = std::chrono::steady_clock::now();
-    } else if (count % groupSize == 0 || blockSize <= groupSize * 4) {
+    } else if (run.count % groupSize == 0 || run.blockSize <= groupSize * 4) {
         // (The clock is read once in a while: a step of a small model takes less than reading it.)
         if (std::chrono::steady_clock::now() - lastFlush >= std::chrono::seconds(1)) flush();
     }
 }
 
+bool ResultWriter::addTo(std::uint32_t id, double time, const double* values, std::size_t count) {
+    const auto found = std::find_if(others.begin(), others.end(), [&](const Stream& stream) { return stream.id == id; });
+    if (found == others.end() || found->columnCount != count) throw std::runtime_error("The record has no such stream.");
+    auto& stream = *found;
+    if (!std::isfinite(time)) throw std::runtime_error("A record's times must be finite.");
+    if (stream.firstSample + stream.count > 0 && !(time > stream.lastTime)) return false;
+    makeRoom(stream);
+    stream.times[stream.count] = time;
+    for (std::size_t column = 0; column < count; ++column) stream.columns[column * stream.blockSize + stream.count] = values[column];
+    if (endSample(stream) && index.frames_size() >= indexEvery) writeIndex();
+    return true;
+}
+
 void ResultWriter::note(const protocol::ResultFile& metadata) {
-    writeFrame('N', metadata.SerializeAsString(), {});
+    writeFrame('N', 0, metadata.SerializeAsString(), {});
 }
 
 void ResultWriter::flush() {
-    writeBlock(written, count);
-    written = count;
+    const auto writeRest = [&](Stream& stream) {
+        writeBlock(stream, stream.written, stream.count);
+        stream.written = stream.count;
+    };
+    writeRest(run);
+    for (auto& stream : others) writeRest(stream);
     writeExtras();
     if (index.frames_size() >= indexEvery) writeIndex();
-    stream.flush();
+    file.flush();
+    if (!file) throw std::runtime_error("The simulation result could not be written: the disk may be full.");
     lastFlush = std::chrono::steady_clock::now();
 }
 
 void ResultWriter::finish(const protocol::ResultFile& metadata) {
-    // What is left of the last block whole, in place of its parts.
-    if (written) writeBlock(0, count);
-    else writeBlock(written, count);
-    written = count;
+    // What is left of each last block whole, in place of its parts.
+    const auto end = [&](Stream& stream) {
+        writeBlock(stream, 0, stream.count);
+        stream.written = stream.count;
+    };
+    end(run);
+    for (auto& stream : others) end(stream);
     writeExtras();
-    for (std::size_t level = 0; level < levels.size(); ++level) writeSummary(level);
+    for (std::size_t level = 0; level < run.levels.size(); ++level) writeSummary(run, level);
+    for (auto& stream : others) for (std::size_t level = 0; level < stream.levels.size(); ++level) writeSummary(stream, level);
     note(metadata);
     const auto indexOffset = position;
     writeIndex();
-    std::string end;
-    append(end, indexOffset);
-    end += "KJIX";
-    stream.write(end.data(), static_cast<std::streamsize>(end.size()));
-    stream.close();
-    if (!stream) throw std::runtime_error("The simulation result could not be written: the disk may be full.");
+    std::string ending;
+    append(ending, indexOffset);
+    ending += "KJIX";
+    file.write(ending.data(), static_cast<std::streamsize>(ending.size()));
+    file.close();
+    if (!file) throw std::runtime_error("The simulation result could not be written: the disk may be full.");
 }
 
 bool isGrowingResult(const std::filesystem::path& path) {
@@ -341,7 +392,7 @@ GrowingResult readGrowingResult(const std::filesystem::path& path, const std::fu
             if (!result.note.ParseFromString(payload)) throw std::runtime_error("The result has a note that cannot be read.");
         } else if (head[0] == 'C') {
             extraPlaces.push_back(place);
-        } else if (head[0] == 'B' || head[0] == 'T') {
+        } else if ((head[0] == 'B' || head[0] == 'T') && readNumber<std::uint16_t>(head + 2) == 0) {
             const auto first = readNumber<std::uint64_t>(payload.data());
             const auto many = readNumber<std::uint32_t>(payload.data() + 8);
             blocks.erase(blocks.lower_bound(first), blocks.lower_bound(first + many));

@@ -4357,12 +4357,27 @@ ipcMain.handle('pushKeysList', async () => pushServiceHost().keys.list());
 ipcMain.handle('pushKeysAdd', async (_event, name, signals) => pushServiceHost().keys.add(name, signals));
 ipcMain.handle('pushKeysRevoke', async (_event, name) => pushServiceHost().keys.revoke(name));
 
+// The record of each window's latest twin, read for what its room draws of long ago, also once the twin has stopped. Beside the recording
+// of what a broker, a server or a script sent; a twin that plays a log has its readings there, and a record in a folder of the app's own
+// that goes with the window.
+const twinRecords = new Map(); // owner id -> { twin, folder }
+async function closeTwinRecord(ownerId) {
+    const kept = twinRecords.get(ownerId);
+    twinRecords.delete(ownerId);
+    await kept?.twin?.stop({ quiet: true });
+    await kept?.twin?.record?.close();
+    if (kept?.folder) await rm(kept.folder, { recursive: true, force: true }).catch(() => {});
+}
+ipcMain.handle('liveTwinReadRecord', async (event, names, options) => await twinRecords.get(event.sender.id)?.twin?.record?.readSeries(names, options ?? {}) ?? []);
+
 ipcMain.handle('liveTwinStart', async (event, settings, source, projectPath = null) => {
     const owner = event.sender;
     await liveTwins.get(owner.id)?.stop();
+    await closeTwinRecord(owner.id);
     if (source.kind === 'push' && !pushServiceHost().state().listening) throw new Error('The push service is not listening: start it in Settings › Push service.');
     if (source.kind === 'push') source = { kind: 'push', signals: source.signals, hub: pushServiceHost().hub, recordTo: await recordingPathFor(source, projectPath) };
     if (source.kind === 'mqtt' || source.kind === 'opcua') source = { ...source, recordTo: await recordingPathFor(source, projectPath), ...(source.kind === 'opcua' ? { pkiFolder: opcUaPkiFolder() } : {}) };
+    const recordFolder = source.recordTo ? null : await mkdtemp(join(tmpdir(), 'konjugateTwin-'));
     // The twin is named before it is made, so an event can never find it unassigned (a LiveTwin sends none while it is being made).
     let twin = null;
     twin = new LiveTwin(settings, source, await engineOptions(), (update) => {
@@ -4370,9 +4385,10 @@ ipcMain.handle('liveTwinStart', async (event, settings, source, projectPath = nu
         if (update.type === 'ended' || update.type === 'error') {
             if (twin && liveTwins.get(owner.id) === twin) liveTwins.delete(owner.id);
         }
-    });
+    }, { base: source.recordTo ? source.recordTo.replace(/\.csv$/i, '') : join(recordFolder, 'record'), cache: resultColumns });
     liveTwins.set(owner.id, twin);
-    owner.once('destroyed', () => twin.stop().catch(() => {}));
+    twinRecords.set(owner.id, { twin, folder: recordFolder });
+    owner.once('destroyed', () => closeTwinRecord(owner.id).catch(() => {}));
     return true;
 });
 ipcMain.handle('liveTwinStop', async (event) => {

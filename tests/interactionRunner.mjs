@@ -8018,6 +8018,40 @@ export async function runInteractionTests(driver) {
         await closeWhenValidated(opened);
     }, { skip: !driver.capabilities.multiWindow && 'opens its own windows; no web-edition equivalent' });
 
+    await run('a twin of a long log holds its latest readings, and draws those of long ago from its record', async () => {
+        // Three and a half hours of readings a second, with one that stands out early on.
+        const rows = Array.from({ length: 12600 }, (_, time) => `${time},${time % 2000 < 900 ? 1500 : 0},${(310 + Math.sin(time / 900) * 3 + (time === 1234 ? 40 : 0)).toFixed(3)}`);
+        const log = ['# konjugate data log: 1', '# source: Interaction test', '# time: seconds since 2026-11-06T09:00:00Z',
+            '# inputs: heaterPower', '# outputs: tankTemperature', 'time,heaterPower [W],tankTemperature [K]', ...rows].join('\n') + '\n';
+        const before = driver.allHandles();
+        await driver.simulateOsFileOpen(join(process.cwd(), 'examples', 'dataSources', 'simulatedTankRig.kjt'));
+        const opened = await driver.waitForNewHandle(before);
+        await waitFor(opened, `document.querySelectorAll('.node-label-container').length === 3`, 'The rig model did not load.');
+        const twin = await openTwinWindow(opened);
+        await evaluate(twin, `window.__debugTwinWindow.offerLog(${JSON.stringify(log)}, 'longRun.csv')`);
+        await waitFor(twin, `document.querySelectorAll('#mappingRows .mappingRow.confident').length === 2`, 'The log\'s signals were not matched by name.');
+        await evaluate(twin, `window.__debugTwinWindow.setSpeed('Infinity')`);
+        await evaluate(twin, `document.querySelector('#openRoom').click()`);
+        await waitFor(twin, `window.__debugTwinWindow.summary()?.ended === 'played'`, 'The twin did not play the whole log.', 120000);
+        const held = await evaluate(twin, `window.__debugTwinWindow.twin().tiles[0].measured.size`);
+        assert.ok(held >= 4000 && held <= 8000, `Of 12,600 readings the window holds ${held}.`);
+        // Everything: from the first reading, the one that stands out among them.
+        await evaluate(twin, `(() => { const span = document.querySelector('#timeSpan'); span.value = 'all'; span.dispatchEvent(new Event('change')); })()`);
+        const measured = `document.querySelector('#tiles .tile .plot').data.find((trace) => trace.name === 'Measured')`;
+        await waitFor(twin, `${measured}.x[0] < 0.01 && ${measured}.y.some((value) => value > 70)`, 'What came long ago was not drawn from the record.', 15000);
+        const drawn = await evaluate(twin, `(() => { const trace = ${measured}; return { points: trace.x.length, high: Math.max(...trace.y), inOrder: trace.x.every((x, index) => !index || x >= trace.x[index - 1]) }; })()`);
+        assert.ok(drawn.points <= held + 2000 && drawn.points > held, `${drawn.points} points.`);
+        assert.ok(drawn.inOrder && Math.abs(drawn.high - (310 + Math.sin(1234 / 900) * 3 + 40 - 273.15)) < 0.01, `${drawn.high}`);
+        const input = `document.querySelector('#inputRows .inputRow .plot').data[0]`;
+        assert.ok(await evaluate(twin, `${input}.x[0] < 0.01`), 'The input is drawn from its first reading.');
+        // The recent span again: nothing of the record is needed.
+        await evaluate(twin, `(() => { const span = document.querySelector('#timeSpan'); span.value = '900'; span.dispatchEvent(new Event('change')); })()`);
+        await waitFor(twin, `${measured}.x[0] > 3`, 'The last quarter of an hour was not drawn.');
+        await twin.close();
+        await evaluate(opened, `window.confirm = () => true; undefined`);
+        await closeWhenValidated(opened);
+    }, { skip: !driver.capabilities.multiWindow && 'opens its own windows; no web-edition equivalent' });
+
     await run('a house in one click: three rooms, five inputs and the floor slab in the room, and the bedroom with its window open drifting while the others stay in step', async () => {
         const directory = await mkdtemp(join(tmpdir(), 'konjugate-house-'));
         const projectPath = join(directory, 'rig.kjt');

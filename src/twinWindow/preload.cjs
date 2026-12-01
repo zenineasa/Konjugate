@@ -51,6 +51,8 @@ contextBridge.exposeInMainWorld('twin', Object.freeze({
         sandboxSetInput: (signal, value) => ipcRenderer.invoke('liveTwinSandboxSetInput', signal, value),
         sandboxRunFor: (seconds) => ipcRenderer.invoke('liveTwinSandboxRunFor', seconds),
         sandboxClose: () => ipcRenderer.invoke('liveTwinSandboxClose'),
+        // What the twin recorded of long ago, thinned to be drawn: [{ name, samples: [{ time, value }] }].
+        readRecord: (names, options) => ipcRenderer.invoke('liveTwinReadRecord', names, options),
         readRecording: (path) => ipcRenderer.invoke('liveTwinReadRecording', path),
         showRecording: (path) => ipcRenderer.invoke('liveTwinShowRecording', path),
         pathForFile: (file) => { try { return webUtils.getPathForFile(file) || null; } catch { return null; } }

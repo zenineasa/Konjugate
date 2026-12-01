@@ -15,6 +15,9 @@ import { createHumanInput } from '../renderer/humanInput.mjs';
 import { createSteering } from '../renderer/inputSteering.mjs';
 
 const keptCycles = 1000;
+// Readings of a signal held here, between this many and twice as many: what came before them is read from the twin's record to be drawn.
+const keptReadings = 4000;
+const olderPoints = 2000; // drawn of what is read from the record, for a signal
 // How much of a forecast an input handed to the model may be held at its limits before the room stops calling the twin in step.
 const heldShare = 0.25;
 // A jump or a tolerance to two figures: a difference read at a glance.
@@ -142,6 +145,9 @@ export function openRoom(run) {
             estimated: Boolean(settings.corrections?.[entry.signal]?.estimate)
         })),
         inputs: settings.mapping.filter((entry) => entry.role === 'input').map((entry) => ({ signal: entry.signal, target: parameter(entry.parameterId), readings: new Map() })),
+        firstTime: Infinity,    // the first reading's, of any signal
+        older: new Map(),       // name → { start, end, samples }, read from the record
+        olderWanted: new Map(), // name → { start, end }, to be read
         inferred: new Map(),    // stateId → { target, history: Map(time → value), spreads: Map(time → spread) }
         tracked: new Map(),     // parameterId → { name, unit, history: Map(time → value), spreads }
         // The model the twin runs, as the project last had it when the twin took it; a change to it from the project window is offered.
@@ -422,9 +428,7 @@ export function moveTile(name, ontoName) {
 // room's choice (the Show menu): four times the twin's window by default, so the plots keep what a person is watching at a readable
 // scale however long the twin has run; a fixed span; or everything since the first reading. It always runs on to the forecast's end.
 function visibleTime(cycle) {
-    const firstOf = (map) => map.keys().next().value;
-    const firsts = [...twin.tiles.map((tile) => firstOf(tile.measured)), ...twin.inputs.map((input) => firstOf(input.readings))].filter(Number.isFinite);
-    const first = firsts.length ? Math.min(...firsts) : cycle.anchor;
+    const first = Number.isFinite(twin.firstTime) ? twin.firstTime : cycle.anchor;
     const ends = [
         ...twin.tiles.map((tile) => cycle.forecast?.[tile.signal]?.at(-1)?.time),
         ...Object.values(twin.sandbox?.series ?? {}).map((series) => series.at(-1)?.time)
@@ -449,7 +453,7 @@ function drawTile(tile, cycle, past, time = visibleTime(cycle)) {
     $('.tileWaiting', tile.element)?.remove();
     const rows = cycle.window[tile.signal] ?? [];
     const shownAs = displayOf(tile.target?.unit);
-    const measured = [...tile.measured].filter(([at]) => at <= cycle.now + 1e-9).sort((a, b) => a[0] - b[0]).map(([at, value]) => [at, shownAs.at(value)]);
+    const measured = withOlder(tile.signal, tile.measured, time).filter(([at]) => at <= cycle.now + 1e-9).map(([at, value]) => [at, shownAs.at(value)]);
     const latest = measured.at(-1)?.[1];
     const unit = shownAs.unit ? ` ${shownAs.unit}` : '';
     const value = $('.value', tile.element);
@@ -488,6 +492,11 @@ function drawTile(tile, cycle, past, time = visibleTime(cycle)) {
     // Up to the move before this one; this move's stretch, from where that one ended to now, is drawn as now. (Drawn whole, this move's
     // window hid the earlier moves' corrections within it, and read as an hour of the model running away to a step at now.)
     const earlier = { x: [], y: [] };
+    // Before the moves held here, the model's line from the twin's record.
+    const firstHeld = twin.cycles[0]?.anchor ?? Infinity;
+    if (twin.letGo && from < firstHeld && tile.target) {
+        for (const { time: at, value } of older(`model:${tile.target.id}`, from, firstHeld)) { earlier.x.push(at / time.divisor); earlier.y.push(shownAs.at(value)); }
+    }
     let previousNow = -Infinity;
     // Where the twin took new values (a refit applied, or a parameter set): the start of the stretch of the first move made with them.
     const changes = [];
@@ -630,7 +639,7 @@ function renderInputs() {
 function drawInputs(cycle, time = visibleTime(cycle)) {
     for (const input of twin.inputs) {
         const shownAs = displayOf(input.target?.unit);
-        const readings = [...input.readings].filter(([time]) => time <= cycle.now + 1e-9).sort((a, b) => a[0] - b[0]).map(([time, value]) => [time, shownAs.at(value)]);
+        const readings = withOlder(input.signal, input.readings, time).filter(([at]) => at <= cycle.now + 1e-9).map(([at, value]) => [at, shownAs.at(value)]);
         const unit = shownAs.unit ? ` ${shownAs.unit}` : '';
         $('.latest', input.element).dataset.latest = readings.length ? `${shown(readings.at(-1)[1])}${unit}` : 'nothing received yet';
         if (!cursorTime) $('.latest', input.element).textContent = $('.latest', input.element).dataset.latest;
@@ -792,6 +801,7 @@ function renderView() {
     $('#legendBand').lastChild.textContent = twin.settings?.estimator?.inputUncertainty === false ? 'Band (10–90%)' : 'Band (10–90%, with inputs)';
     $('#legendTried').hidden = !twin.sandbox || !following;
     drawInferred(cycle);
+    askOlder();
 }
 
 // ---- Events ----------------------------------------------------------------------------------------------------------------------
@@ -900,6 +910,65 @@ function cycleEvents(cycle, stats) {
     twin.stats = { skipped: stats.skipped ?? 0, recoveries: stats.recoveries ?? 0, passedOver: stats.passedOver ?? 0 };
 }
 
+// A reading held to be drawn; past twice what is held, all but the latest are let go of, for the record to give.
+function hold(map, time, value) {
+    map.set(time, value);
+    twin.firstTime = Math.min(twin.firstTime, time);
+    if (map.size <= 2 * keptReadings) return;
+    const kept = [...map].sort((a, b) => a[0] - b[0]).slice(-keptReadings);
+    map.clear();
+    for (const [at, held] of kept) map.set(at, held);
+}
+
+// Of what the twin infers, what is said and drawn of it at the earliest move still held.
+function letGoOfInferred() {
+    const span = Number(twin.settings.window) > 0 ? Number(twin.settings.window) : 3600;
+    const from = (twin.cycles[0]?.now ?? 0) - 14 * span;
+    for (const entries of [twin.inferred, twin.tracked]) {
+        for (const { history, spreads } of entries.values()) for (const map of [history, spreads]) for (const time of map.keys()) {
+            if (time >= from) break;
+            map.delete(time);
+        }
+    }
+}
+
+// What the record has of a name between two times: what has been read of it, which is asked for when it does not reach so far, or is far
+// coarser than it could be.
+function older(name, start, end) {
+    const kept = twin.older.get(name);
+    if (!kept || kept.start > start + 1e-9 || kept.end < end - 1e-9 || kept.end - kept.start > 4 * (end - start)) twin.olderWanted.set(name, { start, end });
+    return (kept?.samples ?? []).filter(({ time }) => time >= start && time < end);
+}
+
+// A signal's readings over the time shown, in order: those held, and before them the record's.
+function withOlder(name, map, time) {
+    const held = [...map].sort((a, b) => a[0] - b[0]);
+    const from = time.start - (time.end - time.start) * 0.02;
+    if (!(map.size >= keptReadings) || !(held[0][0] > Math.max(from, twin.firstTime) + 1e-9)) return held;
+    return [...older(name, Math.max(from, twin.firstTime), held[0][0]).map(({ time: at, value }) => [at, value]), ...held];
+}
+
+let askingOlder = false;
+async function askOlder() {
+    if (askingOlder || !twin?.olderWanted.size || !host.api.liveTwin.readRecord) return;
+    askingOlder = true;
+    const asked = twin;
+    const wanted = new Map(asked.olderWanted);
+    asked.olderWanted.clear();
+    const start = Math.min(...[...wanted.values()].map((one) => one.start));
+    const end = Math.max(...[...wanted.values()].map((one) => one.end));
+    try {
+        const answer = await host.api.liveTwin.readRecord([...wanted.keys()], { startTime: start, endTime: end, maxPoints: olderPoints });
+        // Asked for and not there (no record, or none of it) is not asked for again until more is wanted.
+        for (const name of wanted.keys()) asked.older.set(name, { start, end, samples: answer.find((series) => series.name === name)?.samples ?? [] });
+    } catch {
+        for (const name of wanted.keys()) asked.older.set(name, { start, end, samples: [] });
+    } finally {
+        askingOlder = false;
+    }
+    if (twin === asked) renderView();
+}
+
 export function handleEvent(update) {
     if (!twin) return;
     if (update.type === 'cycle') {
@@ -908,11 +977,13 @@ export function handleEvent(update) {
         // The oldest moves are let go of, so a twin that runs for days keeps a steady footprint; a view scrubbed back keeps its move.
         if (twin.cycles.length > keptCycles) {
             twin.cycles.shift();
+            twin.letGo = true;
             if (twin.view !== null) twin.view = Math.max(0, twin.view - 1);
         }
-        for (const tile of twin.tiles) for (const row of cycle.window[tile.signal] ?? []) tile.measured.set(row.time, row.measured);
-        for (const input of twin.inputs) for (const reading of cycle.inputChanges?.[input.signal] ?? []) input.readings.set(reading.time, reading.value);
+        for (const tile of twin.tiles) for (const row of cycle.window[tile.signal] ?? []) hold(tile.measured, row.time, row.measured);
+        for (const input of twin.inputs) for (const reading of cycle.inputChanges?.[input.signal] ?? []) hold(input.readings, reading.time, reading.value);
         collectInferred(cycle);
+        letGoOfInferred();
         // How the twin keeps up with the data, in words: the engine's own speed beside the speed the data arrives at reads as a
         // contradiction, so the exact figure is kept for the tooltip.
         const arriving = arrivingSpeed();

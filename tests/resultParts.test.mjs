@@ -35,8 +35,8 @@ test('a sample gives each recorded part its value, and none it could not work ou
 test('a relationship\'s series is one line for each end it lands on, over the samples that recorded it', () => {
     const series = relationshipPartSeries(result, 30, (part) => ({ name: part.negated ? 'other end' : 'target' }));
     assert.deepEqual(series, [
-        { name: 'target', samples: [{ time: 0, value: 1 }, { time: 1, value: 2 }] },
-        { name: 'other end', samples: [{ time: 0, value: -1 }, { time: 1, value: -2 }] }
+        { name: 'target', partIndex: 0, samples: [{ time: 0, value: 1 }, { time: 1, value: 2 }] },
+        { name: 'other end', partIndex: 1, samples: [{ time: 0, value: -1 }, { time: 1, value: -2 }] }
     ]);
     assert.deepEqual(relationshipPartSeries(result, 99, () => ({})), [], 'A relationship with no recorded part has no series.');
     assert.deepEqual(relationshipPartSeries({ samples: result.samples }, 30, () => ({})), [], 'A result made before parts were recorded has none.');

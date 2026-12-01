@@ -1221,6 +1221,13 @@ window.__debugProject = {
     load: (document, fileName = 'test.kjt') => loadProjectDocument(structuredClone(document), { fileName })
 };
 
+// For the interaction tests: the run whose results are open, and where a relationship's parts are among those it recorded.
+window.__debugResults = {
+    jobId: () => activeEngineJobId,
+    completedTo: () => (activeResult?.lifecycle === 'completed' ? Number(activeResult.availableResultTime) : null),
+    partsOf: (name) => relationshipPartSeries(activeResult, serializeProjectDocument().edges.find((edge) => edge.name === name)?.id, () => ({})).map(({ partIndex }) => partIndex)
+};
+
 window.__debugTransform = {
     mode: () => transformControls.getMode(),
     attachedId: () => transformControls.object?.userData.id ?? null,
@@ -5012,6 +5019,15 @@ async function renderRelationshipResults(definition) {
             unit
         };
     }) : [];
+    // A long run's window holds some of its samples: the whole run's, thinned for drawing, are read from its file.
+    if (series.length && activeEngineJobId && activeResult.sampleCount > activeResult.samples.length) {
+        const stored = await window.engine.readResultPartSeries(activeEngineJobId, series.map(({ partIndex }) => partIndex), {
+            startTime: 0, endTime: activeResult.availableResultTime, maxPoints: 4000
+        });
+        // Another relationship was chosen meanwhile, and is drawn in its turn.
+        if (definition !== selectedRelationship) return;
+        stored.forEach(({ samples }, index) => { if (samples.length) series[index].samples = samples.filter(({ value }) => Number.isFinite(value)); });
+    }
     panel.classList.toggle('hasResults', series.length > 0);
     if (!series.length) {
         edgeResultPlot.clear();

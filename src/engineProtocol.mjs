@@ -606,6 +606,26 @@ export function decodeResultHeaderPayload(buffer) {
     return header;
 }
 
+// A sample batch as packed numbers, its values sample by sample, as they are in it.
+export function decodeSampleBatchNumbers(buffer) {
+    const batch = { times: new Float64Array(), values: new Float64Array(), partValues: new Float64Array(), stateCount: 0, partCount: 0 };
+    const doubles = (known, bytes) => {
+        if (bytes.length % 8) throw new Error('A packed double field has an invalid length.');
+        const values = new Float64Array(known.length + bytes.length / 8);
+        values.set(known);
+        new Uint8Array(values.buffer, known.byteLength).set(bytes);
+        return values;
+    };
+    for (const item of fields(buffer)) {
+        if (item.number === 1 && item.wireType === 2) batch.times = doubles(batch.times, item.value);
+        else if (item.number === 2 && item.wireType === 0) batch.stateCount = item.value;
+        else if (item.number === 3 && item.wireType === 2) batch.values = doubles(batch.values, item.value);
+        else if (item.number === 4 && item.wireType === 0) batch.partCount = item.value;
+        else if (item.number === 5 && item.wireType === 2) batch.partValues = doubles(batch.partValues, item.value);
+    }
+    return batch;
+}
+
 export function decodeSampleBatchPayload(buffer, stateIds) {
     const batch = decodedSampleBatch(buffer);
     if (batch.stateCount !== stateIds.length || batch.values.length !== batch.times.length * stateIds.length) {

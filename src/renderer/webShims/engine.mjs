@@ -11,7 +11,7 @@ import {
 } from '../../webEngineAdapter.mjs';
 import {
     cancelWebEngineRun, onWebEngineComplete, onWebEngineError, onWebEngineUpdate,
-    readWebEngineResultSample, readWebEngineResultSeries, releaseWebEngineResult,
+    readWebEngineResultPartSeries, readWebEngineResultSample, readWebEngineResultSeries, releaseWebEngineResult,
     setWebEngineLiveExecutionState, setWebEngineLivePacing, setWebEngineLiveParameterValue, scheduleWebEngineLiveParameterValue,
     startWebEngineLiveRun
 } from '../../webEngineLiveShim.mjs';
@@ -51,6 +51,7 @@ export default {
     setParameterValue: (jobId, parameterId, value, options) => setWebEngineLiveParameterValue(jobId, parameterId, value, options),
     scheduleParameterValue: (jobId, parameterId, schedule, options) => scheduleWebEngineLiveParameterValue(jobId, parameterId, schedule, options),
     readResultSeries: (jobId, signalIds, options) => readWebEngineResultSeries(jobId, signalIds, options),
+    readResultPartSeries: (jobId, parts, options) => readWebEngineResultPartSeries(jobId, parts, options),
     readResultSample: (jobId, time) => readWebEngineResultSample(jobId, time),
     releaseResult: (jobId) => releaseWebEngineResult(jobId),
     cancel: (jobId) => cancelWebEngineRun(jobId),

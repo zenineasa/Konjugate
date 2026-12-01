@@ -223,18 +223,12 @@ try {
     // ---- A spike, however few points ----
     const drawn = await openGrowingResult(long);
     const column = 1;
+    const stateId = drawn.stateIds[column];
     const values = all.map(({ states }) => states[column].value);
-    for (const points of [10, 37, 100, 400, 1999, 5000, 30000]) {
-        for (const [from, to] of [[0, 20000], [1234, 17777], [4000, 4300]]) {
-            const series = await drawn.readColumn(column, { startTime: from, endTime: to, points });
-            const expected = values.slice(from, to + 1);
-            if (series.values) {
-                assert.deepEqual(series.values, expected);
-                continue;
-            }
-            assert.ok(series.low.length <= points + 1, `${series.low.length} for ${points}.`);
-            assert.equal(Math.min(...series.low), Math.min(...expected));
-            assert.equal(Math.max(...series.high), Math.max(...expected));
+    const asBefore = await openIndexedResult(await run(tank, { globalTimeStep: 1, outputInterval: 1, targetTime: 20000 }));
+    for (const [from, to] of [[0, 20000], [1234, 17777], [4000, 4300]]) {
+        for (const each of [1, 7, 16, 48, 100, 256, 512, 4096]) {
+            const series = await drawn.readStretches(column, each, { startTime: from, endTime: to });
             assert.deepEqual([series.times[0], series.endTimes.at(-1)], [from, to]);
             for (let point = 0; point < series.low.length; point += 1) {
                 const part = values.slice(series.times[point], series.endTimes[point] + 1);
@@ -242,7 +236,24 @@ try {
                 if (point) assert.equal(series.times[point], series.endTimes[point - 1] + 1, 'Every sample is in one of them.');
             }
         }
+        for (const reader of [drawn, asBefore]) {
+            for (const maxPoints of [10, 37, 100, 400, 1999, 5000, 30000, Infinity]) {
+                const [{ signalId, samples }, unknown] = await reader.readSeries([stateId, 999], { startTime: from, endTime: to, maxPoints });
+                assert.deepEqual([signalId, unknown], [stateId, { signalId: 999, samples: [] }]);
+                const expected = values.slice(from, to + 1);
+                assert.ok(samples.length <= maxPoints, `${samples.length} points for ${maxPoints}.`);
+                if (expected.length <= maxPoints) assert.deepEqual(samples.map(({ value }) => value), expected);
+                assert.equal(Math.min(...samples.map(({ value }) => value)), Math.min(...expected));
+                assert.equal(Math.max(...samples.map(({ value }) => value)), Math.max(...expected));
+                assert.deepEqual([samples[0], samples.at(-1)], [{ time: from, value: values[from] }, { time: to, value: values[to] }]);
+                assert.ok(samples.every(({ time }, index) => !index || time >= samples[index - 1].time));
+            }
+        }
+        const [part] = await drawn.readPartSeries([0], { startTime: from, endTime: to, maxPoints: Infinity });
+        assert.deepEqual(part.samples, all.slice(from, to + 1).map(({ time, parts }) => ({ time, value: parts[0] })));
+        assert.deepEqual(await asBefore.readPartSeries([0], { startTime: from, endTime: to, maxPoints: Infinity }), [part]);
     }
+    await asBefore.close();
     await drawn.close();
 
     // ---- Memory ----

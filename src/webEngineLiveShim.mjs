@@ -26,7 +26,7 @@
 // releaseResult must work uniformly regardless of where a result came from.
 
 import { encodeEngineCommand } from './engineProtocol.mjs';
-import { nearestResultSample, rendererResultProjection, resultSignalSeries } from './resultSession.mjs';
+import { nearestResultSample, rendererResultProjection, resultPartSeries, resultSignalSeries } from './resultSession.mjs';
 import { createStdinRingBuffer, pushStdinBytes } from './webEngineStdinBuffer.mjs';
 import { liveControlParameterIds } from './sharedParameters.mjs';
 import { heldUntil, parameterScheduleCommand } from './parameterSchedule.mjs';
@@ -216,6 +216,11 @@ export async function readWebEngineResultSeries(jobId, signalIds, options) {
     const result = jobs.get(jobId);
     if (!result) return [];
     return resultSignalSeries(result, signalIds, options);
+}
+
+export async function readWebEngineResultPartSeries(jobId, parts, options) {
+    const result = jobs.get(jobId);
+    return result ? resultPartSeries(result, parts, options) : [];
 }
 
 export async function readWebEngineResultSample(jobId, time) {

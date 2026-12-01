@@ -376,6 +376,7 @@ contextBridge.exposeInMainWorld('engine', {
     setParameterValue: (jobId, parameterId, value, options) => ipcRenderer.invoke('engineSetParameterValue', jobId, parameterId, value, options),
     scheduleParameterValue: (jobId, parameterId, schedule, options) => ipcRenderer.invoke('engineScheduleParameterValue', jobId, parameterId, schedule, options),
     readResultSeries: (jobId, signalIds, options) => ipcRenderer.invoke('engineReadResultSeries', jobId, signalIds, options),
+    readResultPartSeries: (jobId, parts, options) => ipcRenderer.invoke('engineReadResultPartSeries', jobId, parts, options),
     readResultSample: (jobId, time) => ipcRenderer.invoke('engineReadResultSample', jobId, time),
     readCheckpoint: (jobId, time) => ipcRenderer.invoke('engineReadCheckpoint', jobId, time),
     releaseResult: (jobId) => ipcRenderer.invoke('engineReleaseResult', jobId),

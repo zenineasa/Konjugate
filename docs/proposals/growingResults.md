@@ -10,7 +10,7 @@ status: draft
 
 # Results written as they grow
 
-**Status: proposed 1 December 2026; steps 1 to 3 of [Order of work](#order-of-work) are done: writing blocks as a run goes is measured ([What was measured](#what-was-measured)), the app no longer loads every checkpoint, and the writer and the reader of version 3 are built and compared with version 2 ([What was built](#what-was-built)). No run of the app uses version 3 yet. The figures in [Why](#why) are from before it. It changes the [embedded binary result storage](../resultFileFormat.md), and is where a live twin's record goes ([What a live twin follows and shows](twinFollowedStates.md)).**
+**Status: proposed 1 December 2026; steps 1 to 4 of [Order of work](#order-of-work) are done: writing blocks as a run goes is measured ([What was measured](#what-was-measured)), the app no longer loads every checkpoint, the writer and the reader of version 3 are built and compared with version 2, and the app reads either through one adapter and one cache, with the plots drawn so that no spike is missed ([What was built](#what-was-built)). No run of the app uses version 3 yet. The figures in [Why](#why) are from before it. It changes the [embedded binary result storage](../resultFileFormat.md), and is where a live twin's record goes ([What a live twin follows and shows](twinFollowedStates.md)).**
 
 ## Why
 
@@ -161,6 +161,10 @@ What turned out otherwise than designed:
 - **What is shown of a run as it goes stays in a file of its own.** Written four times a second into one that only grows, it would be more than the samples of a small model.
 - **A checkpoint's uuid is the run's and the sample's number together**, also for the part of an extended run that came from another: nothing goes by a checkpoint's uuid.
 
+**Reading it** ([resultFile.mjs](../../src/resultFile.mjs), step 4): `readSeries` and `readPartSeries` (`read` above), `readNearestSample` (`at`), `readCheckpoint`, `refresh` (`follow`) and `readSamples`, the same for either version. With 100 states and 86,400 samples, the app opens the file in 193 ms (version 2) or 2 ms (version 3), draws three signals in 70 or 15 ms, and all hundred in 229 or 460 ms, for which version 3 reads a hundred columns one by one. Reading gives way to what else is waiting at every block: the longest anything waited, while all hundred were read, was 41 or 99 ms. Reading is therefore still on the main process (the design has it off it), to be moved if a window is seen to wait.
+
+Left as it was: what add-ons are given (step 7), playback, which asks for the samples themselves, and a plot zoomed into, which shows the stretches of the whole run and is not read again.
+
 Not done here: forking and extending from version 3 in the app, the web, tuning and the stability check, which are step 5's.
 
 ## Order of work
@@ -168,7 +172,7 @@ Not done here: forking and extending from version 3 in the app, the web, tuning 
 1. **Measure** (done): a writer of blocks in the engine and nothing else changed. The limit was 5% slower, and runs are faster ([What was measured](#what-was-measured)).
 2. **The app stops loading every checkpoint** (built), with version 2 as it is: they are read from the file when a fork asks. With 100 states, what the app holds after 12 hours' samples went from 754 MB (the result and its reader) to 33 MB, its peak from 1,579 to 394 MB, and the run's time from 4.9 to 1.1 s; after a day's samples it holds 32 MB. With 3 states and 7 days it holds 1 MB, where it held 310 MB before the reader's share, and some 20 bytes a sample beside that, for where each checkpoint is.
 3. **The writer and the reader of version 3** (built), for a run whose configuration asks for it, compared with version 2 bit for bit ([What was built](#what-was-built)).
-4. **The adapter**, the one cache, and the result plots on it, spikes and all.
+4. **The adapter**, the one cache, and the result plots on it, spikes and all (built, for node and relationship plots, on the desktop and the web).
 5. **Saving, opening, extending, forking, tuning and the web**, and version 2 no longer written by a run.
 6. **The twin's record.**
 7. **Add-ons, then the Python reader.**

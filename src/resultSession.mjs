@@ -1,5 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
+import { thinnedSeries } from './signalEnvelope.mjs';
+
 export const defaultPlaybackSampleLimit = 4000;
 const defaultPlaybackValueLimit = 250000;
 
@@ -38,12 +40,20 @@ export function rendererResultProjection(result, maximumSamples = defaultPlaybac
 
 export function resultSignalSeries(result, signalIds, { startTime = 0, endTime = Infinity, maxPoints = 4000 } = {}) {
     const valuesBySignal = new Map(signalIds.map((signalId) => [signalId, []]));
-    const samples = downsampleSamples((result.samples ?? [])
-        .filter((sample) => sample.time >= startTime && sample.time <= endTime), Math.max(2, maxPoints));
-    samples.forEach((sample) => sample.states.forEach((state) => {
-        valuesBySignal.get(state.stateId)?.push({ time: Number(sample.time), value: Number(state.value) });
+    for (const sample of result.samples ?? []) {
+        if (sample.time < startTime || sample.time > endTime) continue;
+        for (const state of sample.states) valuesBySignal.get(state.stateId)?.push({ time: Number(sample.time), value: Number(state.value) });
+    }
+    return signalIds.map((signalId) => ({ signalId, samples: thinnedSeries(valuesBySignal.get(signalId), Math.max(2, maxPoints)) }));
+}
+
+// The same of recorded parts, by their places in the result's `parts`: as the desktop reads them from a result's file.
+export function resultPartSeries(result, parts, { startTime = 0, endTime = Infinity, maxPoints = 4000 } = {}) {
+    const samples = (result.samples ?? []).filter((sample) => sample.time >= startTime && sample.time <= endTime);
+    return parts.map((part) => ({
+        signalId: part,
+        samples: thinnedSeries(samples.map((sample) => ({ time: Number(sample.time), value: sample.parts?.[part] ?? NaN })), Math.max(2, maxPoints))
     }));
-    return signalIds.map((signalId) => ({ signalId, samples: valuesBySignal.get(signalId) }));
 }
 
 export function nearestResultSample(result, time) {
@@ -86,6 +96,7 @@ export function relationshipPartSeries(result, relationshipId, describe) {
         .filter(({ part }) => Number(part.sourceId) === Number(relationshipId))
         .map(({ part, index }) => ({
             ...describe(part),
+            partIndex: index,
             samples: (result.samples ?? [])
                 .filter((sample) => Number.isFinite(sample.parts?.[index]))
                 .map((sample) => ({ time: Number(sample.time), value: sample.parts[index] }))

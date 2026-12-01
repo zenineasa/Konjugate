@@ -1,8 +1,10 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 import { open } from 'node:fs/promises';
-import { checkpointPayloadTime, decodeCheckpointPayload, decodeResultHeaderPayload, decodeResultIndexPayload, decodeSampleBatchPayload } from './engineProtocol.mjs';
-import { nearestResultSample } from './resultSession.mjs';
+import { ColumnCache } from './columnCache.mjs';
+import { checkpointPayloadTime, decodeCheckpointPayload, decodeResultHeaderPayload, decodeResultIndexPayload, decodeSampleBatchNumbers } from './engineProtocol.mjs';
+import { giveWay, nearestRow, readSeriesFrom } from './resultSeries.mjs';
+import { countBefore, countUpTo } from './readingSeries.mjs';
 
 async function readExactly(handle, length, position) {
     const buffer = Buffer.allocUnsafe(length);
@@ -26,7 +28,7 @@ function readHeader(bytes) {
     };
 }
 
-export async function openIndexedResult(path) {
+export async function openIndexedResult(path, { cache = new ColumnCache(64 * 1024 * 1024) } = {}) {
     const handle = await open(path, 'r');
     try {
         const { size } = await handle.stat();
@@ -55,26 +57,56 @@ export async function openIndexedResult(path) {
             throw new Error('The KJR result sample index is incomplete.');
         }
         const lastCheckpoint = checkpoints.times.length ? await checkpointAt(checkpoints.times.length - 1) : null;
-        const batchCache = new Map();
-        const diagnostics = { batchReads: 0, cacheHits: 0 };
-        const readEntry = async (entry) => {
-            if (batchCache.has(entry.offset)) {
-                const decoded = batchCache.get(entry.offset);
-                batchCache.delete(entry.offset);
-                batchCache.set(entry.offset, decoded);
-                diagnostics.cacheHits += 1;
-                return decoded;
-            }
+        const owner = cache.owner();
+        const partCount = header.parts?.length ?? 0;
+        const readBatch = (entry) => cache.get(owner, entry.offset, async () => {
             const frame = await readExactly(handle, entry.length + 4, entry.offset);
             if (frame.readUInt32BE(0) !== entry.length) throw new Error('The KJR result batch length is invalid.');
-            const decoded = decodeSampleBatchPayload(frame.subarray(4), header.stateIds);
-            if (decoded.length !== entry.sampleCount || decoded[0]?.time !== entry.startTime || decoded.at(-1)?.time !== entry.endTime) {
+            const batch = decodeSampleBatchNumbers(frame.subarray(4));
+            if (batch.times.length !== entry.sampleCount || batch.times[0] !== entry.startTime || batch.times.at(-1) !== entry.endTime ||
+                batch.stateCount !== header.stateIds.length || batch.values.length !== batch.times.length * batch.stateCount) {
                 throw new Error('A KJR sample batch is inconsistent with its index.');
             }
-            diagnostics.batchReads += 1;
-            batchCache.set(entry.offset, decoded);
-            if (batchCache.size > 4) batchCache.delete(batchCache.keys().next().value);
-            return decoded;
+            return batch;
+        });
+        // One of a batch's samples, as the rest of Konjugate takes it.
+        const sampleOf = (batch, row) => ({
+            time: batch.times[row],
+            states: header.stateIds.map((stateId, state) => ({ stateId, value: batch.values[row * batch.stateCount + state] })),
+            ...(batch.partCount && batch.partValues.length === batch.times.length * batch.partCount
+                ? { parts: Array.from(batch.partValues.subarray(row * batch.partCount, (row + 1) * batch.partCount)) } : {})
+        });
+        // Where each batch's first sample is among the run's.
+        const firstSamples = [];
+        index.batches.reduce((first, entry) => { firstSamples.push(first); return first + entry.sampleCount; }, 0);
+        // The number of the first sample at or after a time, or past it with `after`.
+        const sampleAt = async (time, after = false) => {
+            for (const [position, entry] of index.batches.entries()) {
+                if (after ? entry.endTime <= time : entry.endTime < time) continue;
+                return firstSamples[position] + (after ? countUpTo : countBefore)((await readBatch(entry)).times, time, (at) => at);
+            }
+            return index.sampleCount;
+        };
+        // The run's samples a column at a time, for readSeries.
+        const source = {
+            sampleAt,
+            async columns(columns, from, to, visit) {
+                for (const [position, entry] of index.batches.entries()) {
+                    const first = firstSamples[position];
+                    const low = Math.max(from, first);
+                    const high = Math.min(to, first + entry.sampleCount);
+                    if (low >= high) continue;
+                    await giveWay();
+                    const batch = await readBatch(entry);
+                    columns.forEach((column, place) => {
+                        const isState = column < batch.stateCount;
+                        const values = isState ? batch.values : batch.partValues;
+                        const stride = isState ? batch.stateCount : batch.partCount;
+                        const offset = isState ? column : column - batch.stateCount;
+                        for (let sample = low; sample < high; sample += 1) visit(place, sample, batch.times[sample - first], values[(sample - first) * stride + offset] ?? NaN);
+                    });
+                }
+            }
         };
         return {
             stateIds: [...header.stateIds],
@@ -88,34 +120,29 @@ export async function openIndexedResult(path) {
                 checkpoints: lastCheckpoint ? [lastCheckpoint] : []
             },
             async readSamples({ startTime = -Infinity, endTime = Infinity, maximumSamples = Infinity } = {}) {
-                const entries = index.batches.filter((entry) => entry.endTime >= startTime && entry.startTime <= endTime);
-                if (!entries.length) return [];
-                let matchingCount = entries.reduce((total, entry) => total + entry.sampleCount, 0);
-                const boundaryEntries = entries.length === 1 ? entries : [entries[0], entries.at(-1)];
-                for (const entry of boundaryEntries) {
-                    const decoded = await readEntry(entry);
-                    matchingCount -= entry.sampleCount;
-                    matchingCount += decoded.filter((sample) => sample.time >= startTime && sample.time <= endTime).length;
-                }
-                const retainedCount = Number.isFinite(maximumSamples)
-                    ? Math.min(matchingCount, Math.max(1, Math.floor(maximumSamples))) : matchingCount;
-                const targetIndexes = retainedCount === matchingCount ? null : retainedCount === 1 ? [0] : Array.from(
-                    { length: retainedCount }, (_value, outputIndex) => Math.round(outputIndex * (matchingCount - 1) / (retainedCount - 1)));
+                const from = await sampleAt(startTime);
+                const matching = await sampleAt(endTime, true) - from;
+                if (matching <= 0) return [];
+                const retained = Number.isFinite(maximumSamples) ? Math.min(matching, Math.max(1, Math.floor(maximumSamples))) : matching;
+                const wanted = retained === matching ? null : retained === 1 ? [0] : Array.from(
+                    { length: retained }, (_value, outputIndex) => Math.round(outputIndex * (matching - 1) / (retained - 1)));
                 const samples = [];
-                let matchingIndex = 0;
-                let targetIndex = 0;
-                for (const entry of entries) {
-                    for (const sample of await readEntry(entry)) {
-                        if (sample.time < startTime || sample.time > endTime) continue;
-                        if (!targetIndexes || matchingIndex === targetIndexes[targetIndex]) {
-                            samples.push(sample);
-                            targetIndex += 1;
-                        }
-                        matchingIndex += 1;
-                    }
+                let next = 0;
+                for (const [position, entry] of index.batches.entries()) {
+                    const first = firstSamples[position];
+                    const low = Math.max(from, first);
+                    const high = Math.min(from + matching, first + entry.sampleCount);
+                    if (low >= high || (wanted && (next >= wanted.length || from + wanted[next] >= high))) continue;
+                    const batch = await readBatch(entry);
+                    if (wanted) for (; next < wanted.length && from + wanted[next] < high; next += 1) samples.push(sampleOf(batch, from + wanted[next] - first));
+                    else for (let sample = low; sample < high; sample += 1) samples.push(sampleOf(batch, sample - first));
                 }
                 return samples;
             },
+            // A signal, or several, drawn with so many points (src/resultSeries.mjs).
+            readSeries: (signalIds, options) => readSeriesFrom(source, header.stateIds.map(Number), signalIds, options),
+            // A recorded part's, by its place in `parts`.
+            readPartSeries: (parts, options) => readSeriesFrom(source, Array.from({ length: partCount }, (_, part) => part), parts, options, header.stateIds.length),
             // The checkpoint nearest a time (the earlier of two as near), as a startCheckpoint takes it; null with none.
             async readCheckpoint(time) {
                 if (!checkpoints.times.length) return null;
@@ -132,11 +159,11 @@ export async function openIndexedResult(path) {
                     const closestDistance = time < closest.startTime ? closest.startTime - time : time > closest.endTime ? time - closest.endTime : 0;
                     return distance < closestDistance ? candidate : closest;
                 });
-                return nearestResultSample({ samples: await readEntry(entry) }, time);
+                const batch = await readBatch(entry);
+                return sampleOf(batch, nearestRow(batch.times, time));
             },
-            diagnostics: () => ({ ...diagnostics, cachedBatches: batchCache.size }),
             async close() {
-                batchCache.clear();
+                cache.release(owner);
                 await handle.close();
             }
         };

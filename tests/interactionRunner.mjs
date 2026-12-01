@@ -12561,6 +12561,38 @@ class Heater(Node):
         await evaluate(window, `document.querySelector('#edgeEditor [data-close-card]').click()`);
     });
 
+    await run('a long run is plotted from its whole record: every stretch\'s lowest and highest, for a node and for a relationship', async () => {
+        await freshExample();
+        await waitFor(window, `!document.querySelector('#runButton').disabled`, 'Run was not available.', 15000);
+        await openRunDialog(window);
+        // At full speed, whatever pace a run before this one was given.
+        await evaluate(window, `(() => {
+            const online = document.querySelector('#runOnlineMode');
+            if (online.checked) { online.checked = false; online.dispatchEvent(new Event('change', { bubbles: true })); }
+            document.querySelector('#runTargetTime').value = '1000';
+            document.querySelector('#startRun').click();
+        })()`);
+        await waitFor(window, `window.__debugResults.completedTo() === 1000`, 'The run did not complete.', 60000);
+        // What is drawn, against the whole record.
+        const drawn = (plot) => evaluate(window, `(() => document.querySelector('${plot}').data.map((trace) => ({ points: trace.x.length, first: trace.x[0], last: trace.x.at(-1), low: Math.min(...trace.y), high: Math.max(...trace.y) })))()`);
+        const ofWhole = (series) => series.map(({ samples }) => ({ first: samples[0].time, last: samples.at(-1).time, low: Math.min(...samples.map(({ value }) => value)), high: Math.max(...samples.map(({ value }) => value)), count: samples.length }));
+        const jobId = await evaluate(window, `window.__debugResults.jobId()`);
+        const states = await evaluate(window, `window.__debugProject.serialize().nodes.find((node) => node.name === 'Enclosed air').states.map((state) => state.id)`);
+        const whole = ofWhole(await evaluate(window, `window.engine.readResultSeries(${JSON.stringify(jobId)}, ${JSON.stringify(states)}, { startTime: 0, endTime: Infinity, maxPoints: Infinity })`));
+        assert.ok(whole[0].count > 4000, `The run has more samples than are drawn (${whole[0].count}).`);
+        await openNode('Enclosed air');
+        await evaluate(window, `document.querySelector('#nodeEditor [data-editor-tab="results"]').click()`);
+        await waitFor(window, `document.querySelector('#nodeResultPlot').data?.[0]?.x.length > 2000`, 'The node\'s plot was not drawn from the record.', 10000);
+        const nodePlot = await drawn('#nodeResultPlot');
+        assert.ok(nodePlot[0].points <= 4000);
+        assert.deepEqual(nodePlot.map(({ points: _points, ...rest }) => rest), whole.map(({ count: _count, ...rest }) => rest));
+        await openRelationship('Air convection gain');
+        await waitFor(window, `document.querySelector('.edgeResultsPanel').classList.contains('hasResults') && document.querySelector('#edgeResultPlot').data?.[0]?.x.length > 2000`, 'The relationship\'s plot was not drawn.', 10000);
+        const parts = await evaluate(window, `window.__debugResults.partsOf('Air convection gain')`);
+        const stored = await evaluate(window, `window.engine.readResultPartSeries(${JSON.stringify(jobId)}, ${JSON.stringify(parts)}, { startTime: 0, endTime: Infinity, maxPoints: 4000 })`);
+        assert.deepEqual(await evaluate(window, `document.querySelector('#edgeResultPlot').data.map((trace) => [...trace.y])`), stored.map(({ samples }) => samples.map(({ value }) => value)), 'Read from the record.');
+    });
+
     await run('a run records each part: a relationship\'s Results tab plots what it adds, and chips give each part\'s value at the timeline\'s point', async () => {
         await freshExample();
         await waitFor(window, `!document.querySelector('#runButton').disabled`, 'Run was not available.', 15000);

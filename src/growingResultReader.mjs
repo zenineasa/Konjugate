@@ -7,12 +7,13 @@
 import { open } from 'node:fs/promises';
 import { crc32 } from 'node:zlib';
 import { decodeResultCheckpointExtras, decodeResultFrameIndex, decodeResultNote, decodeResultRunHeader } from './engineProtocol.mjs';
+import { ColumnCache } from './columnCache.mjs';
 import { countBefore, countUpTo } from './readingSeries.mjs';
-import { nearestResultSample } from './resultSession.mjs';
+import { giveWay, nearestRow, readSeriesFrom } from './resultSeries.mjs';
+import { envelopeOf } from './signalEnvelope.mjs';
 
 const frameHeaderLength = 12;
 const groupSize = 16;
-const cachedColumnBytes = 64 * 1024 * 1024;
 
 // A checkpoint's uuid: its run's, with its sample's number added in (checkpointUuid in engine/src/resultWriter.cpp).
 export function checkpointUuid(runUuid, sample) {
@@ -26,7 +27,7 @@ const doubles = (bytes) => {
     return values;
 };
 
-export async function openGrowingResult(path) {
+export async function openGrowingResult(path, { cache = new ColumnCache(64 * 1024 * 1024) } = {}) {
     const handle = await open(path, 'r');
     const readUpTo = async (length, position) => {
         const buffer = Buffer.allocUnsafe(length);
@@ -154,53 +155,17 @@ export async function openGrowingResult(path) {
         if (!await readIndexes()) await scan();
 
         const sampleCount = () => (blocks.length ? blocks.at(-1).firstSample + blocks.at(-1).count : 0);
-        const columnCache = new Map(); // a frame's offset and a column -> its numbers, the least recently used first
-        let cachedBytes = 0;
-        const cached = async (key, length, offset) => {
-            const found = columnCache.get(key);
-            if (found) {
-                columnCache.delete(key);
-                columnCache.set(key, found);
-                diagnostics.cacheHits += 1;
-                return found;
-            }
-            const values = doubles(await readExactly(8 * length, offset));
-            diagnostics.columnReads += 1;
-            columnCache.set(key, values);
-            cachedBytes += values.byteLength;
-            for (const [oldest, old] of columnCache) {
-                if (cachedBytes <= cachedColumnBytes || oldest === key) break;
-                columnCache.delete(oldest);
-                cachedBytes -= old.byteLength;
-            }
-            return values;
-        };
-        const diagnostics = { columnReads: 0, cacheHits: 0 };
+        const owner = cache.owner();
+        const cached = (key, length, offset) => cache.get(owner, key, async () => doubles(await readExactly(8 * length, offset)));
         // A block's times (column -1) or one of its columns.
         const blockColumn = (block, column) => cached(`${block.offset}:${column}`, block.count, block.dataOffset + 8 * block.count * (column + 1));
-        const samplesOf = async (block) => {
-            const times = await blockColumn(block, -1);
-            const all = doubles(await readExactly(8 * block.count * columnCount, block.dataOffset + 8 * block.count));
-            const value = (column, row) => all[column * block.count + row];
-            return Array.from(times, (time, row) => ({
-                time,
-                states: header.stateIds.map((stateId, state) => ({ stateId, value: value(state, row) })),
-                ...(header.parts.length ? { parts: header.parts.map((_, part) => value(stateCount + part, row)) } : {})
-            }));
-        };
-        const blockCache = new Map();
-        const readBlock = async (block) => {
-            const found = blockCache.get(block.offset);
-            if (found) {
-                blockCache.delete(block.offset);
-                blockCache.set(block.offset, found);
-                return found;
-            }
-            const samples = await samplesOf(block);
-            blockCache.set(block.offset, samples);
-            if (blockCache.size > 4) blockCache.delete(blockCache.keys().next().value);
-            return samples;
-        };
+        // A block whole, its numbers column by column; and one of its samples.
+        const wholeBlock = async (block) => ({ times: await blockColumn(block, -1), all: await cached(`${block.offset}:all`, block.count * columnCount, block.dataOffset + 8 * block.count) });
+        const sampleOf = ({ times, all }, row) => ({
+            time: times[row],
+            states: header.stateIds.map((stateId, state) => ({ stateId, value: all[state * times.length + row] })),
+            ...(header.parts.length ? { parts: header.parts.map((_, part) => all[(stateCount + part) * times.length + row]) } : {})
+        });
         const distance = (block, time) => (time < block.startTime ? block.startTime - time : time > block.endTime ? time - block.endTime : 0);
         const withoutCheckpoint = async (block) => {
             const start = block.offset + frameHeaderLength;
@@ -217,7 +182,7 @@ export async function openGrowingResult(path) {
         };
         const checkpointOf = async (block, row) => {
             const sample = block.firstSample + row;
-            const { time, states } = (await readBlock(block))[row];
+            const { time, states } = sampleOf(await wholeBlock(block), row);
             let extra = null;
             for (const frame of extraFrames) {
                 if (sample < frame.firstSample || sample >= frame.firstSample + frame.count) continue;
@@ -225,23 +190,11 @@ export async function openGrowingResult(path) {
             }
             return {
                 ...(extra ?? { providerStates: [] }),
-                uuid: checkpointUuid(header.runUuid, sample), time, states: structuredClone(states),
+                uuid: checkpointUuid(header.runUuid, sample), time, states,
                 solver: { ...(extra?.solver ?? { version: 1 }), kind: extra?.solver.kind || header.solverKind }
             };
         };
 
-        // The samples of [from, to) as numbers of one column, with their times.
-        const columnStretch = async (column, from, to) => {
-            const parts = [];
-            for (const block of blocks) {
-                const low = Math.max(from, block.firstSample);
-                const high = Math.min(to, block.firstSample + block.count);
-                if (low >= high) continue;
-                const [times, values] = [await blockColumn(block, -1), await blockColumn(block, column)];
-                parts.push([times.subarray(low - block.firstSample, high - block.firstSample), values.subarray(low - block.firstSample, high - block.firstSample)]);
-            }
-            return parts;
-        };
         // The number of the first sample at or after a time, or past it with `after`.
         const sampleAt = async (time, after = false) => {
             const counting = after ? countUpTo : countBefore;
@@ -252,6 +205,56 @@ export async function openGrowingResult(path) {
             return sampleCount();
         };
 
+        // The run's samples a column at a time, and, where the summaries have them, in stretches, for readSeries.
+        const source = {
+            sampleAt,
+            async columns(columns, from, to, visit) {
+                for (const block of blocks) {
+                    const low = Math.max(from, block.firstSample);
+                    const high = Math.min(to, block.firstSample + block.count);
+                    if (low >= high) continue;
+                    await giveWay();
+                    const times = await blockColumn(block, -1);
+                    for (const [place, column] of columns.entries()) {
+                        const values = await blockColumn(block, column);
+                        for (let sample = low; sample < high; sample += 1) visit(place, sample, times[sample - block.firstSample], values[sample - block.firstSample]);
+                    }
+                }
+            },
+            // As many groups of a summary as make up the samples asked for, of the highest level that does not make the stretches much longer.
+            stretchOf(each) {
+                let size = 1;
+                for (let level = 1; summaries[level]?.length && 4 * groupSize ** level <= each; level += 1) size = groupSize ** level;
+                return Math.ceil(each / size) * size;
+            },
+            // From the summaries of the highest level whose groups fall whole into the stretches, and the samples themselves where there
+            // are none.
+            async stretches(columns, from, to, each, take) {
+                let level = 0;
+                while (each % groupSize ** (level + 1) === 0 && summaries[level + 1]?.length) level += 1;
+                const size = groupSize ** level;
+                const takeSamples = (low, high) => source.columns(columns, low, high, (place, sample, time, value) => take(place, sample, time, time, value, value));
+                let at = from;
+                for (const frame of level ? summaries[level] : []) {
+                    if (frame.firstSample >= to) break;
+                    if (frame.firstSample + frame.count <= at) continue;
+                    const groups = frame.count / size;
+                    const firstGroup = Math.max(0, Math.ceil((at - frame.firstSample) / size));
+                    const lastGroup = Math.min(groups, Math.floor((to - frame.firstSample) / size));
+                    if (firstGroup >= lastGroup) continue;
+                    await takeSamples(at, frame.firstSample + firstGroup * size);
+                    await giveWay();
+                    const part = (number, key) => cached(`${frame.offset}:${key}`, groups, frame.dataOffset + 8 * groups * number);
+                    const [starts, ends] = [await part(0, 's'), await part(1, 'e')];
+                    for (const [place, column] of columns.entries()) {
+                        const [low, high] = [await part(2 + 2 * column, `l${column}`), await part(3 + 2 * column, `h${column}`)];
+                        for (let group = firstGroup; group < lastGroup; group += 1) take(place, frame.firstSample + group * size, starts[group], ends[group], low[group], high[group]);
+                    }
+                    at = frame.firstSample + lastGroup * size;
+                }
+                await takeSamples(at, to);
+            }
+        };
         const reader = {
             stateIds: [...header.stateIds],
             get complete() { return complete; },
@@ -284,16 +287,17 @@ export async function openGrowingResult(path) {
                     const low = Math.max(from, block.firstSample);
                     const high = Math.min(from + matching, block.firstSample + block.count);
                     if (low >= high || (wanted && (next >= wanted.length || from + wanted[next] >= high))) continue;
-                    const all = await readBlock(block);
-                    if (!wanted) samples.push(...all.slice(low - block.firstSample, high - block.firstSample));
-                    else for (; next < wanted.length && from + wanted[next] < high; next += 1) samples.push(all[from + wanted[next] - block.firstSample]);
+                    const whole = await wholeBlock(block);
+                    if (wanted) for (; next < wanted.length && from + wanted[next] < high; next += 1) samples.push(sampleOf(whole, from + wanted[next] - block.firstSample));
+                    else for (let sample = low; sample < high; sample += 1) samples.push(sampleOf(whole, sample - block.firstSample));
                 }
                 return samples;
             },
             async readNearestSample(time) {
                 if (!blocks.length) return null;
                 const block = blocks.reduce((closest, candidate) => (distance(candidate, time) < distance(closest, time) ? candidate : closest));
-                return nearestResultSample({ samples: await readBlock(block) }, time);
+                const whole = await wholeBlock(block);
+                return sampleOf(whole, nearestRow(whole.times, time));
             },
             // The checkpoint nearest a time (the earlier of two as near), as a startCheckpoint takes it; null with none.
             async readCheckpoint(time) {
@@ -310,64 +314,19 @@ export async function openGrowingResult(path) {
                 }
                 return best ? checkpointOf(best.block, best.row) : null;
             },
-            // One signal from a time to another, at about so many points: { times, values } of the samples themselves when there are no
-            // more than that, and otherwise { times, endTimes, low, high }, each the lowest and highest of a stretch of them, so that
-            // nothing between two points is missed. `column` is a state's place in stateIds, or a part's after them.
-            async readColumn(column, { startTime = -Infinity, endTime = Infinity, points = 2000 } = {}) {
+            // A signal, or several, drawn with so many points (src/resultSeries.mjs).
+            readSeries: (signalIds, options) => readSeriesFrom(source, header.stateIds.map(Number), signalIds, options),
+            // A recorded part's, by its place in `parts`.
+            readPartSeries: (parts, options) => readSeriesFrom(source, header.parts.map((_, part) => part), parts, options, stateCount),
+            // One column's stretches of so many samples, as they are drawn: { times, endTimes, low, high }.
+            async readStretches(column, each, { startTime = -Infinity, endTime = Infinity } = {}) {
                 const from = await sampleAt(startTime);
-                const to = await sampleAt(endTime, true);
-                const count = Math.max(0, to - from);
-                if (count <= points) {
-                    const parts = await columnStretch(column, from, to);
-                    return { times: parts.flatMap(([times]) => [...times]), values: parts.flatMap(([, values]) => [...values]) };
-                }
-                // The highest level whose stretches are no longer than a point's, and as many of them to a point as it takes.
-                const each = count / points;
-                let level = 0;
-                while (groupSize ** (level + 1) <= each && summaries[level + 1]?.length) level += 1;
-                const size = groupSize ** level;
-                const merged = Math.max(1, Math.ceil(each / size)) * size;
-                const result = { times: [], endTimes: [], low: [], high: [] };
-                let filling = -1;
-                const take = (sample, start, end, low, high) => {
-                    const point = Math.floor((sample - from) / merged);
-                    if (point !== filling) {
-                        filling = point;
-                        result.times.push(start);
-                        result.endTimes.push(end);
-                        result.low.push(low);
-                        result.high.push(high);
-                        return;
-                    }
-                    const last = result.low.length - 1;
-                    result.endTimes[last] = end;
-                    if (low < result.low[last] || Number.isNaN(result.low[last])) result.low[last] = low;
-                    if (high > result.high[last] || Number.isNaN(result.high[last])) result.high[last] = high;
-                };
-                let at = from;
-                const takeSamples = async (until) => {
-                    for (const [times, values] of await columnStretch(column, at, until)) for (let row = 0; row < times.length; row += 1) take(at++, times[row], times[row], values[row], values[row]);
-                };
-                for (const frame of level ? summaries[level] : []) {
-                    if (frame.firstSample >= to) break;
-                    if (frame.firstSample + frame.count <= at) continue;
-                    const groups = frame.count / size;
-                    const firstGroup = Math.max(0, Math.ceil((at - frame.firstSample) / size));
-                    const lastGroup = Math.min(groups, Math.floor((to - frame.firstSample) / size));
-                    if (firstGroup >= lastGroup) continue;
-                    await takeSamples(frame.firstSample + firstGroup * size);
-                    const part = (number, key) => cached(`${frame.offset}:${key}`, groups, frame.dataOffset + 8 * groups * number);
-                    const [starts, ends, low, high] = [await part(0, 's'), await part(1, 'e'), await part(2 + 2 * column, `l${column}`), await part(3 + 2 * column, `h${column}`)];
-                    for (let group = firstGroup; group < lastGroup; group += 1) take(frame.firstSample + group * size, starts[group], ends[group], low[group], high[group]);
-                    at = frame.firstSample + lastGroup * size;
-                }
-                await takeSamples(to);
-                return result;
+                const envelope = envelopeOf(each);
+                await source.stretches([column], from, await sampleAt(endTime, true), each, (_place, ...stretch) => envelope.take(...stretch));
+                return envelope.result;
             },
-            diagnostics: () => ({ ...diagnostics, cachedColumns: columnCache.size, cachedBytes }),
             async close() {
-                columnCache.clear();
-                blockCache.clear();
+                cache.release(owner);
                 extraCache.clear();
                 await handle.close();
             }

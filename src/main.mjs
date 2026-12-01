@@ -36,8 +36,9 @@ import { conversationMarkdown } from './assistantConversationMarkdown.mjs';
 import { createLocalModels } from './localModels.mjs';
 import { ollamaDownloadPage } from './suggestedLocalModels.mjs';
 import { alternativesPrompt, createRemoteAIProviders } from './aiRemoteProviders.mjs';
-import { openIndexedResult } from './indexedResultReader.mjs';
-import { defaultPlaybackSampleLimit, rendererResultProjection, resultSignalSeries } from './resultSession.mjs';
+import { ColumnCache } from './columnCache.mjs';
+import { openResult } from './resultFile.mjs';
+import { defaultPlaybackSampleLimit, rendererResultProjection } from './resultSession.mjs';
 import { createProviderToolchainStore, providerExecutionModes } from './providerToolchainStore.mjs';
 import { createGpuCrashWatch, softwareRenderingArgument, softwareRenderingRelaunch, softwareRenderingSwitches } from './softwareRendering.mjs';
 import { installSource } from './updateCheck.mjs';
@@ -223,6 +224,8 @@ const pendingWindowOpens = new WeakMap();
 const addonRegistry = new Map();
 const activeEngineJobs = new Map();
 const completedEngineResults = new Map();
+// The numbers read from all of their files, kept while there is room: for the whole app, however many results are open.
+const resultColumns = new ColumnCache(Math.min(256 * 1024 * 1024, totalmem() / 8));
 const activeAIRequests = new Map();
 const activeAIOperations = new Set();
 const activeValidationOperations = new Set();
@@ -1195,7 +1198,7 @@ async function createEmbeddedResultSession(resultBytes, branchMetadata = {}) {
     const path = join(directory, 'result.bin');
     try {
         await writeFile(path, resultBytes);
-        const reader = await openIndexedResult(path);
+        const reader = await openResult(path, { cache: resultColumns });
         const fullResult = {
             ...reader.metadata,
             samples: await reader.readSamples({ maximumSamples: defaultPlaybackSampleLimit })
@@ -4436,7 +4439,7 @@ ipcMain.handle('engineStart', async (event, content, configuration) => {
         if (updateTimer) clearTimeout(updateTimer);
         updateTimer = null;
         latestUpdate = null;
-        const reader = await openIndexedResult(execution.resultPath);
+        const reader = await openResult(execution.resultPath, { cache: resultColumns });
         completedEngineResults.set(execution.jobId, { result, reader, cleanup: execution.cleanup, path: execution.resultPath });
         updateVisualizerResult(projectWindow, execution.jobId, result);
         if (!owner.isDestroyed()) owner.send('engineRunComplete', {
@@ -4485,24 +4488,20 @@ ipcMain.handle('engineCancel', async (event, jobId) => {
 
 ipcMain.handle('engineReadResultSeries', async (event, jobId, signalIds, options) => {
     if (!senderIsProjectWindow(event)) return [];
-    const stored = completedEngineResults.get(jobId);
-    if (!stored) return [];
-    const result = {
-        ...stored.reader.metadata,
-        samples: await stored.reader.readSamples({
-            startTime: options?.startTime,
-            endTime: options?.endTime,
-            maximumSamples: options?.maxPoints
-        })
-    };
-    return resultSignalSeries(result, signalIds, options);
+    return await completedEngineResults.get(jobId)?.reader.readSeries(signalIds, options ?? {}) ?? [];
+});
+
+// The same of what relationships and nodes' own terms added (result.parts), by their places there.
+ipcMain.handle('engineReadResultPartSeries', async (event, jobId, parts, options) => {
+    if (!senderIsProjectWindow(event)) return [];
+    return await completedEngineResults.get(jobId)?.reader.readPartSeries(parts, options ?? {}) ?? [];
 });
 
 ipcMain.handle('engineReadResultSample', async (event, jobId, time) => {
     if (!senderIsProjectWindow(event)) return null;
     const stored = completedEngineResults.get(jobId);
     if (!stored) return null;
-    return structuredClone(await stored.reader.readNearestSample(Number(time)));
+    return stored.reader.readNearestSample(Number(time));
 });
 
 // The checkpoint nearest a time, read from the result's file: a fork starts from it.

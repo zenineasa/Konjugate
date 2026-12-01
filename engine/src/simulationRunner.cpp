@@ -1029,6 +1029,8 @@ public:
     void refreshRunControl(bool force = false);
     void captureBoundary();
     void writeResult(const std::string& lifecycle, double simulationTime, bool completeSnapshot = false);
+    // A run that failed: what a growing result has is ended whole, at its last sample.
+    void endFailed();
     void settleIfParametersChanged();
     // Runs the update phase (applyUpdates) on `states` at `time`. A ring that did not settle within its limit is a finding
     // (ringDidNotSettle), one per ring however many steps it fails in, and is said once on standard error.
@@ -1979,6 +1981,15 @@ void Simulation::writeResult(const std::string& lifecycle, double simulationTime
         return;
     }
     writeSnapshot(outputPath, resultHeader(lifecycle, simulationTime, completeSnapshot, 2), completeSnapshot);
+}
+
+void Simulation::endFailed() {
+    if (!growing || samples.empty()) return;
+    try {
+        writeResult("stopped", samples.back().time, true);
+    } catch (const std::exception&) {
+        // That this could not be done is not what went wrong.
+    }
 }
 
 // What a result says besides its samples and checkpoints.
@@ -3244,13 +3255,9 @@ void Simulation::serveSession() {
 
 }
 
-void runSimulation(const boost::property_tree::ptree& document,
-                   const boost::property_tree::ptree& configuration,
-                   const std::filesystem::path& outputPath,
-                   std::istream* controlStream,
-                   std::ostream* eventStream,
-                   std::shared_ptr<const ExecutionPlan> plan) {
-    Simulation simulation(document, configuration, outputPath, controlStream, eventStream, std::move(plan));
+namespace {
+
+void runToEnd(Simulation& simulation) {
     simulation.writeResult("running", simulation.startTime);
     simulation.lastPublishedAt = std::chrono::steady_clock::now();
     const auto steps = simulation.steps;
@@ -3292,6 +3299,22 @@ void runSimulation(const boost::property_tree::ptree& document,
     }
 }
 
+}
+
+void runSimulation(const boost::property_tree::ptree& document,
+                   const boost::property_tree::ptree& configuration,
+                   const std::filesystem::path& outputPath,
+                   std::istream* controlStream,
+                   std::ostream* eventStream,
+                   std::shared_ptr<const ExecutionPlan> plan) {
+    Simulation simulation(document, configuration, outputPath, controlStream, eventStream, std::move(plan));
+    try {
+        runToEnd(simulation);
+    } catch (...) {
+        simulation.endFailed();
+        throw;
+    }
+}
 
 void runSession(const boost::property_tree::ptree& document,
                 const boost::property_tree::ptree& configuration,

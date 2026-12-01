@@ -38,6 +38,7 @@ import { ollamaDownloadPage } from './suggestedLocalModels.mjs';
 import { alternativesPrompt, createRemoteAIProviders } from './aiRemoteProviders.mjs';
 import { ColumnCache } from './columnCache.mjs';
 import { openResult } from './resultFile.mjs';
+import { readVisualizerSeries } from './visualizerSeries.mjs';
 import { defaultPlaybackSampleLimit, rendererResultProjection } from './resultSession.mjs';
 import { createProviderToolchainStore, providerExecutionModes } from './providerToolchainStore.mjs';
 import { createGpuCrashWatch, softwareRenderingArgument, softwareRenderingRelaunch, softwareRenderingSwitches } from './softwareRendering.mjs';
@@ -1456,7 +1457,7 @@ function updateVisualizerResult(projectWindow, jobId, result) {
     state.visualizerSession.samples = result.samples;
     state.visualizerSession.run = {
         ...state.visualizerSession.run,
-        sampleCount: result.samples.length,
+        sampleCount: result.sampleCount ?? result.samples.length,
         lifecycle: result.lifecycle,
         simulationTime: Number(result.simulationTime),
         availableResultTime: Number(result.availableResultTime),
@@ -1515,10 +1516,25 @@ ipcMain.handle('visualizerGetParameterChanges', (event) => {
     }));
 });
 
-ipcMain.handle('visualizerReadSeries', (event, { signalIds, options }) => {
+ipcMain.handle('visualizerReadSeries', async (event, { signalIds, options }) => {
     const projectWindow = projectWindowForAuxSender(event, 'analysisWindow');
     const state = projectWindow && projectWindowState.get(projectWindow);
     if (!state?.visualizerSession || !visualizerCan(state.visualizerManifest, 'results.read')) return [];
+    const { engineJobId, signals } = state.visualizerSession;
+    const job = activeEngineJobs.get(engineJobId);
+    try {
+        const completed = completedEngineResults.get(engineJobId)?.reader;
+        if (completed) return await readVisualizerSeries({ signals, reader: completed }, signalIds, options);
+        if (job) {
+            job.reader ??= openResult(job.resultPath, { cache: resultColumns });
+            const reader = await job.reader;
+            await reader.refresh();
+            return await readVisualizerSeries({ signals, reader, latest: job.latestResult?.samples }, signalIds, options);
+        }
+    } catch {
+        // A run that has barely begun has no file to read yet, and one that just ended may have closed it: what was last given is there.
+        if (job) job.reader = null;
+    }
     return readSignalSeries(state.visualizerSession, signalIds, options);
 });
 
@@ -4463,12 +4479,29 @@ ipcMain.handle('engineStart', async (event, content, configuration) => {
             jobId: execution.jobId,
             result: rendererResultProjection(result)
         });
-    }).catch((error) => {
+    }).catch(async (error) => {
         if (updateTimer) clearTimeout(updateTimer);
         console.error(`[Engine Error] Simulation job ${execution.jobId} failed:`, error.message || error);
-        execution.cleanup().catch(() => { });
-        if (!owner.isDestroyed()) owner.send('engineRunError', { jobId: execution.jobId, message: error.message });
-    }).finally(() => activeEngineJobs.delete(execution.jobId));
+        latestUpdate = null;
+        // What there is of it is kept as a stopped run's is, for the window to open or let go.
+        let partial = null;
+        try {
+            if (error.partial && !owner.isDestroyed()) {
+                const reader = await openResult(execution.resultPath, { cache: resultColumns });
+                completedEngineResults.set(execution.jobId, { result: error.partial, reader, cleanup: execution.cleanup, path: execution.resultPath });
+                updateVisualizerResult(projectWindow, execution.jobId, error.partial);
+                partial = rendererResultProjection(error.partial);
+            }
+        } catch (unreadable) {
+            console.error(`[Engine Error] What job ${execution.jobId} had could not be read:`, unreadable.message);
+        }
+        if (!partial) execution.cleanup().catch(() => { });
+        if (!owner.isDestroyed()) owner.send('engineRunError', { jobId: execution.jobId, message: error.message, partial });
+    }).finally(() => {
+        const job = activeEngineJobs.get(execution.jobId);
+        activeEngineJobs.delete(execution.jobId);
+        job?.reader?.then((reader) => reader.close()).catch(() => {});
+    });
     return { available: true, jobId: execution.jobId };
 });
 

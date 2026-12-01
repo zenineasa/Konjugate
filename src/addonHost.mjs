@@ -1,5 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
+import { thinnedSeries } from './signalEnvelope.mjs';
+
 export const visualizerApiVersion = 1;
 const addonIdPattern = /^[a-z][A-Za-z0-9]*(?:\.[a-z][A-Za-z0-9]*)+$/;
 const commandIdPattern = /^[a-z][A-Za-z0-9]*$/;
@@ -214,7 +216,7 @@ export function createVisualizerSession({ sessionId, projectName, result, nodes,
             name: result.configurationName,
             targetTime: Number(result.targetTime),
             outputInterval: Number(result.outputInterval),
-            sampleCount: result.samples.length,
+            sampleCount: result.sampleCount ?? result.samples.length,
             lifecycle: result.lifecycle ?? 'completed',
             simulationTime: Number(result.simulationTime ?? result.targetTime),
             availableResultTime: Number(result.availableResultTime ?? result.targetTime),
@@ -262,17 +264,17 @@ export function visualizerDataFromEntry(entry) {
     return { data: structuredClone(entry.data), savedAt: entry.savedAt ?? null, addonVersion: entry.addonVersion ?? null };
 }
 
-export function readSignalSeries(session, signalIds, { startTime = 0, endTime = Infinity, maxPoints = 4000 } = {}) {
+export function readSignalSeries(session, signalIds, { startTime = 0, endTime = Infinity, maxPoints = 4000, thinning = 'even' } = {}) {
     const requested = new Set(signalIds);
     const metadata = session.signals.filter((signal) => requested.has(signal.signalId));
     const samples = session.samples.filter((sample) => sample.time >= startTime && sample.time <= endTime);
     const stride = Math.max(1, Math.ceil(samples.length / Math.max(2, maxPoints)));
-    const selectedSamples = samples.filter((_sample, index) => index % stride === 0 || index === samples.length - 1);
-    return metadata.map((signal) => ({
-        ...signal,
-        samples: selectedSamples.flatMap((sample) => {
+    const selectedSamples = thinning === 'envelope' ? samples : samples.filter((_sample, index) => index % stride === 0 || index === samples.length - 1);
+    return metadata.map((signal) => {
+        const values = selectedSamples.flatMap((sample) => {
             const state = sample.states.find((candidate) => candidate.stateId === signal.signalId);
             return state ? [{ time: Number(sample.time), value: Number(state.value) }] : [];
-        })
-    }));
+        });
+        return { ...signal, samples: thinning === 'envelope' ? thinnedSeries(values, Math.max(2, maxPoints)) : values };
+    });
 }

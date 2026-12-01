@@ -135,3 +135,12 @@ test('a visualizer\'s data is kept as a versioned entry, and read back from one'
     assert.equal(visualizerDataFromEntry({ version: 1, window: {}, inputs: [] }), null);
     assert.throws(() => buildVisualizerDataEntry({ addon: { version: '1' }, data: 'x'.repeat(maximumVisualizerDataBytes) }), /at most 1 MB/);
 });
+
+test('a visualizer series asked for as an envelope keeps a spike of one sample', () => {
+    const session = {
+        signals: [{ signalId: 2, name: 'Spike' }],
+        samples: Array.from({ length: 200 }, (_, time) => ({ time, states: [{ stateId: 2, value: time === 101 ? 9 : 0 }] }))
+    };
+    const highest = (options) => Math.max(...readSignalSeries(session, [2], { maxPoints: 20, ...options })[0].samples.map(({ value }) => value));
+    assert.deepEqual([highest({}), highest({ thinning: 'envelope' })], [0, 9]);
+});

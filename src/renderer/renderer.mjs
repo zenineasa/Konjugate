@@ -10534,17 +10534,22 @@ $('#runLaunchDialog form').addEventListener('submit', async (event) => {
 });
 
 window.engine.onUpdate(({ jobId, result }) => applyLiveResult(jobId, result));
+// A run is over, and all of its result is in.
+function runResultIn(status) {
+    activeResultPersistedInProject = false;
+    documentController.setSupplementalDirty(true);
+    selectSuggestedPlaybackRate();
+    updateLiveResultControls();
+    $('#statusText').textContent = status;
+}
+
 window.engine.onComplete(({ jobId, result }) => {
     if (jobId !== activeEngineJobId) return;
     applyLiveResult(jobId, result);
     // A tutorial counts the runs whose record has a wave in it as they end, not when it next looks (a repeat can start at once).
     if (tour.active && (result?.interventions ?? activeResult?.interventions ?? []).some((change) => change.mode === 'waveform')) tutorialWaveformRuns.add(jobId);
     simulationRunning = false;
-    activeResultPersistedInProject = false;
-    documentController.setSupplementalDirty(true);
-    selectSuggestedPlaybackRate();
-    updateLiveResultControls();
-    $('#statusText').textContent = result.lifecycle === 'stopped' ? 'Simulation stopped · partial results retained' : 'Simulation complete';
+    runResultIn(result.lifecycle === 'stopped' ? 'Simulation stopped · partial results retained' : 'Simulation complete');
     updateOriginalComparison();
     releaseRunWaiters();
 });
@@ -10588,6 +10593,16 @@ async function showRunFailure(message) {
 function hideRunFailure() {
     nextRunFailure();
     $('#runFailurePanel').hidden = true;
+    offerFailedRun(null);
+}
+// What a run that failed had, { jobId, result }, to open from the panel; let go when it is not opened (the panel closed, a project
+// loaded, another run started). Held by its button, for the same reason as above.
+function offerFailedRun(offered) {
+    const open = $('#runFailureOpenResult');
+    if (open.offered) window.engine.releaseResult(open.offered.jobId).catch(() => {});
+    open.offered = offered;
+    open.hidden = !offered;
+    if (offered) open.textContent = `Open what there is, up to ${Number(offered.result.availableResultTime.toPrecision(6))} s`;
 }
 $('#closeRunFailurePanel').addEventListener('click', hideRunFailure);
 $('#runFailureOpenNode').addEventListener('click', (event) => {
@@ -10598,15 +10613,41 @@ $('#runFailureOpenNode').addEventListener('click', (event) => {
     openNodeEditor(definition);
 });
 
-window.engine.onError(({ jobId, message }) => {
-    if (jobId !== activeEngineJobId) return;
+$('#runFailureOpenResult').addEventListener('click', (event) => {
+    const { offered } = event.currentTarget;
+    if (!offered || activeResult || simulationRunning) return;
+    event.currentTarget.offered = null;
+    hideRunFailure();
+    activeEngineJobId = offered.jobId;
+    activateResult(offered.result);
+    runResultIn('Simulation failed · partial results retained');
+});
+
+window.engine.onError(({ jobId, message, partial }) => {
+    if (jobId !== activeEngineJobId) {
+        if (partial) window.engine.releaseResult(jobId).catch(() => {});
+        return;
+    }
     console.error(`[Simulation Error] Job ${jobId} failed:`, message);
+    // What there is of it: where its results are on screen already, they end there, as a stopped run's do; where none are, the model
+    // stays as it is to be put right, and they are offered.
+    const shown = Boolean(partial && activeResult);
+    if (shown) applyLiveResult(jobId, partial);
     simulationRunning = false;
-    updateLiveResultControls();
+    if (shown) runResultIn('Simulation failed · partial results retained');
+    else {
+        // A fork that has nothing to show leaves the run it was made from.
+        if (pendingFork) {
+            pendingFork = null;
+            activeEngineJobId = branches.get(activeBranchUuid)?.jobId ?? null;
+        }
+        updateLiveResultControls();
+        $('#statusText').textContent = 'Simulation failed';
+    }
     releaseRunWaiters();
-    $('#statusText').textContent = 'Simulation failed';
     $('#runButton').title = message;
     showRunFailure(message);
+    if (partial && !shown) offerFailedRun({ jobId, result: partial });
     if (!activeResult) {
         activeEngineJobId = null;
         $('#runButton').disabled = runButtonDisabled();

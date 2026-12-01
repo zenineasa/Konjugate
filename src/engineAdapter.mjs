@@ -524,7 +524,11 @@ export async function startEngineRun(content, configuration, options, { onUpdate
         const reader = await openResult(outputPath);
         try {
             const result = { ...reader.metadata, samples: await reader.readSamples({ maximumSamples: defaultPlaybackSampleLimit }) };
-            onUpdate?.(structuredClone(result));
+            // A run that ended without saying so stopped at its last sample.
+            if (!reader.complete && result.samples.length) {
+                const time = result.samples.at(-1).time;
+                Object.assign(result, { lifecycle: 'stopped', simulationTime: time, availableResultTime: time, snapshotMode: 'full' });
+            }
             return result;
         } finally {
             await reader.close();
@@ -545,7 +549,8 @@ export async function startEngineRun(content, configuration, options, { onUpdate
             while (polling) await new Promise((resolvePolling) => setTimeout(resolvePolling, 5));
             let result = null;
             try {
-                result = growing && code === 0 ? await readGrown() : await readSnapshot();
+                result = growing ? await readGrown() : await readSnapshot();
+                if (growing && code === 0) onUpdate?.(structuredClone(result));
             } catch (error) {
                 lastSnapshotError = error;
             }
@@ -559,7 +564,9 @@ export async function startEngineRun(content, configuration, options, { onUpdate
             } catch (error) {
                 failure = error;
             }
-            if (failure || !retainResult) {
+            // What a run that failed had of a growing result, for a caller that keeps results, which then cleans up.
+            if (failure && retainResult && growing && result?.samples?.length > 1) failure.partial = result;
+            if (failure && !failure.partial || !retainResult) {
                 try {
                     await cleanup();
                 } catch (error) {

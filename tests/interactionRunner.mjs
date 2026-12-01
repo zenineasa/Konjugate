@@ -12930,6 +12930,57 @@ class Heater(Node):
         assert.equal(await evaluate(window, `document.querySelector('#runFailurePanel').hidden`), true);
     });
 
+    // A run that fails part way has results up to there (docs/proposals/growingResults.md): offered on the panel where none were on
+    // screen yet, and left on screen, ended, where they were. dx/dt = x² from x = 1 is beyond every number soon after t = 1.
+    await run('a run that fails part way offers the results it had', async () => {
+        const square = {
+            format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], edges: [],
+            nodes: [{
+                id: 1, name: 'Square', position: [0, 0, 0], appearance: { type: 'primitive', shape: 'box', color: '#888888' },
+                states: [{ id: 2, name: 'X', symbol: 'x', initialValue: 1, unit: '' }],
+                sourceTerms: [{
+                    id: 3, state: 'x', expression: 'x*x', parameters: [],
+                    expressionModel: { latex: 'x \\cdot x', bindings: [{ kind: 'state', stateId: 2, symbol: 'x' }], output: { stateId: 2 }, mathJson: ['Multiply', 'x', 'x'] }
+                }]
+            }],
+            runConfigurations: [{ id: 9, name: 'Run', globalTimeStep: 0.01, outputInterval: 0.01, targetTime: 5 }], activeRunConfigurationId: 9
+        };
+        const value = (selector, property = 'textContent') => evaluate(window, `document.querySelector('${selector}').${property}`);
+        await evaluate(window, `window.__debugProject.load(${JSON.stringify(square)}, 'Square.kjt')`);
+        await waitFor(window, `document.querySelectorAll('.node-label-container').length === 1`, 'The model did not load.');
+        await openRunDialog(window);
+        await evaluate(window, `document.querySelector('#startRun').click()`);
+        await waitFor(window, `!document.querySelector('#runFailurePanel').hidden`, 'The reason the run stopped was not shown.', 60000);
+        // (A machine that was slow to run it has its results on screen already.)
+        if (await value('#resultTransport', 'hidden')) {
+            assert.equal(await value('#statusText'), 'Simulation failed');
+            assert.match(await value('#runFailureOpenResult'), /^Open what there is, up to 1\.\d+ s$/);
+            await evaluate(window, `document.querySelector('#runFailureOpenResult').click()`);
+        }
+        await waitFor(window, `!document.querySelector('#resultTransport').hidden`, 'The results were not opened.');
+        assert.equal(await value('#runFailurePanel', 'hidden'), await value('#runFailureOpenResult', 'hidden'));
+        assert.equal(await value('#statusText'), 'Simulation failed · partial results retained');
+        const read = await evaluate(window, `(async () => { const { samples } = (await window.engine.readResultSeries(window.__debugResults.jobId(), [2], { startTime: 0, endTime: Infinity, maxPoints: Infinity }))[0]; return { count: samples.length, last: samples.at(-1) }; })()`);
+        assert.ok(read.count > 100 && read.count < 200 && read.last.value > 10, `Read from its file: ${JSON.stringify(read)}.`);
+        await evaluate(window, `document.querySelector('#closeRunFailurePanel').click()`);
+        // Again, with its results on screen before it fails: they end there, and nothing is offered.
+        await evaluate(window, `window.__debugProject.load(${JSON.stringify(square)}, 'Square.kjt')`);
+        await waitFor(window, `document.querySelector('#resultTransport').hidden`, 'The results were not closed.');
+        await openRunDialog(window);
+        await evaluate(window, `document.querySelector('#runOnlineMode').checked = true; document.querySelector('#runOnlineMode').dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('#startRunPaused').click()`);
+        await waitFor(window, `!document.querySelector('#resultTransport').hidden`, 'The held run was not shown.', 60000);
+        await evaluate(window, `window.__debugRun.advanceTo(0.5)`);
+        await evaluate(window, `window.engine.setExecutionState(window.__debugResults.jobId(), 'running')`);
+        await waitFor(window, `!document.querySelector('#runFailurePanel').hidden`, 'The reason the run stopped was not shown.', 60000);
+        assert.equal(await value('#runFailureOpenResult', 'hidden'), true);
+        assert.equal(await value('#statusText'), 'Simulation failed · partial results retained');
+        const whole = await evaluate(window, `(async () => (await window.engine.readResultSeries(window.__debugResults.jobId(), [2], { startTime: 0, endTime: Infinity, maxPoints: Infinity }))[0].samples.length)()`);
+        assert.equal(whole, read.count);
+        await evaluate(window, `document.querySelector('#closeRunFailurePanel').click()`);
+        assert.equal(await value('#resultTransport', 'hidden'), false, 'Closing the panel leaves the results.');
+        await evaluate(window, `window.__debugProject.load(${JSON.stringify(square)}, 'Square.kjt')`);
+    }, { skip: !driver.capabilities.forks && 'the web engine writes its result when the run ends' });
+
     // An imported FMU that refuses a value is named by its node, with the value the input started from: the Reference FMU
     // Feedthrough refuses 0 for its enumeration input (its own start is 1), the failure the FMU round-trip walk met.
     await run('an FMU that refuses a value says which node, which input and the value it started from', async () => {

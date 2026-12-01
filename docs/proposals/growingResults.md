@@ -86,7 +86,7 @@ One adapter, for the canvas, the result plots, the twin's window and the add-ons
 - It is a reader of a file, whether it is finished, growing or cut short. A store of another kind (a lab's database, say) can be put behind the same calls.
 - **One cache for the whole app**, of decoded columns, 256 MB to start with (decision 2), whichever results are open. What has not been used longest goes first.
 - **Reading and decoding are off the main process.**
-- **Add-ons** have `read` in place of what they are given today, which keeps working. **Other programs** get a small reader in Python, read only, after the adapter has settled. The frames are not a promise; the calls are.
+- **Add-ons** have `read` in place of what they are given today, which keeps working. The frames are not a promise; the calls are.
 
 ## Inside a `.kjt`
 
@@ -165,7 +165,7 @@ What turned out otherwise than designed:
 
 **The twin's record** ([twinRecord.mjs](../../src/twinRecord.mjs), step 6): streams in the same file, each a signal's readings or the model's line. What turned out otherwise than designed: a move's state goes to the engine from the app, which has it from the engine's own answer; a reading that comes out of order is kept in memory (at most 20,000 a signal) and put in its place when read, since a stream's times only go forward; what is not yet known to be in the file is kept until it is, and given to the next engine when one dies; the model's line may lose its last sixteen moves or twenty seconds then; a record that cannot be written ends, and the twin runs on.
 
-Left as it was: what add-ons are given (step 7), playback, which asks for the samples themselves, and a plot zoomed into, which shows the stretches of the whole run and is not read again.
+Left as it was: playback, which asks for the samples themselves, and a plot zoomed into, which shows the stretches of the whole run and is not read again.
 
 Step 5 built forking, extending and saving on it, for the desktop app's window.
 
@@ -175,9 +175,9 @@ Step 5 built forking, extending and saving on it, for the desktop app's window.
 2. **The app stops loading every checkpoint** (built), with version 2 as it is: they are read from the file when a fork asks. With 100 states, what the app holds after 12 hours' samples went from 754 MB (the result and its reader) to 33 MB, its peak from 1,579 to 394 MB, and the run's time from 4.9 to 1.1 s; after a day's samples it holds 32 MB. With 3 states and 7 days it holds 1 MB, where it held 310 MB before the reader's share, and some 20 bytes a sample beside that, for where each checkpoint is.
 3. **The writer and the reader of version 3** (built), for a run whose configuration asks for it, compared with version 2 bit for bit ([What was built](#what-was-built)).
 4. **The adapter**, the one cache, and the result plots on it, spikes and all (built, for node and relationship plots, on the desktop and the web).
-5. **Saving, opening, extending, forking, tuning and the web**, and version 2 no longer written by a run. Built for runs in the desktop app's window, with saving by `konjugateEngine convert`: 100 states and 86,400 samples, run and opened, in 1.26 s where it was 2.59 s, the engine at 39 MB where it was 627 MB and the app at 353 MB at its peak where it was 502 MB; preparing them for saving takes 0.6 s and 19 MB. Left as version 2, since they hold no long run open: the command line, launcher add-ons, tuning, the stability check and the web edition. Not built: offering what a crash left (decision 5).
+5. **Saving, opening, extending, forking, tuning and the web**, and version 2 no longer written by a run. Built for runs in the desktop app's window, with saving by `konjugateEngine convert`: 100 states and 86,400 samples, run and opened, in 1.26 s where it was 2.59 s, the engine at 39 MB where it was 627 MB and the app at 353 MB at its peak where it was 502 MB; preparing them for saving takes 0.6 s and 19 MB. Left as version 2, since they hold no long run open: the command line, launcher add-ons, tuning, the stability check and the web edition. A run that fails, or whose engine is killed, keeps what it had: ended as a stopped run where its results are on screen, and offered on the panel that says why it failed where they are not; so a run that is extended and then fails keeps its earlier part. Not built: offering, at the next start, what the app itself left when it crashed (decision 5), which needs the model as the person had it beside the result.
 6. **The twin's record.** Built: the readings and the model's line, one file for each engine, read back to be drawn ([What was built](#what-was-built)). And each move's starting state and what it set, which a reading that comes late is applied from. Not yet recorded: jumps, trends and bands, and the memory and provider states of models that have them.
-7. **Add-ons, then the Python reader.**
+7. **Add-ons.** Built: an add-on's `readSeries` reads the file, whole or a stretch of it in full, while the run goes as well; thinned evenly unless it asks for an envelope, since an add-on may draw one signal against another by their places ([Add-on development](../addonDevelopment.md)). Not built: `at` and `checkpoint` for add-ons.
 
 ## Tests
 
@@ -202,6 +202,7 @@ Step 5 built forking, extending and saving on it, for the desktop app's window.
 - **Memory first, and the disk past some size.** Two ways of holding a run, a change from one to the other in the middle of it, and the crash still losing a short one. The operating system already keeps a small file in memory.
 - **The app writing a twin's record.** A second writer of the format, in another language.
 - **Parquet, HDF5 and the like**: made to be written at once or with a large library, and not read while they grow. A conversion to one is a good export.
+- **A reader for other programs, in Python.** The format written down once more, in another language, outside the adapter and copied where it cannot be kept up to date. Results go out as CSV, and an export by the engine, with its own reader, can be had should someone need one.
 
 ## Not part of this
 

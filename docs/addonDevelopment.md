@@ -254,6 +254,11 @@ const series = await window.konjugateVisualizer.readSeries(
 
 All options are optional. The defaults are the entire run and at most 4,000 requested points. The host may downsample before crossing the process boundary. The first and last retained samples in the requested range are preserved when possible.
 
+The series are read from the result's file, so a narrower `startTime` to `endTime` gives more detail, down to every sample, however long the run is. Where a range has more samples than `maxPoints`, `thinning` says how they are chosen:
+
+- `'even'` (the default): every so many samples, the same ones for every signal, so one signal can be drawn against another. A spike between two of them is missed.
+- `'envelope'`: the lowest and the highest of each stretch, for drawing a signal against time. A spike of a single sample is kept. Each signal has times of its own.
+
 Each returned series repeats its signal metadata and adds:
 
 ```text
@@ -262,7 +267,7 @@ samples: [{ time: Number, value: Number }, ...]
 
 An add-on should request only the signals and resolution it can display. Do not assume all runs fit comfortably in renderer memory.
 
-During a live run, `readSeries()` returns the complete samples currently published by the engine. Re-request only the visible series after `onSamplesAvailable`; the event intentionally does not push the potentially large sample payload across the bridge.
+During a live run, `readSeries()` returns the run so far, up to the latest samples published by the engine. Re-request only the visible series after `onSamplesAvailable`; the event intentionally does not push the potentially large sample payload across the bridge.
 
 ### `seek(time)`
 

@@ -22,11 +22,12 @@ export function nearestRow(times, time) {
 }
 
 // [{ signalId, samples: [{ time, value }] }] for each signal asked for, between two times: as they are when there are no more than
-// `maxPoints`, and else thinned to that many, each stretch's lowest and highest kept. `signalIds` are the ids of the source's columns, the
+// `maxPoints`, and else thinned to that many, each stretch's lowest and highest kept, or, `thinning: 'even'`, every so many of them, the same
+// for every signal, and the last. `signalIds` are the ids of the source's columns, the
 // first of them column `firstColumn`. `source`: { sampleAt(time, after), columns(columns, from, to, visit(place, sample, time, value)) }, and,
 // for a source that has them ready, { stretchOf(each), stretches(columns, from, to, each, take(place, sample, startTime, endTime, low, high)) },
 // the first giving how many samples to a stretch, no fewer than `each`, it has.
-export async function readSeriesFrom(source, ids, signalIds, { startTime = 0, endTime = Infinity, maxPoints = 4000 } = {}, firstColumn = 0) {
+export async function readSeriesFrom(source, ids, signalIds, { startTime = 0, endTime = Infinity, maxPoints = 4000, thinning = 'envelope' } = {}, firstColumn = 0) {
     const asked = signalIds.map(Number);
     const series = asked.map((signalId) => ({ signalId, samples: [] }));
     const places = asked.map((signalId, place) => ({ place, column: ids.indexOf(signalId) })).filter(({ column }) => column >= 0);
@@ -37,6 +38,13 @@ export async function readSeriesFrom(source, ids, signalIds, { startTime = 0, en
     const points = Math.max(2, maxPoints);
     if (to - from <= points) {
         await source.columns(columns, from, to, (place, _sample, time, value) => series[places[place].place].samples.push({ time, value }));
+        return series;
+    }
+    if (thinning === 'even') {
+        const stride = Math.ceil((to - from) / points);
+        await source.columns(columns, from, to, (place, sample, time, value) => {
+            if ((sample - from) % stride === 0 || sample === to - 1) series[places[place].place].samples.push({ time, value });
+        });
         return series;
     }
     const enough = samplesToAStretch(to - from, points);

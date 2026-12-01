@@ -7,8 +7,10 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <iomanip>
 #include <limits>
 #include <map>
+#include <sstream>
 #include <stdexcept>
 
 namespace konjugate {
@@ -473,12 +475,29 @@ void convertToVersion2(const std::filesystem::path& from, const std::filesystem:
     const auto read = [&](const ResultSampleVisitor& visit) {
         return readGrowingResult(from, [&](const protocol::ResultRunHeader& found) { header = found; }, visit);
     };
-    const auto note = read([](auto&&...) {}).note;
+    double lastTime = 0;
+    const auto found = read([&](std::uint64_t, double time, auto&&...) { lastTime = time; });
+    const auto& note = found.note;
     protocol::ResultFile beginning;
     beginning.set_result_version(2);
     auto metadata = std::string(note.metadata_json());
     const std::string version = "\"resultVersion\":3";
     if (const auto at = metadata.find(version); at != std::string::npos) metadata.replace(at, version.size(), "\"resultVersion\":2");
+    // A run that ended without saying so stopped at its last sample.
+    if (!found.complete) {
+        std::ostringstream time;
+        time << std::setprecision(17) << lastTime;
+        const auto say = [&](const std::string& key, const std::string& value) {
+            const auto at = metadata.find(key);
+            if (at == std::string::npos) return;
+            const auto from = at + key.size();
+            metadata.replace(from, metadata.find_first_of(",}", from) - from, value);
+        };
+        say("\"lifecycle\":", "\"stopped\"");
+        say("\"simulationTime\":", time.str());
+        say("\"availableResultTime\":", time.str());
+        say("\"snapshotMode\":", "\"full\"");
+    }
     beginning.set_metadata_json(metadata);
     *beginning.mutable_state_table() = header.state_table();
     write(beginning.SerializeAsString());

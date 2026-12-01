@@ -289,6 +289,43 @@ try {
         await writeFile(join(directory, 'torn.bin'), 'KJR\x03torn');
         await assert.rejects(resultForProject(join(directory, 'torn.bin'), engineOptions), /could not be prepared for saving: .*header that cannot be read/);
         await execution.cleanup();
+
+        // One that fails part way (x' = x²) has its results up to there: in a file that is whole, with the reason it failed.
+        const square = {
+            format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], edges: [],
+            nodes: [{
+                id: 1, name: 'Square', position: [0, 0, 0], states: [{ id: 2, name: 'X', symbol: 'x', initialValue: 1, unit: '' }],
+                sourceTerms: [{
+                    id: 3, state: 'x', expression: 'x*x', parameters: [],
+                    expressionModel: { latex: 'x x', bindings: [{ kind: 'state', stateId: 2, symbol: 'x' }], output: { stateId: 2 }, mathJson: ['Multiply', 'x', 'x'] }
+                }]
+            }]
+        };
+        const failing = await startEngineRun(JSON.stringify(square), { name: 'Run', globalTimeStep: 0.01, outputInterval: 0.01, targetTime: 5 }, engineOptions, { retainResult: true, growing: true, onUpdate() {} });
+        const failed = await failing.completion.then(() => null, (error) => error);
+        assert.match(failed.message, /non-finite/);
+        const { partial } = failed;
+        const failedReader = await openGrowingResult(failing.resultPath);
+        assert.equal(failedReader.complete, true);
+        assert.deepEqual([partial.lifecycle, partial.sampleCount], ['stopped', failedReader.metadata.sampleCount]);
+        assert.ok(partial.sampleCount > 100 && partial.availableResultTime > 1 && partial.availableResultTime < 2);
+        assert.deepEqual([partial.samples.at(-1).time, partial.checkpoints[0].time], [partial.availableResultTime, partial.availableResultTime]);
+        await failedReader.close();
+        assert.equal(decodeResultFile(await resultForProject(failing.resultPath, engineOptions)).samples.length, partial.sampleCount);
+        await failing.cleanup();
+
+        // So has one whose engine was killed; and one that failed before it had any has nothing.
+        const doomed = await startEngineRun(JSON.stringify(tank), { name: 'Run', globalTimeStep: 1, outputInterval: 1, targetTime: 1e9 }, engineOptions, { retainResult: true, growing: true, onUpdate() {} });
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        doomed.cancel();
+        const cut = (await doomed.completion.then(() => null, (error) => error)).partial;
+        assert.equal(cut.lifecycle, 'stopped');
+        assert.ok(cut.sampleCount > 1000 && cut.availableResultTime === cut.sampleCount - 1 && cut.samples.length === 4000);
+        const keptCut = decodeResultFile(await resultForProject(doomed.resultPath, engineOptions), { maximumSamples: 4000 });
+        assert.deepEqual([keptCut.lifecycle, keptCut.availableResultTime, keptCut.sampleCount, keptCut.samples.at(-1).time], ['stopped', cut.availableResultTime, cut.sampleCount, cut.availableResultTime]);
+        await doomed.cleanup();
+        const none = await startEngineRun('{}', { name: 'Run', globalTimeStep: 1, outputInterval: 1, targetTime: 5 }, engineOptions, { retainResult: true, growing: true, onUpdate() {} });
+        assert.equal((await none.completion.then(() => null, (error) => error)).partial, undefined);
     }
 
     // ---- Memory ----

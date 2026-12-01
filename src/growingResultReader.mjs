@@ -282,6 +282,7 @@ export async function openGrowingResult(path, { cache = new ColumnCache(64 * 102
                 return { sampleCount: sampleCountOf(blocks), startTime: blocks[0]?.startTime ?? null, endTime: blocks.at(-1)?.endTime ?? null };
             },
             get complete() { return complete; },
+            get endTime() { return blocks.at(-1)?.endTime ?? null; },
             get metadata() {
                 return {
                     ...note.metadata,
@@ -294,10 +295,9 @@ export async function openGrowingResult(path, { cache = new ColumnCache(64 * 102
                 };
             },
             // Takes in what has been written since.
-            async refresh() {
-                if (complete) return;
-                await scan();
-                lastCheckpoint = await reader.readCheckpoint(Infinity);
+            refresh() {
+                refreshing ??= takeNew().finally(() => { refreshing = null; });
+                return refreshing;
             },
             async readSamples({ startTime = -Infinity, endTime = Infinity, maximumSamples = Infinity } = {}) {
                 const from = await sampleAt(startTime);
@@ -354,6 +354,13 @@ export async function openGrowingResult(path, { cache = new ColumnCache(64 * 102
                 extraCache.clear();
                 await handle.close();
             }
+        };
+        // (One at a time: two would take in the same frames.)
+        let refreshing = null;
+        const takeNew = async () => {
+            if (complete) return;
+            await scan();
+            lastCheckpoint = await reader.readCheckpoint(Infinity);
         };
         let lastCheckpoint = await reader.readCheckpoint(Infinity);
         return reader;

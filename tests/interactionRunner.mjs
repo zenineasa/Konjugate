@@ -8290,6 +8290,26 @@ export async function runInteractionTests(driver) {
         // The recent span again: nothing of the record is needed.
         await evaluate(twin, `(() => { const span = document.querySelector('#timeSpan'); span.value = '900'; span.dispatchEvent(new Event('change')); })()`);
         await waitFor(twin, `${measured}.x[0] > 3`, 'The last quarter of an hour was not drawn.');
+        // The shortest stretch, a move, is a sliver of three and a half hours: the bar shows the record only so far back that the stretch
+        // is a fortieth of it (the gap between the start's handle and now), and says how much lies before; Everything shows it whole.
+        const bar = `({ said: document.querySelector('#timeBarExtent').textContent, gap: parseFloat(document.querySelector('#timeBarNow').style.left) - parseFloat(document.querySelector('#timeBarStart').style.left), before: document.querySelector('#timeBarTrack').classList.contains('before') })`;
+        await evaluate(twin, `document.querySelector('#timeBarStart').dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }))`);
+        await waitFor(twin, `/^20 s shown · .* before$/.test(document.querySelector('#timeBarExtent').textContent)`, 'The bar did not show part of the long record.');
+        const zoomed = await evaluate(twin, bar);
+        assert.ok(zoomed.before && zoomed.gap > 2 && zoomed.gap < 3.5, `What is shown is a fortieth of the bar: ${JSON.stringify(zoomed)}.`);
+        await evaluate(twin, `document.querySelector('#timeBarStart').dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))`);
+        await waitFor(twin, `/ · record 3[.][0-9]+ h$/.test(document.querySelector('#timeBarExtent').textContent)`, 'Everything did not show the record whole.');
+        assert.equal((await evaluate(twin, bar)).before, false);
+        await evaluate(twin, `(() => { const span = document.querySelector('#timeSpan'); span.value = '900'; span.dispatchEvent(new Event('change')); })()`);
+        // The bar's now is under the plots' now while following, and the axis is as wide as the strips.
+        const offsets = `(() => {
+            const twin = window.__debugTwinWindow.twin();
+            const at = (plot) => plot.getBoundingClientRect().left + plot._fullLayout._size.l + plot._fullLayout.xaxis.l2p(twin.cycles.at(-1).now / twin.shownTime.divisor);
+            const head = document.querySelector('#timeBarNow').getBoundingClientRect();
+            const axis = at(document.querySelector('#timeAxis'));
+            return [Math.abs(head.left + head.width / 2 - axis), Math.abs(at(document.querySelector('#tiles .tile .plot')) - axis)];
+        })()`;
+        await waitFor(twin, `${offsets}.every((offset) => offset < 1.5)`, 'The bar is not under the plots\' now.').catch(async (error) => { throw new Error(`${error.message} ${JSON.stringify(await evaluate(twin, offsets))}`); });
         // How late a reading may come and still be applied: the engineer's, kept with the setup.
         await evaluate(twin, `document.querySelector('#engineerToggle').click()`);
         assert.deepEqual(await evaluate(twin, `[document.querySelector('#lateMode').value, document.querySelector('#lateAmountField').hidden]`), ['automatic', true]);

@@ -516,10 +516,12 @@ input[type="number"] { font-variant-numeric: tabular-nums; }
 /* ---- The time bar ------------------------------------------------------------------------------------------------------------- */
 /* The time bar, in the project window's results bar's parts (interface.css): docked under the strips, not floating over them. */
 .timeBar { flex: none; display: flex; flex-direction: column; gap: 7px; margin: 2px 8px 6px 11px; padding: 9px 13px; color: #8da2ad; background: rgb(9 18 26 / 94%); border: 1px solid rgb(255 255 255 / 8%); border-radius: 12px; box-shadow: 0 0 0 1px rgb(255 255 255 / 4%) inset; user-select: none; }
-.timeBarTier { display: flex; align-items: center; gap: 10px; padding: 2px 4px 6px; border-bottom: 1px solid rgb(255 255 255 / 6%); }
-.timeBarTime { flex: 0 0 auto; min-width: 72px; color: #e0ecf2; text-align: right; }
-.timeBarExtent { flex: 0 0 auto; min-width: 150px; color: #6d8694; font-size: 10px; font-weight: 500; }
-.timeBarTrack { position: relative; flex: 1; height: 22px; margin: 0 7px; touch-action: none; cursor: pointer; }
+/* The bar, from the plots' left edge to their right (--plot-left, --plot-width, set from the axis above by room.mjs, alignToPlots). */
+.timeBarTier { position: relative; height: 30px; padding-bottom: 6px; border-bottom: 1px solid rgb(255 255 255 / 6%); --plot-left: 64px; --plot-width: calc(100% - 80px); }
+.timeBarTrack { position: absolute; top: 4px; left: var(--plot-left); width: var(--plot-width); height: 22px; touch-action: none; cursor: pointer; }
+.timeBarTime { color: #e0ecf2; }
+.timeBarExtent { color: #6d8694; font-size: 10px; font-weight: 500; }
+.timeBarReadouts { display: flex; gap: 12px; align-items: baseline; }
 .timeBarRail { position: absolute; top: 50%; left: 0; right: 0; transform: translateY(-50%); overflow: hidden; pointer-events: none; }
 .timeBarFill { position: absolute; top: 0; bottom: 0; left: 0; background: #42c9bc; }
 .timeBarForecast { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(90deg, rgb(66 201 188 / 55%) 0 4px, transparent 4px 7px); }
@@ -531,13 +533,15 @@ input[type="number"] { font-variant-numeric: tabular-nums; }
 .timeBarMarks i.unmoved { top: 2px; bottom: 2px; background: rgb(0 0 0 / 35%); }
 .timeBarShown { position: absolute; top: 50%; height: 14px; transform: translateY(-50%); background: rgb(66 201 188 / 14%); border: 1px solid rgb(66 201 188 / 45%); border-radius: 4px; cursor: grab; }
 .timeBarShown:active { cursor: grabbing; }
-.timeBarNow { position: absolute; top: 50%; height: 12px; width: 0; transform: translateY(-50%); border-left: 2px solid #e0ecf2; pointer-events: none; }
+/* Now, under the plots' now: where the record ends and the forecast begins, the bar's scale changing there. */
+.timeBarNow { position: absolute; top: 50%; height: 18px; width: 0; transform: translateY(-50%); border-left: 2px solid #e0ecf2; pointer-events: none; }
 .timeBarHandle { position: absolute; top: 50%; margin: -7px 0 0 -7px; box-sizing: border-box; }
 .timeBarHandle:focus-visible { outline: none; box-shadow: 0 0 0 4px rgb(66 201 188 / 35%), 0 0 8px rgb(66 201 188 / 70%); }
 /* Each handle's time, said while it is pointed at, reached or dragged. */
 .timeBarHandle span { position: absolute; bottom: calc(100% + 7px); left: 50%; padding: 2px 6px; transform: translateX(-50%); color: #e0ecf2; background: #16242e; border: 1px solid #263744; border-radius: 4px; font: 500 10px ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; pointer-events: none; visibility: hidden; }
 .timeBarHandle:is(:hover, :focus-visible, :active) span { visibility: visible; }
 .timeBarControls { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.timeBarControls .timeBarReadouts { flex: 1; justify-content: center; }
 .timeBarMode.back { color: #f1b97e; background: rgb(237 159 82 / 10%); border-color: rgb(237 159 82 / 28%); }
 .timeBarLengths .transportButton { width: auto; padding: 0 8px; }
 .timeBarLengths .transportButton[aria-pressed="true"] { color: #5ce3d6; background: rgb(66 201 188 / 12%); border-color: rgb(66 201 188 / 32%); }
@@ -583,3 +587,6 @@ input[type="number"] { font-variant-numeric: tabular-nums; }
 .followNear { display: flex; gap: 10px; align-items: center; margin: 0 0 8px; padding: 6px 6px 6px 10px; color: var(--accent-bright); background: rgb(66 201 188 / 10%); border: 1px solid rgb(66 201 188 / 28%); border-radius: 6px; }
 .followNear[hidden] { display: none; }
 .followNear span { flex: 1; }
+
+/* The time bar showing part of a long record (room.mjs, barScale): its rail fades at its left end, where the record goes on past it. */
+.timeBarTrack.before :is(.timeBarRail, .timeBarMarks) { -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 18px); mask-image: linear-gradient(90deg, transparent 0, #000 18px); }

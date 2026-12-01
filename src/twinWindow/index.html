@@ -259,9 +259,9 @@
                      the start shows more of the past or less; dragging the end looks back, move by move; dragging between moves both. The
                      slider of moves and the menu of lengths behind it are kept, hidden, as the controls it sets. -->
                 <div id="timeBar" class="timeBar">
-                    <!-- Tier 1, as the project window's results bar: the time looked at, the record's rail, and what is shown of it. -->
-                    <div class="timeBarTier">
-                        <output id="timeBarTime" class="transportReadout timeBarTime" aria-label="The time looked at">—</output>
+                    <!-- As wide as the plots, its now under theirs (room.mjs, barScale): right of now the forecast at the plots' own scale,
+                         left of it the record up to now, squeezed, with the stretch shown on it and a handle at each end. -->
+                    <div id="timeBarTier" class="timeBarTier">
                         <div id="timeBarTrack" class="timeBarTrack">
                             <div class="transportRail timeBarRail" aria-hidden="true">
                                 <div id="timeBarFill" class="timeBarFill"></div>
@@ -269,16 +269,19 @@
                             </div>
                             <div id="timeBarMarks" class="timeBarMarks" aria-hidden="true"></div>
                             <div id="timeBarShown" class="timeBarShown" title="Drag to move what is shown, keeping its length"></div>
-                            <div id="timeBarNow" class="timeBarNow" aria-hidden="true"></div>
+                            <div id="timeBarNow" class="timeBarNow" aria-hidden="true" title="Now"></div>
                             <div id="timeBarStart" class="transportThumb timeBarHandle start" role="slider" tabindex="0" aria-label="Start of what is shown"><span></span></div>
                             <div id="timeBarEnd" class="transportThumb timeBarHandle end" role="slider" tabindex="0" aria-label="End of what is shown"><span></span></div>
                         </div>
-                        <output id="timeBarExtent" class="transportReadout timeBarExtent" aria-label="What is shown, and the record"></output>
                     </div>
                     <!-- Tier 2: whether it follows now, and how much of the past to show. Back to now is the end of the bar: clicked, dragged
                          to, or End on its handle. -->
                     <div class="timeBarControls">
                         <span id="timeBarMode" class="transportBadge timeBarMode"><b>Live</b><small id="timeBarSaid">Following now</small></span>
+                        <span class="timeBarReadouts">
+                            <output id="timeBarTime" class="transportReadout timeBarTime" aria-label="The time looked at">—</output>
+                            <output id="timeBarExtent" class="transportReadout timeBarExtent" aria-label="What is shown, and the record"></output>
+                        </span>
                         <div class="transportButtons timeBarLengths" role="group" aria-label="How much of the past to show">
                             <button class="transportButton" type="button" data-span="900">15 min</button>
                             <button class="transportButton" type="button" data-span="recent" title="Four times the twin's window, and the forecast">Recent</button>

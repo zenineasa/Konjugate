@@ -681,6 +681,10 @@ const stripMargin = { l: 64, r: 14, t: 6, b: 6 };
 // The column's one time axis, at its foot.
 function drawAxis(time) {
     if (!globalThis.Plotly) return;
+    // As wide as the strips: they run under the scrollbar where it takes no room (drawn over them, as macOS does), and stop short of it
+    // where it does, so the axis keeps clear only what the scrollbar takes.
+    const scroll = $('#tiles').closest('.trendScroll');
+    if (scroll) $('#timeAxis').style.marginRight = `${scroll.offsetWidth - scroll.clientWidth}px`;
     globalThis.Plotly.react($('#timeAxis'), [{ type: 'scatter', mode: 'lines', x: [time.start / time.divisor, time.end / time.divisor], y: [0, 0], line: { width: 0 }, hoverinfo: 'skip' }], plotLayout({
         margin: { ...stripMargin, t: 0, b: 30 }, showlegend: false, hovermode: false,
         xaxis: { gridcolor: plotColors.grid, zeroline: false, showgrid: false, range: [time.start / time.divisor, time.end / time.divisor], title: { text: time.title, standoff: 4, font: { size: 11 } }, fixedrange: true },
@@ -989,38 +993,48 @@ function recordExtent() {
     const end = Math.max(forecastEnd, ...Object.values(twin.sandbox?.series ?? {}).map((series) => series.at(-1)?.time ?? 0));
     return { first, end: end > first ? end : first + 1 };
 }
-const placeOn = (extent, time) => Math.min(1, Math.max(0, (time - extent.first) / (extent.end - extent.first)));
-function drawTimeBar(cycle, time) {
-    if (!twin.cycles.length) return;
-    const extent = recordExtent();
-    const at = (time_) => `${100 * placeOn(extent, time_)}%`;
-    const latest = twin.cycles.at(-1);
-    $('#timeBarNow').style.left = at(latest.now);
-    $('#timeBarFill').style.width = at(latest.now);
-    $('#timeBarForecast').style.left = at(latest.now);
-    $('#timeBarForecast').style.width = `${100 * (placeOn(extent, extent.end) - placeOn(extent, latest.now))}%`;
-    $('#timeBarShown').style.left = at(time.start);
-    $('#timeBarShown').style.width = `${100 * (placeOn(extent, time.end) - placeOn(extent, time.start))}%`;
-    $('#timeBarStart').style.left = at(time.start);
-    $('#timeBarEnd').style.left = at(time.end);
-    $('#timeBarStart span').textContent = dataTime(time.start);
-    $('#timeBarEnd span').textContent = dataTime(cycle.now);
-    $('#timeBarStart').setAttribute('aria-valuetext', `from ${dataTime(time.start)}`);
-    $('#timeBarEnd').setAttribute('aria-valuetext', twin.view === null ? `now, ${dataTime(cycle.now)}` : `${dataTime(cycle.now)}, ${plural(twin.cycles.length - 1 - twin.view, 'move')} ago`);
-    // As the project window's results bar: the time looked at on the left, what is shown and the record on the right, and the badge.
-    const behind = twin.cycles.length - 1 - twin.cycles.indexOf(cycle);
-    $('#timeBarTime').textContent = dataClock(cycle.now);
-    $('#timeBarExtent').textContent = `${formatSpan(Math.max(0, cycle.now - time.start))} shown · record ${formatSpan(Math.max(0, latest.now - extent.first))}`;
-    $('#timeBarMode b').textContent = twin.view === null ? 'Live' : 'Looking back';
-    $('#timeBarSaid').textContent = twin.view === null ? (twin.running ? 'Following now' : 'The latest move') : `${plural(behind, 'move')} ago`;
-    $('#timeBarMode').classList.toggle('back', twin.view !== null);
-    $('#timeBarMode').title = twin.view === null ? '' : 'Click the end of the bar, drag the end handle there, or press End on it, to follow now again';
-    const span = twin.layout.span ?? 'recent';
-    for (const button of document.querySelectorAll('.timeBarLengths button')) button.setAttribute('aria-pressed', String(button.dataset.span === String(span)));
-    // The stretches when the twin leaned or was past the warning, so that there is something to aim for; before the first move held,
-    // readings with no moves, fainter.
+// The bar (docs/proposals/twinFollowedStates.md, "The time bar") is as wide as the plots, and its now is where theirs is: right of now the
+// forecast at the plots' own scale, so that while following now the bar's now and forecast are under the plots'; left of now the record
+// up to now, squeezed into what is left, with the stretch shown on it. Where the stretch shown would be a sliver of the bar (a motor's
+// twenty seconds in a day of data), the part left of now reaches back only so far that the stretch shown is a fortieth of the bar, and
+// to the part looked at, and how much lies before it is said. Everything shows the record whole. Held still while a handle is dragged (`heldBar`), so that the bar does
+// not change its scale under the pointer. `pos(time)` is where a time is on the bar, from 0 to 1; `timeAt(x)` the time there.
+const zoomAbove = 40;
+let heldBar = null;
+function barScale(cycle, time) {
+    if (heldBar) return heldBar;
+    const whole = recordExtent();
+    const present = twin.cycles.at(-1).now;
+    const ahead = Math.max(0, time.end - cycle.now);
+    const split = time.end > time.start ? Math.min(1, Math.max(0, (cycle.now - time.start) / (time.end - time.start))) : 1;
+    const shown = Math.max(1e-9, cycle.now - time.start);
+    const reach = (twin.layout.span ?? 'recent') === 'all' ? whole.first : Math.min(present - zoomAbove * split * shown, time.start - shown);
+    const first = Math.max(whole.first, reach);
+    const past = Math.max(1e-9, present - first);
+    const pos = (at) => (at <= present ? split * Math.max(0, (at - first) / past) : ahead > 0 ? Math.min(1, split + (1 - split) * ((at - present) / ahead)) : 1);
+    const timeAt = (x) => (x <= split || !(ahead > 0) ? first + (split > 0 ? Math.min(1, x / split) : 0) * past : present + ((x - split) / (1 - split)) * ahead);
+    return { pos, timeAt, split, first, present, whole, zoomed: first > whole.first + 1e-9 };
+}
+// The bar from the plots' left edge to their right: the axis above is drawn as the plots are, so its plot area is theirs. Measured in
+// layout pixels (offsetLeft), which the interface's own zoom does not change.
+function alignToPlots() {
+    const axis = $('#timeAxis');
+    const size = axis?._fullLayout?._size;
+    if (!size) return;
+    const pageLeft = (element) => {
+        let x = 0;
+        for (let at = element; at; at = at.offsetParent) x += at.offsetLeft;
+        return x;
+    };
+    const tier = $('#timeBarTier');
+    tier.style.setProperty('--plot-left', `${pageLeft(axis) + size.l - pageLeft(tier)}px`);
+    tier.style.setProperty('--plot-width', `${size.w}px`);
+}
+// The stretches when the twin leaned or was past the warning, so that there is something to aim for; before the first move held,
+// readings with no moves, fainter. Placed on the bar by its scale.
+function drawMarks(container, scale) {
     const marks = [];
-    if (twin.cycles[0].anchor > extent.first) marks.push({ from: extent.first, to: twin.cycles[0].anchor, kind: 'unmoved' });
+    if (twin.cycles[0].anchor > scale.whole.first) marks.push({ from: scale.whole.first, to: twin.cycles[0].anchor, kind: 'unmoved' });
     for (const [index, item] of twin.cycles.entries()) {
         const drift = driftOf(item.trend);
         if (drift === 'good') continue;
@@ -1029,12 +1043,47 @@ function drawTimeBar(cycle, time) {
         if (last?.kind === drift && Math.abs(last.to - (twin.cycles[index - 1]?.now ?? -Infinity)) < 1e-9) last.to = to;
         else marks.push({ from: twin.cycles[index - 1]?.now ?? item.anchor, to, kind: drift });
     }
-    $('#timeBarMarks').replaceChildren(...marks.map((mark) => {
+    container.replaceChildren(...marks.filter((mark) => mark.to > scale.first).map((mark) => {
         const made = element('i', { className: mark.kind });
-        made.style.left = at(mark.from);
-        made.style.width = `${100 * (placeOn(extent, mark.to) - placeOn(extent, mark.from))}%`;
+        made.style.left = `${100 * scale.pos(mark.from)}%`;
+        made.style.width = `${100 * (scale.pos(mark.to) - scale.pos(mark.from))}%`;
         return made;
     }));
+}
+function drawTimeBar(cycle, time) {
+    if (!twin.cycles.length) return;
+    alignToPlots();
+    const scale = barScale(cycle, time);
+    twin.bar = scale;
+    const at = (time_) => `${100 * scale.pos(time_)}%`;
+    const latest = twin.cycles.at(-1);
+    $('#timeBarNow').style.left = `${100 * scale.split}%`;
+    $('#timeBarFill').style.width = `${100 * scale.split}%`;
+    $('#timeBarForecast').style.left = `${100 * scale.split}%`;
+    $('#timeBarForecast').style.width = `${100 * (1 - scale.split)}%`;
+    $('#timeBarShown').style.left = at(time.start);
+    $('#timeBarShown').style.width = `${100 * Math.max(0, scale.pos(time.end) - scale.pos(time.start))}%`;
+    $('#timeBarStart').style.left = at(time.start);
+    $('#timeBarEnd').style.left = at(time.end);
+    $('#timeBarStart span').textContent = dataTime(time.start);
+    $('#timeBarEnd span').textContent = dataTime(cycle.now);
+    $('#timeBarStart').setAttribute('aria-valuetext', `from ${dataTime(time.start)}`);
+    $('#timeBarEnd').setAttribute('aria-valuetext', twin.view === null ? `now, ${dataTime(cycle.now)}` : `${dataTime(cycle.now)}, ${plural(twin.cycles.length - 1 - twin.view, 'move')} ago`);
+    // As the project window's results bar: the time looked at, what is shown and the record, and the badge.
+    const behind = twin.cycles.length - 1 - twin.cycles.indexOf(cycle);
+    $('#timeBarTime').textContent = dataClock(cycle.now);
+    const before = scale.first - scale.whole.first;
+    const record = `record ${formatSpan(Math.max(0, latest.now - scale.whole.first))}`;
+    $('#timeBarExtent').textContent = `${formatSpan(Math.max(0, cycle.now - time.start))} shown · ${scale.zoomed ? `${formatSpan(before)} before` : record}`;
+    $('#timeBarExtent').title = scale.zoomed ? `The bar shows the last ${formatSpan(scale.present - scale.first)} of the ${record}: Everything shows it whole.` : '';
+    $('#timeBarTrack').classList.toggle('before', scale.zoomed);
+    $('#timeBarMode b').textContent = twin.view === null ? 'Live' : 'Looking back';
+    $('#timeBarSaid').textContent = twin.view === null ? (twin.running ? 'Following now' : 'The latest move') : `${plural(behind, 'move')} ago`;
+    $('#timeBarMode').classList.toggle('back', twin.view !== null);
+    $('#timeBarMode').title = twin.view === null ? '' : 'Click the forecast on the bar, or press End on it, to follow now again';
+    const span = twin.layout.span ?? 'recent';
+    for (const button of document.querySelectorAll('.timeBarLengths button')) button.setAttribute('aria-pressed', String(button.dataset.span === String(span)));
+    drawMarks($('#timeBarMarks'), scale);
 }
 // The move nearest a time, by its now.
 function moveNearest(time) {
@@ -1045,16 +1094,21 @@ function moveNearest(time) {
 const viewed = () => (twin.view === null ? twin.cycles.at(-1) : twin.cycles[twin.view]);
 function initTimeBar() {
     const track = $('#timeBarTrack');
+    // On the bar as it is drawn (barScale): the record squeezed left of now, the forecast at the plots' scale right of it.
     const timeAt = (event) => {
         const box = track.getBoundingClientRect();
+        const x = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
+        const scale = heldBar ?? twin.bar;
+        if (scale) return scale.timeAt(x);
         const extent = recordExtent();
-        return extent.first + Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)) * (extent.end - extent.first);
+        return extent.first + x * (extent.end - extent.first);
     };
-    // The start: how much of the past, up to the move looked at (to the first reading, Everything).
+    // The start: how much of the past, up to the move looked at (to the first reading, Everything). On a bar showing part of the record,
+    // its left end is not the first reading: the stretch grows to it, and the bar with it once let go of.
     const startTo = (time, save) => {
         const cycle = viewed();
-        const extent = recordExtent();
-        if (time <= extent.first + (extent.end - extent.first) * 0.005) setSpan('all', { save });
+        const scale = heldBar ?? twin.bar;
+        if (!Number.isFinite(time) || (scale && !scale.zoomed && time <= scale.first + (scale.present - scale.first) * 0.005)) setSpan('all', { save });
         else setSpan(Math.max(twin.settings.stride ?? 1, Math.round(cycle.now - time)), { save });
     };
     const drag = (handle, onMove) => handle.addEventListener('pointerdown', (event) => {
@@ -1062,11 +1116,15 @@ function initTimeBar() {
         event.preventDefault();
         event.stopPropagation();
         handle.setPointerCapture(event.pointerId);
+        heldBar = twin.bar ?? null;
         const begin = { x: event.clientX, time: timeAt(event), view: twin.view ?? twin.cycles.length - 1 };
         const move = (moved) => onMove(moved, begin, false);
         const end = (ended) => {
             handle.removeEventListener('pointermove', move);
             onMove(ended, begin, true);
+            // Let go of: the bar takes the scale of what is now shown.
+            heldBar = null;
+            renderView();
         };
         handle.addEventListener('pointermove', move);
         handle.addEventListener('pointerup', end, { once: true });

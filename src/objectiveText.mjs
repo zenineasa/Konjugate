@@ -14,6 +14,8 @@
 import { latexForBinding, validateEquationLatex } from './equationModel.mjs';
 import { formatNumber, t } from './i18n.mjs';
 
+// i18n-ignore-start: a summary's label is what it writes in the objective; its title and the integral's label are shown through
+// t('tuning.summary.<id>') and t('tuning.summaryLabel.integral')
 export const objectiveSummaries = Object.freeze([
     { id: 'final', label: 'final', title: 'The value at the end of the run', template: '\\lim_{t\\to T}\\left(#@\\right)', text: 'final' },
     { id: 'max', label: 'max', title: 'The highest value reached', template: '\\max\\left(#@\\right)', text: 'max' },
@@ -21,6 +23,7 @@ export const objectiveSummaries = Object.freeze([
     { id: 'mean', label: 'mean', title: 'The average over the run', template: '\\operatorname{mean}\\left(#@\\right)', text: 'mean' },
     { id: 'integral', label: '∫ over the run', title: 'The total over the run: the value added up over time, in its unit times seconds', template: '\\int_{0}^{T}#@\\,dt', text: 'integral' }
 ]);
+// i18n-ignore-end
 
 const functionNames = { Sqrt: 'sqrt', Abs: 'abs', Exp: 'exp', Ln: 'ln', Sin: 'sin', Cos: 'cos', Tan: 'tan' };
 const binaryOperators = { Add: '+', Multiply: '*' };

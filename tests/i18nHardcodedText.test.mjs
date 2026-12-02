@@ -22,6 +22,12 @@ test('what the count takes as English on screen', () => {
     assert.equal(countScript("label.textContent = ready ? 'Ready to run' : 'Not ready';"), 1);
     assert.equal(countScript('label.textContent = `${count} states`;'), 1);
     assert.equal(countScript('label.textContent = `${count}`;'), 0);
+    assert.equal(countScript("choices.push({ id: 'a', label: 'A node with memory', description: 'Its inputs from its bindings' });"), 2);
+    assert.equal(countScript("choices.push({ id: 'a', label: t('editor.node'), description: t('editor.nodeNote') });"), 0);
+    assert.equal(countScript("const table = [\n// i18n-ignore-start: the catalog's source\n{ label: 'A node with memory' },\n// i18n-ignore-end\n{ label: 'Another one here' }];"), 1);
+    assert.equal(countScript("changes.push({ label: `Remove node ${name} and its relationships` });", { shared: true }), 1);
+    assert.equal(countScript("const headline = 'Konjugate is up to date now';", { shared: true }), 1);
+    assert.equal(countScript("const entry = { status: 'refused', label: 'step' };", { shared: true }), 0);
     assert.equal(countScript("label.textContent = name;"), 0);
     assert.equal(countScript("button.title = 'Run'; // i18n-ignore: a test fixture"), 0);
     assert.equal(countScript("element.setAttribute('aria-label', 'Close the window');"), 1);

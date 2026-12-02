@@ -105,7 +105,7 @@ async function open() {
         let handle;
         try {
             [handle] = await window.showOpenFilePicker({
-                types: [{ description: 'Konjugate project', accept: { 'application/octet-stream': ['.kjt'] } }]
+                types: [{ description: t('dialog.filter.project'), accept: { 'application/octet-stream': ['.kjt'] } }]
             });
         } catch (error) {
             if (error.name === 'AbortError') return null;
@@ -153,7 +153,7 @@ async function save(path, content, suggestedFilename, password, resultBranches) 
             try {
                 handle = await window.showSaveFilePicker({
                     suggestedName: suggestedFilename || 'untitled.kjt',
-                    types: [{ description: 'Konjugate project', accept: { 'application/octet-stream': ['.kjt'] } }]
+                    types: [{ description: t('dialog.filter.project'), accept: { 'application/octet-stream': ['.kjt'] } }]
                 });
             } catch (error) {
                 if (error.name === 'AbortError') return null;

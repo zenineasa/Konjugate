@@ -14,7 +14,7 @@
 // Log times are seconds on the log's clock; the run starts at the log's first time, so simulation time is log time minus that start.
 
 import { formatDuration } from './renderer/tuningProgress.mjs';
-import { LocalizedError } from './i18n.mjs';
+import { LocalizedError, t } from './i18n.mjs';
 
 // Why a log cannot be replayed, calibrated on or followed by a twin, said in the person's language wherever it is shown
 // (src/i18n.mjs LocalizedError).
@@ -236,19 +236,17 @@ const amount = (value, unit) => `${Number(value.toPrecision(3))}${unit ? ` ${uni
 // One sentence for one output: whether the model stayed within the tolerance, for how long, and by how much it missed.
 export function replaySentence(name, unit, comparison, { duration, leftOut = 0 }) {
     const { tolerance, stretches } = comparison;
-    const within = `within ${amount(tolerance, unit)}`;
+    const within = amount(tolerance, unit);
     let sentence;
-    if (!stretches.length) sentence = `${name} stayed ${within} for the whole ${formatDuration(duration)}`;
-    else if (stretches[0].from <= 0) sentence = `${name} was not ${within} from the start`;
-    else sentence = `${name} stayed ${within} for ${formatDuration(stretches[0].from)}, then left it`;
+    if (!stretches.length) sentence = t('twin.replay.stayedWhole', { name, within, duration: formatDuration(duration) });
+    else if (stretches[0].from <= 0) sentence = t('twin.replay.notFromStart', { name, within });
+    else sentence = t('twin.replay.stayedThenLeft', { name, within, duration: formatDuration(stretches[0].from) });
     if (stretches.length) {
         const out = stretches.reduce((sum, stretch) => sum + (stretch.to - stretch.from), 0);
-        sentence += stretches.length === 1 ? ` (out of step for ${formatDuration(out)})` : ` (out of step ${stretches.length} times, ${formatDuration(out)} in all)`;
+        sentence += ` ${t('twin.replay.outOfStep', { count: stretches.length, duration: formatDuration(out) })}`;
     }
-    sentence += `. Typical miss ${amount(comparison.rms, unit)}, largest ${amount(Math.abs(comparison.largest.error), unit)} at ${formatDuration(comparison.largest.time)}.`;
-    if (comparison.stray) {
-        sentence += ` ${comparison.stray} reading${comparison.stray === 1 ? '' : 's'} outside it on ${comparison.stray === 1 ? 'its' : 'their'} own ${comparison.stray === 1 ? 'was' : 'were'} taken as noise.`;
-    }
-    if (leftOut) sentence += ` ${leftOut} bad reading${leftOut === 1 ? ' was' : 's were'} left out.`;
+    sentence += `. ${t('twin.replay.miss', { typical: amount(comparison.rms, unit), largest: amount(Math.abs(comparison.largest.error), unit), time: formatDuration(comparison.largest.time) })}`;
+    if (comparison.stray) sentence += ` ${t('twin.replay.stray', { count: comparison.stray })}`;
+    if (leftOut) sentence += ` ${t('twin.replay.leftOut', { count: leftOut })}`;
     return sentence;
 }

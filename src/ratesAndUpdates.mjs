@@ -430,7 +430,7 @@ export function cutRingWithPreviousStep(document, cut, allocateId) {
     const between = (sourceNode.position ?? [0, 0, 0]).map((value, axis) => (value + (targetNode.position?.[axis] ?? value)) / 2);
     document.nodes.push({
         id: nodeId, name: 'Previous step', type: 'Custom node', position: between,
-        description: `${nodeName(sourceNode)}'s ${read.name} as it was a step before: ${edgeName(edge)} reads it here, which cuts the ring it was in.`,
+        description: t('ratesAndUpdates.ringCut', { node: nodeName(sourceNode), state: read.name, relationship: edgeName(edge) }),
         appearance: { type: 'primitive', shape: 'box', color: '#6f7f8a' },
         states: [{ id: stateId, name: 'Previous', symbol: 'previous', initialValue: read.initialValue ?? 0, unit: read.unit ?? '', kind: 'update' }],
         sourceTerms: [], updates: 'oncePerStep',

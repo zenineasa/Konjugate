@@ -389,7 +389,7 @@ export function createLauncherBridge({ manifest, host }) {
         storeFiles: async ({ details = {}, accept = null, title = null } = {}) => {
             needs('files.store');
             const kinds = storedFileKinds(accept);
-            const chosen = await host.pickFiles({ title: typeof title === 'string' && title.trim() ? title.trim().slice(0, 80) : 'Files to keep', extensions: kinds.filters[0]?.extensions ?? null });
+            const chosen = await host.pickFiles({ title: typeof title === 'string' && title.trim() ? title.trim().slice(0, 80) : t('launcher.dialog.filesToKeep'), extensions: kinds.filters[0]?.extensions ?? null });
             if (!chosen?.length) return { files: [] };
             for (const file of chosen) kinds.check(file.name);
             const store = await host.files();

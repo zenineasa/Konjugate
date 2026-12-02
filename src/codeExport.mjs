@@ -3139,7 +3139,7 @@ function pythonProgramAdvanceLines(plan, providerInfo, model) {
 export function emitCppNodeProgram(task, info, rejection = 'std::runtime_error') {
     const { values, outputs } = nodeProgramCall(task, 'cpp');
     const count = task.program.outputs.length;
-    const label = cppText(`The program of the ${task.entityLabel}`);
+    const label = cppText(`The program of the ${task.entityLabel}`); // i18n-ignore: written into the exported code
     return [
         '            {',
         ...commentLines(task.symbols, '                ', '//'),
@@ -3158,7 +3158,7 @@ export function emitCppNodeProgram(task, info, rejection = 'std::runtime_error')
 
 function emitPythonNodeProgram(task, info, rejection = 'RuntimeError') {
     const { values, outputs } = nodeProgramCall(task, 'python');
-    const label = pythonStringContents(`The program of the ${task.entityLabel}`);
+    const label = pythonStringContents(`The program of the ${task.entityLabel}`); // i18n-ignore: written into the exported code
     return [
         ...commentLines(task.symbols, '        ', '#'),
         '        try:',
@@ -3294,7 +3294,7 @@ const cppText = (text) => text.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 // methods' StageRejected), and stops the run under Runge–Kutta 4.
 function emitCppStageProgramContribution(contribution, info, rejection) {
     const { values, output } = programCall(contribution, contribution.program, 'cpp', contribution.outputUnit, true);
-    const label = cppText(`The program of the ${contribution.entityLabel}`);
+    const label = cppText(`The program of the ${contribution.entityLabel}`); // i18n-ignore: written into the exported code
     return [
         '        {',
         ...commentLines(contribution.symbols, '            ', '//'),
@@ -3312,7 +3312,7 @@ function emitCppStageProgramContribution(contribution, info, rejection) {
 
 function emitPythonStageProgramContribution(contribution, info, rejection) {
     const { values, output } = programCall(contribution, contribution.program, 'python', contribution.outputUnit, true);
-    const label = pythonStringContents(`The program of the ${contribution.entityLabel}`);
+    const label = pythonStringContents(`The program of the ${contribution.entityLabel}`); // i18n-ignore: written into the exported code
     return [
         ...commentLines(contribution.symbols, '        ', '#'),
         '        try:',

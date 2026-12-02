@@ -82,7 +82,7 @@ async function save(suggestedFilename, content) {
     if (typeof window.showSaveFilePicker === 'function' && !window.__debugComponentFiles?.capture) {
         let handle;
         try {
-            handle = await window.showSaveFilePicker({ suggestedName: fileName, types: [{ description: 'Konjugate component', accept: { 'application/octet-stream': ['.kjt'] } }] });
+            handle = await window.showSaveFilePicker({ suggestedName: fileName, types: [{ description: t('dialog.filter.component'), accept: { 'application/octet-stream': ['.kjt'] } }] });
         } catch (error) {
             if (error.name === 'AbortError') return null;
             throw error;

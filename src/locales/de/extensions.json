@@ -4,6 +4,8 @@
     "addons.visualizerNeedsNewerKonjugate": "Diese Ergebnis-Visualisierung braucht {features}, was diese Version von Konjugate nicht bietet. Aktualisieren Sie Konjugate, um sie zu verwenden.",
     "launcher.cannotOpenPages": "Diese Version von Konjugate kann keine Seiten im Browser öffnen.",
     "launcher.chooseFirst": "Wählen Sie zuerst {files}.",
+    "launcher.dialog.filesToKeep": "Zu behaltende Dateien",
+    "launcher.dialog.resultsFolder": "Wählen Sie einen Ordner für die Ergebnisse",
     "launcher.download.alreadyDownloading": "Diese Datei wird bereits heruntergeladen.",
     "launcher.download.answered": "{host} antwortete mit {status}.",
     "launcher.download.cancelled": "Der Download wurde abgebrochen.",

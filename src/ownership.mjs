@@ -12,7 +12,7 @@ export const maximumPublicNoticeLength = 300;
 
 // The licenses the picker offers. `id` is an SPDX identifier where one exists; `all-rights-reserved` and `custom` are Konjugate's own.
 export const licenseChoices = Object.freeze([
-    { id: 'all-rights-reserved', label: 'All rights reserved' },
+    { id: 'all-rights-reserved', label: 'All rights reserved' }, // i18n-ignore: shown through the ownership editor's licenseLabel()
     { id: 'MIT', label: 'MIT' },
     { id: 'Apache-2.0', label: 'Apache-2.0' },
     { id: 'MPL-2.0', label: 'MPL-2.0' },

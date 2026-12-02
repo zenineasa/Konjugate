@@ -10,6 +10,8 @@ import { programSourceVersion } from './providerTemplate.mjs';
 
 export const defaultIntegrationMethod = 'nodeByNode';
 
+// i18n-ignore-start: the English source of run.methods.*, run.adaptiveSolvers.*, run.stiffSolvers.*, run.jacobians.* and run.methodGuide.*, which the
+// Run dialog shows by id through t(); this English also writes docs/choosingAMethod.md
 export const integrationMethods = Object.freeze([
     Object.freeze({
         id: 'nodeByNode',
@@ -177,6 +179,7 @@ export const methodGuide = Object.freeze({
         Object.freeze({ id: 'bdf', name: 'Stiff, BDF', use: 'Large stiff models, thousands of states, that switch rarely: it factorises less often than Rosenbrock, which pays where factorising is slow.' })
     ])
 });
+// i18n-ignore-end
 
 // The guide as a documentation page (docs/choosingAMethod.md), its evidence linked to the benchmarks beside it.
 export function methodGuideMarkdown() {

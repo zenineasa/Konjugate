@@ -41,7 +41,7 @@ import { fitArguments } from './fitArguments.mjs';
 import { encodeProjectContent } from './browserProjectCodec.mjs';
 // An in port's test signal is applied for the engine, as on the desktop (docs/proposals/rootPorts.md, stage 6).
 import { contentForEngine } from './components.mjs';
-import { LocalizedError } from './i18n.mjs';
+import { LocalizedError, t } from './i18n.mjs';
 import { startEngineModule } from './webEngineLoad.mjs';
 
 // Python providers (docs/proposals/webEdition.md, phase 4) need a Pyodide interpreter loaded and
@@ -310,7 +310,7 @@ async function programCommand(engineModuleUrl, command, { kind, source, ...confi
         stderrBuffer = [];
         const code = Module.callMain([command, sourcePath, '--configuration', configurationPath, '--report', reportPath]);
         const diagnostics = stderrBuffer.join('\n').trim();
-        if (code !== 0) return { available: true, ok: false, problems: [diagnostics || `The engine exited with code ${code}.`] };
+        if (code !== 0) return { available: true, ok: false, problems: [diagnostics || t('engine.process.exited', { code: String(code) })] };
         return { available: true, ...JSON.parse(Module.FS.readFile(reportPath, { encoding: 'utf8' })) };
     } finally {
         removeScratchDirectory(Module, directory);

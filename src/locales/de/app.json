@@ -358,6 +358,7 @@
     "welcome.learn.seeAll": "Alle {total, number} Tutorials ansehen",
     "welcome.learn.start": "Starten",
     "welcome.learn.title": "Lernen durch Tun",
+    "welcome.onRamp": "Konjugate On-Ramp: die Videoreihe in {count} Folgen",
     "welcome.opened": "Geöffnet",
     "welcome.recommended.failed": "Installation fehlgeschlagen: {message}",
     "welcome.recommended.install": "Empfohlene installieren",

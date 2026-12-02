@@ -236,7 +236,7 @@ export class LiveTwin {
             // later.
             let recording = null;
             const follow = { mqtt: followMqtt, opcua: followOpcUa, push: (_url, options) => followPush(source.hub, options) }[source.kind];
-            const label = { mqtt: `MQTT ${source.url}`, opcua: `OPC UA ${source.url}`, push: 'Konjugate push service' }[source.kind];
+            const label = { mqtt: `MQTT ${source.url}`, opcua: `OPC UA ${source.url}`, push: t('liveTwin.source.pushService') }[source.kind]; // i18n-ignore: a protocol's name and its address
             this.#source = follow(source.url, {
                 signals: source.signals, options: source.options, security: source.security, pkiFolder: source.pkiFolder, trustServer: source.trustServer,
                 onHeader: (header) => {

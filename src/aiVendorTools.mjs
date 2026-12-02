@@ -762,8 +762,8 @@ function antigravityProvider({ runner, modelsFile = null }) {
             const path = await executable();
             const cwd = join(tmpdir(), 'konjugate-antigravity-sign-in');
             await mkdir(cwd, { recursive: true, mode: 0o700 });
-            await runner.openTerminal(path, { cwd, title: 'Sign in to the Antigravity CLI' });
-            onOutput?.('The Antigravity CLI is open in a terminal window: sign in there.');
+            await runner.openTerminal(path, { cwd, title: t('vendorTools.antigravity.terminalTitle') });
+            onOutput?.(t('vendorTools.antigravity.signInThere'));
             listedAt = 0;
             return { account: null, inTerminal: true };
         },

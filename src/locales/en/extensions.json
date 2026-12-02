@@ -4,6 +4,8 @@
     "addons.visualizerNeedsNewerKonjugate": "This visualizer needs {features}, which this version of Konjugate does not provide. Update Konjugate to use it.",
     "launcher.cannotOpenPages": "This version of Konjugate cannot open pages in the browser.",
     "launcher.chooseFirst": "Choose {files} first.",
+    "launcher.dialog.filesToKeep": "Files to keep",
+    "launcher.dialog.resultsFolder": "Choose a folder for the results",
     "launcher.download.alreadyDownloading": "That file is already being downloaded.",
     "launcher.download.answered": "{host} answered {status}.",
     "launcher.download.cancelled": "The download was cancelled.",

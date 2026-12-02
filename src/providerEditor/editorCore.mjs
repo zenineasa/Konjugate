@@ -737,9 +737,9 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
     function templateChoices() {
         const language = kind === 'python' ? 'python' : 'cpp';
         return [
-            ...blankTemplates.map((template) => ({ ...template, group: 'Blank' })),
+            ...blankTemplates.map((template) => ({ ...template, group: 'Blank' })), // i18n-ignore: a group's id; its heading is t('codeEditor.blank')
             ...programExamples.filter((example) => example.kind === programKind && example.sources[language])
-                .map((example) => ({ id: example.id, label: exampleText(example, 'label'), description: exampleText(example, 'description'), source: example.sources[language], group: 'Examples' }))
+                .map((example) => ({ id: example.id, label: exampleText(example, 'label'), description: exampleText(example, 'description'), source: example.sources[language], group: 'Examples' })) // i18n-ignore: a group's id; its heading is t('codeEditor.examples')
         ];
     }
     function renderTemplateMenu() {

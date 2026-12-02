@@ -19,6 +19,7 @@ function sdkDoc(language, entry) {
 export const programDocsUrl = 'https://github.com/zenineasa/Konjugate/blob/master/docs/programs.md';
 
 // Snippets, never inserted on their own: ${name} fields the person tabs through (CodeMirror's snippet syntax).
+// i18n-ignore-start: a snippet's label is the code it inserts, matched as it is typed
 export const programSnippets = {
     python: [
         { label: 'memory with advance()', detail: t('codeEditor.snippet.memory'), template: '${total} = Memory(${0.0})\n\ndef advance(self, step, x, m):\n\tm.${total} = x.${total} + ${step.size}' },
@@ -33,6 +34,7 @@ export const programSnippets = {
         { label: 'jacobian()', detail: t('codeEditor.snippet.jacobian'), template: 'void jacobian(double t, const k::Inputs& x, k::Jacobian& J) const override {\n\tJ(${output}, ${input}) = ${1.0};\n}' }
     ]
 };
+// i18n-ignore-end
 
 // What a port's completion or hover says of it: its unit, what it is bound to, and its value now.
 export function portDetail(port, binding) {

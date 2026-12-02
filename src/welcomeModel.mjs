@@ -56,7 +56,7 @@ export function watchLibrary({ videos: feedVideos = [], onRamp = null, highlight
         .map((video) => ({ title: video.title, videoId: video.videoId, url: `https://www.youtube.com/watch?v=${video.videoId}`, thumbnailUrl: `https://img.youtube.com/vi/${video.videoId}/hqdefault.jpg` }));
     const first = onRamp?.episodes?.[0];
     if (onRamp?.playlistUrl && first) {
-        videos.push({ title: `Konjugate On-Ramp: the ${onRamp.episodes.length}-episode video series`, url: onRamp.playlistUrl, thumbnailUrl: first.thumbnailUrl ?? `https://img.youtube.com/vi/${first.videoId}/hqdefault.jpg`, playlist: true });
+        videos.push({ title: t('welcome.onRamp', { count: onRamp.episodes.length }), url: onRamp.playlistUrl, thumbnailUrl: first.thumbnailUrl ?? `https://img.youtube.com/vi/${first.videoId}/hqdefault.jpg`, playlist: true });
     }
     if (expanded || videos.length <= limit) return { shown: videos, hidden: 0 };
     return { shown: videos.slice(0, limit), hidden: videos.length - limit };

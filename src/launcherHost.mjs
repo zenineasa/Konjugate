@@ -526,7 +526,7 @@ export function registerLauncherHandlers(deps) {
     ipcMain.handle('launcherStoreFiles', guarded(async ({ addon, state }, { details = {}, accept = null, title = null }) => {
         needs(addon, 'files.store');
         const kinds = storedFileKinds(accept);
-        const chosen = await dialog.showOpenDialog(state.launcherWindow, { title: typeof title === 'string' && title.trim() ? title.trim().slice(0, 80) : 'Files to keep', properties: ['openFile', 'multiSelections'], filters: kinds.filters });
+        const chosen = await dialog.showOpenDialog(state.launcherWindow, { title: typeof title === 'string' && title.trim() ? title.trim().slice(0, 80) : t('launcher.dialog.filesToKeep'), properties: ['openFile', 'multiSelections'], filters: kinds.filters });
         if (chosen.canceled || !chosen.filePaths.length) return { files: [] };
         for (const path of chosen.filePaths) kinds.check(path);
         const store = storeFor(addon);
@@ -821,7 +821,7 @@ export function registerLauncherHandlers(deps) {
         if (!workspace.baseline) throw new LocalizedError('launcher.runFirst');
         const scenarioKey = keyFor(workspace, scenarioId);
         const run = scenarioKey ? workspace.scenarios.get(scenarioKey) : null;
-        const chosen = await dialog.showOpenDialog(state.launcherWindow, { title: 'Choose a folder for the results', properties: ['openDirectory', 'createDirectory'] });
+        const chosen = await dialog.showOpenDialog(state.launcherWindow, { title: t('launcher.dialog.resultsFolder'), properties: ['openDirectory', 'createDirectory'] });
         if (chosen.canceled || !chosen.filePaths[0]) return { exported: false };
         const stamp = new Date().toISOString().replaceAll(/[:.]/g, '-').slice(0, 19);
         const folder = join(chosen.filePaths[0], `stress-test-${stamp}`);

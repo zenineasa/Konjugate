@@ -7798,7 +7798,7 @@ function registerActiveBranch({ parentBranchUuid = null, forkTime = null } = {})
         jobId: activeEngineJobId,
         result: activeResult,
         sampleIndex: activeResult.samples.length - 1,
-        label: parentBranchUuid ? `Fork at ${Number(Number(forkTime).toPrecision(6))} s` : 'Baseline',
+        label: parentBranchUuid ? `Fork at ${Number(Number(forkTime).toPrecision(6))} s` : 'Baseline', // i18n-ignore: kept in English with the run, said in the reader's language by branchLabel()
         color: branchColors[branches.size % branchColors.length]
     });
     renderBranchSwitcher();
@@ -11640,7 +11640,7 @@ function restoreBranchesFromSave(embeddedBranches) {
             jobId: branch.sessionId,
             result: branch.result,
             sampleIndex: branch.result.samples.length - 1,
-            label: branch.label ?? (index === 0 ? 'Baseline' : `Fork at ${formatResultTime(branch.forkTime)}`),
+            label: branch.label ?? (index === 0 ? 'Baseline' : `Fork at ${formatResultTime(branch.forkTime)}`), // i18n-ignore: as above, said by branchLabel()
             color: branchColors[index % branchColors.length]
         });
     });
@@ -18377,7 +18377,7 @@ function modelStateName(stateId) {
     return state ? `${owner.title} · ${state.label || state.symbol}` : '';
 }
 const labelledBindings = (bindings, label) => (bindings ?? []).map((binding) => ({
-    key: binding.key ?? '', label: binding.kind === 'time' ? 'time' : label(binding) ?? ''
+    key: binding.key ?? '', label: binding.kind === 'time' ? 'time' : label(binding) ?? '' // i18n-ignore: the name a program reads time by
 }));
 
 // What a relationship's program reads (its bindings) and sets (the states its part lands on).
@@ -18626,10 +18626,10 @@ function openProgramEditor(target, { line, port, convert = false, write = false,
     // Template ▾'s blank templates, written from the program's bindings: a relationship's, or a node's and a node's with memory and a clock.
     const node = target.type === 'node';
     const blankTemplates = node
-        ? [{ id: 'blankNode', label: 'A node', description: 'Its inputs and outputs from its bindings', source: template },
-            { id: 'blankSampledNode', label: 'A node with memory and a clock', description: 'A sampled controller: memory, advance() and a clock',
+        ? [{ id: 'blankNode', label: t('codeEditor.blank.node'), description: t('codeEditor.blank.nodeNote'), source: template },
+            { id: 'blankSampledNode', label: t('codeEditor.blank.sampledNode'), description: t('codeEditor.blank.sampledNodeNote'),
                 source: sampledControllerSource(found.implementation.kind, found.implementation.bindings ?? [], found.implementation.outputs ?? [], found.title) }]
-        : [{ id: 'blankRelationship', label: 'A relationship', description: 'Its inputs and output from its bindings', source: template }];
+        : [{ id: 'blankRelationship', label: t('codeEditor.blank.relationship'), description: t('codeEditor.blank.relationshipNote'), source: template }];
     window.providerEditor.openWindow({
         target,
         source,

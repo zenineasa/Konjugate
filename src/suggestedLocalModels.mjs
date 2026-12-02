@@ -16,8 +16,8 @@ export const suggestedLocalModels = Object.freeze([
     {
         model: 'qwen3.5:4b',
         title: 'Qwen3.5 4B',
-        badge: 'Recommended',
-        description: 'About 20 seconds an answer on a recent laptop. The best of the models we measured that runs on 8 GB.',
+        get badge() { return t('localModels.suggested.recommended'); },
+        get description() { return t('localModels.suggested.qwen4b'); },
         downloadBytes: 4.0 * gigabyte,
         memoryBytes: 8 * 2 ** 30,
         configuration: { think: false, timeoutSeconds: 180 }
@@ -25,13 +25,17 @@ export const suggestedLocalModels = Object.freeze([
     {
         model: 'qwen3.5:2b',
         title: 'Qwen3.5 2B',
-        badge: 'For slower computers',
-        description: 'Faster, and asks more questions it does not need to.',
+        get badge() { return t('localModels.suggested.slower'); },
+        get description() { return t('localModels.suggested.qwen2b'); },
         downloadBytes: 3.1 * gigabyte,
         memoryBytes: 8 * 2 ** 30,
         configuration: { think: false, timeoutSeconds: 180 }
     }
-].map((entry) => Object.freeze({ ...entry, configuration: Object.freeze(entry.configuration) })));
+].map((entry) => {
+    // Frozen in place, so the badge and description stay getters, said in the language in use when read.
+    Object.freeze(entry.configuration);
+    return Object.freeze(entry);
+}));
 
 // What turning reasoning on was measured to cost (docs/proposals/suggestedLocalModels.md#reasoning), shown under the setting.
 export const reasoningCostNote = 'Much slower. In a test on an 8 GB M1, Qwen3.5 4B took about 3½ to 10 minutes an answer with reasoning on, against about 20 seconds with it off, and fixed one of two requests it had got wrong. While the model reasons, the assistant shows its reasoning as it is written.';

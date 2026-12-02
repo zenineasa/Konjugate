@@ -204,5 +204,7 @@
     "webAddons.registry.unreadable": "In Extensions in the web edition: why a package cannot be listed or downloaded.",
     "webAddons.registry.notMirrored": "In Extensions in the web edition: why a package cannot be listed or downloaded.",
     "webAddons.registry.downloadFailed": "In Extensions in the web edition: why a package cannot be listed or downloaded.",
-    "webAddons.registry.corrupt": "In Extensions in the web edition: why a package cannot be listed or downloaded."
+    "webAddons.registry.corrupt": "In Extensions in the web edition: why a package cannot be listed or downloaded.",
+    "launcher.dialog.filesToKeep": "The title of the file dialog a launcher opens, when it gives none of its own.",
+    "launcher.dialog.resultsFolder": "The title of the dialog where a launcher's results are saved."
 }

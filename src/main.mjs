@@ -3135,7 +3135,7 @@ async function resolveAppleSdkSysroot() {
 function parseCompilerDiagnostics(output, filePath) {
     const clangPattern = /^(.*):(\d+):(\d+):\s+(error|warning|note):\s+(.*)$/;
     const msvcPattern = /^(.*)\((\d+)(?:,(\d+))?\):\s+(error|warning)\s+([A-Z0-9]+):\s+(.*)$/;
-    const severityByLevel = { error: 'error', warning: 'warning', note: 'info' };
+    const severityByLevel = { error: 'error', warning: 'warning', note: 'info' }; // i18n-ignore: severity names
     const diagnostics = [];
     for (const rawLine of output.split('\n')) {
         const trimmed = rawLine.trim();
@@ -3339,7 +3339,7 @@ ipcMain.handle('providerEditorDescribe', async (event, { source, kind, inputs })
     const describe = state?.providerEditorDescribe ?? sharedProviderEditorDescribe;
     const answer = await describe.schedule({ kind: kind === 'python' ? 'python' : 'cpp', source: source ?? '', inputs: inputs ?? {} });
     if (answer?.superseded) return { available: true, superseded: true };
-    if (answer?.timedOut) return { available: false, reason: 'Reading the program’s ports took too long; they will be read again when you pause.' };
+    if (answer?.timedOut) return { available: false, reason: t('codeEditor.portsSlow') };
     return answer;
 });
 

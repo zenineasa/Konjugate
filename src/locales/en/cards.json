@@ -963,6 +963,7 @@
     "ratesAndUpdates.cannotDrop.once": "Node \"{node}\" works its updates out once per step",
     "ratesAndUpdates.cannotDrop.readsItself": "State \"{state}\" reads itself",
     "ratesAndUpdates.cannotDrop.single": "Relationship \"{relationship}\" sets the value of \"{state}\" with a single equation",
+    "ratesAndUpdates.ringCut": "{node}'s {state} as it was a step before: {relationship} reads it here, which cuts the ring it was in.",
     "ratesAndUpdates.stepBack.olderFmu": "a step back: {owner}'s FMU advances over the step from what it read at its start",
     "ratesAndUpdates.stepBack.olderProgram": "a step back: {owner}'s program, in the older format, advances over the step from what it read at its start",
     "ratesAndUpdates.stepBack.once": "a step back: {owner} works its updates out once per step",

@@ -79,7 +79,7 @@ function pinnedItemProblem(raw) {
 // problems name them as the file does, since that is where they are fixed.
 export function parseWelcomeFeed(raw) {
     if (!raw || typeof raw !== 'object' || raw.format !== feedFormat || raw.formatVersion !== 1) {
-        return { pinned: [], videos: [], problems: [`The feed is not a ${feedFormat} version 1 file.`] };
+        return { pinned: [], videos: [], problems: [`The feed is not a ${feedFormat} version 1 file.`] }; // i18n-ignore: for whoever publishes the feed
     }
     const problems = [];
     const pinned = [];

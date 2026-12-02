@@ -416,5 +416,6 @@
     "formula.placeholder": "Under an equation or a tuning objective typed in LaTeX: why it cannot be read or run. Text in {code}, {command} or the like is LaTeX, filled in as written.",
     "formula.tooDeep": "Under an equation or a tuning objective typed in LaTeX: why it cannot be read or run. Text in {code}, {command} or the like is LaTeX, filled in as written.",
     "formula.eulerHint": "Under an equation or a tuning objective typed in LaTeX: why it cannot be read or run. Text in {code}, {command} or the like is LaTeX, filled in as written. After formula.unknown, for a name such as \"ex\" that may be e times x. {product} is its letters joined by formula.times.",
-    "formula.times": "Under an equation or a tuning objective typed in LaTeX: why it cannot be read or run. Text in {code}, {command} or the like is LaTeX, filled in as written. Between the letters of a name read as a product, in formula.eulerHint: \"e times x\"."
+    "formula.times": "Under an equation or a tuning objective typed in LaTeX: why it cannot be read or run. Text in {code}, {command} or the like is LaTeX, filled in as written. Between the letters of a name read as a product, in formula.eulerHint: \"e times x\".",
+    "ratesAndUpdates.ringCut": "Where a ring of Updates that set each other is cut by reading one of them as it was a step before."
 }

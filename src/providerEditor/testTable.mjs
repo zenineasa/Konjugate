@@ -54,7 +54,7 @@ export function traceTable(trace, { hiddenMemory = [] } = {}) {
         }
     }
     const columns = [
-        { key: 'step', label: 'step', kind: 'step' },
+        { key: 'step', label: 'step', kind: 'step' }, // i18n-ignore: the name a program reads its step by
         { key: 'time', label: 't', kind: 'time' },
         ...outputKeys.map((key) => ({ key, label: key, kind: 'output' })),
         ...memoryColumns.map(({ key }) => ({ key, label: key, kind: 'memory' }))

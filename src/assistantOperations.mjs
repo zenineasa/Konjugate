@@ -1,7 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 import { reconcileEquationBindings, timeBinding, validateEquationLatex } from './equationModel.mjs';
-import { LocalizedError, messagePart } from './i18n.mjs';
+import { LocalizedError, messagePart, t } from './i18n.mjs';
 import { programSourceVersion } from './providerTemplate.mjs';
 
 export const assistantProposalVersion = 1;
@@ -351,7 +351,7 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
             };
             allocate(operation, 'state', state, node, operationIndex);
             node.states.push(state);
-            changes.push({ kind: operation.kind, action: 'add', entityId: state.id, focusEntityId: node.id, label: `Add state ${symbol} to “${node.name}”` });
+            changes.push({ kind: operation.kind, action: 'add', entityId: state.id, focusEntityId: node.id, label: t('assistant.change.addState', { symbol, node: node.name }) });
             break;
         }
         case 'addSourceTerm': {
@@ -408,7 +408,7 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
             if (operation.setsValue === true) term.setsValue = true;
             allocate(operation, 'sourceTerm', term, node, operationIndex);
             node.sourceTerms.push(term);
-            changes.push({ kind: operation.kind, action: 'add', entityId: term.id, focusEntityId: node.id, label: `Add local term for ${output.value.symbol}` });
+            changes.push({ kind: operation.kind, action: 'add', entityId: term.id, focusEntityId: node.id, label: t('assistant.change.addTerm', { symbol: output.value.symbol }) });
             break;
         }
         case 'addEdge': {
@@ -449,7 +449,7 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
             };
             allocate(operation, 'parameter', parameter, edge, operationIndex);
             edge.parameters.push(parameter);
-            changes.push({ kind: operation.kind, action: 'add', entityId: parameter.id, focusEntityId: edge.id, label: `Add parameter ${symbol} to “${edge.name}”` });
+            changes.push({ kind: operation.kind, action: 'add', entityId: parameter.id, focusEntityId: edge.id, label: t('assistant.change.addParameter', { symbol, owner: edge.name }) });
             break;
         }
         case 'updateNode': {
@@ -488,7 +488,7 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
             if (operation.unit !== undefined) state.unit = String(operation.unit).trim();
             const fields = changedFields(before, state);
             if (!fields.length) throw new AssistantProposalError('assistant.proposal.changesNothing', { operation: 'updateState' }, operationIndex);
-            changes.push({ kind: operation.kind, action: 'update', entityId: state.id, focusEntityId: entity.parent.id, label: `Update state ${state.symbol} on “${entity.parent.name}”`, fields });
+            changes.push({ kind: operation.kind, action: 'update', entityId: state.id, focusEntityId: entity.parent.id, label: t('assistant.change.updateState', { symbol: state.symbol, owner: entity.parent.name }), fields });
             break;
         }
         case 'updateEdge': {
@@ -535,7 +535,7 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
             const fields = changedFields(before, parameter);
             if (!fields.length) throw new AssistantProposalError('assistant.proposal.changesNothing', { operation: 'updateParameter' }, operationIndex);
             const owner = entity.owner ?? entity.parent;
-            changes.push({ kind: operation.kind, action: 'update', entityId: parameter.id, focusEntityId: owner.id, label: `Update parameter ${parameter.symbol} on “${owner.name}”`, fields });
+            changes.push({ kind: operation.kind, action: 'update', entityId: parameter.id, focusEntityId: owner.id, label: t('assistant.change.updateParameter', { symbol: parameter.symbol, owner: owner.name }), fields });
             break;
         }
         case 'removeEntity': {
@@ -546,7 +546,7 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
             let focusEntityId = null;
             if (entity.kind === 'node') {
                 focusEntityId = key;
-                label = `Remove node “${entity.value.name}” and its connected relationships`;
+                label = t('assistant.change.removeNode', { node: entity.value.name });
                 const removedEdges = document.edges.filter((edge) => edge.source.nodeId === key || edge.target.nodeId === key);
                 const edgeIds = removedEdges.map((edge) => edge.id);
                 document.edges = document.edges.filter((edge) => !edgeIds.includes(edge.id));
@@ -561,7 +561,7 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
                 document.edges = document.edges.filter((edge) => edge.id !== key);
             } else if (entity.kind === 'state') {
                 focusEntityId = entity.parent.id;
-                label = `Remove state ${entity.value.symbol} from “${entity.parent.name}”`;
+                label = t('assistant.change.removeState', { symbol: entity.value.symbol, owner: entity.parent.name });
                 entity.parent.states = entity.parent.states.filter((state) => state.id !== key);
                 const removedTerms = entity.parent.sourceTerms.filter((term) => term.expressionModel?.output?.stateId === key);
                 removedTerms.forEach((term) => entities.delete(term.id));
@@ -575,7 +575,7 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
             } else if (entity.kind === 'parameter') {
                 const owner = entity.owner ?? entity.parent;
                 focusEntityId = owner.id;
-                label = `Remove parameter ${entity.value.symbol} from “${owner.name}”`;
+                label = t('assistant.change.removeParameter', { symbol: entity.value.symbol, owner: owner.name });
                 entity.parent.parameters = entity.parent.parameters.filter((parameter) => parameter.id !== key);
                 if (entity.parent.equationModel?.bindings?.some((binding) => binding.parameterId === key)) clearEdgeEquation(entity.parent);
                 if (entity.parent.expressionModel?.bindings?.some((binding) => binding.parameterId === key)) {
@@ -583,7 +583,7 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
                 }
             } else {
                 focusEntityId = entity.parent.id;
-                label = `Remove source term from “${entity.parent.name}”`;
+                label = t('assistant.change.removeTerm', { owner: entity.parent.name });
                 entity.parent.sourceTerms = entity.parent.sourceTerms.filter((term) => term.id !== key);
             }
             entities.delete(key);
@@ -610,7 +610,7 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
                 bindings,
                 mathJson: validation.mathJson
             };
-            changes.push({ kind: operation.kind, action: 'update', entityId: edge.id, focusEntityId: edge.id, label: `Define equation for “${edge.name}”` });
+            changes.push({ kind: operation.kind, action: 'update', entityId: edge.id, focusEntityId: edge.id, label: t('assistant.change.defineEquation', { relationship: edge.name }) });
             break;
         }
         }

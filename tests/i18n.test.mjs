@@ -630,3 +630,22 @@ test('why a formula cannot be read or run is said in the person\'s language, its
         setLanguage('en');
     }
 });
+
+test('a replayed output\'s summary, the assistant\'s proposed changes and the suggested local models are said in the person\'s language', async () => {
+    const { replaySentence } = await import('../src/dataLogReplay.mjs');
+    const { suggestedLocalModels } = await import('../src/suggestedLocalModels.mjs');
+    const { messages: german } = await loadCatalog('de');
+    const comparison = { tolerance: 0.5, stretches: [{ from: 10, to: 12 }, { from: 20, to: 21 }], rms: 0.2, largest: { error: -0.9, time: 11 }, stray: 1 };
+    const sentence = () => replaySentence('Temperature', '°C', comparison, { duration: 60, leftOut: 2 });
+    const english = sentence();
+    assert.match(english, /^Temperature stayed within 0\.5 °C for .*, then left it \(out of step 2 times, .* in all\)\. Typical miss 0\.2 °C, largest 0\.9 °C at .*\. 1 reading outside it on its own was taken as noise\. 2 bad readings were left out\.$/);
+    assert.equal(suggestedLocalModels[0].badge, 'Recommended');
+    try {
+        setLanguage('de', german);
+        assert.match(sentence(), /^Temperature blieb .* lang innerhalb von 0\.5 °C und verließ es dann \(2-mal abweichend, insgesamt .*\)\. Typische Abweichung 0\.2 °C, größte 0\.9 °C bei .*\. 1 einzelner Messwert außerhalb davon wurde als Rauschen gewertet\. 2 fehlerhafte Messwerte wurden weggelassen\.$/);
+        assert.equal(suggestedLocalModels[0].badge, 'Empfohlen');
+        assert.equal(suggestedLocalModels[1].description, 'Schneller, stellt aber mehr Rückfragen, als nötig wären.');
+    } finally {
+        setLanguage('en');
+    }
+});

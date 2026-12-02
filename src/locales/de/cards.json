@@ -963,6 +963,7 @@
     "ratesAndUpdates.cannotDrop.once": "Knoten „{node}“ berechnet seine Aktualisierungen einmal pro Schritt",
     "ratesAndUpdates.cannotDrop.readsItself": "Zustand „{state}“ liest sich selbst",
     "ratesAndUpdates.cannotDrop.single": "Beziehung „{relationship}“ setzt den Wert von „{state}“ mit einer einzigen Gleichung",
+    "ratesAndUpdates.ringCut": "{state} von {node}, wie es einen Schritt zuvor war: {relationship} liest es hier, was den Ring auftrennt, in dem es lag.",
     "ratesAndUpdates.stepBack.olderFmu": "einen Schritt zurück: Die FMU von {owner} rückt über den Schritt von dem aus vor, was sie zu dessen Beginn las",
     "ratesAndUpdates.stepBack.olderProgram": "einen Schritt zurück: Das Programm von {owner} im älteren Format rückt über den Schritt von dem aus vor, was es zu dessen Beginn las",
     "ratesAndUpdates.stepBack.once": "einen Schritt zurück: {owner} berechnet seine Aktualisierungen einmal pro Schritt",

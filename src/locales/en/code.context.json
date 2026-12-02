@@ -187,5 +187,12 @@
     "codeExport.unitKinds": "In Export › Code: why the model cannot be exported. {port} is one of the port messages below. {from} and {to} are units.",
     "codeExport.port.input": "In Export › Code: why the model cannot be exported. Before why a port's unit cannot be converted. {entity} is like \"relationship \"Spring\"\".",
     "codeExport.port.output": "In Export › Code: why the model cannot be exported. Before why a port's unit cannot be converted. {entity} is like \"relationship \"Spring\"\".",
-    "codeExport.port.namedOutput": "In Export › Code: why the model cannot be exported. Before why a port's unit cannot be converted. {entity} is like \"relationship \"Spring\"\"."
+    "codeExport.port.namedOutput": "In Export › Code: why the model cannot be exported. Before why a port's unit cannot be converted. {entity} is like \"relationship \"Spring\"\".",
+    "codeEditor.blank.node": "In the code editor's Template menu, under Blank: a program to start from, and what it has.",
+    "codeEditor.blank.nodeNote": "In the code editor's Template menu, under Blank: a program to start from, and what it has.",
+    "codeEditor.blank.sampledNode": "In the code editor's Template menu, under Blank: a program to start from, and what it has.",
+    "codeEditor.blank.sampledNodeNote": "In the code editor's Template menu, under Blank: a program to start from, and what it has.",
+    "codeEditor.blank.relationship": "In the code editor's Template menu, under Blank: a program to start from, and what it has.",
+    "codeEditor.blank.relationshipNote": "In the code editor's Template menu, under Blank: a program to start from, and what it has.",
+    "codeEditor.portsSlow": "In the code editor, where the ports of the program being written are listed."
 }

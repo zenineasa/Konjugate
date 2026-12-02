@@ -304,5 +304,13 @@
     "twin.tried.few": "The name a draft scenario is given from what was tried in a twin's sandbox, such as \"Tried from 3.2 h: Voltage 12 V at 14 s, 0 V at 17 s\". Times and values are already written with their units. {values} is a list of twin.tried.at.",
     "twin.tried.at": "The name a draft scenario is given from what was tried in a twin's sandbox, such as \"Tried from 3.2 h: Voltage 12 V at 14 s, 0 V at 17 s\". Times and values are already written with their units.",
     "twin.tried.many": "The name a draft scenario is given from what was tried in a twin's sandbox, such as \"Tried from 3.2 h: Voltage 12 V at 14 s, 0 V at 17 s\". Times and values are already written with their units. {count} is always more than 3.",
-    "twin.tried.name": "The name a draft scenario is given from what was tried in a twin's sandbox, such as \"Tried from 3.2 h: Voltage 12 V at 14 s, 0 V at 17 s\". Times and values are already written with their units."
+    "twin.tried.name": "The name a draft scenario is given from what was tried in a twin's sandbox, such as \"Tried from 3.2 h: Voltage 12 V at 14 s, 0 V at 17 s\". Times and values are already written with their units.",
+    "liveTwin.source.pushService": "The name of a live twin's data source when it is Konjugate's own push service.",
+    "twin.replay.stayedWhole": "In the live twin, after a recording is replayed through the model: how one output kept to what was recorded. Amounts and durations are already written with their units. {within} is the tolerance, such as 0.5 °C.",
+    "twin.replay.notFromStart": "In the live twin, after a recording is replayed through the model: how one output kept to what was recorded. Amounts and durations are already written with their units.",
+    "twin.replay.stayedThenLeft": "In the live twin, after a recording is replayed through the model: how one output kept to what was recorded. Amounts and durations are already written with their units.",
+    "twin.replay.outOfStep": "In the live twin, after a recording is replayed through the model: how one output kept to what was recorded. Amounts and durations are already written with their units. After twin.replay.stayedThenLeft or twin.replay.notFromStart.",
+    "twin.replay.miss": "In the live twin, after a recording is replayed through the model: how one output kept to what was recorded. Amounts and durations are already written with their units.",
+    "twin.replay.stray": "In the live twin, after a recording is replayed through the model: how one output kept to what was recorded. Amounts and durations are already written with their units.",
+    "twin.replay.leftOut": "In the live twin, after a recording is replayed through the model: how one output kept to what was recorded. Amounts and durations are already written with their units."
 }

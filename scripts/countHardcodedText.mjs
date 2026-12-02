@@ -8,7 +8,9 @@
 // those attributes on an element without data-i18n or data-i18n-attr, or inside one marked translate="no" (the name Konjugate, a key
 // cap, code). In the modules the windows and the main process share
 // (src/*.mjs), a sentence put together for a window to show: pushed onto a list of problems or notes, given as a reason, why or
-// error, thrown, or returned. A line saying `i18n-ignore` is not counted (for text that is not for a person to read, with why).
+// error, thrown, or returned; and, in both, English given to a headline, label, title, description, sentence or list of reasons. A
+// line saying `i18n-ignore` is not counted (for text that is not for a person to read, with why), nor the lines from one saying
+// `i18n-ignore-start` to one saying `i18n-ignore-end`.
 //
 // tests/i18nHardcodedText.test.mjs fails when a file's count rises above tests/i18nHardcodedText.baseline.json: new
 // text goes into src/locales/en/<area>.json and through t(). Moving text out lowers a count; then
@@ -37,6 +39,8 @@ const shownProperties = 'textContent|innerText|innerHTML|title|placeholder|ariaL
 const scriptPatterns = [
     new RegExp(String.raw`\.(?:${shownProperties})\s*\+?=\s*`, 'g'),
     new RegExp(String.raw`\b(?:${shownProperties}|message|detail|checkboxLabel|buttons)\s*:\s*`, 'g'),
+    // A field of what a window draws: an option's label, a step's headline, a choice's description.
+    /(?<![\w.$'"])(?:headline|label|description|caption|tooltip|heading|subtitle|hint|note|reason|summary|explanation)\s*:\s*/g,
     /setAttribute\(\s*['"](?:title|aria-label|placeholder|alt|data-tooltip)['"]\s*,\s*/g,
     /\b(?:alert|confirm|prompt)\(\s*/g
 ];
@@ -50,7 +54,9 @@ const sharedPatterns = [
     { pattern: /\b(?:problems|errors|notes|warnings|lines|reasons|parts|steps)\.push\(\s*/g },
     { pattern: /(?<![\w.$])(?:reason|why|problem|error|note|hint|warning|summary|message)\s*(?::(?!:)|=(?![=>]))\s*/g },
     { pattern: /\bthrow new \w*Error\(\s*/g, wholeCall: true },
-    { pattern: /\breturn\s+/g, startOnly: true }
+    { pattern: /\breturn\s+/g, startOnly: true },
+    // English given another name a window shows: a headline, a label, a title or a description, a sentence, a list of reasons.
+    { pattern: /(?<![\w.$'"])(?:headline|label|title|detail|details|description|caption|tooltip|heading|subtitle|explanation|advice|sentence|reasons|notes|problems|hints)\s*(?::(?!:)|=(?![=>]))\s*/g }
 ];
 // Files that are not text for a person, or are generated from what is: the catalogs' own module, and the generated examples, SDK and
 // integrator sources (code whose strings hold code).
@@ -304,13 +310,26 @@ function textSpans(source) {
 
 // `shared` counts a shared module's sentences; `both` counts a file as a window's and as a shared module (the web edition's stand-ins for
 // the desktop's main process, src/renderer/webShims, draw on the page and answer as main.mjs would), each value once.
+// The lines not counted: each saying `i18n-ignore`, and each from a line saying `i18n-ignore-start` to the next saying `i18n-ignore-end`
+// (a table of data whose English is the catalog's source, shown by its id through t()).
+function ignoredLines(lines) {
+    const ignored = new Set();
+    let inBlock = false;
+    lines.forEach((line, index) => {
+        if (line.includes('i18n-ignore-start')) inBlock = true;
+        if (inBlock || line.includes('i18n-ignore')) ignored.add(index);
+        if (line.includes('i18n-ignore-end')) inBlock = false;
+    });
+    return ignored;
+}
+
 export function countScript(source, { tutorial = false, shared = false, both = false, helpers = {} } = {}) {
     let count = 0;
     const windowPatterns = (tutorial ? [...scriptPatterns, ...tutorialPatterns] : scriptPatterns).map((pattern) => ({ pattern, says: hasWords }));
     const sharedOnes = sharedPatterns.map((entry) => ({ ...entry, says: isSentence }));
     const patterns = both ? [...windowPatterns, ...sharedOnes] : (shared ? sharedOnes : windowPatterns);
     const lines = source.split('\n');
-    const ignored = new Set(lines.map((line, index) => (line.includes('i18n-ignore') ? index : -1)).filter((index) => index >= 0));
+    const ignored = ignoredLines(lines);
     const lineStarts = [0];
     for (let index = 0; index < source.length; index++) if (source[index] === '\n') lineStarts.push(index + 1);
     const lineOf = (offset) => {

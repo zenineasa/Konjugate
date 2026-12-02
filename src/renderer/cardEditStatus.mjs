@@ -45,7 +45,7 @@ export const partFromFile = (number, file) => t('cardEdit.item.partFromFile', { 
 
 // The properties a card changes, by the English name callers give: each said by its own message. One not listed is said as given.
 const properties = {
-    'absolute tolerance': 'absoluteTolerance', colour: 'colour', description: 'description', 'display symbol': 'displaySymbol', equation: 'equation',
+    'absolute tolerance': 'absoluteTolerance', colour: 'colour', description: 'description', // i18n-ignore: field names, not shown 'display symbol': 'displaySymbol', equation: 'equation',
     'fitting range': 'fittingRange', integration: 'integration', 'output key': 'outputKey', prefix: 'prefix', shape: 'shape', 'short name': 'shortName',
     'slider range': 'sliderRange', 'start value': 'startValue', 'substeps per step': 'substepsPerStep', 'sweep limit': 'sweepLimit', symbol: 'symbol',
     type: 'type', unit: 'unit', value: 'value'

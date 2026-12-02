@@ -6,7 +6,7 @@ import { access, copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/prom
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { LocalizedError } from './i18n.mjs';
+import { LocalizedError, t } from './i18n.mjs';
 import { openResult } from './resultFile.mjs';
 import { defaultPlaybackSampleLimit } from './resultSession.mjs';
 import { encodeProjectFile } from './projectFile.mjs';
@@ -132,7 +132,7 @@ async function programCommand(command, { kind, source, ...configuration }, optio
         await writeFile(configurationPath, JSON.stringify({ kind, providers, ...configuration }), 'utf8');
         const { code, diagnostics } = await runEngine(executable, [command, sourcePath, '--configuration', configurationPath, '--report', reportPath],
             {}, options.signal ?? null);
-        if (code !== 0) return { available: true, ok: false, problems: [diagnostics || `The engine exited with code ${code}.`] };
+        if (code !== 0) return { available: true, ok: false, problems: [diagnostics || t('engine.process.exited', { code: String(code) })] };
         return { available: true, ...JSON.parse(await readFile(reportPath, 'utf8')) };
     } finally {
         await rm(directory, { recursive: true, force: true });

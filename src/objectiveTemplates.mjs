@@ -7,7 +7,7 @@ import { t } from './i18n.mjs';
 
 const templates = {
     squaredError: {
-        label: 'Squared error against measured data',
+        label: 'Squared error against measured data', // i18n-ignore: shown as t('tuning.program.template.<id>')
         keys: [{ key: 'simulated', kind: 'state' }, { key: 'measured', kind: 'measured' }],
         python: `def objective(run):
     # The total squared difference between a state and its measurements, sample by sample.
@@ -31,7 +31,7 @@ double objective(const konjugate::Run& run) {
 `
     },
     settlingTime: {
-        label: 'Settling time to a target',
+        label: 'Settling time to a target', // i18n-ignore: shown as t('tuning.program.template.<id>')
         keys: [{ key: 'response', kind: 'state' }],
         python: `TARGET = 340.0     # where the response should settle
 BAND = 0.02        # within 2 % of the target counts as settled
@@ -69,7 +69,7 @@ double objective(const konjugate::Run& run) {
 `
     },
     overshoot: {
-        label: 'Overshoot past a target',
+        label: 'Overshoot past a target', // i18n-ignore: shown as t('tuning.program.template.<id>')
         keys: [{ key: 'response', kind: 'state' }],
         python: `TARGET = 340.0     # the value the response should reach without going past
 

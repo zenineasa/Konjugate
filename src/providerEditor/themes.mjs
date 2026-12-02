@@ -11,7 +11,7 @@ export const defaultThemeId = 'konjugateDark';
 // than mixing a custom chrome with CodeMirror's theme-agnostic default token colors.
 export const themePresets = {
     konjugateDark: {
-        label: 'Konjugate Dark',
+        label: 'Konjugate Dark', // i18n-ignore: a theme's own name
         chrome: {
             background: '#09131b', foreground: '#c7d4d9', gutterBackground: '#081119', gutterForeground: '#4c6069',
             caret: '#6ce0d5', selection: 'rgb(66 201 188 / 22%)', activeLine: 'rgb(66 201 188 / 4%)', activeLineGutter: 'rgb(66 201 188 / 6%)'
@@ -22,7 +22,7 @@ export const themePresets = {
         }
     },
     oneDark: {
-        label: 'One Dark',
+        label: 'One Dark', // i18n-ignore: a theme's own name
         chrome: {
             background: '#282c34', foreground: '#abb2bf', gutterBackground: '#252931', gutterForeground: '#636d83',
             caret: '#528bff', selection: 'rgb(82 139 255 / 25%)', activeLine: 'rgb(255 255 255 / 4%)', activeLineGutter: 'rgb(255 255 255 / 6%)'
@@ -33,7 +33,7 @@ export const themePresets = {
         }
     },
     solarizedDark: {
-        label: 'Solarized Dark',
+        label: 'Solarized Dark', // i18n-ignore: a theme's own name
         chrome: {
             background: '#002b36', foreground: '#93a1a1', gutterBackground: '#00252e', gutterForeground: '#586e75',
             caret: '#839496', selection: 'rgb(38 139 210 / 25%)', activeLine: 'rgb(255 255 255 / 4%)', activeLineGutter: 'rgb(255 255 255 / 6%)'
@@ -54,7 +54,7 @@ export const customTokenFields = ['comment', 'keyword', 'string', 'number', 'fun
 export function themeFromCustomColors(colors, base = themePresets[defaultThemeId]) {
     const accent = colors.caret ?? base.chrome.caret;
     return {
-        label: 'Custom',
+        label: 'Custom', // i18n-ignore: never shown; the menu says t('codeEditor.customTheme')
         chrome: {
             background: colors.background ?? base.chrome.background,
             foreground: colors.foreground ?? base.chrome.foreground,

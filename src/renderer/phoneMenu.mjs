@@ -52,7 +52,7 @@ export function visiblePhoneMenuEntries(lookup, entries = phoneMenuEntries) {
 // has no id of its own in the list above, so these are read from the page as the rail built them.
 function addonMenuEntries(root) {
     return [...root.querySelectorAll('#addonRailButtons button[id]')].map((button, index) => ({
-        id: button.id, label: button.querySelector('.railToolLabel')?.textContent || button.dataset.tooltip || t('phoneMenu.addon'), separated: index === 0
+        id: button.id, label: button.querySelector('.railToolLabel')?.textContent || button.dataset.tooltip || t('phoneMenu.addon'), separated: index === 0 // i18n-ignore: a selector; the label is already the button's own
     }));
 }
 

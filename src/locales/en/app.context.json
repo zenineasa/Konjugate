@@ -157,5 +157,6 @@
     "welcome.updates.homebrewLag": "In the Updates section of the Welcome window.",
     "welcome.updates.appImageTool": "In the Updates section of the Welcome window. Under the button that copies the update command of an AppImage.",
     "welcome.updates.packageManager": "In the Updates section of the Welcome window. Keep the command and the two spaces after it as they are.",
-    "guide.close": "In the web edition, the button that closes the guide shown beside the model."
+    "guide.close": "In the web edition, the button that closes the guide shown beside the model.",
+    "welcome.onRamp": "In the Welcome window's videos. Konjugate On-Ramp is the series' name; keep it."
 }

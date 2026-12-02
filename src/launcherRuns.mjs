@@ -5,6 +5,8 @@
 // (launcherHost.mjs) and the web edition's (webLauncherBridge.mjs) both use them, so a run is asked for and answered the same way in each;
 // only the engine that does the run differs.
 
+import { LocalizedError } from './i18n.mjs';
+
 export const maximumSuppliedSamples = 5000;
 // A run length the window chooses is limited by engine steps, not by time: models count time in whatever
 // unit suits them (days, or seconds with a per-day conversion), so a cap in time units would be either
@@ -76,9 +78,9 @@ export function resolveInterventions(scenario, parameterIndex, chosenEntity, sup
             : intervention.target === 'all' ? entries.filter((entry) => entry.entity !== undefined)
                 : entries.filter((entry) => entry.entity === chosenEntity);
         if (!matching.length) {
-            throw new Error(intervention.target === 'chosen' && !chosenEntity
-                ? `The scenario "${scenario.name}" needs you to choose one first.`
-                : `The scenario "${scenario.name}" changes "${intervention.parameter}", which this model does not have.`);
+            throw intervention.target === 'chosen' && !chosenEntity
+                ? new LocalizedError('launcher.scenario.chooseFirst', { scenario: scenario.name })
+                : new LocalizedError('launcher.scenario.noParameter', { scenario: scenario.name, parameter: intervention.parameter });
         }
         for (const entry of matching) {
             if (!entry.live) throw new Error(`"${entry.name}" cannot be changed during a run.`);

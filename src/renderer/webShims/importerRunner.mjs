@@ -6,6 +6,7 @@
 // same rules as on the desktop. The frame is removed when the importer finishes or runs too long.
 
 import { applyAssistantProposal } from '../../assistantOperations.mjs';
+import { LocalizedError } from '../../i18n.mjs';
 import { reconcileEquationBindings, validateEquationLatex } from '../../equationModel.mjs';
 import { checkedImporterResult, checkedProgress } from '../../launcherImport.mjs';
 import { importerWorkerSource } from '../../webImporterWorker.mjs';
@@ -31,9 +32,9 @@ export function runImporterInFrame({ source, importer, files, options, onProgres
             return { document, references: temporaryReferences };
         },
         readPackageJson: async (path) => {
-            if (typeof path !== 'string' || path.startsWith('/') || path.split('/').includes('..') || !path.endsWith('.json')) throw new Error('An importer may read only JSON files inside its own package.');
+            if (typeof path !== 'string' || path.startsWith('/') || path.split('/').includes('..') || !path.endsWith('.json')) throw new Error('An importer may read only JSON files inside its own package.'); // i18n-ignore: answered to the importer's own code
             const bytes = await readPackageFile(path);
-            if (!bytes) throw new Error(`${path} is not in the package.`);
+            if (!bytes) throw new Error(`${path} is not in the package.`); // i18n-ignore: answered to the importer's own code
             return JSON.parse(new TextDecoder().decode(bytes));
         }
     };
@@ -51,7 +52,7 @@ export function runImporterInFrame({ source, importer, files, options, onProgres
             frame.remove();
             settle(value);
         };
-        const timer = setTimeout(() => finish(reject, new Error(`The importer did not finish within ${timeoutMilliseconds / 1000} seconds.`)), timeoutMilliseconds);
+        const timer = setTimeout(() => finish(reject, new LocalizedError('webAddons.importerTimeout', { seconds: timeoutMilliseconds / 1000 })), timeoutMilliseconds);
         async function onMessage(event) {
             if (event.source !== frame.contentWindow) return;
             const message = event.data;
@@ -72,7 +73,7 @@ export function runImporterInFrame({ source, importer, files, options, onProgres
                 const progress = checkedProgress(message.importer.progress);
                 if (progress) onProgress?.(progress);
             } else if (message.importer && typeof message.importer.ok === 'boolean') {
-                if (!message.importer.ok) return finish(reject, new Error(`The importer failed: ${message.importer.message}`));
+                if (!message.importer.ok) return finish(reject, new LocalizedError('webAddons.importerFailed', { reason: String(message.importer.message) }));
                 try {
                     finish(resolve, checkedImporterResult(importer, message.importer.result));
                 } catch (error) {

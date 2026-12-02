@@ -13,7 +13,7 @@
 // browser equivalent yet. Python providers (phase 4) are real -- see providerToolchains below and
 // providerEditor.mjs.
 
-import { LocalizedError } from '../../i18n.mjs';
+import { LocalizedError, t } from '../../i18n.mjs';
 import { threads, version } from './buildInfo.mjs';
 import { pluginComponentTemplates } from './packages.mjs';
 import { isPhoneLayout, onPhoneLayoutChange } from '../phoneLayout.mjs';
@@ -262,13 +262,13 @@ const userShapeDatabaseName = 'konjugate-user-shape-library';
 function openUserShapeDatabase() {
     return new Promise((resolve, reject) => {
         if (typeof indexedDB === 'undefined') {
-            reject(new Error('This browser cannot keep shapes here (private browsing, or storage turned off).'));
+            reject(new LocalizedError('webEdition.storage.shape.unavailable'));
             return;
         }
         const request = indexedDB.open(userShapeDatabaseName, 1);
         request.onupgradeneeded = () => request.result.createObjectStore('shapes', { keyPath: 'file' });
         request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error ?? new Error('The browser could not open its shape storage.'));
+        request.onerror = () => reject(request.error ?? new LocalizedError('webEdition.storage.shape.open'));
     });
 }
 
@@ -280,7 +280,7 @@ async function userShapeRequest(mode, action) {
         transaction.oncomplete = () => { database.close(); resolve(request?.result); };
         transaction.onerror = transaction.onabort = () => {
             database.close();
-            reject(transaction.error ?? new Error('The browser could not store the shape.'));
+            reject(transaction.error ?? new LocalizedError('webEdition.storage.shape.store'));
         };
     });
 }
@@ -323,13 +323,13 @@ const userLibraryDatabaseName = 'konjugate-user-component-library';
 function openUserLibraryDatabase() {
     return new Promise((resolve, reject) => {
         if (typeof indexedDB === 'undefined') {
-            reject(new Error('This browser cannot keep templates here (private browsing, or storage turned off).'));
+            reject(new LocalizedError('webEdition.storage.template.unavailable'));
             return;
         }
         const request = indexedDB.open(userLibraryDatabaseName, 1);
         request.onupgradeneeded = () => request.result.createObjectStore('templates', { keyPath: 'id' });
         request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error ?? new Error('The browser could not open its template storage.'));
+        request.onerror = () => reject(request.error ?? new LocalizedError('webEdition.storage.template.open'));
     });
 }
 
@@ -341,7 +341,7 @@ async function userLibraryRequest(mode, action) {
         transaction.oncomplete = () => { database.close(); resolve(request?.result); };
         transaction.onerror = transaction.onabort = () => {
             database.close();
-            reject(transaction.error ?? new Error('The browser could not store the template.'));
+            reject(transaction.error ?? new LocalizedError('webEdition.storage.template.store'));
         };
     });
 }
@@ -397,8 +397,8 @@ export { extensions } from './packages.mjs';
 // honestly unavailable rather than claim a toolchain it cannot actually reach.
 export const providerToolchains = {
     get: async (kind) => {
-        if (kind === 'python') return { available: true, path: 'Pyodide (bundled)', detectedPath: 'Pyodide (bundled)' };
-        if (kind === 'cpp' && threads) return { available: true, path: 'clang 16 (via Wasmer, fetched on demand)', detectedPath: 'clang 16 (via Wasmer, fetched on demand)' };
+        if (kind === 'python') return { available: true, path: t('webEdition.toolchain.pyodide'), detectedPath: t('webEdition.toolchain.pyodide') };
+        if (kind === 'cpp' && threads) return { available: true, path: t('webEdition.toolchain.clang'), detectedPath: t('webEdition.toolchain.clang') };
         return { available: false };
     },
     set: async () => ({ available: false }),
@@ -421,16 +421,16 @@ export const aiProviders = {
     removeConfiguration: async () => ({ available: false }),
     setActiveConfiguration: async () => ({ available: false }),
     testDraftConnection: async () => ({ available: false }),
-    signIn: async () => ({ ok: false, error: { message: 'Signing in to a provider needs the desktop app.', code: 'signInUnavailable' } }),
+    signIn: async () => ({ ok: false, error: { message: t('webEdition.assistant.signIn'), code: 'signInUnavailable' } }),
     cancelSignIn: async () => false,
     openKeyPage: async () => false,
     detectTools: async () => [],
-    installTool: async () => ({ ok: false, error: { message: 'Installing tools needs the desktop app.', code: 'installUnavailable' } }),
-    signInWithTool: async () => ({ ok: false, error: { message: 'Signing in to tools needs the desktop app.', code: 'signInUnavailable' } }),
+    installTool: async () => ({ ok: false, error: { message: t('webEdition.assistant.installTools'), code: 'installUnavailable' } }),
+    signInWithTool: async () => ({ ok: false, error: { message: t('webEdition.assistant.signInTools'), code: 'signInUnavailable' } }),
     cancelToolTask: async () => false,
     onToolProgress: () => {},
     generateProposal: async () => {
-        throw new Error('AI-assisted authoring is not available in the web edition yet.');
+        throw new LocalizedError('webEdition.assistant.notYet');
     },
     cancelRequest: async () => {},
     onProgress: () => {}

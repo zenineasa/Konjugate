@@ -6,6 +6,7 @@
 // window read. Add-ons, and plugins that provide relationship providers, are turned away at install, with the reason.
 
 import { version } from './buildInfo.mjs';
+import { LocalizedError, t } from '../../i18n.mjs';
 import { reviewPackage } from './packageReview.mjs';
 import { createBrowserStorage, createPackageStore } from '../../webPackageStore.mjs';
 import { removeOpfsAddonData } from './opfsVolume.mjs';
@@ -49,7 +50,7 @@ const registryIndex = (fresh = false) => {
 async function prefixOf(entry) {
     const { registry } = await registryIndex();
     const found = Object.entries(registry.prefixes).find(([, candidate]) => candidate.downloadUrl === entry?.downloadUrl && candidate.title === entry?.title);
-    if (!found) throw new Error('That package is no longer in the registry.');
+    if (!found) throw new LocalizedError('webEdition.packages.goneFromRegistry');
     return found[0];
 }
 const toDataUrl = ({ mimeType, bytes }) => new Promise((resolve, reject) => {
@@ -69,7 +70,7 @@ export const extensions = {
         // FMUs run in the desktop app).
         if (lower.endsWith('.fmu')) return { fmu: true };
         const extension = lower.endsWith('.kja') ? '.kja' : lower.endsWith('.kjp') ? '.kjp' : null;
-        if (!extension) throw new Error('Only .kja add-ons and .kjp plugins can be installed.');
+        if (!extension) throw new LocalizedError('webEdition.packages.onlyKjaKjp');
         const store = await packageStore();
         const archive = new Uint8Array(await file.arrayBuffer());
         // Refused before the review if this Konjugate cannot use it, or if the web edition cannot run it (inspect throws or says why).
@@ -94,18 +95,18 @@ export const extensions = {
         return { packageType, packageId, version: packageVersion, enabled };
     },
     // No FMU is ever installed in the web edition.
-    fmuPorts: async () => ({ error: 'FMUs run in the desktop app only.' }),
+    fmuPorts: async () => ({ error: t('webEdition.fmuDesktopOnly') }),
     // Add › FMU… says so, with the desktop app's address (docs/proposals/fmuImportWorkflow.md, stage 4).
-    addFmu: async () => ({ error: 'FMUs run in the desktop app only.', desktopOnly: true }),
-    buildFmu: async () => ({ status: 'refused', message: 'FMUs run in the desktop app only.', desktopOnly: true }),
+    addFmu: async () => ({ error: t('webEdition.fmuDesktopOnly'), desktopOnly: true }),
+    buildFmu: async () => ({ status: 'refused', message: t('webEdition.fmuDesktopOnly'), desktopOnly: true }),
     cancelFmuBuild: async () => true,
     fmuBuildLog: async () => null,
     useOwnFmuBinary: async () => false,
-    saveFmuWithBinary: async () => ({ error: 'FMUs run in the desktop app only.' }),
+    saveFmuWithBinary: async () => ({ error: t('webEdition.fmuDesktopOnly') }),
     fmuBuildsKept: async () => ({ count: 0, bytes: 0 }),
     // No FMU is ever in the web edition's library (its Settings › Providers section is hidden).
     fmuLibrary: async () => [],
-    removeFmu: async () => { throw new Error('FMUs run in the desktop app only.'); },
+    removeFmu: async () => { throw new LocalizedError('webEdition.fmuDesktopOnly'); },
     clearFmuBuilds: async () => ({ count: 0, bytes: 0 }),
     onFmuBuildProgress: () => {},
     pathForFile: () => null,
@@ -159,7 +160,7 @@ export const extensions = {
     // A link a publisher wrote is opened only after the person has seen it, as on the desktop.
     openRegistryLink: async (url) => {
         if (typeof url !== 'string' || !url.startsWith('https://')) return false;
-        if (!window.confirm(`Open this link in a new tab?\n\n${url}\n\nThis comes from a third-party registry listing, not from Konjugate itself.`)) return false;
+        if (!window.confirm(t('webEdition.packages.openRegistryLink', { href: url }))) return false;
         window.open(url, '_blank', 'noopener,noreferrer');
         return true;
     },

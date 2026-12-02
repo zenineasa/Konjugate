@@ -14,7 +14,6 @@ import { threads } from './buildInfo.mjs';
 import { createLintScheduler, lintHash } from '../../lintScheduler.mjs';
 import { t } from '../../i18n.mjs';
 
-export const cppNeedsDesktopMessage = 'C++ programs are checked and run in the desktop app, or in a browser that allows the faster web build.';
 const boundsKey = 'konjugate.providerEditor.panelBounds';
 
 let panel = null;
@@ -106,7 +105,7 @@ const lint = createLintScheduler({
 });
 
 async function validate(source, kind) {
-    if (kind === 'cpp' && !threads) return { valid: null, message: cppNeedsDesktopMessage };
+    if (kind === 'cpp' && !threads) return { valid: null, message: t('webEdition.code.cppNeedsDesktop') };
     if (kind !== 'python' && kind !== 'cpp') return { valid: null, message: '' };
     const answer = await lint.schedule({ kind, source });
     window.__programLintStats = { ...lint.stats }; // Debug/test hook only: how many checks ran, were kept, or ran at once.
@@ -115,24 +114,24 @@ async function validate(source, kind) {
 
 // Test, through the web engine. A version 2 C++ program cannot run in the web engine: it is tested in the desktop app.
 async function test(source, kind, request) {
-    if (kind === 'cpp') return { available: false, reason: 'Test this C++ program in the desktop app.' };
-    if (!window.engine?.testProgram) return { available: false, reason: 'Test runs in the desktop app.' };
+    if (kind === 'cpp') return { available: false, reason: t('webEdition.code.testCppDesktop') };
+    if (!window.engine?.testProgram) return { available: false, reason: t('webEdition.code.testDesktop') };
     return window.engine.testProgram({ kind, source, ...request });
 }
 
 // The program's ports as the web engine reads them. A version 2 C++ program cannot run in the web engine, so it is read on the desktop.
 async function describe(source, kind, inputs) {
-    if (kind === 'cpp') return { available: false, reason: 'The engine reads a C++ program’s memory and clock in the desktop app.' };
-    if (!window.engine?.describeProgram) return { available: false, reason: 'The engine reads a program’s memory and clock in the desktop app.' };
+    if (kind === 'cpp') return { available: false, reason: t('webEdition.code.memoryCppDesktop') };
+    if (!window.engine?.describeProgram) return { available: false, reason: t('webEdition.code.memoryDesktop') };
     return window.engine.describeProgram({ kind, source, inputs: inputs ?? {} });
 }
 
 // The project's answer to an apply comes back through reportApplied, as on the desktop.
 function apply(source, target) {
-    pendingApply?.({ applied: false, error: 'Superseded by a newer apply.' });
+    pendingApply?.({ applied: false, error: t('webEdition.code.superseded') });
     return new Promise((resolve) => {
         pendingApply = resolve;
-        if (!appliedListeners.length) { pendingApply = null; resolve({ applied: false, error: 'The project is not listening.' }); return; }
+        if (!appliedListeners.length) { pendingApply = null; resolve({ applied: false, error: t('webEdition.code.notListening') }); return; }
         appliedListeners.forEach((listener) => listener({ source, target: target ?? null }));
     });
 }
@@ -155,10 +154,10 @@ function ensureEditor() {
                 openExternal: (url) => { window.open(url, '_blank', 'noopener'); },
                 testObjective: async (source, target) => (requestHandler
                     ? requestHandler({ action: 'objectiveTest', target, payload: { source } })
-                    : { available: false, reason: 'The project is not listening.' }),
+                    : { available: false, reason: t('webEdition.code.notListening') }),
                 bind: async (key, value, target) => (requestHandler
                     ? requestHandler({ action: 'bind', target, payload: { key, value } })
-                    : { applied: false, error: 'The project is not listening.' }),
+                    : { applied: false, error: t('webEdition.code.notListening') }),
                 apply,
                 close: () => { panel.hidden = true; },
                 setTitle: (text) => { titleElement.textContent = text; panel.setAttribute('aria-label', text); },

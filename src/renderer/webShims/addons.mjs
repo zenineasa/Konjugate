@@ -7,7 +7,7 @@
 // visualizer) or webLauncherBridge.mjs (a launcher), which check the permissions the person approved. The desktop's windows and preloads
 // (main.mjs, addonPreload.cjs, launcherHost.mjs, launcherPreload.cjs) are the model for what it can ask.
 
-import { LocalizedError } from '../../i18n.mjs';
+import { LocalizedError, t } from '../../i18n.mjs';
 import { createVisualizerSession, publicToolstripContributions } from '../../addonHost.mjs';
 import { createVisualizerBridge } from '../../webAddonBridge.mjs';
 import { fetchAllowedFromPage } from '../../webFetch.mjs';
@@ -60,7 +60,7 @@ function panelElement(id, className) {
         panel.id = id;
         panel.className = `liveParameterPanel addonPanel ${className}`;
         panel.hidden = true;
-        panel.setAttribute('aria-label', 'Add-on');
+        panel.setAttribute('aria-label', t('dialogs.extensions.type.addon'));
         panel.innerHTML = `<header><div><strong data-title></strong><small data-hint></small></div><button data-close type="button" aria-label="Close add-on">×</button></header><p data-message hidden></p>`;
         panel.querySelector('[data-close]').addEventListener('click', () => (id === 'addonPanel' ? closeAddon() : closePage()));
         (document.getElementById('canvas') ?? document.body).append(panel);
@@ -93,7 +93,7 @@ function startFrame(panel, { label, build, bridge }) {
     } };
     const failed = (text) => {
         frame.remove();
-        showProblem(panel, `${label} could not be opened: ${text}`);
+        showProblem(panel, t('webAddons.couldNotOpen', { label, reason: text }));
     };
     state.onMessage = async (event) => {
         // Only the frame this panel made, whatever else posts to the page.
@@ -119,13 +119,13 @@ function startFrame(panel, { label, build, bridge }) {
             try {
                 frame.contentWindow?.postMessage(reply, '*');
             } catch {
-                frame.contentWindow?.postMessage({ konjugate: 'result', id: message.id, error: 'The answer could not be sent.' }, '*');
+                frame.contentWindow?.postMessage({ konjugate: 'result', id: message.id, error: 'The answer could not be sent.' }, '*'); // i18n-ignore: to the add-on's own code
             }
         }
     };
     window.addEventListener('message', state.onMessage);
     // A page that never says it is ready (a broken add-on, a script that throws before the API is used) is given up on.
-    if (bridge) state.timer = setTimeout(() => { if (!state.ready) failed('it did not start.'); }, readyTimeoutMilliseconds);
+    if (bridge) state.timer = setTimeout(() => { if (!state.ready) failed(t('webAddons.didNotStart')); }, readyTimeoutMilliseconds);
     frame.src = frameAddress;
     panel.append(frame);
     panel.hidden = false;
@@ -153,7 +153,7 @@ function sendToFrame(message) {
 
 async function openVisualizer(store, entry, contexts) {
     const payload = contexts?.resultSession;
-    if (!payload) throw new Error('The add-on command requires unavailable context.');
+    if (!payload) throw new Error('The add-on command requires unavailable context.'); // i18n-ignore: a fault in Konjugate's own call
     const session = createVisualizerSession({ ...payload, sessionId: crypto.randomUUID() });
     const panel = panelElement('addonPanel', 'visualizerPanel');
     const { manifest } = entry;
@@ -177,7 +177,7 @@ async function openVisualizer(store, entry, contexts) {
         setPacing: (jobId, pacing) => setWebEngineLivePacing(jobId, pacing)
     });
     panel.querySelector('[data-title]').textContent = manifest.name;
-    panel.querySelector('[data-hint]').textContent = `${session.projectName} · results`;
+    panel.querySelector('[data-hint]').textContent = t('webAddons.resultsHint', { project: session.projectName });
     showProblem(panel, '');
     panel.classList.remove('launcherPanel');
     current = { ...startFrame(panel, { label: manifest.name, bridge, build: () => buildAddonDocument({ entry: manifest.entry, readFile: (path) => store.readFile(entry, path) }) }), addonId: manifest.addonId, kind: 'resultVisualizer' };
@@ -250,7 +250,7 @@ async function openLauncher(store, entry) {
             emit: (channel, payload) => sendToFrame({ konjugate: 'event', channel, payload }),
             runImporter: async ({ importer, files, options, onProgress }) => {
                 const bytes = await readPackageFile(importer.entry);
-                if (!bytes) throw new Error(`The importer ${importer.entry} is not in the package.`);
+                if (!bytes) throw new LocalizedError('webAddons.importerMissing', { entry: importer.entry });
                 return runImporterInFrame({ source: new TextDecoder().decode(bytes), importer, files, options, onProgress, readPackageFile });
             },
             // Plugins the model names are resolved to their source first, as every engine call from the page does.
@@ -293,14 +293,14 @@ async function openLauncher(store, entry) {
             },
             // A link a publisher wrote is opened only after the person has seen it, as on the desktop's confirmation.
             openLink: async (href) => {
-                if (!window.confirm(`Open this link in a new tab?\n\n${href}\n\nThis comes from the ${manifest.name} add-on, not from Konjugate itself.`)) return false;
+                if (!window.confirm(t('webAddons.openLink', { href, addon: manifest.name }))) return false;
                 window.open(href, '_blank', 'noopener,noreferrer');
                 return true;
             }
         }
     });
     panel.querySelector('[data-title]').textContent = manifest.name;
-    panel.querySelector('[data-hint]').textContent = 'Toolbox';
+    panel.querySelector('[data-hint]').textContent = t('webAddons.toolboxHint');
     showProblem(panel, '');
     current = { ...startFrame(panel, { label: manifest.name, bridge, build: () => buildAddonDocument({ entry: manifest.entry, readFile: readPackageFile, apiSource: launcherApiSource }) }), addonId: manifest.addonId, kind: 'launcher' };
 }

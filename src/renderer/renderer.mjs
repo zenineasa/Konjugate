@@ -3315,7 +3315,7 @@ function changeNodeModel(node, mutate, describe = null) {
         renderNodeEditorModel(node);
         $('#editNodeError').textContent = invalidSymbol
             ? t('cards.parameter.invalidSymbol', { symbol: invalidSymbol.symbol })
-            : 'Each state needs its own unique symbol.';
+            : t('cards.node.error.uniqueSymbols');
         return;
     }
     const validStateIds = new Set(after.states.map((state) => state.id));
@@ -6965,7 +6965,7 @@ function applyBundleTemplate(template) {
     const selected = [...selectedNodeIds].map((id) => model.nodes.find((node) => node.id === id)).filter((node) => node && !node.deleted);
     const labels = template.endpoints.map((endpoint) => endpoint.label).join(', ');
     if (selected.length !== template.endpoints.length) {
-        fail(`Select ${template.endpoints.length} nodes first (${labels}), then click "${template.name}" again.`);
+        fail(t('library.bundle.selectFirst', { count: template.endpoints.length, labels, name: template.name }));
         return;
     }
     const { assignment, error } = assignBundleEndpoints(template, selected);
@@ -7000,7 +7000,7 @@ function applyBundleTemplate(template) {
         definition.equationModel = normalizeEdgeEquationModel(definition);
         const outputState = outputNode.states.find((state) => state.symbol === edge.output.state);
         if (!outputState || definition.equationModel.mathJson === null) {
-            fail(`"${template.name}" could not build its relationship "${edge.name}": ${!outputState ? `${outputNode.title} has no state "${edge.output.state}"` : 'its equation did not resolve'}.`);
+            fail(!outputState ? t('library.bundle.noState', { name: template.name, relationship: edge.name, node: outputNode.title, state: edge.output.state }) : t('library.bundle.unresolved', { name: template.name, relationship: edge.name }));
             return;
         }
         definition.equationModel.output = { role: edge.output.role, stateId: outputState.id };
@@ -7534,10 +7534,10 @@ async function cutRingAt(issue, cut) {
 
 // With a result shown the model is locked: the button says it closes the result first, and asks as Close and edit does.
 function labelSemiImplicitAction(action) {
-    action.textContent = activeResult ? 'Close results and use semi-implicit' : 'Use semi-implicit';
+    action.textContent = activeResult ? t('results.semiImplicitAction.closeAndUse') : t('results.semiImplicitAction.use');
     action.title = activeResult
-        ? 'The model is locked while results are shown: this closes them first (you are asked, as Close and edit asks), then integrates this node with semi-implicit Euler, which keeps an oscillation\'s energy bounded. Undo to go back.'
-        : 'Integrate this node with semi-implicit Euler, which keeps an oscillation\'s energy bounded. Undo to go back.';
+        ? t('results.semiImplicitAction.closeAndUseTitle')
+        : t('results.semiImplicitAction.useTitle');
 }
 
 async function useSemiImplicit(nodeId) {
@@ -8127,8 +8127,8 @@ function resolvedStabilityFindings() {
                     nodeId: finding.nodeId, stateId: finding.stateId,
                     code: finding.classicSawtoothFingerprint ? 'postRunSawtoothFingerprint' : 'postRunGrowthFingerprint',
                     message: finding.classicSawtoothFingerprint
-                        ? 'This state shows the classic Explicit Euler instability signature -- growing, alternating sign every step -- across the completed run.'
-                        : 'This state grew substantially across the completed run, without ever settling.',
+                        ? t('results.finding.sawtooth')
+                        : t('results.finding.growth'),
                     globalTime: null
                 }))
             };
@@ -8981,7 +8981,7 @@ function refreshParametersPanel() {
         $(`[data-toggle-shared="${focused.dataset.toggleShared}"]`, body)?.focus();
     }
     const sharedCount = all.filter((entry) => entry.kind === 'shared').length;
-    $('#parametersSummary').textContent = `${all.length} ${all.length === 1 ? 'parameter' : 'parameters'}${sharedCount ? ` · ${sharedCount} shared` : ''}`;
+    $('#parametersSummary').textContent = t('cards.parameters.summary', { count: all.length, shared: sharedCount });
     $('#parametersEmpty').hidden = visible.length > 0;
     $('#parametersReadOnly').hidden = !locked;
 }
@@ -14319,8 +14319,8 @@ function renderParameterTuningParameters() {
             return { wrapper, box };
         };
         const tuning = parameter.tuning ? normalizedParameterTuning(parameter) : null;
-        const minimum = input('minimum', 'Minimum', tuning?.minimum);
-        const maximum = input('maximum', 'Maximum', tuning?.maximum);
+        const minimum = input('minimum', t('tuning.bounds.minimum'), tuning?.minimum);
+        const maximum = input('maximum', t('tuning.bounds.maximum'), tuning?.maximum);
         bounds.append(minimum.wrapper, maximum.wrapper, message);
         row.append(bounds);
         const finish = (error) => {
@@ -16170,7 +16170,7 @@ function renderAssistantKeySection() {
     $('#assistantKeySection').hidden = !providers.length;
     const names = providers.map((provider) => provider.name);
     $('#assistantKeyProviders').textContent = names.length
-        ? `Paste a key from ${names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)}` : names[0]}.` : '';
+        ? t('settings.assistant.pasteKeyFrom', { providers: formatList(names, 'disjunction') }) : '';
 }
 
 // Settings › Model assistant, filled when it is opened, from the providers and configurations as they are now (Settings can be
@@ -16291,13 +16291,13 @@ async function saveAssistantConfiguration() {
     $('#assistantConfiguration').value = saved.uuid;
     $('#assistantConfigurationCredential').value = '';
     populateAssistantConfiguration(assistantConfigurationCatalog.configurations.find((configuration) => configuration.uuid === saved.uuid));
-    setAssistantConfigurationStatus('Configuration saved and selected.');
+    setAssistantConfigurationStatus(t('settings.assistant.status.saved'));
     assistantSignInSection.render();
 }
 
 async function discoverAssistantModels() {
     const revision = ++assistantDiscoveryRevision;
-    setAssistantConfigurationStatus('Discovering models…');
+    setAssistantConfigurationStatus(t('settings.assistant.status.discovering'));
     try {
         const models = await window.aiProviders.listDraftModels(
             assistantConfigurationFormValue(), $('#assistantConfigurationCredential').value || undefined
@@ -16308,7 +16308,7 @@ async function discoverAssistantModels() {
         const selectedModel = selectedAssistantModel();
         setAssistantModelChoices(models, selectedModel || models[0]?.id || '');
         if (untouched) assistantConfigurationBaseline = assistantConfigurationDraftSignature();
-        setAssistantConfigurationStatus(models.length ? '' : 'Connected, but no compatible models were found.', models.length ? 'neutral' : 'warning');
+        setAssistantConfigurationStatus(models.length ? '' : t('settings.assistant.status.noModels'), models.length ? 'neutral' : 'warning');
     } catch (error) {
         if (revision !== assistantDiscoveryRevision || settings.page !== 'assistant') return;
         setAssistantConfigurationStatus(assistantConfigurationErrorMessage(error), 'error');
@@ -17024,17 +17024,17 @@ $('#assistantConfigurationList').addEventListener('click', (event) => {
 });
 $('#assistantConfigurationForm').addEventListener('submit', async (event) => {
     event.preventDefault();
-    setAssistantConfigurationStatus('Saving configuration…');
+    setAssistantConfigurationStatus(t('settings.assistant.status.saving'));
     try { await saveAssistantConfiguration(); } catch (error) { setAssistantConfigurationStatus(localizedMessage(error), 'error'); }
 });
 $('#discoverAssistantModels').addEventListener('click', discoverAssistantModels);
 $('#testAssistantConfiguration').addEventListener('click', async () => {
-    setAssistantConfigurationStatus('Testing connection…');
+    setAssistantConfigurationStatus(t('settings.assistant.status.testing'));
     try {
         const result = await window.aiProviders.testDraftConnection(
             assistantConfigurationFormValue(), $('#assistantConfigurationCredential').value || undefined
         );
-        setAssistantConfigurationStatus('Connection successful.');
+        setAssistantConfigurationStatus(t('settings.assistant.status.connected'));
     } catch (error) { setAssistantConfigurationStatus(assistantConfigurationErrorMessage(error), 'error'); }
 });
 $('#deleteAssistantConfiguration').addEventListener('click', async () => {
@@ -18662,47 +18662,47 @@ window.providerEditor.onApplied(({ source, target }) => {
     const editTarget = target ?? providerEditTarget;
     const fail = (error) => window.providerEditor.reportApplied({ applied: false, error });
     const succeed = () => window.providerEditor.reportApplied({ applied: true });
-    if (!editTarget) return fail('Nothing is being edited anymore.');
+    if (!editTarget) return fail(t('codeEditor.cannotApply.nothingEdited'));
     if (editTarget.type === 'editor') {
-        if (activeResult) return fail('Results are locked — close them to apply changes.');
+        if (activeResult) return fail(t('codeEditor.cannotApply.resultsLocked'));
         const relationship = model.relationships.find((candidate) => candidate.id === editTarget.relationshipId);
-        if (!relationship?.implementation || relationship.deleted) return fail('This relationship no longer exists.');
+        if (!relationship?.implementation || relationship.deleted) return fail(t('codeEditor.cannotApply.relationshipGone'));
         changeEdgeModel(relationship, (snapshot) => {
             snapshot.implementation.source = source;
         });
         return succeed();
     }
     if (editTarget.type === 'objective') {
-        if (!parameterTuningProgram.language || $('#parameterTuning').classList.contains('hidden')) return fail('The tuning card is no longer showing an objective program.');
+        if (!parameterTuningProgram.language || $('#parameterTuning').classList.contains('hidden')) return fail(t('codeEditor.cannotApply.objectiveGone'));
         $('#parameterTuningProgramSource').value = source;
         refreshParameterTuningRunnable();
         return succeed();
     }
     if (editTarget.type === 'sourceTerm') {
-        if (activeResult) return fail('Results are locked — close them to apply changes.');
+        if (activeResult) return fail(t('codeEditor.cannotApply.resultsLocked'));
         const node = nodeObjects.get(editTarget.nodeId);
         const term = node?.userData.definition.sourceTerms.find((candidate) => candidate.id === editTarget.termId);
-        if (!node || node.userData.definition.deleted || !term?.implementation) return fail('This part no longer exists.');
+        if (!node || node.userData.definition.deleted || !term?.implementation) return fail(t('codeEditor.cannotApply.partGone'));
         changeSourceTermModel(node, editTarget.termId, (snapshotTerm) => {
             snapshotTerm.implementation.source = source;
         });
         return succeed();
     }
     if (editTarget.type === 'node') {
-        if (activeResult) return fail('Results are locked — close them to apply changes.');
+        if (activeResult) return fail(t('codeEditor.cannotApply.resultsLocked'));
         const node = nodeObjects.get(editTarget.nodeId);
-        if (!node || node.userData.definition.deleted || !node.userData.definition.implementation) return fail('This node no longer has a program.');
+        if (!node || node.userData.definition.deleted || !node.userData.definition.implementation) return fail(t('codeEditor.cannotApply.nodeProgramGone'));
         changeNodeModel(node, (snapshot) => { snapshot.implementation.source = source; });
         return succeed();
     }
     if (editTarget.type === 'group') {
-        if (activeResult) return fail('Results are locked — close them to apply changes.');
+        if (activeResult) return fail(t('codeEditor.cannotApply.resultsLocked'));
         const group = model.edgeGroups.find((candidate) => candidate.id === editTarget.groupId && !candidate.deleted);
-        if (!group?.definition.implementation) return fail('This relationship group no longer exists.');
+        if (!group?.definition.implementation) return fail(t('codeEditor.cannotApply.groupGone'));
         changeEdgeGroupModel(group, (snapshot) => { snapshot.definition.implementation.source = source; });
         return succeed();
     }
-    return fail('Unknown edit target.');
+    return fail(t('codeEditor.cannotApply.unknownTarget'));
 });
 edgeProgramSection.onOutputKeyChange((event) => {
     if (!selectedRelationship) return;
@@ -24349,8 +24349,8 @@ function takeLinkedVersion(definitionId, source, { automatic = false } = {}) {
     if (chain) {
         componentLinkStates.set(definitionId, { state: 'cycle', chain });
         $('#statusText').textContent = chain.at(-1) === '…'
-            ? `${linkLabel(definition.link)} is not taken in: its components are nested more than 16 deep`
-            : `${linkLabel(definition.link)} cannot be taken in: it contains ${chain.slice(1).join(', which contains ')}, which is this model`;
+            ? t('components.link.tooDeep', { component: linkLabel(definition.link), depth: 16 })
+            : t('components.link.cycle', { component: linkLabel(definition.link), chain: chain.slice(1).join(t('components.link.whichContains')) });
         return false;
     }
     const changes = interfaceChanges(definition.document, source.document);

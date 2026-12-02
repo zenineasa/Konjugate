@@ -5,21 +5,23 @@
 // removes it, and, when a newer build has been downloaded and is waiting, asks whether to switch to it. The switch is the person's
 // call and reloads the page, so a simulation that is running is never swapped for a different engine underneath it.
 
+import { t } from '../../i18n.mjs';
+
 const megabytes = (bytes) => Math.round(bytes / 1_000_000);
 
 // What the offline button says for a worker's status, and whether pressing it does anything. `status` is the worker's own report:
 // { state: 'off' | 'saving' | 'ready', bytes, done, total }, or null before it has answered.
 export function offlineButtonState(status, { failed = false, shortage = false } = {}) {
-    if (!status) return { label: 'Use offline', disabled: true };
+    if (!status) return { label: t('phoneMenu.offlineButton'), disabled: true };
     if (status.state === 'saving') {
         const percent = status.total ? Math.floor(100 * status.done / status.total) : 0;
-        return { label: `Saving for offline use… ${percent}%`, disabled: true };
+        return { label: t('webOffline.saving', { percent: String(percent) }), disabled: true };
     }
-    if (status.state === 'ready') return { label: 'Available offline ✓ (remove)', disabled: false };
-    if (shortage) return { label: 'Not enough storage for offline use', disabled: true };
-    if (failed) return { label: 'Offline copy failed, try again', disabled: false };
-    if (status.saved > 0 && status.total) return { label: `Continue saving for offline use (${Math.floor(100 * status.saved / status.total)}% done)`, disabled: false };
-    return { label: `Use offline (${megabytes(status.bytes)} MB)`, disabled: false };
+    if (status.state === 'ready') return { label: t('webOffline.ready'), disabled: false };
+    if (shortage) return { label: t('webOffline.shortage'), disabled: true };
+    if (failed) return { label: t('webOffline.failed'), disabled: false };
+    if (status.saved > 0 && status.total) return { label: t('webOffline.continue', { percent: String(Math.floor(100 * status.saved / status.total)) }), disabled: false };
+    return { label: t('webOffline.use', { megabytes: String(megabytes(status.bytes)) }), disabled: false };
 }
 
 async function enoughStorage(bytes) {
@@ -55,8 +57,8 @@ export function installOffline({ host, version = '' }) {
         element.dataset.menuLabel = label;
         document.dispatchEvent(new Event('konjugate:menu-labels'));
     };
-    sayMenuLabel(versionLine, `Version ${version}`);
-    sayMenuLabel(updateCheck, 'Check for updates');
+    sayMenuLabel(versionLine, t('webOffline.version', { version }));
+    sayMenuLabel(updateCheck, t('phoneMenu.updateCheckButton'));
 
     let status = null;
     let failed = false;
@@ -87,12 +89,12 @@ export function installOffline({ host, version = '' }) {
         const message = event.data;
         if (message?.type === 'status') {
             status = message;
-            sayMenuLabel(versionLine, `Version ${version} · build ${String(message.buildId).slice(0, 8)}${message.state === 'ready' ? ' · offline copy' : ''}`);
+            sayMenuLabel(versionLine, t('webOffline.versionBuild', { version, build: String(message.buildId).slice(0, 8), offline: message.state === 'ready' ? 'yes' : 'no' }));
             if (message.state === 'off' && wanted && !failed) send({ type: 'enableOffline' });
             if (message.state === 'ready') { failed = false; wanted = false; retries = 0; releaseScreen(); }
         } else if (message?.type === 'progress' && message.kind === 'update') {
             // A new build being fetched in the background is not the person's offline copy being saved.
-            if (navigator.serviceWorker.controller) sayMenuLabel(updateCheck, `Downloading the new version… ${message.total ? Math.floor(100 * message.done / message.total) : 0}%`);
+            if (navigator.serviceWorker.controller) sayMenuLabel(updateCheck, t('webOffline.downloadingPercent', { percent: String(message.total ? Math.floor(100 * message.done / message.total) : 0) }));
             return;
         } else if (message?.type === 'progress') {
             status = { ...(status ?? {}), state: 'saving', ...message };
@@ -107,7 +109,7 @@ export function installOffline({ host, version = '' }) {
 
     button.addEventListener('click', async () => {
         if (status?.state === 'ready') {
-            if (window.confirm('Remove the offline copy of Konjugate from this device? It stays available online.')) await send({ type: 'disableOffline' });
+            if (window.confirm(t('webOffline.removeQuestion'))) await send({ type: 'disableOffline' });
             return;
         }
         failed = false;
@@ -126,7 +128,7 @@ export function installOffline({ host, version = '' }) {
         const offer = (worker) => {
             if (!navigator.serviceWorker.controller) return;
             update.offer(worker);
-            sayMenuLabel(updateCheck, 'New version ready: tap to reload');
+            sayMenuLabel(updateCheck, t('webOffline.newReady'));
         };
         // A new worker that cannot fetch its whole build is dropped by the browser, and the old one carries on: said, not silent.
         const watch = (installing) => {
@@ -135,28 +137,28 @@ export function installOffline({ host, version = '' }) {
                 // Replaced by a still newer one is not a failure: only a worker that leaves with nothing following it is.
                 else if (installing.state === 'redundant' && !registration.installing && !registration.waiting) {
                     console.warn('The new version could not be downloaded.');
-                    sayMenuLabel(updateCheck, 'The new version could not be downloaded: tap to try again');
+                    sayMenuLabel(updateCheck, t('webOffline.downloadFailed'));
                 }
             });
         };
         if (registration.waiting) offer(registration.waiting);
         registration.addEventListener('updatefound', () => {
             // The first worker of all is an install, not an update.
-            if (navigator.serviceWorker.controller) sayMenuLabel(updateCheck, 'Downloading the new version…');
+            if (navigator.serviceWorker.controller) sayMenuLabel(updateCheck, t('webOffline.downloading'));
             watch(registration.installing);
         });
         updateCheck.addEventListener('click', async () => {
             if (registration.waiting) { update.reload(registration.waiting); return; }
-            sayMenuLabel(updateCheck, 'Checking for updates…');
+            sayMenuLabel(updateCheck, t('webOffline.checking'));
             try {
                 await registration.update();
             } catch {
-                sayMenuLabel(updateCheck, 'Could not check: are you online? Tap to try again');
+                sayMenuLabel(updateCheck, t('webOffline.checkFailed'));
                 return;
             }
             if (registration.waiting) offer(registration.waiting);
-            else if (registration.installing) sayMenuLabel(updateCheck, 'Downloading the new version…');
-            else sayMenuLabel(updateCheck, 'You have the latest version: tap to check again');
+            else if (registration.installing) sayMenuLabel(updateCheck, t('webOffline.downloading'));
+            else sayMenuLabel(updateCheck, t('webOffline.latest'));
         });
         // An installed app is often suspended rather than closed, and a browser checks for a newer worker only when a page loads, so
         // look again whenever the app comes back to the front.
@@ -180,8 +182,10 @@ function createUpdatePrompt() {
     element.className = 'webEditionUpdate';
     element.setAttribute('role', 'status');
     element.hidden = true;
-    element.innerHTML = '<span>A new version of Konjugate is ready. Reloading stops any simulation that is running.</span>' +
-        '<button type="button" class="webEditionUpdateReload">Reload</button><button type="button" class="webEditionUpdateLater">Later</button>';
+    element.innerHTML = '<span></span><button type="button" class="webEditionUpdateReload"></button><button type="button" class="webEditionUpdateLater"></button>';
+    element.querySelector('span').textContent = t('webOffline.prompt.text');
+    element.querySelector('.webEditionUpdateReload').textContent = t('webOffline.prompt.reload');
+    element.querySelector('.webEditionUpdateLater').textContent = t('webOffline.prompt.later');
     document.body.append(element);
     let waiting = null;
     let reloading = false;

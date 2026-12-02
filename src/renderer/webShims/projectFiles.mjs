@@ -10,7 +10,7 @@
 // directory-listing capability of its own). Package/FMU/toolchain-dependent operations
 // (exportFmu, mergeFmus) are honestly unavailable, matching webEdition.md's existing stance.
 
-import { LocalizedError } from '../../i18n.mjs';
+import { LocalizedError, t } from '../../i18n.mjs';
 import { decodeResultFile } from '../../engineProtocol.mjs';
 import { pluginExampleBytes, pluginExampleEntries, pluginExampleGuide } from './packages.mjs';
 import { showGuidePanel } from './guidePanel.mjs';
@@ -139,8 +139,7 @@ async function unlock(path, password) {
 
 async function save(path, content, suggestedFilename, password, resultBranches) {
     if (resultBranches) {
-        throw new Error("Saving simulation results with the project isn't supported in the web edition yet " +
-            '-- export results as CSV separately, or save the model only.');
+        throw new LocalizedError('webEdition.project.resultsNotSaved');
     }
     const { attachments, missing } = attachmentsFor(content);
     const bytes = await encodeProjectContent(content, { password, publicNotice: publicNoticeOf(content), attachments: attachments.length ? attachments : null });
@@ -210,7 +209,7 @@ async function openExampleGuide(id) {
     const example = bundled.find((entry) => entry.id === id);
     if (!example) return false;
     const response = await fetch(new URL(`../../examples/${id.replace(/\.kjt$/, '.md')}`, import.meta.url));
-    if (!response.ok) throw new Error('That example has no guide.');
+    if (!response.ok) throw new LocalizedError('webEdition.project.noGuide');
     // An example with tutorials says so at the top of its guide (docs/proposals/tutorials.md); only those this edition has.
     const tutorials = tutorialsForExample(id).filter((tutorial) => tutorial.editions.includes('web'))
         .map((tutorial) => ({ id: tutorial.id, title: tutorial.title, minutes: tutorial.minutes, summary: tutorial.summary }));
@@ -220,7 +219,7 @@ async function openExampleGuide(id) {
 
 async function openCausalInferenceInteractionHelp() {
     const response = await fetch(new URL('../../docs/causalInferenceInteractionHelp.md', import.meta.url));
-    if (!response.ok) throw new Error('The causal inference help is not available.');
+    if (!response.ok) throw new LocalizedError('webEdition.project.causalHelpMissing');
     showGuidePanel({ title: 'Causal inference', markdown: await response.text(), kind: 'help' }, { startTutorial: startTutorialInPage });
 }
 
@@ -259,7 +258,7 @@ async function autosaveRequest(mode, action) {
         const request = action(transaction.objectStore(autosaveStoreName));
         transaction.oncomplete = () => resolve(request.result);
         transaction.onerror = () => reject(transaction.error);
-        transaction.onabort = () => reject(transaction.error ?? new Error('The browser did not keep the project.'));
+        transaction.onabort = () => reject(transaction.error ?? new LocalizedError('webEdition.project.notKept'));
     });
 }
 
@@ -281,7 +280,7 @@ const autosave = {
 };
 
 async function confirmDiscard() {
-    return window.confirm('You have unsaved changes. Discard them and continue?');
+    return window.confirm(t('webEdition.project.discardQuestion'));
 }
 
 export default {

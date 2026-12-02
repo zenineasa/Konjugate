@@ -6,6 +6,7 @@ import { access, copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/prom
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { LocalizedError } from './i18n.mjs';
 import { openResult } from './resultFile.mjs';
 import { defaultPlaybackSampleLimit } from './resultSession.mjs';
 import { encodeProjectFile } from './projectFile.mjs';
@@ -558,9 +559,11 @@ export async function startEngineRun(content, configuration, options, { onUpdate
             try {
                 if (failure) throw failure;
                 if (code !== 0) throw new Error(diagnostics.trim() || (signal ? `The simulation engine was stopped by ${signal}.` : `The simulation engine exited with code ${code}.`));
-                if (!result) throw new Error(lastSnapshotError
-                    ? `The simulation engine result could not be read: ${lastSnapshotError.message}`
-                    : 'The simulation engine did not produce a result.');
+                if (!result) {
+                    throw lastSnapshotError
+                        ? new LocalizedError('engine.resultUnreadable', { reason: lastSnapshotError.message })
+                        : new LocalizedError('engine.noResult');
+                }
             } catch (error) {
                 failure = error;
             }

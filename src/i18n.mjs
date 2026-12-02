@@ -228,11 +228,11 @@ function languageForTag(tag) {
 
 // ---- Lists --------------------------------------------------------------------------------------------------------------
 
-// Words listed with "and" in the current language: "A, B and C", „A, B und C“. English as Konjugate has always written it,
-// without a comma before "and".
-export function formatList(items) {
+// Words listed with "and" in the current language: "A, B and C", „A, B und C“ (or, with 'disjunction', with "or"). English as Konjugate
+// has always written it, without a comma before "and".
+export function formatList(items, type = 'conjunction') {
     const locale = current.code === sourceLanguage || current.code === 'en-XA' ? 'en-GB' : current.code === 'ja-XA' ? 'ja' : intlLocale();
-    return new Intl.ListFormat(locale, { type: 'conjunction' }).format(items.map(String));
+    return new Intl.ListFormat(locale, { type }).format(items.map(String));
 }
 
 // Items listed with only the language's separator between them: "2 in, 1 out".

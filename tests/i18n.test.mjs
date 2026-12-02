@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-    LocalizedError, currentLanguage, englishText, errorForWindow, formatDate, formatDateTime, formatMessage, formatNumber, formatTime, languageEntry,
+    LocalizedError, currentLanguage, englishText, errorForWindow, formatDate, formatDateTime, formatList, formatMessage, formatNumber, formatTime, languageEntry,
     languages, localizedMessage, matchLanguage, messageArguments, messagePart, parseMessage, parseNumberInput, setLanguage, t
 } from '../src/i18n.mjs';
 import { numberFieldText } from '../src/renderer/numberFields.mjs';
@@ -329,6 +329,24 @@ test('why a template or a library section cannot be used is said in the person\'
         assert.deepEqual(fragmentTemplateProblems(fragment), ['Der Knoten „Tank“ hat ein Programm, das kein eingebetteter cpp- oder python-Quelltext ist.']);
         assert.equal(localizedMessage(refused), 'Ein Bündel braucht mindestens zwei Endpunkte.');
         assert.equal(sectionPathProblem(['Pumps/Valves']), 'Ein Abschnittsname darf kein „/“ enthalten.');
+    } finally {
+        setLanguage('en');
+    }
+});
+
+test('the web edition\'s offline button, its errors and a list joined with "or" are said in the person\'s language', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const { offlineButtonState } = await import('../src/renderer/webShims/offline.mjs');
+    const german = JSON.parse(await readFile(new URL('../src/locales/de.json', import.meta.url), 'utf8'));
+    const refused = new LocalizedError('webEdition.fmuDesktopOnly');
+    assert.equal(offlineButtonState({ state: 'saving', done: 5, total: 20 }).label, 'Saving for offline use… 25%');
+    assert.equal(t('cards.parameters.summary', { count: 3, shared: 1 }), '3 parameters · 1 shared');
+    assert.equal(t('cards.parameters.summary', { count: 1, shared: 0 }), '1 parameter');
+    try {
+        setLanguage('de', german);
+        assert.equal(offlineButtonState({ state: 'saving', done: 5, total: 20 }).label, 'Wird für die Offline-Nutzung gespeichert … 25 %');
+        assert.equal(localizedMessage(refused), 'FMUs laufen nur in der Desktop-App.');
+        assert.equal(t('settings.assistant.pasteKeyFrom', { providers: formatList(['OpenAI', 'Gemini'], 'disjunction') }), 'Fügen Sie einen Schlüssel von OpenAI oder Gemini ein.');
     } finally {
         setLanguage('en');
     }

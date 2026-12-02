@@ -5,18 +5,18 @@
 // frame never sees. A writer saves what it was given when it is closed (the browser writes to a swap file until then), so a download that is
 // interrupted by the network is closed and keeps what arrived, while one interrupted by the tab closing does not.
 
+import { LocalizedError } from '../../i18n.mjs';
+
 const safeId = (addonId) => String(addonId).replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 120);
 
 // Whether this browser lets a page write to its private file system the way the volume needs.
 export const opfsAvailable = () => typeof navigator !== 'undefined' && typeof navigator.storage?.getDirectory === 'function'
     && typeof FileSystemFileHandle !== 'undefined' && typeof FileSystemFileHandle.prototype.createWritable === 'function';
 
-export const unavailableMessage = 'Stored files need a browser that lets a page keep files in its private storage (a current Chrome, Edge, Firefox or Safari).';
-
 const notFound = (error) => error?.name === 'NotFoundError';
 
 export async function openOpfsVolume(kind, addonId) {
-    if (!opfsAvailable()) throw new Error(unavailableMessage);
+    if (!opfsAvailable()) throw new LocalizedError('webEdition.storedFilesUnavailable');
     // Asked for once; a browser may still clear what it was not promised to keep when it is short of space.
     navigator.storage.persist?.().catch(() => {});
     const root = await navigator.storage.getDirectory();
@@ -45,7 +45,7 @@ export async function openOpfsVolume(kind, addonId) {
         },
         async rename(from, to) {
             const handle = await handleOf(from);
-            if (!handle) throw new Error(`${from} is not there.`);
+            if (!handle) throw new LocalizedError('webEdition.fileNotThere', { name: from });
             await volume.remove(to);
             if (typeof handle.move === 'function') { await handle.move(to); return; }
             const writer = await volume.open(to, { append: false });

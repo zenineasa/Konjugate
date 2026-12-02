@@ -4,6 +4,7 @@
 // one-shot operations (unchanged) with webEngineLiveShim.mjs's batch-run-as-live-job surface,
 // assembled into the exact method set src/preload.mjs exposes on the desktop.
 
+import { t } from '../../i18n.mjs';
 import { resolvePluginReferences } from './packages.mjs';
 import {
     describeProgramWithWebEngine, testProgramWithWebEngine, fitWithWebEngine, getWebEngineCapabilities, checkSubstepConvergenceWithWebEngine,
@@ -32,7 +33,7 @@ export default {
     stopFit: async () => false,
     checkObjective: async () => ({ available: false }),
     // An objective written as a program runs in a process of its own: a desktop feature.
-    testObjective: async () => ({ available: false, reason: 'An objective written as a program is tested in the desktop app.' }),
+    testObjective: async () => ({ available: false, reason: t('webEdition.objectiveTestDesktop') }),
     // Check program, from the code editor (docs/programs.md, "Testing a program"): the same engine code the desktop runs, in WebAssembly.
     // The code editor's Test: the program's standard checks and a trace of its steps, the same engine code the desktop runs.
     testProgram: ({ kind, source, inputs, time, steps, stepSize }) => testProgramWithWebEngine(engineModuleUrl, { kind, source, inputs: inputs ?? {}, time: time ?? 0, steps: steps ?? 0, stepSize: stepSize ?? 0 }),

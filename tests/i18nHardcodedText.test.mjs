@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { baselinePath, countHardcodedText, countHtml, countScript } from '../scripts/countHardcodedText.mjs';
+import { baselinePath, countHardcodedText, countHtml, countScript, shownLiterals, textHelpers } from '../scripts/countHardcodedText.mjs';
 
 test('no UI file or shared module puts more English on screen without t() than its baseline', async () => {
     const baseline = JSON.parse(await readFile(baselinePath, 'utf8'));
@@ -51,4 +51,37 @@ test('what the count takes as a sentence a shared module puts together', () => {
     assert.equal(shared("if (a === b) error = null;"), 0);
     assert.equal(shared("problems.push('Read only by Konjugate itself.'); // i18n-ignore: a check of its own files"), 0);
     assert.equal(countScript("problems.push('Something is not right here.');"), 0, 'a UI file counts what it shows, not what it pushes');
+});
+
+test('what the count takes as English given to a small helper that makes an element', () => {
+    const helper = "function text(tag, content, className = '') {\n    const element = document.createElement(tag);\n    element.textContent = content;\n    return element;\n}\n";
+    assert.deepEqual(textHelpers(helper), { text: { index: 1, rest: false } });
+    assert.equal(countScript(`${helper}form.append(text('p', 'It may:'));`), 1);
+    assert.equal(countScript(`${helper}form.append(text('p', t('packages.review.mayIntro')));`), 0);
+    assert.equal(countScript(`${helper}form.append(text('p', ready ? 'Ready to run' : t('run.notReady')));`), 1);
+    assert.equal(countScript(`${helper}form.append(text('p', kind === 'addon' ? t('a') : t('b')));`), 0, 'a literal compared is not shown');
+    assert.equal(countScript(`${helper}form.append(text('p', \`\${count} · \${unit}\`));`), 0);
+    assert.equal(countScript(`${helper}form.append(text('p', 'Ready to run')); // i18n-ignore: a fixture`), 0);
+    const children = 'export function element(tag, properties = {}, ...children) {\n    const made = Object.assign(document.createElement(tag), properties);\n    made.append(...children);\n    return made;\n}\n';
+    assert.deepEqual(textHelpers(children), { element: { index: 2, rest: true } });
+    assert.equal(countScript(`${children}element('p', {}, name, 'was moved');`), 1);
+    assert.equal(countScript(`${children}element('div', { className: 'row' }, element('span', { textContent: label }));`), 0, 'a nested element is counted on its own');
+    const handedOn = `${helper}function say(line, words) {\n    line.replaceChildren(text('span', words));\n}\n`;
+    assert.equal(textHelpers(handedOn).say.index, 1, 'a helper that hands its text on to another');
+    assert.equal(countScript(`${handedOn}say(status, 'Checking for updates…');`), 1);
+    assert.deepEqual(shownLiterals("ok ? 'Done' : `${n} left`"), ['Done', ' x  left']);
+});
+
+test('the count reads a value to its own end, not the rest of the line, and not words inside strings or comments', () => {
+    const shared = (source) => countScript(source, { shared: true });
+    assert.equal(countScript("button.textContent = state === 'failed' ? t('code.failed') : t('code.apply');"), 0, 'a literal compared is not shown');
+    assert.equal(countScript("return { error: { message: t('main.signIn.unavailable'), code: 'signInUnavailable' } };"), 0, 'the next property is not the value');
+    assert.equal(countScript("label.textContent = t(maximized ? 'frame.restore' : 'frame.maximize');"), 0, 'keys chosen inside t()');
+    assert.equal(countScript("label.textContent = cond\n    ? t('a.b')\n    : 'Each state needs its own unique symbol.';"), 1, 'a ? : split over lines');
+    assert.equal(countScript("summary.textContent = `${n} ${n === 1 ? 'parameter' : 'parameters'}`;"), 1, 'words inside an interpolation');
+    assert.equal(countScript("summary.textContent = `${name({ type: 'axis' })}`;"), 0, 'a value inside a call in an interpolation');
+    assert.equal(shared("throw new DataLogError(line, 'The log ended before its column headings.');"), 1, 'an error given its line first');
+    assert.equal(shared("throw new Error(`The provider reported an error: ${detail}`, 'httpError');"), 1, 'words in the sentence are not a field');
+    assert.equal(shared("// message: the engine's text, as it gave it\nconst a = 1;"), 0, 'a comment');
+    assert.equal(shared("const quoted = `\"${value.replace(/\"/g, '\"\"')}\"`;\nthrow new Error('An expression is missing an argument.');"), 1, 'a regular expression with a quote');
 });

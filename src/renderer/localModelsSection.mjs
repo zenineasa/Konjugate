@@ -105,7 +105,7 @@ export function createLocalModelsSection({ root, api, endpoint = () => '', inUse
     function renderFiles() {
         const results = find('#huggingFaceResults');
         const header = element('div', 'huggingFaceChosen');
-        const back = element('button', 'settingsButton', '‹ Results');
+        const back = element('button', 'settingsButton', t('settings.localModels.backToResults'));
         back.type = 'button';
         back.addEventListener('click', () => { chosenRepository = null; search(); });
         const open = element('button', 'settingsButton', t('settings.local.openOnHuggingFace'));
@@ -118,7 +118,7 @@ export function createLocalModelsSection({ root, api, endpoint = () => '', inUse
             row.dataset.huggingFaceFile = name;
             const fit = memoryFit(memoryForFile(file.size ?? 0), status?.totalMemory);
             const label = element('span', '', file.quantization);
-            const details = element('small', '', `${formatBytes(file.size)}${fit.fits ? '' : ' · won’t fit on this computer'}`);
+            const details = element('small', '', `${formatBytes(file.size)}${fit.fits ? '' : ` · ${t('settings.localModels.wontFit')}`}`);
             const shortName = chosenRepository.repository.split('/').pop().replace(/-GGUF$/i, '');
             row.append(label, details, actionFor(name, () => useModel({ model: name, title: `${shortName} ${file.quantization}`, think: null, timeoutSeconds: 180 }), { primary: false }));
             return row;
@@ -134,7 +134,7 @@ export function createLocalModelsSection({ root, api, endpoint = () => '', inUse
             const button = element('button', 'huggingFaceResult');
             button.type = 'button';
             button.dataset.huggingFaceRepository = result.repository;
-            button.append(element('strong', '', result.repository), element('small', '', `${formatNumber(result.downloads)} downloads${result.license ? ` · ${result.license}` : ''}`));
+            button.append(element('strong', '', result.repository), element('small', '', `${t('settings.localModels.downloads', { count: result.downloads, n: formatNumber(result.downloads) })}${result.license ? ` · ${result.license}` : ''}`));
             button.addEventListener('click', () => choose(result));
             return button;
         }));

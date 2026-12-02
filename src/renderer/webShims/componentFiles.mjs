@@ -5,7 +5,7 @@
 // where not); a link to a file cannot be followed by path in a browser, so `read` and `resolve` say so and a linked
 // component is updated by choosing its file again ("Update from file…").
 
-import { LocalizedError } from '../../i18n.mjs';
+import { LocalizedError, t } from '../../i18n.mjs';
 import { publicNoticeOf } from '../../ownership.mjs';
 import { decodeProjectContent, encodeProjectContent, inspectProjectContent } from '../../browserProjectCodec.mjs';
 
@@ -55,7 +55,7 @@ async function open() {
     if (typeof window.showOpenFilePicker === 'function') {
         let handle;
         try {
-            [handle] = await window.showOpenFilePicker({ types: [{ description: 'Konjugate project or component', accept: { 'application/octet-stream': ['.kjt'] } }] });
+            [handle] = await window.showOpenFilePicker({ types: [{ description: t('dialog.filter.projectOrComponent'), accept: { 'application/octet-stream': ['.kjt'] } }] });
         } catch (error) {
             if (error.name === 'AbortError') return null;
             throw error;

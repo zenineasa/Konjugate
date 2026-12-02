@@ -3,6 +3,7 @@
 // The transport for webFetch.mjs's fetchAllowedFromPage: one request made by a sandboxed frame (fetchFrame.html) made for it and removed
 // when it answers, so a launcher's fetch is not made by the application's page, whose policy lets it talk only to its own server.
 
+import { LocalizedError } from '../../i18n.mjs';
 import { transportFailure } from '../../webFetch.mjs';
 
 const frameAddress = new URL('../fetchFrame.html', import.meta.url).href;
@@ -59,7 +60,7 @@ export function streamInFrame({ url, hosts, headers = {}, method = 'GET', signal
         const close = () => { window.removeEventListener('message', onMessage); signal?.removeEventListener('abort', onAbort); frame.remove(); };
         const wake = () => { const resume = waiting; waiting = null; resume?.(); };
         const end = (reason) => { if (ended) return; ended = reason; close(); wake(); };
-        const onAbort = () => { post({ cancel: id }); if (!answered) { answered = true; close(); reject(new Error('The download was cancelled.')); } else end({ error: 'cancelled' }); };
+        const onAbort = () => { post({ cancel: id }); if (!answered) { answered = true; close(); reject(new LocalizedError('webEdition.downloadCancelled')); } else end({ error: 'cancelled' }); };
         const cancel = async () => { post({ cancel: id }); end({ end: true }); };
         async function* body() {
             try {

@@ -131,6 +131,28 @@ export function differentiateNode(expression, symbol) {
             const du = derive(0);
             return du ? times([node('Add', [literal(1), node('Negate', [node('Multiply', [expression, expression])])])], du) : null;
         }
+        case 'Sinh':
+        case 'Cosh': {
+            // sinh' = cosh, cosh' = sinh
+            const du = derive(0);
+            return du ? times([node(expression.op === 'Sinh' ? 'Cosh' : 'Sinh', [args[0]])], du) : null;
+        }
+        case 'Arsinh':
+        case 'Arcosh': {
+            // arsinh' = 1 / sqrt(u u + 1), arcosh' = 1 / sqrt(u u - 1)
+            const du = derive(0);
+            if (!du) return null;
+            const u = args[0];
+            const shift = literal(expression.op === 'Arsinh' ? 1 : -1);
+            return node('Divide', [du, node('Sqrt', [node('Add', [node('Multiply', [u, u]), shift])])]);
+        }
+        case 'Artanh': {
+            // artanh' = 1 / (1 - u u)
+            const du = derive(0);
+            if (!du) return null;
+            const u = args[0];
+            return node('Divide', [du, node('Add', [literal(1), node('Negate', [node('Multiply', [u, u])])])]);
+        }
         case 'Min':
         case 'Max': {
             const da = derive(0);

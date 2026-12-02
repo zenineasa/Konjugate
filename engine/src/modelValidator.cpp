@@ -294,7 +294,8 @@ void validateTypedMathJson(const boost::property_tree::ptree& expression,
     }
     const auto operation = items.front()->data();
     const auto arguments = items.size() - 1;
-    static const std::set<std::string> unary = {"Abs", "Arccos", "Arcsin", "Arctan", "Cos", "Exp", "Ln", "Log", "Negate", "Sin", "Sqrt", "Tan", "Tanh"};
+    static const std::set<std::string> unary = {"Abs", "Arccos", "Arcosh", "Arcsin", "Arctan", "Arsinh", "Artanh", "Cos", "Cosh", "Exp",
+                                                "Ln", "Log", "Negate", "Sin", "Sinh", "Sqrt", "Tan", "Tanh"};
     static const std::set<std::string> binary = {"Arctan2", "Divide", "Max", "Min", "Power"};
     static const std::set<std::string> comparisons = {"Less", "LessEqual", "Greater", "GreaterEqual", "Equal", "NotEqual"};
     const bool numericOperation = unary.contains(operation) || binary.contains(operation) || operation == "Add" || operation == "Multiply" || operation == "Which";
@@ -1584,11 +1585,16 @@ bool isAsciiDigit(char character) { return character >= '0' && character <= '9';
 
 // At `at`, `opening` (as "\\begin{") then one or more name characters (letters, and '*' when `star`) then '}': where the name
 // starts and ends (the '}' is at its end), or nothing.
-std::optional<std::pair<std::size_t, std::size_t>> bracedName(const std::string& text, std::size_t at, std::string_view opening, bool star) {
+// A name in braces after `opening`: letters, and `*` when `star`, or digits after the first letter when `digits`.
+std::optional<std::pair<std::size_t, std::size_t>> bracedName(const std::string& text, std::size_t at, std::string_view opening, bool star,
+                                                               bool digits = false) {
     if (text.compare(at, opening.size(), opening) != 0) return std::nullopt;
     const auto start = at + opening.size();
     auto end = start;
-    while (end < text.size() && (isAsciiLetter(text[end]) || (star && text[end] == '*'))) ++end;
+    while (end < text.size() &&
+           (isAsciiLetter(text[end]) || (star && text[end] == '*') || (digits && end > start && text[end] >= '0' && text[end] <= '9'))) {
+        ++end;
+    }
     if (end == start || end >= text.size() || text[end] != '}') return std::nullopt;
     return std::pair{start, end};
 }
@@ -1611,17 +1617,29 @@ std::vector<std::string> latexTextErrors(const std::string& latex, const std::se
     // the prompt is steered toward the shorter \max/\min form. Accept it when Word names a real operator (case-insensitively) and take
     // the whole construct out before the general command and identifier scans below, so neither "operatorname" nor the operator word
     // itself is flagged again by those broader, name-agnostic checks.
-    static const std::set<std::string> operatorNames = {"abs", "cos", "exp", "ln", "log", "max", "min", "negate", "sin", "tan"};
+    // The names include the spellings the equation parser reads as an operation (src/equationModel.mjs): atan2 for Arctan2, and
+    // asinh, arcsinh and arsinh alike for Arsinh, as MathLive writes the inverse hyperbolic functions this way.
+    static const std::set<std::string> operatorNames = {
+        "abs", "acosh", "arccos", "arccosh", "arcosh", "arcsin", "arcsinh", "arctan", "arctan2", "arctanh", "arsinh", "artanh", "asinh", "atan2",
+        "atanh", "cos", "cosh", "exp", "ln", "log", "max", "min", "negate", "sin", "sinh", "sqrt", "tan", "tanh"};
     std::string withoutOperatorname;
     withoutOperatorname.reserve(latex.size());
     for (std::size_t at = 0; at < latex.size();) {
-        if (const auto name = bracedName(latex, at, "\\operatorname{", false)) {
+        // \operatorname{name}, or \operatorname{\mathrm{name}} as MathLive writes a function typed by its name (arsinh).
+        auto name = bracedName(latex, at, "\\operatorname{", false, true);
+        auto close = name ? name->second : 0;
+        if (!name) {
+            name = bracedName(latex, at, "\\operatorname{\\mathrm{", false, true);
+            if (name && name->second + 1 < latex.size() && latex[name->second + 1] == '}') close = name->second + 1;
+            else name.reset();
+        }
+        if (name) {
             const auto word = latex.substr(name->first, name->second - name->first);
             auto lower = word;
             std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
             if (!operatorNames.contains(lower)) errors.push_back("\\operatorname{} does not name a supported function: " + word + ".");
             withoutOperatorname += ' ';
-            at = name->second + 1;
+            at = close + 1;
         } else {
             withoutOperatorname += latex[at++];
         }
@@ -1652,7 +1670,8 @@ std::vector<std::string> latexTextErrors(const std::string& latex, const std::se
     // Commands: a backslash and the letters after it. Each unsupported one is named, as often as it appears; then each is taken out,
     // its arguments left, so both plain symbols and symbols written \mathrm{symbol} are checked.
     static const std::set<std::string> supportedCommands = {
-        "cdot", "cos", "exp", "frac", "left", "ln", "log", "max", "min", "mathrm", "right", "sin", "sqrt", "tan",
+        "arccos", "arcsin", "arctan", "cdot", "cos", "cosh", "exp", "frac", "left", "ln", "log", "max", "min", "mathrm", "right", "sin",
+        "sinh", "sqrt", "tan", "tanh",
         // cases conditions
         "ge", "geq", "gt", "land", "le", "leq", "lnot", "lor", "lt", "ne", "neg", "neq", "vee", "wedge"
     };

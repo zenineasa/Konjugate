@@ -30,17 +30,21 @@ std::vector<std::string> referenceLatexTextErrors(const std::string& latex, cons
     for (auto match = std::sregex_iterator(latex.begin(), latex.end(), environmentExpression); match != std::sregex_iterator(); ++match) {
         if ((*match)[1].str() != "cases") errors.push_back("Unsupported LaTeX environment: " + (*match)[1].str() + ".");
     }
-    const std::set<std::string> operatorNames = {"abs", "cos", "exp", "ln", "log", "max", "min", "negate", "sin", "tan"};
-    const std::regex operatornameExpression(R"(\\operatorname\{([A-Za-z]+)\})");
+    const std::set<std::string> operatorNames = {
+        "abs", "acosh", "arccos", "arccosh", "arcosh", "arcsin", "arcsinh", "arctan", "arctan2", "arctanh", "arsinh", "artanh", "asinh", "atan2",
+        "atanh", "cos", "cosh", "exp", "ln", "log", "max", "min", "negate", "sin", "sinh", "sqrt", "tan", "tanh"};
+    const std::regex operatornameExpression(R"(\\operatorname\{(?:\\mathrm\{([A-Za-z][A-Za-z0-9]*)\}|([A-Za-z][A-Za-z0-9]*))\})");
     for (auto match = std::sregex_iterator(latex.begin(), latex.end(), operatornameExpression); match != std::sregex_iterator(); ++match) {
-        auto name = (*match)[1].str();
+        const auto original = (*match)[1].matched ? (*match)[1].str() : (*match)[2].str();
+        auto name = original;
         std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        if (!operatorNames.contains(name)) errors.push_back("\\operatorname{} does not name a supported function: " + (*match)[1].str() + ".");
+        if (!operatorNames.contains(name)) errors.push_back("\\operatorname{} does not name a supported function: " + original + ".");
     }
     const std::regex casesMarkupExpression(R"(\\(?:begin|end)\{[A-Za-z*]+\}|\\text\{[^}]*\})");
     const auto latexWithoutOperatorname = std::regex_replace(std::regex_replace(latex, operatornameExpression, " "), casesMarkupExpression, " ");
     const std::set<std::string> supportedCommands = {
-        "cdot", "cos", "exp", "frac", "left", "ln", "log", "max", "min", "mathrm", "right", "sin", "sqrt", "tan",
+        "arccos", "arcsin", "arctan", "cdot", "cos", "cosh", "exp", "frac", "left", "ln", "log", "max", "min", "mathrm", "right", "sin",
+        "sinh", "sqrt", "tan", "tanh",
         "ge", "geq", "gt", "land", "le", "leq", "lnot", "lor", "lt", "ne", "neg", "neq", "vee", "wedge"
     };
     const std::regex commandExpression(R"(\\([A-Za-z]+))");
@@ -85,6 +89,10 @@ void latexScanMatchesTheRegularExpressions() {
         "\\alpha + \\alpha + \\beta", "\\frac{x}{y2} + 2x + x2y + y2_3", "\\mathrm{unknownName} + q",
         "\\begin{cases}\\begin{cases}x\\end{cases}\\end{cases}", "\\end{cases} x \\end{matrix}", "\\begin{aligned*}",
         "\\operatorname{sin}\\operatorname{cos}(x)\\operatorname{bad}", "\\operatorname{\\text{x}}", "\\text{\\operatorname{max}} y",
+        "\\tanh(x) + \\sinh(k) \\cdot \\cosh(y2) - \\arcsin(x) + \\arccos(x) + \\arctan(x) + \\coth(x)",
+        "\\operatorname{atan2}(y2, x) + \\operatorname{arsinh}(x) + \\operatorname{ARTANH}(k) + \\operatorname{acosh}(x) + \\operatorname{2x}(x)",
+        "\\operatorname{atan2x}(x) + \\operatorname{abs2}(x) + \\operatorname{a1b2}(k)",
+        "\\operatorname{\\mathrm{arsinh}}\\left(x\\right)+\\operatorname{\\mathrm{bogus}}(k) + \\operatorname{\\mathrm{artanh}(x) + \\operatorname{\\mathrm{}}(x)",
         "x \xC3\xA9 y \xE2\x88\x92 k", "\\left(x\\right)\n+\tk", "\\begin{cases}\nx\n\\end{cases}"
     };
     for (const auto& latex : cases) sameAsReference(latex, known);
@@ -92,7 +100,8 @@ void latexScanMatchesTheRegularExpressions() {
     // Random equations from the pieces the scan treats specially.
     const std::vector<std::string> pieces = {
         "\\", "{", "}", "*", " ", "\n", "x", "k", "y2", "q", "Z", "7", "0", "_", "+", "&", "begin", "end", "text", "cases", "matrix",
-        "operatorname", "max", "Abs", "mathrm", "frac", "alpha", "\\begin{", "\\end{", "\\text{", "\\operatorname{", "\\mathrm{",
+        "operatorname", "max", "Abs", "atan2", "tanh", "2", "\\tanh", "\\sinh", "mathrm", "frac", "alpha", "\\begin{", "\\end{", "\\text{",
+        "\\operatorname{", "\\mathrm{", "\\operatorname{\\mathrm{",
         "conductance", "\xC3\xA9", "\xFF"
     };
     std::mt19937 generator(20261125);
@@ -102,6 +111,19 @@ void latexScanMatchesTheRegularExpressions() {
         for (std::size_t count = length(generator); count-- > 0;) latex += pieces[pick(generator)];
         sameAsReference(latex, known);
     }
+}
+
+// Every function the equation parser reads, as the app and MathLive write it, passes the text check: a relationship using tanh
+// was once refused for "\\tanh" while its MathJSON ran.
+void everyFunctionSpellingPasses() {
+    const std::set<std::string> known = {"x", "k"};
+    for (const std::string latex : {"\\tanh(x)", "\\sinh(x)+\\cosh(k)", "\\arcsin(x)+\\arccos(x)+\\arctan(x)", "\\arctan(x, k)",
+                                    "\\operatorname{atan2}(x, k)", "\\operatorname{arsinh}(x)", "\\operatorname{arcosh}(x)", "\\operatorname{artanh}(x)",
+                                    "\\operatorname{arctanh}(x)", "\\operatorname{asinh}(x)", "\\operatorname{\\mathrm{arsinh}}\\left(x\\right)", "\\sinh^{-1}(x)", "\\sqrt{x}+\\exp(x)+\\ln(k)"}) {
+        const auto errors = konjugate::latexTextErrors(latex, known);
+        require(errors.empty(), "The text check refused " + latex + ": " + (errors.empty() ? std::string() : errors.front()));
+    }
+    require(konjugate::latexTextErrors("\\coth(x)", known) == std::vector<std::string>{"Unsupported LaTeX command: \\coth."}, "\\coth is not supported.");
 }
 
 void nameChecksMatchTheRegularExpressions() {
@@ -157,6 +179,7 @@ void relationshipToANodeWithoutStatesNamesIt() {
 int main() {
     try {
         latexScanMatchesTheRegularExpressions();
+        everyFunctionSpellingPasses();
         nameChecksMatchTheRegularExpressions();
         relationshipToANodeWithoutStatesNamesIt();
     } catch (const std::exception& error) {

@@ -69,6 +69,15 @@ function wrapWindow(win) {
         async keyUp(keyCode) {
             win.webContents.sendInputEvent({ type: 'keyUp', keyCode });
         },
+        // Types text into the focused element as a person does: each character pressed, typed and released.
+        async type(text) {
+            for (const character of text) {
+                win.webContents.sendInputEvent({ type: 'keyDown', keyCode: character });
+                win.webContents.sendInputEvent({ type: 'char', keyCode: character });
+                win.webContents.sendInputEvent({ type: 'keyUp', keyCode: character });
+                await new Promise((resolve) => setTimeout(resolve, 30));
+            }
+        },
         onConsoleMessage(listener) {
             const wrapped = (event) => listener(event.message);
             win.webContents.on('console-message', wrapped);

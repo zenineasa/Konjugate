@@ -64,6 +64,11 @@ ExpressionOperation operationFromName(const std::string& name) {
     if (name == "Arctan") return ExpressionOperation::arctangent;
     if (name == "Arctan2") return ExpressionOperation::arctangent2;
     if (name == "Tanh") return ExpressionOperation::hyperbolicTangent;
+    if (name == "Sinh") return ExpressionOperation::hyperbolicSine;
+    if (name == "Cosh") return ExpressionOperation::hyperbolicCosine;
+    if (name == "Arsinh") return ExpressionOperation::inverseHyperbolicSine;
+    if (name == "Arcosh") return ExpressionOperation::inverseHyperbolicCosine;
+    if (name == "Artanh") return ExpressionOperation::inverseHyperbolicTangent;
     if (name == "Min") return ExpressionOperation::minimum;
     if (name == "Max") return ExpressionOperation::maximum;
     if (name == "Which") return ExpressionOperation::conditional;
@@ -399,6 +404,11 @@ double evaluateWith(const CompiledExpression& expression, Read& read) {
         case ExpressionOperation::arctangent: return std::atan(argument(0));
         case ExpressionOperation::arctangent2: return std::atan2(argument(0), argument(1));
         case ExpressionOperation::hyperbolicTangent: return std::tanh(argument(0));
+        case ExpressionOperation::hyperbolicSine: return std::sinh(argument(0));
+        case ExpressionOperation::hyperbolicCosine: return std::cosh(argument(0));
+        case ExpressionOperation::inverseHyperbolicSine: return std::asinh(argument(0));
+        case ExpressionOperation::inverseHyperbolicCosine: return std::acosh(argument(0));
+        case ExpressionOperation::inverseHyperbolicTangent: return std::atanh(argument(0));
         case ExpressionOperation::minimum: return std::min(argument(0), argument(1));
         case ExpressionOperation::maximum: return std::max(argument(0), argument(1));
         case ExpressionOperation::conditional: {
@@ -524,6 +534,11 @@ struct ProgramWriter {
             case ExpressionOperation::arctangent: unary(expression, InstructionCode::arctangent); return;
             case ExpressionOperation::arctangent2: binary(expression, InstructionCode::arctangent2); return;
             case ExpressionOperation::hyperbolicTangent: unary(expression, InstructionCode::hyperbolicTangent); return;
+            case ExpressionOperation::hyperbolicSine: unary(expression, InstructionCode::hyperbolicSine); return;
+            case ExpressionOperation::hyperbolicCosine: unary(expression, InstructionCode::hyperbolicCosine); return;
+            case ExpressionOperation::inverseHyperbolicSine: unary(expression, InstructionCode::inverseHyperbolicSine); return;
+            case ExpressionOperation::inverseHyperbolicCosine: unary(expression, InstructionCode::inverseHyperbolicCosine); return;
+            case ExpressionOperation::inverseHyperbolicTangent: unary(expression, InstructionCode::inverseHyperbolicTangent); return;
             case ExpressionOperation::minimum: binary(expression, InstructionCode::minimum); return;
             case ExpressionOperation::maximum: binary(expression, InstructionCode::maximum); return;
             case ExpressionOperation::conditional: {
@@ -669,6 +684,11 @@ double runProgram(const ExpressionProgram& program, Read& read) {
             case InstructionCode::arctangent: stack[top - 1] = std::atan(stack[top - 1]); break;
             case InstructionCode::arctangent2: --top; stack[top - 1] = std::atan2(stack[top - 1], stack[top]); break;
             case InstructionCode::hyperbolicTangent: stack[top - 1] = std::tanh(stack[top - 1]); break;
+            case InstructionCode::hyperbolicSine: stack[top - 1] = std::sinh(stack[top - 1]); break;
+            case InstructionCode::hyperbolicCosine: stack[top - 1] = std::cosh(stack[top - 1]); break;
+            case InstructionCode::inverseHyperbolicSine: stack[top - 1] = std::asinh(stack[top - 1]); break;
+            case InstructionCode::inverseHyperbolicCosine: stack[top - 1] = std::acosh(stack[top - 1]); break;
+            case InstructionCode::inverseHyperbolicTangent: stack[top - 1] = std::atanh(stack[top - 1]); break;
             case InstructionCode::minimum: --top; stack[top - 1] = std::min(stack[top - 1], stack[top]); break;
             case InstructionCode::maximum: --top; stack[top - 1] = std::max(stack[top - 1], stack[top]); break;
             case InstructionCode::compare: {

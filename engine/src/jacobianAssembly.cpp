@@ -176,6 +176,30 @@ std::optional<CompiledExpression> differentiateExpression(const CompiledExpressi
             if (!du) return std::nullopt;
             return times({node(Operation::add, {literal(1.0), node(Operation::negate, {node(Operation::multiply, {expression, expression})})})}, *du);
         }
+        case Operation::hyperbolicSine:
+        case Operation::hyperbolicCosine: {
+            // sinh' = cosh, cosh' = sinh
+            const auto du = derive(0);
+            if (!du) return std::nullopt;
+            const auto other = expression.operation == Operation::hyperbolicSine ? Operation::hyperbolicCosine : Operation::hyperbolicSine;
+            return times({node(other, {arguments.at(0)})}, *du);
+        }
+        case Operation::inverseHyperbolicSine:
+        case Operation::inverseHyperbolicCosine: {
+            // arsinh' = 1 / sqrt(u u + 1), arcosh' = 1 / sqrt(u u - 1)
+            const auto du = derive(0);
+            if (!du) return std::nullopt;
+            const auto& u = arguments.at(0);
+            const auto shift = literal(expression.operation == Operation::inverseHyperbolicSine ? 1.0 : -1.0);
+            return node(Operation::divide, {*du, node(Operation::squareRoot, {node(Operation::add, {node(Operation::multiply, {u, u}), shift})})});
+        }
+        case Operation::inverseHyperbolicTangent: {
+            // artanh' = 1 / (1 - u u)
+            const auto du = derive(0);
+            if (!du) return std::nullopt;
+            const auto& u = arguments.at(0);
+            return node(Operation::divide, {*du, node(Operation::add, {literal(1.0), node(Operation::negate, {node(Operation::multiply, {u, u})})})});
+        }
         case Operation::minimum:
         case Operation::maximum: {
             // min(a, b) is b when b < a, else a; max(a, b) is b when a < b, else a: the derivative of the side taken.

@@ -292,6 +292,11 @@ void inverseTrigonometricAndHyperbolicFunctionsEvaluate() {
     require(std::abs(value(R"json(["Arccos", 0.5])json") - std::acos(0.5)) < 1e-15, "Arccos.");
     require(std::abs(value(R"json(["Arctan", 2])json") - std::atan(2.0)) < 1e-15, "Arctan.");
     require(std::abs(value(R"json(["Tanh", 0.3])json") - std::tanh(0.3)) < 1e-15, "Tanh.");
+    require(value(R"json(["Sinh", 0.3])json") == std::sinh(0.3), "Sinh.");
+    require(value(R"json(["Cosh", 0.3])json") == std::cosh(0.3), "Cosh.");
+    require(value(R"json(["Arsinh", -2.5])json") == std::asinh(-2.5), "Arsinh.");
+    require(value(R"json(["Arcosh", 2.5])json") == std::acosh(2.5), "Arcosh.");
+    require(value(R"json(["Artanh", 0.6])json") == std::atanh(0.6), "Artanh.");
 }
 
 // A definition is worked out only when an equation needs it: one read only in a branch not taken is not. B.y = c, c a
@@ -406,7 +411,8 @@ void everyOperationIsWorkedOutToTheLastBit() {
             "definitions": [{"symbol": "h", "mathJson": ["Divide", "x", 3]}],
             "outputs": [
                 {"role": "target", "stateId": 21, "setsValue": true, "mathJson": ["Add", ["Sin", "x"], ["Cos", "x"], ["Tan", "x"], ["Arcsin", "x"],
-                    ["Arccos", "x"], ["Arctan", "x"], ["Arctan2", "x", 2], ["Tanh", "x"], ["Exp", "x"], ["Ln", "x"], ["Sqrt", "x"],
+                    ["Arccos", "x"], ["Arctan", "x"], ["Arctan2", "x", 2], ["Tanh", "x"], ["Sinh", "x"], ["Cosh", "x"],
+                    ["Arsinh", "x"], ["Arcosh", ["Divide", 1, "x"]], ["Artanh", "x"], ["Exp", "x"], ["Ln", "x"], ["Sqrt", "x"],
                     ["Abs", ["Negate", "x"]], ["Power", "x", 3], ["Divide", 1, "x"], ["Min", "x", 0.5], ["Max", "x", 0.5], "h"]},
                 {"role": "target", "stateId": 22, "setsValue": true, "mathJson": ["Multiply", 0.1, "x", ["Add", "x", 0.3], "h"]},
                 {"role": "target", "stateId": 23, "setsValue": true, "mathJson": ["Which", ["Greater", "x", 1], 10,
@@ -422,7 +428,7 @@ void everyOperationIsWorkedOutToTheLastBit() {
     const double h = x / 3;
     double sum = 0;
     for (const double term : {std::sin(x), std::cos(x), std::tan(x), std::asin(x), std::acos(x), std::atan(x), std::atan2(x, 2.0), std::tanh(x),
-                              std::exp(x), std::log(x), std::sqrt(x), std::abs(-x), std::pow(x, 3.0), 1 / x, std::min(x, 0.5), std::max(x, 0.5), h}) {
+                              std::sinh(x), std::cosh(x), std::asinh(x), std::acosh(1 / x), std::atanh(x), std::exp(x), std::log(x), std::sqrt(x), std::abs(-x), std::pow(x, 3.0), 1 / x, std::min(x, 0.5), std::max(x, 0.5), h}) {
         sum += term;
     }
     double product = 1;

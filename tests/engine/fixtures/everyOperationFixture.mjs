@@ -11,11 +11,13 @@ export const everyOperationDocument = () => ({
             { id: 13, name: 'Z', symbol: 'z', initialValue: 0.6, unit: '' }],
         sourceTerms: [
             term(101, 'x', 11, ['Add', ['Multiply', '-50', 'x', 'y'], ['Sin', 'z'], ['Negate', ['Divide', ['Exp', ['Negate', 'x']], ['Add', '1', ['Power', 'y', '2']]]],
-                ['Multiply', '0.1', ['Abs', ['Add', 'y', '-0.5']]], ['Multiply', '0.01', ['Power', ['Add', '1', ['Power', 'x', '2']], 'y']]]),
+                ['Multiply', '0.1', ['Abs', ['Add', 'y', '-0.5']]], ['Multiply', '0.01', ['Power', ['Add', '1', ['Power', 'x', '2']], 'y']],
+                ['Multiply', '0.1', ['Sinh', 'y']], ['Negate', ['Multiply', '0.1', ['Cosh', 'z']]]]),
             term(102, 'y', 12, ['Add', ['Multiply', '-2', 'y'], ['Multiply', ['Sqrt', ['Add', 'x', '1']], ['Cos', 't']], ['Ln', ['Add', '1', 'z']], ['Tan', ['Multiply', '0.1', 'x']],
                 ['Negate', ['Arctan', 'y']], ['Arctan2', 'z', ['Add', 'x', '1']], ['Tanh', 'x'], ['Negate', ['Min', 'x', 'y']], ['Max', 'z', '0.2']]),
             term(103, 'z', 13, ['Add', ['Which', ['Greater', 'x', '0.5'], ['Multiply', '-1000', 'z'], 'True', ['Multiply', '-500', 'z']],
-                ['Arcsin', ['Multiply', '0.1', 'y']], ['Arccos', ['Multiply', '0.1', 'z']], ['Multiply', '0.001', ['Power', ['Add', '2', 'x'], ['Add', '1', 'y']]]])
+                ['Arcsin', ['Multiply', '0.1', 'y']], ['Arccos', ['Multiply', '0.1', 'z']], ['Multiply', '0.001', ['Power', ['Add', '2', 'x'], ['Add', '1', 'y']]],
+                ['Multiply', '0.1', ['Arsinh', 'x']], ['Multiply', '0.1', ['Arcosh', ['Add', '2', 'y']]], ['Multiply', '0.1', ['Artanh', ['Multiply', '0.5', 'z']]]])
         ] }],
     edges: []
 });

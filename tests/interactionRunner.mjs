@@ -4269,6 +4269,46 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `document.querySelector('#validationSummary').dataset.validationSource === 'engine' && !document.querySelector('#validationSummary').classList.contains('error')`, 'Restoring the valid equation did not clear its validation error.');
     });
 
+    await run('C++ validation accepts tanh and the other hyperbolic functions typed into a relationship', async () => {
+        await freshRelationshipEditor();
+        // A relationship using \tanh was once refused by the engine's text check ("Unsupported LaTeX command: \tanh") while its
+        // MathJSON ran; typed here as a person types them, so MathLive's own shortcuts write the LaTeX.
+        const originalEquation = await evaluate(window, `document.querySelector('#editEdgeMathField').value`);
+        const typeEquation = async (text) => {
+            await evaluate(window, `(() => { const field = document.querySelector('#editEdgeMathField'); field.setValue(''); field.scrollIntoView({ block: 'center' }); })()`);
+            await clickElement(window, `document.querySelector('#editEdgeMathField')`);
+            await window.type(text);
+            await waitFor(window, `document.querySelector('#editEdgeMathField').value.includes('arcsin')`, 'The typing did not reach the equation.');
+            return evaluate(window, `document.querySelector('#editEdgeMathField').value`);
+        };
+        // MathLive writes arsinh, arcosh and artanh typed by name as \operatorname{\mathrm{arsinh}}, which the engine reads too.
+        const typed = await typeEquation('tanh(0.5)+sinh(0.5)+cosh(0.5)+arsinh(0.5)+arcosh(2)+artanh(0.5)+arcsin(0.5)');
+        for (const command of ['\\tanh', '\\sinh', '\\cosh', 'arsinh', 'arcosh', 'artanh', '\\arcsin']) {
+            assert.ok(typed.includes(command), `MathLive did not write ${command}: ${typed}`);
+        }
+        await settle(window, 'validation');
+        await waitFor(window, `document.querySelector('#validationSummary').dataset.validationSource === 'engine'`, 'Engine validation did not run.');
+        assert.equal(await evaluate(window, `document.querySelector('#validationSummary').classList.contains('error')`), false,
+            `The typed functions should be accepted: ${await evaluate(window, `document.querySelector('#validationIssues').textContent`)}`);
+
+        // A function neither the parser nor the engine runs is still refused.
+        await evaluate(window, `(() => {
+            const field = document.querySelector('#editEdgeMathField');
+            field.setValue(${JSON.stringify('\\coth(0.5)')});
+            field.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await settle(window, 'validation');
+        await waitFor(window, `document.querySelector('#validationSummary').classList.contains('error')`, '\\coth was not refused.');
+
+        await evaluate(window, `(() => {
+            const field = document.querySelector('#editEdgeMathField');
+            field.setValue(${JSON.stringify(originalEquation)});
+            field.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await settle(window, 'validation');
+        await waitFor(window, `document.querySelector('#validationSummary').dataset.validationSource === 'engine' && !document.querySelector('#validationSummary').classList.contains('error')`, 'Restoring the valid equation did not clear its validation error.');
+    });
+
     await run('Backspace edits MathLive without deleting the relationship', async () => {
         await freshRelationshipEditor();
         const equationBefore = await evaluate(window, `document.querySelector('#editEdgeMathField').value`);

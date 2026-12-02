@@ -41,7 +41,8 @@ const isExplicitPair = (method) => method === 'dormandPrince54' || method === 't
 const numericLiteralPattern = /^-?\d+(\.\d+)?([eE]-?\d+)?$/;
 
 const minimumArgumentCounts = {
-    Negate: 1, Divide: 2, Power: 2, Sqrt: 1, Abs: 1, Exp: 1, Ln: 1, Log: 1, Sin: 1, Cos: 1, Tan: 1, Arcsin: 1, Arccos: 1, Arctan: 1, Arctan2: 2, Tanh: 1, Min: 2, Max: 2,
+    Negate: 1, Divide: 2, Power: 2, Sqrt: 1, Abs: 1, Exp: 1, Ln: 1, Log: 1, Sin: 1, Cos: 1, Tan: 1, Arcsin: 1, Arccos: 1, Arctan: 1, Arctan2: 2, Sinh: 1, Cosh: 1, Tanh: 1,
+    Arsinh: 1, Arcosh: 1, Artanh: 1, Min: 2, Max: 2,
     Which: 2, Less: 2, LessEqual: 2, Greater: 2, GreaterEqual: 2, Equal: 2, NotEqual: 2, And: 2, Or: 2, Not: 1
 };
 
@@ -81,7 +82,12 @@ export const cppOperators = {
     Arccos: (args) => `std::acos(${args[0]})`,
     Arctan: (args) => `std::atan(${args[0]})`,
     Arctan2: (args) => `std::atan2(${args[0]}, ${args[1]})`,
+    Sinh: (args) => `std::sinh(${args[0]})`,
+    Cosh: (args) => `std::cosh(${args[0]})`,
     Tanh: (args) => `std::tanh(${args[0]})`,
+    Arsinh: (args) => `std::asinh(${args[0]})`,
+    Arcosh: (args) => `std::acosh(${args[0]})`,
+    Artanh: (args) => `std::atanh(${args[0]})`,
     Min: (args) => `std::min(${args[0]}, ${args[1]})`,
     Max: (args) => `std::max(${args[0]}, ${args[1]})`,
     Which: whichEmitter((condition, value, otherwise) => `(${condition} ? ${value} : ${otherwise})`, 'std::nan("")'),
@@ -98,9 +104,9 @@ export const cppOperators = {
     False: 'false'
 };
 
-// math.pow/math.sqrt/math.log raise ValueError on inputs where std::pow/std::sqrt/std::log would
-// return NaN (e.g. sqrt of a negative number) instead of propagating a non-finite value the same
-// way -- an acceptable, documented divergence (docs/codeExport.md) rather than a wrong-physics
+// math.pow/math.sqrt/math.log (and math.asin/math.acos/math.acosh/math.atanh) raise ValueError on inputs where
+// std::pow/std::sqrt/std::log would return NaN (e.g. sqrt of a negative number) instead of propagating a non-finite
+// value the same way -- an acceptable, documented divergence (docs/codeExport.md) rather than a wrong-physics
 // bug, since both forms fail loudly rather than silently continuing with bad data.
 const pythonOperators = {
     Add: (args) => (args.length ? `(${args.join(' + ')})` : '0.0'),
@@ -120,7 +126,12 @@ const pythonOperators = {
     Arccos: (args) => `math.acos(${args[0]})`,
     Arctan: (args) => `math.atan(${args[0]})`,
     Arctan2: (args) => `math.atan2(${args[0]}, ${args[1]})`,
+    Sinh: (args) => `math.sinh(${args[0]})`,
+    Cosh: (args) => `math.cosh(${args[0]})`,
     Tanh: (args) => `math.tanh(${args[0]})`,
+    Arsinh: (args) => `math.asinh(${args[0]})`,
+    Arcosh: (args) => `math.acosh(${args[0]})`,
+    Artanh: (args) => `math.atanh(${args[0]})`,
     Min: (args) => `min(${args[0]}, ${args[1]})`,
     Max: (args) => `max(${args[0]}, ${args[1]})`,
     Which: whichEmitter((condition, value, otherwise) => `(${value} if ${condition} else ${otherwise})`, "float('nan')"),

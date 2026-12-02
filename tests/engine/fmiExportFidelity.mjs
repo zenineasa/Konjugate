@@ -32,6 +32,7 @@ import {
     absoluteTolerance, closeEnough, communicationStepSize, document, execute,
     globalTimeStep, orderedStateNames, relativeTolerance, runRealEngine, stateIds, stateNameByStateId, targetTime, fmpyPlatforms
 } from './fixtures/fmuFidelityFixture.mjs';
+import { everyOperationDocument } from './fixtures/everyOperationFixture.mjs';
 import { verletDocument } from './fixtures/verletFixture.mjs';
 
 const executable = process.argv[2] ?? join(import.meta.dirname, '..', '..', 'out', 'engine', process.platform === 'win32' ? 'konjugateEngine.exe' : 'konjugateEngine');
@@ -351,6 +352,44 @@ print(json.dumps([dict(zip(result.dtype.names, [float(v) for v in row])) for row
             }
             assert.ok(largest < 1e-9, `The ${run.method} FMU should give the engine's numbers, differed by ${largest}.`);
             console.log(`✓ FMU ${run.method}: FMPy's simulation matched the real engine, largest relative difference ${largest.toExponential(2)}.`);
+        }
+
+        // --- 9. Every operation an equation can use (the hyperbolic functions and their inverses among them), as an FMU under Rodas4
+        // and BDF: each function and its exact derivative written in C++ as the engine evaluates them ---
+        const everyNames = { 11: 'Everything.X', 12: 'Everything.Y', 13: 'Everything.Z' };
+        for (const run of [{ method: 'rodas4', tolerance: { relative: 1e-8, absolute: 1e-10 } }, { method: 'bdf', tolerance: { relative: 1e-8, absolute: 1e-10 } }]) {
+            const every = everyOperationDocument();
+            const everyEngine = await runRealEngine(executable, directory, every, `every${run.method}`, run);
+            assert.equal(everyEngine.integration?.exactColumns, 3, 'Every column of the every-operation model is exact.');
+            const everyFmuBuffer = await generateFmuPackage({ ...every, runConfigurations: [{ id: 900, globalTimeStep, outputInterval: communicationStepSize, ...run }], activeRunConfigurationId: 900 }, {
+                modelName: `every${run.method}Fixture`,
+                engineOptions: { applicationPath: join(import.meta.dirname, '..', '..'), resourcesPath: '', packaged: false }
+            });
+            const everyFmuPath = join(directory, `every${run.method}.fmu`);
+            await writeFile(everyFmuPath, everyFmuBuffer);
+            const everyDriverPath = join(directory, `driveEvery${run.method}.py`);
+            await writeFile(everyDriverPath, `
+import json
+${fmpyPlatforms}
+from fmpy import simulate_fmu
+result = simulate_fmu(${JSON.stringify(everyFmuPath)}, start_time=0.0, stop_time=${targetTime}, output_interval=${communicationStepSize},
+    output=${JSON.stringify(Object.values(everyNames))})
+print(json.dumps([dict(zip(result.dtype.names, [float(v) for v in row])) for row in result]))
+`, 'utf8');
+            const everySimulation = await execute(python, [everyDriverPath]);
+            assert.equal(everySimulation.code, 0, `FMPy must simulate the every-operation ${run.method} FMU: ${everySimulation.stderr ?? ''}`);
+            const everyRows = JSON.parse(everySimulation.stdout.trim().split('\n').at(-1));
+            let largest = 0;
+            for (const sample of everyEngine.samples) {
+                const row = everyRows.find((candidate) => Math.abs(candidate.time - sample.time) < 1e-6);
+                assert.ok(row, `FMPy did not report an every-operation ${run.method} row at t=${sample.time}.`);
+                for (const { stateId, value } of sample.states) {
+                    largest = Math.max(largest, Math.abs(row[everyNames[stateId]] - value) / Math.max(1, Math.abs(value)));
+                    comparisons += 1;
+                }
+            }
+            assert.ok(largest < 1e-9, `The every-operation ${run.method} FMU should give the engine's numbers, differed by ${largest}.`);
+            console.log(`✓ FMU every operation, ${run.method}: FMPy's simulation matched the real engine, largest relative difference ${largest.toExponential(2)}.`);
         }
 
         console.log(`✓ FMU export fidelity: FMPy's simulation of the real .fmu matched the real engine across ${comparisons} state/time comparisons.`);

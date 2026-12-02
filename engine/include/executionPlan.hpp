@@ -44,6 +44,12 @@ enum class ExpressionOperation {
     // Arctan2(y, x): the angle of the point (x, y), from -pi to pi.
     arctangent2,
     hyperbolicTangent,
+    hyperbolicSine,
+    hyperbolicCosine,
+    // The inverse hyperbolic functions, MathJSON Arsinh, Arcosh and Artanh.
+    inverseHyperbolicSine,
+    inverseHyperbolicCosine,
+    inverseHyperbolicTangent,
     minimum,
     maximum,
     // Piecewise support: MathJSON "Which" (LaTeX \begin{cases}) plus the comparisons and logic
@@ -70,7 +76,8 @@ enum class ExpressionOperation {
 // time, index its symbol) or a definition (index its number), worked out when first read.
 enum class InstructionCode : std::uint8_t {
     literal, symbol, state, resolved, definition, add, multiply, negate, divide, power, squareRoot, absolute, exponential, logarithm, sine, cosine, tangent,
-    arcsine, arccosine, arctangent, arctangent2, hyperbolicTangent, minimum, maximum, compare, logicalNot,
+    arcsine, arccosine, arctangent, arctangent2, hyperbolicTangent, hyperbolicSine, hyperbolicCosine, inverseHyperbolicSine,
+    inverseHyperbolicCosine, inverseHyperbolicTangent, minimum, maximum, compare, logicalNot,
     jump, jumpIfZero, jumpIfNonzero, pop, fail
 };
 

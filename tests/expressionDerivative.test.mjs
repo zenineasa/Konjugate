@@ -33,6 +33,11 @@ function evaluate(node, values) {
         case 'Arctan': return Math.atan(a[0]());
         case 'Arctan2': return Math.atan2(a[0](), a[1]());
         case 'Tanh': return Math.tanh(a[0]());
+        case 'Sinh': return Math.sinh(a[0]());
+        case 'Cosh': return Math.cosh(a[0]());
+        case 'Arsinh': return Math.asinh(a[0]());
+        case 'Arcosh': return Math.acosh(a[0]());
+        case 'Artanh': return Math.atanh(a[0]());
         case 'Min': { const [x, y] = [a[0](), a[1]()]; return y < x ? y : x; }
         case 'Max': { const [x, y] = [a[0](), a[1]()]; return x < y ? y : x; }
         case 'Less': return a[0]() < a[1]() ? 1 : 0;
@@ -56,7 +61,8 @@ const cases = {
     logarithm: ['Ln', ['Add', '1', 'x']],
     trigonometry: ['Add', ['Sin', 'x'], ['Cos', 'y'], ['Tan', ['Multiply', '0.1', 'x']]],
     inverse: ['Add', ['Arcsin', ['Multiply', '0.1', 'x']], ['Arccos', ['Multiply', '0.1', 'y']], ['Arctan', 'x'], ['Arctan2', 'y', ['Add', 'x', '1']]],
-    hyperbolic: ['Tanh', ['Multiply', 'x', 'y']],
+    hyperbolic: ['Add', ['Tanh', ['Multiply', 'x', 'y']], ['Sinh', ['Multiply', '2', 'x']], ['Cosh', ['Negate', 'y']]],
+    inverseHyperbolic: ['Add', ['Arsinh', ['Multiply', '3', 'x']], ['Arcosh', ['Add', '1.5', 'y']], ['Artanh', ['Multiply', 'x', 'y']]],
     extremes: ['Add', ['Min', 'x', 'y'], ['Max', ['Multiply', '2', 'x'], 'y']],
     piecewise: ['Which', ['Greater', 'x', '0.5'], ['Multiply', '-3', 'x', 'y'], 'True', ['Power', 'y', '2']]
 };

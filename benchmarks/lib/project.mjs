@@ -28,7 +28,12 @@ function latexOf(expression) {
         case 'Cos': return `\\cos\\left(${latexOf(operands[0])}\\right)`;
         case 'Exp': return `\\exp\\left(${latexOf(operands[0])}\\right)`;
         case 'Ln': return `\\ln\\left(${latexOf(operands[0])}\\right)`;
+        case 'Sinh': return `\\sinh\\left(${latexOf(operands[0])}\\right)`;
+        case 'Cosh': return `\\cosh\\left(${latexOf(operands[0])}\\right)`;
         case 'Tanh': return `\\tanh\\left(${latexOf(operands[0])}\\right)`;
+        case 'Arsinh': return `\\operatorname{arsinh}\\left(${latexOf(operands[0])}\\right)`;
+        case 'Arcosh': return `\\operatorname{arcosh}\\left(${latexOf(operands[0])}\\right)`;
+        case 'Artanh': return `\\operatorname{artanh}\\left(${latexOf(operands[0])}\\right)`;
         case 'Sqrt': return `\\sqrt{${latexOf(operands[0])}}`;
         case 'Abs': return `\\left|${latexOf(operands[0])}\\right|`;
         case 'Max': return `\\max\\left(${latexOf(operands[0])}, ${latexOf(operands[1])}\\right)`;

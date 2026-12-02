@@ -133,6 +133,10 @@ function wrapPage(page) {
         async keyUp(keyCode) {
             await page.keyboard.up(keyCodeNames[keyCode] ?? keyCode);
         },
+        // Types text into the focused element as a person does: each character pressed, typed and released.
+        async type(text) {
+            await page.keyboard.type(text, { delay: 30 });
+        },
         onConsoleMessage(listener) {
             const wrapped = (message) => listener(message.text());
             page.on('console', wrapped);

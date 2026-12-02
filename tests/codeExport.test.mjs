@@ -500,6 +500,10 @@ test('code export writes atan2 and the other inverse functions, and refuses what
     const symbols = new Map([['y', 'y'], ['x', 'x']]);
     assert.equal(emitExpression(compileExpressionNode(['Arctan2', 'y', 'x']), symbols, cppOperators), 'std::atan2(y, x)');
     assert.equal(emitExpression(compileExpressionNode(['Tanh', 'x']), symbols, cppOperators), 'std::tanh(x)');
+    for (const [head, cpp] of [['Sinh', 'sinh'], ['Cosh', 'cosh'], ['Arsinh', 'asinh'], ['Arcosh', 'acosh'], ['Artanh', 'atanh']]) {
+        assert.equal(emitExpression(compileExpressionNode([head, 'x']), symbols, cppOperators), `std::${cpp}(x)`);
+        assert.throws(() => emitExpression(compileExpressionNode([head]), symbols, cppOperators), /missing an argument/, `${head} needs its argument.`);
+    }
     const semi = singleNodeSourceTermModel();
     semi.nodes[0].numerics = { substepsPerGlobalStep: 1, integration: 'semiImplicit' };
     assert.throws(() => generateStandaloneProgram(semi, 'python'), /integrated semi-implicitly, which code export cannot write yet/);

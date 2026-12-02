@@ -87,6 +87,29 @@ test('the two-argument arctangent may be typed as atan2 or as \\arctan with two 
     }
 });
 
+test('the hyperbolic functions and their inverses are read in each common spelling, MathLive\'s included', async () => {
+    const { mathJsonToLatex } = await import('../src/equationModel.mjs');
+    const bindings = [{ kind: 'state', symbol: 'x' }];
+    const spellings = {
+        Sinh: [String.raw`\sinh(x)`, String.raw`\operatorname{sinh}(x)`],
+        Cosh: [String.raw`\cosh(x)`],
+        Tanh: [String.raw`\tanh(x)`, String.raw`\tanh\left(x\right)`],
+        Arsinh: [String.raw`\operatorname{arsinh}(x)`, String.raw`\operatorname{asinh}(x)`, String.raw`\operatorname{arcsinh}(x)`, String.raw`\sinh^{-1}(x)`],
+        Arcosh: [String.raw`\operatorname{arcosh}(x)`, String.raw`\operatorname{acosh}(x)`, String.raw`\cosh^{-1}(x)`],
+        Artanh: [String.raw`\operatorname{artanh}(x)`, String.raw`\operatorname{atanh}(x)`, String.raw`\operatorname{arctanh}(x)`, String.raw`\tanh^{-1}(x)`]
+    };
+    for (const [head, latexes] of Object.entries(spellings)) {
+        for (const latex of latexes) {
+            const validation = validateEquationLatex(latex, bindings);
+            assert.equal(validation.valid, true, `${latex}: ${validation.errors.join(' ')}`);
+            assert.deepEqual(validation.mathJson, [head, 'x'], latex);
+        }
+        // Written back as LaTeX the parser, the engine's text check and MathLive all read.
+        assert.deepEqual(validateEquationLatex(mathJsonToLatex([head, 'x']), bindings).mathJson, [head, 'x'], head);
+    }
+    assert.equal(mathJsonToLatex(['Artanh', 'x']), String.raw`\operatorname{artanh}\left(x\right)`);
+});
+
 // A plain evaluator of executable MathJSON, for checking that two expressions compute the same thing.
 function evaluateMathJson(expression, values) {
     if (typeof expression === 'number') return expression;
@@ -102,7 +125,8 @@ function evaluateMathJson(expression, values) {
         Divide: () => v[0] / v[1], Power: () => v[0] ** v[1], Sqrt: () => Math.sqrt(v[0]), Root: () => v[0] ** (1 / v[1]), Abs: () => Math.abs(v[0]),
         Exp: () => Math.exp(v[0]), Ln: () => Math.log(v[0]), Log: () => Math.log10(v[0]), Sin: () => Math.sin(v[0]), Cos: () => Math.cos(v[0]),
         Tan: () => Math.tan(v[0]), Arcsin: () => Math.asin(v[0]), Arccos: () => Math.acos(v[0]), Arctan: () => Math.atan(v[0]),
-        Arctan2: () => Math.atan2(v[0], v[1]), Tanh: () => Math.tanh(v[0]), Min: () => Math.min(v[0], v[1]), Max: () => Math.max(v[0], v[1]),
+        Arctan2: () => Math.atan2(v[0], v[1]), Tanh: () => Math.tanh(v[0]), Sinh: () => Math.sinh(v[0]), Cosh: () => Math.cosh(v[0]),
+        Arsinh: () => Math.asinh(v[0]), Arcosh: () => Math.acosh(v[0]), Artanh: () => Math.atanh(v[0]), Min: () => Math.min(v[0], v[1]), Max: () => Math.max(v[0], v[1]),
         Less: () => v[0] < v[1], LessEqual: () => v[0] <= v[1], Greater: () => v[0] > v[1], GreaterEqual: () => v[0] >= v[1],
         Equal: () => v[0] === v[1], NotEqual: () => v[0] !== v[1], And: () => v.every(Boolean), Or: () => v.some(Boolean), Not: () => !v[0]
     };
@@ -122,7 +146,7 @@ test('every executable expression is written as LaTeX that reads back as the sam
         : [pick(['And', 'Or']), condition(depth - 1), condition(depth - 1)]);
     const number = (depth) => {
         if (depth <= 0 || random() < 0.25) return leaf();
-        const unary = ['Negate', 'Sqrt', 'Abs', 'Exp', 'Ln', 'Log', 'Sin', 'Cos', 'Tan', 'Arcsin', 'Arccos', 'Arctan', 'Tanh'];
+        const unary = ['Negate', 'Sqrt', 'Abs', 'Exp', 'Ln', 'Log', 'Sin', 'Cos', 'Tan', 'Arcsin', 'Arccos', 'Arctan', 'Tanh', 'Sinh', 'Cosh', 'Arsinh', 'Arcosh', 'Artanh'];
         const binary = ['Divide', 'Power', 'Min', 'Max', 'Arctan2', 'Subtract'];
         const kind = random();
         if (kind < 0.3) return [pick(unary), number(depth - 1)];

@@ -7,7 +7,7 @@ const computeEngine = new ComputeEngine();
 const allowedOperators = new Set([
     'Abs', 'Add', 'Cos', 'Divide', 'Exp', 'Ln', 'Log', 'Max', 'Min', 'Multiply',
     'Negate', 'Power', 'Root', 'Sin', 'Sqrt', 'Subtract', 'Tan',
-    'Arcsin', 'Arccos', 'Arctan', 'Arctan2', 'Tanh',
+    'Arcsin', 'Arccos', 'Arctan', 'Arctan2', 'Sinh', 'Cosh', 'Tanh', 'Arsinh', 'Arcosh', 'Artanh',
     // \begin{cases} and the comparisons/logic its conditions use
     'Which', 'Less', 'LessEqual', 'Greater', 'GreaterEqual', 'Equal', 'NotEqual', 'And', 'Or', 'Not'
 ]);
@@ -162,7 +162,10 @@ function canonicalFunctions(expression) {
 // a toolbox wrote as MathJSON alone can be shown and edited in the canvas like a typed one.
 
 const latexFunctions = {
-    Sin: '\\sin', Cos: '\\cos', Tan: '\\tan', Arcsin: '\\arcsin', Arccos: '\\arccos', Arctan: '\\arctan', Tanh: '\\tanh',
+    Sin: '\\sin', Cos: '\\cos', Tan: '\\tan', Arcsin: '\\arcsin', Arccos: '\\arccos', Arctan: '\\arctan',
+    Sinh: '\\sinh', Cosh: '\\cosh', Tanh: '\\tanh',
+    // LaTeX has no command for the inverse hyperbolic functions: written as MathLive writes them when typed.
+    Arsinh: '\\operatorname{arsinh}', Arcosh: '\\operatorname{arcosh}', Artanh: '\\operatorname{artanh}',
     Exp: '\\exp', Ln: '\\ln', Log: '\\log', Min: '\\min', Max: '\\max', Arctan2: '\\arctan'
 };
 const latexComparisons = { Less: '<', LessEqual: '\\le ', Greater: '>', GreaterEqual: '\\ge ', Equal: '=', NotEqual: '\\ne ' };

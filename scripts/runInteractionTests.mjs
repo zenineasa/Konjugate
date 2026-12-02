@@ -6,6 +6,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { installInteractionAddons } from './interactionAddons.mjs';
+import { ensureMacSoftwareWebgl } from './macSoftwareWebgl.mjs';
 import { failureLine, spawnLogged, summarize } from './interactionArtifacts.mjs';
 import { interactionLanguage } from '../tests/interactionLanguage.mjs';
 
@@ -27,6 +28,7 @@ environment.KONJUGATE_INTERACTION_INSTALLED_ADDONS = (await installInteractionAd
 // set, the output is also logged there, with screenshots of the failures (scripts/interactionArtifacts.mjs).
 // --lang: the app in English whatever this computer's language, since the scenarios check English words (docs/proposals/i18n.md,
 // "Tests"); KONJUGATE_INTERACTION_LANG runs them in another language or a pseudo-language instead (tests/interactionLanguage.mjs).
+ensureMacSoftwareWebgl(electronPath);
 const child = await spawnLogged(electronPath, ['.', '--interaction-test', `--lang=${interactionLanguage}`, '--disable-gpu', '--enable-unsafe-swiftshader', '--use-mock-keychain'], {
     cwd: process.cwd(),
     env: environment

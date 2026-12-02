@@ -1021,11 +1021,23 @@ scene.fog = new THREE.FogExp2(0x0a131b, canvasFog.density);
 const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 300);
 camera.position.set(0, 7.5, 19);
 
-const renderer = new THREE.WebGLRenderer({
-    antialias: true,
-    alpha: true,
-    powerPreference: 'high-performance'
-});
+// Without WebGL (no usable GPU, and Chromium's software fallback did not start either) nothing below can run, so the window
+// says why in the 3D view's place instead of staying blank, and stops here as before.
+let renderer;
+try {
+    renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: true,
+        powerPreference: 'high-performance'
+    });
+} catch (error) {
+    const message = document.createElement('p');
+    message.className = 'webglUnavailable';
+    message.setAttribute('role', 'alert');
+    message.textContent = t('canvas.webglUnavailable', { error: error?.message ?? String(error) });
+    webglContainer.appendChild(message);
+    throw error;
+}
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;

@@ -22,6 +22,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createWelcomeStateStore, withTourCompleted } from '../src/welcomeStateStore.mjs';
 import { installInteractionAddons } from './interactionAddons.mjs';
+import { ensureMacSoftwareWebgl } from './macSoftwareWebgl.mjs';
 
 const usage = 'Usage: node scripts/exploreApp.mjs <script.mjs> [--out <folder>] [--minutes <n>] [--keep-profile]';
 
@@ -106,6 +107,7 @@ async function main() {
     console.log(`Exploring with ${script}\n  output: ${outputDirectory}\n  profile: ${userData}${options.keepProfile ? ' (kept)' : ''}`);
 
     // As scripts/runInteractionTests.mjs launches the app (--use-mock-keychain: no Keychain prompt for model configurations).
+    ensureMacSoftwareWebgl(electronPath);
     const child = spawn(electronPath, ['.', '--interaction-test', '--disable-gpu', '--enable-unsafe-swiftshader', '--use-mock-keychain'], { cwd: root, env: environment, stdio: 'inherit' });
     // Kept awake while it runs: an idle sleep in the middle stalls it in ways that look like bugs.
     const awake = process.platform === 'darwin' ? spawn('caffeinate', ['-dimsu', '-w', String(child.pid)], { stdio: 'ignore' }) : null;

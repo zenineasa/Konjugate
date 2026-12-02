@@ -47,7 +47,7 @@ test('there is no update dialog any more: the launch check starts the coordinato
 test('the copy handler takes no text from the window, so a page cannot use it to fill the clipboard', async () => {
     const main = await read('src/main.mjs');
     const handler = main.slice(main.indexOf("ipcMain.handle('appUpdateCopyCommand'"), main.indexOf("app.on('browser-window-focus'"));
-    assert.match(handler, /ipcMain\.handle\('appUpdateCopyCommand', \(\) =>/, 'the handler must declare no arguments');
+    assert.match(handler, /ipcMain\.handle\('appUpdateCopyCommand', (async )?\(\) =>/, 'the handler must declare no arguments');
     assert.match(handler, /updateCoordinator\?\.status\(\)\.command/);
     assert.match(handler, /clipboard\.writeText\(command\)/);
 });

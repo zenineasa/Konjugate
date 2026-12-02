@@ -1,6 +1,6 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
-import { app, BrowserWindow, clipboard, dialog, ipcMain, safeStorage, screen, session, shell, utilityProcess, webContents } from 'electron';
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, safeStorage, screen, session, shell, utilityProcess, webContents } from 'electron';
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
@@ -474,10 +474,10 @@ ipcMain.handle('appUpdateSkip', (_event, version) => {
 });
 // The window never supplies the text: the command comes from the status the main process holds, so a
 // page cannot put anything it likes on the clipboard through this.
-ipcMain.handle('appUpdateCopyCommand', () => {
+ipcMain.handle('appUpdateCopyCommand', async () => {
     const command = updateCoordinator?.status().command;
     if (!command) return false;
-    clipboard.writeText(command);
+    await clipboard.writeText(command);
     return true;
 });
 app.on('browser-window-focus', () => { updateCoordinator?.maybeCheck(); });
@@ -3418,13 +3418,30 @@ ipcMain.on('providerEditorApplyResult', (event, result) => {
     state.pendingProviderApply = null;
 });
 
-ipcMain.on('clipboardReadBuffer', (event, format) => {
-    event.returnValue = clipboard.readBuffer(format);
+// A copied part of a model goes on the clipboard under the raw format the app has always used, so a copy pastes between
+// Konjugate versions and windows. Since Electron 45 the clipboard is only read and written asynchronously, but the window
+// asks synchronously, so it is answered once the clipboard has replied: always, failure included, because a synchronous
+// message left unanswered freezes the window that sent it.
+const rawClipboardType = (format) => `electron application/osclipboard;format="${format}"`;
+ipcMain.on('clipboardReadBuffer', async (event, format) => {
+    try {
+        const type = rawClipboardType(format);
+        const item = (await clipboard.has(type)) ? (await clipboard.read()).find((entry) => entry.types.includes(type)) : null;
+        event.returnValue = item ? Buffer.from(await (await item.getType(type)).arrayBuffer()) : null;
+    } catch (error) {
+        console.warn('Could not read the clipboard:', error);
+        event.returnValue = null;
+    }
 });
 
-ipcMain.on('clipboardWriteBuffer', (event, { format, buffer }) => {
-    clipboard.writeBuffer(format, Buffer.from(buffer));
-    event.returnValue = true;
+ipcMain.on('clipboardWriteBuffer', async (event, { format, buffer }) => {
+    try {
+        await clipboard.write([new ClipboardItem({ [rawClipboardType(format)]: new Blob([Buffer.from(buffer)]) })]);
+        event.returnValue = true;
+    } catch (error) {
+        console.warn('Could not write to the clipboard:', error);
+        event.returnValue = false;
+    }
 });
 
 // The defaults for the ownership block of new projects (docs/proposals/modelOwnership.md): kept for the user in their own data folder.

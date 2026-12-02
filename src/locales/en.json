@@ -460,6 +460,7 @@
     "canvas.viewCube.zoomCameraOut": "Zoom camera out",
     "canvas.waypointMenu.removeWaypoint": "Remove waypoint",
     "canvas.waypointMenu.waypoint": "Waypoint",
+    "canvas.webglUnavailable": "The 3D view cannot start: this computer gives Konjugate no WebGL. Updating the graphics driver, or turning on 3D acceleration in a virtual machine, usually brings it back. Error: {error}",
     "cardEdit.aState": "a state",
     "cardEdit.added": "{kind, select, parameter {Added parameter {name}} state {Added state {name}} input {Added input {name}} output {Added output {name}} part {Added part {name}} quantity {Added quantity {name}} equation {Added equation {name}} other {Added {name}}}",
     "cardEdit.addedTo": "{kind, select, parameter {Added parameter {name} to {owner}} state {Added state {name} to {owner}} input {Added input {name} to {owner}} output {Added output {name} to {owner}} part {Added part {name} to {owner}} quantity {Added quantity {name} to {owner}} equation {Added equation {name} to {owner}} other {Added {name} to {owner}}}",

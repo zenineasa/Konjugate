@@ -460,6 +460,7 @@
     "canvas.viewCube.zoomCameraOut": "Kamera herauszoomen",
     "canvas.waypointMenu.removeWaypoint": "Wegpunkt entfernen",
     "canvas.waypointMenu.waypoint": "Wegpunkt",
+    "canvas.webglUnavailable": "Die 3D-Ansicht kann nicht starten: Dieser Computer stellt Konjugate kein WebGL bereit. Meist hilft es, den Grafiktreiber zu aktualisieren oder in einer virtuellen Maschine die 3D-Beschleunigung einzuschalten. Fehler: {error}",
     "cardEdit.aState": "ein Zustand",
     "cardEdit.added": "{kind, select, parameter {Parameter {name} hinzugefügt} state {Zustand {name} hinzugefügt} input {Eingang {name} hinzugefügt} output {Ausgang {name} hinzugefügt} part {Teil {name} hinzugefügt} quantity {Größe {name} hinzugefügt} equation {Gleichung {name} hinzugefügt} other {{name} hinzugefügt}}",
     "cardEdit.addedTo": "{kind, select, parameter {Parameter {name} zu {owner} hinzugefügt} state {Zustand {name} zu {owner} hinzugefügt} input {Eingang {name} zu {owner} hinzugefügt} output {Ausgang {name} zu {owner} hinzugefügt} part {Teil {name} zu {owner} hinzugefügt} quantity {Größe {name} zu {owner} hinzugefügt} equation {Gleichung {name} zu {owner} hinzugefügt} other {{name} zu {owner} hinzugefügt}}",

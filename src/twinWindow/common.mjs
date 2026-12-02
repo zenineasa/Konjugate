@@ -4,10 +4,16 @@
 // reading the model the twin runs.
 
 import { plotColorProperties, plotColors } from '../plotColors.mjs';
-import { formatTime, localizedMessage, t } from '../i18n.mjs';
+import { currentLanguage, formatTime, localizedMessage, t } from '../i18n.mjs';
 
 export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+// A reason put inside a sentence ("… cannot be pressed: <reason>"): its closing punctuation dropped, and in English its first letter
+// made small ("No model is open." → "no model is open"). Other languages keep it as written: a German noun keeps its capital.
+export const reasonInSentence = (text, language = currentLanguage()) => {
+    const reason = text.trim().replace(/[.:…]+$/, '');
+    return language.split('-')[0] === 'en' ? reason.replace(/^[A-Z](?=[a-z])/, (first) => first.toLowerCase()) : reason;
+};
 export const cleanError = (error) => localizedMessage(error).replace(/^(ReplayError|ENGINE_FAILURE): /, '');
 // A value read across a room: four figures.
 export const readable = (value) => (Number.isFinite(value) ? Number(value.toPrecision(4)).toString() : '—');

@@ -17,7 +17,7 @@ import { rememberMapping, suggestMapping } from '../signalMatching.mjs';
 import { forecastLabels } from '../inputForecast.mjs';
 import { alertRateOf, defaultTiming, defaultTrendSpan, medianGap, normalizeTwinSetup, timingProblem, twinSessionMapping } from '../twinSetup.mjs';
 import { unitConversion } from '../units.mjs';
-import { $, $$, cleanError, formatSpan, shown, spanText, sparkline, timingText } from './common.mjs';
+import { $, $$, cleanError, formatSpan, reasonInSentence, shown, spanText, sparkline, timingText } from './common.mjs';
 import { abandonRoom, addEvent, addPast, closeRoom, closeTileMenu, currentTwin, handleEvent, initRoom, modelChanged, openRoom, openTileMenu } from './room.mjs';
 import { initEngineer } from './engineer.mjs';
 import { followCandidates, followPicker, followSummary, openFollowDialog } from './follow.mjs';
@@ -986,7 +986,7 @@ function standIn(target) {
     const reasons = (target.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean).map((id) => document.getElementById(id));
     const reason = reasons.find((found) => found && visibleHere(found) && found.textContent.trim()) ?? visibleHere('#healthTwin');
     const name = target.getAttribute('aria-label') || target.textContent.trim() || t('twin.tutorial.it');
-    const why = reason?.textContent.trim().replace(/[.:…]+$/, '').replace(/^[A-Z](?=[a-z])/, (first) => first.toLowerCase());
+    const why = reason ? reasonInSentence(reason.textContent) : '';
     return { element: reason ?? null, target, waiting: why ? t('twin.tutorial.cannotPressBecause', { name, why }) : t('twin.tutorial.cannotPress', { name }) };
 }
 const tutorialPlace = () => {

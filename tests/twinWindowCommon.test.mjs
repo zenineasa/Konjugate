@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ago, dataClock, dataTime, stepOf, trendOf } from '../src/twinWindow/common.mjs';
+import { ago, dataClock, dataTime, reasonInSentence, stepOf, trendOf } from '../src/twinWindow/common.mjs';
 
 // A point a minute, for `hours` hours, valued by `at(time)`.
 const series = (hours, at) => Array.from({ length: hours * 60 + 1 }, (_, minute) => [minute * 60, at(minute * 60)]);
@@ -64,4 +64,14 @@ test('a time in the data is read in the unit that suits it: a motor in seconds, 
     assert.equal(dataClock(3600), '1 h');
     assert.equal(dataClock(9600), '2.67 h');
     assert.equal(dataTime(5), 'at 5 s of data');
+});
+
+test('a reason put inside a sentence loses its closing stop everywhere, and its capital only in English', () => {
+    assert.equal(reasonInSentence('No model is open.', 'en'), 'no model is open');
+    assert.equal(reasonInSentence('  Waiting for the first reading…  ', 'en'), 'waiting for the first reading');
+    // An abbreviation in capitals keeps them.
+    assert.equal(reasonInSentence('OPC UA server not reached:', 'en'), 'OPC UA server not reached');
+    // A German noun keeps its capital; other languages keep the reason as written.
+    assert.equal(reasonInSentence('Verbindung zum Server fehlt.', 'de'), 'Verbindung zum Server fehlt');
+    assert.equal(reasonInSentence('No hay ningún modelo abierto.', 'es'), 'No hay ningún modelo abierto');
 });

@@ -3,34 +3,36 @@
 // On a phone the title bar has no room for its file actions and panel buttons, so styles.css hides them below
 // the phone layout's breakpoint (phoneLayout.mjs) and this menu lists them instead. Each entry presses the real button, so a menu item always does
 // exactly what its button does, and a button that appears or disappears elsewhere in the page needs no change here.
+import { t } from '../i18n.mjs';
 import { onPhoneLayoutChange } from './phoneLayout.mjs';
 
+// Each label is looked up when the menu is drawn, in the reader's language; an add-on's is its own name.
 export const phoneMenuEntries = [
-    { id: 'loadButton', label: 'Open project' },
-    { id: 'saveButton', label: 'Save project' },
-    { id: 'saveEncryptedButton', label: 'Save encrypted…' },
-    { id: 'exportCsvButton', label: 'Export results as CSV' },
-    { id: 'exportCodeButton', label: 'Export simulation code' },
-    { id: 'ownershipButton', label: 'Project properties' },
-    { id: 'exampleButton', label: 'Examples', separated: true },
-    { id: 'exampleGuideButton', label: 'About this example' },
-    { id: 'assistantButton', label: 'Model assistant', separated: true },
-    { id: 'causalInferenceButton', label: 'Causal inference' },
-    { id: 'parameterTuningButton', label: 'Parameter tuning' },
-    { id: 'parametersButton', label: 'Parameters' },
-    { id: 'settingsButton', label: 'Settings' },
-    { id: 'extensionsButton', label: 'Extensions' },
-    { id: 'diagnosticsButton', label: 'Diagnostics log' },
-    { id: 'offlineButton', label: 'Use offline' },
-    { id: 'updateCheckButton', label: 'Check for updates', keepOpen: true },
-    { id: 'versionInfoButton', label: 'Version', keepOpen: true },
-    { id: 'nodeLabelsButton', label: 'Node labels', useTitle: true, keepOpen: true, separated: true },
-    { id: 'edgeLabelsButton', label: 'Relationship labels', useTitle: true, keepOpen: true },
-    { id: 'tutorialsButton', label: 'Tutorials', separated: true },
-    { id: 'helpFeedbackButton', label: 'Help & feedback' },
-    { id: 'welcomeButton', label: 'About Konjugate' },
-    { id: 'zoomInButton', label: 'Larger interface', keepOpen: true },
-    { id: 'zoomOutButton', label: 'Smaller interface', keepOpen: true }
+    { id: 'loadButton', label: () => t('phoneMenu.loadButton') },
+    { id: 'saveButton', label: () => t('phoneMenu.saveButton') },
+    { id: 'saveEncryptedButton', label: () => t('phoneMenu.saveEncryptedButton') },
+    { id: 'exportCsvButton', label: () => t('phoneMenu.exportCsvButton') },
+    { id: 'exportCodeButton', label: () => t('phoneMenu.exportCodeButton') },
+    { id: 'ownershipButton', label: () => t('phoneMenu.ownershipButton') },
+    { id: 'exampleButton', label: () => t('phoneMenu.exampleButton'), separated: true },
+    { id: 'exampleGuideButton', label: () => t('phoneMenu.exampleGuideButton') },
+    { id: 'assistantButton', label: () => t('phoneMenu.assistantButton'), separated: true },
+    { id: 'causalInferenceButton', label: () => t('phoneMenu.causalInferenceButton') },
+    { id: 'parameterTuningButton', label: () => t('phoneMenu.parameterTuningButton') },
+    { id: 'parametersButton', label: () => t('phoneMenu.parametersButton') },
+    { id: 'settingsButton', label: () => t('phoneMenu.settingsButton') },
+    { id: 'extensionsButton', label: () => t('phoneMenu.extensionsButton') },
+    { id: 'diagnosticsButton', label: () => t('phoneMenu.diagnosticsButton') },
+    { id: 'offlineButton', label: () => t('phoneMenu.offlineButton') },
+    { id: 'updateCheckButton', label: () => t('phoneMenu.updateCheckButton'), keepOpen: true },
+    { id: 'versionInfoButton', label: () => t('phoneMenu.versionInfoButton'), keepOpen: true },
+    { id: 'nodeLabelsButton', label: () => t('phoneMenu.nodeLabelsButton'), useTitle: true, keepOpen: true, separated: true },
+    { id: 'edgeLabelsButton', label: () => t('phoneMenu.edgeLabelsButton'), useTitle: true, keepOpen: true },
+    { id: 'tutorialsButton', label: () => t('phoneMenu.tutorialsButton'), separated: true },
+    { id: 'helpFeedbackButton', label: () => t('phoneMenu.helpFeedbackButton') },
+    { id: 'welcomeButton', label: () => t('phoneMenu.welcomeButton') },
+    { id: 'zoomInButton', label: () => t('phoneMenu.zoomInButton'), keepOpen: true },
+    { id: 'zoomOutButton', label: () => t('phoneMenu.zoomOutButton'), keepOpen: true }
 ];
 
 // The entries to show, given a way to find each one's button: a button the page has hidden (or does not have) is left out,
@@ -41,7 +43,8 @@ export function visiblePhoneMenuEntries(lookup, entries = phoneMenuEntries) {
         if (!button || button.hidden) return [];
         // A button that states its own current meaning (the offline one says how far along it is) is listed under that, and one whose
         // title does (a label button says which of its three modes it is in) under its title.
-        return [{ ...entry, label: button.dataset?.menuLabel || (entry.useTitle && button.title) || entry.label, disabled: Boolean(button.disabled) }];
+        const label = typeof entry.label === 'function' ? entry.label() : entry.label;
+        return [{ ...entry, label: button.dataset?.menuLabel || (entry.useTitle && button.title) || label, disabled: Boolean(button.disabled) }];
     });
 }
 
@@ -49,7 +52,7 @@ export function visiblePhoneMenuEntries(lookup, entries = phoneMenuEntries) {
 // has no id of its own in the list above, so these are read from the page as the rail built them.
 function addonMenuEntries(root) {
     return [...root.querySelectorAll('#addonRailButtons button[id]')].map((button, index) => ({
-        id: button.id, label: button.querySelector('.railToolLabel')?.textContent || button.dataset.tooltip || 'Add-on', separated: index === 0
+        id: button.id, label: button.querySelector('.railToolLabel')?.textContent || button.dataset.tooltip || t('phoneMenu.addon'), separated: index === 0
     }));
 }
 

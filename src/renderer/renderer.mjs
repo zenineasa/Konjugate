@@ -8934,6 +8934,10 @@ function parameterRowCells(entry, { locked, indent = false }) {
     return row;
 }
 
+// On a phone each value in the parameters table is labelled with its column's heading (styles.css), read from the heading as the
+// page's language wrote it.
+$$('#parametersTable thead th').forEach((heading, index) => $('#parametersTable').style.setProperty(`--column-${index + 1}`, JSON.stringify(heading.textContent)));
+
 function refreshParametersPanel() {
     const panel = $('#parametersPanel');
     if (panel.hidden) return;
@@ -12095,6 +12099,8 @@ function showAssistantProblems(issues, model) {
         const ids = details.dataset.groupEntities.split(' ');
         const concerned = problems.some((problem) => problem.id && ids.includes(String(problem.id)));
         details.classList.toggle('hasProblem', concerned);
+        const summary = details.querySelector(':scope > summary');
+        if (summary) summary.dataset.problem = t('assistant.changes.needsFixing');
         if (concerned) details.open = true;
     }
     return problems.map((problem) => problem.text);
@@ -12246,6 +12252,7 @@ function renderAssistantTranscript() {
         you.textContent = assistantRequestText(turn.request);
         const outcome = document.createElement('p');
         outcome.className = 'assistantTranscriptOutcome';
+        outcome.dataset.label = t('assistant.transcript.assistant');
         outcome.textContent = assistantOutcomeText(turn.outcome);
         if (historyStore && !/^Apply again: /.test(turn.request)) {
             // A request can be saved, to run again later; ★ when it is saved.

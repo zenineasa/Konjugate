@@ -381,7 +381,7 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .extensionsDetailLabel { margin: 10px 0 4px; color: #566b76; font-size: 7px; text-transform: uppercase; letter-spacing: .05em; }
 .extensionsPermissionList { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .extensionsPermissionList li { padding: 3px 7px; color: #8199a3; background: #0a151d; border: 1px solid #263b45; border-radius: 4px; font-size: 7px; }
-.extensionsPermissionList:empty::after { content: 'None requested'; color: #566b76; font-size: 7px; }
+.extensionsPermissionList:empty::after { content: attr(data-empty); color: #566b76; font-size: 7px; }
 .extensionsDetailFooter { display: flex; flex: none; justify-content: flex-end; gap: 6px; padding: 8px 10px; border-top: 1px solid #2b3d48; background: #0a151d; }
 .extensionsToggleButton { height: 28px; padding: 0 10px; color: #82949f; background: transparent; border: 1px solid #2c3e48; border-radius: 4px; font-size: 8px; }
 .extensionsToggleButton:hover { color: #dce9ee; background: #17232c; border-color: #293b46; }
@@ -760,7 +760,7 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .assistantTranscriptYou { justify-self: end; max-width: 88%; padding: 7px 10px; color: #d0dee3; background: #132630; border: 1px solid #22404a; border-radius: 10px 10px 3px 10px; white-space: pre-wrap; }
 .assistantTranscriptOutcome { color: #9cb0b9; }
 .assistantTranscriptUsage { margin: -4px 0 0; color: #5f7782; font-size: var(--assistant-caption); font-variant-numeric: tabular-nums; }
-.assistantTranscriptOutcome::before { display: block; margin-bottom: 2px; color: #5f7782; font-size: var(--assistant-caption); font-weight: 650; letter-spacing: .06em; text-transform: uppercase; content: 'Assistant'; }
+.assistantTranscriptOutcome::before { display: block; margin-bottom: 2px; color: #5f7782; font-size: var(--assistant-caption); font-weight: 650; letter-spacing: .06em; text-transform: uppercase; content: attr(data-label); }
 .assistantEmpty { flex: 1 0 auto; display: grid; min-height: 180px; place-content: center; justify-items: center; gap: 8px; padding: 28px var(--assistant-gutter); color: #607681; text-align: center; }
 .assistantEmpty[hidden] { display: none; }
 .assistantEmpty > span { display: grid; width: 38px; height: 38px; place-items: center; margin-bottom: 4px; color: #83d9d1; background: rgb(66 201 188 / 10%); border: 1px solid rgb(66 201 188 / 28%); border-radius: 50%; font-size: 18px; }
@@ -807,7 +807,7 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .assistantChangeGroup summary::-webkit-details-marker { display: none; }
 .assistantChangeGroup summary::before { flex: none; color: #5f7782; font-size: var(--assistant-caption); content: '▸'; transition: transform .12s; }
 .assistantChangeGroup details[open] > summary::before { transform: rotate(90deg); }
-.assistantChangeGroup details.hasProblem > summary::after { margin-left: auto; color: #d68a91; font-size: var(--assistant-caption); font-weight: 650; content: 'Needs fixing'; }
+.assistantChangeGroup details.hasProblem > summary::after { margin-left: auto; color: #d68a91; font-size: var(--assistant-caption); font-weight: 650; content: attr(data-problem); }
 .assistantChangeGroupTitle { min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .assistantChangeGroupCount { flex: none; color: #6f858f; font-size: var(--assistant-caption); }
 .assistantPanel .assistantChangeGroup ol { display: grid; gap: 6px; padding: 0 8px 8px; list-style: none; }
@@ -918,14 +918,14 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .subsystemPortList li { display: block; margin: 0 0 4px; line-height: 1.4; }
 .subsystemPortList li small { display: inline; color: #5f7782; font-size: 8px; }
 .subsystemPortList li b { color: #86ddd5; font-weight: 600; }
-.subsystemPortList:empty::before { color: #5f7782; content: "Nothing crosses its boundary."; }
+.subsystemPortList:empty::before { color: #5f7782; content: attr(data-empty); }
 .subsystemPortList[data-empty]:empty::before { content: attr(data-empty); }
 .subsystemEditorButtons { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .subsystemEditorButtons button, .subsystemRow button { padding: 4px 8px; color: #9fb7c0; background: transparent; border: 1px solid #31525a; border-radius: 4px; font-size: 8px; cursor: pointer; }
 .subsystemEditorButtons button:hover, .subsystemRow button:hover { color: #d9e8ec; border-color: #4aa99f; }
 .subsystemEditorButtons button:disabled, .subsystemRow button:disabled { opacity: .45; cursor: default; }
 .subsystemRowList { display: grid; gap: 6px; margin-bottom: 10px; }
-.subsystemRowList:empty::before { color: #5f7782; font-size: 8px; content: "None yet."; }
+.subsystemRowList:empty::before { color: #5f7782; font-size: 8px; content: attr(data-empty); }
 .subsystemRow { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 5px; padding: 6px; background: rgb(255 255 255 / 2%); border: 1px solid #1f2c33; border-radius: 5px; }
 .subsystemRow input, .subsystemRow select { min-width: 0; padding: 3px 5px; color: #d0dde3; background: #09141b; border: 1px solid #30424d; border-radius: 4px; font-size: 9px; }
 .subsystemRow small { grid-column: 1 / -1; color: #5f7782; font-size: 7.5px; }
@@ -2270,11 +2270,11 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
     #parametersTable td:is(:nth-child(1), :nth-child(2), :nth-child(7)) { grid-column: 1 / -1; }
     #parametersTable td:nth-child(1) { font-size: 1.15em; }
     #parametersTable td:is(:nth-child(3), :nth-child(4), :nth-child(5), :nth-child(6), :nth-child(7))::before { display: block; margin-bottom: 2px; color: #647984; font-size: .85em; letter-spacing: .06em; text-transform: uppercase; }
-    #parametersTable td:nth-child(3)::before { content: 'Value'; }
-    #parametersTable td:nth-child(4)::before { content: 'Unit'; }
-    #parametersTable td:nth-child(5)::before { content: 'Mode'; }
-    #parametersTable td:nth-child(6)::before { content: 'Fit'; }
-    #parametersTable td:nth-child(7)::before { content: 'Belongs to'; }
+    #parametersTable td:nth-child(3)::before { content: var(--column-3); }
+    #parametersTable td:nth-child(4)::before { content: var(--column-4); }
+    #parametersTable td:nth-child(5)::before { content: var(--column-5); }
+    #parametersTable td:nth-child(6)::before { content: var(--column-6); }
+    #parametersTable td:nth-child(7)::before { content: var(--column-7); }
     #parametersTable :is(input[type="number"], input[data-field="unit"], select) { box-sizing: border-box; width: 100%; height: 30px; }
     #parametersTable td:empty { display: none; }
 

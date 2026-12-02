@@ -7,6 +7,7 @@
         { "code": "ja", "name": "日本語", "englishName": "Japanese", "reviewed": false },
         { "code": "es", "name": "Español", "englishName": "Spanish", "reviewed": false },
         { "code": "ko", "name": "한국어", "englishName": "Korean", "reviewed": false },
-        { "code": "fr", "name": "Français", "englishName": "French", "reviewed": false }
+        { "code": "fr", "name": "Français", "englishName": "French", "reviewed": false },
+        { "code": "it", "name": "Italiano", "englishName": "Italian", "reviewed": false }
     ]
 }

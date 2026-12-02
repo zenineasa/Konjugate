@@ -51,7 +51,7 @@ Keep numbers in examples as the English has them where the note says so (fields 
 
 ## The glossary
 
-Before anything is translated, your language's word for each core term is decided. The terms come as a questionnaire, one per language ([German](translationGlossary/de.md)): each term's meaning and where it appears, two or three candidate words with sources showing how comparable engineering software and standards say it, a recommendation, and a field for your choice. Your answers go into `glossary.json`: a word, or `"keep"` to keep the English (as `FMU` is kept). Once decided, the check reports any message using the English term whose translation does not use your word, so the app says one thing one way throughout.
+Before anything is translated, your language's word for each core term is decided. The terms come as a questionnaire, one per language ([German](translationGlossary/de.md), [Simplified Chinese](translationGlossary/zh-Hans.md), [Japanese](translationGlossary/ja.md), [Spanish](translationGlossary/es.md), [Portuguese (Brazil)](translationGlossary/pt-BR.md), [French](translationGlossary/fr.md), [Korean](translationGlossary/ko.md), [Italian](translationGlossary/it.md)): each term's meaning and where it appears, two or three candidate words with sources showing how comparable engineering software and standards say it, a recommendation, and a field for your choice. Your answers go into `glossary.json`: a word, or `"keep"` to keep the English (as `FMU` is kept). Once decided, the check reports any message using the English term whose translation does not use your word, so the app says one thing one way throughout.
 
 ## Checking
 

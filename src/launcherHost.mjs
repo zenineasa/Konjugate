@@ -21,7 +21,7 @@ import { keepAddonData, requestAddonData } from './projectAddonData.mjs';
 import { applyOverrides, baselineRunTime, checkForkTime, checkRunLength, composeBranchSamples, ensureBaseline, extractSeries, nearestCheckpoint, resolveInterventions, resultsToCsv, runManifest } from './launcherRuns.mjs';
 import { binaryChoice, maximumBinaryInputBytes, maximumBinaryTotalBytes, storedFileKinds } from './launcherFiles.mjs';
 import { attachAddonData, buildSessionEntry, sessionInputs as sessionInputsWith } from './launcherSession.mjs';
-import { localizedMessage } from './i18n.mjs';
+import { formatList, LocalizedError, localizedMessage, t } from './i18n.mjs';
 import { addressAllowed, checkAddress, checkedDerived, checkedImporterResult, checkedProgress, decodeText, fetchTimeoutMilliseconds, importerInputs, maximumDerivedFiles, maximumFetchBytes, maximumFetchedTextBytes, maximumImporterDataBytes, maximumInputBytes, maximumOptionsBytes, safeFileName } from './launcherImport.mjs';
 // Re-exported so what imported them from here still can.
 export { addressAllowed, checkedDerived, checkedProgress, decodeText, importerInputs, safeFileName };
@@ -46,29 +46,29 @@ export const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 export async function fetchAllowed({ url, hosts, fetchImpl = globalThis.fetch, userAgent = 'Konjugate' }) {
     const allowed = new Set(hosts.map((host) => host.toLowerCase()));
     let current;
-    try { current = new URL(url); } catch { throw new Error('That is not a web address.'); }
+    try { current = new URL(url); } catch { throw new LocalizedError('launcher.fetch.notAddress'); }
     for (let hop = 0; hop <= maximumRedirects; hop += 1) {
         checkAddress(current, allowed);
         let response;
         try {
             response = await fetchImpl(current.href, { redirect: 'manual', headers: { 'User-Agent': userAgent, Accept: '*/*' }, signal: AbortSignal.timeout(fetchTimeoutMilliseconds) });
         } catch (error) {
-            throw new Error(error.name === 'TimeoutError' ? `${current.hostname} did not answer within ${fetchTimeoutMilliseconds / 1000} seconds.` : `Could not reach ${current.hostname}. Check the connection.`);
+            throw error.name === 'TimeoutError' ? new LocalizedError('launcher.download.noAnswer', { host: current.hostname, seconds: fetchTimeoutMilliseconds / 1000 }) : new LocalizedError('launcher.download.unreachable', { host: current.hostname });
         }
         if ([301, 302, 303, 307, 308].includes(response.status)) {
             const location = response.headers.get('location');
-            if (!location) throw new Error(`${current.hostname} redirected without saying where.`);
+            if (!location) throw new LocalizedError('launcher.download.redirectNowhere', { host: current.hostname });
             current = new URL(location, current);
             continue;
         }
-        if (!response.ok) throw new Error(`${current.hostname} answered ${response.status}${response.status === 404 ? ' (not found: check the symbol)' : response.status === 429 ? ' (too many requests: wait a while)' : ''}.`);
+        if (!response.ok) throw new LocalizedError('launcher.fetch.answered', { host: current.hostname, status: response.status });
         const declared = Number(response.headers.get('content-length'));
-        if (declared > maximumFetchBytes) throw new Error('The answer is larger than the size limit.');
+        if (declared > maximumFetchBytes) throw new LocalizedError('launcher.fetch.tooLarge');
         const bytes = new Uint8Array(await response.arrayBuffer());
-        if (bytes.length > maximumFetchBytes) throw new Error('The answer is larger than the size limit.');
+        if (bytes.length > maximumFetchBytes) throw new LocalizedError('launcher.fetch.tooLarge');
         return bytes;
     }
-    throw new Error('Too many redirects.');
+    throw new LocalizedError('launcher.fetch.tooManyRedirects');
 }
 
 
@@ -125,11 +125,11 @@ export function runImporter({ addonDirectory, importer, files, options = {}, tim
 // Why a chosen file could not be read, in words a user can act on: gone, not allowed (macOS keeps Desktop, Documents
 // and Downloads private until the user allows an app in), or another reason, named.
 export function unreadableFile(name, error) {
-    if (error?.code === 'ENOENT') return `${name} could not be read: it is no longer where it was chosen. Choose it again.`;
+    if (error?.code === 'ENOENT') return t('launcher.file.gone', { file: name });
     if (error?.code === 'EACCES' || error?.code === 'EPERM') {
-        return `${name} could not be read: Konjugate is not allowed to read that folder. ${process.platform === 'darwin' ? 'On macOS, allow it under System Settings, Privacy & Security, Files and Folders, or move the file to a folder it may read, and choose it again.' : 'Allow it to read the folder, or move the file where it may, and choose it again.'}`;
+        return t('launcher.file.notAllowed', { file: name, platform: process.platform === 'darwin' ? 'mac' : 'other' });
     }
-    return `${name} could not be read (${error?.code ?? error?.message ?? 'unknown reason'}). Choose it again.`;
+    return t('launcher.file.unreadable', { file: name, reason: error?.code ?? error?.message ?? t('launcher.file.unknownReason') });
 }
 
 
@@ -145,7 +145,7 @@ export const buildRunManifest = (details) => runManifest({ ...details, modelSha2
 
 async function runToCompletion(content, config, engineOptions, prepare) {
     const execution = await startEngineRun(content, config, engineOptions, { retainResult: true });
-    if (!execution.available) throw new Error('The simulation engine is unavailable.');
+    if (!execution.available) throw new LocalizedError('launcher.engineUnavailable');
     if (prepare) await prepare(execution);
     const result = await execution.completion;
     return { result, resultPath: execution.resultPath, cleanup: execution.cleanup };
@@ -218,21 +218,21 @@ export function runPythonProcess(interpreter, args, { timeoutMs = 60000 } = {}) 
 
 export async function checkPythonModules({ interpreter, chosen = false, modules, run = runPythonProcess }) {
     if (!Array.isArray(modules) || !modules.length || modules.length > maximumPythonModules || !modules.every((name) => typeof name === 'string' && /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(name) && name.length <= 100)) {
-        throw new Error(`Name between 1 and ${maximumPythonModules} Python modules to check, each a module's import name.`);
+        throw new Error(`Name between 1 and ${maximumPythonModules} Python modules to check, each a module's import name.`); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
     }
     const where = chosen ? 'the Python set under Settings' : 'the Python found on the PATH (set another under Settings)';
     const result = interpreter ? await run(interpreter, ['-c', pythonModuleCheck, ...modules]) : { code: -1, stdout: '', stderr: 'No Python was found.' };
     let answer = null;
     try { answer = result.code === 0 ? JSON.parse(result.stdout.trim().split('\n').at(-1)) : null; } catch { answer = null; }
     if (!answer || typeof answer.modules !== 'object') {
-        const reason = (result.stderr || result.stdout).trim().split('\n').at(-1) || `it exited with code ${result.code}`;
-        return { found: false, interpreter: interpreter || null, chosen, version: null, modules: Object.fromEntries(modules.map((name) => [name, { found: false, error: null }])), message: `Python could not be run (${where}): ${reason}` };
+        const reason = (result.stderr || result.stdout).trim().split('\n').at(-1) || t('launcher.python.exitCode', { code: result.code });
+        return { found: false, interpreter: interpreter || null, chosen, version: null, modules: Object.fromEntries(modules.map((name) => [name, { found: false, error: null }])), message: t('launcher.python.notRun', { where, reason }) };
     }
     const missing = modules.filter((name) => !answer.modules[name]?.found);
     return {
         found: true, interpreter, executable: answer.executable ?? null, chosen, version: answer.version ?? null,
         modules: Object.fromEntries(modules.map((name) => [name, answer.modules[name] ?? { found: false, error: null }])),
-        message: missing.length ? `${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} not importable in Python ${answer.version} at ${answer.executable} (${where}).` : `Python ${answer.version} at ${answer.executable} has ${modules.join(', ')}.`
+        message: missing.length ? t('launcher.python.missing', { modules: formatList(missing), count: missing.length, version: answer.version, path: answer.executable, where }) : t('launcher.python.found', { version: answer.version, path: answer.executable, modules: formatList(modules) })
     };
 }
 
@@ -260,18 +260,18 @@ export function registerLauncherHandlers(deps) {
                 return { projectWindow, state, addon, workspace: workspaces.get(event.sender.id) };
             }
         }
-        throw new Error('This request did not come from an open launcher window.');
+        throw new Error('This request did not come from an open launcher window.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
     }
     const can = (addon, permission) => (addon.manifest.permissions ?? []).includes(permission);
-    const needs = (addon, permission) => { if (!can(addon, permission)) throw new Error(`This launcher was not granted ${permission}.`); };
+    const needs = (addon, permission) => { if (!can(addon, permission)) throw new Error(`This launcher was not granted ${permission}.`); }; // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
     const declared = (list, key, id, description) => {
         const item = (list ?? []).find((candidate) => candidate[key] === id);
-        if (!item) throw new Error(`The launcher named an undeclared ${description}.`);
+        if (!item) throw new Error(`The launcher named an undeclared ${description}.`); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
         return item;
     };
     const insidePackage = (addon, relativePath) => {
         const target = resolve(addon.addonDirectory, relativePath);
-        if (!target.startsWith(`${resolve(addon.addonDirectory)}${sep}`)) throw new Error('That file lies outside the add-on package.');
+        if (!target.startsWith(`${resolve(addon.addonDirectory)}${sep}`)) throw new Error('That file lies outside the add-on package.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
         return target;
     };
     // Every handler answers { ok: true, ... } or { ok: false, message }, so the window can show a reason.
@@ -335,7 +335,7 @@ export function registerLauncherHandlers(deps) {
                 return pathToFileURL(join(currentDir, 'addonTitlebar.css')).href;
             }
         }
-        throw new Error('The titlebar stylesheet is available only to a launcher window.');
+        throw new Error('The titlebar stylesheet is available only to a launcher window.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
     });
 
     ipcMain.handle('launcherGetManifest', guarded(({ addon, workspace }) => {
@@ -390,7 +390,7 @@ export function registerLauncherHandlers(deps) {
         const read = [];
         for (const path of paths) {
             const bytes = await readFile(path);
-            if (bytes.length > maximumInputBytes) throw new Error(`${basename(path)} is larger than the ${maximumInputBytes / 1024 / 1024} MB limit.`);
+            if (bytes.length > maximumInputBytes) throw new LocalizedError('launcher.file.tooLarge', { file: basename(path), size: maximumInputBytes / 1024 / 1024 });
             read.push({ path, bytes });
         }
         if (!file.multiple) dropRole(workspace, file);
@@ -434,7 +434,7 @@ export function registerLauncherHandlers(deps) {
     ipcMain.handle('launcherOpenLink', guarded(async ({ addon }, { url }) => {
         needs(addon, 'links.open');
         const href = addressAllowed(url, addon.manifest.links?.hosts ?? []);
-        if (!shell) throw new Error('This version of Konjugate cannot open pages in the browser.');
+        if (!shell) throw new LocalizedError('launcher.cannotOpenPages');
         await shell.openExternal(href);
         return {};
     }));
@@ -452,7 +452,7 @@ export function registerLauncherHandlers(deps) {
     ipcMain.handle('launcherFetchText', guarded(async ({ addon }, { url }) => {
         needs(addon, 'network.fetch');
         const bytes = await fetchAllowed({ url, hosts: addon.manifest.network?.hosts ?? [], fetchImpl, userAgent: `Konjugate/${app.getVersion()}` });
-        if (bytes.length > maximumFetchedTextBytes) throw new Error('The answer is larger than a window may receive as text.');
+        if (bytes.length > maximumFetchedTextBytes) throw new LocalizedError('launcher.fetch.tooLargeForText');
         return { text: new TextDecoder().decode(bytes) };
     }));
 
@@ -469,8 +469,8 @@ export function registerLauncherHandlers(deps) {
         const importer = declared(addon.manifest.contributes?.importers, 'importerId', importerId, 'importer');
         const file = declared(importer.files, 'role', role, 'file role');
         const fileName = safeFileName(name);
-        if (!fileName) throw new Error('Give the series a name.');
-        if (!['off', 'use', 'refresh'].includes(cache)) throw new Error('A fetch is cached with use, refresh or off.');
+        if (!fileName) throw new Error('Give the series a name.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+        if (!['off', 'use', 'refresh'].includes(cache)) throw new Error('A fetch is cached with use, refresh or off.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
         const hosts = addon.manifest.network?.hosts ?? [];
         const store = cache === 'off' ? null : cacheFor(addon);
         const age = Number(maximumAgeDays) > 0 ? Math.min(Number(maximumAgeDays), maximumAgeDaysLimit) : undefined;
@@ -592,13 +592,13 @@ export function registerLauncherHandlers(deps) {
         needs(addon, 'data.import');
         const importer = declared(addon.manifest.contributes?.importers, 'importerId', importerId, 'importer');
         const file = declared(importer.files, 'role', role, 'file role');
-        if (!file.binary) throw new Error('Stored files are given to a binary file role.');
-        if (!Array.isArray(ids) || !ids.length || (!file.multiple && ids.length > 1)) throw new Error('Name the stored files to use.');
+        if (!file.binary) throw new Error('Stored files are given to a binary file role.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+        if (!Array.isArray(ids) || !ids.length || (!file.multiple && ids.length > 1)) throw new Error('Name the stored files to use.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
         const store = storeFor(addon);
         const entries = [];
         for (const id of ids) {
             const entry = await store.get(id);
-            if (!entry) throw new Error('A stored file named is no longer kept.');
+            if (!entry) throw new LocalizedError('launcher.storedGone');
             entries.push(entry);
         }
         const pending = binaryChoice(entries.map((entry) => ({ path: entry.path, size: entry.bytes })), role);
@@ -618,7 +618,7 @@ export function registerLauncherHandlers(deps) {
             if (file.sample || file.binary || (!file.path && !file.url)) continue;
             let bytes;
             try { bytes = file.url ? await fetchAllowed({ url: file.url, hosts: addon.manifest.network?.hosts ?? [], fetchImpl, userAgent: `Konjugate/${app.getVersion()}` }) : await readFile(file.path); } catch { missing.push(file.name); continue; }
-            if (bytes.length > maximumInputBytes) throw new Error(`${file.name} is larger than the ${maximumInputBytes / 1024 / 1024} MB limit.`);
+            if (bytes.length > maximumInputBytes) throw new LocalizedError('launcher.file.tooLarge', { file: file.name, size: maximumInputBytes / 1024 / 1024 });
             const hash = sha256(bytes);
             if (hash === file.sha256) continue;
             workspace.pending.set(key, { ...file, ...decodeText(bytes), sha256: hash, bytes: bytes.length, ...(file.url ? { retrievedAt: new Date().toISOString() } : {}) });
@@ -632,9 +632,9 @@ export function registerLauncherHandlers(deps) {
     // CSV is Konjugate's inference format: a numeric, regularly spaced time column, then one column per series.
     ipcMain.handle('launcherInfer', guarded(async ({ addon }, { csv, config = {} }) => {
         needs(addon, 'analysis.infer');
-        if (typeof csv !== 'string' || !csv.length) throw new Error('Provide the table as CSV text.');
+        if (typeof csv !== 'string' || !csv.length) throw new Error('Provide the table as CSV text.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
         const result = await inferWithEngine(csv, config, await engineOptions());
-        if (!result.available) throw new Error('The inference engine is not available.');
+        if (!result.available) throw new LocalizedError('launcher.inferenceUnavailable');
         return { edges: result.report.edges ?? [], selfTerms: result.report.selfTerms ?? [] };
     }));
 
@@ -643,16 +643,16 @@ export function registerLauncherHandlers(deps) {
         const importer = declared(addon.manifest.contributes?.importers, 'importerId', importerId, 'importer');
         const chosenRoles = new Set([...workspace.pending.values()].map((file) => file.role));
         const missing = importer.files.filter((file) => file.required && !chosenRoles.has(file.role));
-        if (missing.length) throw new Error(`Choose ${missing.map((file) => file.label).join(' and ')} first.`);
+        if (missing.length) throw new LocalizedError('launcher.chooseFirst', { files: formatList(missing.map((file) => file.label)) });
         const roles = new Set(importer.files.map((file) => file.role));
-        if (JSON.stringify(options ?? {}).length > maximumOptionsBytes) throw new Error('The options are larger than the host accepts.');
+        if (JSON.stringify(options ?? {}).length > maximumOptionsBytes) throw new Error('The options are larger than the host accepts.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
         const files = [];
         for (const file of importerInputs(workspace.pending.values(), roles, options)) {
             if (!file.binary) { files.push({ role: file.role, name: file.name, text: file.text, encoding: file.encoding }); continue; }
             // A binary input is read now, into memory of its own, and handed over to the importer.
             let bytes;
             try { bytes = await readFile(file.path); } catch (error) { throw new Error(unreadableFile(file.name, error)); }
-            if (bytes.length > maximumBinaryInputBytes) throw new Error(`${file.name} is larger than the ${maximumBinaryInputBytes / 1024 / 1024} MB limit.`);
+            if (bytes.length > maximumBinaryInputBytes) throw new LocalizedError('launcher.file.tooLarge', { file: file.name, size: maximumBinaryInputBytes / 1024 / 1024 });
             // A large file comes in memory of its own, which is handed over as it is; a small one is copied out of the pool.
             const data = bytes.byteOffset === 0 && bytes.buffer.byteLength === bytes.length ? new Uint8Array(bytes.buffer) : Uint8Array.from(bytes);
             files.push({ role: file.role, name: file.name, data });
@@ -697,7 +697,7 @@ export function registerLauncherHandlers(deps) {
     // running one after it runs no baseline again, and openInCanvas opens it as the model's baseline branch.
     ipcMain.handle('launcherRunBaseline', guarded(async ({ addon, workspace, state }, { runTime = null, signals = [] }) => {
         needs(addon, 'scenario.run');
-        if (!workspace.imported) throw new Error('Import your data first.');
+        if (!workspace.imported) throw new LocalizedError('launcher.importFirst');
         const length = baselineRunTime(runTime, workspace.imported.document);
         const notify = (progress) => { if (state.launcherWindow && !state.launcherWindow.isDestroyed()) state.launcherWindow.webContents.send('launcherProgress', progress); };
         const baseline = await baselineOf(workspace, length, notify);
@@ -708,16 +708,16 @@ export function registerLauncherHandlers(deps) {
     ipcMain.handle('launcherRunScenario', guarded(async ({ addon, workspace, state }, { scenarioId, entity = null, signals = [], runTime = null, forkAt = null, supplied = null, overrides = null, retain = true }) => {
         needs(addon, 'scenario.run');
         const declaredScenario = declared(addon.manifest.contributes?.scenarios, 'scenarioId', scenarioId, 'scenario');
-        if (!workspace.imported) throw new Error('Import your data first.');
+        if (!workspace.imported) throw new LocalizedError('launcher.importFirst');
         // The window may choose when the scenario starts and how far ahead to run, and may supply the data a scenario
         // declares it takes. Supplied paths are counted from the fork, wherever it is.
         const chosenFork = forkAt === null ? declaredScenario.forkAt : checkForkTime(forkAt, runTime ?? declaredScenario.runTime);
         if (runTime !== null) checkRunLength(runTime, chosenFork, workspace.imported.document.runConfigurations?.[0]?.globalTimeStep);
-        if (supplied !== null && JSON.stringify(supplied).length > maximumOptionsBytes) throw new Error('The supplied data is larger than the host accepts.');
+        if (supplied !== null && JSON.stringify(supplied).length > maximumOptionsBytes) throw new Error('The supplied data is larger than the host accepts.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
         const scenario = { ...declaredScenario, forkAt: chosenFork, ...(runTime === null ? {} : { runTime }) };
-        if (scenario.choose && !workspace.imported.entities.includes(entity)) throw new Error(`Choose ${scenario.choose.label.toLowerCase()} first.`);
+        if (scenario.choose && !workspace.imported.entities.includes(entity)) throw new LocalizedError('launcher.chooseFirst', { files: scenario.choose.label.toLowerCase() });
         const notify = (progress) => { if (state.launcherWindow && !state.launcherWindow.isDestroyed()) state.launcherWindow.webContents.send('launcherProgress', progress); };
-        if (overrides !== null && JSON.stringify(overrides).length > maximumOptionsBytes) throw new Error('The changes are larger than the host accepts.');
+        if (overrides !== null && JSON.stringify(overrides).length > maximumOptionsBytes) throw new Error('The changes are larger than the host accepts.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
         const interventions = applyOverrides(resolveInterventions(scenario, workspace.imported.parameterIndex, scenario.choose ? entity : null, supplied), workspace.imported.parameterIndex, overrides);
         const { document, contentText } = workspace.imported;
         const baseline = await baselineOf(workspace, scenario.runTime, notify);
@@ -761,7 +761,7 @@ export function registerLauncherHandlers(deps) {
 
     ipcMain.handle('launcherOpenInCanvas', guarded(async ({ addon, workspace, projectWindow }, { scenarioId = null, focus = true, silent = false, session }) => {
         needs(addon, 'model.open');
-        if (!workspace.imported) throw new Error('Import your data first.');
+        if (!workspace.imported) throw new LocalizedError('launcher.importFirst');
         // A launcher with project.data may keep its session with the project it opens: saved with it, restored from it.
         let addonData = null;
         if (session !== undefined) {
@@ -778,7 +778,7 @@ export function registerLauncherHandlers(deps) {
             if (!projectWindow.isDestroyed()) projectWindow.webContents.send('launcherOpenProjectAbandoned');
             throw error;
         }
-        if (projectWindow.isDestroyed()) throw new Error('The project window has been closed.');
+        if (projectWindow.isDestroyed()) throw new LocalizedError('launcher.projectClosed');
         projectWindow.webContents.send('launcherOpenProject', { ...payload, silent, addonName: addon.manifest.name, suggestedFilename: `${addon.manifest.name.replaceAll(/[^A-Za-z0-9]+/g, '')}.kjt` });
         if (focus) {
             projectWindow.show();
@@ -791,7 +791,7 @@ export function registerLauncherHandlers(deps) {
     // in the window before anything is built (sites placed on a map, say) is then saved with the project, and restored.
     ipcMain.handle('launcherKeepSession', guarded(async ({ addon, workspace, projectWindow }, { session }) => {
         needs(addon, 'project.data');
-        if (projectWindow.isDestroyed()) throw new Error('The project window has been closed.');
+        if (projectWindow.isDestroyed()) throw new LocalizedError('launcher.projectClosed');
         const entry = buildSessionEntry({ addon: addon.manifest, window: session, inputs: [...workspace.pending.values()] });
         keepAddonData(projectWindow, addon.manifest.addonId, entry);
         return {};
@@ -801,7 +801,7 @@ export function registerLauncherHandlers(deps) {
     // (so its importer can run as before, offline), and the window gets back the state it saved.
     ipcMain.handle('launcherRestoreSession', guarded(async ({ addon, workspace, projectWindow }) => {
         needs(addon, 'project.data');
-        if (projectWindow.isDestroyed()) throw new Error('The project window has been closed.');
+        if (projectWindow.isDestroyed()) throw new LocalizedError('launcher.projectClosed');
         const entry = await requestAddonData({ ipcMain, projectWindow, addonId: addon.manifest.addonId, timeoutMilliseconds: addonDataRequestMilliseconds });
         const inputs = sessionInputs(entry, addon.manifest.contributes?.importers);
         if (!inputs) return { session: null };
@@ -817,8 +817,8 @@ export function registerLauncherHandlers(deps) {
 
     ipcMain.handle('launcherExportResults', guarded(async ({ addon, workspace, state }, { scenarioId = null, summaryCsv = '' }) => {
         needs(addon, 'results.export');
-        if (!workspace.imported) throw new Error('Import your data first.');
-        if (!workspace.baseline) throw new Error('Run a scenario first, so there is something to export.');
+        if (!workspace.imported) throw new LocalizedError('launcher.importFirst');
+        if (!workspace.baseline) throw new LocalizedError('launcher.runFirst');
         const scenarioKey = keyFor(workspace, scenarioId);
         const run = scenarioKey ? workspace.scenarios.get(scenarioKey) : null;
         const chosen = await dialog.showOpenDialog(state.launcherWindow, { title: 'Choose a folder for the results', properties: ['openDirectory', 'createDirectory'] });

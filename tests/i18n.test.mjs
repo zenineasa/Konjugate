@@ -433,3 +433,26 @@ test('why an extension cannot be listed, installed or downloaded is said in the 
         setLanguage('en');
     }
 });
+
+test('a toolbox add-on\'s window is told why in the person\'s language, on the desktop and on the web', async () => {
+    const { transportFailure, addressFailure } = await import('../src/webFetch.mjs');
+    const { messages: german } = await loadCatalog('de');
+    const allowed = new Set(['stooq.com']);
+    const notFound = new LocalizedError('launcher.fetch.answered', { host: 'stooq.com', status: 404 });
+    const stopped = transportFailure({ error: 'stopped' }, { host: 'stooq.com', allowed, timeoutMilliseconds: 30000 });
+    let refused;
+    try { addressFailure(new URL('https://example.com/data.csv'), allowed, 'download'); } catch (error) { refused = error; }
+    assert.equal(notFound.message, 'stooq.com answered 404 (not found: check the symbol).');
+    assert.equal(stopped.message, 'The answer from stooq.com stopped part way.');
+    assert.equal(refused.message, 'This window may not download from example.com. It may reach: stooq.com.');
+    try {
+        setLanguage('de', german);
+        assert.equal(localizedMessage(notFound), 'stooq.com antwortete mit 404 (nicht gefunden: Prüfen Sie das Symbol).');
+        assert.equal(localizedMessage(stopped), 'Die Antwort von stooq.com brach mittendrin ab.');
+        assert.equal(localizedMessage(refused), 'Dieses Fenster darf nicht von example.com herunterladen. Erreichbar sind: stooq.com.');
+        assert.equal(t('launcher.python.missing', { modules: formatList(['numpy', 'pandas']), count: 2, version: '3.12.1', path: '/usr/bin/python3', where: 'gefunden' }),
+            'numpy und pandas sind in Python 3.12.1 unter /usr/bin/python3 nicht importierbar (gefunden).');
+    } finally {
+        setLanguage('en');
+    }
+});

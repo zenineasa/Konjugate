@@ -9,27 +9,28 @@
 // that is not listed before it reads it. The request carries no cookies and no referrer, so what a server learns is the address asked for.
 // No Node, no DOM.
 
+import { LocalizedError } from './i18n.mjs';
 import { checkAddress, fetchTimeoutMilliseconds, maximumFetchBytes } from './launcherImport.mjs';
 
 // checkAddress's refusals for a download, which the stored files' messages word as downloading and not fetching.
 export function addressFailure(address, allowed, doing = 'fetch') {
-    const past = doing === 'download' ? 'downloaded' : 'fetched';
-    if (address.protocol !== 'https:') throw new Error(`Only https addresses can be ${past}.`);
-    if (address.username || address.password) throw new Error(`An address with a user name or password cannot be ${past}.`);
-    if (!allowed.has(address.hostname.toLowerCase())) throw new Error(`This window may not ${doing === 'download' ? 'download from' : 'connect to'} ${address.hostname}. It may reach: ${[...allowed].join(', ')}.`);
+    const area = doing === 'download' ? 'download' : 'fetch';
+    if (address.protocol !== 'https:') throw new LocalizedError(`launcher.${area}.httpsOnly`);
+    if (address.username || address.password) throw new LocalizedError(`launcher.${area}.credentials`);
+    if (!allowed.has(address.hostname.toLowerCase())) throw new LocalizedError(`launcher.${area}.hostNotAllowed`, { host: address.hostname, hosts: [...allowed].join(', ') });
 }
 
 // The error a transport's failed answer stands for ({ error: 'address' | 'host' | 'timeout' | 'network' | 'size' | 'stopped' | 'cancelled', host? }), or null.
 export function transportFailure(answer, { host, allowed, timeoutMilliseconds }) {
     switch (answer?.error) {
         case undefined: return null;
-        case 'address': return new Error('That is not a web address.');
-        case 'host': return new Error(`The answer came from ${answer.host || 'an address that could not be read'}, which this window may not connect to. It may reach: ${[...allowed].join(', ')}.`);
-        case 'timeout': return new Error(`${host} did not answer within ${timeoutMilliseconds / 1000} seconds.`);
-        case 'size': return new Error('The answer is larger than the size limit.');
-        case 'stopped': return new Error(`The answer from ${host} stopped part way.`);
-        case 'cancelled': return new Error('The download was cancelled.');
-        default: return new Error(`Could not read ${host}. Check the connection; the server may also not allow a web page to read it, which the desktop app can.`);
+        case 'address': return new LocalizedError('launcher.fetch.notAddress');
+        case 'host': return answer.host ? new LocalizedError('launcher.fetch.answerFromHost', { host: answer.host, hosts: [...allowed].join(', ') }) : new LocalizedError('launcher.fetch.answerFromUnreadable', { hosts: [...allowed].join(', ') });
+        case 'timeout': return new LocalizedError('launcher.download.noAnswer', { host, seconds: timeoutMilliseconds / 1000 });
+        case 'size': return new LocalizedError('launcher.fetch.tooLarge');
+        case 'stopped': return new LocalizedError('launcher.fetch.stopped', { host });
+        case 'cancelled': return new LocalizedError('launcher.download.cancelled');
+        default: return new LocalizedError('launcher.fetch.unreadableFromPage', { host });
     }
 }
 
@@ -38,14 +39,14 @@ export function transportFailure(answer, { host, allowed, timeoutMilliseconds })
 export async function fetchAllowedFromPage({ url, hosts, transport, maximumBytes = maximumFetchBytes, timeoutMilliseconds = fetchTimeoutMilliseconds }) {
     const allowed = new Set(hosts.map((host) => host.toLowerCase()));
     let address;
-    try { address = new URL(url); } catch { throw new Error('That is not a web address.'); }
+    try { address = new URL(url); } catch { throw new LocalizedError('launcher.fetch.notAddress'); }
     checkAddress(address, allowed);
     const answer = await transport({ url: address.href, hosts: [...allowed], maximumBytes, timeoutMilliseconds });
     const host = address.hostname;
     const failure = transportFailure(answer, { host, allowed, timeoutMilliseconds });
     if (failure) throw failure;
-    if (!(answer.status >= 200 && answer.status < 300)) throw new Error(`${host} answered ${answer.status}${answer.status === 404 ? ' (not found: check the symbol)' : answer.status === 429 ? ' (too many requests: wait a while)' : ''}.`);
+    if (!(answer.status >= 200 && answer.status < 300)) throw new LocalizedError('launcher.fetch.answered', { host, status: answer.status });
     const bytes = new Uint8Array(answer.bytes);
-    if (bytes.length > maximumBytes) throw new Error('The answer is larger than the size limit.');
+    if (bytes.length > maximumBytes) throw new LocalizedError('launcher.fetch.tooLarge');
     return bytes;
 }

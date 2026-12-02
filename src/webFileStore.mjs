@@ -10,6 +10,7 @@
 // always readable; an ETag only if the server exposes it) and sends the range asked for; otherwise it starts again, as the desktop does
 // when the server cannot say. No Node, no DOM.
 
+import { LocalizedError } from './i18n.mjs';
 import { createMd5 } from './md5.mjs';
 import { addressFailure } from './webFetch.mjs';
 import { bodyLength, checkedDetails, connectTimeoutMilliseconds, maximumStoredFileBytes, partialLifeMilliseconds, safeName, validId } from './storedFiles.mjs';
@@ -69,7 +70,7 @@ export function createWebFileStore({ volume, transport, sha256Hex, now = () => D
         },
         // Brings in a file the person chose, as a copy, marked as their own.
         async putFile({ file, details = {} }) {
-            if (file.size > maximumStoredFileBytes) throw new Error(`${file.name} is larger than the ${maximumStoredFileBytes / 1024 / 1024} MB a stored file may be.`);
+            if (file.size > maximumStoredFileBytes) throw new LocalizedError('launcher.download.fileTooLarge', { file: file.name, size: maximumStoredFileBytes / 1024 / 1024 });
             const id = randomId();
             await writeBlob(names(id).data, file);
             return add({ id, name: safeName(file.name), bytes: file.size, storedAt: new Date(now()).toISOString(), origin: { kind: 'upload', name: file.name }, details: checkedDetails(details) });
@@ -77,7 +78,7 @@ export function createWebFileStore({ volume, transport, sha256Hex, now = () => D
         // Downloads one address at a time: the same asked for twice at once is refused.
         async download(options) {
             const key = await partialKey(options.url);
-            if (active.has(key)) throw new Error('That file is already being downloaded.');
+            if (active.has(key)) throw new LocalizedError('launcher.download.alreadyDownloading');
             active.add(key);
             try { return await this.downloadKept(options, key); } finally { active.delete(key); }
         },
@@ -86,13 +87,13 @@ export function createWebFileStore({ volume, transport, sha256Hex, now = () => D
         async downloadKept({ url, name = null, server = null, hosts, checksumUrl = null, onProgress = null, signal = null, details = {}, fresh = false }, key = null) {
             const allowed = allowedHosts(hosts);
             let first;
-            try { first = new URL(url); } catch { throw new Error('That is not a web address.'); }
+            try { first = new URL(url); } catch { throw new LocalizedError('launcher.download.notAddress'); }
             addressFailure(first, allowed, 'download');
             key ??= await partialKey(url);
             const open = async (start, headers = {}) => {
                 addressFailure(start, allowed, 'download');
                 try { return await transport.stream({ url: start.href, hosts: [...allowed], headers, signal, timeoutMilliseconds: connectTimeoutMilliseconds }); } catch (error) {
-                    if (signal?.aborted) throw new Error('The download was cancelled.');
+                    if (signal?.aborted) throw new LocalizedError('launcher.download.cancelled');
                     throw error;
                 }
             };
@@ -110,7 +111,7 @@ export function createWebFileStore({ volume, transport, sha256Hex, now = () => D
                     if (status === 206 && (!range || Number(range[1]) === kept.bytes)) from = kept.bytes;
                     else if (status === 200) from = 0;
                     else if (status === 206 || [404, 410, 416].includes(status)) { await opened.cancel(); opened = null; }
-                    else if (!(status >= 200 && status < 300)) throw new Error(`${new URL(opened.url).hostname} answered ${status}.`);
+                    else if (!(status >= 200 && status < 300)) throw new LocalizedError('launcher.download.answered', { host: new URL(opened.url).hostname, status });
                     else { await opened.cancel(); opened = null; }
                 }
                 if (!opened) await discardPartialFiles(key);
@@ -118,11 +119,11 @@ export function createWebFileStore({ volume, transport, sha256Hex, now = () => D
             if (!opened) opened = await open(first);
             const response = opened;
             const host = new URL(response.url).hostname;
-            if (!(response.status >= 200 && response.status < 300)) throw new Error(`${host} answered ${response.status}.`);
+            if (!(response.status >= 200 && response.status < 300)) throw new LocalizedError('launcher.download.answered', { host, status: response.status });
             const range = /^bytes \d+-\d+\/(\d+)$/.exec(response.headers.get('content-range') ?? '');
             const length = bodyLength(response);
             const total = from && range ? Number(range[1]) : (length ? from + length : null);
-            if (total && total > maximumStoredFileBytes) { await response.cancel(); throw new Error(`The file is larger than the ${maximumStoredFileBytes / 1024 / 1024} MB a stored file may be.`); }
+            if (total && total > maximumStoredFileBytes) { await response.cancel(); throw new LocalizedError('launcher.download.downloadTooLarge', { size: maximumStoredFileBytes / 1024 / 1024 }); }
             const md5 = createMd5();
             if (from) {
                 const reader = (await volume.blob(names(key).part)).slice(0, from).stream().getReader();
@@ -135,29 +136,29 @@ export function createWebFileStore({ volume, transport, sha256Hex, now = () => D
             let keep = true;
             try {
                 for await (const value of response.body ?? []) {
-                    if (signal?.aborted) throw new Error('The download was cancelled.');
+                    if (signal?.aborted) throw new LocalizedError('launcher.download.cancelled');
                     done += value.length;
-                    if (done > maximumStoredFileBytes) { keep = false; throw new Error(`The file is larger than the ${maximumStoredFileBytes / 1024 / 1024} MB a stored file may be.`); }
+                    if (done > maximumStoredFileBytes) { keep = false; throw new LocalizedError('launcher.download.downloadTooLarge', { size: maximumStoredFileBytes / 1024 / 1024 }); }
                     md5.update(value);
                     await out.write(value);
                     onProgress?.({ done, total, resumedFrom: from });
                 }
                 await out.close();
-                if (signal?.aborted) throw new Error('The download was cancelled.');
-                if (total && done !== total) throw new Error(`The download stopped at ${done} of ${total} bytes.`);
+                if (signal?.aborted) throw new LocalizedError('launcher.download.cancelled');
+                if (total && done !== total) throw new LocalizedError('launcher.download.stopped', { done, total });
                 if (checksumUrl) {
                     const published = await transport.fetchText({ url: checksumUrl, hosts: [...allowed] });
                     const expected = /^[0-9a-f]{32}/i.exec(published.trim())?.[0]?.toLowerCase();
                     const actual = md5.digest();
-                    if (!expected) throw new Error('The checksum published beside the file could not be read.');
-                    if (expected !== actual) { keep = false; throw new Error('The file downloaded does not match the checksum published beside it: it was not kept. Try again.'); }
+                    if (!expected) throw new LocalizedError('launcher.download.noChecksum');
+                    if (expected !== actual) { keep = false; throw new LocalizedError('launcher.download.checksumMismatch'); }
                 }
             } catch (error) {
                 // What arrived stays for a later try, unless it is known to be no use.
                 if (keep) await out.close().catch(() => {}); else await out.abort?.();
                 await response.cancel().catch(() => {});
                 if (!keep) await discardPartialFiles(key);
-                if (signal?.aborted) throw new Error('The download was cancelled.');
+                if (signal?.aborted) throw new LocalizedError('launcher.download.cancelled');
                 throw withSpaceMessage(error);
             }
             const id = randomId();
@@ -189,17 +190,17 @@ export function createWebFileStore({ volume, transport, sha256Hex, now = () => D
         async size({ url, hosts }) {
             const allowed = allowedHosts(hosts);
             let address;
-            try { address = new URL(url); } catch { throw new Error('That is not a web address.'); }
+            try { address = new URL(url); } catch { throw new LocalizedError('launcher.download.notAddress'); }
             addressFailure(address, allowed, 'download');
             const response = await transport.stream({ url: address.href, hosts: [...allowed], method: 'HEAD', timeoutMilliseconds: connectTimeoutMilliseconds });
             await response.cancel();
-            if (!(response.status >= 200 && response.status < 300)) throw new Error(`${new URL(response.url).hostname} answered ${response.status}.`);
+            if (!(response.status >= 200 && response.status < 300)) throw new LocalizedError('launcher.download.answered', { host: new URL(response.url).hostname, status: response.status });
             return bodyLength(response);
         },
         // Adds an add-on's details to an entry (merged with those it has).
         async describe(id, details) {
             const entry = validId(id) ? await readJson(names(id).meta) : null;
-            if (!entry) throw new Error('No such stored file.');
+            if (!entry) throw new LocalizedError('launcher.download.noSuchFile');
             const updated = { ...entry, details: checkedDetails({ ...entry.details, ...checkedDetails(details) }) };
             await volume.writeText(names(id).meta, JSON.stringify(updated));
             return updated;

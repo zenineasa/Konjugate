@@ -4,6 +4,8 @@
 // edition's (webLauncherBridge.mjs): reading a chosen file's text, which files an importer is given, checking what an importer says of its
 // progress and returns, and which addresses a launcher may open. One implementation, so an importer is held to the same rules on both.
 
+import { LocalizedError } from './i18n.mjs';
+
 export const maximumInputBytes = 10 * 1024 * 1024;
 export const maximumDerivedFiles = 64;
 export const maximumImporterDataBytes = 8 * 1024 * 1024;
@@ -29,14 +31,14 @@ export const fetchTimeoutMilliseconds = 20000;
 
 // An address the window may ask for: https, no credentials, a host the manifest lists. Throws a message a user can act on.
 export function checkAddress(address, allowed) {
-    if (address.protocol !== 'https:') throw new Error('Only https addresses can be fetched.');
-    if (address.username || address.password) throw new Error('An address with a user name or password cannot be fetched.');
-    if (!allowed.has(address.hostname.toLowerCase())) throw new Error(`This window may not connect to ${address.hostname}. It may reach: ${[...allowed].join(', ')}.`);
+    if (address.protocol !== 'https:') throw new LocalizedError('launcher.fetch.httpsOnly');
+    if (address.username || address.password) throw new LocalizedError('launcher.fetch.credentials');
+    if (!allowed.has(address.hostname.toLowerCase())) throw new LocalizedError('launcher.fetch.hostNotAllowed', { host: address.hostname, hosts: [...allowed].join(', ') });
 }
 
 export function addressAllowed(url, hosts) {
     let address;
-    try { address = new URL(url); } catch { throw new Error('That is not a web address.'); }
+    try { address = new URL(url); } catch { throw new LocalizedError('launcher.fetch.notAddress'); }
     checkAddress(address, new Set(hosts.map((host) => host.toLowerCase())));
     return address.href;
 }
@@ -64,18 +66,18 @@ export function importerInputs(pending, roles, options = {}) {
 // a role the importer declares that is not binary, and no larger than a chosen file may be. They take the place of
 // the files of their roles, and of the binary files they were read from. Throws a message naming what is wrong.
 export function checkedDerived(importer, derived) {
-    if (!Array.isArray(derived) || derived.length > maximumDerivedFiles) throw new Error(`An importer may derive up to ${maximumDerivedFiles} files.`);
+    if (!Array.isArray(derived) || derived.length > maximumDerivedFiles) throw new Error(`An importer may derive up to ${maximumDerivedFiles} files.`); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
     const roles = new Map(importer.files.map((file) => [file.role, file]));
     const names = new Set();
     return derived.map((item) => {
         const file = roles.get(item?.role);
-        if (!file || file.binary) throw new Error('An importer may derive files only of its own roles that are not binary.');
-        if (typeof item.text !== 'string') throw new Error('A derived file must be text.');
-        if (new TextEncoder().encode(item.text).length > maximumInputBytes) throw new Error(`A derived file is larger than the ${maximumInputBytes / 1024 / 1024} MB limit.`);
+        if (!file || file.binary) throw new Error('An importer may derive files only of its own roles that are not binary.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+        if (typeof item.text !== 'string') throw new Error('A derived file must be text.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+        if (new TextEncoder().encode(item.text).length > maximumInputBytes) throw new Error(`A derived file is larger than the ${maximumInputBytes / 1024 / 1024} MB limit.`); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
         const name = safeFileName(item.name);
-        if (!name) throw new Error('A derived file needs a name.');
+        if (!name) throw new Error('A derived file needs a name.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
         const key = `${file.role}::${name}`;
-        if (names.has(key) || (!file.multiple && [...names].some((other) => other.startsWith(`${file.role}::`)))) throw new Error('An importer derived two files where one is taken.');
+        if (names.has(key) || (!file.multiple && [...names].some((other) => other.startsWith(`${file.role}::`)))) throw new Error('An importer derived two files where one is taken.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
         names.add(key);
         return { role: file.role, name, text: item.text, ...(typeof item.source === 'string' ? { source: item.source.slice(0, 200) } : {}) };
     });
@@ -83,11 +85,11 @@ export function checkedDerived(importer, derived) {
 
 // What an importer returned, checked before anyone uses it; throws a message a user can act on. `result` is the importer's own return value.
 export function checkedImporterResult(importer, result) {
-    if (typeof result?.ok !== 'boolean' || !result.report) throw new Error('The importer returned an unexpected result.');
+    if (typeof result?.ok !== 'boolean' || !result.report) throw new Error('The importer returned an unexpected result.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
     // A successful importer returns a model, or only `data` when it is a first step that needs the window to do more
     // (for example run an analysis) before the model can be built.
-    if (result.ok && result.data === undefined && (!Array.isArray(result.document?.nodes) || !Array.isArray(result.document?.edges))) throw new Error('The importer reported success without a model.');
-    if (result.data !== undefined && JSON.stringify(result.data).length > maximumImporterDataBytes) throw new Error('The importer returned more data than a window may receive.');
+    if (result.ok && result.data === undefined && (!Array.isArray(result.document?.nodes) || !Array.isArray(result.document?.edges))) throw new Error('The importer reported success without a model.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+    if (result.data !== undefined && JSON.stringify(result.data).length > maximumImporterDataBytes) throw new Error('The importer returned more data than a window may receive.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
     if (result.derived !== undefined) result.derived = checkedDerived(importer, result.derived);
     return result;
 }

@@ -15,7 +15,7 @@ import { addressAllowed, checkedProgress, decodeText, importerInputs, maximumFet
 import { binaryChoice, maximumBinaryInputBytes, storedFileKinds } from './launcherFiles.mjs';
 import { applyOverrides, baselineRunTime, checkForkTime, checkRunLength, composeBranchSamples, ensureBaseline, extractSeries, resolveInterventions, resultsToCsv, runManifest } from './launcherRuns.mjs';
 import { attachAddonData, buildSessionEntry, sessionInputs } from './launcherSession.mjs';
-import { localizedMessage } from './i18n.mjs';
+import { formatList, LocalizedError, localizedMessage, t } from './i18n.mjs';
 import { runScenarioFork } from './webLauncherRuns.mjs';
 
 // Of the permissions a launcher may ask for (addonHost.mjs), the ones this slice can honour, and the optional behaviours it can offer.
@@ -30,9 +30,9 @@ const notYet = (what) => `${what} is not available in the web edition yet. It wo
 // The reason the web edition cannot run this launcher, or null when it can. `manifest` has already passed validateLauncherManifest.
 export function webLauncherRefusal(manifest) {
     const unavailable = (manifest.permissions ?? []).filter((permission) => !webLauncherPermissions.has(permission));
-    if (unavailable.length) return `This launcher asks for ${unavailable.join(', ')}, which the web edition cannot give an add-on yet. It works in the desktop app.`;
+    if (unavailable.length) return t('launcher.web.permissionsUnavailable', { permissions: formatList(unavailable) });
     const needs = (manifest.requires ?? []).filter((feature) => !webLauncherFeatures.has(feature));
-    if (needs.length) return `This launcher needs ${needs.join(', ')}, which the web edition does not provide yet. It works in the desktop app.`;
+    if (needs.length) return t('launcher.web.featuresUnavailable', { features: formatList(needs) });
     return null;
 }
 
@@ -47,10 +47,10 @@ const unavailableMethods = {
 export function createLauncherBridge({ manifest, host }) {
     const contributes = manifest.contributes ?? {};
     const permitted = new Set(manifest.permissions ?? []);
-    const needs = (permission) => { if (!permitted.has(permission)) throw new Error(`This launcher was not granted ${permission}.`); };
+    const needs = (permission) => { if (!permitted.has(permission)) throw new Error(`This launcher was not granted ${permission}.`); }; // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
     const declared = (list, key, id, description) => {
         const item = (list ?? []).find((candidate) => candidate[key] === id);
-        if (!item) throw new Error(`The launcher named an undeclared ${description}.`);
+        if (!item) throw new Error(`The launcher named an undeclared ${description}.`); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
         return item;
     };
     const workspace = { pending: new Map(), imported: null, baseline: null, baselinePending: null, scenarios: new Map() };
@@ -98,7 +98,7 @@ export function createLauncherBridge({ manifest, host }) {
         fetchText: async ({ url } = {}) => {
             needs('network.fetch');
             const bytes = await host.fetchBytes(addressAllowed(url, hosts), hosts);
-            if (bytes.length > maximumFetchedTextBytes) throw new Error('The answer is larger than a window may receive as text.');
+            if (bytes.length > maximumFetchedTextBytes) throw new LocalizedError('launcher.fetch.tooLargeForText');
             return { text: new TextDecoder().decode(bytes) };
         },
         // A file from a listed host into a file role, read as a chosen file is; its address and time are kept for the run manifest.
@@ -112,8 +112,8 @@ export function createLauncherBridge({ manifest, host }) {
             const importer = declared(contributes.importers, 'importerId', importerId, 'importer');
             const file = declared(importer.files, 'role', role, 'file role');
             const fileName = safeFileName(name);
-            if (!fileName) throw new Error('Give the series a name.');
-            if (!['off', 'use', 'refresh'].includes(cache)) throw new Error('A fetch is cached with use, refresh or off.');
+            if (!fileName) throw new Error('Give the series a name.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+            if (!['off', 'use', 'refresh'].includes(cache)) throw new Error('A fetch is cached with use, refresh or off.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
             const href = addressAllowed(url, hosts);
             const store = cache === 'off' ? null : await host.cache();
             const age = Number(maximumAgeDays) > 0 ? Math.min(Number(maximumAgeDays), maximumAgeDaysLimit) : undefined;
@@ -162,10 +162,10 @@ export function createLauncherBridge({ manifest, host }) {
         // inference format: a numeric, regularly spaced time column, then one column per series.
         infer: async ({ csv, config = {} }) => {
             needs('analysis.infer');
-            if (typeof csv !== 'string' || !csv.length) throw new Error('Provide the table as CSV text.');
-            if (csv.length > maximumInferenceCsvBytes) throw new Error(`The table is larger than the ${maximumInferenceCsvBytes / 1024 / 1024} MB the web edition analyses.`);
+            if (typeof csv !== 'string' || !csv.length) throw new Error('Provide the table as CSV text.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+            if (csv.length > maximumInferenceCsvBytes) throw new LocalizedError('launcher.tableTooLarge', { size: maximumInferenceCsvBytes / 1024 / 1024 });
             const result = await host.infer(csv, config && typeof config === 'object' ? config : {});
-            if (!result?.available) throw new Error('The inference engine is not available.');
+            if (!result?.available) throw new LocalizedError('launcher.inferenceUnavailable');
             return { edges: result.report.edges ?? [], selfTerms: result.report.selfTerms ?? [] };
         },
         // How much the add-on's cache holds ({ entries, bytes, oldest, newest }), and clearing it: for a window that lets the user see it and start afresh.
@@ -192,7 +192,7 @@ export function createLauncherBridge({ manifest, host }) {
                 entries.forEach((entry, index) => workspace.pending.set(pendingKey(file, entry.name), { ...entry, read: taken[index].read }));
                 return { chosen: true, name: entries[0].name, names: entries.map((entry) => entry.name), bytes: entries.reduce((sum, entry) => sum + entry.bytes, 0) };
             }
-            for (const item of taken) if (item.bytes.length > maximumInputBytes) throw new Error(`${item.name} is larger than the ${maximumInputBytes / 1024 / 1024} MB limit.`);
+            for (const item of taken) if (item.bytes.length > maximumInputBytes) throw new LocalizedError('launcher.file.tooLarge', { file: item.name, size: maximumInputBytes / 1024 / 1024 });
             if (!file.multiple) dropRole(file);
             for (const item of taken) workspace.pending.set(pendingKey(file, item.name), { role, name: item.name, ...decodeText(item.bytes), sha256: await host.sha256(item.bytes), bytes: item.bytes.length, sample: false });
             workspace.imported = null;
@@ -216,7 +216,7 @@ export function createLauncherBridge({ manifest, host }) {
             for (const file of importer.files.filter((item) => item.sample)) {
                 for (const sample of [file.sample].flat()) {
                     const bytes = await host.readPackageFile(sample);
-                    if (!bytes) throw new Error(`The sample ${sample} is not in the package.`);
+                    if (!bytes) throw new Error(`The sample ${sample} is not in the package.`); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
                     workspace.pending.set(pendingKey(file, sampleName(sample)), { role: file.role, name: sampleName(sample), ...decodeText(bytes), sha256: await host.sha256(bytes), bytes: bytes.length, sample: true });
                 }
             }
@@ -229,16 +229,16 @@ export function createLauncherBridge({ manifest, host }) {
             const importer = declared(contributes.importers, 'importerId', importerId, 'importer');
             const chosenRoles = new Set([...workspace.pending.values()].map((file) => file.role));
             const missing = importer.files.filter((file) => file.required && !chosenRoles.has(file.role));
-            if (missing.length) throw new Error(`Choose ${missing.map((file) => file.label).join(' and ')} first.`);
-            if (JSON.stringify(options ?? {}).length > maximumOptionsBytes) throw new Error('The options are larger than the host accepts.');
+            if (missing.length) throw new LocalizedError('launcher.chooseFirst', { files: formatList(missing.map((file) => file.label)) });
+            if (JSON.stringify(options ?? {}).length > maximumOptionsBytes) throw new Error('The options are larger than the host accepts.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
             const roles = new Set(importer.files.map((file) => file.role));
             const files = [];
             for (const file of importerInputs(workspace.pending.values(), roles, options)) {
                 if (!file.binary) { files.push({ role: file.role, name: file.name, text: file.text, encoding: file.encoding }); continue; }
                 // A binary input is read now, into memory of its own, and handed over to the importer.
                 let data;
-                try { data = await file.read(); } catch (error) { throw new Error(error?.name === 'RangeError' || error?.name === 'NotReadableError' ? `${file.name} could not be read here: it may be too large for this device's memory, or it was moved. Choose it again.` : `${file.name} could not be read (${error?.message ?? 'unknown reason'}). Choose it again.`); }
-                if (data.length > maximumBinaryInputBytes) throw new Error(`${file.name} is larger than the ${maximumBinaryInputBytes / 1024 / 1024} MB limit.`);
+                try { data = await file.read(); } catch (error) { throw error?.name === 'RangeError' || error?.name === 'NotReadableError' ? new LocalizedError('launcher.file.tooLargeHere', { file: file.name }) : new LocalizedError('launcher.file.unreadable', { file: file.name, reason: error?.message ?? t('launcher.file.unknownReason') }); }
+                if (data.length > maximumBinaryInputBytes) throw new LocalizedError('launcher.file.tooLarge', { file: file.name, size: maximumBinaryInputBytes / 1024 / 1024 });
                 files.push({ role: file.role, name: file.name, data });
             }
             const onProgress = (progress) => {
@@ -274,7 +274,7 @@ export function createLauncherBridge({ manifest, host }) {
         // are. It is the baseline a scenario of the same length forks from, so running one after it runs no baseline again.
         runBaseline: async ({ runTime = null, signals = [] } = {}) => {
             needs('scenario.run');
-            if (!workspace.imported) throw new Error('Import your data first.');
+            if (!workspace.imported) throw new LocalizedError('launcher.importFirst');
             const length = baselineRunTime(runTime, workspace.imported.document);
             const baseline = await baselineOf(length);
             notify({ stage: 'done', message: 'Done' });
@@ -283,15 +283,15 @@ export function createLauncherBridge({ manifest, host }) {
         runScenario: async ({ scenarioId, entity = null, signals = [], runTime = null, forkAt = null, supplied = null, overrides = null, retain = true } = {}) => {
             needs('scenario.run');
             const declaredScenario = declared(contributes.scenarios, 'scenarioId', scenarioId, 'scenario');
-            if (!workspace.imported) throw new Error('Import your data first.');
+            if (!workspace.imported) throw new LocalizedError('launcher.importFirst');
             // The window may choose when the scenario starts and how far ahead to run, and may supply the data a scenario declares it takes.
             // Supplied paths are counted from the fork, wherever it is.
             const chosenFork = forkAt === null ? declaredScenario.forkAt : checkForkTime(forkAt, runTime ?? declaredScenario.runTime);
             if (runTime !== null) checkRunLength(runTime, chosenFork, workspace.imported.document.runConfigurations?.[0]?.globalTimeStep);
-            if (supplied !== null && JSON.stringify(supplied).length > maximumOptionsBytes) throw new Error('The supplied data is larger than the host accepts.');
+            if (supplied !== null && JSON.stringify(supplied).length > maximumOptionsBytes) throw new Error('The supplied data is larger than the host accepts.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
             const scenario = { ...declaredScenario, forkAt: chosenFork, ...(runTime === null ? {} : { runTime }) };
-            if (scenario.choose && !workspace.imported.entities.includes(entity)) throw new Error(`Choose ${scenario.choose.label.toLowerCase()} first.`);
-            if (overrides !== null && JSON.stringify(overrides).length > maximumOptionsBytes) throw new Error('The changes are larger than the host accepts.');
+            if (scenario.choose && !workspace.imported.entities.includes(entity)) throw new LocalizedError('launcher.chooseFirst', { files: scenario.choose.label.toLowerCase() });
+            if (overrides !== null && JSON.stringify(overrides).length > maximumOptionsBytes) throw new Error('The changes are larger than the host accepts.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
             const { document, contentText, parameterIndex } = workspace.imported;
             const interventions = applyOverrides(resolveInterventions(scenario, parameterIndex, scenario.choose ? entity : null, supplied), parameterIndex, overrides);
             const baseline = await baselineOf(scenario.runTime);
@@ -313,8 +313,8 @@ export function createLauncherBridge({ manifest, host }) {
         // the imported model, and the run manifest that records what produced them, with the hash and size of each of the others.
         exportResults: async ({ scenarioId = null, summaryCsv = '' } = {}) => {
             needs('results.export');
-            if (!workspace.imported) throw new Error('Import your data first.');
-            if (!workspace.baseline) throw new Error('Run a scenario first, so there is something to export.');
+            if (!workspace.imported) throw new LocalizedError('launcher.importFirst');
+            if (!workspace.baseline) throw new LocalizedError('launcher.runFirst');
             const key = scenarioId ? [...workspace.scenarios.keys()].filter((candidate) => candidate.startsWith(`${scenarioId}|`)).at(-1) ?? null : null;
             const run = key ? workspace.scenarios.get(key) : null;
             const { document, contentText } = workspace.imported;
@@ -339,7 +339,7 @@ export function createLauncherBridge({ manifest, host }) {
         },
         openInCanvas: async ({ scenarioId = null, focus = true, silent = false, session } = {}) => {
             needs('model.open');
-            if (!workspace.imported) throw new Error('Import your data first.');
+            if (!workspace.imported) throw new LocalizedError('launcher.importFirst');
             // The project the canvas would hold after these runs: the model with the baseline as its first branch and, when a scenario is named
             // and has been run, its fork from the baseline as a second.
             const branches = [];
@@ -455,13 +455,13 @@ export function createLauncherBridge({ manifest, host }) {
             needs('data.import');
             const importer = declared(contributes.importers, 'importerId', importerId, 'importer');
             const file = declared(importer.files, 'role', role, 'file role');
-            if (!file.binary) throw new Error('Stored files are given to a binary file role.');
-            if (!Array.isArray(ids) || !ids.length || (!file.multiple && ids.length > 1)) throw new Error('Name the stored files to use.');
+            if (!file.binary) throw new Error('Stored files are given to a binary file role.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+            if (!Array.isArray(ids) || !ids.length || (!file.multiple && ids.length > 1)) throw new Error('Name the stored files to use.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
             const store = await host.files();
             const entries = [];
             for (const id of ids) {
                 const entry = await store.get(id);
-                if (!entry) throw new Error('A stored file named is no longer kept.');
+                if (!entry) throw new LocalizedError('launcher.storedGone');
                 entries.push(entry);
             }
             const pending = binaryChoice(entries.map((entry) => ({ path: entry.name, size: entry.bytes })), role);

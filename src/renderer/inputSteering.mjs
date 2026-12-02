@@ -11,7 +11,7 @@ import {
     bindingTarget, controlLabel, createBinding, createBindingDriver, createChangeRecorder, defaultMapping, givesPosition,
     keyName, normalizeInputBindings, readingMatches
 } from '../inputBindings.mjs';
-import { t } from '../i18n.mjs';
+import { localizedMessage, t } from '../i18n.mjs';
 
 // A device's name as shown: the keyboard's in the language in use (a binding keeps it in English).
 export const deviceName = (device) => (device.kind === 'keyboard' ? t('settings.controllers.keyboard') : device.name);
@@ -156,7 +156,7 @@ export function createSteering({ humanInput, store, modelName = () => '', status
             const stored = normalizeInputBindings(await store.set(kept));
             if (thisSave === latestSave) bindings = stored;
         } catch (error) {
-            status(`${t('steering.notKept')} ${error.message}`);
+            status(`${t('steering.notKept')} ${localizedMessage(error)}`);
         }
         return bindings;
     }

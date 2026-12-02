@@ -152,7 +152,36 @@ export class LocalizedError extends Error {
     }
 }
 
-export const localizedMessage = (error) => (error?.key && typeof error.key === 'string' ? t(error.key, error.values ?? {}) : String(error?.message ?? error ?? ''));
+// An error thrown in the main process reaches a window as its message alone: Electron passes nothing else of it across IPC, and
+// the preload's contextBridge nothing else of an error either. So a LocalizedError on its way to a window carries its key and
+// values at the end of its message (errorForWindow, used for every handler in src/main.mjs), and localizedMessage reads them
+// back. Electron's own "Error invoking remote method 'channel': Error: " is taken off too.
+const carriedKey = /\s*⟦i18n (\{.*\})⟧$/s;
+const remotePrefix = /^Error invoking remote method '[^']*': (?:[A-Za-z]*Error: )?/;
+
+export function errorForWindow(error) {
+    if (!(error?.key && typeof error.key === 'string')) return error;
+    const sent = new Error(`${error.message} ⟦i18n ${JSON.stringify({ key: error.key, values: error.values ?? {} })}⟧`, { cause: error });
+    if (error.code) sent.code = error.code;
+    return sent;
+}
+
+// What an error says to the person: a LocalizedError's message in their language, wherever it was thrown; any other
+// error's message as it is, without Electron's prefix.
+export function localizedMessage(error) {
+    if (error?.key && typeof error.key === 'string') return t(error.key, error.values ?? {});
+    const text = String(error?.message ?? error ?? '').replace(remotePrefix, '');
+    const carried = carriedKey.exec(text);
+    if (!carried) return text;
+    try {
+        const { key, values } = JSON.parse(carried[1]);
+        const shown = typeof key === 'string' ? t(key, values ?? {}) : key;
+        if (shown !== key) return shown;
+    } catch {
+        // Not a key after all, or one this window does not know: the English message, without the tail.
+    }
+    return text.slice(0, carried.index);
+}
 
 // ---- Choosing a language ------------------------------------------------------------------------------------------------
 

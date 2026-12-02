@@ -9,7 +9,7 @@
 // timeoutSeconds })` makes the assistant use a model Ollama has.
 
 import { formatBytes, huggingFaceOllamaName, memoryFit, memoryForFile, suggestedLocalModels } from '../suggestedLocalModels.mjs';
-import { formatNumber, t } from '../i18n.mjs';
+import { formatNumber, localizedMessage, t } from '../i18n.mjs';
 
 export function createLocalModelsSection({ root, api, endpoint = () => '', inUse = () => null, useModel, platform = '' }) {
     const find = (selector) => root.querySelector(selector);
@@ -148,7 +148,7 @@ export function createLocalModelsSection({ root, api, endpoint = () => '', inUse
             find('#huggingFaceStatus').textContent = lastResults.length ? '' : t('settings.local.noneFound');
         } catch (error) {
             lastResults = [];
-            find('#huggingFaceStatus').textContent = error.message;
+            find('#huggingFaceStatus').textContent = localizedMessage(error);
         }
         renderResults();
     }
@@ -162,7 +162,7 @@ export function createLocalModelsSection({ root, api, endpoint = () => '', inUse
             files = await api.huggingFaceFiles(result.repository);
             renderFiles();
         } catch (error) {
-            find('#huggingFaceStatus').textContent = error.message;
+            find('#huggingFaceStatus').textContent = localizedMessage(error);
         }
     }
 
@@ -195,7 +195,7 @@ export function createLocalModelsSection({ root, api, endpoint = () => '', inUse
                 status = await api.status(endpoint());
                 for (const model of status.pulling ?? []) if (!pulls.has(model)) pulls.set(model, { completed: 0, total: 0, status: t('settings.local.downloading') });
             } catch (error) {
-                status = { running: false, models: [], error: error.message };
+                status = { running: false, models: [], error: localizedMessage(error) };
             } finally {
                 checking = null;
             }

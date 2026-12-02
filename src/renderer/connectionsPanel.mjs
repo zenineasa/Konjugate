@@ -5,7 +5,7 @@
 // send from a script: the simulated rig to try it, then JSON (nothing to install), protobuf and gRPC under their own headings.
 // Desktop only: a web page cannot listen on a port.
 
-import { formatDate, formatNumber, formatTime, t } from '../i18n.mjs';
+import { formatDate, formatNumber, formatTime, localizedMessage, t } from '../i18n.mjs';
 
 const escapeHtml = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -196,7 +196,7 @@ export class ConnectionsPanel {
                 const folder = await this.#api.saveDemoScripts();
                 if (folder) this.parts.saveDemoStatus.textContent = t('settings.push.demoSaved', { folder });
             } catch (error) {
-                this.parts.saveDemoStatus.textContent = String(error.message).replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
+                this.parts.saveDemoStatus.textContent = localizedMessage(error);
             }
         });
         certificateSave.addEventListener('click', () => this.#certificateAction(() => this.#api.saveCertificate(), (path) => (path ? t('settings.push.certificateSaved', { path }) : '')));
@@ -259,7 +259,7 @@ export class ConnectionsPanel {
             try {
                 this.#certificate = await this.#api.certificate();
             } catch (error) {
-                this.parts.certificateStatus.textContent = String(error.message).replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
+                this.parts.certificateStatus.textContent = localizedMessage(error);
             }
         }
         this.#renderPorts();
@@ -289,7 +289,7 @@ export class ConnectionsPanel {
             certificateStatus.textContent = said(result);
             this.#renderCertificate();
         } catch (error) {
-            certificateStatus.textContent = String(error.message).replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
+            certificateStatus.textContent = localizedMessage(error);
         }
     }
 
@@ -322,7 +322,7 @@ export class ConnectionsPanel {
                 this.render(await this.#api.start(port, network));
             }
         } catch (error) {
-            line.textContent = `${t(this.#state.listening ? 'settings.push.couldNotStop' : 'settings.push.couldNotStart')} ${String(error.message).replace(/^Error invoking remote method '[^']*': (Error: )?/, '')}`;
+            line.textContent = `${t(this.#state.listening ? 'settings.push.couldNotStop' : 'settings.push.couldNotStart')} ${localizedMessage(error)}`;
             line.classList.add('warning');
         } finally {
             toggle.disabled = false;
@@ -368,7 +368,7 @@ export class ConnectionsPanel {
             keyStatus.textContent = t('settings.push.keyMade', { name: record.name, signals: record.signals.join(', ') });
             await this.#refreshKeys();
         } catch (error) {
-            keyStatus.textContent = String(error.message).replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
+            keyStatus.textContent = localizedMessage(error);
         }
     }
 

@@ -7,7 +7,7 @@
 // now, `activeUuid()` the configuration in use, `signedIn(configuration)` is told about the configuration a sign-in made
 // and `use(uuid)` puts a configuration in use. The section is hidden when no provider offers signing in (the web edition).
 
-import { t } from '../i18n.mjs';
+import { localizedMessage, t } from '../i18n.mjs';
 
 export function createAssistantSignInSection({ root, api, providers = () => [], configurations = () => [], activeUuid = () => null, signedIn, use }) {
     const find = (selector) => root.querySelector(selector);
@@ -58,7 +58,7 @@ export function createAssistantSignInSection({ root, api, providers = () => [], 
                 if (status.tone === 'error') console.warn(`[assistant] signing in to ${provider.id}: ${status.text} (${result?.error?.code ?? 'error'})`);
             }
         } catch (error) {
-            status = { text: error.message, tone: 'error' };
+            status = { text: localizedMessage(error), tone: 'error' };
             console.warn(`[assistant] signing in to ${provider.id}:`, error);
         } finally {
             waitingFor = null;

@@ -17,7 +17,7 @@
 // `changed()` is told when an account was signed in, signed out or removed, or a choice changed).
 
 import { planUsageMeters } from './assistantPlanUsage.mjs';
-import { t } from '../i18n.mjs';
+import { localizedMessage, t } from '../i18n.mjs';
 
 const shownLines = 4;
 // How long an account's plan usage is shown before it is asked again (each ask runs the tool once; it costs nothing).
@@ -95,7 +95,7 @@ export function createAssistantToolsSection({ root, api, providers = () => [], c
             }
             await use(configuration.uuid);
         } catch (error) {
-            message = { text: error.message, tone: 'error' };
+            message = { text: localizedMessage(error), tone: 'error' };
         }
         render();
     }
@@ -134,7 +134,7 @@ export function createAssistantToolsSection({ root, api, providers = () => [], c
                 message = { text: result?.error?.message || t('settings.tools.didNotFinish'), tone: 'error' };
             }
         } catch (error) {
-            message = { text: error.message, tone: 'error' };
+            message = { text: localizedMessage(error), tone: 'error' };
         } finally {
             task = null;
             render();
@@ -277,7 +277,7 @@ export function createAssistantToolsSection({ root, api, providers = () => [], c
                 await api.setToolAccountChoice(tool.provider, 'confidential', select.value || null);
                 await changed();
             } catch (error) {
-                message = { text: error.message, tone: 'error' };
+                message = { text: localizedMessage(error), tone: 'error' };
                 render();
             }
         });

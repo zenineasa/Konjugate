@@ -5,14 +5,16 @@
 // plugin"). The model is already open behind it; "Continue without" leaves it so, and the run says the same thing if tried. The desktop
 // does not ask: it reads the plugin directory when a model runs and its own tests open such models.
 
+import { localizedMessage, t } from '../i18n.mjs';
 import { missingPluginReferences } from '../pluginReferences.mjs';
 
 const sentence = (item) => {
-    const provides = item.providerIds.length ? ` (it provides ${item.providerIds.join(', ')})` : '';
-    if (item.reason === 'disabled') return `${item.pluginId} ${item.pluginVersion} is installed but turned off.`;
-    if (item.reason === 'incompatible') return `${item.pluginId} ${item.pluginVersion} is installed but needs a newer Konjugate than this.`;
-    if (item.reason === 'other-version') return `This project is pinned to ${item.pluginId} ${item.pluginVersion}${provides}, but ${item.installedVersions.join(', ')} is installed. Install ${item.pluginVersion}: a newer version could change the results.`;
-    return `${item.pluginId} ${item.pluginVersion}${provides} is not installed.`;
+    const provides = item.providerIds.length ? ` ${t('dialogs.missingPlugins.provides', { providers: item.providerIds.join(', ') })}` : '';
+    const values = { plugin: item.pluginId, version: item.pluginVersion, provides };
+    if (item.reason === 'disabled') return t('dialogs.missingPlugins.turnedOff', values);
+    if (item.reason === 'incompatible') return t('dialogs.missingPlugins.needsNewer', values);
+    if (item.reason === 'other-version') return t('dialogs.missingPlugins.otherVersion', { ...values, installed: item.installedVersions.join(', ') });
+    return t('dialogs.missingPlugins.notInstalled', values);
 };
 
 const element = (tag, content, className = '') => {
@@ -33,15 +35,15 @@ export async function offerMissingPlugins(project) {
     form.method = 'dialog';
     const body = document.createElement('div');
     const notice = element('p', '');
-    const install = element('button', 'Install a plugin file…', 'doneButton');
+    const install = element('button', t('dialogs.missingPlugins.install'), 'doneButton');
     install.type = 'button';
-    const enable = element('button', 'Turn on');
+    const enable = element('button', t('dialogs.missingPlugins.turnOn'));
     enable.type = 'button';
-    const close = element('button', 'Continue without');
+    const close = element('button', t('dialogs.missingPlugins.continueWithout'));
     close.type = 'button';
     const footer = document.createElement('footer');
     footer.append(close, enable, install);
-    form.append(element('span', 'Plugins', 'contextKicker'), element('strong', 'This project needs plugins that are not available here'), body, notice, footer);
+    form.append(element('span', t('dialogs.missingPlugins.kicker'), 'contextKicker'), element('strong', t('dialogs.missingPlugins.title')), body, notice, footer);
     dialog.append(form);
 
     const render = () => {
@@ -62,7 +64,7 @@ export async function offerMissingPlugins(project) {
         try {
             if (await window.extensions.install()) await refresh();
         } catch (error) {
-            notice.textContent = `Installation failed: ${error.message}`;
+            notice.textContent = t('dialogs.missingPlugins.installFailed', { error: localizedMessage(error) });
         }
     });
     enable.addEventListener('click', async () => {

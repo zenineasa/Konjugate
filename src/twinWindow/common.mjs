@@ -4,11 +4,11 @@
 // reading the model the twin runs.
 
 import { plotColorProperties, plotColors } from '../plotColors.mjs';
-import { formatTime, t } from '../i18n.mjs';
+import { formatTime, localizedMessage, t } from '../i18n.mjs';
 
 export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
-export const cleanError = (error) => String(error?.message ?? error).replace(/^Error invoking remote method '[^']*': (Error: )?/, '').replace(/^(ReplayError|ENGINE_FAILURE): /, '');
+export const cleanError = (error) => localizedMessage(error).replace(/^(ReplayError|ENGINE_FAILURE): /, '');
 // A value read across a room: four figures.
 export const readable = (value) => (Number.isFinite(value) ? Number(value.toPrecision(4)).toString() : '—');
 export const shown = (value) => (Number.isFinite(value) ? Number(value.toPrecision(5)).toString() : '—');

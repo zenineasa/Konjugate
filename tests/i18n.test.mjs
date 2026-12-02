@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-    LocalizedError, currentLanguage, englishText, formatDate, formatDateTime, formatMessage, formatNumber, formatTime, languageEntry,
+    LocalizedError, currentLanguage, englishText, errorForWindow, formatDate, formatDateTime, formatMessage, formatNumber, formatTime, languageEntry,
     languages, localizedMessage, matchLanguage, messageArguments, parseMessage, parseNumberInput, setLanguage, t
 } from '../src/i18n.mjs';
 import { numberFieldText } from '../src/renderer/numberFields.mjs';
@@ -79,6 +79,28 @@ test('t() looks in the chosen language, then English, then gives the key', () =>
         assert.equal(localizedMessage(new Error('Plain')), 'Plain');
         assert.equal(formatNumber(1234.5), '1.234,5');
         assert.throws(() => setLanguage('xx'), /no language 'xx'/);
+    } finally {
+        setLanguage('en');
+    }
+});
+
+test('an error thrown in the main process reaches a window with its key, and is shown in the window\'s language', () => {
+    try {
+        setLanguage('de', { 'dialogs.load.couldNotOpen': 'Das Projekt konnte nicht geöffnet werden · {error}' });
+        const thrown = new LocalizedError('dialogs.load.couldNotOpen', { error: 'kaputt' });
+        thrown.code = 'E_OPEN';
+        const sent = errorForWindow(thrown);
+        assert.ok(sent.message.startsWith('Could not open the project · kaputt'), 'the English stays first, for logs');
+        assert.equal(sent.code, 'E_OPEN');
+        // What Electron hands the window: only the message, with its own prefix.
+        const arrived = new Error(`Error invoking remote method 'projectOpen': Error: ${sent.message}`);
+        assert.equal(localizedMessage(arrived), 'Das Projekt konnte nicht geöffnet werden · kaputt');
+        assert.equal(localizedMessage(new Error(`Error invoking remote method 'projectOpen': Error: Plain words`)), 'Plain words', 'any other error loses only the prefix');
+        // A key this window does not know: the English, without the tail.
+        const unknown = new Error(`Error invoking remote method 'x': Error: English words ⟦i18n {"key":"no.such.key","values":{}}⟧`);
+        assert.equal(localizedMessage(unknown), 'English words');
+        const plain = new Error('Not localized');
+        assert.equal(errorForWindow(plain), plain, 'any other error is passed on as it is');
     } finally {
         setLanguage('en');
     }

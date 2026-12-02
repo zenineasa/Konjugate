@@ -6,7 +6,7 @@
 
 import { followedStateIds, followThreshold, statesWithoutSensorIn } from '../twinSetup.mjs';
 import { $ } from './common.mjs';
-import { formatList, formatNumber, t } from '../i18n.mjs';
+import { formatList, formatNumber, localizedMessage, t } from '../i18n.mjs';
 
 // The most rows a list draws at once; the rest are found by searching.
 const mostRows = 200;
@@ -126,7 +126,7 @@ export function openFollowDialog({ candidates, follow, apply, pickOnCanvas = nul
             await apply(candidates.map((candidate) => candidate.id).filter((id) => chosen.has(id)));
             dialog.close();
         } catch (error) {
-            $('#followDialogStatus').textContent = t('twin.follow.notChanged', { error: error.message });
+            $('#followDialogStatus').textContent = t('twin.follow.notChanged', { error: localizedMessage(error) });
         } finally {
             $('#followDialogApply').disabled = false;
         }

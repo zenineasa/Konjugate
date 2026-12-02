@@ -4618,7 +4618,7 @@ function renderNodeParts(node) {
                 const replacement = await partMeshFromFile(chosen);
                 changeNodeModel(node, (snapshot) => { snapshot.appearanceParts[index].mesh = replacement; }, t('cards.node.undo.replacedMesh', { part: partName, file: chosen.name }));
             } catch (error) {
-                $('.nodePartProblem', row).textContent = error.message;
+                $('.nodePartProblem', row).textContent = localizedMessage(error);
             }
         });
         mesh.append(file, document.createTextNode(`${t('cards.node.parts.triangles', { count: triangleCount(part.mesh) })} ↥`));
@@ -4673,7 +4673,7 @@ $('#editAddNodePart').addEventListener('change', async (event) => {
             parts.push({ prefix, mesh, color: '#888888' });
         }, (after) => cardEdit.added('part', cardEdit.partFromFile(after.appearanceParts.length, file.name), after.title));
     } catch (error) {
-        $('#editGeometryStatus').textContent = error.message;
+        $('#editGeometryStatus').textContent = localizedMessage(error);
     } finally {
         event.target.value = '';
     }
@@ -6477,7 +6477,7 @@ async function selectShapeLibraryPreview(id) {
     try {
         ({ geometry } = await importLibraryShape(id));
     } catch (error) {
-        if (revision === shapeLibraryPreviewRevision) $('#shapeLibraryDetailMeta').textContent = t('dialogs.shapeLibrary.previewFailed', { error: error.message });
+        if (revision === shapeLibraryPreviewRevision) $('#shapeLibraryDetailMeta').textContent = t('dialogs.shapeLibrary.previewFailed', { error: localizedMessage(error) });
         return;
     }
     if (revision !== shapeLibraryPreviewRevision) {
@@ -7274,12 +7274,12 @@ function scheduleEngineValidation(projectDocument = null) {
         } catch (error) {
             if (revision !== validationRevision) return;
             if (/needs to be built from its sources on this computer/.test(error.message)) {
-                await renderValidationNeedsBuild(error.message);
+                await renderValidationNeedsBuild(localizedMessage(error));
                 releaseValidationWaiters();
                 return;
             }
             console.error('C++ model validation failed.', error);
-            renderValidationFailure(t('canvas.validation.engineFailed', { message: error.message }));
+            renderValidationFailure(t('canvas.validation.engineFailed', { message: localizedMessage(error) }));
             releaseValidationWaiters();
         }
     }, 180);
@@ -8273,7 +8273,7 @@ async function checkNodeConvergence(nodeId) {
         if (!finding) throw new Error(t('results.stability.noResult'));
         convergenceCheckState.set(nodeId, { status: 'done', finding });
     } catch (error) {
-        convergenceCheckState.set(nodeId, { status: 'error', error: error.message });
+        convergenceCheckState.set(nodeId, { status: 'error', error: localizedMessage(error) });
     }
     if (activeResult === convergenceCheckResultRef) renderStabilityFindings();
 }
@@ -8455,7 +8455,7 @@ function updateSteeringTargets(live = liveControlsOffered()) {
 // once its end has been shown, its own message stands.
 function reportLiveCommandError(jobId, error) {
     if (jobId !== activeEngineJobId || !simulationRunning) return;
-    $('#statusText').textContent = String(error.message).replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
+    $('#statusText').textContent = localizedMessage(error);
 }
 
 function scheduleLiveParameterUpdate(parameterId, value, immediate = false) {
@@ -9146,7 +9146,7 @@ $('#repeatFromRecord').addEventListener('click', async () => {
     try {
         commands = recordAsCommands(activeResult.interventions);
     } catch (error) {
-        $('#statusText').textContent = error.message;
+        $('#statusText').textContent = localizedMessage(error);
         return;
     }
     let checkpoint = null;
@@ -9540,7 +9540,7 @@ async function exportGeneratedProgram(kind, parallelism) {
         if (outcome && tour.active) tutorialExportedKinds.add(kind);
     } catch (error) {
         console.error('The simulation could not be exported as code.', error);
-        $('#exportCodeError').textContent = error.message || t('dialogs.exportCode.codeFailed');
+        $('#exportCodeError').textContent = localizedMessage(error) || t('dialogs.exportCode.codeFailed');
     }
 }
 
@@ -9573,7 +9573,7 @@ async function exportFmu(fmiVersion = '2.0') {
         if (outcome && tour.active && fmiVersion === '3.0') tutorialExportedKinds.add('fmu3');
     } catch (error) {
         console.error('The simulation could not be exported as an FMU.', error);
-        $('#exportCodeError').textContent = error.message || t('dialogs.exportCode.fmuFailed');
+        $('#exportCodeError').textContent = localizedMessage(error) || t('dialogs.exportCode.fmuFailed');
     }
 }
 
@@ -9842,7 +9842,7 @@ function exportFmuSummaryLines() {
             t('dialogs.exportCode.runsOn')
         ];
     } catch (error) {
-        return [t('dialogs.exportCode.cannotExport', { error: error.message })];
+        return [t('dialogs.exportCode.cannotExport', { error: localizedMessage(error) })];
     }
 }
 
@@ -9942,7 +9942,7 @@ $('#mergeFmuButton').addEventListener('click', async () => {
         if (outcome) $('#statusText').textContent = t('dialogs.exportCode.merged', { count: outcome.mergedCount, file: outcome.fileName });
     } catch (error) {
         console.error('The FMUs could not be merged.', error);
-        $('#exportCodeError').textContent = error.message || t('dialogs.exportCode.mergeFailed');
+        $('#exportCodeError').textContent = localizedMessage(error) || t('dialogs.exportCode.mergeFailed');
     }
 });
 $('#exportCodeLanguage').addEventListener('change', updateExportCodeFields);
@@ -10146,8 +10146,8 @@ async function startSimulation() {
         // A run that never started is not the latest run.
         if (tutorialRunModel && tutorialRunModel.jobId === null) tutorialRunModel = tutorialRunBefore;
         $('#statusText').textContent = t('run.failed');
-        $('#runButton').title = error.message;
-        showRunFailure(error.message);
+        $('#runButton').title = localizedMessage(error);
+        showRunFailure(localizedMessage(error));
         simulationRunning = false;
         pendingFork = null;
         $('#runButton').disabled = runButtonDisabled();
@@ -10738,7 +10738,7 @@ function showFmuLibrary(rows) {
                 try {
                     showFmuLibrary(await window.extensions.removeFmu(row.guid, row.version));
                 } catch (error) {
-                    window.alert(error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
+                    window.alert(localizedMessage(error));
                     await refreshFmuLibrary();
                 }
                 await refreshFmuBuildsKept();
@@ -10807,7 +10807,7 @@ async function keepToolchainField(kind) {
         status.textContent = path.value.trim() ? t('settings.toolchain.kept') : t('settings.toolchain.found');
     } catch (error) {
         status.className = 'assistantConfigurationStatus error';
-        status.textContent = `${t('settings.notKept')} · ${error.message}`;
+        status.textContent = `${t('settings.notKept')} · ${localizedMessage(error)}`;
     }
 }
 
@@ -10901,7 +10901,7 @@ async function keepNewProjectDefaults() {
     } catch (error) {
         console.error(error);
         $('#ownershipDefaultsStatus').className = 'assistantConfigurationStatus error';
-        $('#ownershipDefaultsStatus').textContent = `${t('settings.notKept')} · ${error.message}`;
+        $('#ownershipDefaultsStatus').textContent = `${t('settings.notKept')} · ${localizedMessage(error)}`;
     }
 }
 
@@ -11255,7 +11255,7 @@ $('#providerExecutionMode').addEventListener('change', async () => {
     try {
         await window.providerToolchains.executionMode.set($('#providerExecutionMode').value);
     } catch (error) {
-        $('#statusText').textContent = `${t('settings.executionModeNotKept')} · ${error.message}`;
+        $('#statusText').textContent = `${t('settings.executionModeNotKept')} · ${localizedMessage(error)}`;
     }
 });
 
@@ -12737,7 +12737,7 @@ async function renderAssistantHistorySettings() {
         $('#assistantHistoryUsage').textContent = conversations ? `${conversations} ${conversations === 1 ? 'conversation' : 'conversations'} · ${size}` : 'None yet';
         $('#clearAssistantHistory').disabled = conversations === 0;
     } catch (error) {
-        $('#assistantHistoryUsage').textContent = error.message;
+        $('#assistantHistoryUsage').textContent = localizedMessage(error);
     }
 }
 
@@ -13318,7 +13318,7 @@ async function commitCausalInference() {
         prepared = buildAssistantProposal(baseDocument, { proposalVersion: 1, operations });
     } catch (error) {
         status.className = 'equationDiagnostics';
-        status.textContent = error.message;
+        status.textContent = localizedMessage(error);
         return;
     }
     const validation = await window.engine.validate(JSON.stringify(prepared.document));
@@ -13364,7 +13364,7 @@ async function loadCausalInferenceCsv(content) {
     } catch (error) {
         causalInferenceState = null;
         status.className = 'equationDiagnostics';
-        status.textContent = error.message;
+        status.textContent = localizedMessage(error);
         $('#causalInferenceMappingSection').hidden = true;
         $('#runCausalInference').hidden = true;
         $('#runCausalInference').disabled = true;
@@ -13449,7 +13449,7 @@ $('#runCausalInference').addEventListener('click', async () => {
         renderCausalInferenceInputs();
     } catch (error) {
         status.className = 'equationDiagnostics';
-        status.textContent = error.message;
+        status.textContent = localizedMessage(error);
     } finally {
         button.disabled = false;
     }
@@ -14357,7 +14357,7 @@ function loadParameterTuningMeasuredColumns(content) {
         status.textContent = t('tuning.addedMeasured', { count: parsed.columnNames.length, rows: parsed.rows.length, span: formatDuration(timeStep * (parsed.rows.length - 1)), step: formatDuration(timeStep) });
     } catch (error) {
         status.className = 'equationDiagnostics';
-        status.textContent = error.message;
+        status.textContent = localizedMessage(error);
     }
 }
 
@@ -14401,7 +14401,7 @@ async function loadParameterTuningCsv(content, fileName = '') {
         refreshParameterTuningRunnable();
     } catch (error) {
         status.className = 'equationDiagnostics';
-        status.textContent = error.message;
+        status.textContent = localizedMessage(error);
     }
 }
 
@@ -14447,7 +14447,7 @@ function loadParameterTuningReplay(content, fileName, note = '') {
         log = readDataLog(content);
     } catch (error) {
         status.className = 'equationDiagnostics';
-        status.textContent = `${note}${fileName ? t('tuning.notALogNamed', { fileName, error: error.message }) : t('tuning.notALog', { error: error.message })}`;
+        status.textContent = `${note}${fileName ? t('tuning.notALogNamed', { fileName, error: localizedMessage(error) }) : t('tuning.notALog', { error: localizedMessage(error) })}`;
         return;
     }
     openParameterTuningReplay(log, { content, fileName, note });
@@ -14580,7 +14580,7 @@ async function runParameterTuningReplay() {
             from: hours('#parameterTuningReplayFrom'), to: hours('#parameterTuningReplayTo')
         });
     } catch (error) {
-        status.textContent = error.message;
+        status.textContent = localizedMessage(error);
         return;
     }
     replay.running = true;
@@ -14600,7 +14600,7 @@ async function runParameterTuningReplay() {
     } catch (error) {
         if (parameterTuningReplay !== replay) return;
         status.className = 'equationDiagnostics';
-        status.textContent = t('tuning.replay.failed', { error: error.message.replace(/^(Error invoking remote method '[^']*': )?(Error: )?ENGINE_FAILURE: /, '') });
+        status.textContent = t('tuning.replay.failed', { error: localizedMessage(error).replace(/^ENGINE_FAILURE: /, '') });
     } finally {
         replay.running = false;
         if (parameterTuningReplay === replay) refreshParameterTuningReplayRunnable();
@@ -14621,7 +14621,7 @@ async function renderParameterTuningReplayOutcome() {
             const comparison = compareReplay(output.readings, series.get(output.stateId) ?? [], { tolerance: replay.tolerances.get(output.signal) });
             return { output, name, comparison, sentence: replaySentence(name, output.unit, comparison, { duration: plan.configuration.targetTime, leftOut: output.leftOut }) };
         } catch (error) {
-            return { output, name, comparison: null, sentence: `${name}: ${error.message}` };
+            return { output, name, comparison: null, sentence: `${name}: ${localizedMessage(error)}` };
         }
     });
     replay.outcome = outcome;
@@ -14724,7 +14724,7 @@ function describeLoggerFile(content, fileName) {
         described = describeLoggerCsv(content);
     } catch (error) {
         $('#parameterTuningStatus').className = 'equationDiagnostics';
-        $('#parameterTuningStatus').textContent = fileName ? t('tuning.logger.unreadableNamed', { fileName, error: error.message }) : t('tuning.logger.unreadable', { error: error.message });
+        $('#parameterTuningStatus').textContent = fileName ? t('tuning.logger.unreadableNamed', { fileName, error: localizedMessage(error) }) : t('tuning.logger.unreadable', { error: localizedMessage(error) });
         return;
     }
     loggerFile = { content, fileName, described };
@@ -14865,7 +14865,7 @@ async function calibrateOnStretch() {
     try {
         plan = fitPlanFromLog(serializeProjectDocument(), replay.log, replay.mapping, { from: hours('#replayCalibrateFrom'), to: hours('#replayCalibrateTo'), timeStep: Number($('#replayCalibrateStep').value) });
     } catch (error) {
-        status.textContent = error.message;
+        status.textContent = localizedMessage(error);
         return;
     }
     $('#replayCalibrateRun').disabled = true;
@@ -14887,7 +14887,7 @@ async function calibrateOnStretch() {
         status.textContent = `${parameterTuningEndText(result.report)} ${t('tuning.calibrate.replayLater')}`;
         $('#replayCalibrateApply').hidden = false;
     } catch (error) {
-        status.textContent = t('tuning.calibrate.failed', { error: error.message.replace(/^(Error invoking remote method '[^']*': )?(Error: )?ENGINE_FAILURE: /, '') });
+        status.textContent = t('tuning.calibrate.failed', { error: localizedMessage(error).replace(/^ENGINE_FAILURE: /, '') });
     } finally {
         $('#replayCalibrateRun').disabled = false;
     }
@@ -15150,7 +15150,7 @@ async function renderParameterTuningComparison() {
         status.textContent = '';
     } catch (error) {
         status.className = 'equationDiagnostics';
-        status.textContent = t('tuning.review.comparisonUnavailable', { error: error.message });
+        status.textContent = t('tuning.review.comparisonUnavailable', { error: localizedMessage(error) });
     }
 }
 
@@ -15373,7 +15373,7 @@ $('#runParameterTuning').addEventListener('click', async () => {
     } catch (error) {
         if (!run.discarded) {
             // The engine's own sentence, without its error-code prefix: it says what is wrong with the objective, when that is the reason.
-            progress.textContent = error.message.replace(/^(Error invoking remote method '[^']*': )?(Error: )?ENGINE_FAILURE: /, '');
+            progress.textContent = localizedMessage(error).replace(/^ENGINE_FAILURE: /, '');
             if (objective) {
                 $('#parameterTuningObjectiveStatus').className = 'equationDiagnostics';
                 $('#parameterTuningObjectiveStatus').textContent = progress.textContent;
@@ -15441,7 +15441,7 @@ async function renderParameterTuningObjectiveOutcome(run, objective) {
         plotElement.hidden = false;
         await renderBeforeAfterComparison(plotElement, entries);
     } catch (error) {
-        status.textContent = `${summary} ${t('tuning.outcome.plotUnavailable', { error: error.message })}`;
+        status.textContent = `${summary} ${t('tuning.outcome.plotUnavailable', { error: localizedMessage(error) })}`;
     }
 }
 
@@ -15460,7 +15460,7 @@ async function applyFittedValues(values) {
     try {
         prepared = buildAssistantProposal(baseDocument, { proposalVersion: 1, operations });
     } catch (error) {
-        return { applied: false, message: error.message };
+        return { applied: false, message: localizedMessage(error) };
     }
     const validation = await window.engine.validate(JSON.stringify(prepared.document));
     if (validation.cancelled) return { applied: false, message: '' };
@@ -15477,7 +15477,7 @@ async function applyFittedValues(values) {
     try {
         replaceModelContents(after);
     } catch (error) {
-        return { applied: false, message: t('tuning.review.applyFailed', { error: error.message }) };
+        return { applied: false, message: t('tuning.review.applyFailed', { error: localizedMessage(error) }) };
     }
     recordHistory({ undo: () => replaceModelContents(before), redo: () => replaceModelContents(after) });
     return { applied: true, message: '' };
@@ -15808,16 +15808,17 @@ function setAssistantConfigurationStatus(message = '', tone = 'neutral') {
 }
 
 function assistantConfigurationErrorMessage(error) {
-    const message = error?.message || 'The model provider could not be reached.';
+    // What went wrong is judged by the English message; the person reads it in their language.
+    const english = String(error?.message ?? '');
     if ($('#assistantConfigurationProvider').value === 'ollama' &&
-        /connect|fetch|network|refused|abort|timed?\s*out/i.test(message)) {
-        return 'Ollama is not reachable. Install Ollama if needed, start the Ollama service, then try again.';
+        /connect|fetch|network|refused|abort|timed?\s*out/i.test(english)) {
+        return t('assistant.failure.ollamaUnreachable');
     }
-    return message;
+    return (error && localizedMessage(error)) || t('assistant.failure.providerUnreachable');
 }
 
 function confirmAssistantConfigurationNavigation() {
-    return !assistantConfigurationIsDirty() || window.confirm('Discard unsaved changes to this model configuration?');
+    return !assistantConfigurationIsDirty() || window.confirm(t('assistant.configuration.discardQuestion'));
 }
 
 // Settings › Model assistant's configurations, one row each, the one in use marked; a row opens its configuration on a page of its own.
@@ -17006,7 +17007,7 @@ $('#assistantConfigurationList').addEventListener('click', (event) => {
 $('#assistantConfigurationForm').addEventListener('submit', async (event) => {
     event.preventDefault();
     setAssistantConfigurationStatus('Saving configuration…');
-    try { await saveAssistantConfiguration(); } catch (error) { setAssistantConfigurationStatus(error.message, 'error'); }
+    try { await saveAssistantConfiguration(); } catch (error) { setAssistantConfigurationStatus(localizedMessage(error), 'error'); }
 });
 $('#discoverAssistantModels').addEventListener('click', discoverAssistantModels);
 $('#testAssistantConfiguration').addEventListener('click', async () => {
@@ -18814,7 +18815,7 @@ $('#editNodeGeometryFile').addEventListener('change', async (event) => {
         await saveUploadToShapeLibrary(file, status);
     } catch (error) {
         status.classList.add('error');
-        status.textContent = error.message;
+        status.textContent = localizedMessage(error);
         $('#editNodeShape').value = node.userData.definition.shape === 'imported'
             ? ''
             : node.userData.definition.shape;
@@ -20489,7 +20490,7 @@ async function openProject() {
         await loadOpenedProjectFile(file);
     } catch (error) {
         console.error(error);
-        $('#statusText').textContent = t('dialogs.load.failed', { error: error.message });
+        $('#statusText').textContent = t('dialogs.load.failed', { error: localizedMessage(error) });
     }
 }
 
@@ -20520,7 +20521,7 @@ async function checkPendingProjectOpen() {
         await loadOpenedProjectFile(pending);
     } catch (error) {
         console.error(error);
-        $('#statusText').textContent = t('dialogs.load.failed', { error: error.message });
+        $('#statusText').textContent = t('dialogs.load.failed', { error: localizedMessage(error) });
     }
 }
 
@@ -20764,7 +20765,7 @@ async function saveProject(saveAs = false, password = currentProjectPassword, { 
         return true;
     } catch (error) {
         console.error(error);
-        $('#statusText').textContent = t('dialogs.save.failed', { error: error.message });
+        $('#statusText').textContent = t('dialogs.save.failed', { error: localizedMessage(error) });
         return false;
     }
 }
@@ -20794,7 +20795,7 @@ async function loadExample(id, { openGuide = true } = {}) {
         return true;
     } catch (error) {
         console.error(error);
-        $('#statusText').textContent = t('dialogs.examples.failed', { error: error.message });
+        $('#statusText').textContent = t('dialogs.examples.failed', { error: localizedMessage(error) });
         return false;
     } finally {
         // .close() on an already-closed <dialog> is a harmless no-op, so this is safe even if
@@ -20848,7 +20849,7 @@ window.launcherHost?.onOpenProject(async (payload) => {
         $('#statusText').textContent = tourGivesWay ? `${opened} · the tour is in Tutorials whenever you want it` : opened;
     } catch (error) {
         console.error(error);
-        $('#statusText').textContent = `Could not open the project · ${error.message}`;
+        $('#statusText').textContent = t('dialogs.load.couldNotOpen', { error: localizedMessage(error) });
     } finally {
         launcherProjectSettled();
     }
@@ -21652,7 +21653,7 @@ async function loadDiscoverRegistry({ force = false } = {}) {
         console.error(error);
         $('#extensionsDomains').replaceChildren();
         $('#extensionsResults').replaceChildren();
-        $('#extensionsEmpty').textContent = t('dialogs.extensions.unreachable', { error: error.message });
+        $('#extensionsEmpty').textContent = t('dialogs.extensions.unreachable', { error: localizedMessage(error) });
         $('#extensionsEmpty').hidden = false;
     }
 }
@@ -21741,11 +21742,11 @@ $('#extensionsUpdateAll').addEventListener('click', async () => {
                 const results = await window.extensions.installFromRegistry(registryEntry, discoverRegistry);
                 outcomes.push({ ...step, results: results.map((result) => ({ packageId: result.packageId, version: result.version })) });
             } catch (error) {
-                outcomes.push({ ...step, error: error.message });
+                outcomes.push({ ...step, error: localizedMessage(error) });
             }
         }
     } catch (error) {
-        outcomes.push(...plan.slice(outcomes.length).map((step) => ({ ...step, error: error.message })));
+        outcomes.push(...plan.slice(outcomes.length).map((step) => ({ ...step, error: localizedMessage(error) })));
     } finally {
         updatingAll = false;
         button.textContent = t('dialogs.extensions.extensionsUpdateAll');
@@ -21802,7 +21803,7 @@ $('#extensionsInstall').addEventListener('click', async () => {
         renderExtensionsDetail();
         showExtensionsNotice(t('dialogs.extensions.installedOne', { name: `${installed.packageId} ${installed.version}`, restart: restartToActivate }));
     } catch (error) {
-        showExtensionsNotice(t('dialogs.extensions.installFailed', { error: error.message }));
+        showExtensionsNotice(t('dialogs.extensions.installFailed', { error: localizedMessage(error) }));
     }
 });
 
@@ -21856,7 +21857,7 @@ $('#extensionsDiscoverInstall').addEventListener('click', async () => {
             hasInvalid || heldBack ? 'warning' : null
         );
     } catch (error) {
-        showExtensionsNotice(t('dialogs.extensions.installFailed', { error: error.message }), 'error');
+        showExtensionsNotice(t('dialogs.extensions.installFailed', { error: localizedMessage(error) }), 'error');
         renderDiscoverDetail();
     }
 });
@@ -21911,7 +21912,7 @@ $('#extensionsUpdate').addEventListener('click', async () => {
     } catch (error) {
         button.disabled = false;
         button.textContent = t('dialogs.extensions.extensionsUpdate');
-        showExtensionsNotice(t('dialogs.extensions.updateFailed', { error: error.message }), 'error');
+        showExtensionsNotice(t('dialogs.extensions.updateFailed', { error: localizedMessage(error) }), 'error');
     }
 });
 
@@ -21940,7 +21941,7 @@ $('#extensionsInstallCompatible').addEventListener('click', async () => {
     } catch (error) {
         button.disabled = false;
         button.textContent = t('dialogs.extensions.extensionsInstallCompatible');
-        showExtensionsNotice(t('dialogs.extensions.compatibleFailed', { error: error.message }), 'error');
+        showExtensionsNotice(t('dialogs.extensions.compatibleFailed', { error: localizedMessage(error) }), 'error');
     }
 });
 
@@ -21960,7 +21961,7 @@ $('#extensionsToggleEnabled').addEventListener('click', async () => {
         await refreshExtensionsList();
         showExtensionsNotice(t('dialogs.extensions.toggled', { change, name: `${entry.packageId} ${entry.version}` }));
     } catch (error) {
-        showExtensionsNotice(t('dialogs.extensions.toggleFailed', { error: error.message }));
+        showExtensionsNotice(t('dialogs.extensions.toggleFailed', { error: localizedMessage(error) }));
     }
 });
 
@@ -21981,7 +21982,7 @@ $('#extensionsUninstall').addEventListener('click', async () => {
         if (updateInfoFor(entry.packageId)) ensurePackageUpdates().then(() => { renderExtensionsResults(); renderExtensionsDetail(); }).catch(() => {});
         showExtensionsNotice(activatesAtOnce ? t('dialogs.extensions.uninstalled', { name: `${entry.packageId} ${entry.version}` }) : t('dialogs.extensions.uninstalledRestart', { name: `${entry.packageId} ${entry.version}` }));
     } catch (error) {
-        showExtensionsNotice(t('dialogs.extensions.uninstallFailed', { error: error.message }));
+        showExtensionsNotice(t('dialogs.extensions.uninstallFailed', { error: localizedMessage(error) }));
     }
 });
 
@@ -22951,7 +22952,7 @@ function pasteGraph() {
         return true;
     } catch (error) {
         console.error('Copied graph could not be pasted.', error);
-        $('#statusText').textContent = error.message;
+        $('#statusText').textContent = localizedMessage(error);
         return false;
     }
 }
@@ -23000,7 +23001,7 @@ function applyFragmentTemplate(template) {
         $('#statusText').textContent = `${template.name} placed · ${count} node${count === 1 ? '' : 's'}`;
     } catch (error) {
         console.error('The library assembly could not be placed.', error);
-        $('#statusText').textContent = error.message;
+        $('#statusText').textContent = localizedMessage(error);
     }
 }
 
@@ -23893,7 +23894,7 @@ function applyDocumentChange(transform, message) {
     try {
         after = transform(structuredClone(before));
     } catch (error) {
-        $('#statusText').textContent = error.message;
+        $('#statusText').textContent = localizedMessage(error);
         return false;
     }
     if (!after) return false;
@@ -24966,7 +24967,7 @@ function replaceSubsystemWithFmu(id, fmu, ports) {
         }
     }, () => (original ? t('dialogs.replaceFmu.undo.replacedCompare', { name, fmu: fmu.name ?? ports.name }) : t('dialogs.replaceFmu.undo.replaced', { name, fmu: fmu.name ?? ports.name })));
     if (error || nodeId === null) {
-        showFmuNotice(t('dialogs.replaceFmu.notReplaced', { name }), [error?.message ?? t('dialogs.replaceFmu.nothingChanged')]);
+        showFmuNotice(t('dialogs.replaceFmu.notReplaced', { name }), [error ? localizedMessage(error) : t('dialogs.replaceFmu.nothingChanged')]);
         return;
     }
     originalComparison = original ? { ...original, nodeId } : originalComparison;
@@ -25570,7 +25571,7 @@ $('#placeInWindowCancel').addEventListener('click', () => $('#placeInWindowDialo
 let templateDialogMode = null;
 
 // An error that crossed from the main process arrives wrapped in Electron's own words; show only the part that is ours.
-const friendlyError = (error) => String(error?.message ?? error).replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
+const friendlyError = (error) => localizedMessage(error);
 
 async function refreshComponentLibrary() {
     componentLibraryEntries = await window.componentLibrary.list();

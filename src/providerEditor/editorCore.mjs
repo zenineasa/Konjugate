@@ -52,7 +52,7 @@ const asksToRelint = (update) => update.transactions.some((transaction) => trans
 import { programExamples } from '../programExamples.mjs';
 import { formatCell, nudgedValue, outputsUnmoved, plotPath, tableText, testInputs, testSummary, traceTable } from './testTable.mjs';
 import { lintHash } from '../lintScheduler.mjs';
-import { t, translateTree } from '../i18n.mjs';
+import { localizedMessage, t, translateTree } from '../i18n.mjs';
 import {
     confirmLeave, createEditorSession, formatLabel, leaveQuestion, portDeclarationLine, problemCountText, programEditorTitle, sameTarget
 } from './editorSession.mjs';
@@ -394,7 +394,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         bindingNote = t('codeEditor.binding');
         renderPorts();
         let answer;
-        try { answer = await host.bind(key, value, target); } catch (error) { answer = { applied: false, error: error?.message ?? String(error) }; }
+        try { answer = await host.bind(key, value, target); } catch (error) { answer = { applied: false, error: localizedMessage(error) }; }
         if (answer?.applied) {
             portContext = { bindings: answer.ports?.bindings ?? [], outputs: answer.ports?.outputs ?? [], candidates: answer.ports?.candidates ?? [] };
             if (answer.checkInputs) context = { ...context, checkInputs: answer.checkInputs };
@@ -454,7 +454,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         if (!answer) {
             // Until the engine answers, the ports as the code declares them.
             if (!lastGoodDescription) { description = sourcePorts(kind, source); portsNote = ''; renderPorts(); }
-            try { answer = await host.describe(source, kind, inputs); } catch (error) { answer = { available: false, reason: `${t('codeEditor.portsUnread')} ${error?.message ?? error}` }; }
+            try { answer = await host.describe(source, kind, inputs); } catch (error) { answer = { available: false, reason: `${t('codeEditor.portsUnread')} ${localizedMessage(error)}` }; }
             if (answer?.available && (answer.ok || answer.problems?.length)) {
                 describeCache.set(cacheKey, answer);
                 while (describeCache.size > 16) describeCache.delete(describeCache.keys().next().value);
@@ -511,7 +511,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         if (source === null) return session.applyState !== 'failed';
         refreshApplyState();
         let result;
-        try { result = await host.apply(source, target); } catch (error) { result = { applied: false, error: error?.message ?? t('codeEditor.applyRequestFailed') }; }
+        try { result = await host.apply(source, target); } catch (error) { result = { applied: false, error: localizedMessage(error) || t('codeEditor.applyRequestFailed') }; }
         session.finishApply(result);
         refreshApplyState();
         return Boolean(result?.applied);
@@ -558,7 +558,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
             apply: async (source) => {
                 refreshApplyState();
                 let result;
-                try { result = await host.apply(source, target); } catch (error) { result = { applied: false, error: error?.message ?? String(error) }; }
+                try { result = await host.apply(source, target); } catch (error) { result = { applied: false, error: localizedMessage(error) }; }
                 return result;
             }
         }).finally(() => { leaving = null; refreshApplyState(); });
@@ -591,7 +591,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         const source = editorView.state.doc.toString();
         const sequence = ++validationSequence;
         let result;
-        try { result = await host.validate(source, kind); } catch (error) { result = { valid: null, message: `${t('codeEditor.couldNotCheck')} ${error?.message ?? error}` }; }
+        try { result = await host.validate(source, kind); } catch (error) { result = { valid: null, message: `${t('codeEditor.couldNotCheck')} ${localizedMessage(error)}` }; }
         // A newer keystroke or check superseded this request: what is drawn stays.
         if (sequence !== validationSequence || result?.superseded) return lastMarks.doc === editorView.state.doc ? lastMarks.marks : [];
         const lineCount = editorView.state.doc.lines;
@@ -904,7 +904,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         $('#programEditorObjectiveProblems').replaceChildren();
         $('#programEditorObjectiveReports').hidden = true;
         let answer;
-        try { answer = await host.testObjective(source, target); } catch (error) { answer = { available: false, reason: `${t('codeEditor.testCouldNotRun')} ${error?.message ?? error}` }; }
+        try { answer = await host.testObjective(source, target); } catch (error) { answer = { available: false, reason: `${t('codeEditor.testCouldNotRun')} ${localizedMessage(error)}` }; }
         finally { buttons.forEach((button) => { button.disabled = false; }); }
         if (!answer?.available) {
             summary.className = 'testSummary failed';
@@ -971,7 +971,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         try {
             answer = await host.test(source, kind, { inputs, time: testTime, steps, stepSize });
         } catch (error) {
-            answer = { available: false, reason: `${t('codeEditor.testCouldNotRun')} ${error?.message ?? error}` };
+            answer = { available: false, reason: `${t('codeEditor.testCouldNotRun')} ${localizedMessage(error)}` };
         } finally {
             buttons.forEach((button) => { button.disabled = false; });
         }

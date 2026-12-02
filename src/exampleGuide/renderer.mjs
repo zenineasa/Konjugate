@@ -2,7 +2,7 @@
 
 // First, so the window's language is set before anything below builds text (docs/proposals/i18n.md).
 import { createLanguagePicker } from '../renderer/startLanguage.mjs';
-import { t } from '../i18n.mjs';
+import { localizedMessage, t } from '../i18n.mjs';
 import { convertLatexToMarkup } from '../../node_modules/mathlive/mathlive.min.mjs';
 import { guideKindSuffix } from './guideKind.mjs';
 import { describeCheckedAt, describeUpdateStatus } from '../updatePanel.mjs';
@@ -209,7 +209,7 @@ function wireWelcome() {
             const results = await window.exampleGuide.installRecommendedAddons(welcome.recommendedAddons);
             welcome.recommendedStatus = { phase: 'installed', text: t('welcome.recommended.installed', { packages: results.map((result) => `${result.packageId} ${result.version}`).join(', ') }) };
         } catch (error) {
-            welcome.recommendedStatus = { phase: 'failed', text: t('welcome.recommended.failed', { message: error.message }) };
+            welcome.recommendedStatus = { phase: 'failed', text: t('welcome.recommended.failed', { message: localizedMessage(error) }) };
         }
         renderWelcome();
     });

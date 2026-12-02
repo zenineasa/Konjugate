@@ -91,8 +91,21 @@ import { controllerFocus } from './inputFocus.mjs';
 import { publicNoticeOf, stampProjectContent } from './ownership.mjs';
 import { keepAddonData, requestAddonData } from './projectAddonData.mjs';
 import { normalizeShapeLibraryEntry, uploadedShapeEntry, uploadedShapeFileName, uploadedShapeFormat } from './shapeLibraryCatalog.mjs';
-import { formatDateTime, languageEntry, t, useLanguage } from './i18n.mjs';
+import { errorForWindow, formatDateTime, languageEntry, t, useLanguage } from './i18n.mjs';
 import { languageArgument, resolveLanguage, withoutLanguageArgument } from './languageChoice.mjs';
+
+// A handler's LocalizedError reaches its window with its key and values, for the window to show it in the person's language
+// (src/i18n.mjs, errorForWindow). Every handler, launcherHost's too, is registered through this one ipcMain.
+{
+    const handle = ipcMain.handle.bind(ipcMain);
+    ipcMain.handle = (channel, listener) => handle(channel, async (...args) => {
+        try {
+            return await listener(...args);
+        } catch (error) {
+            throw errorForWindow(error);
+        }
+    });
+}
 
 // A test's own profile folder, so a test run never reads or writes the person's own (tests/cliMode.e2e.mjs runs --cli with it too).
 if (['--interaction-test', '--generate-example-thumbnails', '--cli'].some((flag) => process.argv.includes(flag)) && process.env.KONJUGATE_INTERACTION_USER_DATA) {

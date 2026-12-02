@@ -4,7 +4,7 @@
 // page so both hosts share them and a unit test can drive them. The source is "unsaved" while it differs from what was last loaded or
 // applied: typing and then undoing back to it leaves nothing to save.
 
-import { t } from '../i18n.mjs';
+import { localizedMessage, t } from '../i18n.mjs';
 
 export function createEditorSession() {
     let savedSource = '';
@@ -70,7 +70,7 @@ export async function confirmLeave(session, { ask, apply }) {
     const source = session.beginApply();
     if (source === null) return !session.dirty;
     let result;
-    try { result = await apply(source); } catch (error) { result = { applied: false, error: error?.message ?? String(error) }; }
+    try { result = await apply(source); } catch (error) { result = { applied: false, error: localizedMessage(error) }; }
     return session.finishApply(result) && !session.dirty;
 }
 

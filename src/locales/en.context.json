@@ -677,5 +677,19 @@
     "cards.subsystem.nothingCrosses": "Shown in a subsystem's empty list of what crosses its boundary (its ports).",
     "cards.subsystem.noneYet": "Shown in a subsystem's empty list of named ports or exposed parameters.",
     "assistant.transcript.assistant": "A small heading over the model assistant's answer in the conversation.",
-    "assistant.changes.needsFixing": "Beside a group of the assistant's proposed changes that has a problem."
+    "assistant.changes.needsFixing": "Beside a group of the assistant's proposed changes that has a problem.",
+    "assistant.failure.providerUnreachable": "When a model configuration could not be tested or saved, and the provider said nothing more.",
+    "assistant.failure.ollamaUnreachable": "Ollama is a program that runs models on this computer; keep its name.",
+    "dialogs.load.couldNotOpen": "{error} says why, in a sentence.",
+    "dialogs.missingPlugins.provides": "In the web edition, the dialog when an opened project needs plugins that are not available. {plugin} is a plugin's id, {version} its version. {providers} are provider ids, separated by commas.",
+    "dialogs.missingPlugins.turnedOff": "In the web edition, the dialog when an opened project needs plugins that are not available. {plugin} is a plugin's id, {version} its version.",
+    "dialogs.missingPlugins.needsNewer": "In the web edition, the dialog when an opened project needs plugins that are not available. {plugin} is a plugin's id, {version} its version.",
+    "dialogs.missingPlugins.otherVersion": "In the web edition, the dialog when an opened project needs plugins that are not available. {plugin} is a plugin's id, {version} its version. {provides} is empty or \" (it provides …)\"; {installed} are the versions installed.",
+    "dialogs.missingPlugins.notInstalled": "In the web edition, the dialog when an opened project needs plugins that are not available. {plugin} is a plugin's id, {version} its version. {provides} is empty or \" (it provides …)\".",
+    "dialogs.missingPlugins.install": "In the web edition, the dialog when an opened project needs plugins that are not available. {plugin} is a plugin's id, {version} its version.",
+    "dialogs.missingPlugins.turnOn": "In the web edition, the dialog when an opened project needs plugins that are not available. {plugin} is a plugin's id, {version} its version.",
+    "dialogs.missingPlugins.continueWithout": "In the web edition, the dialog when an opened project needs plugins that are not available. {plugin} is a plugin's id, {version} its version.",
+    "dialogs.missingPlugins.kicker": "In the web edition, the dialog when an opened project needs plugins that are not available. {plugin} is a plugin's id, {version} its version.",
+    "dialogs.missingPlugins.title": "In the web edition, the dialog when an opened project needs plugins that are not available. {plugin} is a plugin's id, {version} its version.",
+    "dialogs.missingPlugins.installFailed": "In the web edition, the dialog when an opened project needs plugins that are not available. {plugin} is a plugin's id, {version} its version."
 }

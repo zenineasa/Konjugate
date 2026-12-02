@@ -9,7 +9,7 @@ export const watchVisibleLimit = 9;
 export const suggestedTutorialCount = 3;
 
 export const welcomeLinks = Object.freeze({
-    whatsapp: 'https://chat.whatsapp.com/CcbJOcOlMrjEcWmFNRoRwH',
+    whatsapp: 'https://chat.whatsapp.com/BhKOM82vYKYGi9UzXzzFXQ',
     documentation: 'https://github.com/zenineasa/Konjugate/tree/master/docs',
     reportProblem: 'https://github.com/zenineasa/Konjugate/issues/new',
     allReleases: 'https://github.com/zenineasa/Konjugate/releases',

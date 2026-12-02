@@ -9,7 +9,7 @@ Draw a system as components connected by relationships, write each one's equatio
 <p align="center">
 <a href="https://github.com/zenineasa/Konjugate/releases/latest"><img src="https://img.shields.io/github/v/release/zenineasa/Konjugate?label=Download&style=for-the-badge&color=0f9d8a" alt="Download the latest release"></a>
 <a href="https://web.konjugate.com/"><img src="https://img.shields.io/badge/Try%20in%20browser-2a78d6?style=for-the-badge" alt="Try Konjugate in your browser"></a>
-<a href="https://chat.whatsapp.com/CcbJOcOlMrjEcWmFNRoRwH"><img src="https://img.shields.io/badge/WhatsApp-25D366?logo=whatsapp&logoColor=white&style=for-the-badge" alt="Join the Konjugate community on WhatsApp"></a>
+<a href="https://chat.whatsapp.com/BhKOM82vYKYGi9UzXzzFXQ"><img src="https://img.shields.io/badge/WhatsApp-25D366?logo=whatsapp&logoColor=white&style=for-the-badge" alt="Join the Konjugate community on WhatsApp"></a>
 </p>
 
 <p align="center"><img src="assets/ForReadme/konjugateAppScreenshot.png" alt="The Konjugate desktop app" width="900"></p>
@@ -153,7 +153,7 @@ npm run dev     # build the engine, start the app
 
 ## Community and contributing
 
-Questions, ideas and models are welcome in the [WhatsApp community](https://chat.whatsapp.com/CcbJOcOlMrjEcWmFNRoRwH). To contribute code, read [CONTRIBUTING.md](CONTRIBUTING.md): pull requests ask you to sign a short copyright assignment agreement in the pull request itself.
+Questions, ideas and models are welcome in the [WhatsApp community](https://chat.whatsapp.com/BhKOM82vYKYGi9UzXzzFXQ). To contribute code, read [CONTRIBUTING.md](CONTRIBUTING.md): pull requests ask you to sign a short copyright assignment agreement in the pull request itself.
 
 <p align="center">
 <picture>

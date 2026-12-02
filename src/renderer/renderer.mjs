@@ -129,7 +129,7 @@ import {
 } from '../components.mjs';
 import { exposeBakedParameters, fmuExportInterface, fmuInterfaceSummary } from '../fmuInterface.mjs';
 import { boxDropProblem, fmuBoxPorts, fmuPortsRetryMs, shouldAskFmuPorts, fmuInputBinding, inputArrowhead, inputTerminalLineEnd, inputTerminalOrder, inputTerminalText, instanceBoxPorts, placementBeside, settingRefusal, settingRelationship } from '../boxPorts.mjs';
-import { componentInterfaceLine, layoutRootPortTerminals, linkedChangeWarning, placedTerminalPositions, portCountText, portDirectionLabel, portNodeDocument, rootPortSignalSentence, rootPortSignalText, rootPortStatus, rootPortTerminalText, takesFromOutside } from '../rootPortTerminals.mjs';
+import { componentInterfaceLine, layoutRootPortTerminals, linkedChangeWarning, placedTerminalPositions, portCountText, portNodeDocument, rootPortSignalSentence, rootPortSignalText, rootPortStatus, rootPortTerminalText, takesFromOutside } from '../rootPortTerminals.mjs';
 import {
     executionProjectDocument, hydrateSubsystems, normalizeSubsystemName, subsystemBoundaryCrossings, subsystemContents, subsystemDeletion,
     subsystemLocations, subsystemMoveTargets
@@ -159,7 +159,7 @@ import {
     CSS2DRenderer
 } from 'three/addons/renderers/CSS2DRenderer.js';
 import { installNumberFields } from './numberFields.mjs';
-import { formatDate, formatDateTime, formatNumber as localizedNumber, formatTime, joinList, t, translateTree } from '../i18n.mjs';
+import { formatDate, formatDateTime, formatList, formatNumber as localizedNumber, formatTime, joinList, t, translateTree } from '../i18n.mjs';
 
 // A comma typed in a number field is a decimal point, in every language (numberFields.mjs).
 installNumberFields(window);
@@ -168,21 +168,21 @@ installNumberFields(window);
 // before anything looks for their parts by id.
 // What is read a step late, kept until the model changes (cachedLateReads).
 let lateReadsCache = null;
-const relationshipPluginHint = 'A relationship provider an installed plugin contributes, pinned to that installed version so an update never changes the results silently. Its bindings and output key are named as the plugin documents them.';
+const relationshipPluginHint = t('cards.program.pluginHint');
 const termProgramSection = new ProgramSourceSection({
     container: document.querySelector('#termProviderSection'),
     ids: { code: 'termProviderCode', open: 'termOpenProviderEditor', pluginFields: 'termPluginProviderFields', pluginSelect: 'termPluginProvider', outputKey: 'termProviderOutputKey' },
-    pluginHint: relationshipPluginHint, outputPlaceholder: 'e.g. rateGradient'
+    pluginHint: relationshipPluginHint, outputPlaceholder: t('cards.program.forExample', { example: 'rateGradient' })
 });
 const edgeProgramSection = new ProgramSourceSection({
     container: document.querySelector('#editEdgeProviderSection'),
     ids: { code: 'editEdgeProviderCode', open: 'editOpenProviderEditor', pluginFields: 'editEdgePluginProviderFields', pluginSelect: 'editEdgePluginProvider', outputKey: 'editProviderOutputKey' },
-    pluginHint: relationshipPluginHint, outputPlaceholder: 'e.g. targetTemperatureGradient'
+    pluginHint: relationshipPluginHint, outputPlaceholder: t('cards.program.forExample', { example: 'targetTemperatureGradient' })
 });
 const groupProgramSection = new ProgramSourceSection({
     container: document.querySelector('#groupProviderSection'), bindingsClass: 'builderRows', bindingRows: true,
     ids: { code: 'groupProviderCode', open: 'groupOpenProviderEditor', pluginFields: 'groupPluginProviderFields', pluginSelect: 'groupPluginProvider', addBinding: 'groupAddProviderBinding', bindings: 'groupProviderBindingRows', outputKey: 'groupProviderOutputKey' },
-    bindingHint: 'Each binding exposes one state or parameter to the provider under a stable key.', pluginHint: 'A relationship provider an installed plugin contributes, pinned to that installed version, used by every relationship of the group.', outputPlaceholder: 'e.g. targetTemperatureGradient'
+    bindingHint: t('cards.program.bindingHint'), pluginHint: t('cards.program.groupPluginHint'), outputPlaceholder: t('cards.program.forExample', { example: 'targetTemperatureGradient' })
 });
 // A node's own program (its Program section): the same summary and Edit program.
 const nodeProgramSummary = new ProgramSummaryView({ container: document.querySelector('#nodeProgramSummary'), openId: 'editNodeProgramOpenEditor', bindsInPorts: true });
@@ -1523,7 +1523,7 @@ function subsystemPathName(subsystemId) {
         names.unshift(subsystem.name);
         id = subsystem.parentSubsystemId;
     }
-    return ['Model', ...names].join(' / ');
+    return [t('cards.subsystem.modelRoot'), ...names].join(' / ');
 }
 
 // The declared ports of an instance, by the project id of the state each names: `{ name, port, node, state }`. Read from
@@ -2479,7 +2479,7 @@ function boxTerminalColumn(box, side, terminals) {
         button.dataset.portKey = String(terminal.key);
         const text = side === 'left'
             ? inputTerminalText(terminal, { kind: box.kind, startText: boxTerminalStart(box, terminal) })
-            : { detail: shownUnit(terminal.unit) || 'output', tooltip: `${terminal.name}, an output of ${box.name}. Drag it to an input, a component's in port or a Konjugate Update to connect it.` };
+            : { detail: shownUnit(terminal.unit) || t('boxPorts.output'), tooltip: t('boxPorts.outputTooltip', { output: terminal.name, box: box.name }) };
         if (side === 'left' && (box.kind === 'fmu' ? !terminal.reads : !terminal.connected)) button.classList.add('unconnected');
         button.innerHTML = `<i aria-hidden="true">◆</i><span><strong>${escapeHtml(terminal.name)}${side === 'left' && shownUnit(terminal.unit) ? ` <em>${escapeHtml(shownUnit(terminal.unit))}</em>` : ''}</strong><small>${escapeHtml(text.detail)}</small></span>`;
         button.title = text.tooltip;
@@ -3302,7 +3302,7 @@ function changeNodeModel(node, mutate, describe = null) {
         const invalidSymbol = after.states.find((state) => !modelSymbolPattern.test(state.symbol));
         renderNodeEditorModel(node);
         $('#editNodeError').textContent = invalidSymbol
-            ? `"${invalidSymbol.symbol}" is not a valid symbol -- symbols must start with a lowercase letter and contain only letters and digits (e.g. "temperature", not "Temperature").`
+            ? t('cards.parameter.invalidSymbol', { symbol: invalidSymbol.symbol })
             : 'Each state needs its own unique symbol.';
         return;
     }
@@ -3401,7 +3401,7 @@ function ownParts(definition, state, equations) {
 
 // The line a state reads as, closed: its name, symbol, start value and unit.
 function stateSummaryText(state) {
-    return `${state.symbol} · starts at ${formatNumber(state.initialValue ?? 0)}${shownUnit(state.unit) ? ` ${shownUnit(state.unit)}` : ''}`;
+    return t('cards.node.state.summary', { symbol: state.symbol, start: `${formatNumber(state.initialValue ?? 0)}${shownUnit(state.unit) ? ` ${shownUnit(state.unit)}` : ''}` });
 }
 const formatNumber = (value) => (Number.isFinite(Number(value)) ? String(Number(value)) : String(value));
 
@@ -3413,20 +3413,21 @@ function stateOrderControl(node, state, equations) {
     const settles = nodeUpdates(definition, equations.explicit, liveSubsystems()).updates === 'settle';
     const element = document.createElement('span');
     element.className = 'stateOrder';
-    const valueCaption = settles ? 'its value, worked out within each step' : 'its value, set after each step';
+    const valueCaption = settles ? t('cards.node.kind.valueWithin') : t('cards.node.kind.valueAfter');
+    const kindTitle = kind === 'update' ? t('cards.node.kind.updateTitle', { settles: settles ? 'yes' : 'no' }) : t('cards.node.kind.rateTitle');
     element.innerHTML = `
-        <button type="button" class="stateKind" data-kind="${kind}" aria-expanded="false" title="${kind === 'update' ? `Its parts add up to ${valueCaption}` : 'Its parts add up to how fast it changes'}. Click to choose.">
+        <button type="button" class="stateKind" data-kind="${kind}" aria-expanded="false" title="${escapeHtml(kindTitle)}">
             <span class="stateKindMath">${latexMarkup(stateKindLatex(kind, state.symbol))}</span><span class="stateKindCaret" aria-hidden="true">▾</span>
         </button>
-        <div class="kindChooser" role="radiogroup" aria-label="The left side of ${escapeHtml(state.symbol)}'s equation" hidden>
+        <div class="kindChooser" role="radiogroup" aria-label="${escapeHtml(t('cards.node.kind.chooserLabel', { symbol: state.symbol }))}" hidden>
             <button type="button" class="kindOption" role="radio" data-kind="update" aria-checked="${kind === 'update'}">
-                <span class="kindOptionMath">${latexMarkup(stateKindLatex('update', state.symbol))}</span><small>${valueCaption}</small>
+                <span class="kindOptionMath">${latexMarkup(stateKindLatex('update', state.symbol))}</span><small>${escapeHtml(valueCaption)}</small>
             </button>
             <button type="button" class="kindOption" role="radio" data-kind="rate" aria-checked="${kind === 'rate'}">
-                <span class="kindOptionMath">${latexMarkup(stateKindLatex('rate', state.symbol))}</span><small>how fast it changes</small>
+                <span class="kindOptionMath">${latexMarkup(stateKindLatex('rate', state.symbol))}</span><small>${escapeHtml(t('cards.node.kind.howFast'))}</small>
             </button>
-            <button type="button" class="kindOption" role="radio" aria-checked="false" disabled data-unavailable title="Not yet: the engine runs first-order equations">
-                <span class="kindOptionMath">${latexMarkup(`\\frac{d^2${symbolLatex(state.symbol)}}{dt^2}=`)}</span><small>later: how its rate changes</small>
+            <button type="button" class="kindOption" role="radio" aria-checked="false" disabled data-unavailable title="${escapeHtml(t('cards.node.kind.notYet'))}">
+                <span class="kindOptionMath">${latexMarkup(`\\frac{d^2${symbolLatex(state.symbol)}}{dt^2}=`)}</span><small>${escapeHtml(t('cards.node.kind.later'))}</small>
             </button>
         </div>
     `;
@@ -3623,7 +3624,7 @@ function previewOwnPart(node, stateId, latex, editor) {
     const state = definition.states.find((candidate) => candidate.id === stateId);
     if (!state) return;
     beginEquationEditSession(`own:${definition.id}:${stateId}`, () => captureNodeModel(node), (snapshot) => applyNodeModel(node, snapshot),
-        () => cardEdit.changed(definition.title, `equation for ${cardEdit.stateName(state)}`));
+        () => cardEdit.changed(definition.title, cardEdit.equationFor(cardEdit.stateName(state))));
     const own = ownParts(definition, state, stateEquationContext()).equations;
     let term = own[0];
     if (!term) {
@@ -3694,14 +3695,16 @@ function renderNodeParameters(node) {
         return { term, state };
     });
     if (!groups.length) {
-        container.innerHTML = '<p class="emptyEditorState">This node has no own parts yet: type one into a state\'s equation, and its parameters are added here.</p>';
+        container.innerHTML = `<p class="emptyEditorState">${escapeHtml(t('cards.node.noOwnParts'))}</p>`;
     }
     for (const { term, state } of groups) {
         const group = document.createElement('div');
         group.className = 'ownParameterGroup';
         group.dataset.termId = String(term.id);
         group.dataset.symbol = state?.symbol ?? '';
-        group.innerHTML = `<h3><span>On ${escapeHtml(state ? state.label || state.symbol : 'no state')}${isProgramTerm(term) ? ` · its own program, ${escapeHtml(programLanguage(term.implementation.kind))}` : ''}</span><button class="addOwnParameter" type="button" title="Add a parameter">＋</button></h3><div class="termParameters"></div>`;
+        const onState = state ? t('cards.node.partOnState', { state: state.label || state.symbol }) : t('cards.node.partOnNoState');
+        const heading = isProgramTerm(term) ? t('cards.node.partOwnProgram', { part: onState, language: programLanguage(term.implementation.kind) }) : onState;
+        group.innerHTML = `<h3><span>${escapeHtml(heading)}</span><button class="addOwnParameter" type="button" title="${escapeHtml(t('cards.edge.editAddEdgeParameterTitle'))}">＋</button></h3><div class="termParameters"></div>`;
         $('.addOwnParameter', group).addEventListener('click', () => addOwnParameter(node, term.id));
         renderSourceTermParameters(node, term, $('.termParameters', group), error);
         container.appendChild(group);
@@ -3731,7 +3734,7 @@ function createOwnPluginPart(node, state) {
             id, state: state.symbol, expression: '', parameters: [],
             implementation: pluginOrProgram('plugin', null, [], { key: '', stateId: state.id }, definition.title)
         });
-    }, (after) => `Added a plugin part on ${cardEdit.stateName(state)} to ${after.title}`);
+    }, (after) => t('cards.node.undo.addedPluginPart', { state: cardEdit.stateName(state), node: after.title }));
     const term = definition.sourceTerms.find((candidate) => candidate.id === id);
     if (term) openSourceTermEditor(node, term);
 }
@@ -3754,11 +3757,8 @@ function renderStateLine(node, state, index, equations, names) {
     if (behind) {
         const mark = document.createElement('span');
         mark.className = 'stateBehind';
-        mark.textContent = behind.ring ? '· goes round a ring once a step'
-            : `· up to ${behind.steps} ${behind.steps === 1 ? 'step' : 'steps'} behind ${equations.late.stateName(behind.from)}`;
-        mark.title = behind.ring
-            ? 'It is in a ring of updates of which at least one reads the step before, so the ring goes round once a step rather than settling within it.'
-            : 'The longest chain of values read a step late that leads to it, from the state it starts at. Each late read is marked under the equation it is in.';
+        mark.textContent = behind.ring ? t('cards.node.behind.ring') : t('cards.node.behind.steps', { steps: behind.steps, from: equations.late.stateName(behind.from) });
+        mark.title = behind.ring ? t('cards.node.behind.ringTitle') : t('cards.node.behind.stepsTitle');
         summary.appendChild(mark);
     }
     const fields = stateFieldsRow(node, state, index);
@@ -3781,7 +3781,7 @@ function renderStateLine(node, state, index, equations, names) {
         const help = document.createElement('div');
         help.className = 'ownPartHelp';
         help.hidden = true;
-        help.innerHTML = '<div class="ownPartDiagnostics equationDiagnostics" role="status"></div><div class="referencePicker"><span>References</span><div class="ownPartReferences"></div></div>';
+        help.innerHTML = `<div class="ownPartDiagnostics equationDiagnostics" role="status"></div><div class="referencePicker"><span>${escapeHtml(t('cards.edge.references'))}</span><div class="ownPartReferences"></div></div>`;
         equation.appendChild(stateOrderControl(node, state, equations));
         const own = ownParts(definition, state, equations);
         const field = ownPartField(node, state, own.equations, help);
@@ -3803,8 +3803,8 @@ function renderStateLine(node, state, index, equations, names) {
             const plugin = document.createElement('button');
             plugin.type = 'button';
             plugin.className = 'ownPluginPart';
-            plugin.textContent = '{ } plugin';
-            plugin.title = 'Write this node\'s own part on this state with an installed plugin\'s provider';
+            plugin.textContent = t('cards.node.pluginPart');
+            plugin.title = t('cards.node.pluginPartTitle');
             plugin.addEventListener('click', () => createOwnPluginPart(node, state));
             equation.appendChild(plugin);
         }
@@ -3824,7 +3824,7 @@ function lateReadsLine(equations, state) {
     const line = document.createElement('div');
     line.className = 'lateReads';
     const label = document.createElement('span');
-    label.textContent = 'Read a step back:';
+    label.textContent = t('cards.node.readStepBack');
     line.appendChild(label);
     const seen = new Set();
     for (const read of late) {
@@ -3856,7 +3856,7 @@ function renderFoldedLine(node, states, startIndex, equations, names) {
     line.dataset.navigation = '';
     line.setAttribute('aria-expanded', String(isOpen()));
     const first = states[0];
-    line.innerHTML = `<span class="stateChevron" aria-hidden="true">▸</span> <strong>${escapeHtml(foldedName(states.map((state) => state.label || state.symbol)))}</strong> <span>· ${states.length > 1 ? 'stay' : 'stays'} at ${escapeHtml(formatNumber(first.initialValue ?? 0))}${first.unit ? ` ${escapeHtml(first.unit)}` : ''}</span>`;
+    line.innerHTML = `<span class="stateChevron" aria-hidden="true">▸</span> <strong>${escapeHtml(foldedName(states.map((state) => state.label || state.symbol)))}</strong> <span>${escapeHtml(t('cards.node.foldedStay', { count: states.length, value: `${formatNumber(first.initialValue ?? 0)}${first.unit ? ` ${first.unit}` : ''}` }))}</span>`;
     const inner = document.createElement('div');
     inner.className = 'stateFoldStates';
     inner.hidden = !isOpen();
@@ -3881,7 +3881,7 @@ function stateTermRow(entry, node, equations, index = 0) {
     row.className = 'stateTerm';
     // It only goes to the term's editor, so it stays on while results are open (the editor it opens is locked itself).
     row.dataset.navigation = '';
-    const nodeTitle = (nodeId) => equations.nodes.find((candidate) => candidate.id === nodeId)?.title ?? 'a node';
+    const nodeTitle = (nodeId) => equations.nodes.find((candidate) => candidate.id === nodeId)?.title ?? t('cards.node.term.aNode');
     let title = '';
     let detail = '';
     let math = '';
@@ -3890,23 +3890,22 @@ function stateTermRow(entry, node, equations, index = 0) {
         const term = node.userData.definition.sourceTerms.find((candidate) => candidate.id === entry.termId);
         const kind = term?.implementation?.kind ?? 'equation';
         row.classList.add('sourceTermOpen');
-        title = kind === 'cpp' ? 'C++ program' : kind === 'python' ? 'Python program' : kind === 'plugin' ? 'Plugin provider' : 'Own part';
-        detail = 'its own';
+        title = kind === 'cpp' ? t('cards.node.cProgram') : kind === 'python' ? t('cards.node.pythonProgram') : kind === 'plugin' ? t('cards.node.term.pluginProvider') : t('cards.sourceTerm.ownPart');
+        detail = t('cards.node.term.itsOwn');
         math = kind === 'equation' ? latexMarkup(termLatex(entry, equations)) : '';
         open = () => term && openSourceTermEditor(node, term);
     } else if (entry.type === 'relationship') {
         const edge = equations.edges.find((candidate) => candidate.id === entry.edgeId);
         const otherNodeId = entry.role === 'target' ? edge?.source : edge?.target;
-        title = edge?.title ?? 'Relationship';
-        detail = otherNodeId === node.userData.id ? '' : `from ${nodeTitle(otherNodeId)}`;
-        if (entry.reciprocal) detail = `${detail ? `${detail}, ` : ''}its other end`;
+        title = edge?.title ?? t('cards.edge.relationship');
+        detail = joinList([...(otherNodeId === node.userData.id ? [] : [t('cards.node.term.from', { node: nodeTitle(otherNodeId) })]), ...(entry.reciprocal ? [t('cards.node.term.otherEnd')] : [])]);
         const program = edge?.implementation?.kind;
         math = program && program !== 'equation' ? '' : latexMarkup(termLatex(entry, equations));
-        if (program && program !== 'equation') detail = `${detail ? `${detail} · ` : ''}${program === 'cpp' ? 'C++' : program === 'python' ? 'Python' : 'plugin'} program`;
+        if (program && program !== 'equation') detail = [detail, program === 'cpp' ? t('cards.node.term.cProgram') : program === 'python' ? t('cards.node.term.pythonProgram') : t('cards.node.term.pluginProgram')].filter(Boolean).join(' · ');
         open = () => edge && openRelationshipEditor(edge);
     } else {
-        title = 'Program';
-        detail = `its output ${entry.outputKey}`;
+        title = t('cards.node.program');
+        detail = t('cards.node.term.output', { output: entry.outputKey });
         open = () => $('#nodeProgramSection').scrollIntoView({ block: 'nearest' });
     }
     const sign = entry.reciprocal ? '−' : index ? '+' : '';
@@ -3914,7 +3913,7 @@ function stateTermRow(entry, node, equations, index = 0) {
     // Switched off, it is kept but does nothing in a run.
     if (entry.off) {
         row.classList.add('off');
-        detail = `${detail ? `${detail} · ` : ''}off`;
+        detail = [detail, t('cards.node.term.off')].filter(Boolean).join(' · ');
     }
     row.innerHTML = `
         <span class="stateTermSign">${sign}</span>
@@ -3977,7 +3976,7 @@ function setStateKind(node, stateId, kind) {
         sayKinds(nodes, equations.edges);
         const target = nodes.find((candidate) => candidate.id === node.userData.id)?.states.find((candidate) => candidate.id === stateId);
         if (target) target.kind = kind;
-    }, `Made ${cardEdit.stateName(state)} ${kind === 'update' ? 'an update' : 'a rate'}`);
+    }, kind === 'update' ? t('cards.node.undo.madeUpdate', { state: cardEdit.stateName(state) }) : t('cards.node.undo.madeRate', { state: cardEdit.stateName(state) }));
 }
 
 // The node's Updates setting, on its Numerics tab.
@@ -3986,9 +3985,9 @@ function renderNodeUpdatesSetting(definition, equations) {
     // The nearest that says decides (docs/proposals/updateTiming.md, change 2): the node, else the subsystem around it that
     // says, which is offered by name; the node can say otherwise inside it.
     const around = updatesDecidedBy(definition, liveSubsystems());
-    const aroundSays = around?.updates === 'settle' ? 'settle within the step' : 'once per step';
+    const aroundSettles = around?.updates === 'settle' ? 'settle' : 'once';
     $('#editNodeUpdatesAsSubsystem').hidden = !around || !equations.explicit;
-    $('#editNodeUpdatesAsSubsystem').textContent = around ? `As ${around.name} says (${aroundSays})` : 'As its subsystem says';
+    $('#editNodeUpdatesAsSubsystem').textContent = around ? t('cards.node.updates.asNamed', { subsystem: around.name, says: aroundSettles }) : t('cards.node.editNodeUpdatesAsSubsystem');
     $('#editNodeUpdates').value = decidedBy ? 'asSubsystem' : updates;
     $('#editNodeUpdates').toggleAttribute('data-unavailable', false);
     $('#editNodeUpdates').disabled = Boolean(activeResult);
@@ -3997,21 +3996,15 @@ function renderNodeUpdatesSetting(definition, equations) {
     // Following a subsystem it is in: said so, and the subsystem one click away, where it is changed.
     $('#editNodeUpdatesSetBy').hidden = !decidedBy;
     $('#editNodeUpdatesSetBy').dataset.subsystem = decidedBy ? String(decidedBy.id) : '';
-    $('#editNodeUpdatesSetBy').innerHTML = decidedBy ? `set by subsystem <small>${escapeHtml(decidedBy.name)} ›</small>` : '';
+    $('#editNodeUpdatesSetBy').innerHTML = decidedBy ? `${escapeHtml(t('cards.node.updates.setBySubsystem'))} <small>${escapeHtml(decidedBy.name)} ›</small>` : '';
     $('#editNodeUpdatesLimit').value = definition.updatesLimit ?? '';
     $('#editNodeUpdatesLimitField').hidden = updates !== 'settle';
-    const optedOut = equations.explicit && !decidedBy && around && around.updates !== updates
-        ? ` It says so itself, though ${around.name}, which it is in, says ${aroundSays}.` : '';
-    $('#editNodeUpdatesHint').textContent = setBy
-        ? `Its updates settle within the step because the subsystem ${setBy.name} settles those of every node in it that does not say otherwise. A chain of them, across its nodes, settles in one pass. Choose Once per step to have this node's go round once a step instead.`
-        : decidedBy
-        ? `Its updates are worked out once per step because the subsystem ${decidedBy.name} says so for every node in it that does not say otherwise: an update reading another reads it a step back, and a ring goes round once a step.`
-        : !equations.explicit
-        ? 'This model does not say which states are rates and which are updates, so every node\'s updates settle within the step, as before. Choosing once per step here makes it say them, without changing its numbers.'
-        : updates === 'settle'
-            ? 'The updates its equations and relationships set read each other as worked out in the same step: a chain of them settles in one pass, and a ring is worked out again and again until it settles, up to the number of sweeps below.'
-            : 'Each update is worked out once, after the step, from the values at its start: an update reading another reads it a step back, so their order never matters and a ring goes round once a step.';
-    if (optedOut) $('#editNodeUpdatesHint').textContent += optedOut;
+    const optedOut = equations.explicit && !decidedBy && around && around.updates !== updates;
+    $('#editNodeUpdatesHint').textContent = setBy ? t('cards.node.updates.hintSetBy', { subsystem: setBy.name })
+        : decidedBy ? t('cards.node.updates.hintDecidedBy', { subsystem: decidedBy.name })
+        : !equations.explicit ? t('cards.node.updates.hintNotSaid')
+        : updates === 'settle' ? t('cards.node.updates.hintSettle') : t('cards.node.updates.hintOnce');
+    if (optedOut) $('#editNodeUpdatesHint').textContent += ` ${t('cards.node.updates.hintOptedOut', { subsystem: around.name, says: aroundSettles })}`;
     // A node program in the current format that sets Updates chooses whether its values settle (docs/proposals/updateTiming.md,
     // change 1): a step after what they read, or settled with the Updates around them, whatever the node's own setting.
     const program = withProgramVersion(definition.implementation);
@@ -4027,10 +4020,8 @@ function renderNodeUpdatesSetting(definition, equations) {
     const implementation = definition.implementation;
     const fmu = implementation?.kind === 'fmi';
     $('#editNodeUpdatesProgramHint').textContent = !programSetsUpdates ? ''
-        : fmu ? 'Settling does not cover this node\'s FMU: it advances over the step from what it read at its start, so everything it reads, the rates and the time included, is a step late. An FMU cannot be made to settle within the step: to make the delay plain, put a Previous step (Component library) on the link into or out of it, or accept the delay.'
-            : implementation.providerApiVersion === 2
-                ? 'Settling does not cover this node\'s program while its values are a step after what they read: it works them out from the updates as they were at the start of the step (and the rates at its end), and they are set after the step\'s updates, so an update it reads is a step late, and an update reading its values is another step late. Choose Settle within the step for the program\'s values to have them settle with the updates around them.'
-                : 'Settling does not cover this node\'s program: in the older format, it advances over the step from what it read at its start, so everything it reads, the rates and the time included, is a step late. To have the calculation settle, convert it to the current format and write it as a relationship program: one node gathering its inputs, another holding its outputs.';
+        : fmu ? t('cards.node.updates.fmuNotSettled')
+            : implementation.providerApiVersion === 2 ? t('cards.node.updates.programStepAfter') : t('cards.node.updates.programOlderFormat');
 }
 
 
@@ -4041,16 +4032,16 @@ function stateFieldsRow(node, state, index) {
     row.className = 'editorStateRow';
     row.dataset.stateId = String(state.id);
     row.innerHTML = `
-        <span class="stateFieldHead" aria-hidden="true">Name</span><span class="stateFieldHead" aria-hidden="true">Symbol</span><span class="stateFieldHead" aria-hidden="true">Starts at</span><span class="stateFieldHead" aria-hidden="true">Unit</span><span></span><span></span><span></span><span></span>
-        <input data-field="name" value="${escapeHtml(state.label)}" aria-label="State name">
-        <input data-field="symbol" value="${escapeHtml(state.symbol)}" aria-label="State symbol">
-        <input data-field="value" type="number" value="${escapeHtml(state.initialValue ?? 0)}" aria-label="Initial value">
-        <input data-field="unit" value="${escapeHtml(state.unit ?? '')}" aria-label="Unit">
-        <button type="button" class="moveState" data-move="-1" title="Move up (${altKeyLabel}↑): earlier in the list, updated earlier by semi-implicit integration" aria-label="Move ${escapeHtml(state.symbol)} up" ${index === 0 ? 'disabled data-unavailable' : ''}>↑</button>
-        <button type="button" class="moveState" data-move="1" title="Move down (${altKeyLabel}↓)" aria-label="Move ${escapeHtml(state.symbol)} down" ${index === definition.states.length - 1 ? 'disabled data-unavailable' : ''}>↓</button>
-        <button type="button" class="tuneState" aria-pressed="${state.tuning ? 'true' : 'false'}" title="Fit the initial value: a tuning, a calibration or a live twin's refit finds it within bounds" aria-label="Fit the initial value of ${escapeHtml(state.symbol)}">◎</button>
-        <button type="button" class="removeState" title="Remove state">×</button>
-        ${state.tuning ? `<div class="editorStateTuning"><span>Initial value fitted between</span><input data-tuning-field="minimum" type="number" value="${escapeHtml(state.tuning.minimum)}" aria-label="Lowest initial value of ${escapeHtml(state.symbol)}"><span>and</span><input data-tuning-field="maximum" type="number" value="${escapeHtml(state.tuning.maximum)}" aria-label="Highest initial value of ${escapeHtml(state.symbol)}"></div>` : ''}
+        <span class="stateFieldHead" aria-hidden="true">${escapeHtml(t('common.name'))}</span><span class="stateFieldHead" aria-hidden="true">${escapeHtml(t('cards.node.state.symbol'))}</span><span class="stateFieldHead" aria-hidden="true">${escapeHtml(t('cards.node.state.startsAt'))}</span><span class="stateFieldHead" aria-hidden="true">${escapeHtml(t('cards.node.state.unit'))}</span><span></span><span></span><span></span><span></span>
+        <input data-field="name" value="${escapeHtml(state.label)}" aria-label="${escapeHtml(t('cards.node.state.nameLabel'))}">
+        <input data-field="symbol" value="${escapeHtml(state.symbol)}" aria-label="${escapeHtml(t('cards.node.state.symbolLabel'))}">
+        <input data-field="value" type="number" value="${escapeHtml(state.initialValue ?? 0)}" aria-label="${escapeHtml(t('cards.node.state.initialValueLabel'))}">
+        <input data-field="unit" value="${escapeHtml(state.unit ?? '')}" aria-label="${escapeHtml(t('cards.node.state.unit'))}">
+        <button type="button" class="moveState" data-move="-1" title="${escapeHtml(t('cards.node.state.moveUpTitle', { key: altKeyLabel }))}" aria-label="${escapeHtml(t('cards.node.state.moveUpLabel', { symbol: state.symbol }))}" ${index === 0 ? 'disabled data-unavailable' : ''}>↑</button>
+        <button type="button" class="moveState" data-move="1" title="${escapeHtml(t('cards.node.state.moveDownTitle', { key: altKeyLabel }))}" aria-label="${escapeHtml(t('cards.node.state.moveDownLabel', { symbol: state.symbol }))}" ${index === definition.states.length - 1 ? 'disabled data-unavailable' : ''}>↓</button>
+        <button type="button" class="tuneState" aria-pressed="${state.tuning ? 'true' : 'false'}" title="${escapeHtml(t('cards.node.state.fitTitle'))}" aria-label="${escapeHtml(t('cards.node.state.fitLabel', { symbol: state.symbol }))}">◎</button>
+        <button type="button" class="removeState" title="${escapeHtml(t('cards.node.state.remove'))}">×</button>
+        ${state.tuning ? `<div class="editorStateTuning"><span>${escapeHtml(t('cards.node.state.fittedBetween'))}</span><input data-tuning-field="minimum" type="number" value="${escapeHtml(state.tuning.minimum)}" aria-label="${escapeHtml(t('cards.node.state.lowestLabel', { symbol: state.symbol }))}"><span>${escapeHtml(t('cards.node.state.fittedAnd'))}</span><input data-tuning-field="maximum" type="number" value="${escapeHtml(state.tuning.maximum)}" aria-label="${escapeHtml(t('cards.node.state.highestLabel', { symbol: state.symbol }))}"></div>` : ''}
     `;
     $$('.moveState', row).forEach((button) => button.addEventListener('click', () => moveNodeState(node, state.id, Number(button.dataset.move))));
     row.addEventListener('keydown', (event) => {
@@ -4064,7 +4055,7 @@ function stateFieldsRow(node, state, index) {
         const target = snapshot.states.find((candidate) => candidate.id === state.id);
         if (target.tuning) delete target.tuning;
         else target.tuning = normalizedParameterTuning({ value: target.initialValue });
-    }, state.tuning ? `${cardEdit.stateName(state)}'s start value is no longer fitted` : `${cardEdit.stateName(state)}'s start value is now fitted`));
+    }, state.tuning ? t('cards.node.undo.startNotFitted', { state: cardEdit.stateName(state) }) : t('cards.node.undo.startFitted', { state: cardEdit.stateName(state) })));
     $$('[data-tuning-field]', row).forEach((input) => input.addEventListener('change', () => {
         const tuning = { ...state.tuning, [input.dataset.tuningField]: Number(input.value) };
         const error = parameterTuningError(Number(state.initialValue) || 0, tuning);
@@ -4074,7 +4065,7 @@ function stateFieldsRow(node, state, index) {
             return;
         }
         changeNodeModel(node, (snapshot) => { snapshot.states.find((candidate) => candidate.id === state.id).tuning = tuning; },
-            cardEdit.changedTo(cardEdit.stateName(state), 'fitting range', `${tuning.minimum} to ${tuning.maximum}`));
+            cardEdit.changedTo(cardEdit.stateName(state), 'fitting range', cardEdit.fittingRange(tuning)));
     }));
     $$('input[data-field]', row).forEach((input) => input.addEventListener('change', () => {
         changeNodeModel(node, (snapshot) => {
@@ -4103,7 +4094,7 @@ function stateFieldsRow(node, state, index) {
     const port = (projectComponentBlock?.ports ?? []).find((candidate) => candidate.stateId === state.id);
     const offer = document.createElement('label');
     offer.className = 'statePortField';
-    offer.innerHTML = `<span>Offer outside</span><select data-port-offer aria-label="Offer ${escapeHtml(state.symbol)} outside as a port of this model"><option value="">No</option><option value="in">As an in port</option><option value="out">As an out port</option><option value="both">As a port in and out</option></select>`;
+    offer.innerHTML = `<span>${escapeHtml(t('cards.node.state.offerOutside'))}</span><select data-port-offer aria-label="${escapeHtml(t('cards.node.state.offerLabel', { symbol: state.symbol }))}"><option value="">${escapeHtml(t('cards.node.state.offerNo'))}</option><option value="in">${escapeHtml(t('cards.node.state.offerIn'))}</option><option value="out">${escapeHtml(t('cards.node.state.offerOut'))}</option><option value="both">${escapeHtml(t('cards.node.state.offerBoth'))}</option></select>`;
     $('[data-port-offer]', offer).value = port ? port.direction ?? 'both' : '';
     $('[data-port-offer]', offer).addEventListener('change', (event) => offerStateOutside(state.id, event.target.value));
     row.appendChild(offer);
@@ -4132,7 +4123,7 @@ function renderNodeEditorModel(node) {
     renderNodeTolerances(node, definition, configuration);
     const stateContainer = $('#nodeEditorStates');
     stateContainer.replaceChildren();
-    if (!definition.states.length) stateContainer.innerHTML = '<p class="emptyEditorState">No states defined</p>';
+    if (!definition.states.length) stateContainer.innerHTML = `<p class="emptyEditorState">${escapeHtml(t('cards.node.noStates'))}</p>`;
     const equations = stateEquationContext();
     // What is read a step late, said on the states' lines and under their equations (docs/proposals/updateTiming.md, change 4),
     // worked out again only once the model has changed (cachedLateReads).
@@ -4161,7 +4152,7 @@ function renderNodeEditorModel(node) {
     strayContainer.replaceChildren();
     if (stray.length) {
         const heading = document.createElement('h3');
-        heading.textContent = 'Terms reaching no state';
+        heading.textContent = t('cards.node.strayTerms');
         strayContainer.appendChild(heading);
         stray.forEach((term) => strayContainer.appendChild(stateTermRow({ type: 'sourceTerm', nodeId: definition.id, termId: term.id }, node, equations)));
     }
@@ -4222,8 +4213,8 @@ function renderNodeProgram(node) {
     $('#editAddNodeProgramOutput').hidden = isFmu;
     // An FMU's rows are its parameters and inputs, and its outputs, each a state of the node (stage 3 of
     // docs/proposals/fmuImportWorkflow.md).
-    $('#editAddNodeProgramInput').closest('h3').firstChild.textContent = isFmu ? 'Parameters and inputs ' : 'Inputs ';
-    $('#editAddNodeProgramOutput').closest('h3').firstChild.textContent = isFmu ? 'Outputs, each a state of this node ' : 'Outputs ';
+    $('#editAddNodeProgramInput').closest('h3').firstChild.textContent = `${isFmu ? t('cards.node.fmuParametersAndInputs') : t('cards.node.inputs')} `;
+    $('#editAddNodeProgramOutput').closest('h3').firstChild.textContent = `${isFmu ? t('cards.node.fmuOutputs') : t('cards.node.outputs')} `;
     const fmuPorts = isFmu ? fmuPortsFor(implementation) : null;
     if (!isFmu) nodeProgramSummary.render({ kind, source: implementation.source ?? '', ...nodeProgramBindingsSummary(node), record: programRecord(kind, implementation.source ?? '') });
     if (isFmu) renderNodeProgramFmus(node);
@@ -4262,7 +4253,7 @@ function renderNodeProgram(node) {
     const inputRows = isFmu && fmuPorts
         ? fmuInputRows(fmuPorts.inputs, implementation.bindings)
         : (implementation.bindings ?? []).map((binding, index) => ({ key: binding.key, binding, index }));
-    if (!inputRows.length) inputs.innerHTML = '<p class="emptyEditorState">No inputs</p>';
+    if (!inputRows.length) inputs.innerHTML = `<p class="emptyEditorState">${escapeHtml(t('cards.node.noInputs'))}</p>`;
     inputRows.forEach(({ binding, index }) => {
         const inputName = fmuPorts?.inputs?.find((candidate) => candidate.key === binding.key)?.name ?? binding.key;
         const bindInput = (entry, describe) => changeNodeModel(node, (snapshot) => { snapshot.implementation.bindings = bindPort(snapshot.implementation.bindings, binding.key, entry, index); }, describe);
@@ -4272,11 +4263,11 @@ function renderNodeProgram(node) {
         const port = fmuPorts?.inputs?.find((candidate) => candidate.key === binding.key) ?? null;
         const reads = document.createElement('select');
         reads.dataset.field = 'reads';
-        reads.setAttribute('aria-label', `What input ${binding.key} reads`);
+        reads.setAttribute('aria-label', t('cards.node.program.readsLabel', { input: binding.key }));
         // An FMU's input that reads nothing keeps the FMU's own start value (docs/proposals/fmuImportWorkflow.md, stage 2), and
         // one given a value in the file keeps that; a program's input must read something.
-        reads.add(new Option(isFmu ? `The FMU's own start value${Number.isFinite(port?.start) ? `, ${fmuValueText(port.start, port.unit)}` : ''}` : 'Choose…', ''));
-        if (isFmu) reads.add(new Option('A value of its own…', 'value'));
+        reads.add(new Option(!isFmu ? t('cards.node.program.choose') : Number.isFinite(port?.start) ? t('cards.node.program.fmuStartValueIs', { value: fmuValueText(port.start, port.unit) }) : t('cards.node.program.fmuStartValue'), ''));
+        if (isFmu) reads.add(new Option(t('cards.node.program.valueOfItsOwn'), 'value'));
         // Connect to…: what it can read, grouped by whose it is, each with its unit (stage 5 of docs/proposals/fmuImportWorkflow.md).
         const groups = new Map();
         candidates.forEach((candidate) => {
@@ -4292,20 +4283,20 @@ function renderNodeProgram(node) {
         reads.addEventListener('change', () => {
             if (isFmu && reads.value === 'value') {
                 const value = Number.isFinite(port?.start) ? port.start : 0;
-                bindInput({ kind: 'value', value }, `${definition.title}'s input ${inputName} now takes a value of its own, ${value}`);
+                bindInput({ kind: 'value', value }, t('cards.node.undo.inputValue', { node: definition.title, input: inputName, value: String(value) }));
                 return;
             }
             if (isFmu && !reads.value) {
-                bindInput({ kind: 'state', stateId: null }, `${definition.title}'s input ${inputName} now keeps the FMU's own start value`);
+                bindInput({ kind: 'state', stateId: null }, t('cards.node.undo.inputFmuStart', { node: definition.title, input: inputName }));
                 return;
             }
             const candidate = candidates.find((item) => item.value === reads.value);
             if (!candidate) return;
-            bindInput(candidate.binding, `${definition.title}'s input ${inputName} now reads ${reads.selectedOptions[0]?.textContent ?? 'it'}`);
+            bindInput(candidate.binding, t('cards.node.undo.inputReads', { node: definition.title, input: inputName, source: reads.selectedOptions[0]?.textContent ?? '' }));
         });
         if (isFmu) {
             // The FMU's own name for it, its role, unit and description; a value typed in place; Share for a project parameter.
-            const name = keyInput(port?.name ?? binding.key, 'Input key', () => {});
+            const name = keyInput(port?.name ?? binding.key, t('cards.node.program.inputKey'), () => {});
             name.title = port ? [port.name, fmuPortRole(port), port.unit, fmuPortHint(port)].filter(Boolean).join(' · ') : binding.key;
             const about = document.createElement('small');
             about.className = 'fmuPortAbout';
@@ -4316,14 +4307,14 @@ function renderNodeProgram(node) {
             value.dataset.field = 'value';
             value.hidden = binding.kind !== 'value';
             value.value = binding.kind === 'value' ? String(binding.value) : '';
-            value.setAttribute('aria-label', `The value given to ${port?.name ?? binding.key}`);
+            value.setAttribute('aria-label', t('cards.node.program.valueLabel', { input: port?.name ?? binding.key }));
             value.disabled = Boolean(activeResult);
             value.addEventListener('change', () => {
                 const number = Number(value.value);
                 if (value.value.trim() === '' || !Number.isFinite(number)) {
                     // Not a number: the field shows the value still used, and says so.
                     value.value = binding.kind === 'value' ? String(binding.value) : '';
-                    $('#statusText').textContent = `${port?.name ?? binding.key} keeps ${value.value || 'its value'}: give it a number.`;
+                    $('#statusText').textContent = value.value ? t('cards.node.program.keepsValue', { input: port?.name ?? binding.key, value: value.value }) : t('cards.node.program.keepsItsValue', { input: port?.name ?? binding.key });
                     return;
                 }
                 bindInput({ kind: 'value', value: number }, cardEdit.changedTo(inputName, 'value', number));
@@ -4332,8 +4323,8 @@ function renderNodeProgram(node) {
             share.type = 'button';
             share.className = 'fmuPortShare';
             share.dataset.field = 'share';
-            share.textContent = 'Share';
-            share.title = 'Make it a shared parameter of the project: it can then be made live, fitted by Parameter tuning, and read by other nodes.';
+            share.textContent = t('cards.node.program.share');
+            share.title = t('cards.node.program.shareTitle');
             share.hidden = binding.kind === 'parameter' && binding.sharedParameterId !== undefined && binding.sharedParameterId !== null;
             share.disabled = Boolean(activeResult);
             share.addEventListener('click', () => changeNodeModel(node, (snapshot) => {
@@ -4344,19 +4335,19 @@ function renderNodeProgram(node) {
                 const created = { id: allocateModelEntityId(), name: port?.name ?? binding.key, symbol, value: start, unit: port?.unit ?? '', mode: 'constant' };
                 snapshot.sharedParameters.push(created);
                 snapshot.implementation.bindings = bindPort(snapshot.implementation.bindings, binding.key, { kind: 'parameter', sharedParameterId: created.id }, index);
-            }, (after) => `Shared ${inputName} as the project parameter ${after.sharedParameters.at(-1).symbol}`));
+            }, (after) => t('cards.node.undo.shared', { input: inputName, symbol: after.sharedParameters.at(-1).symbol })));
             const connection = document.createElement('small');
             connection.className = 'fmuPortConnection';
             connection.textContent = fmuConnectionNotes(binding, port, definition, nodes).join(' ');
             row.append(name, reads, value, share, about, connection, rowError(errors.inputs[index] ?? []));
         } else {
             row.append(
-                keyInput(binding.key, 'Input key', (key) => changeNodeModel(node, (snapshot) => {
+                keyInput(binding.key, t('cards.node.program.inputKey'), (key) => changeNodeModel(node, (snapshot) => {
                     const entry = snapshot.implementation.bindings?.[entryIndexByKey(snapshot.implementation.bindings, binding.key, index)];
                     if (entry) entry.key = key;
                 }, cardEdit.renamed('input', binding.key, key))),
                 reads,
-                removeButton('Remove this input', () => changeNodeModel(node, (snapshot) => { snapshot.implementation.bindings = bindPort(snapshot.implementation.bindings, binding.key, null, index); },
+                removeButton(t('cards.node.program.removeInput'), () => changeNodeModel(node, (snapshot) => { snapshot.implementation.bindings = bindPort(snapshot.implementation.bindings, binding.key, null, index); },
                     cardEdit.removed('input', binding.key, definition.title))),
                 rowError(errors.inputs[index] ?? [])
             );
@@ -4366,7 +4357,7 @@ function renderNodeProgram(node) {
 
     const outputs = $('#nodeProgramOutputs');
     outputs.replaceChildren();
-    if (!(implementation.outputs ?? []).length) outputs.innerHTML = '<p class="emptyEditorState">No outputs</p>';
+    if (!(implementation.outputs ?? []).length) outputs.innerHTML = `<p class="emptyEditorState">${escapeHtml(t('cards.node.noOutputs'))}</p>`;
     (implementation.outputs ?? []).forEach((output, index) => {
         // Written by its key, as the inputs are.
         const changeOutput = (change, describe) => changeNodeModel(node, (snapshot) => {
@@ -4379,21 +4370,19 @@ function renderNodeProgram(node) {
         const outputPort = fmuPorts?.outputs?.find((candidate) => candidate.key === output.key) ?? null;
         const state = document.createElement('select');
         state.dataset.field = 'state';
-        state.setAttribute('aria-label', `State output ${output.key} changes`);
-        state.add(new Option('Choose…', ''));
+        state.setAttribute('aria-label', t('cards.node.program.outputStateLabel', { output: output.key }));
+        state.add(new Option(t('cards.node.program.choose'), ''));
         definition.states.forEach((candidate) => state.add(new Option(`this.${candidate.symbol}`, String(candidate.id))));
         state.value = output.stateId === null || output.stateId === undefined ? '' : String(output.stateId);
         state.addEventListener('change', () => {
             if (!state.value) return;
-            changeOutput((entry) => { entry.stateId = Number(state.value); }, `${definition.title}'s output ${output.key} now changes ${state.selectedOptions[0]?.textContent ?? 'its state'}`);
+            changeOutput((entry) => { entry.stateId = Number(state.value); }, t('cards.node.undo.outputChanges', { node: definition.title, output: output.key, state: state.selectedOptions[0]?.textContent ?? '' }));
         });
         const setsLabel = document.createElement('label');
         setsLabel.className = 'nodeProgramSets';
         // Worded by the state's order (docs/proposals/unifiedEntityEditors.md): checked, the output is x; unchecked, it adds to dx/dt.
         const chosen = definition.states.find((candidate) => candidate.id === output.stateId);
-        setsLabel.title = chosen
-            ? `Checked, the output is ${chosen.symbol}; unchecked, it is added to d${chosen.symbol}/dt.`
-            : 'Checked, the output is its state\'s value; unchecked, it is added to the state\'s rate.';
+        setsLabel.title = chosen ? t('cards.node.program.setsTitle', { symbol: chosen.symbol }) : t('cards.node.program.setsTitleNoState');
         const sets = document.createElement('input');
         sets.type = 'checkbox';
         sets.dataset.field = 'setsValue';
@@ -4404,25 +4393,24 @@ function renderNodeProgram(node) {
         sets.addEventListener('change', () => changeOutput((entry) => {
             if (sets.checked) entry.setsValue = true;
             else delete entry.setsValue;
-        }, chosen ? `${definition.title}'s output ${output.key} now ${sets.checked ? `sets ${chosen.symbol}` : `adds to d${chosen.symbol}/dt`}`
-            : `${definition.title}'s output ${output.key} now ${sets.checked ? 'sets its state' : 'adds to its state\'s rate'}`));
-        setsLabel.append(sets, document.createTextNode(chosen ? ` sets ${chosen.symbol}, rather than adding to d${chosen.symbol}/dt` : ' sets its state, rather than adding to its rate'));
+        }, t('cards.node.undo.outputSets', { node: definition.title, output: output.key, sets: sets.checked ? 'yes' : 'no', symbol: chosen?.symbol ?? '', chosen: chosen ? 'yes' : 'no' })));
+        setsLabel.append(sets, document.createTextNode(` ${chosen ? t('cards.node.program.sets', { symbol: chosen.symbol }) : t('cards.node.program.setsNoState')}`));
         // An FMU's output always sets its state (it reports values), so the choice is not offered.
         setsLabel.hidden = isFmu;
-        const outputName = keyInput(isFmu ? outputPort?.name ?? output.key : output.key, 'Output key', (key) => changeOutput((entry) => { entry.key = key; }, cardEdit.renamed('output', output.key, key)));
+        const outputName = keyInput(isFmu ? outputPort?.name ?? output.key : output.key, t('cards.node.program.outputKey'), (key) => changeOutput((entry) => { entry.key = key; }, cardEdit.renamed('output', output.key, key)));
         if (isFmu && outputPort) outputName.title = [outputPort.name, outputPort.unit, outputPort.description].filter(Boolean).join(' · ');
         row.append(
             outputName,
             state,
             setsLabel,
-            removeButton('Remove this output', () => changeOutput((entry, snapshot) => { snapshot.implementation.outputs.splice(snapshot.implementation.outputs.indexOf(entry), 1); },
+            removeButton(t('cards.node.program.removeOutput'), () => changeOutput((entry, snapshot) => { snapshot.implementation.outputs.splice(snapshot.implementation.outputs.indexOf(entry), 1); },
                 cardEdit.removed('output', output.key, definition.title))),
             rowError(errors.outputs[index] ?? [])
         );
         outputs.appendChild(row);
     });
     // The engine integrates a node with a program explicitly (nodeIntegrationInvalid).
-    if (definition.integration === 'semiImplicit' || definition.integration === 'verlet') errors.errors.push('A node with a program is integrated explicitly: set Integration to Explicit Euler on the Numerics tab.');
+    if (definition.integration === 'semiImplicit' || definition.integration === 'verlet') errors.errors.push(t('cards.node.program.explicitOnly'));
     $('#nodeProgramError').textContent = errors.errors.join(' ');
 }
 
@@ -4432,12 +4420,12 @@ async function renderNodeProgramFmus(node) {
     const fmus = installedFmus ?? await refreshInstalledFmus();
     // FMUs come into a model through Add › FMU… or a .fmu dropped on the canvas (the single FMU workflow), never Extensions; the web
     // edition runs none.
-    const empty = fmusRunHere() ? 'No FMU in your library: add one with Add › FMU…' : 'FMUs run in the desktop app';
-    select.replaceChildren(new Option(fmus.length ? 'Choose an installed FMU…' : empty, ''));
+    const empty = fmusRunHere() ? t('cards.node.fmu.noneInLibrary') : t('cards.node.fmu.desktopOnly');
+    select.replaceChildren(new Option(fmus.length ? t('cards.node.fmu.choose') : empty, ''));
     fmus.forEach((fmu) => select.add(new Option(`${fmu.name} ${fmu.version}`, JSON.stringify([fmu.packageId, fmu.version]))));
     const current = implementation?.fmuId ? JSON.stringify([implementation.fmuId, implementation.fmuVersion]) : '';
     if (current && ![...select.options].some((option) => option.value === current)) {
-        select.add(new Option(`${implementation.fmuId} ${implementation.fmuVersion} (not installed here)`, current));
+        select.add(new Option(t('cards.node.fmu.notInstalled', { fmu: `${implementation.fmuId} ${implementation.fmuVersion}` }), current));
     }
     select.value = current;
     // Known only once a lookup gave the ports: one that failed before (the project's FMU still being installed) is not.
@@ -4447,14 +4435,14 @@ async function renderNodeProgramFmus(node) {
     await showFmuNotes(ports);
     const aboutLines = fmuAboutLines(ports && !ports.error ? ports.about : null);
     // Which copy of the library it runs: another build that kept its ID is kept beside it under another version (FMI review #1).
-    if (aboutLines.length && implementation?.fmuVersion) aboutLines.push(`In your library as version ${implementation.fmuVersion}`);
+    if (aboutLines.length && implementation?.fmuVersion) aboutLines.push(t('cards.node.fmu.libraryVersion', { version: implementation.fmuVersion }));
     $('#nodeProgramFmuAbout').hidden = !aboutLines.length;
     // Build from its sources, or Rebuild, when it carries buildable sources and runs here only from a build (stage 3).
     const about = ports && !ports.error ? ports.about : null;
     // With a binary of its own, it can still be built from its sources on request and run in its place (stage 5).
     const buildable = Boolean(about?.build && !about.build.problems?.length);
     $('#nodeProgramFmuBuildActions').hidden = !buildable;
-    $('#nodeProgramFmuBuild').textContent = about?.built ? 'Rebuild' : 'Build from its sources';
+    $('#nodeProgramFmuBuild').textContent = about?.built ? t('cards.node.fmu.rebuild') : t('cards.node.nodeProgramFmuBuild');
     $('#nodeProgramFmuBuildLog').hidden = !about?.buildKept;
     $('#nodeProgramFmuUseOwn').hidden = !(about?.built && about.hasOwnBinary);
     $('#nodeProgramFmuSaveWithBinary').hidden = !about?.buildKept;
@@ -4484,7 +4472,7 @@ $('#nodeProgramFmuUseOwn').addEventListener('click', async () => {
     const target = fmuCardBuildTarget;
     await window.extensions.useOwnFmuBinary?.(target.archiveSha256);
     rememberFmuPorts(`${target.guid}@${target.version}`, await window.extensions.fmuPorts(target.guid, target.version));
-    $('#statusText').textContent = `${target.name} runs its own binary again; its build is kept`;
+    $('#statusText').textContent = t('cards.node.fmu.runsOwnBinary', { fmu: target.name });
     if (selectedNode) renderNodeProgram(selectedNode);
     scheduleEngineValidation();
 });
@@ -4493,13 +4481,13 @@ $('#nodeProgramFmuSaveWithBinary').addEventListener('click', async () => {
     const saved = await window.extensions.saveFmuWithBinary?.(fmuCardBuildTarget.guid, fmuCardBuildTarget.version);
     if (!saved) return;
     if (saved.error) showFmuBuildFailure({ name: fmuCardBuildTarget.name, message: saved.error });
-    else $('#statusText').textContent = `Saved ${saved.fileName}, with this computer's binary in binaries/${saved.directory}: this project still keeps the FMU as it came`;
+    else $('#statusText').textContent = t('cards.node.fmu.savedWithBinary', { file: saved.fileName, directory: `binaries/${saved.directory}` });
 });
 $('#nodeProgramFmuBuildLog').addEventListener('click', async () => {
     if (!fmuCardBuildTarget) return;
     const log = await window.extensions.fmuBuildLog?.(fmuCardBuildTarget.archiveSha256);
-    fmuBuildNoticeStart(fmuCardBuildTarget.name, `How ${fmuCardBuildTarget.name} was built here`);
-    $('#fmuBuildNoticeLog').textContent = log ?? 'No build log is kept for it.';
+    fmuBuildNoticeStart(fmuCardBuildTarget.name, t('cards.node.fmu.howBuilt', { fmu: fmuCardBuildTarget.name }));
+    $('#fmuBuildNoticeLog').textContent = log ?? t('cards.node.fmu.noBuildLog');
     $('#fmuBuildNoticeLog').hidden = false;
 });
 
@@ -4515,10 +4503,10 @@ function renderFmuKeep(node, ports) {
     const kept = fmuKeptInProject(implementation);
     const over = Number.isFinite(size) && size > fmuKeepLimitBytes;
     $('#nodeProgramFmuKeepText').textContent = kept
-        ? `Kept in this project's file${fmuSizeText(size) ? ` (${fmuSizeText(size)})` : ''}, so the project runs on another computer.`
-        : `Linked to this computer's library: elsewhere the project needs the FMU installed to run${over ? ` (it is ${fmuSizeText(size)}, over the ${fmuSizeText(fmuKeepLimitBytes)} kept by default)` : ''}.`;
+        ? (fmuSizeText(size) ? t('cards.node.fmu.keptSized', { size: fmuSizeText(size) }) : t('cards.node.fmu.kept'))
+        : over ? t('cards.node.fmu.linkedOver', { size: fmuSizeText(size), limit: fmuSizeText(fmuKeepLimitBytes) }) : t('cards.node.fmu.linked');
     const toggle = $('#nodeProgramFmuKeepToggle');
-    toggle.textContent = kept ? 'Link to the library instead' : 'Keep it in the project';
+    toggle.textContent = kept ? t('cards.node.fmu.linkInstead') : t('cards.node.fmu.keepInProject');
     toggle.hidden = !kept && !ports?.about?.archiveSha256;
     toggle.disabled = Boolean(activeResult);
     $('#nodeProgramFmuReplace').disabled = Boolean(activeResult);
@@ -4534,7 +4522,7 @@ $('#nodeProgramFmuKeepToggle').addEventListener('click', () => {
             delete snapshot.implementation.fmuLink;
             if (ports?.about?.archiveSha256) snapshot.implementation.fmuSha256 = ports.about.archiveSha256;
         }
-    }, (after) => (after.implementation.fmuLink ? `${after.title}'s FMU is now linked, not kept in the project` : `${after.title}'s FMU is now kept in the project`));
+    }, (after) => (after.implementation.fmuLink ? t('cards.node.undo.fmuLinked', { node: after.title }) : t('cards.node.undo.fmuKept', { node: after.title })));
     renderFmuKeep(node, ports);
 });
 $('#nodeProgramFmuReplace').addEventListener('click', async () => {
@@ -4543,12 +4531,12 @@ $('#nodeProgramFmuReplace').addEventListener('click', async () => {
     const added = await window.extensions.addFmu?.();
     if (!added) return;
     if (added.error) {
-        showFmuNotice('The FMU was not replaced.', [added.error], { desktopOnly: Boolean(added.desktopOnly) });
+        showFmuNotice(t('cards.node.fmu.notReplaced'), [added.error], { desktopOnly: Boolean(added.desktopOnly) });
         return;
     }
     installedFmus = null;
     await useFmuForNode(node, added.guid, added.version);
-    $('#statusText').textContent = `Replaced with ${added.name}${fmuBesideNote(added)}`;
+    $('#statusText').textContent = `${t('cards.node.fmu.replaced', { fmu: added.name })}${fmuBesideNote(added)}`;
 });
 
 // Which of the FMU's binaries runs here, and what about its ports the person wiring it should know (fmuPortNotes).
@@ -4563,7 +4551,7 @@ async function showFmuNotes(ports) {
 async function useFmuForNode(node, guid, version) {
     const ports = await window.extensions.fmuPorts(guid, version);
     if (!ports || ports.error) {
-        $('#nodeProgramError').textContent = ports?.error ?? 'The FMU could not be read.';
+        $('#nodeProgramError').textContent = ports?.error ?? t('cards.node.fmu.unreadable');
         return;
     }
     rememberFmuPorts(`${guid}@${version}`, ports);
@@ -4595,30 +4583,30 @@ function renderNodeParts(node) {
     const parts = definition.appearanceParts ?? [];
     const container = $('#nodeParts');
     container.replaceChildren();
-    if (!parts.length) container.innerHTML = '<p class="emptyEditorState">No parts</p>';
+    if (!parts.length) container.innerHTML = `<p class="emptyEditorState">${escapeHtml(t('cards.node.parts.none'))}</p>`;
     const problems = partProblems(parts, definition.states.map((state) => state.symbol));
     parts.forEach((part, index) => {
         const row = document.createElement('div');
         row.className = 'nodePartRow';
         row.dataset.index = String(index);
-        const partName = `${definition.title} part ${index + 1}`;
+        const partName = t('cards.node.parts.name', { node: definition.title, number: index + 1 });
         const prefix = document.createElement('input');
         prefix.dataset.field = 'prefix';
         prefix.value = part.prefix ?? '';
-        prefix.placeholder = 'no prefix';
+        prefix.placeholder = t('cards.node.parts.noPrefix');
         prefix.spellcheck = false;
-        prefix.setAttribute('aria-label', 'Prefix of the states that place this part');
+        prefix.setAttribute('aria-label', t('cards.node.parts.prefixLabel'));
         prefix.addEventListener('change', () => changeNodeModel(node, (snapshot) => { snapshot.appearanceParts[index].prefix = prefix.value.trim(); },
             cardEdit.changedTo(partName, 'prefix', prefix.value.trim())));
         const color = document.createElement('input');
         color.type = 'color';
         color.dataset.field = 'color';
         color.value = /^#[0-9a-f]{6}$/i.test(part.color ?? '') ? part.color : '#888888';
-        color.setAttribute('aria-label', 'Colour of this part');
+        color.setAttribute('aria-label', t('cards.node.parts.colourLabel'));
         color.addEventListener('change', () => changeNodeModel(node, (snapshot) => { snapshot.appearanceParts[index].color = color.value; }, cardEdit.changed(partName, 'colour')));
         const mesh = document.createElement('label');
         mesh.className = 'partMesh';
-        mesh.title = 'Replace this part\'s mesh with an STL or STEP file';
+        mesh.title = t('cards.node.parts.replaceMesh');
         const file = document.createElement('input');
         file.type = 'file';
         file.accept = '.stl,.step,.stp';
@@ -4627,16 +4615,16 @@ function renderNodeParts(node) {
             if (!chosen) return;
             try {
                 const replacement = await partMeshFromFile(chosen);
-                changeNodeModel(node, (snapshot) => { snapshot.appearanceParts[index].mesh = replacement; }, `Replaced ${partName}'s mesh with ${chosen.name}`);
+                changeNodeModel(node, (snapshot) => { snapshot.appearanceParts[index].mesh = replacement; }, t('cards.node.undo.replacedMesh', { part: partName, file: chosen.name }));
             } catch (error) {
                 $('.nodePartProblem', row).textContent = error.message;
             }
         });
-        mesh.append(file, document.createTextNode(`${triangleCount(part.mesh)} triangles ↥`));
+        mesh.append(file, document.createTextNode(`${t('cards.node.parts.triangles', { count: triangleCount(part.mesh) })} ↥`));
         const remove = document.createElement('button');
         remove.type = 'button';
         remove.textContent = '×';
-        remove.title = 'Remove this part';
+        remove.title = t('cards.node.parts.remove');
         remove.addEventListener('click', () => changeNodeModel(node, (snapshot) => { snapshot.appearanceParts.splice(index, 1); }, cardEdit.removed('part', index + 1, definition.title)));
         const problem = document.createElement('div');
         problem.className = 'nodePartProblem';
@@ -4656,13 +4644,13 @@ async function partMeshFromFile(file) {
     let scale = Number($('#editNodePartUnit').value) || 0.001;
     if (extension === 'stl') geometry = new STLLoader().parse(buffer);
     else if (extension === 'step' || extension === 'stp') {
-        if (!window.occtimportjs) throw new Error('The STEP importer is unavailable.');
+        if (!window.occtimportjs) throw new Error(t('cards.node.parts.noStepImporter'));
         const occt = await window.occtimportjs();
         geometry = geometryFromStepResult(occt.ReadStepFile(new Uint8Array(buffer), {
             linearUnit: 'millimeter', linearDeflectionType: 'bounding_box_ratio', linearDeflection: 0.001, angularDeflection: 0.5
         }));
         scale = 0.001;
-    } else throw new Error('Choose an STL, STEP, or STP file.');
+    } else throw new Error(t('cards.node.parts.chooseFile'));
     try {
         return meshFromArrays(geometry.attributes.position.array, geometry.attributes.normal?.array ?? null, geometry.index?.array ?? null, scale);
     } finally {
@@ -4682,7 +4670,7 @@ $('#editAddNodePart').addEventListener('change', async (event) => {
             let prefix = taken.has('') ? 'part' : '';
             for (let index = 2; taken.has(prefix); index += 1) prefix = `part${index}`;
             parts.push({ prefix, mesh, color: '#888888' });
-        }, (after) => cardEdit.added('part', `${after.appearanceParts.length} from ${file.name}`, after.title));
+        }, (after) => cardEdit.added('part', cardEdit.partFromFile(after.appearanceParts.length, file.name), after.title));
     } catch (error) {
         $('#editGeometryStatus').textContent = error.message;
     } finally {
@@ -4748,7 +4736,7 @@ function sourceTermReferenceValue(reference) {
 function renderSourceTermParameters(node, term, container = $('#termParameters'), error = $('#termParameterError')) {
     container.replaceChildren();
     error.textContent = '';
-    if (!(term.parameters ?? []).length) container.innerHTML = '<p class="emptyEditorState">No parameters defined</p>';
+    if (!(term.parameters ?? []).length) container.innerHTML = `<p class="emptyEditorState">${escapeHtml(t('cards.parameter.none'))}</p>`;
     (term.parameters ?? []).forEach((ownParameter) => {
         // Same linked-row behavior as the edge editor: value, unit, mode and slider range come from
         // (and are edited on) the shared definition; name and symbol stay local.
@@ -4761,25 +4749,25 @@ function renderSourceTermParameters(node, term, container = $('#termParameters')
         row.className = 'editorParameterRow';
         row.dataset.parameterId = String(parameter.id);
         row.innerHTML = `
-            <label class="parameterField"><span>Name</span><input data-field="name" value="${escapeHtml(parameter.name)}"></label>
-            <label class="parameterField"><span>Symbol</span><input data-field="symbol" value="${escapeHtml(parameter.symbol)}"></label>
-            <label class="parameterField"><span>Initial value</span><input data-field="value" type="number" value="${escapeHtml(parameter.value)}"></label>
-            <label class="parameterField"><span>Unit</span><input data-field="unit" value="${escapeHtml(parameter.unit ?? '')}"></label>
-            <label class="parameterField"><span>Mode</span><select data-field="mode"><option value="constant">Constant</option><option value="live">Live</option></select></label>
-            <button type="button" title="Remove parameter">×</button>
+            <label class="parameterField"><span>${escapeHtml(t('common.name'))}</span><input data-field="name" value="${escapeHtml(parameter.name)}"></label>
+            <label class="parameterField"><span>${escapeHtml(t('cards.node.state.symbol'))}</span><input data-field="symbol" value="${escapeHtml(parameter.symbol)}"></label>
+            <label class="parameterField"><span>${escapeHtml(t('cards.parameter.initialValue'))}</span><input data-field="value" type="number" value="${escapeHtml(parameter.value)}"></label>
+            <label class="parameterField"><span>${escapeHtml(t('cards.node.state.unit'))}</span><input data-field="unit" value="${escapeHtml(parameter.unit ?? '')}"></label>
+            <label class="parameterField"><span>${escapeHtml(t('cards.parameter.mode'))}</span><select data-field="mode"><option value="constant">${escapeHtml(t('cards.parameter.constant'))}</option><option value="live">${escapeHtml(t('cards.parameter.live'))}</option></select></label>
+            <button type="button" title="${escapeHtml(t('cards.parameter.remove'))}">×</button>
             <div class="parameterControlFields" ${parameter.mode === 'live' ? '' : 'hidden'}>
                 ${liveRangeFields(control)}
                 <span class="parameterControlError" role="status"></span>
             </div>
-            <label class="parameterField" title="How it is written in equations, as LaTeX (\\omega for ω); left empty, its symbol"><span>Shown as</span><input data-field="displaySymbol" data-default-placeholder value="${escapeHtml(parameter.displaySymbol ?? '')}" placeholder="${escapeHtml(parameter.symbol ?? '')}"></label>
-            <label class="parameterField" title="Link this parameter to a project-level shared parameter so one value (or one live control) drives every parameter linked to it.">
-                <span>Shared parameter</span>
+            <label class="parameterField" title="${escapeHtml(t('cards.parameter.shownAsTitle'))}"><span>${escapeHtml(t('cards.parameter.shownAs'))}</span><input data-field="displaySymbol" data-default-placeholder value="${escapeHtml(parameter.displaySymbol ?? '')}" placeholder="${escapeHtml(parameter.symbol ?? '')}"></label>
+            <label class="parameterField" title="${escapeHtml(t('cards.parameter.sharedTitle'))}">
+                <span>${escapeHtml(t('cards.parameter.shared'))}</span>
                 <select data-shared-select>${sharedParameterOptions()}</select>
             </label>
-            <label class="parameterTuningToggle" title="${linkedShared ? 'A shared parameter is marked tunable in the Parameters table, and fitting it moves every parameter linked to it.' : ''}"><input data-field="tunable" type="checkbox" ${parameter.tuning ? 'checked' : ''} ${parameter.mode === 'live' || linkedShared ? 'disabled' : ''}> Tunable (fitting target)</label>
+            <label class="parameterTuningToggle" title="${linkedShared ? escapeHtml(t('cards.parameter.sharedTunableTitle')) : ''}"><input data-field="tunable" type="checkbox" ${parameter.tuning ? 'checked' : ''} ${parameter.mode === 'live' || linkedShared ? 'disabled' : ''}> ${escapeHtml(t('cards.parameter.tunable'))}</label>
             <div class="parameterTuningFields" ${parameter.tuning ? '' : 'hidden'}>
-                <label class="parameterField"><span>Fitting minimum</span><input data-tuning-field="minimum" type="number" value="${tuning.minimum}" ${parameter.mode === 'live' ? 'disabled' : ''}></label>
-                <label class="parameterField"><span>Fitting maximum</span><input data-tuning-field="maximum" type="number" value="${tuning.maximum}" ${parameter.mode === 'live' ? 'disabled' : ''}></label>
+                <label class="parameterField"><span>${escapeHtml(t('cards.parameter.fittingMinimum'))}</span><input data-tuning-field="minimum" type="number" value="${tuning.minimum}" ${parameter.mode === 'live' ? 'disabled' : ''}></label>
+                <label class="parameterField"><span>${escapeHtml(t('cards.parameter.fittingMaximum'))}</span><input data-tuning-field="maximum" type="number" value="${tuning.maximum}" ${parameter.mode === 'live' ? 'disabled' : ''}></label>
                 <span class="parameterTuningError" role="status"></span>
             </div>`;
         $('[data-field="mode"]', row).value = parameter.mode ?? 'constant';
@@ -4799,7 +4787,7 @@ function renderSourceTermParameters(node, term, container = $('#termParameters')
             const siblings = (term.parameters ?? []).filter((candidate) => candidate.id !== parameter.id);
             if (!modelSymbolPattern.test(symbol) || siblings.some((candidate) => candidate.symbol === symbol)) {
                 error.textContent = !modelSymbolPattern.test(symbol)
-                    ? `"${symbol}" is not a valid lower camel case symbol.` : 'Each parameter needs its own unique symbol.';
+                    ? t('cards.parameter.invalidSymbol', { symbol }) : t('cards.parameter.duplicateSymbol');
                 return;
             }
             const mode = $('[data-field="mode"]', row).value;
@@ -4855,7 +4843,7 @@ function renderLanding(container, isThis, { writtenAsEquation = true } = {}) {
     const open = $('[data-landing-open]', container);
     open.hidden = !main;
     if (main) {
-        open.title = `Open ${main.owner.title} at its equations, where its order is chosen`;
+        open.title = t('cards.landing.openTitle', { node: main.owner.title });
         open.onclick = () => {
             const object = nodeObjects.get(main.owner.id);
             if (!object) return;
@@ -4910,7 +4898,7 @@ function revealEditorControl(selector, { focus = true } = {}) {
 
 function renderSourceTermEditor(node, term) {
     const definition = node.userData.definition;
-    $('#sourceTermEditorTitle').textContent = `${definition.title} · own part`;
+    $('#sourceTermEditorTitle').textContent = t('cards.sourceTerm.title', { node: definition.title });
     const implementationKind = term.implementation?.kind ?? 'equation';
     const isEquation = implementationKind === 'equation';
     $('#termImplementationKind').value = implementationKind;
@@ -4969,7 +4957,7 @@ function previewSourceTermExpression(latex, origin) {
     const term = definition?.sourceTerms.find((candidate) => candidate.id === selectedSourceTermId);
     if (!term) return;
     beginEquationEditSession(`sourceTerm:${term.id}`, () => captureNodeModel(node), (snapshot) => applyNodeModel(node, snapshot),
-        () => cardEdit.changed(definition.title, `equation for ${cardEdit.stateName(definition.states.find((state) => state.symbol === term.state) ?? { symbol: term.state })}`));
+        () => cardEdit.changed(definition.title, cardEdit.equationFor(cardEdit.stateName(definition.states.find((state) => state.symbol === term.state) ?? { symbol: term.state }))));
     term.expressionModel = normalizeSourceTermExpressionModel(definition, term, { ...term.expressionModel, latex });
     term.expression = latex;
     sourceTermEquation.diagnose(sourceTermExpressionBindingCandidates(definition, term), latex);
@@ -5056,12 +5044,12 @@ async function renderRelationshipResults(definition) {
     panel.classList.toggle('hasResults', series.length > 0);
     if (!series.length) {
         edgeResultPlot.clear();
-        $('#edgeResultEmpty strong').textContent = activeResult ? 'Nothing recorded' : 'No simulation results';
-        $('#edgeResultEmpty span').textContent = !activeResult ? 'Run the model to see what this relationship adds over the run.'
-            : isProgram ? 'A relationship written as a program has no recorded values: working it out again would run the program again.'
-                : several ? 'A relationship with several equations has no recorded values yet.'
-                    : !(activeResult.parts ?? []).length ? 'These results were made before each relationship\'s values were recorded. Run the model again to see them.'
-                        : 'This relationship was not part of the run these results are from.';
+        $('#edgeResultEmpty strong').textContent = activeResult ? t('cards.edge.results.nothingRecorded') : t('cards.edge.noSimulationResults');
+        $('#edgeResultEmpty span').textContent = !activeResult ? t('cards.edge.runTheModelTo')
+            : isProgram ? t('cards.edge.results.program')
+                : several ? t('cards.edge.results.several')
+                    : !(activeResult.parts ?? []).length ? t('cards.edge.results.older')
+                        : t('cards.edge.results.notInRun');
         return;
     }
     await edgeResultPlot.render(series, activeResult.samples[activeResultSampleIndex]?.time ?? 0);
@@ -5076,10 +5064,10 @@ async function renderNodeResults(node) {
     if (activeBranchRecord) { activeBranchRecord.result = activeResult; activeBranchRecord.jobId = activeEngineJobId; }
     const otherBranchUuids = [...comparisonBranchUuids].filter((uuid) => uuid !== activeBranchUuid && branches.has(uuid));
     const comparing = otherBranchUuids.length > 0;
-    const activeLabel = activeBranchRecord?.label ?? 'Active';
+    const activeLabel = activeBranchRecord?.label ?? t('cards.node.results.active');
     // An FMU tried as a node: the original model's run of its outputs beside this run's (stage 7).
     const original = comparing ? [] : originalSeriesFor(node.userData.definition);
-    let series = await branchNodeSeries({ result: activeResult, jobId: activeEngineJobId }, node, comparing ? activeLabel : original.length ? 'This run' : undefined);
+    let series = await branchNodeSeries({ result: activeResult, jobId: activeEngineJobId }, node, comparing ? activeLabel : original.length ? t('cards.node.results.thisRun') : undefined);
     for (const uuid of otherBranchUuids) {
         series = series.concat(await branchNodeSeries(branches.get(uuid), node, branches.get(uuid).label));
     }
@@ -5092,7 +5080,7 @@ async function renderNodeResults(node) {
     const branchColorMap = comparing ? new Map([
         [activeLabel, activeBranchRecord?.color ?? branchColors[0]],
         ...otherBranchUuids.map((uuid) => [branches.get(uuid).label, branches.get(uuid).color])
-    ]) : original.length ? new Map([['This run', branchColors[0]], ['Original', branchColors[1]]]) : undefined;
+    ]) : original.length ? new Map([[t('cards.node.results.thisRun'), branchColors[0]], [t('cards.node.results.original'), branchColors[1]]]) : undefined;
     await nodeResultPlot.render(series, activeResult.samples[activeResultSampleIndex]?.time ?? 0, { branchColors: branchColorMap });
 }
 
@@ -5135,10 +5123,10 @@ function renderNodeEditorFields(node) {
     $('#editNodeShape').value = definition.shape === 'imported' ? '' : definition.shape;
     $('#editNodeColor').value = `#${definition.color.toString(16).padStart(6, '0')}`;
     $('#editNodeGeometryFile').value = '';
-    $('#editGeometryStatus').textContent = definition.geometryFileName ?? 'Choose a CAD or mesh file, or browse the bundled library';
+    $('#editGeometryStatus').textContent = definition.geometryFileName ?? t('cards.node.editGeometryStatus');
     $('#editGeometryStatus').classList.remove('loading', 'error');
     refreshNodeTransformFields(node);
-    $('#toggleNodeEnabled').textContent = definition.enabled === false ? 'Enable node' : 'Disable node';
+    $('#toggleNodeEnabled').textContent = definition.enabled === false ? t('cards.node.enable') : t('cards.node.toggleNodeEnabled');
 }
 
 function normalizeEdgeEquationModel(definition, equationModel = definition.equationModel) {
@@ -5237,8 +5225,8 @@ function changeEdgeModel(definition, mutate, describe = null) {
         const invalidSymbol = after.parameters.find((parameter) => !modelSymbolPattern.test(parameter.symbol));
         renderEdgeEditor(definition);
         $('#editEdgeError').textContent = invalidSymbol
-            ? `"${invalidSymbol.symbol}" is not a valid symbol -- symbols must start with a lowercase letter and contain only letters and digits (e.g. "temperature", not "Temperature").`
-            : 'Each parameter needs its own unique symbol.';
+            ? t('cards.parameter.invalidSymbol', { symbol: invalidSymbol.symbol })
+            : t('cards.parameter.duplicateSymbol');
         return;
     }
     applyEdgeModel(definition, after);
@@ -5291,9 +5279,9 @@ function applySharedParameterChoice(choice, target, sharedParameters, effective)
 }
 
 function sharedParameterOptions() {
-    return `<option value="">Not shared</option>
+    return `<option value="">${escapeHtml(t('cards.parameter.notShared'))}</option>
         ${model.sharedParameters.map((shared) => `<option value="${shared.id}">${escapeHtml(shared.name)} (${escapeHtml(shared.symbol)})</option>`).join('')}
-        <option value="new">New shared parameter from this row…</option>`;
+        <option value="new">${escapeHtml(t('cards.parameter.newShared'))}</option>`;
 }
 
 function normalizedParameterControl(parameter) {
@@ -5320,17 +5308,17 @@ function normalizedParameterTuning(parameter) {
 }
 
 function parameterTuningError(value, tuning) {
-    if (![value, tuning.minimum, tuning.maximum].every(Number.isFinite)) return 'Value and fitting bounds must be finite numbers.';
-    if (!(tuning.minimum < tuning.maximum)) return 'Minimum must be less than maximum.';
-    if (value < tuning.minimum || value > tuning.maximum) return 'The initial value must be within the fitting bounds.';
+    if (![value, tuning.minimum, tuning.maximum].every(Number.isFinite)) return t('cards.parameter.error.fittingFinite');
+    if (!(tuning.minimum < tuning.maximum)) return t('cards.parameter.error.minimumBelowMaximum');
+    if (value < tuning.minimum || value > tuning.maximum) return t('cards.parameter.error.withinFitting');
     return '';
 }
 
 function parameterControlError(value, control) {
-    if (![value, control.minimum, control.maximum, control.step].every(Number.isFinite)) return 'Value and live range settings must be finite numbers.';
-    if (!(control.minimum < control.maximum)) return 'Minimum must be less than maximum.';
-    if (!(control.step > 0)) return 'Step must be greater than zero.';
-    if (value < control.minimum || value > control.maximum) return 'The initial value must be within the live range.';
+    if (![value, control.minimum, control.maximum, control.step].every(Number.isFinite)) return t('cards.parameter.error.liveFinite');
+    if (!(control.minimum < control.maximum)) return t('cards.parameter.error.minimumBelowMaximum');
+    if (!(control.step > 0)) return t('cards.parameter.error.stepPositive');
+    if (value < control.minimum || value > control.maximum) return t('cards.parameter.error.withinLive');
     return '';
 }
 
@@ -5357,7 +5345,7 @@ function renderEdgeWrittenAs(kind) {
 function renderEdgeDirection(definition, several = isSeveralEquations(definition.equationModel)) {
     const bothWays = definition.directionality === 'bidirectional';
     const control = $('#editEdgeDirection');
-    control.title = several ? 'A relationship with several equations is directed: each equation names the state it sets.' : '';
+    control.title = several ? t('cards.edge.direction.severalTitle') : '';
     for (const button of control.querySelectorAll('[data-direction]')) {
         const on = button.dataset.direction === definition.directionality;
         button.classList.toggle('active', on);
@@ -5367,7 +5355,7 @@ function renderEdgeDirection(definition, several = isSeveralEquations(definition
     const title = (id) => model.nodes.find((node) => node.id === id)?.title ?? '';
     const from = title(definition.source);
     const to = title(definition.target);
-    $('#edgeDirectionReadout').textContent = `${bothWays ? `Both ways: ${from} ⇄ ${to}` : `One way: ${from} → ${to}`} · set on the Equations tab ›`;
+    $('#edgeDirectionReadout').textContent = bothWays ? t('cards.edge.direction.readoutBoth', { from, to }) : t('cards.edge.direction.readoutOne', { from, to });
 }
 
 // One undoable step; the card, the canvas's arrow and the other end's row follow from it.
@@ -5376,7 +5364,7 @@ function setEdgeDirection(definition, directionality) {
     if (definition.directionality === directionality) return;
     changeEdgeModel(definition, (snapshot) => {
         snapshot.directionality = directionality;
-    }, (after) => `${after.title} now ${directionality === 'bidirectional' ? 'acts both ways' : 'acts one way'}`);
+    }, (after) => (directionality === 'bidirectional' ? t('cards.edge.undo.bothWays', { relationship: after.title }) : t('cards.edge.undo.oneWay', { relationship: after.title })));
 }
 
 function renderEdgeEditor(definition) {
@@ -5385,7 +5373,7 @@ function renderEdgeEditor(definition) {
     showParameterCount($('#edgeParameterCount'), definition.parameters);
     $('#editEdgeName').value = definition.title;
     $('#editEdgeDescription').value = definition.description ?? '';
-    $('#toggleEdgeEnabled').textContent = definition.enabled === false ? 'Enable relationship' : 'Disable relationship';
+    $('#toggleEdgeEnabled').textContent = definition.enabled === false ? t('cards.edge.enable') : t('cards.edge.toggleEdgeEnabled');
     const source = $('#editEdgeSource');
     const target = $('#editEdgeTarget');
     // Every node, not only those in view: an edge ending at a terminal has its other end outside, and a list without it
@@ -5398,7 +5386,7 @@ function renderEdgeEditor(definition) {
     $('#editEdgeColor').value = `#${definition.color.toString(16).padStart(6, '0')}`;
     const parameterContainer = $('#edgeEditorParameters');
     parameterContainer.replaceChildren();
-    if (!definition.parameters.length) parameterContainer.innerHTML = '<p class="emptyEditorState">No parameters defined</p>';
+    if (!definition.parameters.length) parameterContainer.innerHTML = `<p class="emptyEditorState">${escapeHtml(t('cards.parameter.none'))}</p>`;
     definition.parameters.forEach((ownParameter) => {
         // A linked parameter shows (and edits) its shared definition's value, unit, mode and slider
         // range; only its name and symbol stay local, since the symbol is what this edge's own
@@ -5412,27 +5400,27 @@ function renderEdgeEditor(definition) {
         row.className = 'editorParameterRow';
         row.dataset.parameterId = String(parameter.id);
         row.innerHTML = `
-            <label class="parameterField"><span>Name</span><input data-field="name" value="${escapeHtml(parameter.name)}"></label>
-            <label class="parameterField"><span>Symbol</span><input data-field="symbol" value="${escapeHtml(parameter.symbol)}"></label>
-            <label class="parameterField"><span>Initial value</span><input data-field="value" type="number" value="${escapeHtml(parameter.value)}"></label>
-            <label class="parameterField"><span>Unit</span><input data-field="unit" value="${escapeHtml(parameter.unit ?? '')}"></label>
-            <label class="parameterField"><span>Mode</span><select data-field="mode"><option value="constant">Constant</option><option value="live">Live</option></select></label>
-            <button type="button" title="Remove parameter">×</button>
+            <label class="parameterField"><span>${escapeHtml(t('common.name'))}</span><input data-field="name" value="${escapeHtml(parameter.name)}"></label>
+            <label class="parameterField"><span>${escapeHtml(t('cards.node.state.symbol'))}</span><input data-field="symbol" value="${escapeHtml(parameter.symbol)}"></label>
+            <label class="parameterField"><span>${escapeHtml(t('cards.parameter.initialValue'))}</span><input data-field="value" type="number" value="${escapeHtml(parameter.value)}"></label>
+            <label class="parameterField"><span>${escapeHtml(t('cards.node.state.unit'))}</span><input data-field="unit" value="${escapeHtml(parameter.unit ?? '')}"></label>
+            <label class="parameterField"><span>${escapeHtml(t('cards.parameter.mode'))}</span><select data-field="mode"><option value="constant">${escapeHtml(t('cards.parameter.constant'))}</option><option value="live">${escapeHtml(t('cards.parameter.live'))}</option></select></label>
+            <button type="button" title="${escapeHtml(t('cards.parameter.remove'))}">×</button>
             <div class="parameterControlFields" ${parameter.mode === 'live' ? '' : 'hidden'}>
                 ${liveRangeFields(control)}
                 <span class="parameterControlError" role="status"></span>
             </div>
-            <label class="parameterField" title="How it is written in equations, as LaTeX (\\omega for ω); left empty, its symbol"><span>Shown as</span><input data-field="displaySymbol" data-default-placeholder value="${escapeHtml(parameter.displaySymbol ?? '')}" placeholder="${escapeHtml(parameter.symbol ?? '')}"></label>
-            <label class="parameterField" title="Link this parameter to a project-level shared parameter so one value (or one live control) drives every parameter linked to it.">
-                <span>Shared parameter</span>
+            <label class="parameterField" title="${escapeHtml(t('cards.parameter.shownAsTitle'))}"><span>${escapeHtml(t('cards.parameter.shownAs'))}</span><input data-field="displaySymbol" data-default-placeholder value="${escapeHtml(parameter.displaySymbol ?? '')}" placeholder="${escapeHtml(parameter.symbol ?? '')}"></label>
+            <label class="parameterField" title="${escapeHtml(t('cards.parameter.sharedTitle'))}">
+                <span>${escapeHtml(t('cards.parameter.shared'))}</span>
                 <select data-shared-select>${sharedParameterOptions()}</select>
             </label>
-            <label class="parameterTuningToggle" title="${linkedShared ? 'A shared parameter is marked tunable in the Parameters table, and fitting it moves every parameter linked to it.' : parameter.mode === 'live' ? 'A live parameter is adjusted interactively during a run; fitting it against measured data doesn’t apply while Mode is Live.' : ''}">
-                <input data-field="tunable" type="checkbox" ${parameter.tuning ? 'checked' : ''} ${parameter.mode === 'live' || linkedShared ? 'disabled' : ''}> Tunable (fitting target)
+            <label class="parameterTuningToggle" title="${linkedShared ? escapeHtml(t('cards.parameter.sharedTunableTitle')) : parameter.mode === 'live' ? escapeHtml(t('cards.parameter.liveTunableTitle')) : ''}">
+                <input data-field="tunable" type="checkbox" ${parameter.tuning ? 'checked' : ''} ${parameter.mode === 'live' || linkedShared ? 'disabled' : ''}> ${escapeHtml(t('cards.parameter.tunable'))}
             </label>
             <div class="parameterTuningFields" ${parameter.tuning ? '' : 'hidden'}>
-                <label class="parameterField"><span>Fitting minimum</span><input data-tuning-field="minimum" type="number" value="${tuning.minimum}" ${parameter.mode === 'live' ? 'disabled' : ''}></label>
-                <label class="parameterField"><span>Fitting maximum</span><input data-tuning-field="maximum" type="number" value="${tuning.maximum}" ${parameter.mode === 'live' ? 'disabled' : ''}></label>
+                <label class="parameterField"><span>${escapeHtml(t('cards.parameter.fittingMinimum'))}</span><input data-tuning-field="minimum" type="number" value="${tuning.minimum}" ${parameter.mode === 'live' ? 'disabled' : ''}></label>
+                <label class="parameterField"><span>${escapeHtml(t('cards.parameter.fittingMaximum'))}</span><input data-tuning-field="maximum" type="number" value="${tuning.maximum}" ${parameter.mode === 'live' ? 'disabled' : ''}></label>
                 <span class="parameterTuningError" role="status"></span>
             </div>
         `;
@@ -5466,7 +5454,7 @@ function renderEdgeEditor(definition) {
                 const tunableCheckbox = $('[data-field="tunable"]', row);
                 tunableCheckbox.disabled = input.value === 'live';
                 tunableCheckbox.title = input.value === 'live'
-                    ? 'A live parameter is adjusted interactively during a run; fitting it against measured data doesn’t apply while Mode is Live.' : '';
+                    ? t('cards.parameter.liveTunableTitle') : '';
                 if (input.value === 'live' && tunableCheckbox.checked) {
                     tunableCheckbox.checked = false;
                     $('.parameterTuningFields', row).hidden = true;
@@ -5629,8 +5617,7 @@ function renderSeveralEquations(definition) {
     list.replaceChildren();
     const hint = document.createElement('p');
     hint.className = 'builderHint';
-    hint.textContent = 'Each equation sets a state of the source or target node to its value at every step, rather than adding a rate to it. '
-        + 'Where several relationships set the same state, their values are added. Intermediate quantities are worked out first, each from those above it.';
+    hint.textContent = t('cards.edge.several.hint');
     list.appendChild(hint);
     const section = (title, kind, items) => {
         const heading = document.createElement('h3');
@@ -5639,21 +5626,21 @@ function renderSeveralEquations(definition) {
         add.type = 'button';
         add.dataset.addSeveral = kind;
         add.textContent = '＋';
-        add.title = kind === 'definition' ? 'Add an intermediate quantity' : 'Add an equation';
+        add.title = kind === 'definition' ? t('cards.edge.several.addQuantity') : t('cards.edge.several.addEquation');
         add.addEventListener('click', () => addSeveralRow(definition, kind));
         heading.appendChild(add);
         list.appendChild(heading);
         if (!items.length) {
             const empty = document.createElement('p');
             empty.className = 'emptyEditorState';
-            empty.textContent = kind === 'definition' ? 'None' : 'No equations yet';
+            empty.textContent = kind === 'definition' ? t('cards.edge.several.noQuantities') : t('cards.edge.several.noEquations');
             list.appendChild(empty);
         }
         items.forEach((item, index) => list.appendChild(severalRow(definition, kind, item, index, items.length,
             (kind === 'definition' ? check.definitions : check.outputs)[index], sourceNode, targetNode)));
     };
-    section('Intermediate quantities', 'definition', equationModel.definitions ?? []);
-    section('Equations', 'output', equationModel.outputs ?? []);
+    section(t('cards.edge.several.quantities'), 'definition', equationModel.definitions ?? []);
+    section(t('cards.edge.equations'), 'output', equationModel.outputs ?? []);
     const summary = document.createElement('div');
     summary.className = 'severalSummary';
     summary.setAttribute('role', 'status');
@@ -5666,7 +5653,7 @@ function renderSeveralEquations(definition) {
         const button = document.createElement('button');
         button.type = 'button';
         button.textContent = binding.label;
-        button.title = binding.kind === 'definition' ? 'Insert intermediate quantity' : bindingInsertTitle(binding);
+        button.title = binding.kind === 'definition' ? t('cards.edge.several.insertQuantity') : bindingInsertTitle(binding);
         // Pressing a chip leaves the focus, and the caret, in the equation it inserts into.
         button.addEventListener('mousedown', (event) => event.preventDefault());
         button.addEventListener('click', () => insertSeveralReference(binding));
@@ -5685,14 +5672,14 @@ function severalRow(definition, kind, item, index, count, check, sourceNode, tar
         const symbol = document.createElement('input');
         symbol.dataset.field = 'symbol';
         symbol.value = item.symbol ?? '';
-        symbol.setAttribute('aria-label', 'Name of the intermediate quantity');
+        symbol.setAttribute('aria-label', t('cards.edge.several.quantityName'));
         symbol.spellcheck = false;
         symbol.addEventListener('change', () => renameSeveralDefinition(definition, index, symbol.value.trim()));
         head.appendChild(symbol);
     } else {
         const sets = document.createElement('select');
         sets.dataset.field = 'sets';
-        sets.setAttribute('aria-label', 'State this equation sets');
+        sets.setAttribute('aria-label', t('cards.edge.several.setsLabel'));
         // By name, as where a single equation lands is chosen; the symbol path the equation reads is the option's title.
         [['source', sourceNode], ['target', targetNode]].forEach(([role, node]) => {
             node?.states.forEach((state) => {
@@ -5708,7 +5695,7 @@ function severalRow(definition, kind, item, index, count, check, sourceNode, tar
             changeEdgeModel(definition, (snapshot) => {
                 Object.assign(snapshot.equationModel.outputs[index], picked);
                 compileSeveral(snapshot);
-            }, (after) => `${after.title}'s equation ${index + 1} now sets ${sets.selectedOptions[0]?.textContent ?? 'that state'}`);
+            }, (after) => t('cards.edge.undo.equationSets', { relationship: after.title, number: index + 1, state: sets.selectedOptions[0]?.textContent ?? '' }));
         });
         head.appendChild(sets);
     }
@@ -5728,15 +5715,15 @@ function severalRow(definition, kind, item, index, count, check, sourceNode, tar
         return element;
     };
     const what = kind === 'definition' ? 'quantity' : 'equation';
-    button('↑', `Move this ${what} up (${altKeyLabel}↑)`, () => moveSeveralRow(definition, kind, index, -1), index === 0).dataset.move = '-1';
-    button('↓', `Move this ${what} down (${altKeyLabel}↓)`, () => moveSeveralRow(definition, kind, index, 1), index === count - 1).dataset.move = '1';
-    button('×', `Remove this ${what}`, () => removeSeveralRow(definition, kind, index)).dataset.remove = '';
+    button('↑', t('cards.edge.several.moveUp', { what, key: altKeyLabel }), () => moveSeveralRow(definition, kind, index, -1), index === 0).dataset.move = '-1';
+    button('↓', t('cards.edge.several.moveDown', { what, key: altKeyLabel }), () => moveSeveralRow(definition, kind, index, 1), index === count - 1).dataset.move = '1';
+    button('×', t('cards.edge.several.remove', { what }), () => removeSeveralRow(definition, kind, index)).dataset.remove = '';
     row.appendChild(head);
 
     const latex = check?.latex ?? item.latex ?? '';
     const visual = document.createElement('math-field');
     visual.className = 'equationMathField';
-    visual.setAttribute('aria-label', kind === 'definition' ? `Value of ${item.symbol}` : 'Equation expression');
+    visual.setAttribute('aria-label', kind === 'definition' ? t('cards.edge.several.valueOf', { symbol: item.symbol }) : t('cards.edge.editEdgeMathFieldLabel'));
     const source = document.createElement('textarea');
     source.className = 'equationSource';
     source.rows = 2;
@@ -5775,7 +5762,7 @@ function severalRow(definition, kind, item, index, count, check, sourceNode, tar
 function showSeveralDiagnostics(element, check) {
     const errors = check?.errors ?? [];
     element.classList.toggle('valid', !errors.length);
-    element.textContent = errors.length ? errors.join(' ') : 'Valid expression · MathJSON ready';
+    element.textContent = errors.length ? errors.join(' ') : t('cards.equation.valid');
 }
 
 function severalItems(equationModel, kind) {
@@ -5810,7 +5797,7 @@ function moveSeveralRow(definition, kind, index, offset) {
         const list = severalItems(snapshot.equationModel, kind);
         list.splice(0, list.length, ...moved(list, index, offset));
         compileSeveral(snapshot);
-    }, (after) => cardEdit.moved(kind === 'definition' ? `quantity ${items[index]?.symbol}` : `equation ${index + 1}`, offset, after.title));
+    }, (after) => cardEdit.moved(kind === 'definition' ? cardEdit.item('quantity', items[index]?.symbol) : cardEdit.item('equation', index + 1), offset, after.title));
     focusSeveralRow(kind, index + offset);
 }
 
@@ -5836,7 +5823,7 @@ function previewSeveralEquation(kind, index, latex, origin) {
     if (activeResult || !selectedRelationship) return;
     const definition = selectedRelationship;
     beginEquationEditSession(`edge:${definition.id}:${kind}:${index}`, () => captureEdgeModel(definition), (snapshot) => applyEdgeModel(definition, snapshot),
-        () => cardEdit.changed(definition.title, kind === 'definition' ? `quantity ${definition.equationModel.definitions?.[index]?.symbol ?? index + 1}` : `equation ${index + 1}`));
+        () => cardEdit.changed(definition.title, kind === 'definition' ? cardEdit.item('quantity', definition.equationModel.definitions?.[index]?.symbol ?? index + 1) : cardEdit.item('equation', index + 1)));
     const snapshot = { source: definition.source, target: definition.target, parameters: definition.parameters, equationModel: structuredClone(definition.equationModel) };
     const item = severalItems(snapshot.equationModel, kind)[index];
     if (!item) return;
@@ -6126,7 +6113,7 @@ function renderRelationshipReferences(definition, bindings) {
         const state = context.equations.nodes.find((node) => node.id === nodeId)?.states.find((candidate) => Number(candidate.id) === Number(binding.stateId));
         const short = context.names.get(nodeId) ?? '';
         const latex = stateInReaderNames(state?.symbol ?? binding.symbol, nodeId, null, context.names);
-        return { label: `${state?.symbol ?? binding.symbol}_${short}`, title: `Insert ${state?.symbol ?? binding.symbol} of ${context.equations.nodes.find((node) => node.id === nodeId)?.title ?? 'its node'}`, onClick: () => edgeEquation.insert(latex) };
+        return { label: `${state?.symbol ?? binding.symbol}_${short}`, title: t('cards.equation.insertStateOf', { symbol: state?.symbol ?? binding.symbol, node: context.equations.nodes.find((node) => node.id === nodeId)?.title ?? '' }), onClick: () => edgeEquation.insert(latex) };
     }));
 }
 
@@ -6248,7 +6235,7 @@ function geometryFromStepResult(result) {
 async function geometryFromBytes(buffer, extension) {
     if (extension === 'stl') return normalizeImportedGeometry(new STLLoader().parse(buffer));
     if (extension === 'step' || extension === 'stp') {
-        if (!window.occtimportjs) throw new Error('The STEP importer is unavailable.');
+        if (!window.occtimportjs) throw new Error(t('cards.node.parts.noStepImporter'));
         const occt = await window.occtimportjs();
         const result = occt.ReadStepFile(new Uint8Array(buffer), {
             linearUnit: 'millimeter',
@@ -6299,8 +6286,10 @@ let shapeLibraryEntries = null;
 let shapeLibraryTarget = null;
 let shapeLibraryDomain = 'all';
 
+// A domain's name as shown: Konjugate's own domains translated, a plugin's own written as it names it.
+const knownDomains = new Set(['mechanical', 'electrical', 'robotics', 'thermal', 'fluid', 'structural', 'control', 'examples', 'custom', 'userUploaded']);
 function domainLabel(domain) {
-    if (domain === 'userUploaded') return 'User uploaded';
+    if (knownDomains.has(domain)) return t(`library.domain.${domain}`);
     return `${domain.charAt(0).toUpperCase()}${domain.slice(1)}`;
 }
 
@@ -6615,16 +6604,13 @@ let componentLibraryType = 'all';
 let componentLibraryPlacementCount = 0;
 
 function componentLibraryKindLabel(template) {
-    if (template.kind === 'bundle') return `Bundle · ${template.edges.length} relationships`;
-    if (template.kind === 'component') {
-        const ports = template.document.component?.ports?.length ?? 0;
-        return `Component · ${ports} port${ports === 1 ? '' : 's'}`;
-    }
+    if (template.kind === 'bundle') return t('library.kind.bundle', { relationships: countText(template.edges.length, 'relationship') });
+    if (template.kind === 'component') return t('library.kind.component', { ports: countText(template.document.component?.ports?.length ?? 0, 'port') });
     if (template.kind === 'fragment') {
         const { nodes, edges } = template.fragment;
-        return `Assembly · ${nodes.length} node${nodes.length === 1 ? '' : 's'}${edges.length ? `, ${edges.length} relationship${edges.length === 1 ? '' : 's'}` : ''}`;
+        return t('library.kind.assembly', { contents: joinList([countText(nodes.length, 'node'), edges.length ? countText(edges.length, 'relationship') : null].filter(Boolean)) });
     }
-    return template.kind === 'node' ? 'Node' : 'Relationship';
+    return template.kind === 'node' ? t('library.kind.node') : t('library.kind.relationship');
 }
 
 // Sections of the user's own library the person has folded away, by their path as text; the rest are open.
@@ -6651,7 +6637,7 @@ function renderComponentLibraryItem(template) {
     button.className = 'componentLibraryItem';
     button.dataset.templateId = template.id;
     button.title = template.description ?? '';
-    button.innerHTML = `<span class="componentLibrarySwatch" style="background:${escapeHtml(template.color ?? '#42c9bc')}"></span><span><b>${escapeHtml(template.name)}</b><small>${componentLibraryKindLabel(template)} · ${escapeHtml(template.domains.map(domainLabel).join(', '))}</small></span>`;
+    button.innerHTML = `<span class="componentLibrarySwatch" style="background:${escapeHtml(template.color ?? '#42c9bc')}"></span><span><b>${escapeHtml(template.name)}</b><small>${escapeHtml(componentLibraryKindLabel(template))} · ${escapeHtml(joinList(template.domains.map(domainLabel)))}</small></span>`;
     button.addEventListener('click', () => applyComponentTemplate(template));
     if (template.source !== 'user') return button;
     // A template of the user's own can be changed and deleted; a bundled or plugin one cannot.
@@ -6660,8 +6646,8 @@ function renderComponentLibraryItem(template) {
     const actions = document.createElement('span');
     actions.className = 'componentLibraryRowActions';
     actions.append(
-        libraryRowAction('✎', `Edit ${template.name}`, () => openTemplateDialog({ kind: 'edit', template })),
-        libraryRowAction('✕', `Delete ${template.name}`, () => deleteUserTemplate(template))
+        libraryRowAction('✎', t('library.editNamed', { name: template.name }), () => openTemplateDialog({ kind: 'edit', template })),
+        libraryRowAction('✕', t('library.deleteNamed', { name: template.name }), () => deleteUserTemplate(template))
     );
     row.append(button, actions);
     return row;
@@ -6685,7 +6671,7 @@ function renderUserLibraryNode(node) {
         const summary = document.createElement('summary');
         const label = document.createElement('span');
         label.textContent = child.name;
-        summary.append(label, libraryRowAction('✎', `Rename section ${key}`, () => openTemplateDialog({ kind: 'section', path: child.path })));
+        summary.append(label, libraryRowAction('✎', t('library.renameSection', { section: key }), () => openTemplateDialog({ kind: 'section', path: child.path })));
         details.append(summary, renderUserLibraryNode(child));
         body.appendChild(details);
     });
@@ -6712,7 +6698,7 @@ function renderComponentLibraryResults() {
             const section = document.createElement('div');
             section.className = 'componentLibrarySection';
             section.dataset.myLibrary = '';
-            section.innerHTML = '<h3>My library</h3>';
+            section.innerHTML = `<h3>${escapeHtml(t('library.mine'))}</h3>`;
             section.appendChild(renderUserLibraryNode(sectionTree(mine)));
             return section;
         })() : null;
@@ -6727,13 +6713,13 @@ function renderComponentLibraryResults() {
         })].filter(Boolean));
     }
     $('#componentLibraryEmpty').textContent = componentLibraryType === 'mine' && !query && !componentLibraryDomains.size
-        ? 'Nothing saved yet. Select nodes and press ⊞ (or right-click them) to keep them here.'
-        : 'No components match your search.';
+        ? t('library.nothingSaved')
+        : t('cards.library.componentLibraryEmpty');
     $('#componentLibraryEmpty').hidden = matches.length > 0;
 }
 
 function renderComponentLibraryChips() {
-    const types = [['all', 'All'], ['node', 'Nodes'], ['edge', 'Relationships'], ['bundle', 'Bundles'], ['fragment', 'Assemblies'], ['mine', 'My library']];
+    const types = [['all', t('library.type.all')], ['node', t('library.type.nodes')], ['edge', t('library.type.relationships')], ['bundle', t('library.type.bundles')], ['fragment', t('library.type.assemblies')], ['mine', t('library.mine')]];
     $('#componentLibraryTypeChips').replaceChildren(...types.map(([type, label]) => {
         const button = document.createElement('button');
         button.type = 'button';
@@ -7714,11 +7700,11 @@ function applyInspectorReadOnly() {
         linkedCards.add(card);
         const library = definition.link.kind === 'library';
         const followsPaths = window.componentFiles.followsPaths;
-        $('[data-linked-readonly-text]', notice).textContent = library ? 'It is changed in my library: Edit component, or Detach on its subsystem\'s card.'
-            : followsPaths ? `It is changed in ${definition.link.fileName}: open it in a new window, or Detach on its subsystem's card.`
-                : `It is changed in ${definition.link.fileName}: open that file as a project, or Detach on its subsystem's card.`;
+        $('[data-linked-readonly-text]', notice).textContent = library ? t('cards.linked.inLibrary')
+            : followsPaths ? t('cards.linked.inFileWindow', { file: definition.link.fileName })
+                : t('cards.linked.inFileProject', { file: definition.link.fileName });
         const edit = $('[data-linked-edit]', notice);
-        edit.textContent = editComponentLabel(definition.link) ?? 'Edit component';
+        edit.textContent = editComponentLabel(definition.link) ?? t('canvas.componentLink.componentLinkEdit');
         edit.hidden = !editComponentLabel(definition.link);
         edit.onclick = () => editLinkedComponent(definition);
     });
@@ -8438,9 +8424,9 @@ $('#closeExecutionSummary').addEventListener('click', () => {
 // slider and the - and + buttons move by. One definition for every editor that shows it. (In the project file it is
 // `control: { minimum, maximum, step }`; the name stays so files keep opening.)
 function liveRangeFields(control) {
-    return `<label class="parameterField" title="The lowest value this parameter can be set to while a run is going"><span>Live minimum</span><input data-control-field="minimum" type="number" value="${control.minimum}"></label>
-                <label class="parameterField" title="The highest value this parameter can be set to while a run is going"><span>Live maximum</span><input data-control-field="maximum" type="number" value="${control.maximum}"></label>
-                <label class="parameterField" title="How far the slider and the − and + buttons move it at a time"><span>Live step</span><input data-control-field="step" type="number" min="0" value="${control.step}"></label>`;
+    return `<label class="parameterField" title="${escapeHtml(t('cards.parameter.liveMinimumTitle'))}"><span>${escapeHtml(t('cards.parameter.liveMinimum'))}</span><input data-control-field="minimum" type="number" value="${control.minimum}"></label>
+                <label class="parameterField" title="${escapeHtml(t('cards.parameter.liveMaximumTitle'))}"><span>${escapeHtml(t('cards.parameter.liveMaximum'))}</span><input data-control-field="maximum" type="number" value="${control.maximum}"></label>
+                <label class="parameterField" title="${escapeHtml(t('cards.parameter.liveStepTitle'))}"><span>${escapeHtml(t('cards.parameter.liveStep'))}</span><input data-control-field="step" type="number" min="0" value="${control.step}"></label>`;
 }
 
 // The live range is worked out in one place (src/inputBindings.mjs), which the twin's window and a controller's mapping use too.
@@ -17915,12 +17901,12 @@ function renderNodeTolerances(node, definition, configuration) {
         const input = document.createElement('input');
         Object.assign(input, { type: 'number', min: '0', step: 'any', placeholder: String(runAbsolute), value: state.numerics?.absoluteTolerance ?? '' });
         input.dataset.toleranceState = String(state.id);
-        input.ariaLabel = `Absolute tolerance of ${state.symbol}`;
+        input.ariaLabel = t('cards.node.tolerance.label', { symbol: state.symbol });
         input.addEventListener('change', () => {
             const text = input.value.trim();
             const value = text === '' ? undefined : Number(text);
             if (value !== undefined && !(Number.isFinite(value) && value > 0)) {
-                $('#editNodeError').textContent = 'An absolute tolerance must be a number greater than 0, or empty to use the run\'s.';
+                $('#editNodeError').textContent = t('cards.node.tolerance.invalid');
                 input.value = state.numerics?.absoluteTolerance ?? '';
                 return;
             }
@@ -17955,7 +17941,7 @@ $('#editNodeProgramKind').addEventListener('change', async (event) => {
         if (fmus.length === 1) { await useFmuForNode(node, fmus[0].packageId, fmus[0].version); return; }
         // Several FMUs (or none): the node is set to take one, and the user chooses which below.
         changeNodeModel(node, (snapshot) => { snapshot.implementation = { kind: 'fmi', fmuId: '', fmuVersion: '', bindings: [], outputs: [] }; },
-            (after) => `${after.title} now takes an FMU: choose which below`);
+            (after) => t('cards.node.undo.takesFmu', { node: after.title }));
         return;
     }
     const nodeSettles = nodeUpdates(node.userData.definition, stateEquationContext().explicit, liveSubsystems()).updates === 'settle';
@@ -17974,7 +17960,7 @@ $('#editNodeProgramKind').addEventListener('change', async (event) => {
             kind, providerApiVersion: programSourceVersion(kind, source), bindings, outputs, source,
             ...(settles ? { updates: 'settle' } : {})
         };
-    }, (after) => (kind ? `${after.title} now has a ${programLanguage(kind)} program` : `${after.title} no longer has a program`));
+    }, (after) => (kind ? t('cards.node.undo.hasProgram', { node: after.title, language: programLanguage(kind) }) : t('cards.node.undo.noProgram', { node: after.title })));
 });
 $('#editNodeProgramUpdates').addEventListener('change', (event) => {
     if (!selectedNode?.userData.definition.implementation) return;
@@ -17983,7 +17969,7 @@ $('#editNodeProgramUpdates').addEventListener('change', (event) => {
         if (!snapshot.implementation) return;
         if (settle) snapshot.implementation = { ...snapshot.implementation, updates: 'settle' };
         else { snapshot.implementation = { ...snapshot.implementation }; delete snapshot.implementation.updates; }
-    }, (after) => (settle ? `${after.title}'s program's values now settle within the step` : `${after.title}'s program's values are now a step after what they read`));
+    }, (after) => (settle ? t('cards.node.undo.programSettles', { node: after.title }) : t('cards.node.undo.programStepAfter', { node: after.title })));
 });
 $('#editNodeProgramFmu').addEventListener('change', (event) => {
     if (!selectedNode || !event.target.value) return;
@@ -18030,7 +18016,7 @@ $('#editAddState').addEventListener('click', () => {
     changeNodeModel(selectedNode, (snapshot) => {
         snapshot.states.push({
             id,
-            label: 'New state',
+            label: t('cards.node.newState'),
             symbol: `x${snapshot.states.length + 1}`,
             initialValue: 0,
             unit: '',
@@ -18065,9 +18051,9 @@ $('#editNodeUpdates').addEventListener('change', (event) => {
         const target = nodes.find((candidate) => candidate.id === selectedNode.userData.id);
         if (choice === 'settle' || (choice === 'oncePerStep' && around)) target.updates = choice;
         else delete target.updates;
-    }, choice === 'settle' ? `${title}'s updates now settle within the step`
-        : choice === 'asSubsystem' && around ? `${title}'s updates now follow ${around.name}`
-            : `${title}'s updates are now worked out once per step`);
+    }, choice === 'settle' ? t('cards.node.undo.updatesSettle', { node: title })
+        : choice === 'asSubsystem' && around ? t('cards.node.undo.updatesFollow', { node: title, subsystem: around.name })
+            : t('cards.node.undo.updatesOnce', { node: title }));
 });
 $('#editNodeUpdatesSetBy').addEventListener('click', (event) => {
     const id = Number(event.currentTarget.dataset.subsystem);
@@ -18085,7 +18071,7 @@ $('#editNodeUpdatesLimit').addEventListener('change', (event) => {
 $('#editEdgeName').addEventListener('change', (event) => {
     if (!selectedRelationship) return;
     changeEdgeModel(selectedRelationship, (snapshot) => {
-        snapshot.title = event.target.value.trim() || 'Untitled relationship';
+        snapshot.title = event.target.value.trim() || t('cards.edge.untitled');
     }, (after, before) => cardEdit.renamed('', before.title, after.title));
 });
 $('#editEdgeDescription').addEventListener('change', (event) => {
@@ -18100,7 +18086,7 @@ $('#editEdgeSource').addEventListener('change', (event) => {
         // A node's id is a number; the list's value is its text.
         snapshot.source = Number(event.target.value);
         snapshot.sourceStateId = null;
-    }, (after) => `${after.title} now starts at ${event.target.selectedOptions[0]?.textContent ?? 'that node'}`);
+    }, (after) => t('cards.edge.undo.startsAt', { relationship: after.title, node: event.target.selectedOptions[0]?.textContent ?? '' }));
 });
 $('#editEdgeTarget').addEventListener('change', (event) => {
     if (!selectedRelationship) return;
@@ -18108,7 +18094,7 @@ $('#editEdgeTarget').addEventListener('change', (event) => {
         // A node's id is a number; the list's value is its text.
         snapshot.target = Number(event.target.value);
         snapshot.targetStateId = null;
-    }, (after) => `${after.title} now ends at ${event.target.selectedOptions[0]?.textContent ?? 'that node'}`);
+    }, (after) => t('cards.edge.undo.endsAt', { relationship: after.title, node: event.target.selectedOptions[0]?.textContent ?? '' }));
 });
 $('#editEdgeDirection').addEventListener('click', (event) => {
     const button = event.target.closest('[data-direction]');
@@ -18188,20 +18174,20 @@ function renderProgramOutputRows(definition) {
         const row = document.createElement('div');
         row.className = 'programOutputRow';
         const label = document.createElement('small');
-        label.textContent = `Output ${index + 1} of ${outputs.length}`;
+        label.textContent = t('cards.edge.output.ofCount', { number: index + 1, count: outputs.length });
         const key = document.createElement('input');
         key.value = output.key ?? '';
         key.autocomplete = 'off';
-        key.setAttribute('aria-label', `Output ${index + 1}'s key`);
+        key.setAttribute('aria-label', t('cards.edge.output.keyLabel', { number: index + 1 }));
         // Each written by its key (entryIndexByKey), the row's place only telling apart outputs of the same key.
         const outputAt = (snapshot) => entryIndexByKey(snapshot.implementation.outputs, output.key, index);
         key.addEventListener('change', () => changeEdgeModel(definition, (snapshot) => { const at = outputAt(snapshot); if (at >= 0) snapshot.implementation.outputs[at].key = key.value.trim(); },
             cardEdit.renamed('output', output.key, key.value.trim())));
         const state = document.createElement('select');
-        state.setAttribute('aria-label', `The state output ${index + 1} reaches`);
+        state.setAttribute('aria-label', t('cards.edge.output.stateLabel', { number: index + 1 }));
         for (const [role, node] of ends) {
             const group = document.createElement('optgroup');
-            group.label = `${role === 'source' ? 'Source' : 'Target'} · ${node.title}`;
+            group.label = role === 'source' ? t('cards.edge.output.sourceGroup', { node: node.title }) : t('cards.edge.output.targetGroup', { node: node.title });
             for (const candidate of node.states) group.appendChild(new Option(`${node.title} · ${candidate.label ?? candidate.symbol}`, equationOutputValue(role, candidate.id)));
             state.appendChild(group);
         }
@@ -18209,12 +18195,12 @@ function renderProgramOutputRows(definition) {
         state.addEventListener('change', () => {
             const picked = parseEquationOutput(state.value);
             if (picked) changeEdgeModel(definition, (snapshot) => { const at = outputAt(snapshot); if (at >= 0) Object.assign(snapshot.implementation.outputs[at], picked); },
-                (after) => `${after.title}'s output ${output.key} now reaches ${state.selectedOptions[0]?.textContent ?? 'that state'}`);
+                (after) => t('cards.edge.undo.outputReaches', { relationship: after.title, output: output.key, state: state.selectedOptions[0]?.textContent ?? '' }));
         });
         const remove = document.createElement('button');
         remove.type = 'button';
         remove.textContent = '×';
-        remove.title = 'Remove this output';
+        remove.title = t('cards.node.program.removeOutput');
         remove.addEventListener('click', () => changeEdgeModel(definition, (snapshot) => {
             const removed = outputAt(snapshot);
             if (removed < 0) return;
@@ -18229,7 +18215,7 @@ function renderProgramOutputRows(definition) {
         row.append(label, key, state, remove);
         return row;
     }));
-    edgeProgramSection.addOutputButton.textContent = several ? '＋ Another output' : '＋ Another output, to a state of either end';
+    edgeProgramSection.addOutputButton.textContent = several ? t('cards.program.anotherOutput') : t('cards.program.anotherOutputEitherEnd');
 }
 edgeProgramSection.addOutputButton.addEventListener('click', () => {
     if (!selectedRelationship?.implementation || activeResult) return;
@@ -18259,7 +18245,7 @@ $('#editEquationOutput').addEventListener('change', (event) => {
     changeEdgeModel(selectedRelationship, (snapshot) => {
         if (snapshot.implementation) snapshot.implementation.output = { ...snapshot.implementation.output, role, stateId };
         else snapshot.equationModel.output = { role, stateId };
-    }, (after) => `${after.title} now reaches ${event.target.selectedOptions[0]?.textContent ?? 'that state'}`);
+    }, (after) => t('cards.edge.undo.reaches', { relationship: after.title, state: event.target.selectedOptions[0]?.textContent ?? '' }));
 });
 // Equation, Equations, or a program in one of its languages: one undoable step. "{ } Program" keeps the language the part was
 // last written in, Python if it was never a program.
@@ -18279,13 +18265,13 @@ function setEdgeImplementation(kind) {
             snapshot.equationModel = severalFromSingle(single, candidates, sourceNode, targetNode);
             snapshot.implementation = null;
             snapshot.directionality = 'directed';
-        }, (after) => `${after.title} is now written as several equations`);
+        }, (after) => t('cards.edge.undo.writtenSeveral', { relationship: after.title }));
         return;
     }
     if (wasSeveral) {
         const { outputs = [], definitions = [] } = selectedRelationship.equationModel;
         if ((outputs.length > 1 || definitions.length) && !window.confirm(
-            `Keep only the first equation${definitions.length ? ', with the intermediate quantities it reads written into it' : ''}? The others are removed (Undo brings them back).`)) {
+            definitions.length ? t('cards.edge.several.keepFirstWithQuantities') : t('cards.edge.several.keepFirst'))) {
             renderEdgeWrittenAs('equations');
             return;
         }
@@ -18301,8 +18287,8 @@ function setEdgeImplementation(kind) {
         const bindings = snapshot.implementation?.bindings ?? [];
         const output = snapshot.implementation?.output ?? { key: 'output', role, stateId };
         snapshot.implementation = pluginOrProgram(kind, snapshot.implementation, bindings, output, snapshot.title);
-    }, (after) => (kind === 'equation' ? `${after.title} is now written as an equation`
-        : kind === 'plugin' ? `${after.title} is now written with an installed plugin` : `${after.title} is now a ${programLanguage(kind)} program`));
+    }, (after) => (kind === 'equation' ? t('cards.edge.undo.writtenEquation', { relationship: after.title })
+        : kind === 'plugin' ? t('cards.edge.undo.writtenPlugin', { relationship: after.title }) : t('cards.edge.undo.writtenProgram', { relationship: after.title, language: programLanguage(kind) })));
 }
 $$('#editEdgeWrittenAs [data-written-as]').forEach((button) => button.addEventListener('click', () => {
     const shown = button.dataset.writtenAs;
@@ -18705,7 +18691,7 @@ $('#termOutputState').addEventListener('change', (event) => {
             if (state) term.state = state.symbol;
             term.expressionModel = { ...term.expressionModel, output: { stateId } };
         }
-    }, (after) => `${after.title}'s part now reaches ${cardEdit.stateName(after.states.find((state) => state.id === stateId))}`);
+    }, (after) => t('cards.sourceTerm.undo.reaches', { node: after.title, state: cardEdit.stateName(after.states.find((state) => state.id === stateId)) }));
 });
 $('#termAddParameter').addEventListener('click', () => {
     if (!selectedSourceTermNodeId) return;
@@ -18724,7 +18710,7 @@ $('#termImplementationKind').addEventListener('change', (event) => {
         const bindings = term.implementation?.bindings ?? [];
         const output = term.implementation?.output ?? { key: 'output', stateId };
         term.implementation = pluginOrProgram(kind, term.implementation, bindings, output, node.userData.definition.title);
-    }, (after) => `${after.title}'s part is now written as ${event.target.selectedOptions[0]?.textContent ?? kind}`);
+    }, (after) => t('cards.sourceTerm.undo.writtenAs', { node: after.title, kind: event.target.selectedOptions[0]?.textContent ?? kind }));
 });
 termProgramSection.onOpenEditor((options) => {
     if (!selectedSourceTermNodeId) return;
@@ -18735,7 +18721,7 @@ termProgramSection.onOutputKeyChange((event) => {
     const node = nodeObjects.get(selectedSourceTermNodeId);
     changeSourceTermModel(node, selectedSourceTermId, (term) => changeProgramBindings(term.implementation, node.userData.definition.title, (implementation) => {
         implementation.output = { ...implementation.output, key: event.target.value.trim() };
-    }), (after) => cardEdit.changedTo(`${after.title}'s part`, 'output key', event.target.value.trim()));
+    }), (after) => cardEdit.changedTo(t('cards.node.undo.titlesPart', { node: after.title }), 'output key', event.target.value.trim()));
 });
 $('[data-delete-source-term]').addEventListener('click', () => {
     if (!selectedSourceTermNodeId || !selectedSourceTermId) return;
@@ -18743,7 +18729,7 @@ $('[data-delete-source-term]').addEventListener('click', () => {
     const removedTerm = node.userData.definition.sourceTerms.find((candidate) => candidate.id === selectedSourceTermId);
     changeNodeModel(node, (snapshot) => {
         snapshot.sourceTerms = snapshot.sourceTerms.filter((candidate) => candidate.id !== selectedSourceTermId);
-    }, (after) => `Removed the part on ${cardEdit.stateName(after.states.find((state) => state.symbol === removedTerm?.state) ?? { symbol: removedTerm?.state })} from ${after.title}`);
+    }, (after) => t('cards.sourceTerm.undo.removed', { state: cardEdit.stateName(after.states.find((state) => state.symbol === removedTerm?.state) ?? { symbol: removedTerm?.state }), node: after.title }));
     selectedSourceTermNodeId = null;
     selectedSourceTermId = null;
     $('#sourceTermEditor').classList.add('hidden');
@@ -18766,7 +18752,7 @@ $('#editAddEdgeParameter').addEventListener('click', () => {
     changeEdgeModel(selectedRelationship, (snapshot) => {
         snapshot.parameters.push({
             id: allocateModelEntityId(),
-            name: 'Parameter',
+            name: t('cards.parameter.newName'),
             symbol: `p${snapshot.parameters.length + 1}`,
             value: 0,
             unit: '',
@@ -18783,7 +18769,7 @@ $('#editNodeShape').addEventListener('change', (event) => {
         importedGeometry: null,
         geometryFileName: null
     }, cardEdit.changedTo(selectedNode.userData.definition.title, 'shape', event.target.selectedOptions[0]?.textContent ?? event.target.value));
-    $('#editGeometryStatus').textContent = 'Choose a CAD or mesh file';
+    $('#editGeometryStatus').textContent = t('cards.node.shape.chooseFile');
 });
 
 $('#editNodeColor').addEventListener('change', (event) => {
@@ -18801,7 +18787,7 @@ $('#editNodeGeometryFile').addEventListener('change', async (event) => {
     const status = $('#editGeometryStatus');
     status.classList.remove('error');
     status.classList.add('loading');
-    status.textContent = `Loading ${file.name}…`;
+    status.textContent = t('cards.node.shape.loading', { file: file.name });
     try {
         const geometry = await importNodeGeometry(file);
         changeNodeAppearance(node, {
@@ -18809,7 +18795,7 @@ $('#editNodeGeometryFile').addEventListener('change', async (event) => {
             shape: 'imported',
             importedGeometry: geometry,
             geometryFileName: file.name
-        }, `${node.userData.definition.title} now has the shape ${file.name}`);
+        }, t('cards.node.undo.shape', { node: node.userData.definition.title, file: file.name }));
         geometry.dispose();
         $('#editNodeShape').value = '';
         status.textContent = `${file.name} applied`;
@@ -20226,7 +20212,7 @@ const tour = createTour({
             const subsystem = model.subsystems.find((candidate) => !candidate.deleted && candidate.name === step.subsystem && candidate.parentSubsystemId == null);
             if (!subsystem) return;
             const choice = exposableParameters(serializeProjectDocument(), subsystem.id).find((item) => item.label.includes(`(${step.symbol})`));
-            if (choice) applyDocumentChange((document) => exposeParameter(document, subsystem.id, typeof choice.target === 'number' ? choice.target : { ...choice.target, newId: allocateModelEntityId() }), 'Parameter exposed');
+            if (choice) applyDocumentChange((document) => exposeParameter(document, subsystem.id, typeof choice.target === 'number' ? choice.target : { ...choice.target, newId: allocateModelEntityId() }), t('cards.subsystem.undo.parameterExposed'));
             openSubsystemEditor(subsystem.id);
         },
         placeAnotherInstance: async (step) => {
@@ -22734,7 +22720,7 @@ function copySelectedGraph() {
         if (!subsystem) return false;
         window.modelClipboard.write(componentCopyOf(serializeProjectDocument(), subsystem.id));
         updateSelectionActionControls();
-        $('#statusText').textContent = `${subsystem.name} copied`;
+        $('#statusText').textContent = t('cards.subsystem.copied', { subsystem: subsystem.name });
         return true;
     }
     if (activeResult || !selectedNodeIds.size) return false;
@@ -22910,13 +22896,13 @@ function addGroupParameterRow(container, parameter, group) {
     const row = document.createElement('div');
     row.className = 'builderRow parameterRow';
     row.innerHTML = `
-        <label class="parameterField"><span>Name</span><input data-field="name" value="${escapeHtml(parameter.name ?? '')}"></label>
-        <label class="parameterField"><span>Symbol</span><input data-field="symbol" value="${escapeHtml(parameter.symbol ?? '')}"></label>
-        <label class="parameterField"><span>Initial value</span><input data-field="value" type="number" value="${escapeHtml(parameter.value ?? '')}"></label>
-        <label class="parameterField"><span>Unit</span><input data-field="unit" value="${escapeHtml(parameter.unit ?? '')}"></label>
-        <label class="parameterField"><span>Mode</span><select data-field="mode"><option value="constant">Constant</option><option value="live">Live</option></select></label>
-        <label class="parameterField" title="How it is written in equations, as LaTeX (\\omega for ω); left empty, its symbol"><span>Shown as</span><input data-field="displaySymbol" data-default-placeholder value="${escapeHtml(parameter.displaySymbol ?? '')}" placeholder="${escapeHtml(parameter.symbol ?? '')}"></label>
-        <button class="removeBuilderRow" type="button" title="Remove">×</button>
+        <label class="parameterField"><span>${escapeHtml(t('common.name'))}</span><input data-field="name" value="${escapeHtml(parameter.name ?? '')}"></label>
+        <label class="parameterField"><span>${escapeHtml(t('cards.node.state.symbol'))}</span><input data-field="symbol" value="${escapeHtml(parameter.symbol ?? '')}"></label>
+        <label class="parameterField"><span>${escapeHtml(t('cards.parameter.initialValue'))}</span><input data-field="value" type="number" value="${escapeHtml(parameter.value ?? '')}"></label>
+        <label class="parameterField"><span>${escapeHtml(t('cards.node.state.unit'))}</span><input data-field="unit" value="${escapeHtml(parameter.unit ?? '')}"></label>
+        <label class="parameterField"><span>${escapeHtml(t('cards.parameter.mode'))}</span><select data-field="mode"><option value="constant">${escapeHtml(t('cards.parameter.constant'))}</option><option value="live">${escapeHtml(t('cards.parameter.live'))}</option></select></label>
+        <label class="parameterField" title="${escapeHtml(t('cards.parameter.shownAsTitle'))}"><span>${escapeHtml(t('cards.parameter.shownAs'))}</span><input data-field="displaySymbol" data-default-placeholder value="${escapeHtml(parameter.displaySymbol ?? '')}" placeholder="${escapeHtml(parameter.symbol ?? '')}"></label>
+        <button class="removeBuilderRow" type="button" title="${escapeHtml(t('common.remove'))}">×</button>
         <div class="parameterControlFields" ${parameter.mode === 'live' ? '' : 'hidden'}>
             ${liveRangeFields(control)}
             <span class="parameterControlError" role="status"></span>
@@ -22973,14 +22959,14 @@ function renderGroupProviderBindingRows(group, previewSource, previewTarget) {
     const candidates = providerReferenceCandidates({
         source: previewSource?.id, target: previewTarget?.id, parameters: group.definition.parameters
     });
-    if (!bindings.length) container.innerHTML = '<p class="emptyEditorState">No bindings defined</p>';
+    if (!bindings.length) container.innerHTML = `<p class="emptyEditorState">${escapeHtml(t('cards.edgeGroup.noBindings'))}</p>`;
     bindings.forEach((binding, index) => {
         const row = document.createElement('div');
         row.className = 'builderRow providerBindingRow';
         row.innerHTML = `
-            <label class="parameterField"><span>Key</span><input data-field="key" value="${escapeHtml(binding.key ?? '')}"></label>
-            <label class="parameterField"><span>Reference</span><select data-field="reference"></select></label>
-            <button class="removeBuilderRow" type="button" title="Remove">×</button>
+            <label class="parameterField"><span>${escapeHtml(t('cards.edgeGroup.bindingKey'))}</span><input data-field="key" value="${escapeHtml(binding.key ?? '')}"></label>
+            <label class="parameterField"><span>${escapeHtml(t('cards.edgeGroup.bindingReference'))}</span><select data-field="reference"></select></label>
+            <button class="removeBuilderRow" type="button" title="${escapeHtml(t('common.remove'))}">×</button>
         `;
         const select = $('[data-field="reference"]', row);
         select.replaceChildren(...candidates.map((candidate) => new Option(candidate.label, providerReferenceValue(candidate))));
@@ -23004,7 +22990,7 @@ function renderGroupProviderBindingRows(group, previewSource, previewTarget) {
                 const entry = candidateToGroupBinding($('[data-field="key"]', row).value.trim(), candidate, previewSource, previewTarget);
                 const at = entryIndexByKey(implementation.bindings, binding.key, index);
                 if (at >= 0) implementation.bindings[at] = entry; else implementation.bindings.push(entry);
-            }), (after) => `${after.name}'s input ${binding.key} now reads ${event.target.selectedOptions[0]?.textContent ?? 'it'}`);
+            }), (after) => t('cards.node.undo.inputReads', { node: after.name, input: binding.key, source: event.target.selectedOptions[0]?.textContent ?? '' }));
         });
         row.querySelector('.removeBuilderRow').addEventListener('click', () => changeEdgeGroupModel(group, (snapshot) => changeProgramBindings(snapshot.definition.implementation, snapshot.name, (implementation) => {
             const at = entryIndexByKey(implementation.bindings, binding.key, index);
@@ -23026,18 +23012,18 @@ function renderEdgeGroupEditor(group) {
     $('#groupName').value = group.name;
     $('#groupColor').value = `#${group.color.toString(16).padStart(6, '0')}`;
     const edges = memberEdgesForGroup(group.id);
-    $('#toggleEdgeGroupEnabled').textContent = edges.length && edges.every((edge) => edge.enabled === false) ? 'Enable all' : 'Disable all';
+    $('#toggleEdgeGroupEnabled').textContent = edges.length && edges.every((edge) => edge.enabled === false) ? t('cards.edgeGroup.enableAll') : t('cards.edgeGroup.toggleEdgeGroupEnabled');
 
     const membersList = $('#groupMembersList');
     membersList.replaceChildren();
     const members = group.memberNodeIds
         .map((id) => model.nodes.find((node) => node.id === id))
         .filter((node) => node && !node.deleted);
-    if (!members.length) membersList.innerHTML = '<p class="emptyEditorState">No members</p>';
+    if (!members.length) membersList.innerHTML = `<p class="emptyEditorState">${escapeHtml(t('cards.edgeGroup.noMembers'))}</p>`;
     members.forEach((node) => {
         const row = document.createElement('div');
         row.className = 'groupMemberRow';
-        row.innerHTML = `<span>${escapeHtml(node.title)}</span><button class="removeBuilderRow" type="button" title="Detach">×</button>`;
+        row.innerHTML = `<span>${escapeHtml(node.title)}</span><button class="removeBuilderRow" type="button" title="${escapeHtml(t('cards.edgeGroup.detach'))}">×</button>`;
         row.querySelector('.removeBuilderRow').addEventListener('click', () => detachNodeFromGroup(group, node.id));
         membersList.appendChild(row);
     });
@@ -23067,18 +23053,18 @@ function renderEdgeGroupEditor(group) {
 
     const parameterContainer = $('#groupParameterRows');
     parameterContainer.replaceChildren();
-    if (!group.definition.parameters.length) parameterContainer.innerHTML = '<p class="emptyEditorState">No parameters defined</p>';
+    if (!group.definition.parameters.length) parameterContainer.innerHTML = `<p class="emptyEditorState">${escapeHtml(t('cards.parameter.none'))}</p>`;
     else group.definition.parameters.forEach((parameter) => addGroupParameterRow(parameterContainer, parameter, group));
 
     if (isEquation) {
         groupEquation.show(true);
         groupEquation.load(group.definition.equation);
         const portList = (role, node) => node?.states.length
-            ? node.states.map((state) => `${role}${state.symbol[0].toUpperCase()}${state.symbol.slice(1)}`).join(', ')
-            : 'none';
+            ? joinList(node.states.map((state) => `${role}${state.symbol[0].toUpperCase()}${state.symbol.slice(1)}`))
+            : t('cards.edgeGroup.noReferences');
         $('#groupReferenceHint').textContent = previewSource && previewTarget
-            ? `Available references (from "${previewSource.title}"/"${previewTarget.title}"): ${portList('source', previewSource)}, ${portList('target', previewTarget)}. Every member must supply the state named in "Updates" below.`
-            : 'Add at least two members to see available equation references.';
+            ? t('cards.edgeGroup.referenceHint', { source: previewSource.title, target: previewTarget.title, references: joinList([portList('source', previewSource), portList('target', previewTarget)]) })
+            : t('cards.edgeGroup.addMembersHint');
         renderGroupEquationDiagnostics(group);
     } else {
         groupEquation.show(false);
@@ -23146,8 +23132,8 @@ function changeEdgeGroupModel(group, mutate, describe = null) {
         const invalidSymbol = after.definition.parameters.find((parameter) => !modelSymbolPattern.test(parameter.symbol));
         renderEdgeGroupEditor(group);
         $('#editGroupError').textContent = invalidSymbol
-            ? `"${invalidSymbol.symbol}" is not a valid symbol -- symbols must start with a lowercase letter and contain only letters and digits (e.g. "temperature", not "Temperature").`
-            : 'Each parameter needs its own unique symbol.';
+            ? t('cards.parameter.invalidSymbol', { symbol: invalidSymbol.symbol })
+            : t('cards.parameter.duplicateSymbol');
         return false;
     }
     applyEdgeGroupModel(group, after);
@@ -23205,7 +23191,7 @@ function changeGroupOutputSymbol(group) {
         undo: () => { applyNodeStates(nodeStatesBefore); applyEdgeGroupModel(group, before); },
         redo: () => { applyNodeStates(nodeStatesAfter); applyEdgeGroupModel(group, after); }
     });
-    sayCardEdit(`${group.name} now sets ${outputSymbol}${affectedNodes.length ? `, added as a state to ${affectedNodes.length} ${affectedNodes.length === 1 ? 'node' : 'nodes'}` : ''}`);
+    sayCardEdit(affectedNodes.length ? t('cards.edgeGroup.undo.setsAdded', { group: group.name, symbol: outputSymbol, count: affectedNodes.length }) : t('cards.edgeGroup.undo.sets', { group: group.name, symbol: outputSymbol }));
 }
 
 function openEdgeGroupEditor(groupId, { tab = null } = {}) {
@@ -23222,11 +23208,11 @@ function confirmEdgeGroupSize(nodeCount) {
     // N(N-1), not C(N,2): one directed edge each way per member pair (docs/edgeDirectionality.md).
     const edgeCount = nodeCount * (nodeCount - 1);
     if (nodeCount > 40) {
-        window.alert(`A relationship group can have at most 40 member nodes (${40 * 39} relationships in the mesh).`);
+        window.alert(t('cards.edgeGroup.tooMany', { nodes: 40, relationships: 40 * 39 }));
         return false;
     }
     if (nodeCount > 10) {
-        return window.confirm(`This will create ${edgeCount} relationships between ${nodeCount} nodes. Continue?`);
+        return window.confirm(t('cards.edgeGroup.confirmSize', { relationships: edgeCount, nodes: nodeCount }));
     }
     return true;
 }
@@ -23238,7 +23224,7 @@ function createEdgeGroupFromSelection() {
     const id = allocateModelEntityId();
     const group = {
         id,
-        name: `Relationship group ${model.edgeGroups.filter((item) => !item.deleted).length + 1}`,
+        name: t('cards.edgeGroup.newName', { number: model.edgeGroups.filter((item) => !item.deleted).length + 1 }),
         memberNodeIds: nodeIds,
         color: 0x2fb8a4,
         deleted: false,
@@ -23384,7 +23370,7 @@ function createSubsystemFromSelection(name) {
     };
     apply(true);
     recordHistory({ undo: () => apply(false), redo: () => apply(true) });
-    $('#statusText').textContent = `${subsystem.name} created with ${nodeIds.length} node${nodeIds.length === 1 ? '' : 's'} and ${boundaryPortCountText(liveBoundaryCrossings(id).length)}`;
+    $('#statusText').textContent = t('cards.subsystem.created', { subsystem: subsystem.name, nodes: countText(nodeIds.length, 'node'), ports: boundaryPortCountText(liveBoundaryCrossings(id).length) });
     return true;
 }
 
@@ -23417,7 +23403,7 @@ function renameSubsystem(id, name) {
     };
     apply(next);
     recordHistory({ undo: () => apply(previous), redo: () => apply(next) });
-    $('#statusText').textContent = `Subsystem renamed to ${next}`;
+    $('#statusText').textContent = t('cards.subsystem.renamed', { name: next });
     return true;
 }
 
@@ -23455,12 +23441,18 @@ function dissolveSubsystemAction(id) {
     apply(true);
     recordHistory({ undo: () => apply(false), redo: () => apply(true) });
     const parts = [countText(contents.nodeIds.length, 'node'), contents.childSubsystemIds.length ? countText(contents.childSubsystemIds.length, 'subsystem') : null].filter(Boolean);
-    $('#statusText').textContent = `${subsystem.name} dissolved: ${parts.join(' and ')} moved to ${subsystemPathName(parentId)}`;
+    $('#statusText').textContent = t('cards.subsystem.dissolved', { subsystem: subsystem.name, moved: formatList(parts), place: subsystemPathName(parentId) });
     return true;
 }
 
+// A count with its noun, as one plural message per noun ("1 node", "3 relationships").
+const countKeys = {
+    node: 'counts.node', subsystem: 'counts.subsystem', 'nested subsystem': 'counts.nestedSubsystem', relationship: 'counts.relationship',
+    port: 'counts.port', parameter: 'counts.parameter', 'live parameter': 'counts.liveParameter', 'constant parameter': 'counts.constantParameter',
+    'exposed parameter': 'counts.exposedParameter'
+};
 function countText(count, noun) {
-    return `${count} ${noun}${count === 1 ? '' : 's'}`;
+    return t(countKeys[noun], { count });
 }
 
 // Deletes a subsystem with everything in it and the relationships connecting it to the rest of the model, once the person
@@ -23473,10 +23465,10 @@ function deleteSubsystemAction(id, { confirmed = false } = {}) {
     const parts = [
         countText(plan.nodeIds.length, 'node'),
         nested ? countText(nested, 'nested subsystem') : null,
-        plan.insideEdgeIds.length ? `${countText(plan.insideEdgeIds.length, 'relationship')} inside it` : null,
-        plan.boundaryEdgeIds.length ? `${countText(plan.boundaryEdgeIds.length, 'relationship')} connecting it to the rest of the model` : null
+        plan.insideEdgeIds.length ? t('cards.subsystem.relationshipsInside', { count: plan.insideEdgeIds.length }) : null,
+        plan.boundaryEdgeIds.length ? t('cards.subsystem.relationshipsConnecting', { count: plan.boundaryEdgeIds.length }) : null
     ].filter(Boolean);
-    if (!confirmed && !window.confirm(`Delete “${subsystem.name}”? This also deletes ${parts.join(', ')}. Undo brings them back.`)) return false;
+    if (!confirmed && !window.confirm(t('cards.subsystem.confirmDelete', { subsystem: subsystem.name, parts: joinList(parts) }))) return false;
     const subsystems = plan.subsystemIds.map(subsystemById).filter(Boolean);
     const nodes = plan.nodeIds.map((nodeId) => model.nodes.find((node) => node.id === nodeId)).filter(Boolean);
     const edges = [...plan.insideEdgeIds, ...plan.boundaryEdgeIds].map((edgeId) => model.relationships.find((edge) => edge.id === edgeId)).filter(Boolean);
@@ -23488,7 +23480,7 @@ function deleteSubsystemAction(id, { confirmed = false } = {}) {
     };
     apply(true);
     recordHistory({ undo: () => apply(false), redo: () => apply(true) });
-    $('#statusText').textContent = `${subsystem.name} deleted with ${parts.join(', ')}`;
+    $('#statusText').textContent = t('cards.subsystem.deleted', { subsystem: subsystem.name, parts: joinList(parts) });
     return true;
 }
 
@@ -23505,7 +23497,7 @@ function moveNodesToSubsystem(nodeIds, targetSubsystemId, { positions = null } =
     if (targetSubsystemId !== null && !subsystemById(targetSubsystemId)) return false;
     const linkedEnd = [targetSubsystemId, ...nodeIds.map((nodeId) => model.nodes.find((node) => node.id === nodeId)?.subsystemId ?? null)].find((id) => id !== null && insideLinkedInstance(id));
     if (linkedEnd !== undefined) {
-        $('#statusText').textContent = `${subsystemById(owningInstanceId(linkedEnd))?.name ?? 'That subsystem'} is linked: move nodes after Detach, or in its component (${editComponentLabel(subsystemDefinitionOf(subsystemById(owningInstanceId(linkedEnd)))?.link) ?? 'its file'})`;
+        $('#statusText').textContent = t('cards.subsystem.linkedMove', { subsystem: subsystemById(owningInstanceId(linkedEnd))?.name ?? '', where: editComponentLabel(subsystemDefinitionOf(subsystemById(owningInstanceId(linkedEnd)))?.link) ?? t('cards.subsystem.itsFile') });
         return false;
     }
     const nodes = nodeIds.map((nodeId) => model.nodes.find((node) => node.id === nodeId && !node.deleted))
@@ -23529,7 +23521,7 @@ function moveNodesToSubsystem(nodeIds, targetSubsystemId, { positions = null } =
     };
     apply(true);
     recordHistory({ undo: () => apply(false), redo: () => apply(true) });
-    $('#statusText').textContent = `${nodes.length === 1 ? nodes[0].title : countText(nodes.length, 'node')} moved to ${subsystemPathName(targetSubsystemId)}`;
+    $('#statusText').textContent = t('cards.subsystem.movedTo', { what: nodes.length === 1 ? nodes[0].title : countText(nodes.length, 'node'), place: subsystemPathName(targetSubsystemId) });
     return true;
 }
 
@@ -23589,9 +23581,9 @@ function syncComponents() {
     if (report.reverted.length) {
         const names = report.reverted.map((id) => model.subsystems.find((item) => item.id === id)?.name).filter(Boolean);
         const link = subsystemDefinitionOf(subsystemById(report.reverted[0]))?.link;
-        $('#statusText').textContent = `${names.join(', ')} is linked: ${changeLinkedAdvice(link)}`;
+        $('#statusText').textContent = t('cards.subsystem.isLinked', { names: formatList(names), count: names.length, advice: changeLinkedAdvice(link) });
     } else if (report.removedEdgeIds.length) {
-        $('#statusText').textContent = `${countText(report.removedEdgeIds.length, 'relationship')} to a part no longer in the component removed`;
+        $('#statusText').textContent = t('cards.subsystem.removedStale', { count: report.removedEdgeIds.length });
     }
     return true;
 }
@@ -23810,7 +23802,7 @@ async function saveSubsystemAsComponentFile(id) {
         justLinkedDefinitionId = subsystemById(id)?.definitionId ?? null;
         justLinkedView = activeSubsystemId;
         renderComponentLinkBar();
-        $('#statusText').textContent = `${subsystem.name} saved as ${saved.fileName}${window.componentFiles.followsPaths ? ', and linked to it' : ''}`;
+        $('#statusText').textContent = window.componentFiles.followsPaths ? t('cards.subsystem.savedLinked', { subsystem: subsystem.name, file: saved.fileName }) : t('cards.subsystem.saved', { subsystem: subsystem.name, file: saved.fileName });
     } catch (error) {
         $('#statusText').textContent = friendlyError(error);
     }
@@ -24509,10 +24501,10 @@ function renderSubsystemEditor(id) {
     const crossings = liveBoundaryCrossings(id).map(describeBoundaryCrossing);
     $('#subsystemEditorSummary').textContent = [
         countText(contents.nodeIds.length, 'node'),
-        contents.childSubsystemIds.length ? `${countText(contents.childSubsystemIds.length, 'subsystem')} inside` : null,
-        contents.allNodeIds.length !== contents.nodeIds.length ? `${countText(contents.allNodeIds.length, 'node')} in all` : null,
+        contents.childSubsystemIds.length ? t('cards.subsystem.subsystemsInside', { count: contents.childSubsystemIds.length }) : null,
+        contents.allNodeIds.length !== contents.nodeIds.length ? t('cards.subsystem.nodesInAll', { count: contents.allNodeIds.length }) : null,
         boundaryPortCountText(crossings.length),
-        `in ${subsystemPathName(subsystem.parentSubsystemId)}`
+        t('cards.subsystem.inPlace', { place: subsystemPathName(subsystem.parentSubsystemId) })
     ].filter(Boolean).join(' · ');
     $('#subsystemEditorPorts').replaceChildren(...crossings.map((crossing) => {
         const item = document.createElement('li');
@@ -24550,13 +24542,13 @@ function renderSubsystemUpdatesSetting(subsystem, locked) {
     const around = updatesDecidedBy({ subsystemId: subsystem.parentSubsystemId }, liveSubsystems());
     $('#subsystemEditorUpdatesHint').textContent = [
         settles
-            ? 'Every node in it, at any depth, works its updates out within the step unless it, or a subsystem inside, says otherwise: a chain of them across its nodes settles in one pass, and a ring is worked out again and again until it settles, up to the number of sweeps below.'
+            ? t('cards.subsystem.updates.settleHint')
             : oncePerStep
-            ? 'Every node in it, at any depth, works its updates out once per step unless it, or a subsystem inside, says otherwise, even inside a subsystem that settles.'
-            : 'Each node in it works its updates out as its own Numerics tab says.',
-        !settles && !oncePerStep && around ? `A node in it that says nothing follows ${around.name}, which it is in: ${around.updates === 'settle' ? 'settled within the step' : 'once per step'}.` : null,
-        !saysKinds([...nodeObjects.values()].map((object) => object.userData.definition).filter((definition) => !definition.deleted)) ? 'This model does not say which states are rates and which are updates, so every node\'s updates settle within the step already, as before.' : null,
-        linked ? 'It is part of a linked component: change it where the component is edited.' : null
+            ? t('cards.subsystem.updates.onceHint')
+            : t('cards.subsystem.updates.asEachNodeHint'),
+        !settles && !oncePerStep && around ? t('cards.subsystem.updates.followsHint', { subsystem: around.name, updates: around.updates === 'settle' ? 'settle' : 'once' }) : null,
+        !saysKinds([...nodeObjects.values()].map((object) => object.userData.definition).filter((definition) => !definition.deleted)) ? t('cards.subsystem.updates.noKindsHint') : null,
+        linked ? t('cards.subsystem.updates.linkedHint') : null
     ].filter(Boolean).join(' ');
 }
 
@@ -24579,9 +24571,9 @@ function setSubsystemUpdates(id, change) {
         return document_;
     }, (after) => {
         const record = after.subsystems.find((subsystem) => subsystem.id === id);
-        return record?.updates === 'settle' ? `${record.name}: its nodes' updates settle within the step`
-            : record?.updates === 'oncePerStep' ? `${record.name}: its nodes' updates are worked out once per step`
-                : `${record?.name ?? 'Subsystem'}: each node's updates as the node says`;
+        return record?.updates === 'settle' ? t('cards.subsystem.undo.updatesSettle', { subsystem: record.name })
+            : record?.updates === 'oncePerStep' ? t('cards.subsystem.undo.updatesOnce', { subsystem: record.name })
+                : t('cards.subsystem.undo.updatesAsNode', { subsystem: record?.name ?? t('cards.subsystem.subsystem') });
     });
 }
 
@@ -24595,13 +24587,13 @@ function renderSubsystemComponent(subsystem, locked) {
     const linked = Boolean(definition.link);
     const uses = instanceCount(document_, subsystem.id);
     $('#subsystemEditorUsage').textContent = [
-        uses === 1 ? 'Used once in this model' : `Used ${uses} times in this model: a change inside one reaches every one`,
-        linked ? `linked to ${definition.link.fileName ?? definition.link.templateName ?? 'its component'}` : 'kept in this model'
+        t('cards.subsystem.uses', { count: uses }),
+        linked ? t('cards.subsystem.linkedTo', { link: definition.link.fileName ?? definition.link.templateName ?? t('cards.subsystem.itsComponent') }) : t('cards.subsystem.keptHere')
     ].join(' · ');
     $('#subsystemPlaceAnother').disabled = locked;
     $('#subsystemMakeSeparate').disabled = locked || (uses < 2 && !linked);
     $('#subsystemMakeSeparate').hidden = uses < 2 && !linked;
-    $('#subsystemMakeSeparate').textContent = linked ? 'Detach' : 'Make this one separate';
+    $('#subsystemMakeSeparate').textContent = linked ? t('cards.subsystem.detach') : t('cards.subsystem.subsystemMakeSeparate');
     const openLabel = linked ? editComponentLabel(definition.link) : null;
     $('#subsystemOpenComponent').hidden = !openLabel || Boolean(definition.link.editing);
     $('#subsystemOpenComponent').textContent = openLabel ?? '';
@@ -24612,14 +24604,14 @@ function renderSubsystemComponent(subsystem, locked) {
         const row = document.createElement('div');
         row.className = 'subsystemRow';
         row.dataset.portState = port.stateId;
-        row.innerHTML = `<input data-port-name aria-label="Port name" placeholder="${escapeHtml(port.name)}"><select data-port-direction aria-label="Port direction"><option value="both">In and out</option><option value="in">In</option><option value="out">Out</option></select>${port.declared ? '<button data-port-remove type="button">Remove</button>' : '<button data-port-keep type="button">Keep as a port</button>'}<small>${escapeHtml(port.symbol)}${port.unit ? ` · ${escapeHtml(port.unit)}` : ''} · ${port.connected ? 'connected' : 'not connected'}${port.declared ? '' : ' · found from what is connected'}</small>`;
+        row.innerHTML = `<input data-port-name aria-label="${escapeHtml(t('cards.subsystem.port.name'))}" placeholder="${escapeHtml(port.name)}"><select data-port-direction aria-label="${escapeHtml(t('cards.subsystem.port.direction'))}"><option value="both">${escapeHtml(t('cards.subsystem.port.both'))}</option><option value="in">${escapeHtml(t('cards.subsystem.port.in'))}</option><option value="out">${escapeHtml(t('cards.subsystem.port.out'))}</option></select>${port.declared ? `<button data-port-remove type="button">${escapeHtml(t('common.remove'))}</button>` : `<button data-port-keep type="button">${escapeHtml(t('cards.subsystem.port.keep'))}</button>`}<small>${escapeHtml(port.symbol)}${port.unit ? ` · ${escapeHtml(port.unit)}` : ''} · ${escapeHtml(port.connected ? t('cards.subsystem.port.connected') : t('cards.subsystem.port.notConnected'))}${port.declared ? '' : ` · ${escapeHtml(t('cards.subsystem.port.found'))}`}</small>`;
         $('[data-port-name]', row).value = port.named ? port.name : '';
         $('[data-port-direction]', row).value = port.direction ?? 'both';
         row.querySelectorAll('input, select, button').forEach((control) => { control.disabled = !editable; });
-        $('[data-port-name]', row).addEventListener('change', (event) => applyDocumentChange((document) => declarePort(document, subsystem.id, { stateId: port.stateId, name: event.target.value }), 'Port named'));
-        $('[data-port-direction]', row).addEventListener('change', (event) => applyDocumentChange((document) => declarePort(document, subsystem.id, { stateId: port.stateId, direction: event.target.value }), 'Port direction set'));
-        $('[data-port-keep]', row)?.addEventListener('click', () => applyDocumentChange((document) => declarePort(document, subsystem.id, { stateId: port.stateId }), 'Kept as a port'));
-        $('[data-port-remove]', row)?.addEventListener('click', () => applyDocumentChange((document) => removePort(document, subsystem.id, port.key), 'Port removed'));
+        $('[data-port-name]', row).addEventListener('change', (event) => applyDocumentChange((document) => declarePort(document, subsystem.id, { stateId: port.stateId, name: event.target.value }), t('cards.subsystem.undo.portNamed')));
+        $('[data-port-direction]', row).addEventListener('change', (event) => applyDocumentChange((document) => declarePort(document, subsystem.id, { stateId: port.stateId, direction: event.target.value }), t('cards.subsystem.undo.portDirection')));
+        $('[data-port-keep]', row)?.addEventListener('click', () => applyDocumentChange((document) => declarePort(document, subsystem.id, { stateId: port.stateId }), t('cards.subsystem.undo.portKept')));
+        $('[data-port-remove]', row)?.addEventListener('click', () => applyDocumentChange((document) => removePort(document, subsystem.id, port.key), t('cards.subsystem.undo.portRemoved')));
         return row;
     }));
     // Any state inside can be made a port, connected or not: a component's interface is what it offers, not only what is wired.
@@ -24627,38 +24619,38 @@ function renderSubsystemComponent(subsystem, locked) {
     const insideStates = document_.nodes.filter((node) => owningInstanceId(node.subsystemId) === subsystem.id)
         .flatMap((node) => (node.states ?? []).filter((state) => !portStates.has(state.id)).map((state) => ({ label: `${node.name} · ${state.name ?? state.symbol}`, stateId: state.id })));
     const addPort = $('#subsystemAddPort');
-    addPort.replaceChildren(new Option(insideStates.length ? 'Choose a state…' : 'Every state is a port', ''), ...insideStates.map((choice) => new Option(choice.label, String(choice.stateId))));
+    addPort.replaceChildren(new Option(insideStates.length ? t('cards.subsystem.port.choose') : t('cards.subsystem.port.allPorts'), ''), ...insideStates.map((choice) => new Option(choice.label, String(choice.stateId))));
     addPort.disabled = !editable || !insideStates.length;
     addPort.onchange = () => {
-        if (addPort.value) applyDocumentChange((document) => declarePort(document, subsystem.id, { stateId: Number(addPort.value) }), 'Made a port');
+        if (addPort.value) applyDocumentChange((document) => declarePort(document, subsystem.id, { stateId: Number(addPort.value) }), t('cards.subsystem.undo.portMade'));
     };
     const parents = document_.sharedParameters?.filter((shared) => shared.subsystemId == null || shared.subsystemId !== subsystem.id) ?? [];
     $('#subsystemEditorParameterList').replaceChildren(...instanceParameters(document_, subsystem.id).map((parameter) => {
         const row = document.createElement('div');
         row.className = 'subsystemRow';
         row.dataset.parameterKey = parameter.key;
-        row.innerHTML = `<input data-parameter-value type="number" step="any" aria-label="${escapeHtml(parameter.name)} in this instance"><select data-parameter-binding aria-label="Where ${escapeHtml(parameter.name)} comes from"><option value="">Its own value</option></select><button data-parameter-default type="button">Default</button><small>${escapeHtml(parameter.name)} (${escapeHtml(parameter.symbol)})${parameter.unit ? ` · ${escapeHtml(parameter.unit)}` : ''} · default ${parameter.defaultValue}</small>`;
+        row.innerHTML = `<input data-parameter-value type="number" step="any" aria-label="${escapeHtml(t('cards.subsystem.parameter.valueLabel', { parameter: parameter.name }))}"><select data-parameter-binding aria-label="${escapeHtml(t('cards.subsystem.parameter.sourceLabel', { parameter: parameter.name }))}"><option value="">${escapeHtml(t('cards.subsystem.parameter.ownValue'))}</option></select><button data-parameter-default type="button">${escapeHtml(t('cards.subsystem.parameter.default'))}</button><small>${escapeHtml(parameter.name)} (${escapeHtml(parameter.symbol)})${parameter.unit ? ` · ${escapeHtml(parameter.unit)}` : ''} · ${escapeHtml(t('cards.subsystem.parameter.defaultIs', { value: parameter.defaultValue }))}</small>`;
         const binding = $('[data-parameter-binding]', row);
-        parents.filter((shared) => shared.symbol || shared.name).forEach((shared) => binding.append(new Option(`Follows ${shared.name} (${shared.symbol})`, String(shared.id))));
+        parents.filter((shared) => shared.symbol || shared.name).forEach((shared) => binding.append(new Option(t('cards.subsystem.parameter.follows', { parameter: shared.name, symbol: shared.symbol }), String(shared.id))));
         binding.value = parameter.boundTo == null ? '' : String(parameter.boundTo);
         const value = $('[data-parameter-value]', row);
         value.value = parameter.boundTo == null ? String(parameter.value) : '';
         value.disabled = locked || parameter.boundTo != null;
         binding.disabled = locked;
         $('[data-parameter-default]', row).disabled = locked;
-        value.addEventListener('change', () => applyDocumentChange((document) => setInstanceParameter(document, subsystem.id, parameter.key, Number(value.value)), `${parameter.name} set for ${subsystem.name}`));
-        binding.addEventListener('change', () => applyDocumentChange((document) => setInstanceParameter(document, subsystem.id, parameter.key, binding.value ? { sharedParameterId: Number(binding.value) } : Number(parameter.defaultValue)), `${parameter.name} of ${subsystem.name} ${binding.value ? 'follows a shared parameter' : 'has its own value'}`));
-        $('[data-parameter-default]', row).addEventListener('click', () => applyDocumentChange((document) => setInstanceParameter(document, subsystem.id, parameter.key, null), `${parameter.name} back to its default`));
+        value.addEventListener('change', () => applyDocumentChange((document) => setInstanceParameter(document, subsystem.id, parameter.key, Number(value.value)), t('cards.subsystem.undo.parameterSet', { parameter: parameter.name, subsystem: subsystem.name })));
+        binding.addEventListener('change', () => applyDocumentChange((document) => setInstanceParameter(document, subsystem.id, parameter.key, binding.value ? { sharedParameterId: Number(binding.value) } : Number(parameter.defaultValue)), binding.value ? t('cards.subsystem.undo.parameterFollows', { parameter: parameter.name, subsystem: subsystem.name }) : t('cards.subsystem.undo.parameterOwn', { parameter: parameter.name, subsystem: subsystem.name })));
+        $('[data-parameter-default]', row).addEventListener('click', () => applyDocumentChange((document) => setInstanceParameter(document, subsystem.id, parameter.key, null), t('cards.subsystem.undo.parameterDefault', { parameter: parameter.name })));
         return row;
     }));
     const expose = $('#subsystemExposeParameter');
     const choices = editable ? exposableParameters(document_, subsystem.id) : [];
-    const noChoice = linked ? `Exposed in the component (${editComponentLabel(definition.link) ?? 'its file'})` : 'Nothing inside to expose';
-    expose.replaceChildren(new Option(choices.length ? 'Choose a parameter used inside…' : noChoice, ''), ...choices.map((choice, index) => new Option(choice.label, String(index))));
+    const noChoice = linked ? t('cards.subsystem.parameter.exposedInComponent', { where: editComponentLabel(definition.link) ?? t('cards.subsystem.itsFile') }) : t('cards.subsystem.parameter.nothingToExpose');
+    expose.replaceChildren(new Option(choices.length ? t('cards.subsystem.parameter.choose') : noChoice, ''), ...choices.map((choice, index) => new Option(choice.label, String(index))));
     expose.disabled = !choices.length;
     expose.onchange = () => {
         const choice = choices[Number(expose.value)];
-        if (choice) applyDocumentChange((document) => exposeParameter(document, subsystem.id, typeof choice.target === 'number' ? choice.target : { ...choice.target, newId: allocateModelEntityId() }), 'Parameter exposed');
+        if (choice) applyDocumentChange((document) => exposeParameter(document, subsystem.id, typeof choice.target === 'number' ? choice.target : { ...choice.target, newId: allocateModelEntityId() }), t('cards.subsystem.undo.parameterExposed'));
     };
 }
 
@@ -24673,7 +24665,7 @@ $('#subsystemPlaceAnother').addEventListener('click', () => {
         const result = placeAnotherInstance(document, id, { position });
         placed = result.subsystemId;
         return result.document;
-    }, (after) => `${after.subsystems.find((subsystem) => subsystem.id === placed)?.name ?? 'Another instance'} placed beside it: a change inside one reaches both`);
+    }, (after) => t('cards.subsystem.undo.placedAnother', { subsystem: after.subsystems.find((subsystem) => subsystem.id === placed)?.name ?? '' }));
     if (placed !== null) {
         // Placed clear of what is drawn, it may stand outside the view: brought into it, with its label.
         const object = subsystemObjects.get(placed);
@@ -24697,7 +24689,7 @@ $('#subsystemMakeSeparate').addEventListener('click', () => {
     const id = currentSubsystemCardId();
     if (id === null) return;
     const linked = Boolean(subsystemDefinitionOf(subsystemById(id))?.link);
-    applyDocumentChange((document) => separateInstance(document, id), linked ? 'Detached: it is now a copy kept in this model' : 'This instance now has a component of its own');
+    applyDocumentChange((document) => separateInstance(document, id), linked ? t('cards.subsystem.undo.detached') : t('cards.subsystem.undo.separate'));
     renderSubsystemEditor(id);
 });
 
@@ -24714,18 +24706,18 @@ async function openReplaceWithFmu(id) {
     if (!subsystem) return;
     hideCards();
     if (!fmusRunHere()) {
-        showFmuNotice('FMUs run in the desktop app.', [
-            `Replace with its FMU puts an FMU in ${subsystem.name}'s place. An FMU carries a compiled program for a computer's own system, which a browser cannot run. The free desktop app exports a component as an FMU and replaces an instance by it.`
+        showFmuNotice(t('cards.subsystem.fmu.desktopOnly'), [
+            t('cards.subsystem.fmu.desktopOnlyWhy', { subsystem: subsystem.name })
         ], { desktopOnly: true });
         return;
     }
     if (activeResult) {
-        showFmuNotice('Close the results to replace it with its FMU.', ['The model is locked while a run\'s results are open. Close them with Keep them to compare, and the FMU\'s run is compared with this one.']);
+        showFmuNotice(t('cards.subsystem.fmu.closeResults'), [t('cards.subsystem.fmu.closeResultsWhy')]);
         return;
     }
     replaceFmuSubsystemId = id;
     replaceFmuChoice = null;
-    $('#replaceFmuTitle').textContent = `Replace ${subsystem.name} with its FMU`;
+    $('#replaceFmuTitle').textContent = t('cards.subsystem.fmu.title', { subsystem: subsystem.name });
     $('#replaceFmuMatch').hidden = true;
     $('#replaceFmuError').textContent = '';
     $('#replaceFmuConfirm').disabled = true;
@@ -24973,7 +24965,7 @@ $('#editNodeSubsystem').addEventListener('change', (event) => {
 
 $('#createSubsystem').addEventListener('click', () => {
     if (activeResult || !selectedNodeIds.size) return;
-    $('#subsystemName').value = `Subsystem ${model.subsystems.filter((item) => !item.deleted).length + 1}`;
+    $('#subsystemName').value = t('cards.subsystem.newName', { number: model.subsystems.filter((item) => !item.deleted).length + 1 });
     $('#subsystemDialog').showModal();
     $('#subsystemName').select();
 });
@@ -24991,14 +24983,14 @@ $('#subsystemDialog form').addEventListener('submit', (event) => {
 // The name the project's component block takes when its first port makes one: the project's file name.
 function projectComponentName() {
     const name = String(currentProjectFilename ?? '').replace(/\.kjt$/i, '').trim();
-    return name && name !== 'untitled' ? name : 'Model';
+    return name && name !== 'untitled' ? name : t('ports.componentName');
 }
 
 function declareProjectPort(stateId, change, message) {
     return applyDocumentChange((document_) => declareRootPort(document_, { stateId, componentName: projectComponentName(), ...change }).document, message);
 }
 
-function removeProjectPort(key, message = 'Port removed · its node stays in the model') {
+function removeProjectPort(key, message = t('ports.undo.removed')) {
     return applyDocumentChange((document_) => removeRootPort(document_, key, { keepBlock: projectOpenedAsComponent }), message);
 }
 
@@ -25007,7 +24999,7 @@ function offerStateOutside(stateId, direction) {
     const port = (projectComponentBlock?.ports ?? []).find((candidate) => candidate.stateId === stateId);
     const state = model.nodes.flatMap((node) => node.states ?? []).find((candidate) => candidate.id === stateId);
     if (!direction) return port ? removeProjectPort(port.key, cardEdit.stateOffer(state, '')) : false;
-    return declareProjectPort(stateId, { direction }, `${cardEdit.stateOffer(state, direction)} · see Ports`);
+    return declareProjectPort(stateId, { direction }, t('ports.undo.seePorts', { change: cardEdit.stateOffer(state, direction) }));
 }
 
 function setPortsPanelOpen(open, { highlight = null } = {}) {
@@ -25025,7 +25017,7 @@ function portOwnerText(port) {
     const node = model.nodes.find((candidate) => candidate.id === port.nodeId);
     const state = node?.states.find((candidate) => candidate.id === port.stateId);
     const path = node?.subsystemId != null ? ` · ${subsystemPathName(node.subsystemId)}` : '';
-    return `${node?.title ?? 'Node'} · ${state?.label || state?.symbol || port.symbol}${path}`;
+    return `${node?.title ?? ''} · ${state?.label || state?.symbol || port.symbol}${path}`;
 }
 
 // The value a port's state shows now: its value at the time shown while results are open.
@@ -25039,7 +25031,7 @@ function refreshPortValues() {
     const ports = new Map(currentRootPorts().map((port) => [port.key, port]));
     $$('#portsList [data-port-value]').forEach((element) => {
         const port = ports.get(Number(element.dataset.portValue));
-        if (port) element.textContent = `now ${portValueNow(port)}`;
+        if (port) element.textContent = t('ports.panel.now', { value: portValueNow(port) });
     });
 }
 
@@ -25048,38 +25040,38 @@ function portRow(port, locked) {
     row.className = `portRow${portsPanelHighlight === port.key ? ' highlighted' : ''}`;
     row.dataset.portKey = String(port.key);
     const status = rootPortStatus(port, portStartText(port), portSignalText(port));
-    const said = status || (takesFromOutside(port) ? 'set inside this model too' : 'offered outside');
+    const said = status || (takesFromOutside(port) ? t('ports.panel.setInsideToo') : t('ports.panel.offeredOutside'));
     const unusable = port.signal ? rootPortSignalUsable(port) : '';
     row.innerHTML = `
-        <input data-port-name aria-label="Port name" placeholder="${escapeHtml(port.name)}">
+        <input data-port-name aria-label="${escapeHtml(t('cards.subsystem.port.name'))}" placeholder="${escapeHtml(port.name)}">
         <small class="portRowNameNote" data-port-name-note role="status" hidden></small>
-        <select data-port-direction aria-label="Port direction"><option value="in">In</option><option value="out">Out</option><option value="both">In and out</option></select>
-        <button data-port-remove type="button" title="Stop offering it outside; its node stays">Remove</button>
+        <select data-port-direction aria-label="${escapeHtml(t('cards.subsystem.port.direction'))}"><option value="in">${escapeHtml(t('ports.direction.in'))}</option><option value="out">${escapeHtml(t('ports.direction.out'))}</option><option value="both">${escapeHtml(t('ports.direction.both'))}</option></select>
+        <button data-port-remove type="button" title="${escapeHtml(t('ports.panel.removeTitle'))}">${escapeHtml(t('common.remove'))}</button>
         <div class="portRowDetail">
-            <button class="portNode" data-port-node type="button" title="Select its node">${escapeHtml(portOwnerText(port))}</button>
+            <button class="portNode" data-port-node type="button" title="${escapeHtml(t('ports.panel.selectNode'))}">${escapeHtml(portOwnerText(port))}</button>
             <span>${escapeHtml(port.symbol)}${port.unit ? ` · ${escapeHtml(port.unit)}` : ''}</span>
             <span class="portRowStatus${status ? ' unconnected' : ''}" data-port-status>${escapeHtml(said)}</span>
-            ${status && !locked ? '<label>starts at <input data-port-start type="number" step="any" aria-label="Start value"></label>' : ''}
+            ${status && !locked ? `<label>${escapeHtml(t('ports.panel.startsAt'))} <input data-port-start type="number" step="any" aria-label="${escapeHtml(t('ports.panel.startValue'))}"></label>` : ''}
             ${locked ? `<span class="portRowValue" data-port-value="${port.key}"></span>` : ''}
         </div>
         ${takesFromOutside(port) ? `<div class="portRowSignal">
-            <label>When run here <select data-port-signal aria-label="When this model runs on its own, ${escapeHtml(port.name)}"><option value="">stays at its start</option><option value="constant">a constant</option><option value="schedule">a schedule…</option></select></label>
-            <input data-port-signal-value type="number" step="any" aria-label="The constant ${escapeHtml(port.name)} is set to" hidden>
-            <button data-port-signal-edit type="button" hidden>Edit schedule…</button>
-            ${unusable ? `<small class="portRowSignalNote">${escapeHtml(unusable)} It is kept, and not used.</small>` : '<small class="portRowSignalNote">A test signal is used only when this model runs on its own: never where it is placed, nor in its FMU.</small>'}
+            <label>${escapeHtml(t('ports.signal.whenRunHere'))} <select data-port-signal aria-label="${escapeHtml(t('ports.signal.label', { port: port.name }))}"><option value="">${escapeHtml(t('ports.signal.staysAtStart'))}</option><option value="constant">${escapeHtml(t('ports.signal.constant'))}</option><option value="schedule">${escapeHtml(t('ports.signal.schedule'))}</option></select></label>
+            <input data-port-signal-value type="number" step="any" aria-label="${escapeHtml(t('ports.signal.constantLabel', { port: port.name }))}" hidden>
+            <button data-port-signal-edit type="button" hidden>${escapeHtml(t('ports.signal.editSchedule'))}</button>
+            <small class="portRowSignalNote">${escapeHtml(unusable ? t('ports.signal.unusable', { why: unusable }) : t('ports.signal.note'))}</small>
         </div>` : ''}`;
     $('[data-port-name]', row).value = port.named ? port.name : '';
     $('[data-port-direction]', row).value = port.direction;
     if ($('[data-port-start]', row)) $('[data-port-start]', row).value = String(port.startValue);
-    if ($('[data-port-value]', row)) $('[data-port-value]', row).textContent = `now ${portValueNow(port)}`;
+    if ($('[data-port-value]', row)) $('[data-port-value]', row).textContent = t('ports.panel.now', { value: portValueNow(port) });
     row.querySelectorAll('input, select, [data-port-remove]').forEach((control) => { control.disabled = locked; });
     // Typed in full; while too long, said what it will be kept as (portNameAsKept).
     $('[data-port-name]', row).addEventListener('input', (event) => showPortNameNote($('[data-port-name-note]', row), event.target.value));
     $('[data-port-name]', row).addEventListener('change', (event) => {
         const kept = portNameAsKept(event.target.value);
-        declareProjectPort(port.stateId, { name: event.target.value }, kept.name ? `Port named ${kept.name}${kept.cut ? `, cut to ${portNameLimit} characters` : ''}` : 'Port named after its state');
+        declareProjectPort(port.stateId, { name: event.target.value }, kept.name ? (kept.cut ? t('ports.undo.namedCut', { name: kept.name, limit: portNameLimit }) : t('ports.undo.named', { name: kept.name })) : t('ports.undo.namedAfterState'));
     });
-    $('[data-port-direction]', row).addEventListener('change', (event) => declareProjectPort(port.stateId, { direction: event.target.value }, `${port.name}: ${portDirectionLabel(event.target.value).toLowerCase()}`));
+    $('[data-port-direction]', row).addEventListener('change', (event) => declareProjectPort(port.stateId, { direction: event.target.value }, t('ports.undo.direction', { port: port.name, direction: event.target.value })));
     $('[data-port-remove]', row).addEventListener('click', () => removeProjectPort(port.key));
     $('[data-port-start]', row)?.addEventListener('change', (event) => {
         const node = nodeObjects.get(port.nodeId);
@@ -25090,7 +25082,7 @@ function portRow(port, locked) {
             target.initialValue = value;
             ({ text: target.value, exact: target.exactValue } = stateValueText(target.initialValue, target.unit));
         });
-        $('#statusText').textContent = `${port.name} starts at ${stateValueText(value, port.unit).text}`;
+        $('#statusText').textContent = t('ports.undo.startsAt', { port: port.name, value: stateValueText(value, port.unit).text });
     });
     // Its test signal (stage 6): stays at its start, a constant, or a schedule edited in the schedule dialog.
     const signal = $('[data-port-signal]', row);
@@ -25104,8 +25096,8 @@ function portRow(port, locked) {
         [signal, value, edit].forEach((control) => { control.disabled = locked; });
         const setSignal = (next, message) => applyDocumentChange((document_) => setRootPortSignal(document_, port.key, next), message);
         signal.addEventListener('change', () => {
-            if (signal.value === '') setSignal(null, `${port.name} stays at its start when run here`);
-            else if (signal.value === 'constant') setSignal({ kind: 'constant', value: port.signal?.kind === 'constant' ? port.signal.value : port.startValue }, `${port.name}: set to a constant when run here`);
+            if (signal.value === '') setSignal(null, t('ports.undo.signalStays', { port: port.name }));
+            else if (signal.value === 'constant') setSignal({ kind: 'constant', value: port.signal?.kind === 'constant' ? port.signal.value : port.startValue }, t('ports.undo.signalConstant', { port: port.name }));
             else {
                 signal.value = port.signal?.kind ?? '';
                 openPortScheduleDialog(port);
@@ -25114,15 +25106,15 @@ function portRow(port, locked) {
         value.addEventListener('change', () => {
             const number = constantSignalNumber(value.value);
             if (number !== null) {
-                setSignal({ kind: 'constant', value: number }, `${port.name} is set to ${stateValueText(number, port.unit).text} when run here`);
+                setSignal({ kind: 'constant', value: number }, t('ports.undo.signalSetTo', { port: port.name, value: stateValueText(number, port.unit).text }));
                 return;
             }
             // Cleared, or not a number it can hold (1e400): the field shows again the value still used, and says so.
             const kept = constantSignalNumber(port.signal?.value);
             value.value = kept === null ? '' : String(kept);
             $('#statusText').textContent = kept === null
-                ? `${port.name}'s constant needs a number: it stays at its start when run here.`
-                : `${port.name} is still set to ${stateValueText(kept, port.unit).text} when run here: give the constant a number.`;
+                ? t('ports.signal.needsNumber', { port: port.name })
+                : t('ports.signal.stillSetTo', { port: port.name, value: stateValueText(kept, port.unit).text });
         });
         edit.addEventListener('click', () => openPortScheduleDialog(port));
     }
@@ -25147,7 +25139,7 @@ function refreshPortsPanel() {
     const focusedField = focusedKey ? [...focused.attributes].map((attribute) => attribute.name).find((name) => name.startsWith('data-port-')) : null;
     $('#portsList').replaceChildren(...ports.map((port) => portRow(port, locked)));
     if (focusedKey && focusedField) $(`#portsList [data-port-key="${focusedKey}"] [${focusedField}]`)?.focus();
-    $('#portsSummary').textContent = ports.length ? `${portCountText(ports)} · what this model offers outside` : 'None yet';
+    $('#portsSummary').textContent = ports.length ? t('ports.panel.summary', { counts: portCountText(ports) }) : t('ports.panel.noneYet');
     $('#portsEmpty').hidden = ports.length > 0;
     $('#portsReadOnly').hidden = !locked;
     $('#portsAddInput').disabled = locked;
@@ -25157,7 +25149,7 @@ function refreshPortsPanel() {
         label: `${node.title} · ${state.label || state.symbol}${node.subsystemId != null ? ` · ${subsystemPathName(node.subsystemId)}` : ''}`, stateId: state.id
     })));
     const select = $('#portsMakeState');
-    select.replaceChildren(new Option(choices.length ? 'Choose a state…' : model.nodes.some((node) => !node.deleted) ? 'Every state is a port' : 'No states yet', ''), ...choices.map((choice) => new Option(choice.label, String(choice.stateId))));
+    select.replaceChildren(new Option(choices.length ? t('cards.subsystem.port.choose') : model.nodes.some((node) => !node.deleted) ? t('cards.subsystem.port.allPorts') : t('ports.panel.noStates'), ''), ...choices.map((choice) => new Option(choice.label, String(choice.stateId))));
     select.disabled = locked || !choices.length;
 }
 
@@ -25170,7 +25162,7 @@ $('#portsMakeState').addEventListener('change', (event) => {
     if (!event.target.value) return;
     // Something already reaches it: it is worked out here and offered outside. Nothing reaches it: it takes a value from outside.
     const reached = (termsReachingStates(model.nodes.filter((node) => !node.deleted), model.relationships.filter((edge) => !edge.deleted)).get(stateId) ?? []).length > 0;
-    declareProjectPort(stateId, { direction: reached ? 'out' : 'in' }, `Made ${reached ? 'an out' : 'an in'} port: change its direction in the list`);
+    declareProjectPort(stateId, { direction: reached ? 'out' : 'in' }, t('ports.undo.made', { direction: reached ? 'out' : 'in' }));
 });
 
 // Where a new port's node goes: at the left edge of what is shown for an input, the right for an output, below the ports
@@ -25188,18 +25180,16 @@ function rootPortNodePosition(direction) {
 let rootPortDialogDirection = 'in';
 function openRootPortDialog(direction) {
     if (activeResult) {
-        $('#statusText').textContent = 'Close the results to add a port.';
+        $('#statusText').textContent = t('ports.closeResults');
         return;
     }
     hideCards();
     rootPortDialogDirection = direction;
-    $('#rootPortDialogTitle').textContent = direction === 'in' ? 'Input port' : 'Output port';
-    $('#rootPortDialogHint').textContent = direction === 'in'
-        ? 'A signal this model takes from outside. Placed in another model, it is what gets connected; run here on its own, nothing is connected to it and it stays at its start value.'
-        : 'A signal this model offers outside. Its node is made with its equation open: type what it is, as "= …".';
+    $('#rootPortDialogTitle').textContent = direction === 'in' ? t('ports.dialog.inputTitle') : t('ports.dialog.outputTitle');
+    $('#rootPortDialogHint').textContent = direction === 'in' ? t('ports.dialog.inputHint') : t('ports.dialog.outputHint');
     $('#rootPortName').value = '';
     showPortNameNote($('#rootPortNameNote'), '');
-    $('#rootPortName').placeholder = direction === 'in' ? 'setpoint' : 'command';
+    $('#rootPortName').placeholder = direction === 'in' ? t('ports.dialog.inputPlaceholder') : t('ports.dialog.outputPlaceholder');
     $('#rootPortUnit').value = '';
     $('#rootPortDialog').showModal();
     $('#rootPortName').focus();
@@ -25212,7 +25202,7 @@ function addRootPortNode(direction, name, unit) {
     if (activeSubsystemId !== null) enterSubsystem(null);
     const nodeId = allocateModelEntityId();
     const stateId = allocateModelEntityId();
-    const title = String(name ?? '').trim() || (direction === 'out' ? 'Output' : 'Input');
+    const title = String(name ?? '').trim() || (direction === 'out' ? t('ports.defaultName.out') : t('ports.defaultName.in'));
     let key = null;
     const made = applyDocumentChange((document_) => {
         // Its state is an Update: a model that said no kinds says them now, as content that says them is put in (sayKindsAlike), its numbers unchanged.
@@ -25220,7 +25210,7 @@ function addRootPortNode(direction, name, unit) {
         const declared = declareRootPort(document_, { stateId, name: title, direction, componentName: projectComponentName() });
         key = declared.key;
         return declared.document;
-    }, `${direction === 'in' ? 'Input' : 'Output'} port “${title}” added${direction === 'in' ? ': with nothing connected, it stays at its start value' : ''}`);
+    }, direction === 'in' ? t('ports.undo.inputAdded', { name: title }) : t('ports.undo.outputAdded', { name: title }));
     if (!made) return null;
     const object = nodeObjects.get(nodeId);
     if (object) selectNode(object);
@@ -25254,7 +25244,7 @@ $('#rootPortDialog form').addEventListener('submit', (event) => {
     if (!kept.name) return;
     $('#rootPortDialog').close();
     addRootPortNode(rootPortDialogDirection, kept.name, $('#rootPortUnit').value);
-    if (kept.cut) $('#statusText').textContent = `${$('#statusText').textContent} · its name cut to ${portNameLimit} characters`;
+    if (kept.cut) $('#statusText').textContent = t('ports.nameCut', { status: $('#statusText').textContent, limit: portNameLimit });
 });
 
 // The node's right-click menu: offer its state outside (a node of one state) or choose which in the Ports list.
@@ -25288,7 +25278,7 @@ $('#nodeContextOfferPort').addEventListener('click', (event) => {
         const stop = document.createElement('button');
         stop.type = 'button';
         stop.dataset.offerDirection = '';
-        stop.textContent = 'Not a port';
+        stop.textContent = t('ports.notAPort');
         $('#nodeContextPortDirections').append(stop);
     }
     $('#nodeContextPortDirections [data-offer-direction=""]').hidden = !port;

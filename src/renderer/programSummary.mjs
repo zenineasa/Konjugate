@@ -4,6 +4,7 @@
 // language, at most one status, what it reads and sets in the model's names, and its first lines as a read-only, highlighted preview.
 // Pure: the card (programSourceSection.mjs) draws it, and a unit test reads it.
 
+import { t } from '../i18n.mjs';
 import { programSourceVersion } from '../providerTemplate.mjs';
 
 const previewLineCount = 6;
@@ -74,7 +75,7 @@ export function highlightProgramLine(kind, text) {
 // entries: [{ key, label }], label null or '' for a port bound to nothing.
 export function bindingsLine(entries) {
     return (entries ?? []).map((entry) => ({
-        text: entry.label ? entry.label : `${entry.key} · not bound`,
+        text: entry.label ? entry.label : t('cards.program.notBound', { key: entry.key }),
         unbound: !entry.label
     }));
 }
@@ -84,14 +85,13 @@ export function bindingsLine(entries) {
 // { problems: [{ line, message }], checkPassed }, or null.
 export function programStatus(kind, source, record) {
     if (!String(source ?? '').trim()) return null;
-    if (programSourceVersion(kind, source) === 1) return { kind: 'older', text: 'older format · Convert to version 2 ›' };
+    if (programSourceVersion(kind, source) === 1) return { kind: 'older', text: t('cards.program.olderFormat') };
     const problems = record?.problems ?? [];
     if (problems.length) {
         const line = problems.find((problem) => Number.isInteger(problem.line) && problem.line >= 1)?.line ?? null;
-        const count = `${problems.length} ${problems.length === 1 ? 'problem' : 'problems'}`;
-        return { kind: 'problem', text: line ? `${count} · line ${line} ›` : `${count} ›`, line };
+        return { kind: 'problem', text: line ? t('cards.program.problemsAtLine', { count: problems.length, line }) : t('cards.program.problems', { count: problems.length }), line };
     }
-    if (record?.checkPassed) return { kind: 'passed', text: '✓ passed Test' };
+    if (record?.checkPassed) return { kind: 'passed', text: t('cards.program.passedTest') };
     return null;
 }
 

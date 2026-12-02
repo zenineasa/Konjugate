@@ -994,14 +994,14 @@
             <select id="endpointPickList" aria-label="Choose the node from a list" data-i18n-attr="aria-label:canvas.endpointPick.endpointPickList"></select>
             <button id="cancelEndpointPick" type="button" data-i18n="common.cancel">Cancel <kbd>Esc</kbd></button>
         </div>
-        <aside id="componentLibraryPanel" class="componentLibraryPanel" aria-label="Component library" hidden>
-            <header><div><span class="contextKicker">Reusable components</span><strong>Component library</strong></div><button id="closeComponentLibraryPanel" type="button" aria-label="Close component library">×</button></header>
-            <button id="componentLibraryPlaceFile" class="componentLibraryPlaceFile" type="button">Place component from file…</button>
-            <input id="componentLibrarySearch" type="search" placeholder="Search nodes and relationships…" autocomplete="off">
-            <div id="componentLibraryTypeChips" class="componentLibraryChips" role="group" aria-label="Filter by type"></div>
-            <div id="componentLibraryDomainChips" class="componentLibraryChips" role="group" aria-label="Filter by domain"></div>
+        <aside id="componentLibraryPanel" class="componentLibraryPanel" aria-label="Component library" hidden data-i18n-attr="aria-label:cards.library.componentLibraryPanel">
+            <header><div><span class="contextKicker" data-i18n="cards.library.reusableComponents">Reusable components</span><strong data-i18n="cards.library.componentLibrary">Component library</strong></div><button id="closeComponentLibraryPanel" type="button" aria-label="Close component library" data-i18n-attr="aria-label:cards.library.closeComponentLibraryPanelLabel">×</button></header>
+            <button id="componentLibraryPlaceFile" class="componentLibraryPlaceFile" type="button" data-i18n="cards.library.componentLibraryPlaceFile">Place component from file…</button>
+            <input id="componentLibrarySearch" type="search" placeholder="Search nodes and relationships…" autocomplete="off" data-i18n-attr="placeholder:cards.library.componentLibrarySearch">
+            <div id="componentLibraryTypeChips" class="componentLibraryChips" role="group" aria-label="Filter by type" data-i18n-attr="aria-label:cards.library.componentLibraryTypeChips"></div>
+            <div id="componentLibraryDomainChips" class="componentLibraryChips" role="group" aria-label="Filter by domain" data-i18n-attr="aria-label:cards.library.componentLibraryDomainChips"></div>
             <div id="componentLibraryResults" class="componentLibraryResults"></div>
-            <p id="componentLibraryEmpty" class="emptyEditorState" hidden>No components match your search.</p>
+            <p id="componentLibraryEmpty" class="emptyEditorState" hidden data-i18n="cards.library.componentLibraryEmpty">No components match your search.</p>
             <p id="componentLibraryHint" class="componentLibraryHint" hidden></p>
         </aside>
 
@@ -1143,38 +1143,38 @@
         </template>
 
         <div id="nodeEditor" data-entity-editor="node" class="contextCard editorCard nodeEditor hidden">
-            <header><div><span class="contextKicker">Node</span><strong id="nodeEditorTitle">Node</strong></div><button data-close-card type="button">×</button></header>
-            <nav class="cardTabs"><button class="active" data-editor-tab="equations" type="button">Equations</button><button data-editor-tab="parameters" type="button">Parameters <span class="tabCount" id="nodeParameterCount"></span></button><button data-editor-tab="details" type="button">Details</button><button data-editor-tab="results" type="button">Results</button><button data-editor-tab="numerics" type="button">Numerics</button><button data-editor-tab="appearance" type="button">Appearance</button></nav>
-            <div class="resultReadOnlyNotice" data-result-readonly hidden><strong>Results mode · Model locked</strong><span>Close results to make changes.</span></div>
-            <div class="linkedReadOnlyNotice" data-linked-readonly hidden><div><strong>Linked component · read only here</strong><span data-linked-readonly-text></span></div><button type="button" data-linked-edit>Edit component</button></div>
+            <header><div><span class="contextKicker" data-i18n="cards.node.node">Node</span><strong id="nodeEditorTitle" data-i18n="cards.node.nodeEditorTitle">Node</strong></div><button data-close-card type="button">×</button></header>
+            <nav class="cardTabs"><button class="active" data-editor-tab="equations" type="button" data-i18n="cards.node.equations">Equations</button><button data-editor-tab="parameters" type="button" data-i18n="cards.node.parameters">Parameters <span class="tabCount" id="nodeParameterCount"></span></button><button data-editor-tab="details" type="button" data-i18n="cards.node.details">Details</button><button data-editor-tab="results" type="button" data-i18n="cards.node.results">Results</button><button data-editor-tab="numerics" type="button" data-i18n="cards.node.numerics">Numerics</button><button data-editor-tab="appearance" type="button" data-i18n="cards.node.appearance">Appearance</button></nav>
+            <div class="resultReadOnlyNotice" data-result-readonly hidden><strong data-i18n="cards.node.resultsModeModelLocked">Results mode · Model locked</strong><span data-i18n="cards.node.closeResultsToMake">Close results to make changes.</span></div>
+            <div class="linkedReadOnlyNotice" data-linked-readonly hidden><div><strong data-i18n="cards.node.linkedComponentReadOnly">Linked component · read only here</strong><span data-linked-readonly-text></span></div><button type="button" data-linked-edit data-i18n="cards.node.editComponent">Edit component</button></div>
             <div data-editor-panel="equations">
             <section>
                 <div id="nodeEditorStates"></div>
-                <button id="editAddState" class="addLinkButton" type="button">＋ State</button>
+                <button id="editAddState" class="addLinkButton" type="button" data-i18n="cards.node.editAddState">＋ State</button>
                 <div id="nodeEditorStrayTerms" hidden></div>
             </section>
             <section id="nodeProgramSection">
-                <label class="editorField"><span>Program</span><select id="editNodeProgramKind">
-                    <option value="">None: its states change by their own equations and its relationships</option>
-                    <option value="python">Python program</option>
-                    <option value="cpp">C++ program</option>
-                    <option value="fmi">Installed FMU</option>
+                <label class="editorField"><span data-i18n="cards.node.program">Program</span><select id="editNodeProgramKind">
+                    <option value="" data-i18n="cards.node.noneItsStatesChange">None: its states change by their own equations and its relationships</option>
+                    <option value="python" data-i18n="cards.node.pythonProgram">Python program</option>
+                    <option value="cpp" data-i18n="cards.node.cProgram">C++ program</option>
+                    <option value="fmi" data-i18n="cards.node.installedFmu">Installed FMU</option>
                 </select></label>
-                <p id="editNodeProgramHint" class="builderHint">A program computes this node's states itself, once per substep, beside its own equations: it reads any node's states and shared parameters, and keeps state of its own across checkpoints.</p>
+                <p id="editNodeProgramHint" class="builderHint" data-i18n="cards.node.editNodeProgramHint">A program computes this node's states itself, once per substep, beside its own equations: it reads any node's states and shared parameters, and keeps state of its own across checkpoints.</p>
                 <div id="nodeProgramFields" hidden>
                     <div id="nodeProgramSourceFields"><div id="nodeProgramSummary"></div></div>
                     <div id="nodeProgramFmuFields" hidden>
-                        <label class="editorField"><span>FMU</span><select id="editNodeProgramFmu"></select></label>
-                        <p class="builderHint">Each of its outputs is a state of this node, set by the FMU. Its parameters and inputs keep the FMU's own values unless you give one a value of its own, share it, or have it read a state. It runs in Co-Simulation: the FMU steps its own equations and handles its own events within each step.</p>
+                        <label class="editorField"><span data-i18n="cards.node.fmu">FMU</span><select id="editNodeProgramFmu"></select></label>
+                        <p class="builderHint" data-i18n="cards.node.eachOfItsOutputs">Each of its outputs is a state of this node, set by the FMU. Its parameters and inputs keep the FMU's own values unless you give one a value of its own, share it, or have it read a state. It runs in Co-Simulation: the FMU steps its own equations and handles its own events within each step.</p>
                         <p id="nodeProgramFmuNotes" class="builderHint" hidden></p>
-                        <details id="nodeProgramFmuAbout" class="fmuAbout" hidden><summary>About this FMU</summary><ul id="nodeProgramFmuAboutLines"></ul><div id="nodeProgramFmuBuildActions" class="fmuBuildActions" hidden><button id="nodeProgramFmuBuild" type="button" title="Compile its sources with this computer's C compiler, after saying what will run">Build from its sources</button><button id="nodeProgramFmuBuildLog" type="button">Show build log</button><button id="nodeProgramFmuUseOwn" type="button" title="Run the binary the FMU came with again, keeping the build for later">Use its own binary</button><button id="nodeProgramFmuSaveWithBinary" type="button" title="A new .fmu, the FMU as it came with this computer's build added to its binaries, to give to a computer that cannot build it">Save FMU with this computer's binary…</button></div></details>
+                        <details id="nodeProgramFmuAbout" class="fmuAbout" hidden><summary data-i18n="cards.node.aboutThisFmu">About this FMU</summary><ul id="nodeProgramFmuAboutLines"></ul><div id="nodeProgramFmuBuildActions" class="fmuBuildActions" hidden><button id="nodeProgramFmuBuild" type="button" title="Compile its sources with this computer's C compiler, after saying what will run" data-i18n="cards.node.nodeProgramFmuBuild" data-i18n-attr="title:cards.node.nodeProgramFmuBuildTitle">Build from its sources</button><button id="nodeProgramFmuBuildLog" type="button" data-i18n="cards.node.nodeProgramFmuBuildLog">Show build log</button><button id="nodeProgramFmuUseOwn" type="button" title="Run the binary the FMU came with again, keeping the build for later" data-i18n="cards.node.nodeProgramFmuUseOwn" data-i18n-attr="title:cards.node.nodeProgramFmuUseOwnTitle">Use its own binary</button><button id="nodeProgramFmuSaveWithBinary" type="button" title="A new .fmu, the FMU as it came with this computer's build added to its binaries, to give to a computer that cannot build it" data-i18n="cards.node.nodeProgramFmuSaveWithBinary" data-i18n-attr="title:cards.node.nodeProgramFmuSaveWithBinaryTitle">Save FMU with this computer's binary…</button></div></details>
                         <!-- Where the FMU is kept: in the project's file, or linked to the library, and Replace FMU… (stage 8 of
                              docs/proposals/fmuImportWorkflow.md). -->
-                        <p id="nodeProgramFmuKeep" class="builderHint fmuKeep" hidden><span id="nodeProgramFmuKeepText"></span> <button id="nodeProgramFmuKeepToggle" type="button"></button> <button id="nodeProgramFmuReplace" type="button">Replace FMU…</button></p>
+                        <p id="nodeProgramFmuKeep" class="builderHint fmuKeep" hidden><span id="nodeProgramFmuKeepText"></span> <button id="nodeProgramFmuKeepToggle" type="button"></button> <button id="nodeProgramFmuReplace" type="button" data-i18n="cards.node.nodeProgramFmuReplace">Replace FMU…</button></p>
                     </div>
-                    <h3>Inputs <button id="editAddNodeProgramInput" type="button" title="Add an input">＋</button></h3>
+                    <h3 data-i18n="cards.node.inputs">Inputs <button id="editAddNodeProgramInput" type="button" title="Add an input" data-i18n-attr="title:cards.node.editAddNodeProgramInputTitle">＋</button></h3>
                     <div id="nodeProgramInputs"></div>
-                    <h3>Outputs <button id="editAddNodeProgramOutput" type="button" title="Add an output">＋</button></h3>
+                    <h3 data-i18n="cards.node.outputs">Outputs <button id="editAddNodeProgramOutput" type="button" title="Add an output" data-i18n-attr="title:cards.node.editAddNodeProgramOutputTitle">＋</button></h3>
                     <div id="nodeProgramOutputs"></div>
                     <div class="passwordError" id="nodeProgramError" role="alert"></div>
                 </div>
@@ -1183,283 +1183,283 @@
             </div>
             <div data-editor-panel="parameters" hidden>
             <section>
-                <p class="builderHint">The parameters this node's own parts read, by the state each part is on. Live parameters can be adjusted while an online simulation runs; constant ones can be fitted against measured data.</p>
+                <p class="builderHint" data-i18n="cards.node.theParametersThisNode">The parameters this node's own parts read, by the state each part is on. Live parameters can be adjusted while an online simulation runs; constant ones can be fitted against measured data.</p>
                 <div class="passwordError" id="nodeParameterError" role="alert"></div>
                 <div id="nodeEditorParameters"></div>
             </section>
             </div>
             <div data-editor-panel="details" hidden>
             <section>
-                <label class="editorField"><span>Name</span><input id="editNodeName" autocomplete="off"></label>
-                <label class="editorField" title="The name it goes by in other nodes' equations: y with this subscript is this node's y. Left empty, it is worked out from its name."><span>Short name</span><input id="editNodeShortName" autocomplete="off" maxlength="12" data-default-placeholder></label>
-                <label class="editorField"><span>Type</span><input id="editNodeType" autocomplete="off" placeholder="Optional classification"></label>
-                <label class="editorField" id="editNodeSubsystemField"><span>Subsystem</span><select id="editNodeSubsystem" aria-label="The subsystem this node is in"></select></label>
-                <label class="editorField"><span>Description</span><textarea id="editNodeDescription" rows="3" placeholder="Optional notes on what this node represents"></textarea></label>
+                <label class="editorField"><span data-i18n="common.name">Name</span><input id="editNodeName" autocomplete="off"></label>
+                <label class="editorField" title="The name it goes by in other nodes' equations: y with this subscript is this node's y. Left empty, it is worked out from its name." data-i18n-attr="title:cards.node.theNameItGoes"><span data-i18n="cards.node.shortName">Short name</span><input id="editNodeShortName" autocomplete="off" maxlength="12" data-default-placeholder></label>
+                <label class="editorField"><span data-i18n="cards.node.type">Type</span><input id="editNodeType" autocomplete="off" placeholder="Optional classification" data-i18n-attr="placeholder:cards.node.editNodeType"></label>
+                <label class="editorField" id="editNodeSubsystemField"><span data-i18n="cards.node.subsystem">Subsystem</span><select id="editNodeSubsystem" aria-label="The subsystem this node is in" data-i18n-attr="aria-label:cards.node.editNodeSubsystem"></select></label>
+                <label class="editorField"><span data-i18n="cards.node.description">Description</span><textarea id="editNodeDescription" rows="3" placeholder="Optional notes on what this node represents" data-i18n-attr="placeholder:cards.node.editNodeDescription"></textarea></label>
             </section>
             </div>
             <div data-editor-panel="results" hidden>
                 <section class="nodeResultsPanel">
-                    <div id="nodeResultPlot" class="nodeResultPlot" role="img" aria-label="Selected node state history"></div>
+                    <div id="nodeResultPlot" class="nodeResultPlot" role="img" aria-label="Selected node state history" data-i18n-attr="aria-label:cards.node.nodeResultPlot"></div>
                     <div id="nodeResultEmpty" class="nodeResultEmpty">
-                        <strong>No simulation results</strong>
-                        <span>Run the model to inspect this node's state history.</span>
+                        <strong data-i18n="cards.node.noSimulationResults">No simulation results</strong>
+                        <span data-i18n="cards.node.runTheModelTo">Run the model to inspect this node's state history.</span>
                     </div>
                 </section>
             </div>
             <div data-editor-panel="numerics" hidden>
                 <section>
                     <!-- Under a whole-model method (docs/proposals/integrators.md) a node's substeps and integration are not used, unless it is stepped on its own. -->
-                    <p id="nodeMethodNote" class="builderHint" hidden>This model is run with <span id="nodeMethodName">Runge–Kutta 4</span> (<button id="nodeMethodRunSettings" class="helpFeedbackLink" type="button">Run settings ›</button>); substeps and the node's integration don't apply, unless it is a program of its own, which is stepped on its own.</p>
-                    <label class="editorField"><span>Substeps per global step</span><input id="editNodeSubsteps" type="number" min="1" max="10000" step="1"></label>
-                    <label class="editorField"><span>Integration <button id="nodeIntegrationHelp" class="helpButton inlineHelpButton" type="button" aria-label="Choosing a method" data-tooltip="Choosing a method">?</button></span><select id="editNodeIntegration">
-                        <option value="explicit">Explicit Euler</option>
-                        <option value="semiImplicit">Semi-implicit Euler (states in order)</option>
-                        <option value="verlet">Verlet, second order (states in two parts)</option>
+                    <p id="nodeMethodNote" class="builderHint" hidden>This model is run with <span id="nodeMethodName" data-i18n="cards.node.nodeMethodName">Runge–Kutta 4</span> (<button id="nodeMethodRunSettings" class="helpFeedbackLink" type="button" data-i18n="cards.node.nodeMethodRunSettings">Run settings ›</button>); substeps and the node's integration don't apply, unless it is a program of its own, which is stepped on its own.</p>
+                    <label class="editorField"><span data-i18n="cards.node.substepsPerGlobalStep">Substeps per global step</span><input id="editNodeSubsteps" type="number" min="1" max="10000" step="1"></label>
+                    <label class="editorField"><span data-i18n="cards.node.integration">Integration <button id="nodeIntegrationHelp" class="helpButton inlineHelpButton" type="button" aria-label="Choosing a method" data-tooltip="Choosing a method" data-i18n-attr="aria-label:cards.node.nodeIntegrationHelpLabel;data-tooltip:cards.node.nodeIntegrationHelpLabel">?</button></span><select id="editNodeIntegration">
+                        <option value="explicit" data-i18n="cards.node.explicitEuler">Explicit Euler</option>
+                        <option value="semiImplicit" data-i18n="cards.node.semiImplicitEulerStates">Semi-implicit Euler (states in order)</option>
+                        <option value="verlet" data-i18n="cards.node.verletSecondOrderStates">Verlet, second order (states in two parts)</option>
                     </select></label>
-                    <p id="nodeVerletHint" class="builderHint" hidden>Verlet moves the node's states in two parts, split at the first state whose rate reads one listed above it: the first part half a step, the second a whole step, then the first the other half. It is second order, and an oscillation keeps its energy. Each state's rate may read only the other part, as a position reads its speed and a speed reads positions, so a damped speed is refused, with the reason. Other nodes are read as they were at the start of the global step, so between nodes it is still first order.</p>
-                    <p id="nodeSemiImplicitHint" class="builderHint">Semi-implicit updates the node's states one after another in their listed order, each from the states updated before it: list a speed before the position it moves, and an oscillation keeps its energy. Reorder the states on the Equations tab with their ↑ and ↓ buttons, or Alt (⌥ on a Mac) with the arrow keys.</p>
-                    <p class="builderHint">The node timestep is the global timestep divided by this integer. Cross-node values remain fixed until the next global synchronization.</p>
-                    <div class="derivedTimeStep">Effective timestep <strong id="nodeEffectiveTimeStep">—</strong></div>
+                    <p id="nodeVerletHint" class="builderHint" hidden data-i18n="cards.node.nodeVerletHint">Verlet moves the node's states in two parts, split at the first state whose rate reads one listed above it: the first part half a step, the second a whole step, then the first the other half. It is second order, and an oscillation keeps its energy. Each state's rate may read only the other part, as a position reads its speed and a speed reads positions, so a damped speed is refused, with the reason. Other nodes are read as they were at the start of the global step, so between nodes it is still first order.</p>
+                    <p id="nodeSemiImplicitHint" class="builderHint" data-i18n="cards.node.nodeSemiImplicitHint">Semi-implicit updates the node's states one after another in their listed order, each from the states updated before it: list a speed before the position it moves, and an oscillation keeps its energy. Reorder the states on the Equations tab with their ↑ and ↓ buttons, or Alt (⌥ on a Mac) with the arrow keys.</p>
+                    <p class="builderHint" data-i18n="cards.node.theNodeTimestepIs">The node timestep is the global timestep divided by this integer. Cross-node values remain fixed until the next global synchronization.</p>
+                    <div class="derivedTimeStep" data-i18n="cards.node.effectiveTimestep">Effective timestep <strong id="nodeEffectiveTimeStep">—</strong></div>
                 </section>
                 <!-- Under Adaptive or Stiff (docs/proposals/integrators.md) each state may set its own absolute tolerance, in its own unit. -->
                 <section id="nodeToleranceSection" hidden>
-                    <p class="builderHint"><b>Absolute tolerance.</b> <span id="nodeToleranceMethodName">Adaptive</span> keeps each state's error within its absolute tolerance, in the state's own unit, plus the run's relative tolerance of its size. Leave a state empty to use the run's (<span id="nodeRunAbsoluteTolerance">1e-9</span>).</p>
+                    <p class="builderHint"><b data-i18n="cards.node.absoluteTolerance">Absolute tolerance.</b> <span id="nodeToleranceMethodName" data-i18n="cards.node.nodeToleranceMethodName">Adaptive</span> keeps each state's error within its absolute tolerance, in the state's own unit, plus the run's relative tolerance of its size. Leave a state empty to use the run's (<span id="nodeRunAbsoluteTolerance">1e-9</span>).</p>
                     <div id="nodeStateTolerances"></div>
                 </section>
                 <section id="nodeUpdatesSection">
-                    <label class="editorField"><span>Updates</span><select id="editNodeUpdates">
-                        <option id="editNodeUpdatesAsSubsystem" value="asSubsystem" hidden>As its subsystem says</option>
-                        <option value="oncePerStep">Once per step</option>
-                        <option value="settle">Settle within the step</option>
+                    <label class="editorField"><span data-i18n="cards.node.updates">Updates</span><select id="editNodeUpdates">
+                        <option id="editNodeUpdatesAsSubsystem" value="asSubsystem" hidden data-i18n="cards.node.editNodeUpdatesAsSubsystem">As its subsystem says</option>
+                        <option value="oncePerStep" data-i18n="cards.node.oncePerStep">Once per step</option>
+                        <option value="settle" data-i18n="cards.node.settleWithinTheStep">Settle within the step</option>
                     </select></label>
                     <button id="editNodeUpdatesSetBy" class="setByProgram" type="button" hidden></button>
                     <p id="editNodeUpdatesHint" class="builderHint"></p>
-                    <label class="editorField" id="editNodeProgramUpdatesField" hidden><span>Program's values</span><select id="editNodeProgramUpdates">
-                        <option value="stepAfter">A step after what they read</option>
-                        <option value="settle">Settle within the step</option>
+                    <label class="editorField" id="editNodeProgramUpdatesField" hidden><span data-i18n="cards.node.programSValues">Program's values</span><select id="editNodeProgramUpdates">
+                        <option value="stepAfter" data-i18n="cards.node.aStepAfterWhat">A step after what they read</option>
+                        <option value="settle" data-i18n="cards.node.settleWithinTheStep2">Settle within the step</option>
                     </select></label>
                     <p id="editNodeUpdatesProgramHint" class="builderHint" hidden></p>
-                    <label class="editorField" id="editNodeUpdatesLimitField"><span>At most, sweeps of a ring</span><input id="editNodeUpdatesLimit" type="number" min="1" step="1" placeholder="1000"></label>
+                    <label class="editorField" id="editNodeUpdatesLimitField"><span data-i18n="cards.node.atMostSweepsOf">At most, sweeps of a ring</span><input id="editNodeUpdatesLimit" type="number" min="1" step="1" placeholder="1000"></label>
                 </section>
             </div>
             <div data-editor-panel="appearance" hidden>
                 <section>
-                    <label class="editorField"><span>Colour</span><input id="editNodeColor" type="color"></label>
-                    <label class="editorField"><span>Primitive shape</span><select id="editNodeShape"><option value="" disabled>Select a primitive…</option><option value="box">Cuboid</option><option value="cylinder">Cylinder</option><option value="sphere">Sphere</option></select></label>
+                    <label class="editorField"><span data-i18n="cards.node.colour">Colour</span><input id="editNodeColor" type="color"></label>
+                    <label class="editorField"><span data-i18n="cards.node.primitiveShape">Primitive shape</span><select id="editNodeShape"><option value="" disabled data-i18n="cards.node.selectAPrimitive">Select a primitive…</option><option value="box" data-i18n="cards.node.cuboid">Cuboid</option><option value="cylinder" data-i18n="cards.node.cylinder">Cylinder</option><option value="sphere" data-i18n="cards.node.sphere">Sphere</option></select></label>
                     <div class="geometrySourceRow">
                         <label class="geometrySourceButton">
                             <input id="editNodeGeometryFile" type="file" accept=".stl,.step,.stp">
-                            <span>↥ Import file</span>
+                            <span data-i18n="cards.node.importFile">↥ Import file</span>
                         </label>
-                        <button id="editBrowseShapeLibrary" class="geometrySourceButton" type="button">⌕ Shape library</button>
+                        <button id="editBrowseShapeLibrary" class="geometrySourceButton" type="button" data-i18n="cards.node.editBrowseShapeLibrary">⌕ Shape library</button>
                     </div>
-                    <small id="editGeometryStatus" class="geometrySourceStatus">Choose a CAD or mesh file, or browse the bundled library</small>
-                    <label class="editorField"><span>Rotation (°)</span>
+                    <small id="editGeometryStatus" class="geometrySourceStatus" data-i18n="cards.node.editGeometryStatus">Choose a CAD or mesh file, or browse the bundled library</small>
+                    <label class="editorField"><span data-i18n="cards.node.rotation">Rotation (°)</span>
                         <div class="vectorGrid">
-                            <input id="editNodeRotationX" type="number" step="1" aria-label="Rotation X">
-                            <input id="editNodeRotationY" type="number" step="1" aria-label="Rotation Y">
-                            <input id="editNodeRotationZ" type="number" step="1" aria-label="Rotation Z">
+                            <input id="editNodeRotationX" type="number" step="1" aria-label="Rotation X" data-i18n-attr="aria-label:cards.node.editNodeRotationX">
+                            <input id="editNodeRotationY" type="number" step="1" aria-label="Rotation Y" data-i18n-attr="aria-label:cards.node.editNodeRotationY">
+                            <input id="editNodeRotationZ" type="number" step="1" aria-label="Rotation Z" data-i18n-attr="aria-label:cards.node.editNodeRotationZ">
                         </div>
                     </label>
-                    <label class="editorField"><span>Scale</span>
+                    <label class="editorField"><span data-i18n="cards.node.scale">Scale</span>
                         <div class="vectorGrid">
-                            <input id="editNodeScaleX" type="number" step="0.1" min="0.001" aria-label="Scale X">
-                            <input id="editNodeScaleY" type="number" step="0.1" min="0.001" aria-label="Scale Y">
-                            <input id="editNodeScaleZ" type="number" step="0.1" min="0.001" aria-label="Scale Z">
+                            <input id="editNodeScaleX" type="number" step="0.1" min="0.001" aria-label="Scale X" data-i18n-attr="aria-label:cards.node.editNodeScaleX">
+                            <input id="editNodeScaleY" type="number" step="0.1" min="0.001" aria-label="Scale Y" data-i18n-attr="aria-label:cards.node.editNodeScaleY">
+                            <input id="editNodeScaleZ" type="number" step="0.1" min="0.001" aria-label="Scale Z" data-i18n-attr="aria-label:cards.node.editNodeScaleZ">
                         </div>
                     </label>
                 </section>
                 <section>
-                    <h3>Body parts <label class="geometrySourceButton partAddButton" title="Add a part from an STL or STEP file"><input id="editAddNodePart" type="file" accept=".stl,.step,.stp">＋</label></h3>
+                    <h3 data-i18n="cards.node.bodyParts">Body parts <label class="geometrySourceButton partAddButton" title="Add a part from an STL or STEP file" data-i18n-attr="title:cards.node.addAPartFrom"><input id="editAddNodePart" type="file" accept=".stl,.step,.stp">＋</label></h3>
                     <p class="builderHint">Shapes for result visualizers such as Pose Visualizer, each drawn where the node's states put its body: the states named by its prefix (<code>armX</code>, <code>armY</code>, <code>armZ</code> and a turn for the prefix <code>arm</code>; <code>x</code>, <code>y</code>, <code>z</code> for none), with its mesh in metres in the body's own frame. The canvas draws the node's own shape above.</p>
-                    <label class="editorField"><span>A file's lengths are in</span><select id="editNodePartUnit"><option value="0.001">Millimetres</option><option value="1">Metres</option></select></label>
+                    <label class="editorField"><span data-i18n="cards.node.aFileSLengths">A file's lengths are in</span><select id="editNodePartUnit"><option value="0.001" data-i18n="cards.node.millimetres">Millimetres</option><option value="1" data-i18n="cards.node.metres">Metres</option></select></label>
                     <div id="nodeParts"></div>
                 </section>
             </div>
-            <footer id="nodeModelActions"><button data-delete-node type="button">Delete node</button><button id="toggleNodeEnabled" type="button">Disable node</button><button id="connectFromNode" class="connectButton" type="button">Connect to…</button></footer>
+            <footer id="nodeModelActions"><button data-delete-node type="button" data-i18n="cards.node.deleteNode">Delete node</button><button id="toggleNodeEnabled" type="button" data-i18n="cards.node.toggleNodeEnabled">Disable node</button><button id="connectFromNode" class="connectButton" type="button" data-i18n="cards.node.connectFromNode">Connect to…</button></footer>
         </div>
 
         <div id="sourceTermEditor" data-entity-editor="sourceTerm" class="contextCard editorCard edgeEditor hidden">
-            <header><div><span class="contextKicker">Own part</span><strong id="sourceTermEditorTitle">Own part</strong></div><button data-close-card type="button">×</button></header>
-            <nav class="cardTabs"><button class="active" data-editor-tab="equations" type="button">Equations</button><button data-editor-tab="parameters" type="button">Parameters <span class="tabCount" id="termParameterCount"></span></button></nav>
-            <div class="resultReadOnlyNotice" data-result-readonly hidden><strong>Results mode · Model locked</strong><span>Close results to make changes.</span></div>
-            <div class="linkedReadOnlyNotice" data-linked-readonly hidden><div><strong>Linked component · read only here</strong><span data-linked-readonly-text></span></div><button type="button" data-linked-edit>Edit component</button></div>
+            <header><div><span class="contextKicker" data-i18n="cards.sourceTerm.ownPart">Own part</span><strong id="sourceTermEditorTitle" data-i18n="cards.sourceTerm.sourceTermEditorTitle">Own part</strong></div><button data-close-card type="button">×</button></header>
+            <nav class="cardTabs"><button class="active" data-editor-tab="equations" type="button" data-i18n="cards.sourceTerm.equations">Equations</button><button data-editor-tab="parameters" type="button" data-i18n="cards.sourceTerm.parameters">Parameters <span class="tabCount" id="termParameterCount"></span></button></nav>
+            <div class="resultReadOnlyNotice" data-result-readonly hidden><strong data-i18n="cards.sourceTerm.resultsModeModelLocked">Results mode · Model locked</strong><span data-i18n="cards.sourceTerm.closeResultsToMake">Close results to make changes.</span></div>
+            <div class="linkedReadOnlyNotice" data-linked-readonly hidden><div><strong data-i18n="cards.sourceTerm.linkedComponentReadOnly">Linked component · read only here</strong><span data-linked-readonly-text></span></div><button type="button" data-linked-edit data-i18n="cards.sourceTerm.editComponent">Edit component</button></div>
             <div data-editor-panel="equations">
             <section>
-                <label class="editorField"><span>Written as</span><select id="termImplementationKind">
-                    <option value="equation">Equation</option>
-                    <option value="cpp">C++ program</option>
-                    <option value="python">Python program</option>
-                    <option value="plugin">Installed plugin provider</option>
+                <label class="editorField"><span data-i18n="cards.sourceTerm.writtenAs">Written as</span><select id="termImplementationKind">
+                    <option value="equation" data-i18n="cards.sourceTerm.equation">Equation</option>
+                    <option value="cpp" data-i18n="cards.sourceTerm.cProgram">C++ program</option>
+                    <option value="python" data-i18n="cards.sourceTerm.pythonProgram">Python program</option>
+                    <option value="plugin" data-i18n="cards.sourceTerm.installedPluginProvider">Installed plugin provider</option>
                 </select></label>
                 <div id="termLanding" class="termLanding">
-                    <div class="landingHead"><div id="termEquationHeading" class="equationHeading"><div class="equationModes"><button class="active" data-term-equation-mode="visual" type="button">Visual</button><button data-term-equation-mode="latex" type="button">LaTeX</button></div></div></div>
-                    <div class="landingState"><label class="equationFor" for="termOutputState">Equation for</label><select id="termOutputState"></select><button class="landingOpen" data-landing-open data-navigation type="button" title="Open the node at its equations">Open ↗</button></div>
-                    <div class="equationLine"><span class="equationLhs" data-landing-lhs></span><math-field id="termMathField" class="equationMathField" placeholder="\text{type this node's own term}" aria-label="This node's own part"></math-field><textarea id="termEquation" class="equationSource" rows="3" placeholder="LaTeX expression" hidden></textarea><span class="equationRhs" data-landing-rhs></span></div>
+                    <div class="landingHead"><div id="termEquationHeading" class="equationHeading"><div class="equationModes"><button class="active" data-term-equation-mode="visual" type="button" data-i18n="cards.sourceTerm.visual">Visual</button><button data-term-equation-mode="latex" type="button" data-i18n="cards.sourceTerm.latex">LaTeX</button></div></div></div>
+                    <div class="landingState"><label class="equationFor" for="termOutputState" data-i18n="cards.sourceTerm.equationFor">Equation for</label><select id="termOutputState"></select><button class="landingOpen" data-landing-open data-navigation type="button" title="Open the node at its equations" data-i18n="cards.sourceTerm.open" data-i18n-attr="title:cards.sourceTerm.openTheNodeAt">Open ↗</button></div>
+                    <div class="equationLine"><span class="equationLhs" data-landing-lhs></span><math-field id="termMathField" class="equationMathField" placeholder="\text{type this node's own term}" aria-label="This node's own part" data-i18n-attr="aria-label:cards.sourceTerm.termMathFieldLabel"></math-field><textarea id="termEquation" class="equationSource" rows="3" placeholder="LaTeX expression" hidden data-i18n-attr="placeholder:cards.sourceTerm.termEquation"></textarea><span class="equationRhs" data-landing-rhs></span></div>
                 </div>
                 <div id="termEquationDiagnostics" class="equationDiagnostics" role="status"></div>
-                <details id="termFunctions" class="equationFunctions"><summary>Functions</summary><p class="builderHint">Functions: \sin, \cos, \tan, \arcsin, \arccos, \arctan, atan2(y, x), \sinh, \cosh, \tanh, arsinh, arcosh, artanh, \exp, \ln, \log, \sqrt, |x|, \min, \max, and cases for a piecewise value.</p></details>
-                <div id="termReferencePicker" class="referencePicker"><span>References</span><div id="termStateReferenceChips"></div></div>
+                <details id="termFunctions" class="equationFunctions"><summary data-i18n="cards.sourceTerm.functions">Functions</summary><p class="builderHint" data-i18n="cards.sourceTerm.functionsSinCosTan">Functions: \sin, \cos, \tan, \arcsin, \arccos, \arctan, atan2(y, x), \sinh, \cosh, \tanh, arsinh, arcosh, artanh, \exp, \ln, \log, \sqrt, |x|, \min, \max, and cases for a piecewise value.</p></details>
+                <div id="termReferencePicker" class="referencePicker"><span data-i18n="cards.sourceTerm.references">References</span><div id="termStateReferenceChips"></div></div>
                 <div id="termProviderSection" hidden></div>
             </section>
             </div>
             <div data-editor-panel="parameters" hidden>
             <section>
-                <h3>Parameters <button id="termAddParameter" type="button" title="Add a parameter">＋</button></h3>
-                <p class="builderHint">Live parameters can be adjusted during an online simulation; constant parameters can be fitted against measured data.</p>
+                <h3 data-i18n="cards.sourceTerm.parameters2">Parameters <button id="termAddParameter" type="button" title="Add a parameter" data-i18n-attr="title:cards.sourceTerm.termAddParameterTitle">＋</button></h3>
+                <p class="builderHint" data-i18n="cards.sourceTerm.liveParametersCanBe">Live parameters can be adjusted during an online simulation; constant parameters can be fitted against measured data.</p>
                 <div class="passwordError" id="termParameterError" role="alert"></div>
                 <div id="termParameters"></div>
             </section>
             </div>
-            <footer><button data-delete-source-term type="button">Delete this part</button></footer>
+            <footer><button data-delete-source-term type="button" data-i18n="cards.sourceTerm.deleteThisPart">Delete this part</button></footer>
         </div>
 
         <div id="edgeEditor" data-entity-editor="relationship" class="contextCard editorCard edgeEditor hidden">
-            <header><div><span class="contextKicker">Relationship</span><strong id="edgeEditorTitle">Relationship</strong></div><button data-close-card type="button">×</button></header>
-            <nav class="cardTabs"><button class="active" data-editor-tab="equations" type="button">Equations</button><button data-editor-tab="parameters" type="button">Parameters <span class="tabCount" id="edgeParameterCount"></span></button><button data-editor-tab="details" type="button">Details</button><button data-editor-tab="results" type="button">Results</button><button data-editor-tab="appearance" type="button">Appearance</button></nav>
-            <div class="resultReadOnlyNotice" data-result-readonly hidden><strong>Results mode · Model locked</strong><span>Close results to make changes.</span></div>
-            <div class="linkedReadOnlyNotice" data-linked-readonly hidden><div><strong>Linked component · read only here</strong><span data-linked-readonly-text></span></div><button type="button" data-linked-edit>Edit component</button></div>
+            <header><div><span class="contextKicker" data-i18n="cards.edge.relationship">Relationship</span><strong id="edgeEditorTitle" data-i18n="cards.edge.edgeEditorTitle">Relationship</strong></div><button data-close-card type="button">×</button></header>
+            <nav class="cardTabs"><button class="active" data-editor-tab="equations" type="button" data-i18n="cards.edge.equations">Equations</button><button data-editor-tab="parameters" type="button" data-i18n="cards.edge.parameters">Parameters <span class="tabCount" id="edgeParameterCount"></span></button><button data-editor-tab="details" type="button" data-i18n="cards.edge.details">Details</button><button data-editor-tab="results" type="button" data-i18n="cards.edge.results">Results</button><button data-editor-tab="appearance" type="button" data-i18n="cards.edge.appearance">Appearance</button></nav>
+            <div class="resultReadOnlyNotice" data-result-readonly hidden><strong data-i18n="cards.edge.resultsModeModelLocked">Results mode · Model locked</strong><span data-i18n="cards.edge.closeResultsToMake">Close results to make changes.</span></div>
+            <div class="linkedReadOnlyNotice" data-linked-readonly hidden><div><strong data-i18n="cards.edge.linkedComponentReadOnly">Linked component · read only here</strong><span data-linked-readonly-text></span></div><button type="button" data-linked-edit data-i18n="cards.edge.editComponent">Edit component</button></div>
             <div data-editor-panel="equations">
             <section>
                 <div id="edgeLanding" class="termLanding">
-                    <div class="landingHead"><div id="editEdgeDirection" class="equationModes directionSwitch" role="radiogroup" aria-label="Direction"><button data-direction="directed" role="radio" type="button" title="One way: it changes only the node it runs to">One way</button><button data-direction="bidirectional" role="radio" type="button" title="Both ways: the other end gets the same term, negated">Both ways</button></div><div id="editEdgeWrittenAs" class="equationModes writtenAsSwitch" role="radiogroup" aria-label="Equation or program"><button data-written-as="equation" role="radio" type="button" title="One equation: this relationship's part of the state's equation">Equation</button><button data-written-as="equations" role="radio" type="button" title="Several equations, each setting a state of either end">Equations</button><button data-written-as="program" role="radio" type="button" title="A program works out this relationship's part">{ } Program</button></div><select id="editEdgeProgramLanguage" class="programLanguage" aria-label="Program language" hidden><option value="cpp">C++</option><option value="python">Python</option><option value="plugin">Installed plugin</option></select><div id="editEdgeEquationHeading" class="equationHeading"><div class="equationModes"><button class="active" data-equation-mode="visual" type="button">Visual</button><button data-equation-mode="latex" type="button">LaTeX</button></div></div></div>
-                    <div class="landingState"><label class="equationFor" for="editEquationOutput">Equation for</label><select id="editEquationOutput"></select><button class="landingOpen" data-landing-open data-navigation type="button" title="Open the node at its equations">Open ↗</button></div>
-                    <div class="equationLine"><span class="equationLhs" data-landing-lhs></span><math-field id="editEdgeMathField" class="equationMathField" placeholder="\text{type this relationship's term}" aria-label="Equation expression"></math-field><textarea id="editEdgeEquation" class="equationSource" rows="3" placeholder="LaTeX expression" hidden></textarea><span class="equationRhs" data-landing-rhs></span></div>
+                    <div class="landingHead"><div id="editEdgeDirection" class="equationModes directionSwitch" role="radiogroup" aria-label="Direction" data-i18n-attr="aria-label:cards.edge.editEdgeDirection"><button data-direction="directed" role="radio" type="button" title="One way: it changes only the node it runs to" data-i18n="cards.edge.oneWay" data-i18n-attr="title:cards.edge.oneWayItChanges">One way</button><button data-direction="bidirectional" role="radio" type="button" title="Both ways: the other end gets the same term, negated" data-i18n="cards.edge.bothWays" data-i18n-attr="title:cards.edge.bothWaysTheOther">Both ways</button></div><div id="editEdgeWrittenAs" class="equationModes writtenAsSwitch" role="radiogroup" aria-label="Equation or program" data-i18n-attr="aria-label:cards.edge.editEdgeWrittenAs"><button data-written-as="equation" role="radio" type="button" title="One equation: this relationship's part of the state's equation" data-i18n="cards.edge.equation" data-i18n-attr="title:cards.edge.oneEquationThisRelationship">Equation</button><button data-written-as="equations" role="radio" type="button" title="Several equations, each setting a state of either end" data-i18n="cards.edge.equations2" data-i18n-attr="title:cards.edge.severalEquationsEachSetting">Equations</button><button data-written-as="program" role="radio" type="button" title="A program works out this relationship's part" data-i18n="cards.edge.program" data-i18n-attr="title:cards.edge.aProgramWorksOut">{ } Program</button></div><select id="editEdgeProgramLanguage" class="programLanguage" aria-label="Program language" hidden data-i18n-attr="aria-label:cards.edge.editEdgeProgramLanguage"><option value="cpp">C++</option><option value="python" data-i18n="cards.edge.python">Python</option><option value="plugin" data-i18n="cards.edge.installedPlugin">Installed plugin</option></select><div id="editEdgeEquationHeading" class="equationHeading"><div class="equationModes"><button class="active" data-equation-mode="visual" type="button" data-i18n="cards.edge.visual">Visual</button><button data-equation-mode="latex" type="button" data-i18n="cards.edge.latex">LaTeX</button></div></div></div>
+                    <div class="landingState"><label class="equationFor" for="editEquationOutput" data-i18n="cards.edge.equationFor">Equation for</label><select id="editEquationOutput"></select><button class="landingOpen" data-landing-open data-navigation type="button" title="Open the node at its equations" data-i18n="cards.edge.open" data-i18n-attr="title:cards.edge.openTheNodeAt">Open ↗</button></div>
+                    <div class="equationLine"><span class="equationLhs" data-landing-lhs></span><math-field id="editEdgeMathField" class="equationMathField" placeholder="\text{type this relationship's term}" aria-label="Equation expression" data-i18n-attr="aria-label:cards.edge.editEdgeMathFieldLabel"></math-field><textarea id="editEdgeEquation" class="equationSource" rows="3" placeholder="LaTeX expression" hidden data-i18n-attr="placeholder:cards.edge.editEdgeEquation"></textarea><span class="equationRhs" data-landing-rhs></span></div>
                 </div>
                 <div id="editEdgeEquationsList" hidden></div>
                 <div id="equationDiagnostics" class="equationDiagnostics" role="status"></div>
-                <details id="edgeFunctions" class="equationFunctions"><summary>Functions</summary><p class="builderHint">Functions: \sin, \cos, \tan, \arcsin, \arccos, \arctan, atan2(y, x), \sinh, \cosh, \tanh, arsinh, arcosh, artanh, \exp, \ln, \log, \sqrt, |x|, \min, \max, and cases for a piecewise value.</p></details>
-                <div id="editEdgeReferencePicker" class="referencePicker"><span>References</span><div id="editStateReferenceChips"></div></div>
+                <details id="edgeFunctions" class="equationFunctions"><summary data-i18n="cards.edge.functions">Functions</summary><p class="builderHint" data-i18n="cards.edge.functionsSinCosTan">Functions: \sin, \cos, \tan, \arcsin, \arccos, \arctan, atan2(y, x), \sinh, \cosh, \tanh, arsinh, arcosh, artanh, \exp, \ln, \log, \sqrt, |x|, \min, \max, and cases for a piecewise value.</p></details>
+                <div id="editEdgeReferencePicker" class="referencePicker"><span data-i18n="cards.edge.references">References</span><div id="editStateReferenceChips"></div></div>
                 <div id="editEdgeProviderSection" hidden></div>
             </section>
             </div>
             <div data-editor-panel="parameters" hidden>
             <section>
-                <h3>Parameters <button id="editAddEdgeParameter" type="button" title="Add a parameter">＋</button></h3>
-                <p class="builderHint">Live parameters can be adjusted while an online simulation is running; constant parameters can be fitted against measured data.</p>
+                <h3 data-i18n="cards.edge.parameters2">Parameters <button id="editAddEdgeParameter" type="button" title="Add a parameter" data-i18n-attr="title:cards.edge.editAddEdgeParameterTitle">＋</button></h3>
+                <p class="builderHint" data-i18n="cards.edge.liveParametersCanBe">Live parameters can be adjusted while an online simulation is running; constant parameters can be fitted against measured data.</p>
                 <div class="passwordError" id="editEdgeError" role="alert"></div>
                 <div id="edgeEditorParameters"></div>
             </section>
             </div>
             <div data-editor-panel="details" hidden>
             <section>
-                <label class="editorField"><span>Name</span><input id="editEdgeName" autocomplete="off"></label>
-                <label class="editorField"><span>Description</span><textarea id="editEdgeDescription" rows="3" placeholder="Optional notes on what this relationship represents"></textarea></label>
+                <label class="editorField"><span data-i18n="common.name">Name</span><input id="editEdgeName" autocomplete="off"></label>
+                <label class="editorField"><span data-i18n="cards.edge.description">Description</span><textarea id="editEdgeDescription" rows="3" placeholder="Optional notes on what this relationship represents" data-i18n-attr="placeholder:cards.edge.editEdgeDescription"></textarea></label>
                 <div class="endpointGrid">
-                    <label class="editorField"><span>From</span><select id="editEdgeSource"></select></label>
-                    <label class="editorField"><span>To</span><select id="editEdgeTarget"></select></label>
+                    <label class="editorField"><span data-i18n="cards.edge.from">From</span><select id="editEdgeSource"></select></label>
+                    <label class="editorField"><span data-i18n="cards.edge.to">To</span><select id="editEdgeTarget"></select></label>
                 </div>
-                <div class="editorField directionReadout"><span>Direction</span><button id="edgeDirectionReadout" data-navigation type="button" title="Direction is set on the Equations tab"></button></div>
+                <div class="editorField directionReadout"><span data-i18n="cards.edge.direction">Direction</span><button id="edgeDirectionReadout" data-navigation type="button" title="Direction is set on the Equations tab" data-i18n-attr="title:cards.edge.edgeDirectionReadout"></button></div>
             </section>
             </div>
             <div data-editor-panel="results" hidden>
                 <section class="nodeResultsPanel edgeResultsPanel">
-                    <div id="edgeResultPlot" class="nodeResultPlot" role="img" aria-label="What this relationship adds over the run"></div>
+                    <div id="edgeResultPlot" class="nodeResultPlot" role="img" aria-label="What this relationship adds over the run" data-i18n-attr="aria-label:cards.edge.edgeResultPlot"></div>
                     <div id="edgeResultEmpty" class="nodeResultEmpty">
-                        <strong>No simulation results</strong>
-                        <span>Run the model to see what this relationship adds over the run.</span>
+                        <strong data-i18n="cards.edge.noSimulationResults">No simulation results</strong>
+                        <span data-i18n="cards.edge.runTheModelTo">Run the model to see what this relationship adds over the run.</span>
                     </div>
                 </section>
             </div>
             <div data-editor-panel="appearance" hidden>
             <section>
-                <label class="editorField"><span>Colour</span><input id="editEdgeColor" type="color"></label>
+                <label class="editorField"><span data-i18n="cards.edge.colour">Colour</span><input id="editEdgeColor" type="color"></label>
             </section>
             </div>
-            <footer><button data-delete-edge type="button">Delete relationship</button><button id="toggleEdgeEnabled" type="button">Disable relationship</button></footer>
+            <footer><button data-delete-edge type="button" data-i18n="cards.edge.deleteRelationship">Delete relationship</button><button id="toggleEdgeEnabled" type="button" data-i18n="cards.edge.toggleEdgeEnabled">Disable relationship</button></footer>
         </div>
 
         <div id="subsystemEditor" class="contextCard editorCard subsystemEditor hidden">
-            <header><div><span class="contextKicker">Subsystem</span><strong id="subsystemEditorHeading">Subsystem</strong></div><button data-close-card type="button">×</button></header>
-            <div class="resultReadOnlyNotice" data-result-readonly hidden><strong>Results mode · Model locked</strong><span>Close results to make changes.</span></div>
+            <header><div><span class="contextKicker" data-i18n="cards.subsystem.subsystem">Subsystem</span><strong id="subsystemEditorHeading" data-i18n="cards.subsystem.subsystemEditorHeading">Subsystem</strong></div><button data-close-card type="button">×</button></header>
+            <div class="resultReadOnlyNotice" data-result-readonly hidden><strong data-i18n="cards.subsystem.resultsModeModelLocked">Results mode · Model locked</strong><span data-i18n="cards.subsystem.closeResultsToMake">Close results to make changes.</span></div>
             <section>
-                <label class="editorField"><span>Name</span><input id="subsystemEditorName" autocomplete="off" maxlength="120"></label>
+                <label class="editorField"><span data-i18n="common.name">Name</span><input id="subsystemEditorName" autocomplete="off" maxlength="120"></label>
                 <p id="subsystemEditorSummary" class="builderHint"></p>
-                <h3>Boundary</h3>
+                <h3 data-i18n="cards.subsystem.boundary">Boundary</h3>
                 <ul id="subsystemEditorPorts" class="subsystemPortList"></ul>
-                <h3>Updates</h3>
-                <label class="editorField"><span>Updates</span><select id="subsystemEditorUpdates">
-                    <option value="asEachNode">As each node says</option>
-                    <option value="oncePerStep">Once per step</option>
-                    <option value="settle">Settle within the step</option>
+                <h3 data-i18n="cards.subsystem.updates">Updates</h3>
+                <label class="editorField"><span data-i18n="cards.subsystem.updates2">Updates</span><select id="subsystemEditorUpdates">
+                    <option value="asEachNode" data-i18n="cards.subsystem.asEachNodeSays">As each node says</option>
+                    <option value="oncePerStep" data-i18n="cards.subsystem.oncePerStep">Once per step</option>
+                    <option value="settle" data-i18n="cards.subsystem.settleWithinTheStep">Settle within the step</option>
                 </select></label>
                 <p id="subsystemEditorUpdatesHint" class="builderHint"></p>
-                <label class="editorField" id="subsystemEditorUpdatesLimitField"><span>At most, sweeps of a ring</span><input id="subsystemEditorUpdatesLimit" type="number" min="1" step="1" placeholder="1000"></label>
+                <label class="editorField" id="subsystemEditorUpdatesLimitField"><span data-i18n="cards.subsystem.atMostSweepsOf">At most, sweeps of a ring</span><input id="subsystemEditorUpdatesLimit" type="number" min="1" step="1" placeholder="1000"></label>
             </section>
             <section id="subsystemEditorComponent">
-                <h3>Component</h3>
+                <h3 data-i18n="cards.subsystem.component">Component</h3>
                 <p id="subsystemEditorUsage" class="builderHint"></p>
                 <div class="subsystemEditorButtons">
-                    <button id="subsystemSaveFile" type="button" title="Saves it as a .kjt of its own, to open alone or place in other models, and links this subsystem to it: change it afterwards with Open in new window">Save as component file…</button>
-                    <button id="subsystemPlaceAnother" type="button" title="A second instance of the same component, kept identical: a change inside one reaches every one">Place another instance</button>
-                    <button id="subsystemOpenComponent" type="button" hidden>Open in new window</button>
-                    <button id="subsystemMakeSeparate" type="button" title="Give this instance a component of its own, so changes to it no longer reach the others">Make this one separate</button>
-                    <button id="subsystemReplaceWithFmu" type="button" title="Put an FMU exported from this component, or any FMU with its ports' names, in its place: every connection moves to the terminal of the same name, and one undo brings the instance back">Replace with its FMU…</button>
+                    <button id="subsystemSaveFile" type="button" title="Saves it as a .kjt of its own, to open alone or place in other models, and links this subsystem to it: change it afterwards with Open in new window" data-i18n="cards.subsystem.subsystemSaveFile" data-i18n-attr="title:cards.subsystem.subsystemSaveFileTitle">Save as component file…</button>
+                    <button id="subsystemPlaceAnother" type="button" title="A second instance of the same component, kept identical: a change inside one reaches every one" data-i18n="cards.subsystem.subsystemPlaceAnother" data-i18n-attr="title:cards.subsystem.subsystemPlaceAnotherTitle">Place another instance</button>
+                    <button id="subsystemOpenComponent" type="button" hidden data-i18n="cards.subsystem.subsystemOpenComponent">Open in new window</button>
+                    <button id="subsystemMakeSeparate" type="button" title="Give this instance a component of its own, so changes to it no longer reach the others" data-i18n="cards.subsystem.subsystemMakeSeparate" data-i18n-attr="title:cards.subsystem.subsystemMakeSeparateTitle">Make this one separate</button>
+                    <button id="subsystemReplaceWithFmu" type="button" title="Put an FMU exported from this component, or any FMU with its ports' names, in its place: every connection moves to the terminal of the same name, and one undo brings the instance back" data-i18n="cards.subsystem.subsystemReplaceWithFmu" data-i18n-attr="title:cards.subsystem.subsystemReplaceWithFmuTitle">Replace with its FMU…</button>
                 </div>
-                <h3>Ports</h3>
-                <p class="builderHint">The states it offers outside. A state something outside is connected to is a port already; name it, or keep it, to make it part of the component.</p>
+                <h3 data-i18n="cards.subsystem.ports">Ports</h3>
+                <p class="builderHint" data-i18n="cards.subsystem.theStatesItOffers">The states it offers outside. A state something outside is connected to is a port already; name it, or keep it, to make it part of the component.</p>
                 <div id="subsystemEditorPortList" class="subsystemRowList"></div>
-                <label class="editorField"><span>Make a state a port</span><select id="subsystemAddPort" aria-label="Make a state inside a port"></select></label>
-                <h3>Parameters</h3>
-                <p class="builderHint">Exposed parameters can differ between instances, or follow a shared parameter of the model.</p>
+                <label class="editorField"><span data-i18n="cards.subsystem.makeAStateA">Make a state a port</span><select id="subsystemAddPort" aria-label="Make a state inside a port" data-i18n-attr="aria-label:cards.subsystem.subsystemAddPort"></select></label>
+                <h3 data-i18n="cards.subsystem.parameters">Parameters</h3>
+                <p class="builderHint" data-i18n="cards.subsystem.exposedParametersCanDiffer">Exposed parameters can differ between instances, or follow a shared parameter of the model.</p>
                 <div id="subsystemEditorParameterList" class="subsystemRowList"></div>
-                <label class="editorField"><span>Expose a parameter</span><select id="subsystemExposeParameter" aria-label="Expose a parameter used inside"></select></label>
-                <p class="builderHint">To move nodes in, select them and right-click, choose a subsystem in a node's editor, or drag them onto the box.</p>
+                <label class="editorField"><span data-i18n="cards.subsystem.exposeAParameter">Expose a parameter</span><select id="subsystemExposeParameter" aria-label="Expose a parameter used inside" data-i18n-attr="aria-label:cards.subsystem.subsystemExposeParameter"></select></label>
+                <p class="builderHint" data-i18n="cards.subsystem.toMoveNodesIn">To move nodes in, select them and right-click, choose a subsystem in a node's editor, or drag them onto the box.</p>
             </section>
             <footer class="subsystemEditorActions">
-                <button id="subsystemEditorOpen" class="doneButton" type="button">Open subsystem</button>
-                <button id="subsystemEditorDissolve" type="button" title="Put its nodes and subsystems in the level above, as they are">Dissolve subsystem</button>
-                <button id="subsystemEditorDelete" class="dangerButton" type="button" title="Delete it with everything inside, and its relationships to the rest of the model">Delete subsystem</button>
+                <button id="subsystemEditorOpen" class="doneButton" type="button" data-i18n="cards.subsystem.subsystemEditorOpen">Open subsystem</button>
+                <button id="subsystemEditorDissolve" type="button" title="Put its nodes and subsystems in the level above, as they are" data-i18n="cards.subsystem.subsystemEditorDissolve" data-i18n-attr="title:cards.subsystem.subsystemEditorDissolveTitle">Dissolve subsystem</button>
+                <button id="subsystemEditorDelete" class="dangerButton" type="button" title="Delete it with everything inside, and its relationships to the rest of the model" data-i18n="cards.subsystem.subsystemEditorDelete" data-i18n-attr="title:cards.subsystem.subsystemEditorDeleteTitle">Delete subsystem</button>
             </footer>
         </div>
 
         <div id="edgeGroupEditor" data-entity-editor="relationshipGroup" class="contextCard editorCard edgeGroupEditor hidden">
-            <header><div><span class="contextKicker">Relationship group</span><strong id="editGroupHeading">Relationship group</strong></div><button data-close-card type="button">×</button></header>
-            <nav class="cardTabs"><button class="active" data-editor-tab="equations" type="button">Equations</button><button data-editor-tab="parameters" type="button">Parameters</button><button data-editor-tab="details" type="button">Details</button><button data-editor-tab="appearance" type="button">Appearance</button></nav>
-            <div class="resultReadOnlyNotice" data-result-readonly hidden><strong>Results mode · Model locked</strong><span>Close results to make changes.</span></div>
+            <header><div><span class="contextKicker" data-i18n="cards.edgeGroup.relationshipGroup">Relationship group</span><strong id="editGroupHeading" data-i18n="cards.edgeGroup.editGroupHeading">Relationship group</strong></div><button data-close-card type="button">×</button></header>
+            <nav class="cardTabs"><button class="active" data-editor-tab="equations" type="button" data-i18n="cards.edgeGroup.equations">Equations</button><button data-editor-tab="parameters" type="button" data-i18n="cards.edgeGroup.parameters">Parameters</button><button data-editor-tab="details" type="button" data-i18n="cards.edgeGroup.details">Details</button><button data-editor-tab="appearance" type="button" data-i18n="cards.edgeGroup.appearance">Appearance</button></nav>
+            <div class="resultReadOnlyNotice" data-result-readonly hidden><strong data-i18n="cards.edgeGroup.resultsModeModelLocked">Results mode · Model locked</strong><span data-i18n="cards.edgeGroup.closeResultsToMake">Close results to make changes.</span></div>
             <div data-editor-panel="equations">
             <section>
-                <label class="editorField"><span>Implementation</span><select id="groupImplementationKind">
-                    <option value="equation">Equation</option>
-                    <option value="cpp">C++ program</option>
-                    <option value="python">Python program</option>
-                    <option value="plugin">Installed plugin provider</option>
+                <label class="editorField"><span data-i18n="cards.edgeGroup.implementation">Implementation</span><select id="groupImplementationKind">
+                    <option value="equation" data-i18n="cards.edgeGroup.equation">Equation</option>
+                    <option value="cpp" data-i18n="cards.edgeGroup.cProgram">C++ program</option>
+                    <option value="python" data-i18n="cards.edgeGroup.pythonProgram">Python program</option>
+                    <option value="plugin" data-i18n="cards.edgeGroup.installedPluginProvider">Installed plugin provider</option>
                 </select></label>
-                <label class="editorField"><span>Updates</span><select id="groupEquationOutput"></select></label>
-                <div id="groupEquationHeading" class="equationHeading"><h3>Equation</h3><div class="equationModes"><button class="active" data-group-equation-mode="visual" type="button">Visual</button><button data-group-equation-mode="latex" type="button">LaTeX</button></div></div>
-                <math-field id="groupMathField" class="equationMathField" aria-label="Equation expression"></math-field>
-                <textarea id="groupEquation" class="equationSource" rows="3" placeholder="Choose references below, or enter LaTeX" hidden></textarea>
+                <label class="editorField"><span data-i18n="cards.edgeGroup.updates">Updates</span><select id="groupEquationOutput"></select></label>
+                <div id="groupEquationHeading" class="equationHeading"><h3 data-i18n="cards.edgeGroup.equation2">Equation</h3><div class="equationModes"><button class="active" data-group-equation-mode="visual" type="button" data-i18n="cards.edgeGroup.visual">Visual</button><button data-group-equation-mode="latex" type="button" data-i18n="cards.edgeGroup.latex">LaTeX</button></div></div>
+                <math-field id="groupMathField" class="equationMathField" aria-label="Equation expression" data-i18n-attr="aria-label:cards.edgeGroup.groupMathField"></math-field>
+                <textarea id="groupEquation" class="equationSource" rows="3" placeholder="Choose references below, or enter LaTeX" hidden data-i18n-attr="placeholder:cards.edgeGroup.groupEquation"></textarea>
                 <div id="groupEquationDiagnostics" class="equationDiagnostics" role="status"></div>
-                 <p id="groupFunctions" class="builderHint equationFunctions">Functions: \sin, \cos, \tan, \arcsin, \arccos, \arctan, atan2(y, x), \sinh, \cosh, \tanh, arsinh, arcosh, artanh, \exp, \ln, \log, \sqrt, |x|, \min, \max, and cases for a piecewise value.</p>
+                 <p id="groupFunctions" class="builderHint equationFunctions" data-i18n="cards.edgeGroup.groupFunctions">Functions: \sin, \cos, \tan, \arcsin, \arccos, \arctan, atan2(y, x), \sinh, \cosh, \tanh, arsinh, arcosh, artanh, \exp, \ln, \log, \sqrt, |x|, \min, \max, and cases for a piecewise value.</p>
                 <p id="groupReferenceHint" class="builderHint"></p>
                 <div id="groupProviderSection" hidden></div>
             </section>
             </div>
             <div data-editor-panel="parameters" hidden>
             <section>
-                <h3>Shared parameters <button id="groupAddParameter" type="button">＋</button></h3>
-                <p class="builderHint">Applied identically to every relationship in the mesh -- a member can't override a parameter without detaching.</p>
+                <h3 data-i18n="cards.edgeGroup.sharedParameters">Shared parameters <button id="groupAddParameter" type="button">＋</button></h3>
+                <p class="builderHint" data-i18n="cards.edgeGroup.appliedIdenticallyToEvery">Applied identically to every relationship in the mesh -- a member can't override a parameter without detaching.</p>
                 <div id="groupParameterRows" class="builderRows"></div>
             </section>
             </div>
             <div data-editor-panel="details" hidden>
             <section>
-                <label class="editorField"><span>Name</span><input id="groupName" autocomplete="off"></label>
-                <h3>Members <button id="groupAddMember" type="button" disabled>＋</button></h3>
-                <p class="builderHint">Select exactly one other node on the canvas to enable adding it here.</p>
+                <label class="editorField"><span data-i18n="common.name">Name</span><input id="groupName" autocomplete="off"></label>
+                <h3 data-i18n="cards.edgeGroup.members">Members <button id="groupAddMember" type="button" disabled>＋</button></h3>
+                <p class="builderHint" data-i18n="cards.edgeGroup.selectExactlyOneOther">Select exactly one other node on the canvas to enable adding it here.</p>
                 <div id="groupMembersList"></div>
-                <label class="editorField checkboxField"><input id="groupAutoAddStates" type="checkbox" checked><span>Automatically add missing state variables</span></label>
+                <label class="editorField checkboxField"><input id="groupAutoAddStates" type="checkbox" checked><span data-i18n="cards.edgeGroup.automaticallyAddMissingState">Automatically add missing state variables</span></label>
             </section>
             </div>
             <div data-editor-panel="appearance" hidden>
             <section>
-                <label class="editorField"><span>Colour</span><input id="groupColor" type="color"></label>
+                <label class="editorField"><span data-i18n="cards.edgeGroup.colour">Colour</span><input id="groupColor" type="color"></label>
             </section>
             </div>
             <div class="passwordError" id="editGroupError" role="alert"></div>
             <footer>
-                <button data-delete-edge-group type="button">Delete group</button>
-                <button id="toggleEdgeGroupEnabled" type="button">Disable all</button>
+                <button data-delete-edge-group type="button" data-i18n="cards.edgeGroup.deleteGroup">Delete group</button>
+                <button id="toggleEdgeGroupEnabled" type="button" data-i18n="cards.edgeGroup.toggleEdgeGroupEnabled">Disable all</button>
             </footer>
         </div>
 
@@ -1782,22 +1782,22 @@
             <p id="parametersEmpty" class="parametersNotice" hidden>No parameters match.</p>
         </section>
         <!-- The model's own ports (docs/proposals/rootPorts.md): what it offers outside, as a component placed elsewhere or an FMU. -->
-        <section id="portsPanel" class="liveParameterPanel portsPanel" aria-label="Model ports" hidden>
+        <section id="portsPanel" class="liveParameterPanel portsPanel" aria-label="Model ports" hidden data-i18n-attr="aria-label:cards.ports.portsPanel">
             <header>
-                <div><strong>Ports</strong><small id="portsSummary"></small></div>
-                <button id="closePortsPanel" type="button" aria-label="Close ports">×</button>
+                <div><strong data-i18n="cards.ports.ports">Ports</strong><small id="portsSummary"></small></div>
+                <button id="closePortsPanel" type="button" aria-label="Close ports" data-i18n-attr="aria-label:cards.ports.closePortsPanelLabel">×</button>
             </header>
-            <p id="portsReadOnly" class="parametersNotice" hidden>Results mode · model locked. Each port's value at the time shown; close results to edit ports.</p>
+            <p id="portsReadOnly" class="parametersNotice" hidden data-i18n="cards.ports.portsReadOnly">Results mode · model locked. Each port's value at the time shown; close results to edit ports.</p>
             <div id="portsEmpty" class="portsEmpty">
-                <p>No ports yet. A port is a signal this model offers outside: placed in another model, its ports are what gets connected, and an in port with nothing connected stays at its start value when it runs here on its own.</p>
+                <p data-i18n="cards.ports.noPortsYetA">No ports yet. A port is a signal this model offers outside: placed in another model, its ports are what gets connected, and an in port with nothing connected stays at its start value when it runs here on its own.</p>
             </div>
             <div id="portsList" class="portsList"></div>
             <div class="portsActions">
-                <button id="portsAddInput" type="button">＋ Input port</button>
-                <button id="portsAddOutput" type="button">＋ Output port</button>
-                <button id="portsSaveToLibrary" type="button" title="Keep this whole model in my library as a component">Save to my library</button>
-                <button id="portsPlace" type="button" title="Save it if needed, and place it, linked, in another open model">Place in another model…</button>
-                <label><span>Make a state a port</span><select id="portsMakeState" aria-label="Make a state of the model a port"></select></label>
+                <button id="portsAddInput" type="button" data-i18n="cards.ports.portsAddInput">＋ Input port</button>
+                <button id="portsAddOutput" type="button" data-i18n="cards.ports.portsAddOutput">＋ Output port</button>
+                <button id="portsSaveToLibrary" type="button" title="Keep this whole model in my library as a component" data-i18n="cards.ports.portsSaveToLibrary" data-i18n-attr="title:cards.ports.portsSaveToLibraryTitle">Save to my library</button>
+                <button id="portsPlace" type="button" title="Save it if needed, and place it, linked, in another open model" data-i18n="cards.ports.portsPlace" data-i18n-attr="title:cards.ports.portsPlaceTitle">Place in another model…</button>
+                <label><span data-i18n="cards.ports.makeAStateA">Make a state a port</span><select id="portsMakeState" aria-label="Make a state of the model a port" data-i18n-attr="aria-label:cards.ports.portsMakeState"></select></label>
             </div>
         </section>
         <section id="resultTransport" class="resultTransport" aria-label="Simulation status and results" hidden>

@@ -66,7 +66,9 @@ test('Settings › Providers lists the library from every open window\'s answer,
 
 test('an FMU node\'s card says which version of the library it uses', async () => {
     const renderer = await read('src/renderer/renderer.mjs');
-    assert.match(renderer, /In your library as version \$\{implementation\.fmuVersion\}/);
+    const english = JSON.parse(await read('src/locales/en.json'));
+    assert.match(renderer, /t\('cards\.node\.fmu\.libraryVersion', \{ version: implementation\.fmuVersion \}\)/);
+    assert.equal(english['cards.node.fmu.libraryVersion'], 'In your library as version {version}');
 });
 
 // A small FMU said as "0.0 MB" on its card (a blog reviewer): one way of saying an FMU's size, wherever it is said (its card's Kept in this

@@ -12,6 +12,7 @@
 // its buttons do. The ids are given by the owner and kept as they were, so what already finds an element by its id still does; an owner
 // drawn more than once names its parts by class instead, and each section finds its own inside its container.
 
+import { t } from '../i18n.mjs';
 import { programSummary } from './programSummary.mjs';
 
 const escapeHtml = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -24,14 +25,14 @@ export class ProgramSummaryView {
     constructor({ container, openId = '', openClass = '', bindsInPorts = false }) {
         container.classList.add('programSummary');
         container.innerHTML = `
-            <div class="equationHeading programSummaryHeading"><h3>Program</h3><button class="programStatus" type="button" hidden></button></div>
+            <div class="equationHeading programSummaryHeading"><h3>${escapeHtml(t('cards.node.program'))}</h3><button class="programStatus" type="button" hidden></button></div>
             <p class="programIdentity" hidden></p>
-            <p class="programBindingsLine programReads" hidden><span class="programLineLabel">reads</span><span class="programLineItems"></span></p>
-            <p class="programBindingsLine programSets" hidden><span class="programLineLabel">sets</span><span class="programLineItems"></span></p>
-            ${bindsInPorts ? '<button class="programBindLink linkButton" type="button" hidden>Bind its inputs in Ports ›</button>' : ''}
-            <div class="programPreview" hidden aria-label="The program's first lines; click one to edit the program there"></div>
-            <p class="programEmpty" hidden>No program yet.</p>
-            <button${openId ? ` id="${escapeHtml(openId)}"` : ''} class="programEditButton${openClass ? ` ${escapeHtml(openClass)}` : ''}" type="button">Edit program</button>`;
+            <p class="programBindingsLine programReads" hidden><span class="programLineLabel">${escapeHtml(t('cards.program.reads'))}</span><span class="programLineItems"></span></p>
+            <p class="programBindingsLine programSets" hidden><span class="programLineLabel">${escapeHtml(t('cards.program.sets'))}</span><span class="programLineItems"></span></p>
+            ${bindsInPorts ? `<button class="programBindLink linkButton" type="button" hidden>${escapeHtml(t('cards.program.bindInPorts'))}</button>` : ''}
+            <div class="programPreview" hidden aria-label="${escapeHtml(t('cards.program.previewLabel'))}"></div>
+            <p class="programEmpty" hidden>${escapeHtml(t('cards.program.none'))}</p>
+            <button${openId ? ` id="${escapeHtml(openId)}"` : ''} class="programEditButton${openClass ? ` ${escapeHtml(openClass)}` : ''}" type="button">${escapeHtml(t('cards.program.edit'))}</button>`;
         this.container = container;
         this.openButton = container.querySelector('.programEditButton');
         this.statusButton = container.querySelector('.programStatus');
@@ -64,7 +65,7 @@ export class ProgramSummaryView {
         const $ = (selector) => this.container.querySelector(selector);
         this.container.dataset.programEmpty = String(summary.empty);
         $('.programEmpty').hidden = !summary.empty;
-        this.openButton.textContent = summary.empty ? 'Write program' : 'Edit program';
+        this.openButton.textContent = summary.empty ? t('cards.program.write') : t('cards.program.edit');
         const identity = $('.programIdentity');
         identity.hidden = summary.empty;
         identity.textContent = summary.name ? `${summary.name} · ${summary.language}` : summary.language;
@@ -76,7 +77,7 @@ export class ProgramSummaryView {
             const line = $(selector);
             line.hidden = summary.empty || !entries.length;
             line.querySelector('.programLineItems').replaceChildren(...entries.flatMap((entry, index) => [
-                ...(index ? [document.createTextNode(', ')] : []),
+                ...(index ? [document.createTextNode(t('common.listSeparator'))] : []),
                 Object.assign(document.createElement('span'), { className: entry.unbound ? 'unbound' : '', textContent: entry.text })
             ]));
         }
@@ -89,7 +90,7 @@ export class ProgramSummaryView {
             row.type = 'button';
             row.className = 'programPreviewLine';
             row.dataset.line = String(line.number);
-            row.title = `Edit the program at line ${line.number}`;
+            row.title = t('cards.program.editAtLine', { line: line.number });
             const number = Object.assign(document.createElement('span'), { className: 'programPreviewNumber', textContent: String(line.number) });
             const code = document.createElement('code');
             code.append(...line.tokens.map((token) => (token.type
@@ -119,15 +120,15 @@ export class ProgramSourceSection {
         container.innerHTML = `
             <div${attributes('code', 'programSummaryHost')}></div>
             ${names.pluginFields ? `<div${id('pluginFields')} hidden>
-                <label class="editorField"><span>Provider</span><select${id('pluginSelect')}></select></label>
+                <label class="editorField"><span>${escapeHtml(t('cards.program.provider'))}</span><select${id('pluginSelect')}></select></label>
                 <p class="builderHint">${escapeHtml(pluginHint ?? '')}</p>
             </div>` : ''}
-            ${bindingRows ? `<h3>Bindings <button${id('addBinding')} type="button">＋</button></h3>
+            ${bindingRows ? `<h3>${escapeHtml(t('cards.program.bindings'))} <button${id('addBinding')} type="button">＋</button></h3>
             <p class="builderHint">${escapeHtml(bindingHint)}</p>
             <div${attributes('bindings', bindingsClass)}></div>` : ''}
-            <label class="editorField programSingleOutput"><span>Output key</span><input${id('outputKey')} autocomplete="off" placeholder="${escapeHtml(outputPlaceholder)}"></label>
+            <label class="editorField programSingleOutput"><span>${escapeHtml(t('cards.node.program.outputKey'))}</span><input${id('outputKey')} autocomplete="off" placeholder="${escapeHtml(outputPlaceholder)}"></label>
             <div class="programOutputRows" hidden></div>
-            <button class="addProgramOutput" type="button" hidden title="A program in the current format can give this relationship several outputs, each reaching a state of either end">＋ Another output</button>`;
+            <button class="addProgramOutput" type="button" hidden title="${escapeHtml(t('cards.program.anotherOutputTitle'))}">${escapeHtml(t('cards.program.anotherOutput'))}</button>`;
         const find = (name) => {
             if (ids[name]) return container.querySelector(`#${CSS.escape(ids[name])}`);
             return classes[name] ? container.querySelector(`.${CSS.escape(classes[name])}`) : null;

@@ -7,11 +7,12 @@
 // each owner hands in, never a copy of this. Subclasses change what is checked or what a reference button inserts.
 
 import { latexForBinding, validateEquationLatex } from '../equationModel.mjs';
+import { t } from '../i18n.mjs';
 import { symbolsToAddAsParameters } from '../stateEquations.mjs';
 
 export function bindingInsertTitle(binding) {
-    if (binding.kind === 'time') return 'Insert simulation time (seconds)';
-    return binding.kind === 'parameter' ? 'Insert parameter' : 'Insert state reference';
+    if (binding.kind === 'time') return t('cards.equation.insertTime');
+    return binding.kind === 'parameter' ? t('cards.equation.insertParameter') : t('cards.equation.insertState');
 }
 
 // A row of buttons drawn from a list of { label, title, onClick }. Pressing one leaves the focus in the formula being written, as
@@ -87,7 +88,7 @@ export function showAddParameterActions(line, symbols, add) {
         action.type = 'button';
         action.className = 'addParameterAction';
         action.dataset.symbol = symbol;
-        action.textContent = `Add ${symbol} as a parameter`;
+        action.textContent = t('cards.equation.addAsParameter', { symbol });
         action.addEventListener('mousedown', (event) => event.preventDefault());
         action.addEventListener('click', () => add(symbol));
         line.appendChild(action);
@@ -197,7 +198,7 @@ export class EquationEditor {
 
     // What the line says when all is well; a subclass says what is true of its own kind of formula.
     get validMessage() {
-        return 'Valid expression · MathJSON ready';
+        return t('cards.equation.valid');
     }
 
     // Writes the verdict on the line under the formula.

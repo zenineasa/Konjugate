@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import english from '../src/locales/en.json' with { type: 'json' };
+import { englishText } from '../src/i18n.mjs';
 
 const pages = ['src/renderer/index.html', 'src/exampleGuide/index.html', 'src/twinWindow/index.html', 'src/providerEditor/index.html'];
 const entities = { amp: '&', lt: '<', gt: '>', quot: '"', nbsp: ' ', hellip: '…', rarr: '→', middot: '·', apos: '\'' };
@@ -46,7 +47,8 @@ test('every word the HTML marks for translation is its key\'s English', async ()
     for (const page of pages) {
         for (const { key, text, where } of markedWords(await readFile(page, 'utf8'))) {
             assert.ok(Object.hasOwn(english, key), `${page}: ${where} names ${key}, which en.json does not have.`);
-            assert.equal(text, english[key], `${page}: ${where} says "${text}", but en.json's ${key} is "${english[key]}".`);
+            // As shown: a message quoting its braces ('{ }') shows them plain.
+            assert.equal(text, englishText(key), `${page}: ${where} says "${text}", but en.json's ${key} is "${english[key]}".`);
             checked++;
         }
     }

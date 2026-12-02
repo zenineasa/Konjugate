@@ -234,7 +234,7 @@ export async function checkTranslations({ localesDirectory = join(rootDirectory,
                 if (!known.has(name)) errors.push(`${code}/${name} is no area's file (areas.json lists the areas).`);
             }
             if (!languages.some((language) => language.code === code)) errors.push(`${code}/ is a catalog for a language languages.json does not list.`);
-        } else if (!['languages.json', 'glossary.json', 'areas.json'].includes(entry.name) && !/^[A-Za-z]{2,3}(-[A-Za-z0-9]+)*\.sources\.json$/.test(entry.name)) {
+        } else if (!['languages.json', 'glossary.json', 'areas.json'].includes(entry.name) && !/^[A-Za-z]{2,3}(-[A-Za-z0-9]+)*\.(sources|drafted)\.json$/.test(entry.name)) {
             errors.push(`${entry.name} is not where a catalog goes: a language's messages are in <code>/<area>.json.`);
         }
     }

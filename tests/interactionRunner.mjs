@@ -2221,7 +2221,7 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(window, `document.querySelector('#settingsPageTitle').textContent`), 'Model assistant');
         assert.deepEqual(await evaluate(window, `[...document.querySelector('#assistantConfigurationProvider').options].map((option) => option.value)`), [
             // ChatGPT is reached only by signing in, so it is not offered for a key; the vendor tools take none but are listed.
-            'ollama', 'openAi', 'nvidia', 'huggingFace', 'openRouter', 'anthropic', 'gemini', 'claudeCode', 'copilotCli'
+            'ollama', 'openAi', 'nvidia', 'huggingFace', 'openRouter', 'anthropic', 'gemini', 'claudeCode', 'copilotCli', 'antigravityCli'
         ]);
         await evaluate(window, `document.querySelector('#newAssistantConfiguration').click()`);
         assert.equal(await evaluate(window, `document.querySelector('#assistantCredentialField').hidden`), true);

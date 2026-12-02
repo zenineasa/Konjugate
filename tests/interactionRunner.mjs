@@ -13633,7 +13633,11 @@ class Heater(Node):
         await runTo(1);
         await waitFor(window, `!document.querySelector('#runFailurePanel').hidden`, 'The reason the run stopped was not shown.', 60000);
         assert.equal(await evaluate(window, `document.querySelector('#statusText').textContent`), 'Simulation failed');
-        assert.equal(await evaluate(window, `document.querySelector('#runFailureTitle').textContent`), 'The run stopped: A contribution task produced a non-finite derivative.');
+        // Said from the engine's code and values (src/engineMessages.mjs): the part and the state, by their names in the project.
+        const said = 'The run stopped: Reciprocal\'s own part gave Reciprocal · X a rate that is infinite or not a number.';
+        assert.equal(await evaluate(window, `document.querySelector('#runFailureTitle').textContent`), said);
+        // The Run button's tooltip says the same, never the engine's raw English.
+        await waitFor(window, `document.querySelector('#runButton').title === ${JSON.stringify(said)}`, 'The Run button\'s tooltip does not say why the run stopped.');
         assert.match(await evaluate(window, `document.querySelector('#runFailureLines').textContent`), /division by zero/);
         assert.equal(await evaluate(window, `document.querySelector('#runFailureOpenNode').hidden`), true, 'No one node is named, so none is offered.');
         assert.equal(await evaluate(window, `getComputedStyle(document.querySelector('#runFailurePanel')).display !== 'none' && document.querySelector('#runFailurePanel').getBoundingClientRect().height > 0`), true, 'The panel is on screen.');

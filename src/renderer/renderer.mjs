@@ -10588,6 +10588,8 @@ function nextRunFailure() {
     panel.dataset.shown = String(Number(panel.dataset.shown || 0) + 1);
     return panel.dataset.shown;
 }
+// Shows why a run stopped on the panel; returns what it said ({ title, lines, … }, src/runFailure.mjs), or undefined when another
+// failure, or the panel closed, came first.
 async function showRunFailure(message, runFailure = null) {
     const shown = nextRunFailure();
     const project = serializeProjectDocument();
@@ -10600,7 +10602,7 @@ async function showRunFailure(message, runFailure = null) {
             if (ports && !ports.error) fmuPorts[node.id] = ports;
         } catch { /* named by its model instead */ }
     }
-    if (shown !== $('#runFailurePanel').dataset.shown) return;
+    if (shown !== $('#runFailurePanel').dataset.shown) return undefined;
     const failure = describeRunFailure(message, project, fmuPorts, runFailure);
     $('#runFailureTitle').textContent = failure.title;
     $('#runFailureLines').replaceChildren(...failure.lines.map((line) => {
@@ -10614,6 +10616,7 @@ async function showRunFailure(message, runFailure = null) {
     open.dataset.nodeId = failure.nodeIds.length === 1 ? String(failure.nodeIds[0]) : '';
     $('#validationPanel').hidden = true;
     $('#runFailurePanel').hidden = false;
+    return failure;
 }
 function hideRunFailure() {
     nextRunFailure();
@@ -10670,8 +10673,11 @@ window.engine.onError(({ jobId, message, partial, runFailure }) => {
         $('#statusText').textContent = t('run.failed');
     }
     releaseRunWaiters();
-    $('#runButton').title = message;
-    showRunFailure(message, runFailure);
+    // The Run button's tooltip says why as the panel does, in the person's language, never the engine's raw English.
+    $('#runButton').title = t('run.failed');
+    showRunFailure(message, runFailure).then((failure) => {
+        if (failure && $('#runButton').title === t('run.failed')) $('#runButton').title = failure.title;
+    });
     if (partial && !shown) offerFailedRun({ jobId, result: partial });
     if (!activeResult) {
         activeEngineJobId = null;

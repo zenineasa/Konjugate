@@ -1,4 +1,6 @@
 {
+    "addons.launcherNeedsNewerKonjugate": "This launcher needs {features}, which this version of Konjugate does not provide. Update Konjugate to use it.",
+    "addons.visualizerNeedsNewerKonjugate": "This visualizer needs {features}, which this version of Konjugate does not provide. Update Konjugate to use it.",
     "launcher.cannotOpenPages": "This version of Konjugate cannot open pages in the browser.",
     "launcher.chooseFirst": "Choose {files} first.",
     "launcher.download.alreadyDownloading": "That file is already being downloaded.",
@@ -49,6 +51,7 @@
     "launcher.scenario.noParameter": "The scenario “{scenario}” changes “{parameter}”, which this model does not have.",
     "launcher.storedGone": "A stored file named is no longer kept.",
     "launcher.tableTooLarge": "The table is larger than the {size} MB the web edition analyses.",
+    "launcher.web.checkPythonUnavailable": "Checking Python is not available in the web edition yet. It works in the desktop app.",
     "launcher.web.featuresUnavailable": "This launcher needs {features}, which the web edition does not provide yet. It works in the desktop app.",
     "launcher.web.permissionsUnavailable": "This launcher asks for {permissions}, which the web edition cannot give an add-on yet. It works in the desktop app.",
     "packages.addonManifest": "The add-on manifest is invalid: {reason}",
@@ -170,6 +173,9 @@
     "webAddons.importerMissing": "The importer {entry} is not in the package.",
     "webAddons.importerTimeout": "The importer did not finish within {seconds} seconds.",
     "webAddons.openLink": "Open this link in a new tab?\n\n{href}\n\nThis comes from the {addon} add-on, not from Konjugate itself.",
+    "webAddons.refusal.kind": "This add-on is neither a result visualizer nor a launcher, which are the kinds the web edition runs.",
+    "webAddons.refusal.visualizerFeatures": "This visualizer needs {features}, which the web edition does not provide yet. It works in the desktop app.",
+    "webAddons.refusal.visualizerPermissions": "This visualizer asks for {permissions}, which the web edition cannot give an add-on yet. It works in the desktop app.",
     "webAddons.resultsHint": "{project} · results",
     "webAddons.toolboxHint": "Toolbox"
 }

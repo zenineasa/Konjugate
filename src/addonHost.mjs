@@ -1,5 +1,6 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
+import { formatList, LocalizedError } from './i18n.mjs';
 import { thinnedSeries } from './signalEnvelope.mjs';
 
 export const visualizerApiVersion = 1;
@@ -56,9 +57,9 @@ const contributionIdPattern = /^[a-z][A-Za-z0-9]*$/;
 
 function safeRelativePath(path, description, extensions) {
     if (typeof path !== 'string' || !path || path.startsWith('/') || path.split(/[\\/]/).includes('..')) {
-        throw new Error(`The launcher ${description} must be a relative path inside the add-on directory.`);
+        throw new Error(`The launcher ${description} must be a relative path inside the add-on directory.`); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
     }
-    if (extensions && !extensions.some((extension) => path.endsWith(extension))) throw new Error(`The launcher ${description} must end in ${extensions.join(' or ')}.`);
+    if (extensions && !extensions.some((extension) => path.endsWith(extension))) throw new Error(`The launcher ${description} must end in ${extensions.join(' or ')}.`); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
     return path;
 }
 
@@ -67,70 +68,70 @@ function safeRelativePath(path, description, extensions) {
 // sample files -- is declared here as data, and the window can only name a declared id; it can never
 // supply a path or a URL of its own.
 export function validateLauncherManifest(manifest) {
-    if (manifest.apiVersion !== visualizerApiVersion) throw new Error(`Unsupported launcher API version: ${manifest.apiVersion}.`);
-    if (!addonIdPattern.test(manifest.addonId ?? '') || !manifest.name || !manifest.version || !manifest.entry) throw new Error('The launcher manifest is incomplete.');
+    if (manifest.apiVersion !== visualizerApiVersion) throw new Error(`Unsupported launcher API version: ${manifest.apiVersion}.`); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+    if (!addonIdPattern.test(manifest.addonId ?? '') || !manifest.name || !manifest.version || !manifest.entry) throw new Error('The launcher manifest is incomplete.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
     safeRelativePath(manifest.entry, 'entry', ['.html']);
     const permissions = manifest.permissions ?? [];
-    if (!permissions.every((permission) => launcherPermissions.has(permission))) throw new Error('The launcher requests an unsupported permission.');
+    if (!permissions.every((permission) => launcherPermissions.has(permission))) throw new Error('The launcher requests an unsupported permission.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
     const requires = manifest.requires ?? [];
-    if (!Array.isArray(requires) || !requires.every((feature) => typeof feature === 'string')) throw new Error('A launcher\'s requires must be a list of names.');
+    if (!Array.isArray(requires) || !requires.every((feature) => typeof feature === 'string')) throw new Error('A launcher\'s requires must be a list of names.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
     const missing = requires.filter((feature) => !launcherFeatures.has(feature));
-    if (missing.length) throw new Error(`This launcher needs ${missing.join(', ')}, which this version of Konjugate does not provide. Update Konjugate to use it.`);
+    if (missing.length) throw new LocalizedError('addons.launcherNeedsNewerKonjugate', { features: formatList(missing) });
     // Fetching from the internet is allowed only from hosts the manifest names, so what a launcher can reach is
     // readable before it is installed.
     const exactHosts = (list) => Array.isArray(list) && list.length && list.every((host) => /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i.test(host));
     if (permissions.includes('network.fetch')) {
-        if (!exactHosts(manifest.network?.hosts)) throw new Error('A launcher that fetches from the internet must list the exact host names it may reach in network.hosts.');
-    } else if (manifest.network !== undefined) throw new Error('A launcher may declare network hosts only with the network.fetch permission.');
+        if (!exactHosts(manifest.network?.hosts)) throw new Error('A launcher that fetches from the internet must list the exact host names it may reach in network.hosts.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+    } else if (manifest.network !== undefined) throw new Error('A launcher may declare network hosts only with the network.fetch permission.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
     // So is opening a page in the user's browser: only on hosts the manifest names, so where a launcher can send the user
     // is readable before it is installed too.
     if (permissions.includes('links.open')) {
-        if (!exactHosts(manifest.links?.hosts)) throw new Error('A launcher that opens pages in the browser must list the exact host names it may open in links.hosts.');
-    } else if (manifest.links !== undefined) throw new Error('A launcher may declare link hosts only with the links.open permission.');
+        if (!exactHosts(manifest.links?.hosts)) throw new Error('A launcher that opens pages in the browser must list the exact host names it may open in links.hosts.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+    } else if (manifest.links !== undefined) throw new Error('A launcher may declare link hosts only with the links.open permission.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
     const contributes = manifest.contributes ?? {};
     const toolstrip = contributes.toolstrip ?? [];
     if (toolstrip.length !== 1 || !commandIdPattern.test(toolstrip[0].commandId ?? '') || !toolstrip[0].label || !toolstrip[0].tooltip ||
         toolstrip[0].when !== 'always' || (toolstrip[0].contexts ?? []).length) {
-        throw new Error('A launcher must contribute exactly one always-visible toolstrip command with no result context.');
+        throw new Error('A launcher must contribute exactly one always-visible toolstrip command with no result context.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
     }
     const unique = (items, key, description) => {
         const seen = new Set();
         for (const item of items) {
-            if (!contributionIdPattern.test(item?.[key] ?? '') || seen.has(item[key])) throw new Error(`The launcher has an invalid or duplicated ${description} id.`);
+            if (!contributionIdPattern.test(item?.[key] ?? '') || seen.has(item[key])) throw new Error(`The launcher has an invalid or duplicated ${description} id.`); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
             seen.add(item[key]);
         }
     };
     const importers = contributes.importers ?? [];
     unique(importers, 'importerId', 'importer');
     for (const importer of importers) {
-        if (!importer.name) throw new Error('A launcher importer needs a name.');
+        if (!importer.name) throw new Error('A launcher importer needs a name.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
         safeRelativePath(importer.entry, 'importer entry', ['.mjs']);
         const files = importer.files ?? [];
-        if (!files.length) throw new Error('A launcher importer must declare the files it reads.');
+        if (!files.length) throw new Error('A launcher importer must declare the files it reads.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
         unique(files, 'role', 'importer file role');
         for (const file of files) {
-            if (!file.label) throw new Error('A launcher importer file needs a label.');
-            if (file.multiple !== undefined && typeof file.multiple !== 'boolean') throw new Error('A launcher importer file\'s multiple must be true or false.');
+            if (!file.label) throw new Error('A launcher importer file needs a label.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+            if (file.multiple !== undefined && typeof file.multiple !== 'boolean') throw new Error('A launcher importer file\'s multiple must be true or false.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
             // A binary role takes large files as bytes (a map extract, say; several, with `multiple`, as for a city on a
             // border whose map comes in one extract for each country), which the importer reads once and turns
             // into text files of its other roles: it has no sample and is not kept with a session.
-            if (file.binary !== undefined && typeof file.binary !== 'boolean') throw new Error('A launcher importer file\'s binary must be true or false.');
-            if (file.binary && (file.sample !== undefined || file.required)) throw new Error('A binary importer file is optional, with no sample.');
+            if (file.binary !== undefined && typeof file.binary !== 'boolean') throw new Error('A launcher importer file\'s binary must be true or false.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+            if (file.binary && (file.sample !== undefined || file.required)) throw new Error('A binary importer file is optional, with no sample.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
             for (const sample of file.sample === undefined ? [] : [file.sample].flat()) safeRelativePath(sample, 'importer sample', null);
-            if (Array.isArray(file.sample) && !file.multiple) throw new Error('Only a file role that accepts several files can list several samples.');
+            if (Array.isArray(file.sample) && !file.multiple) throw new Error('Only a file role that accepts several files can list several samples.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
         }
     }
     const scenarios = contributes.scenarios ?? [];
     unique(scenarios, 'scenarioId', 'scenario');
     for (const scenario of scenarios) {
         if (!scenario.name || !scenario.description || !Number.isFinite(scenario.forkAt) || scenario.forkAt < 0 || !Number.isFinite(scenario.runTime) || !(scenario.runTime > scenario.forkAt)) {
-            throw new Error('A launcher scenario needs a name, a description, a fork time and a longer run time.');
+            throw new Error('A launcher scenario needs a name, a description, a fork time and a longer run time.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
         }
-        if (scenario.choose !== undefined && !scenario.choose?.label) throw new Error('A launcher scenario choice needs a label.');
+        if (scenario.choose !== undefined && !scenario.choose?.label) throw new Error('A launcher scenario choice needs a label.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
         if (scenario.effects !== undefined && (!Array.isArray(scenario.effects) || !scenario.effects.every((line) => typeof line === 'string'))) {
-            throw new Error('A launcher scenario\'s effects must be a list of sentences.');
+            throw new Error('A launcher scenario\'s effects must be a list of sentences.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
         }
-        if (!Array.isArray(scenario.interventions) || !scenario.interventions.length) throw new Error('A launcher scenario needs at least one intervention.');
+        if (!Array.isArray(scenario.interventions) || !scenario.interventions.length) throw new Error('A launcher scenario needs at least one intervention.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
         for (const intervention of scenario.interventions) {
             // A `supplied` target is filled in by the window when it runs the scenario: either a fixed value for the entities it
             // names, or (samples: true) a path of values over time for each of them, followed by the parameter as a piecewise schedule.
@@ -141,14 +142,14 @@ export function validateLauncherManifest(manifest) {
             if (!contributionIdPattern.test(intervention.parameter ?? '') || !['chosen', 'all', 'global', 'supplied'].includes(intervention.target) ||
                 !validValue || (intervention.at !== undefined && !(intervention.at >= 0)) ||
                 (intervention.duration !== undefined && !(intervention.duration > 0))) {
-                throw new Error('A launcher scenario intervention needs a parameter, a target (chosen, all, global or supplied), an optional delay and duration, and exactly one of value or fractionOfMaximum (a supplied target takes a value, or samples: true).');
+                throw new Error('A launcher scenario intervention needs a parameter, a target (chosen, all, global or supplied), an optional delay and duration, and exactly one of value or fractionOfMaximum (a supplied target takes a value, or samples: true).'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
             }
         }
     }
     const pages = contributes.pages ?? [];
     unique(pages, 'pageId', 'page');
     for (const page of pages) {
-        if (!page.label) throw new Error('A launcher page needs a label.');
+        if (!page.label) throw new Error('A launcher page needs a label.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
         safeRelativePath(page.entry, 'page entry', ['.html']);
     }
     return structuredClone(manifest);
@@ -156,22 +157,22 @@ export function validateLauncherManifest(manifest) {
 
 export function validateAddonManifest(manifest) {
     if (manifest?.kind === 'launcher') return validateLauncherManifest(manifest);
-    if (!manifest || manifest.kind !== 'resultVisualizer') throw new Error('The add-on is not a result visualizer.');
-    if (manifest.apiVersion !== visualizerApiVersion) throw new Error(`Unsupported visualizer API version: ${manifest.apiVersion}.`);
-    if (!addonIdPattern.test(manifest.addonId ?? '') || !manifest.name || !manifest.version || !manifest.entry) throw new Error('The visualizer manifest is incomplete.');
+    if (!manifest || manifest.kind !== 'resultVisualizer') throw new Error('The add-on is not a result visualizer.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+    if (manifest.apiVersion !== visualizerApiVersion) throw new Error(`Unsupported visualizer API version: ${manifest.apiVersion}.`); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+    if (!addonIdPattern.test(manifest.addonId ?? '') || !manifest.name || !manifest.version || !manifest.entry) throw new Error('The visualizer manifest is incomplete.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
     if (manifest.entry.startsWith('/') || manifest.entry.split(/[\\/]/).includes('..')) {
-        throw new Error('The visualizer entry must remain inside its add-on directory.');
+        throw new Error('The visualizer entry must remain inside its add-on directory.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
     }
     const permissions = manifest.permissions ?? [];
     if (!permissions.every((permission) => allowedPermissions.has(permission))) {
-        throw new Error('The visualizer requests an unsupported permission.');
+        throw new Error('The visualizer requests an unsupported permission.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
     }
     const requires = manifest.requires ?? [];
-    if (!Array.isArray(requires) || !requires.every((feature) => typeof feature === 'string')) throw new Error('A visualizer\'s requires must be a list of names.');
+    if (!Array.isArray(requires) || !requires.every((feature) => typeof feature === 'string')) throw new Error('A visualizer\'s requires must be a list of names.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
     const missing = requires.filter((feature) => !visualizerFeatures.has(feature));
-    if (missing.length) throw new Error(`This visualizer needs ${missing.join(', ')}, which this version of Konjugate does not provide. Update Konjugate to use it.`);
+    if (missing.length) throw new LocalizedError('addons.visualizerNeedsNewerKonjugate', { features: formatList(missing) });
     const contributions = manifest.contributes?.toolstrip ?? [];
-    if (contributions.length !== 1) throw new Error('A version 1 result visualizer must contribute exactly one toolstrip command.');
+    if (contributions.length !== 1) throw new Error('A version 1 result visualizer must contribute exactly one toolstrip command.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
     const commandIds = new Set();
     contributions.forEach((contribution) => {
         const contexts = contribution.contexts ?? [];
@@ -179,7 +180,7 @@ export function validateAddonManifest(manifest) {
             !contribution.label || !contribution.tooltip || !allowedToolstripConditions.has(contribution.when ?? 'always') ||
             !contexts.every((context) => allowedContributionContexts.has(context)) ||
             !contexts.includes('resultSession') || contribution.when !== 'resultsActive') {
-            throw new Error('The add-on contains an invalid toolstrip contribution.');
+            throw new Error('The add-on contains an invalid toolstrip contribution.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
         }
         commandIds.add(contribution.commandId);
     });
@@ -254,7 +255,7 @@ export function publicVisualizerContext(session) {
 // gave it. Throws a message a user can act on.
 export function buildVisualizerDataEntry({ addon, data, savedAt = new Date().toISOString() }) {
     const text = JSON.stringify(data ?? null);
-    if (new TextEncoder().encode(text).length > maximumVisualizerDataBytes) throw new Error(`A visualizer may keep at most ${maximumVisualizerDataBytes / 1024 / 1024} MB with a project.`);
+    if (new TextEncoder().encode(text).length > maximumVisualizerDataBytes) throw new Error(`A visualizer may keep at most ${maximumVisualizerDataBytes / 1024 / 1024} MB with a project.`); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
     return { version: 1, addonVersion: addon.version, savedAt, data: JSON.parse(text) };
 }
 

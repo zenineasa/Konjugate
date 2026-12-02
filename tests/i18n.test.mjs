@@ -456,3 +456,27 @@ test('a toolbox add-on\'s window is told why in the person\'s language, on the d
         setLanguage('en');
     }
 });
+
+test('an add-on made for a newer Konjugate, and one the web edition cannot run, are said in the person\'s language; its author\'s mistakes stay English', async () => {
+    const { validateAddonManifest } = await import('../src/addonHost.mjs');
+    const { webAddonRefusal } = await import('../src/webAddonBridge.mjs');
+    const { messages: german } = await loadCatalog('de');
+    const visualizer = { kind: 'resultVisualizer', apiVersion: 1, addonId: 'example.plot', name: 'Plot', version: '1.0.0', entry: 'index.html' };
+    const launcher = { ...visualizer, kind: 'launcher', addonId: 'example.toolbox' };
+    const refusedBy = (manifest) => { try { validateAddonManifest(manifest); } catch (error) { return error; } return null; };
+    const newerLauncher = refusedBy({ ...launcher, requires: ['timeTravel'] });
+    const newerVisualizer = refusedBy({ ...visualizer, requires: ['timeTravel', 'teleport'] });
+    const incomplete = refusedBy({ ...launcher, name: '' });
+    assert.equal(newerLauncher.message, 'This launcher needs timeTravel, which this version of Konjugate does not provide. Update Konjugate to use it.');
+    assert.equal(newerVisualizer.message, 'This visualizer needs timeTravel and teleport, which this version of Konjugate does not provide. Update Konjugate to use it.');
+    try {
+        setLanguage('de', german);
+        assert.equal(localizedMessage(newerLauncher), 'Dieser Launcher braucht timeTravel, was diese Version von Konjugate nicht bietet. Aktualisieren Sie Konjugate, um ihn zu verwenden.');
+        assert.equal(webAddonRefusal({ ...visualizer, requires: ['timeTravel'] }), 'Diese Ergebnis-Visualisierung braucht timeTravel, was diese Version von Konjugate nicht bietet. Aktualisieren Sie Konjugate, um sie zu verwenden.');
+        assert.equal(webAddonRefusal({ kind: 'plugin' }), 'Dieses Add-on ist weder eine Ergebnis-Visualisierung noch ein Launcher, und nur diese Arten führt die Web-Edition aus.');
+        assert.equal(t('launcher.web.checkPythonUnavailable'), 'Python zu prüfen ist in der Web-Edition noch nicht möglich. In der Desktop-App funktioniert es.');
+        assert.equal(localizedMessage(incomplete), 'The launcher manifest is incomplete.', 'what the add-on\'s author got wrong stays English');
+    } finally {
+        setLanguage('en');
+    }
+});

@@ -25,8 +25,6 @@ export const webLauncherFeatures = new Set(['importProgress', 'scenarioOverrides
 // The engine runs inference on the page itself, so a table is kept to a size the page can work through without seeming to hang.
 const maximumInferenceCsvBytes = 4 * 1024 * 1024;
 
-const notYet = (what) => `${what} is not available in the web edition yet. It works in the desktop app.`;
-
 // The reason the web edition cannot run this launcher, or null when it can. `manifest` has already passed validateLauncherManifest.
 export function webLauncherRefusal(manifest) {
     const unavailable = (manifest.permissions ?? []).filter((permission) => !webLauncherPermissions.has(permission));
@@ -37,7 +35,7 @@ export function webLauncherRefusal(manifest) {
 }
 
 const unavailableMethods = {
-    checkPython: 'Checking Python'
+    checkPython: 'launcher.web.checkPythonUnavailable'
 };
 
 // `host`: { readPackageFile(path) -> Uint8Array | null, chooseFiles(file) -> [{ name, bytes }] | null (for a binary role [{ name, size, read() -> Uint8Array }]), runImporter({ importer, files, options, onProgress }) ->
@@ -486,7 +484,7 @@ export function createLauncherBridge({ manifest, host }) {
         // A request from the frame, answered { ok: true, ... } or { ok: false, message }, never thrown.
         async call(method, params) {
             try {
-                if (typeof method === 'string' && Object.hasOwn(unavailableMethods, method)) throw new Error(notYet(unavailableMethods[method]));
+                if (typeof method === 'string' && Object.hasOwn(unavailableMethods, method)) throw new LocalizedError(unavailableMethods[method]);
                 if (typeof method !== 'string' || !Object.hasOwn(handlers, method)) throw new Error(`Unknown method: ${String(method).slice(0, 60)}.`);
                 return { ok: true, ...await handlers[method](params && typeof params === 'object' ? params : {}) };
             } catch (error) {

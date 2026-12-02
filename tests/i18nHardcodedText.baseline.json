@@ -1,5 +1,4 @@
 {
-    "src/addonHost.mjs": 36,
     "src/addonSettingsStore.mjs": 3,
     "src/aiConfigurationStore.mjs": 16,
     "src/aiVendorTools.mjs": 15,
@@ -95,7 +94,6 @@
     "src/updateCoordinator.mjs": 2,
     "src/updatePanel.mjs": 4,
     "src/updateSkipStore.mjs": 2,
-    "src/webAddonBridge.mjs": 12,
     "src/webAddonDocument.mjs": 3,
     "src/webCppProviderBridge.mjs": 7,
     "src/webEngineAdapter.mjs": 2,

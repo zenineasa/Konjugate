@@ -171,5 +171,11 @@
     "launcher.fetch.answerFromHost": "In a toolbox add-on's window, why what it fetches from the internet could not be fetched. In the web edition, after a redirect. {host} is a web server's name. {hosts} lists the servers the add-on declared.",
     "launcher.fetch.answerFromUnreadable": "In a toolbox add-on's window, why what it fetches from the internet could not be fetched. In the web edition, after a redirect. {hosts} lists the servers the add-on declared.",
     "launcher.fetch.stopped": "In a toolbox add-on's window, why what it fetches from the internet could not be fetched.  {host} is a web server's name.",
-    "launcher.fetch.unreadableFromPage": "In a toolbox add-on's window, why what it fetches from the internet could not be fetched. In the web edition. {host} is a web server's name."
+    "launcher.fetch.unreadableFromPage": "In a toolbox add-on's window, why what it fetches from the internet could not be fetched. In the web edition. {host} is a web server's name.",
+    "addons.launcherNeedsNewerKonjugate": "Why an add-on cannot be installed or used: it was made for a newer Konjugate. {features} are the names of what it needs, as the add-on declares them (left in English). A launcher is a toolbox add-on.",
+    "addons.visualizerNeedsNewerKonjugate": "Why an add-on cannot be installed or used: it was made for a newer Konjugate. {features} are the names of what it needs, as the add-on declares them (left in English). A visualizer is an add-on that shows results in its own panel.",
+    "webAddons.refusal.kind": "In Extensions in the web edition: why an add-on cannot run there.",
+    "webAddons.refusal.visualizerPermissions": "In Extensions in the web edition: why an add-on cannot run there. {permissions} are the names the add-on asks for (left in English).",
+    "webAddons.refusal.visualizerFeatures": "In Extensions in the web edition: why an add-on cannot run there. {features} are the names the add-on needs (left in English).",
+    "launcher.web.checkPythonUnavailable": "A toolbox add-on (launcher) asked to check this computer's Python, which the web edition cannot do; the add-on may show this to the person."
 }

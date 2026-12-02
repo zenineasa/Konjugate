@@ -7,6 +7,7 @@
 // holds no DOM and no storage, so the rules are the same under test as in the browser.
 
 import { buildVisualizerDataEntry, publicVisualizerContext, readSignalSeries, validateAddonManifest, visualizerDataFromEntry } from './addonHost.mjs';
+import { formatList, localizedMessage, t } from './i18n.mjs';
 import { webLauncherRefusal } from './webLauncherBridge.mjs';
 import { describeIntervention, parameterChangeEntries } from './parameterHistory.mjs';
 
@@ -21,18 +22,18 @@ export const maximumCsvBytes = 64 * 1024 * 1024;
 
 // The reason the web edition cannot run this add-on, or null when it can.
 export function webAddonRefusal(contributionManifest) {
-    if (contributionManifest?.kind !== 'launcher' && contributionManifest?.kind !== 'resultVisualizer') return 'This add-on is neither a result visualizer nor a launcher, which are the kinds the web edition runs.';
+    if (contributionManifest?.kind !== 'launcher' && contributionManifest?.kind !== 'resultVisualizer') return t('webAddons.refusal.kind');
     try {
         validateAddonManifest(contributionManifest);
     } catch (error) {
-        return error.message;
+        return localizedMessage(error);
     }
     if (contributionManifest.kind === 'launcher') return webLauncherRefusal(contributionManifest);
     const permissions = contributionManifest.permissions ?? [];
     const unavailable = permissions.filter((permission) => !webVisualizerPermissions.has(permission));
-    if (unavailable.length) return `This visualizer asks for ${unavailable.join(', ')}, which the web edition cannot give an add-on yet. It works in the desktop app.`;
+    if (unavailable.length) return t('webAddons.refusal.visualizerPermissions', { permissions: formatList(unavailable) });
     const needs = (contributionManifest.requires ?? []).filter((feature) => !webVisualizerFeatures.has(feature));
-    if (needs.length) return `This visualizer needs ${needs.join(', ')}, which the web edition does not provide yet. It works in the desktop app.`;
+    if (needs.length) return t('webAddons.refusal.visualizerFeatures', { features: formatList(needs) });
     return null;
 }
 
@@ -46,7 +47,7 @@ export function createVisualizerBridge({ manifest, session, settings, saveCsv, r
     const state = { session };
     const permitted = new Set(manifest.permissions ?? []);
     const need = (permission, what) => {
-        if (!permitted.has(permission)) throw new Error(`The visualizer was not granted ${permission}${what ? ` (${what})` : ''}.`);
+        if (!permitted.has(permission)) throw new Error(`The visualizer was not granted ${permission}${what ? ` (${what})` : ''}.`); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
     };
 
     const handlers = {
@@ -62,7 +63,7 @@ export function createVisualizerBridge({ manifest, session, settings, saveCsv, r
         },
         readSeries: ({ signalIds, options } = {}) => {
             if (!permitted.has('results.read')) return [];
-            if (!Array.isArray(signalIds) || !signalIds.every((id) => typeof id === 'string' || Number.isFinite(id))) throw new Error('readSeries needs a list of signal ids.');
+            if (!Array.isArray(signalIds) || !signalIds.every((id) => typeof id === 'string' || Number.isFinite(id))) throw new Error('readSeries needs a list of signal ids.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
             return readSignalSeries(state.session, signalIds, options && typeof options === 'object' ? options : {});
         },
         seek: ({ time } = {}) => {
@@ -76,15 +77,15 @@ export function createVisualizerBridge({ manifest, session, settings, saveCsv, r
             return undefined;
         },
         requestPacing: async ({ pacing } = {}) => {
-            if (!permitted.has('simulation.pacing.control')) throw new Error('The visualizer does not have permission to control pacing.');
+            if (!permitted.has('simulation.pacing.control')) throw new Error('The visualizer does not have permission to control pacing.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
             const { session: current } = state;
-            if (!setPacing || !current.engineJobId || !['running', 'paused'].includes(current.run.lifecycle)) throw new Error('The simulation is no longer running.');
+            if (!setPacing || !current.engineJobId || !['running', 'paused'].includes(current.run.lifecycle)) throw new Error('The simulation is no longer running.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
             return setPacing(current.engineJobId, pacing);
         },
         exportCsv: async ({ suggestedFilename, csv } = {}) => {
-            if (!permitted.has('results.export')) throw new Error('The visualizer does not have permission to export results.');
-            if (typeof csv !== 'string') throw new Error('exportCsv needs the file text.');
-            if (csv.length > maximumCsvBytes) throw new Error('That file is too large to export.');
+            if (!permitted.has('results.export')) throw new Error('The visualizer does not have permission to export results.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+            if (typeof csv !== 'string') throw new Error('exportCsv needs the file text.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+            if (csv.length > maximumCsvBytes) throw new Error('That file is too large to export.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
             let fileName = fileNameOf(suggestedFilename);
             if (!fileName.toLowerCase().endsWith('.csv')) fileName += '.csv';
             await saveCsv(fileName, csv);
@@ -107,8 +108,8 @@ export function createVisualizerBridge({ manifest, session, settings, saveCsv, r
         },
         setSettings: async ({ settings: value } = {}) => {
             need('settings.store');
-            if (value !== null && value !== undefined && JSON.stringify(value) === undefined) throw new Error('Add-on settings must be JSON.');
-            if (value !== null && value !== undefined && JSON.stringify(value).length > maximumSettingsBytes) throw new Error(`An add-on's settings may be at most ${maximumSettingsBytes / 1024} KB.`);
+            if (value !== null && value !== undefined && JSON.stringify(value) === undefined) throw new Error('Add-on settings must be JSON.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+            if (value !== null && value !== undefined && JSON.stringify(value).length > maximumSettingsBytes) throw new Error(`An add-on's settings may be at most ${maximumSettingsBytes / 1024} KB.`); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
             await settings.set(manifest.addonId, value ?? null);
             return undefined;
         }
@@ -118,7 +119,7 @@ export function createVisualizerBridge({ manifest, session, settings, saveCsv, r
         // A request from the frame: the method's answer, or a rejection with a message the add-on can show. Only the names above are
         // reachable (Object.hasOwn, so nothing inherited is).
         async call(method, params) {
-            if (typeof method !== 'string' || !Object.hasOwn(handlers, method)) throw new Error(`Unknown method: ${String(method).slice(0, 60)}.`);
+            if (typeof method !== 'string' || !Object.hasOwn(handlers, method)) throw new Error(`Unknown method: ${String(method).slice(0, 60)}.`); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
             return handlers[method](params && typeof params === 'object' ? params : {});
         },
         // The page changed something the add-on may be told: { channel, payload } for the frame, or null when the add-on may not hear of it.

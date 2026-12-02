@@ -138,6 +138,7 @@
             "name": "extensions",
             "about": "Extension packages, web add-ons and toolbox launchers.",
             "prefixes": [
+                "addons",
                 "packages",
                 "webAddons",
                 "launcher"

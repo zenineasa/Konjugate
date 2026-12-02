@@ -434,13 +434,12 @@ test('The Antigravity CLI runs headless with the prompt on standard input, the s
     assert.match(args[args.indexOf('--json-schema') + 1], /konjugate-assistant-.*proposal\.schema\.json$/);
     assert.deepEqual(JSON.parse(given), { type: 'object', additionalProperties: false, required: ['response'], properties: { response: { anyOf: schema.oneOf } } });
     assert.match(cwd, /konjugate-assistant-/);
-    // One line of stream-JSON: the instructions (without the schema, which the flag enforces), then the request.
+    // One line of stream-JSON: the instructions with the schema (agy only checks the final answer against it), then the request.
     assert.equal(stdin.split('\n').filter(Boolean).length, 1);
     const message = JSON.parse(stdin);
     assert.equal(message.event, 'user');
     assert.match(message.message.content, /^You are the Konjugate modelling assistant[\s\S]*USER REQUEST:\nAdd a node/);
-    assert.doesNotMatch(message.message.content, /OPERATION SCHEMA:/);
-    assert.match(message.message.content, /You have no tools here[\s\S]*MODEL CONTEXT:/, 'The agent is told before the request that it has no tools.');
+    assert.match(message.message.content, /OPERATION SCHEMA:[\s\S]*every such action is refused[\s\S]*MODEL CONTEXT:/, 'The schema is in the prompt, and the agent is told before the request that no action runs.');
     assert.equal(events.filter((event) => event.type === 'output').map((event) => event.text).join(''), JSON.stringify(proposal));
     assert.deepEqual(events.find((event) => event.type === 'model'), { type: 'model', id: 'gemini-4-neon-high' });
     assert.deepEqual(events.find((event) => event.type === 'usage').usage, { inputTokens: 1200, cachedInputTokens: 800, outputTokens: 400, costUsd: 0, premiumRequests: 0 });

@@ -670,7 +670,7 @@ export function parseAntigravityModels(text) {
 const antigravitySignedOut = /authentication required|not (?:signed|logged) in|please (?:sign|log) in|unauthenticated/i;
 const antigravityLimit = /quota|rate.?limit|resource.?exhausted|usage limit|limit (?:reached|exceeded)|out of (?:credits|quota)/i;
 // Said to the agent before the request: it is not asked to look at anything, and nothing it tries will run.
-const antigravityNoTools = 'You have no tools here: do not read or write files, list folders, run commands, browse, ask questions through a tool or write a plan. Every tool call is refused and ends the run without an answer. Everything you need is in the MODEL CONTEXT below; answer only with the JSON the schema asks for.';
+const antigravityNoTools = 'Do not read or write files, list folders, run commands, browse or write a plan: every such action is refused and ends the run without an answer. Everything you need is in the MODEL CONTEXT below. Answer at once, in a single reply, with only the JSON object described by the OPERATION SCHEMA above, wrapped as {"response": <that object>}.';
 const antigravityDefault = Object.freeze({ id: 'default', name: 'Antigravity’s default' });
 // What a model may be called on the command line: the slugs `agy models` lists, or a display name ("Orchestrator (Neon)"); never
 // anything that could read as a flag. It is given as --model=<name>, so it cannot be taken for the next argument either.
@@ -829,9 +829,10 @@ function antigravityProvider({ runner, modelsFile = null }) {
                 const schemaFile = join(cwd, 'proposal.schema.json');
                 await writeFile(schemaFile, JSON.stringify(claudeCodeSchema(operationSchema)));
                 const args = antigravityRunArguments({ schemaFile, model: configuration.model });
-                // No flag for system instructions: they lead the message, without the schema, which --json-schema enforces. The
-                // agent is told it has no tools: every action is refused, and a refused one ends the run without an answer.
-                const content = `${assistantInstructions(operationSchema, { includeSchema: false })}\n\n${antigravityNoTools}\n\n${historyText(history)}${requestPrompt(context, request, repair)}`;
+                // No flag for system instructions: they lead the message, with the schema. agy's --json-schema only checks the
+                // final answer (agy --help: "for stream-json, only applicable to the final result"); without the schema in the
+                // prompt a real run (agy 1.5.22) took two turns and fourteen tries at the answer. The agent is told no action runs.
+                const content = `${assistantInstructions(operationSchema)}\n\n${antigravityNoTools}\n\n${historyText(history)}${requestPrompt(context, request, repair)}`;
                 return runner.run(path, args, { cwd, signal, onLine, stdin: `${JSON.stringify({ event: 'user', message: { content } })}\n`, timeoutMilliseconds: 20 * 60_000 });
             });
             const told = `${stderr}\n${said(result?.error)}`;

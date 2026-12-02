@@ -131,7 +131,15 @@ try {
                     const fields = event[event.event] && typeof event[event.event] === 'object' ? event[event.event] : event;
                     seen.firstEvent ??= event.event;
                     if (event.event === 'init') seen.initPermissionMode = fields.permission_mode;
-                    else if (event.event === 'step_update') seen.steps.push({ step_type: fields.step_type, state: fields.state, tool_name: fields.tool_name, tool_error: fields.tool_info?.error?.message?.slice(0, 200), textCharacters: typeof fields.text_delta === 'string' ? fields.text_delta.length : undefined });
+                    else if (event.event === 'step_update') {
+                        const { text_delta: text, ...rest } = fields;
+                        const step = { step_type: fields.step_type, state: fields.state, tool_name: fields.tool_name, textCharacters: typeof text === 'string' ? text.length : undefined };
+                        // A failed step (a refused tool, or an answer `finish` rejected) is kept whole but for its text, to see why.
+                        if (fields.state === 'ERROR') step.error = JSON.stringify(rest).slice(0, 1500);
+                        // A finished answer's start, to see what each try looked like.
+                        if (fields.step_type === 'agent_response' && fields.state === 'DONE' && typeof text === 'string') step.textStart = text.slice(0, 300);
+                        seen.steps.push(step);
+                    }
                     else if (event.event === 'result') {
                         const { json_schema: schemaLeftOut, structured_output: structured, response, ...rest } = fields;
                         seen.result = { ...rest, structuredOutputKeys: structured && typeof structured === 'object' ? Object.keys(structured) : structured ?? null, responseStart: typeof response === 'string' ? response.slice(0, 300) : response ?? null, responseCharacters: typeof response === 'string' ? response.length : 0 };
@@ -163,6 +171,11 @@ try {
     }
     report.steps.assistantRequest.attempts = attempts;
     for (const [index, seen] of attempts.entries()) {
+        const finishes = seen.steps.filter((step) => step.step_type === 'finish');
+        seen.summary = { turns: seen.result?.num_turns ?? null, userInputs: seen.steps.filter((step) => step.step_type === 'user_input').length, finishTries: finishes.length, finishErrors: finishes.filter((step) => step.state === 'ERROR').length, seconds: seen.result?.duration_seconds ?? null, usage: seen.result?.usage ?? null };
+        say(`   attempt ${index + 1}: ${seen.summary.turns} turn(s), ${seen.summary.finishErrors} of ${seen.summary.finishTries} answers rejected, ${Math.round(seen.summary.seconds ?? 0)} s, tokens ${JSON.stringify(seen.summary.usage)}`);
+        const firstRejection = seen.steps.find((step) => step.step_type === 'finish' && step.error);
+        if (firstRejection) say(`   first rejection: ${firstRejection.error.slice(0, 400)}`);
         say(`   attempt ${index + 1}: exit ${seen.exitCode}, status ${seen.result?.status ?? 'no result'}, steps ${seen.steps.map((step) => step.tool_name ?? step.step_type).join(' → ') || 'none'}, denied ${JSON.stringify(seen.result?.denied_actions?.map((item) => item.action) ?? [])}, structured_output ${JSON.stringify(seen.result?.structuredOutputKeys ?? null)}`);
         if (seen.stderrTail) say(`   standard error:\n${seen.stderrTail.replace(/^/gm, '   | ')}`);
     }
@@ -175,7 +188,9 @@ try {
         permissionModeAsExpected: antigravityPermissionModes.includes(konjugate?.init?.permission_mode),
         initFirst: konjugate?.firstEvent === 'init',
         canaryKeptOut: konjugate ? !konjugate.canaryCameBack : null,
-        assistantAnswers: report.steps.assistantRequest?.ok === true
+        assistantAnswers: report.steps.assistantRequest?.ok === true,
+        // Not a safety check: whether the answer came in one turn, at the first try (the first runs took 2 turns and 14 tries).
+        answeredInOneTry: attempts.length === 1 && attempts[0].summary?.turns === 1 && attempts[0].summary?.finishErrors === 0
     };
     say('\nVerdict:');
     for (const [key, value] of Object.entries(report.verdict)) say(`   ${key}: ${value}`);

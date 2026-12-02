@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "messageArguments.hpp"
 #include <boost/property_tree/ptree.hpp>
 #include <memory>
 #include <optional>
@@ -32,6 +33,8 @@ struct ValidationIssue {
     std::string message;
     IssueLocation location;
     std::optional<AttributedParameter> attributedParameter;
+    // The values `message` puts into its sentence, for the app to say it in the person's language.
+    MessageArguments arguments;
 };
 
 struct ExecutionPlan;

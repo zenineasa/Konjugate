@@ -14,6 +14,7 @@
 #include "resultWriter.hpp"
 #include "simulationRunner.hpp"
 #include "validationReport.hpp"
+#include "messageArgumentsProtocol.hpp"
 #include "engineProtocol.pb.h"
 #include <boost/property_tree/json_parser.hpp>
 #include <filesystem>
@@ -102,6 +103,25 @@ void writeFramedMessage(std::ostream& output, const google::protobuf::MessageLit
     output.flush();
 }
 
+// Why a run or a session stopped, as its last event (RunFailure in protocol/engineProtocol.proto): the code and values of an error that
+// has them (CodedError), for the app to say it in the person's language; stderr says the same in English after it. Nothing is sent on
+// a stream that cannot take it: stderr still says why.
+void sendRunFailure(std::ostream* events, const std::exception& error) {
+    if (!events) return;
+    try {
+        konjugate::protocol::EngineEvent event;
+        event.set_protocol_version(1);
+        auto* failure = event.mutable_run_failure();
+        failure->set_message(error.what());
+        if (const auto* coded = dynamic_cast<const konjugate::CodedError*>(&error)) {
+            failure->set_code(coded->code());
+            konjugate::writeMessageArguments(coded->arguments(), failure->mutable_arguments());
+        }
+        writeFramedMessage(*events, event);
+    } catch (...) {
+    }
+}
+
 std::filesystem::path optionPath(int argc, char** argv, const std::string& option) {
     for (int index = 3; index + 1 < argc; ++index) if (std::string(argv[index]) == option) return argv[index + 1];
     return {};
@@ -166,6 +186,11 @@ konjugate::InferenceConfig inferenceConfigFromArgs(int argc, char** argv) {
 }
 
 int main(int argc, char** argv) {
+    // Where a run or a session sends its events, once it has started one: why it stopped goes there too (sendRunFailure).
+    std::ostream* failureEvents = nullptr;
+#ifdef __EMSCRIPTEN__
+    EmJsEventStream emJsEventStream;
+#endif
     // Wraps the entire body (not just the run/validate/infer/fit dispatch below) so an exception
     // from the capabilities/usage/argument-parsing paths above it -- all of which allocate
     // (std::string, std::vector, std::ostringstream) and could in principle throw std::bad_alloc
@@ -551,6 +576,7 @@ int main(int argc, char** argv) {
 #ifdef __EMSCRIPTEN__
             throw std::runtime_error("The web edition has no engine session yet.");
 #else
+            failureEvents = &std::cout;
             konjugate::runSession(document, configuration, &std::cin, &std::cout, result.plan);
             std::cout.flush();
             std::_Exit(0);
@@ -563,10 +589,11 @@ int main(int argc, char** argv) {
         }
         const auto protobufControls = controlStream == "protobuf";
 #ifdef __EMSCRIPTEN__
-        EmJsEventStream emJsEventStream;
+        if (protobufEvents) failureEvents = &emJsEventStream;
         konjugate::runSimulation(document, configuration, outputPath, protobufControls ? &std::cin : nullptr,
             protobufEvents ? &emJsEventStream : nullptr, result.plan);
 #else
+        if (protobufEvents) failureEvents = &std::cout;
         konjugate::runSimulation(document, configuration, outputPath, protobufControls ? &std::cin : nullptr,
             protobufEvents ? &std::cout : nullptr, result.plan);
 #endif
@@ -575,6 +602,7 @@ int main(int argc, char** argv) {
         std::cerr << error.code << ": " << error.what() << '\n';
         std::_Exit(error.code == "PASSWORD_REQUIRED" || error.code == "DECRYPTION_FAILED" || error.code == "UNSUPPORTED_ENCRYPTION" ? 4 : 3);
     } catch (const std::exception& error) {
+        sendRunFailure(failureEvents, error);
         std::cerr << "ENGINE_FAILURE: " << error.what() << '\n';
         std::_Exit(5);
     }

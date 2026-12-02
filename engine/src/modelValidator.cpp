@@ -21,12 +21,55 @@ namespace konjugate {
 namespace {
 ValidationIssue& add(ValidationResult& result, std::string code, std::string severity, std::string message,
          std::string kind = "model", std::string entityId = {}, std::string field = {}) {
-    result.issues.push_back({std::move(code), std::move(severity), std::move(message), {std::move(kind), std::move(entityId), std::move(field)}, std::nullopt});
+    result.issues.push_back({std::move(code), std::move(severity), std::move(message), {std::move(kind), std::move(entityId), std::move(field)}, std::nullopt, {}});
     return result.issues.back();
 }
 
 std::string value(const boost::property_tree::ptree& tree, const std::string& key) {
     return tree.get<std::string>(key, "");
+}
+
+// A part of the model a message names in a list: its kind and id for the app (MessageArgument), and its name in English.
+struct NamedPart {
+    std::string kind;
+    std::string id;
+    std::string label;
+};
+
+// "A", "A and B", "A, B and C", "A, B, C and 2 others".
+std::string listText(const std::vector<NamedPart>& parts) {
+    std::string text;
+    const std::size_t shown = std::min<std::size_t>(parts.size(), 3);
+    for (std::size_t index = 0; index < shown; ++index) {
+        if (index) text += index + 1 == shown && shown == parts.size() ? " and " : ", ";
+        text += parts[index].label;
+    }
+    if (shown < parts.size()) text += " and " + std::to_string(parts.size() - shown) + (parts.size() - shown == 1 ? " other" : " others");
+    return text;
+}
+
+// The list's arguments, as listText says it: the parts it names, and how many there are.
+void listArguments(MessageArguments& arguments, const std::string& name, const std::vector<NamedPart>& parts) {
+    const std::size_t shown = std::min<std::size_t>(parts.size(), 3);
+    for (std::size_t index = 0; index < shown; ++index) arguments.entity(name, parts[index].kind, parts[index].id, parts[index].label);
+    arguments.number(name + "Count", static_cast<double>(parts.size()));
+}
+
+// A part named once in a list.
+void note(std::vector<NamedPart>& parts, NamedPart part) {
+    if (std::none_of(parts.begin(), parts.end(), [&](const auto& noted) { return noted.label == part.label; })) parts.push_back(std::move(part));
+}
+
+// What is wrong with an expression: the English sentence, which of them it is, and the symbol, operation or text it names.
+struct ExpressionProblem {
+    std::string message;
+    std::string variant;
+    std::string detail;
+};
+
+// An expression's problems as arguments: each a `problem` (which one) and its `detail` (empty where it names nothing), in order.
+void problemArguments(MessageArguments& arguments, const std::vector<ExpressionProblem>& problems) {
+    for (const auto& problem : problems) arguments.text("problem", problem.variant).text("detail", problem.detail);
 }
 
 EntityId idValue(const boost::property_tree::ptree& tree, const std::string& key) {
@@ -130,7 +173,7 @@ void checkProgramVersion(ValidationResult& result, const boost::property_tree::p
         add(result, "providerApiVersionInvalid", "error", version.empty()
             ? "A program must say which version of the program SDK it is written for (providerApiVersion)."
             : "This program is written for version " + version + " of the program SDK, which this Konjugate does not have; update Konjugate.",
-            entityType, id, field);
+            entityType, id, field).arguments.variant(version.empty() ? "missing" : "unknown").text("version", version);
         return;
     }
     const auto source = value(implementation, "source");
@@ -138,11 +181,12 @@ void checkProgramVersion(ValidationResult& result, const boost::property_tree::p
     const bool newer = sourceIsVersion2(kind, source);
     if (version == "1" && newer) {
         add(result, "programVersionMismatch", "error", "This program's code is written in the newer program format, but the file says it is "
-            "in the older one. Save the program again from its editor, or set its providerApiVersion to 2.", entityType, id, field);
+            "in the older one. Save the program again from its editor, or set its providerApiVersion to 2.", entityType, id, field)
+            .arguments.variant("fileSaysOlder");
     } else if (version == "2" && !newer) {
         add(result, "programVersionMismatch", "error", std::string("This program's code is written in the older program format, but the file says "
             "it is in the newer one. ") + (kind == "cpp" ? "Include <konjugate/sdk/v2/program.hpp>" : "Import from konjugate.v2") +
-            ", or set its providerApiVersion to 1.", entityType, id, field);
+            ", or set its providerApiVersion to 1.", entityType, id, field).arguments.variant("fileSaysNewer").text("language", kind);
     }
 }
 
@@ -156,11 +200,20 @@ void addWholeModelStability(ValidationResult& result, const boost::property_tree
     const auto judged = assessment->perNode
         ? " (Judged node by node, each node's neighbours held: the model has " + std::to_string(assessment->stateCount) +
           " integrated states, more than the whole-model check takes.)" : std::string();
+    // What every one of these sentences may hold: the state that moves fastest, and whether it was judged node by node.
+    const auto common = [&](ValidationIssue& issue) -> MessageArguments& {
+        issue.arguments.flag("named", !symbol.empty()).text("symbol", symbol).flag("judged", assessment->perNode)
+            .number("stateCount", static_cast<double>(assessment->stateCount));
+        return issue.arguments;
+    };
     // The names the Run dialog gives the methods.
     const auto adaptive = isAdaptive(integration);
     const std::string methodName = integration.method == IntegrationMethod::dormandPrince54
         ? (adaptive ? "Adaptive" : "Dormand–Prince 5(4) at fixed steps")
         : integration.method == IntegrationMethod::tsit5 ? (adaptive ? "Adaptive" : "Tsit5 at fixed steps") : "Runge–Kutta 4";
+    const std::string methodId = integration.method == IntegrationMethod::dormandPrince54
+        ? (adaptive ? "adaptive" : "dormandPrince54Fixed")
+        : integration.method == IntegrationMethod::tsit5 ? (adaptive ? "adaptive" : "tsit5Fixed") : "rungeKutta4";
     std::ostringstream message;
     if (isRosenbrock(integration.method) || integration.method == IntegrationMethod::bdf) {
         // Stiff is L-stable: no step is too large for a mode that decays, however fast, and a stiff model is what it is for. Only a
@@ -169,7 +222,8 @@ void addWholeModelStability(ValidationResult& result, const boost::property_tree
             message << "The model has a mode that grows whatever the step" << (symbol.empty() ? "" : " ('" + symbol + "' moves fastest)")
                     << " -- this looks like a modeling or gain-tuning issue rather than a numerics one; check whether this dynamics is "
                     << "intentionally unstable.";
-            add(result, "numericsPotentiallyUnstable", "warning", message.str() + judged, "runConfiguration", configurationId, "numerics");
+            common(add(result, "numericsPotentiallyUnstable", "warning", message.str() + judged, "runConfiguration", configurationId, "numerics"))
+                .variant("growsWhateverStep");
         } else if (integration.method == IntegrationMethod::bdf && assessment->largestDecayingAngleDegrees > 51.0) {
             // BDF's orders 3 to 5 are stable only for modes within 80, 66 and 51 degrees of the negative real axis: a model that
             // oscillates as it decays holds it to lower orders, or to small steps.
@@ -177,7 +231,8 @@ void addWholeModelStability(ValidationResult& result, const boost::property_tree
                     << "the negative real axis" << (symbol.empty() ? "" : ", '" + symbol + "' moving fastest") << "): BDF's higher orders are "
                     << "not stable for such modes, so it will keep to low orders or small steps there. The Rosenbrock solver (Rodas4) is "
                     << "stable for every mode that decays.";
-            add(result, "numericsBdfOscillatoryModes", "warning", message.str() + judged, "runConfiguration", configurationId, "numerics");
+            common(add(result, "numericsBdfOscillatoryModes", "warning", message.str() + judged, "runConfiguration", configurationId, "numerics"))
+                .number("angle", static_cast<double>(std::lround(assessment->largestDecayingAngleDegrees)));
         }
         return;
     }
@@ -188,34 +243,46 @@ void addWholeModelStability(ValidationResult& result, const boost::property_tree
             message << "The model has a mode that grows whatever the step" << (symbol.empty() ? "" : " ('" + symbol + "' moves fastest)")
                     << " -- this looks like a modeling or gain-tuning issue rather than a numerics one; check whether this dynamics is "
                     << "intentionally unstable.";
-            add(result, "numericsPotentiallyUnstable", "warning", message.str() + judged, "runConfiguration", configurationId, "numerics");
+            common(add(result, "numericsPotentiallyUnstable", "warning", message.str() + judged, "runConfiguration", configurationId, "numerics"))
+                .variant("growsWhateverStep");
         } else if (assessment->stiffnessRatio && *assessment->stiffnessRatio > 1000) {
             message << "The model is stiff (fastest/slowest rate ratio " << *assessment->stiffnessRatio << "): Adaptive stays stable only with "
                     << "steps of at most about ";
             if (assessment->largestStableStep) message << *assessment->largestStableStep;
             message << " s" << (symbol.empty() ? "" : " ('" + symbol + "' moves fastest)") << ", whatever its tolerance, so it will take "
                     << "many small steps where its slowest parts need few.";
-            add(result, "numericsStiffModel", "warning", message.str() + judged, "runConfiguration", configurationId, "numerics");
+            auto& arguments = common(add(result, "numericsStiffModel", "warning", message.str() + judged, "runConfiguration", configurationId, "numerics"))
+                .variant("adaptive").number("ratio", *assessment->stiffnessRatio);
+            if (assessment->largestStableStep) arguments.number("largestStep", *assessment->largestStableStep);
         }
         return;
     }
     if (!assessment->stable) {
+        std::string shape = "fixed";
         message << "The model may be unstable with " << methodName << " at its step of " << assessment->stepSize << " s (amplification factor "
                 << assessment->maxAmplificationFactor << " > 1 per step)";
         if (assessment->unconditionallyUnstable) {
             message << " -- " << (symbol.empty() ? "a state" : "'" + symbol + "'") << " has a mode that grows whatever the step, so no step "
                     << "can stabilize it -- this looks like a modeling or gain-tuning issue rather than a numerics one; check whether this "
                     << "dynamics is intentionally unstable before adjusting numerics.";
+            shape = "fixedGrowsWhateverStep";
         } else if (assessment->requiredStepsPerGlobalStep && assessment->largestStableStep) {
+            shape = "fixedSteps";
             message << " -- take at least " << *assessment->requiredStepsPerGlobalStep << " steps per global step (Run settings, Steps per "
                     << "global step), or a global timestep of at most " << *assessment->largestStableStep * static_cast<double>(assessment->stepsPerGlobalStep)
                     << " s" << (symbol.empty() ? "" : " ('" + symbol + "' moves fastest)") << ".";
         }
-        add(result, "numericsPotentiallyUnstable", "warning", message.str() + judged, "runConfiguration", configurationId, "numerics");
+        auto& arguments = common(add(result, "numericsPotentiallyUnstable", "warning", message.str() + judged, "runConfiguration", configurationId, "numerics"))
+            .variant(shape).text("method", methodId).number("step", assessment->stepSize).number("amplification", assessment->maxAmplificationFactor);
+        if (shape == "fixedSteps") {
+            arguments.number("requiredSteps", static_cast<double>(*assessment->requiredStepsPerGlobalStep))
+                .number("largestStep", *assessment->largestStableStep * static_cast<double>(assessment->stepsPerGlobalStep));
+        }
     } else if (assessment->stiffnessRatio && *assessment->stiffnessRatio > 1000) {
         message << "The model is stable with " << methodName << " but stiff (fastest/slowest rate ratio " << *assessment->stiffnessRatio
                 << ") -- its fastest dynamics set the step, much smaller than its slowest need.";
-        add(result, "numericsStiffModel", "warning", message.str() + judged, "runConfiguration", configurationId, "numerics");
+        common(add(result, "numericsStiffModel", "warning", message.str() + judged, "runConfiguration", configurationId, "numerics"))
+            .variant("fixed").text("method", methodId).number("ratio", *assessment->stiffnessRatio);
     }
 }
 
@@ -232,13 +299,14 @@ void validateProviderOutput(ValidationResult& result,
         add(result, "providerOutputKeyInvalid", "error", "Provider output key must be lower camel case.", "edge", edgeId, "implementation");
     }
     if (role != "source" && role != "target") {
-        add(result, "providerOutputMissing", "error", "Provider output role must be source or target.", "edge", edgeId, "implementation");
+        add(result, "providerOutputMissing", "error", "Provider output role must be source or target.", "edge", edgeId, "implementation").arguments.variant("role");
         return;
     }
     const auto nodeId = role == "source" ? sourceNode : targetNode;
     const auto states = stateIds.find(nodeId);
     if (stateId.empty() || states == stateIds.end() || !states->second.contains(stateId)) {
-        add(result, "providerOutputMissing", "error", "Provider output must reference an existing endpoint state.", "edge", edgeId, "implementation");
+        add(result, "providerOutputMissing", "error", "Provider output must reference an existing endpoint state.", "edge", edgeId, "implementation")
+            .arguments.variant("endpointState");
     }
 }
 
@@ -266,25 +334,25 @@ bool numericToken(const std::string& token) {
 // 1/0 never silently becomes a number in a derivative.
 void validateTypedMathJson(const boost::property_tree::ptree& expression,
                            const std::set<std::string>& symbols,
-                           std::vector<std::string>& errors,
+                           std::vector<ExpressionProblem>& errors,
                            bool condition) {
     if (expression.empty()) {
         const auto token = expression.data();
         if (token == "True" || token == "False") {
-            if (!condition) errors.push_back("True/False can only be used as a condition.");
+            if (!condition) errors.push_back({"True/False can only be used as a condition.", "trueFalseNotCondition", token});
             return;
         }
         if (condition) {
-            errors.push_back("A condition must be a comparison such as x > 0.");
+            errors.push_back({"A condition must be a comparison such as x > 0.", "conditionNotComparison", ""});
             return;
         }
-        if (!numericToken(token) && !symbols.contains(token)) errors.push_back("Unknown executable symbol: " + token + ".");
+        if (!numericToken(token) && !symbols.contains(token)) errors.push_back({"Unknown executable symbol: " + token + ".", "unknownSymbol", token});
         return;
     }
     std::vector<const boost::property_tree::ptree*> items;
     for (const auto& item : expression) items.push_back(&item.second);
     if (items.empty() || !items.front()->empty()) {
-        errors.push_back("The executable expression is malformed.");
+        errors.push_back({"The executable expression is malformed.", "malformed", ""});
         return;
     }
     const auto operation = items.front()->data();
@@ -300,15 +368,15 @@ void validateTypedMathJson(const boost::property_tree::ptree& expression,
                                   operation == "Multiply" || operation == "Which";
     const bool booleanOperation = comparisons.contains(operation) || operation == "And" || operation == "Or" || operation == "Not";
     if (!numericOperation && !booleanOperation) {
-        errors.push_back("Unsupported or malformed executable operation: " + operation + ".");
+        errors.push_back({"Unsupported or malformed executable operation: " + operation + ".", "unsupportedOperation", operation});
         return;
     }
     if (booleanOperation && !condition) {
-        errors.push_back("A comparison (" + operation + ") can only be used as the condition of a cases expression.");
+        errors.push_back({"A comparison (" + operation + ") can only be used as the condition of a cases expression.", "comparisonOutsideCases", operation});
         return;
     }
     if (numericOperation && condition) {
-        errors.push_back("A condition must be a comparison such as x > 0.");
+        errors.push_back({"A condition must be a comparison such as x > 0.", "conditionNotComparison", ""});
         return;
     }
     const bool malformed =
@@ -321,7 +389,7 @@ void validateTypedMathJson(const boost::property_tree::ptree& expression,
         ((operation == "And" || operation == "Or") && arguments < 2) ||
         (operation == "Not" && arguments != 1);
     if (malformed) {
-        errors.push_back("Unsupported or malformed executable operation: " + operation + ".");
+        errors.push_back({"Unsupported or malformed executable operation: " + operation + ".", "unsupportedOperation", operation});
         return;
     }
     if (operation == "Which") {
@@ -330,7 +398,7 @@ void validateTypedMathJson(const boost::property_tree::ptree& expression,
         }
         const auto& lastCondition = *items[items.size() - 2];
         if (!lastCondition.empty() || lastCondition.data() != "True") {
-            errors.push_back("A cases expression needs a final \\text{otherwise} branch.");
+            errors.push_back({"A cases expression needs a final \\text{otherwise} branch.", "casesNeedsOtherwise", ""});
         }
         return;
     }
@@ -362,23 +430,23 @@ bool hasMathJson(const Optional& expression, const std::set<std::string>& symbol
 
 void validateMathJson(const boost::property_tree::ptree& expression,
                       const std::set<std::string>& symbols,
-                      std::vector<std::string>& errors) {
+                      std::vector<ExpressionProblem>& errors) {
     validateTypedMathJson(expression, symbols, errors, false);
 }
 
-std::vector<std::string> equationErrors(const boost::property_tree::ptree& edge) {
+std::vector<ExpressionProblem> equationErrors(const boost::property_tree::ptree& edge) {
     const auto latex = value(edge, "equationModel.latex").empty() ? value(edge, "equation") : value(edge, "equationModel.latex");
-    std::vector<std::string> errors;
+    std::vector<ExpressionProblem> errors;
     int braces = 0;
     for (const char character : latex) {
         if (character == '{') ++braces;
         else if (character == '}' && --braces < 0) break;
     }
-    if (braces != 0) errors.push_back("The LaTeX expression has unbalanced braces.");
+    if (braces != 0) errors.push_back({"The LaTeX expression has unbalanced braces.", "unbalancedBraces", ""});
     // An equality condition inside cases is fine; top-level "a = b" is still caught here (and as a
     // misplaced comparison by the typed MathJSON check).
     const bool hasCases = latex.find("\\begin{cases}") != std::string::npos;
-    if (!hasCases && latex.find('=') != std::string::npos) errors.push_back("Assignments are not supported in relationship expressions.");
+    if (!hasCases && latex.find('=') != std::string::npos) errors.push_back({"Assignments are not supported in relationship expressions.", "assignment", ""});
 
     // The LaTeX is not read again here: the app's reader (src/latexReader.mjs) wrote the MathJSON from it, and the MathJSON, which is
     // what runs, is checked against the bindings by validateMathJson. A second reading of the text with rules of its own once refused
@@ -393,37 +461,46 @@ void validateAlgebraicRelationship(ValidationResult& result, const boost::proper
                                    std::set<std::string>& relationshipStateIds) {
     const auto implementationKind = value(edge, "implementation.kind");
     if (!implementationKind.empty() && implementationKind != "equation") {
-        add(result, "relationshipOutputsInvalid", "error", "A relationship with several equations is written as equations, not a program.", "edge", id, "implementation");
+        add(result, "relationshipOutputsInvalid", "error", "A relationship with several equations is written as equations, not a program.", "edge", id, "implementation")
+            .arguments.variant("notEquations");
     }
     if (value(edge, "directionality") == "bidirectional") {
-        add(result, "relationshipOutputsInvalid", "error", "A relationship with several equations is directed: each equation names the state it sets.", "edge", id, "output");
+        add(result, "relationshipOutputsInvalid", "error", "A relationship with several equations is directed: each equation names the state it sets.", "edge", id, "output")
+            .arguments.variant("bidirectional");
     }
     std::set<std::string> symbols;
     if (const auto bindings = edge.get_child_optional("equationModel.bindings")) for (const auto& bindingEntry : *bindings) {
         const auto& binding = bindingEntry.second;
         symbols.insert(value(binding, "symbol"));
         if (value(binding, "kind") == "parameter") {
-            if (!parameterIds.contains(value(binding, "parameterId"))) add(result, "edgeBindingMissing", "error", "Equation binding references a missing parameter.", "edge", id, "equation");
+            if (!parameterIds.contains(value(binding, "parameterId"))) {
+                add(result, "edgeBindingMissing", "error", "Equation binding references a missing parameter.", "edge", id, "equation").arguments.variant("parameter");
+            }
         } else if (value(binding, "kind") != "time") {
             const auto bindingNode = value(binding, "nodeId");
             if ((bindingNode != sourceNode && bindingNode != targetNode) || !stateIds[bindingNode].contains(value(binding, "stateId"))) {
-                add(result, "edgeBindingMissing", "error", "Equation binding references a missing endpoint state.", "edge", id, "equation");
+                add(result, "edgeBindingMissing", "error", "Equation binding references a missing endpoint state.", "edge", id, "equation")
+                    .arguments.variant("endpointState");
             }
         }
     }
     if (const auto definitions = edge.get_child_optional("equationModel.definitions")) for (const auto& definitionEntry : *definitions) {
         const auto& definition = definitionEntry.second;
         const auto symbol = value(definition, "symbol");
-        std::vector<std::string> errors;
+        std::vector<ExpressionProblem> errors;
         const auto mathJson = definition.get_child_optional("mathJson");
-        if (!hasMathJson(mathJson, symbols)) errors.push_back("Its expression is missing.");
+        if (!hasMathJson(mathJson, symbols)) errors.push_back({"Its expression is missing.", "expressionMissing", ""});
         else validateMathJson(*mathJson, symbols, errors);
         if (!isDefinitionSymbol(symbol) || !symbols.insert(symbol).second) {
-            errors.push_back("A definition needs a name of its own (letters and digits).");
+            errors.push_back({"A definition needs a name of its own (letters and digits).", "definitionName", symbol});
         }
-        if (!errors.empty()) add(result, "relationshipDefinitionInvalid", "error", "Definition \"" + symbol + "\": " + errors.front(), "edge", id, "equation");
+        if (!errors.empty()) {
+            auto& issue = add(result, "relationshipDefinitionInvalid", "error", "Definition \"" + symbol + "\": " + errors.front().message, "edge", id, "equation");
+            issue.arguments.text("symbol", symbol);
+            problemArguments(issue.arguments, {errors.front()});
+        }
     }
-    if (outputs.empty()) add(result, "edgeOutputMissing", "error", "A relationship with several equations needs at least one.", "edge", id, "output");
+    if (outputs.empty()) add(result, "edgeOutputMissing", "error", "A relationship with several equations needs at least one.", "edge", id, "output").arguments.variant("noEquations");
     std::set<std::string> outputStates;
     for (const auto& outputEntry : outputs) {
         const auto& output = outputEntry.second;
@@ -431,7 +508,8 @@ void validateAlgebraicRelationship(ValidationResult& result, const boost::proper
         const auto stateId = value(output, "stateId");
         const auto& candidates = role == "source" ? stateIds[sourceNode] : stateIds[targetNode];
         if ((role != "source" && role != "target") || !candidates.contains(stateId)) {
-            add(result, "edgeOutputMissing", "error", "Each equation sets an existing state of one of the relationship's two nodes.", "edge", id, "output");
+            add(result, "edgeOutputMissing", "error", "Each equation sets an existing state of one of the relationship's two nodes.", "edge", id, "output")
+                .arguments.variant("equationState");
             continue;
         }
         if (value(output, "setsValue") != "true") {
@@ -440,11 +518,11 @@ void validateAlgebraicRelationship(ValidationResult& result, const boost::proper
         if (!outputStates.insert(stateId).second) {
             add(result, "relationshipOutputDuplicate", "error", "A relationship sets each state with one equation.", "edge", id, "output");
         }
-        std::vector<std::string> errors;
+        std::vector<ExpressionProblem> errors;
         const auto mathJson = output.get_child_optional("mathJson");
-        if (!hasMathJson(mathJson, symbols)) errors.push_back("Equation requires a valid executable expression.");
+        if (!hasMathJson(mathJson, symbols)) errors.push_back({"Equation requires a valid executable expression.", "expressionRequired", ""});
         else validateMathJson(*mathJson, symbols, errors);
-        if (!errors.empty()) add(result, "edgeEquationInvalid", "error", errors.front(), "edge", id, "equation");
+        if (!errors.empty()) problemArguments(add(result, "edgeEquationInvalid", "error", errors.front().message, "edge", id, "equation").arguments, {errors.front()});
         relationshipStateIds.insert(stateId);
     }
 }
@@ -561,11 +639,8 @@ void addNodeProgramRings(ValidationResult& result, const ExecutionPlan& plan,
         if (!settles[set] || programsIn[set].empty()) continue;
         auto members = membersOf[set];
         std::sort(members.begin(), members.end());
-        std::vector<std::string> names;
-        for (const auto stateIndex : members) {
-            const auto name = label(std::to_string(plan.stateIds.at(stateIndex)));
-            if (std::find(names.begin(), names.end(), name) == names.end()) names.push_back(name);
-        }
+        std::vector<NamedPart> names;
+        for (const auto stateIndex : members) note(names, label(std::to_string(plan.stateIds.at(stateIndex))));
         for (const auto program : programsIn[set]) {
             if (!said.insert(program).second) continue;
             const auto& node = *programs[program];
@@ -575,6 +650,7 @@ void addNodeProgramRings(ValidationResult& result, const ExecutionPlan& plan,
             const bool fmu = found != nodesById.end() && !value(*found->second, "implementation.fmuId").empty();
             std::string why;
             std::string advice;
+            const std::string variant = fmu ? "fmu" : node.nodeProvider->programVersion == 2 ? "program" : "olderProgram";
             if (fmu) {
                 why = nodeName + "'s FMU advances over the step from what it read at its start, whatever its node's Updates setting says, so its "
                     "values do not settle with the Updates around it";
@@ -592,9 +668,11 @@ void addNodeProgramRings(ValidationResult& result, const ExecutionPlan& plan,
                 advice = "To have it settle, convert it to the current format and write the calculation as a relationship program (one node "
                     "gathering its inputs, another holding its outputs), or as equations.";
             }
-            add(result, "nodeProgramInRing", "warning", nodeName + "'s " + (fmu ? "FMU" : "program") + " is in a ring of values set from each "
-                "other: " + list(names) + ". " + why + ": the ring is not worked out within the step, and goes round at most once a step. " +
+            auto& issue = add(result, "nodeProgramInRing", "warning", nodeName + "'s " + (fmu ? "FMU" : "program") + " is in a ring of values set "
+                "from each other: " + list(names) + ". " + why + ": the ring is not worked out within the step, and goes round at most once a step. " +
                 advice, "node", nodeId, "numerics");
+            issue.arguments.variant(variant).entity("node", "node", nodeId, nodeName);
+            listArguments(issue.arguments, "states", names);
         }
     }
 }
@@ -627,13 +705,16 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
     // term at all (most states have none, and never need the count checked).
     std::unordered_map<std::string, int> stateContributorCounts;
     std::set<std::string> setsValueStateIds;
-    auto registerId = [&](const std::string& id, const std::string& kind, const std::string& entityId, const std::string& label) {
+    // `what` says what has the id (node, state, ownEquation, sourceTermParameter, relationship, parameter, sharedParameter or
+    // runConfiguration) and `name` its name, for the message's arguments: an id that is not valid or not its own names nothing.
+    auto registerId = [&](const std::string& id, const std::string& kind, const std::string& entityId, const std::string& label,
+                          const std::string& what, const std::string& name) {
         bool validId = isEntityId(id);
         if (validId) {
             try { validId = std::stoull(id) <= 9007199254740991ULL; } catch (...) { validId = false; }
         }
-        if (!validId) add(result, "invalidId", "error", label + " does not have a valid positive integer id.", kind, entityId, "id");
-        else if (!allIds.insert(id).second) add(result, "duplicateId", "error", label + " reuses an existing id.", kind, entityId, "id");
+        if (!validId) add(result, "invalidId", "error", label + " does not have a valid positive integer id.", kind, entityId, "id").arguments.text("what", what).text("name", name);
+        else if (!allIds.insert(id).second) add(result, "duplicateId", "error", label + " reuses an existing id.", kind, entityId, "id").arguments.text("what", what).text("name", name);
     };
 
     // Project-level shared parameters: one definition that any number of relationship or
@@ -644,11 +725,15 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
     if (const auto sharedParameters = document.get_child_optional("sharedParameters")) for (const auto& entry : *sharedParameters) {
         const auto& shared = entry.second;
         const auto sharedId = value(shared, "id");
-        registerId(sharedId, "sharedParameter", sharedId, "Shared parameter \"" + value(shared, "name") + "\"");
+        registerId(sharedId, "sharedParameter", sharedId, "Shared parameter \"" + value(shared, "name") + "\"", "sharedParameter", value(shared, "name"));
         sharedParameterIds.insert(sharedId);
         const auto symbol = value(shared, "symbol");
-        if (!isLowerCamelSymbol(symbol)) add(result, "parameterSymbolInvalid", "error", "Shared parameter symbol must be lower camel case.", "sharedParameter", sharedId, "symbol");
-        else if (!sharedParameterSymbols.insert(symbol).second) add(result, "parameterSymbolDuplicate", "error", "Shared parameter symbol \"" + symbol + "\" is duplicated.", "sharedParameter", sharedId, "symbol");
+        if (!isLowerCamelSymbol(symbol)) {
+            add(result, "parameterSymbolInvalid", "error", "Shared parameter symbol must be lower camel case.", "sharedParameter", sharedId, "symbol").arguments.variant("shared");
+        } else if (!sharedParameterSymbols.insert(symbol).second) {
+            add(result, "parameterSymbolDuplicate", "error", "Shared parameter symbol \"" + symbol + "\" is duplicated.", "sharedParameter", sharedId, "symbol")
+                .arguments.variant("shared").text("symbol", symbol);
+        }
         const auto mode = value(shared, "mode");
         if (mode != "constant" && mode != "live") add(result, "parameterModeInvalid", "error", "Parameter mode must be constant or live.", "sharedParameter", sharedId, "mode");
         if (!shared.get_optional<double>("value") || !std::isfinite(*shared.get_optional<double>("value"))) {
@@ -667,7 +752,8 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
         if (const auto schedule = shared.get_child_optional("schedule")) {
             const auto interpolation = schedule->get<std::string>("interpolation", "linear");
             if (interpolation != "linear" && interpolation != "hold") {
-                add(result, "parameterScheduleInvalid", "error", "A parameter schedule's interpolation must be linear or hold.", "sharedParameter", sharedId, "schedule");
+                add(result, "parameterScheduleInvalid", "error", "A parameter schedule's interpolation must be linear or hold.", "sharedParameter", sharedId, "schedule")
+                    .arguments.variant("interpolation");
             }
             std::size_t count = 0;
             bool wellFormed = true;
@@ -684,7 +770,8 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                 ++count;
             }
             if (!count || !wellFormed) {
-                add(result, "parameterScheduleInvalid", "error", "A parameter schedule needs at least one [time, value] sample, every number finite and the times strictly increasing.", "sharedParameter", sharedId, "schedule");
+                add(result, "parameterScheduleInvalid", "error", "A parameter schedule needs at least one [time, value] sample, every number finite and the times strictly increasing.", "sharedParameter", sharedId, "schedule")
+                    .arguments.variant("samples");
             }
             if (shared.get_child_optional("tuning")) {
                 add(result, "parameterScheduleTuned", "error", "A parameter that follows a schedule cannot also be a fitting target.", "sharedParameter", sharedId, "tuning");
@@ -708,7 +795,8 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
     auto validateSharedLink = [&](const boost::property_tree::ptree& parameter, const std::string& kind, const std::string& ownerId, const std::string& field) {
         if (!parameter.get_child_optional("sharedParameterId")) return;
         if (!sharedParameterIds.contains(value(parameter, "sharedParameterId"))) {
-            add(result, "sharedParameterMissing", "error", "Parameter \"" + value(parameter, "name") + "\" links to a shared parameter that does not exist.", kind, ownerId, field);
+            add(result, "sharedParameterMissing", "error", "Parameter \"" + value(parameter, "name") + "\" links to a shared parameter that does not exist.", kind, ownerId, field)
+                .arguments.variant("parameter").entity("parameter", "parameter", value(parameter, "id"), value(parameter, "name"));
         }
         if (parameter.get_child_optional("tuning")) {
             add(result, "sharedParameterTuningUnsupported", "error", "A parameter linked to a shared parameter cannot be marked as tunable.", kind, ownerId, field);
@@ -732,7 +820,8 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
         for (const auto& configurationEntry : *configurations) {
             const auto& configuration = configurationEntry.second;
             const auto configurationId = value(configuration, "id");
-            registerId(configurationId, "runConfiguration", configurationId, "Run configuration \"" + value(configuration, "name") + "\"");
+            registerId(configurationId, "runConfiguration", configurationId, "Run configuration \"" + value(configuration, "name") + "\"", "runConfiguration",
+                value(configuration, "name"));
             runConfigurationIds.insert(configurationId);
             try {
                 const auto globalTimeStep = configuration.get<double>("globalTimeStep");
@@ -779,11 +868,8 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
     std::unordered_map<std::string, std::string> stateOwners;
     // Per state, what adds a rate to it and what sets its value, named as a person finds them: a node's source term (by
     // what it says), a node's program, a relationship (by its name).
-    std::unordered_map<std::string, std::vector<std::string>> rateSources;
-    std::unordered_map<std::string, std::vector<std::string>> valueSources;
-    const auto note = [](std::vector<std::string>& sources, const std::string& source) {
-        if (std::find(sources.begin(), sources.end(), source) == sources.end()) sources.push_back(source);
-    };
+    std::unordered_map<std::string, std::vector<NamedPart>> rateSources;
+    std::unordered_map<std::string, std::vector<NamedPart>> valueSources;
     const auto declaredKind = [&](const std::string& stateId) {
         const auto found = declaredKinds.find(stateId);
         return found == declaredKinds.end() ? std::string{} : found->second;
@@ -792,7 +878,7 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
         const auto& node = entry.second;
         const auto id = value(node, "id");
         const auto name = value(node, "name");
-        registerId(id, "node", id, "Node \"" + (name.empty() ? std::string("Untitled") : name) + "\"");
+        registerId(id, "node", id, "Node \"" + (name.empty() ? std::string("Untitled") : name) + "\"", "node", name);
         nodesById[id] = &node;
         // A disabled node is inert from the engine's perspective (compileExecutionPlan skips it
         // entirely, same as if it had been deleted), so its own content isn't validated -- only
@@ -812,14 +898,14 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
             }
             const auto integration = value(node, "numerics.integration");
             if (!integration.empty() && integration != "explicit" && integration != "semiImplicit" && integration != "verlet") {
-                add(result, "nodeIntegrationInvalid", "error", "A node's integration must be explicit, semiImplicit or verlet.", "node", id, "numerics");
+                add(result, "nodeIntegrationInvalid", "error", "A node's integration must be explicit, semiImplicit or verlet.", "node", id, "numerics").arguments.variant("unknown");
             } else if ((integration == "semiImplicit" || integration == "verlet") && node.get_child_optional("implementation")) {
-                add(result, "nodeIntegrationInvalid", "error", "A node with a computational-node provider is integrated explicitly.", "node", id, "numerics");
+                add(result, "nodeIntegrationInvalid", "error", "A node with a computational-node provider is integrated explicitly.", "node", id, "numerics").arguments.variant("program");
             }
             // How its Updates are worked out: once per step, or settled within the step, up to a number of sweeps.
             const auto updates = value(node, "updates");
             if (!updates.empty() && updates != "oncePerStep" && updates != "settle") {
-                add(result, "nodeUpdatesInvalid", "error", "A node's updates are oncePerStep or settle.", "node", id, "numerics");
+                add(result, "nodeUpdatesInvalid", "error", "A node's updates are oncePerStep or settle.", "node", id, "numerics").arguments.variant("updates");
             }
             if (const auto limit = node.get_optional<std::string>("updatesLimit")) {
                 try {
@@ -827,7 +913,7 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                     const auto sweeps = std::stoull(*limit, &consumed);
                     if (consumed != limit->size() || !sweeps) throw std::out_of_range("updatesLimit");
                 } catch (...) {
-                    add(result, "nodeUpdatesInvalid", "error", "A node's updatesLimit is a positive whole number of sweeps.", "node", id, "numerics");
+                    add(result, "nodeUpdatesInvalid", "error", "A node's updatesLimit is a positive whole number of sweeps.", "node", id, "numerics").arguments.variant("limit");
                 }
             }
         } else {
@@ -839,7 +925,7 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
             const auto& state = stateEntry.second;
             const auto stateId = value(state, "id");
             const auto symbol = value(state, "symbol");
-            registerId(stateId, "node", id, "State \"" + value(state, "name") + "\"");
+            registerId(stateId, "node", id, "State \"" + value(state, "name") + "\"", "state", value(state, "name"));
             stateIds[id].insert(stateId);
             if (!nodeEnabled) continue;
             if (!isLowerCamelSymbol(symbol)) add(result, "stateSymbolInvalid", "error", "State symbol must be lower camel case.", "node", id, "states");
@@ -848,7 +934,8 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
             if (const auto kind = state.get_optional<std::string>("kind")) {
                 if (*kind == "rate" || *kind == "update") declaredKinds[stateId] = *kind;
                 else add(result, "stateKindInvalid", "error", "State \"" + value(state, "name") + "\" has kind \"" + *kind +
-                    "\": a state is a rate (it changes over time by what reaches it) or an update (what reaches it is its next value).", "node", id, "states");
+                    "\": a state is a rate (it changes over time by what reaches it) or an update (what reaches it is its next value).", "node", id, "states")
+                    .arguments.entity("state", "state", stateId, value(state, "name")).text("kind", *kind);
             }
             // A state's own absolute tolerance for the adaptive method (docs/proposals/integrators.md): a finite positive number.
             if (const auto tolerance = state.get_optional<std::string>("numerics.absoluteTolerance")) {
@@ -856,7 +943,7 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                 const auto parsed = std::strtod(tolerance->c_str(), &end);
                 if (tolerance->empty() || end != tolerance->c_str() + tolerance->size() || !std::isfinite(parsed) || !(parsed > 0)) {
                     add(result, "stateAbsoluteToleranceInvalid", "error", "State \"" + value(state, "name") + "\"'s absolute tolerance must be a "
-                        "finite number greater than 0.", "node", id, "numerics");
+                        "finite number greater than 0.", "node", id, "numerics").arguments.entity("state", "state", stateId, value(state, "name"));
                 }
             }
             // A state's initial value can be a fitting target too, with the same bounds as a parameter.
@@ -869,7 +956,9 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                     add(result, "stateTuningInvalid", "error", "A tunable initial value needs minimum < maximum and the initial value within them.", "node", id, "states");
                 }
             }
-            else if (!stateSymbols[id].insert(symbol).second) add(result, "stateSymbolDuplicate", "error", "State symbol \"" + symbol + "\" is duplicated in this node.", "node", id, "states");
+            else if (!stateSymbols[id].insert(symbol).second) {
+                add(result, "stateSymbolDuplicate", "error", "State symbol \"" + symbol + "\" is duplicated in this node.", "node", id, "states").arguments.text("symbol", symbol);
+            }
         }
         // Per-node: (outputStateId, [stateIds its bindings reference]) for this node's own
         // setsValue ("algebraic") source terms -- checked for a dependency cycle or self-reference
@@ -879,18 +968,22 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
         std::vector<std::pair<std::string, std::vector<std::string>>> algebraicCandidates;
         if (const auto terms = node.get_child_optional("sourceTerms")) for (const auto& termEntry : *terms) {
             const auto& term = termEntry.second;
-            registerId(value(term, "id"), "node", id, "Own equation");
+            registerId(value(term, "id"), "node", id, "Own equation", "ownEquation", "");
             std::set<std::string> sourceParameterSymbols;
             std::set<std::string> sourceParameterIds;
             if (const auto parameters = term.get_child_optional("parameters")) for (const auto& parameterEntry : *parameters) {
                 const auto& parameter = parameterEntry.second;
-                registerId(value(parameter, "id"), "node", id, "Source-term parameter \"" + value(parameter, "name") + "\"");
+                registerId(value(parameter, "id"), "node", id, "Source-term parameter \"" + value(parameter, "name") + "\"", "sourceTermParameter", value(parameter, "name"));
                 sourceParameterIds.insert(value(parameter, "id"));
                 validateSharedLink(parameter, "node", id, "sourceTerms");
                 if (!nodeEnabled) continue;
                 const auto symbol = value(parameter, "symbol");
-                if (!isLowerCamelSymbol(symbol)) add(result, "parameterSymbolInvalid", "error", "Parameter symbol must be lower camel case.", "node", id, "sourceTerms");
-                else if (!sourceParameterSymbols.insert(symbol).second) add(result, "parameterSymbolDuplicate", "error", "Source-term parameter symbols must be unique.", "node", id, "sourceTerms");
+                if (!isLowerCamelSymbol(symbol)) {
+                    add(result, "parameterSymbolInvalid", "error", "Parameter symbol must be lower camel case.", "node", id, "sourceTerms").arguments.variant("parameter");
+                } else if (!sourceParameterSymbols.insert(symbol).second) {
+                    add(result, "parameterSymbolDuplicate", "error", "Source-term parameter symbols must be unique.", "node", id, "sourceTerms")
+                        .arguments.variant("sourceTerm").text("symbol", symbol);
+                }
                 const auto mode = value(parameter, "mode");
                 if (mode != "constant" && mode != "live") add(result, "parameterModeInvalid", "error", "Parameter mode must be constant or live.", "node", id, "sourceTerms");
                 if (parameter.get_child_optional("tuning")) {
@@ -923,8 +1016,8 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                     stateContributorCounts[termOutputStateId] += 1;
                     // A value when it says so or when its state says it is an Update; otherwise a rate.
                     const auto expression = value(term, "expression");
-                    const auto termName = termProgrammable || expression.empty() ? value(node, "name") + "'s own part"
-                        : value(node, "name") + "'s own part \"" + (expression.size() > 40 ? expression.substr(0, 37) + "..." : expression) + "\"";
+                    const NamedPart termName{"sourceTerm", value(term, "id"), termProgrammable || expression.empty() ? value(node, "name") + "'s own part"
+                        : value(node, "name") + "'s own part \"" + (expression.size() > 40 ? expression.substr(0, 37) + "..." : expression) + "\""};
                     if (value(term, "setsValue") == "true") termValueStateIds.insert(termOutputStateId);
                     else if (declaredKind(termOutputStateId) != "update") plainRateCounts[termOutputStateId] += 1;
                     if (value(term, "setsValue") == "true" || declaredKind(termOutputStateId) == "update") note(valueSources[termOutputStateId], termName);
@@ -956,7 +1049,8 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
             if (termImplementationKind == "cpp" || termImplementationKind == "python") {
                 checkProgramVersion(result, *termImplementation, termImplementationKind, "node", id, "sourceTerms");
                 if (value(*termImplementation, "source").empty()) {
-                    add(result, "providerSourceEmpty", "error", "A node's own part written as a program needs its program's source.", "node", id, "sourceTerms");
+                    add(result, "providerSourceEmpty", "error", "A node's own part written as a program needs its program's source.", "node", id, "sourceTerms")
+                        .arguments.variant("ownPart");
                 }
                 // Unlike an edge, a source term has no other endpoint to read from, so zero
                 // declared bindings is not itself an error (e.g. a constant contribution).
@@ -977,12 +1071,15 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                     if (!isLowerCamelSymbol(key)) {
                         add(result, "providerBindingKeyInvalid", "error", "Provider input keys must be lower camel case.", "node", id, "sourceTerms");
                     } else if (!providerKeys.insert(key).second) {
-                        add(result, "providerBindingKeyDuplicate", "error", "Provider input key \"" + key + "\" is duplicated.", "node", id, "sourceTerms");
+                        add(result, "providerBindingKeyDuplicate", "error", "Provider input key \"" + key + "\" is duplicated.", "node", id, "sourceTerms").arguments.text("key", key);
                     }
                     if (value(binding, "kind") == "parameter") {
-                        if (!sourceParameterIds.contains(value(binding, "parameterId"))) add(result, "providerBindingMissing", "error", "Provider binding references a missing source-term parameter.", "node", id, "sourceTerms");
+                        if (!sourceParameterIds.contains(value(binding, "parameterId"))) {
+                            add(result, "providerBindingMissing", "error", "Provider binding references a missing source-term parameter.", "node", id, "sourceTerms")
+                                .arguments.variant("sourceTermParameter");
+                        }
                     } else if (value(binding, "kind") != "state" || !stateIds[id].contains(value(binding, "stateId"))) {
-                        add(result, "providerBindingMissing", "error", "Provider binding references a missing local state.", "node", id, "sourceTerms");
+                        add(result, "providerBindingMissing", "error", "Provider binding references a missing local state.", "node", id, "sourceTerms").arguments.variant("localState");
                     }
                 }
                 const auto outputKey = value(*termImplementation, "output.key");
@@ -991,7 +1088,7 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                     add(result, "providerOutputKeyInvalid", "error", "Provider output key must be lower camel case.", "node", id, "sourceTerms");
                 }
                 if (outputStateId.empty() || !stateIds[id].contains(outputStateId)) {
-                    add(result, "providerOutputMissing", "error", "Provider output must reference an existing local state.", "node", id, "sourceTerms");
+                    add(result, "providerOutputMissing", "error", "Provider output must reference an existing local state.", "node", id, "sourceTerms").arguments.variant("localState");
                 }
                 continue;
             }
@@ -1001,24 +1098,32 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
             const auto mathJson = term.get_child_optional("expressionModel.mathJson");
             std::set<std::string> termSymbols;
             if (const auto bindings = term.get_child_optional("expressionModel.bindings")) for (const auto& binding : *bindings) termSymbols.insert(value(binding.second, "symbol"));
-            if (!hasMathJson(mathJson, termSymbols)) add(result, "sourceExpressionInvalid", "error", "A node's own part needs an equation that can be worked out.", "node", id, "sourceTerms");
+            if (!hasMathJson(mathJson, termSymbols)) {
+                add(result, "sourceExpressionInvalid", "error", "A node's own part needs an equation that can be worked out.", "node", id, "sourceTerms").arguments.variant("unreadable");
+            }
             else {
                 std::set<std::string> executableSymbols;
                 if (const auto bindings = term.get_child_optional("expressionModel.bindings")) {
                     for (const auto& binding : *bindings) {
                         executableSymbols.insert(value(binding.second, "symbol"));
                         if (value(binding.second, "kind") == "parameter") {
-                            if (!sourceParameterIds.contains(value(binding.second, "parameterId"))) add(result, "sourceBindingMissing", "error", "A node's own part reads a parameter that no longer exists.", "node", id, "sourceTerms");
+                            if (!sourceParameterIds.contains(value(binding.second, "parameterId"))) {
+                                add(result, "sourceBindingMissing", "error", "A node's own part reads a parameter that no longer exists.", "node", id, "sourceTerms").arguments.variant("parameter");
+                            }
                         } else if (value(binding.second, "kind") == "time") {
                             // Simulation time -- always available, nothing to resolve.
                         } else if (!stateIds[id].contains(value(binding.second, "stateId"))) {
-                            add(result, "sourceBindingMissing", "error", "A node's own part reads a state of the node that no longer exists.", "node", id, "sourceTerms");
+                            add(result, "sourceBindingMissing", "error", "A node's own part reads a state of the node that no longer exists.", "node", id, "sourceTerms").arguments.variant("state");
                         }
                     }
                 }
-                std::vector<std::string> errors;
+                std::vector<ExpressionProblem> errors;
                 validateMathJson(*mathJson, executableSymbols, errors);
-                if (!errors.empty()) add(result, "sourceExpressionInvalid", "error", errors.front(), "node", id, "sourceTerms");
+                if (!errors.empty()) {
+                    auto& issue = add(result, "sourceExpressionInvalid", "error", errors.front().message, "node", id, "sourceTerms");
+                    issue.arguments.variant("problem");
+                    problemArguments(issue.arguments, {errors.front()});
+                }
             }
             if (!stateIds[id].contains(value(term, "expressionModel.output.stateId"))) {
                 add(result, "sourceOutputMissing", "error", "A node's own part needs a state to land on.", "node", id, "sourceTerms");
@@ -1031,7 +1136,7 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
             if (declaredKind(outputStateId) == "update") continue;
             if (std::find(referencedStateIds.begin(), referencedStateIds.end(), outputStateId) != referencedStateIds.end()) {
                 add(result, "setsValueSelfReference", "error",
-                    "A node's own part that sets its state directly may not read that state.", "node", id, "sourceTerms");
+                    "A node's own part that sets its state directly may not read that state.", "node", id, "sourceTerms").arguments.variant("ownPart");
                 break;
             }
         }
@@ -1045,7 +1150,8 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                 }
                 checkProgramVersion(result, *implementation, kind, "node", id, "implementation");
                 if (value(*implementation, "source").empty()) {
-                    add(result, "providerSourceEmpty", "error", "Programmable computational-node providers require inline source.", "node", id, "implementation");
+                    add(result, "providerSourceEmpty", "error", "Programmable computational-node providers require inline source.", "node", id, "implementation")
+                        .arguments.variant("nodeProgram");
                 }
                 // A node program may say its values into Updates settle with the Updates around them (docs/proposals/updateTiming.md,
                 // change 1): only one in the current format, whose evaluate() is pure; an FMU, or an older program, advances over the step.
@@ -1055,7 +1161,8 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                 } else if (programUpdates == "settle" && value(*implementation, "providerApiVersion") != "2") {
                     add(result, "programUpdatesUnsupported", "error", value(*implementation, "fmuId").empty()
                         ? "Only a node program in the current format can settle its values within the step: convert this one to the current format first, or let its values be a step after what they read."
-                        : "An FMU advances over the step from what it read at its start, so its values cannot settle within the step: let them be a step after what they read.", "node", id, "numerics");
+                        : "An FMU advances over the step from what it read at its start, so its values cannot settle within the step: let them be a step after what they read.", "node", id, "numerics")
+                        .arguments.variant(value(*implementation, "fmuId").empty() ? "olderProgram" : "fmu");
                 }
                 // Same "zero bindings is legitimate, but warn if it also still looks untouched"
                 // stance as edges/source terms: a computational-node provider may legitimately
@@ -1080,7 +1187,7 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                     if (!isLowerCamelSymbol(key)) {
                         add(result, "providerBindingKeyInvalid", "error", "Provider input keys must be lower camel case.", "node", id, "implementation");
                     } else if (!nodeProviderKeys.insert(key).second) {
-                        add(result, "providerBindingKeyDuplicate", "error", "Provider input key \"" + key + "\" is duplicated.", "node", id, "implementation");
+                        add(result, "providerBindingKeyDuplicate", "error", "Provider input key \"" + key + "\" is duplicated.", "node", id, "implementation").arguments.text("key", key);
                     }
                     if (value(binding, "kind") == "parameter") {
                         // A node has no parameters of its own: its provider reads project-level shared ones.
@@ -1088,10 +1195,11 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                             add(result, "providerBindingParameterNotShared", "error",
                                 "A computational-node provider binds only shared parameters, by sharedParameterId: a node has no parameters of its own.", "node", id, "implementation");
                         } else if (!sharedParameterIds.contains(value(binding, "sharedParameterId"))) {
-                            add(result, "sharedParameterMissing", "error", "Provider binding \"" + key + "\" links to a shared parameter that does not exist.", "node", id, "implementation");
+                            add(result, "sharedParameterMissing", "error", "Provider binding \"" + key + "\" links to a shared parameter that does not exist.", "node", id, "implementation")
+                                .arguments.variant("binding").text("key", key);
                         }
                     } else if (value(binding, "kind") != "state" || value(binding, "stateId").empty()) {
-                        add(result, "providerBindingMissing", "error", "Provider binding references a missing state.", "node", id, "implementation");
+                        add(result, "providerBindingMissing", "error", "Provider binding references a missing state.", "node", id, "implementation").arguments.variant("state");
                     } else if (stateIds[id].contains(value(binding, "stateId"))) {
                         nodeProviderBindingStateIds.insert(value(binding, "stateId"));
                     } else {
@@ -1118,7 +1226,7 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                     if (key.empty() || !isLowerCamelSymbol(key)) {
                         add(result, "nodeProviderOutputKeyInvalid", "error", "Provider output key must be lower camel case.", "node", id, "implementation");
                     } else if (!outputKeys.insert(key).second) {
-                        add(result, "nodeProviderOutputKeyDuplicate", "error", "Provider output key \"" + key + "\" is duplicated.", "node", id, "implementation");
+                        add(result, "nodeProviderOutputKeyDuplicate", "error", "Provider output key \"" + key + "\" is duplicated.", "node", id, "implementation").arguments.text("key", key);
                     }
                     const auto outputStateId = value(output, "stateId");
                     if (!stateIds[id].contains(outputStateId)) {
@@ -1131,7 +1239,7 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                         const bool setsValue = value(output, "setsValue") == "true" || (version2 && declaredKind(outputStateId) == "update");
                         if (setsValue) programValueStateIds.insert(outputStateId);
                         else programRateCounts[outputStateId] += 1;
-                        note(setsValue ? valueSources[outputStateId] : rateSources[outputStateId], value(node, "name") + "'s program");
+                        note(setsValue ? valueSources[outputStateId] : rateSources[outputStateId], {"nodeProgram", id, value(node, "name") + "'s program"});
                         if (setsValue && !version2) {
                             setsValueStateIds.insert(outputStateId);
                             // A setsValue output reading its own target state back through one of
@@ -1147,7 +1255,7 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                 if (nodeProviderSelfReference) {
                     add(result, "setsValueSelfReference", "error",
                         "A computational-node-provider output that sets its state's value directly may not also be one of that provider's own input bindings.",
-                        "node", id, "implementation");
+                        "node", id, "implementation").arguments.variant("nodeProgram");
                 }
             }
         }
@@ -1158,7 +1266,7 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
     for (const auto& [nodeId, stateId] : remoteNodeProviderBindings) {
         const auto owner = std::find_if(stateIds.begin(), stateIds.end(), [&](const auto& entry) { return entry.second.contains(stateId); });
         if (owner == stateIds.end()) {
-            add(result, "providerBindingMissing", "error", "Provider binding references a missing state.", "node", nodeId, "implementation");
+            add(result, "providerBindingMissing", "error", "Provider binding references a missing state.", "node", nodeId, "implementation").arguments.variant("state");
         } else if (disabledNodeIds.contains(owner->first)) {
             add(result, "providerBindingStateDisabled", "error", "Provider binding reads a state of a disabled node.", "node", nodeId, "implementation");
         }
@@ -1168,7 +1276,7 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
     for (const auto& entry : *edgesOptional) {
         const auto& edge = entry.second;
         const auto id = value(edge, "id");
-        registerId(id, "edge", id, "Relationship \"" + value(edge, "name") + "\"");
+        registerId(id, "edge", id, "Relationship \"" + value(edge, "name") + "\"", "relationship", value(edge, "name"));
         const auto sourceNode = value(edge, "source.nodeId");
         const auto targetNode = value(edge, "target.nodeId");
         // Counts this edge's contribution(s) towards stateContributorCounts (see its declaration
@@ -1179,7 +1287,7 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
             // A single equation adds a rate, unless its state says it is an Update, when it is a value.
             stateContributorCounts[stateId] += 1;
             if (declaredKind(stateId) != "update") plainRateCounts[stateId] += 1;
-            const auto edgeName = "relationship \"" + value(edge, "name") + "\"";
+            const NamedPart edgeName{"edge", id, "relationship \"" + value(edge, "name") + "\""};
             note(declaredKind(stateId) == "update" ? valueSources[stateId] : rateSources[stateId], edgeName);
             if (value(edge, "directionality") != "bidirectional") return;
             const auto otherNodeId = role == "target" ? sourceNode : targetNode;
@@ -1207,7 +1315,8 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                 } else if (!stateIds.contains(nodeId)) {
                     const auto name = value(*node->second, "name");
                     add(result, statelessCode, "error", "Relationship " + role + " node " + (name.empty() ? std::string("") : "\"" + name + "\" ") +
-                        "has no state variables for the relationship to act on. Add a state to it, or connect another node.", "edge", id, role);
+                        "has no state variables for the relationship to act on. Add a state to it, or connect another node.", "edge", id, role)
+                        .arguments.entity("node", "node", nodeId, name);
                 }
             };
             endpoint(sourceNode, "source", "edgeSourceMissing", "edgeSourceStateless");
@@ -1224,13 +1333,17 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
         std::set<std::string> parameterIds;
         if (const auto parameterList = edge.get_child_optional("parameters")) for (const auto& parameterEntry : *parameterList) {
             const auto& parameter = parameterEntry.second;
-            registerId(value(parameter, "id"), "edge", id, "Parameter \"" + value(parameter, "name") + "\"");
+            registerId(value(parameter, "id"), "edge", id, "Parameter \"" + value(parameter, "name") + "\"", "parameter", value(parameter, "name"));
             parameterIds.insert(value(parameter, "id"));
             validateSharedLink(parameter, "edge", id, "parameters");
             if (!edgeEnabled) continue;
             const auto symbol = value(parameter, "symbol");
-            if (!isLowerCamelSymbol(symbol)) add(result, "parameterSymbolInvalid", "error", "Parameter symbol must be lower camel case.", "edge", id, "parameters");
-            else if (!parameters.insert(symbol).second) add(result, "parameterSymbolDuplicate", "error", "Parameter symbol \"" + symbol + "\" is duplicated.", "edge", id, "parameters");
+            if (!isLowerCamelSymbol(symbol)) {
+                add(result, "parameterSymbolInvalid", "error", "Parameter symbol must be lower camel case.", "edge", id, "parameters").arguments.variant("parameter");
+            } else if (!parameters.insert(symbol).second) {
+                add(result, "parameterSymbolDuplicate", "error", "Parameter symbol \"" + symbol + "\" is duplicated.", "edge", id, "parameters")
+                    .arguments.variant("parameter").text("symbol", symbol);
+            }
             const auto mode = value(parameter, "mode");
             if (mode != "constant" && mode != "live") add(result, "parameterModeInvalid", "error", "Parameter mode must be constant or live.", "edge", id, "parameters");
             // Orthogonal to mode -- a parameter can be marked as a digital-twin fitting target
@@ -1264,7 +1377,7 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
             validateAlgebraicRelationship(result, edge, *outputs, stateIds, parameterIds, sourceNode, targetNode, id, relationshipStateIds);
             for (const auto& output : *outputs) {
                 const auto stateId = value(output.second, "stateId");
-                if (!stateId.empty()) note(valueSources[stateId], "relationship \"" + value(edge, "name") + "\"");
+                if (!stateId.empty()) note(valueSources[stateId], {"edge", id, "relationship \"" + value(edge, "name") + "\""});
             }
             continue;
         }
@@ -1276,7 +1389,7 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
         if (implementationKind == "cpp" || implementationKind == "python") {
             checkProgramVersion(result, *implementation, implementationKind, "edge", id, "implementation");
             if (value(*implementation, "source").empty()) {
-                add(result, "providerSourceEmpty", "error", "Programmable relationships require inline source.", "edge", id, "implementation");
+                add(result, "providerSourceEmpty", "error", "Programmable relationships require inline source.", "edge", id, "implementation").arguments.variant("relationship");
             }
             // A relationship's provider need not read any bound value either (e.g. a constant
             // or purely time-based contribution), so zero bindings is not itself an error. It
@@ -1297,18 +1410,19 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                 if (!isLowerCamelSymbol(key)) {
                     add(result, "providerBindingKeyInvalid", "error", "Provider input keys must be lower camel case.", "edge", id, "implementation");
                 } else if (!providerKeys.insert(key).second) {
-                    add(result, "providerBindingKeyDuplicate", "error", "Provider input key \"" + key + "\" is duplicated.", "edge", id, "implementation");
+                    add(result, "providerBindingKeyDuplicate", "error", "Provider input key \"" + key + "\" is duplicated.", "edge", id, "implementation").arguments.text("key", key);
                 }
                 if (value(binding, "kind") == "parameter") {
                     if (!parameterIds.contains(value(binding, "parameterId"))) {
-                        add(result, "providerBindingMissing", "error", "Provider binding references a missing parameter.", "edge", id, "implementation");
+                        add(result, "providerBindingMissing", "error", "Provider binding references a missing parameter.", "edge", id, "implementation").arguments.variant("parameter");
                     }
                 } else if (value(binding, "kind") == "state") {
                     const auto bindingNode = value(binding, "nodeId");
                     const auto states = stateIds.find(bindingNode);
                     if ((bindingNode != sourceNode && bindingNode != targetNode) || states == stateIds.end() ||
                         !states->second.contains(value(binding, "stateId"))) {
-                        add(result, "providerBindingMissing", "error", "Provider binding references a missing endpoint state.", "edge", id, "implementation");
+                        add(result, "providerBindingMissing", "error", "Provider binding references a missing endpoint state.", "edge", id, "implementation")
+                            .arguments.variant("endpointState");
                     }
                 } else {
                     add(result, "providerBindingKindInvalid", "error", "Provider binding kind must be state or parameter.", "edge", id, "implementation");
@@ -1318,10 +1432,12 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
             // one-way relationship.
             if (const auto outputs = implementation->get_child_optional("outputs"); outputs && !outputs->empty()) {
                 if (value(*implementation, "providerApiVersion") != "2") {
-                    add(result, "programOutputsUnsupported", "error", "Only a program in the current program format can give a relationship several outputs.", "edge", id, "implementation");
+                    add(result, "programOutputsUnsupported", "error", "Only a program in the current program format can give a relationship several outputs.", "edge", id, "implementation")
+                        .arguments.variant("olderFormat");
                 }
                 if (value(edge, "directionality") == "bidirectional") {
-                    add(result, "programOutputsUnsupported", "error", "A two-way relationship gives one output, which reaches both ends; give a program with several outputs a one-way relationship.", "edge", id, "implementation");
+                    add(result, "programOutputsUnsupported", "error", "A two-way relationship gives one output, which reaches both ends; give a program with several outputs a one-way relationship.", "edge", id, "implementation")
+                        .arguments.variant("bidirectional");
                 }
                 std::set<std::string> outputKeys;
                 for (const auto& outputItem : *outputs) {
@@ -1329,7 +1445,8 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                     single.add_child("output", outputItem.second);
                     validateProviderOutput(result, single, stateIds, sourceNode, targetNode, id);
                     if (!outputKeys.insert(value(outputItem.second, "key")).second) {
-                        add(result, "providerOutputKeyDuplicate", "error", "Provider output key \"" + value(outputItem.second, "key") + "\" is duplicated.", "edge", id, "implementation");
+                        add(result, "providerOutputKeyDuplicate", "error", "Provider output key \"" + value(outputItem.second, "key") + "\" is duplicated.", "edge", id, "implementation")
+                            .arguments.text("key", value(outputItem.second, "key"));
                     }
                     countEdgeContribution(value(outputItem.second, "role"), value(outputItem.second, "stateId"));
                 }
@@ -1342,13 +1459,16 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
         if (const auto bindings = edge.get_child_optional("equationModel.bindings")) for (const auto& bindingEntry : *bindings) {
             const auto& binding = bindingEntry.second;
             if (value(binding, "kind") == "parameter") {
-                if (!parameterIds.contains(value(binding, "parameterId"))) add(result, "edgeBindingMissing", "error", "Equation binding references a missing parameter.", "edge", id, "equation");
+                if (!parameterIds.contains(value(binding, "parameterId"))) {
+                    add(result, "edgeBindingMissing", "error", "Equation binding references a missing parameter.", "edge", id, "equation").arguments.variant("parameter");
+                }
             } else if (value(binding, "kind") == "time") {
                 // Simulation time -- always available, nothing to resolve.
             } else {
                 const auto bindingNode = value(binding, "nodeId");
                 if ((bindingNode != sourceNode && bindingNode != targetNode) || !stateIds[bindingNode].contains(value(binding, "stateId"))) {
-                    add(result, "edgeBindingMissing", "error", "Equation binding references a missing endpoint state.", "edge", id, "equation");
+                    add(result, "edgeBindingMissing", "error", "Equation binding references a missing endpoint state.", "edge", id, "equation")
+                        .arguments.variant("endpointState");
                 }
             }
         }
@@ -1362,50 +1482,45 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                 for (const auto& binding : *bindings) executableSymbols.insert(value(binding.second, "symbol"));
             }
             // Named by its LaTeX, as the equation's own diagnostics in the app say what of it could not be read.
-            if (!hasMathJson(mathJson, executableSymbols)) errors.push_back("Equation requires a valid executable expression: " + latex + " could not be read.");
+            if (!hasMathJson(mathJson, executableSymbols)) errors.push_back({"Equation requires a valid executable expression: " + latex + " could not be read.", "unreadable", latex});
             else validateMathJson(*mathJson, executableSymbols, errors);
             if (!errors.empty()) {
                 std::ostringstream message;
-                for (std::size_t index = 0; index < errors.size(); ++index) message << (index ? " " : "") << errors[index];
-                add(result, "edgeEquationInvalid", "error", message.str(), "edge", id, "equation");
+                for (std::size_t index = 0; index < errors.size(); ++index) message << (index ? " " : "") << errors[index].message;
+                problemArguments(add(result, "edgeEquationInvalid", "error", message.str(), "edge", id, "equation").arguments, errors);
             }
         }
         const auto outputState = value(edge, "equationModel.output.stateId");
         if (!outputState.empty()) {
             const auto role = value(edge, "equationModel.output.role");
-            if (role != "source" && role != "target") add(result, "edgeOutputMissing", "error", "Equation output role must be source or target.", "edge", id, "output");
+            if (role != "source" && role != "target") add(result, "edgeOutputMissing", "error", "Equation output role must be source or target.", "edge", id, "output").arguments.variant("role");
             const auto& candidates = role == "source" ? stateIds[sourceNode] : stateIds[targetNode];
-            if (!candidates.contains(outputState)) add(result, "edgeOutputMissing", "error", "Choose an existing state updated by this equation.", "edge", id, "output");
+            if (!candidates.contains(outputState)) {
+                add(result, "edgeOutputMissing", "error", "Choose an existing state updated by this equation.", "edge", id, "output").arguments.variant("existingState");
+            }
             countEdgeContribution(role, outputState);
         } else if (targetState.empty()) {
-            add(result, "edgeOutputMissing", "error", "Choose the state updated by this equation.", "edge", id, "output");
+            add(result, "edgeOutputMissing", "error", "Choose the state updated by this equation.", "edge", id, "output").arguments.variant("chooseState");
         }
     }
     // What a state is against what reaches it (docs/proposals/ratesAndUpdates.md). A state is an Update when it says so,
     // or, saying nothing, when a setsValue source term or a relationship's several equations set it; what sets an Update
     // is summed. A program's setsValue output is the program's alone: it reports where the program got to.
-    const auto label = [&](const std::string& stateId) { return stateLabels.contains(stateId) ? stateLabels.at(stateId) : stateId; };
+    const auto labelText = [&](const std::string& stateId) { return stateLabels.contains(stateId) ? stateLabels.at(stateId) : stateId; };
+    const auto label = [&](const std::string& stateId) { return NamedPart{"state", stateId, labelText(stateId)}; };
     const auto owner = [&](const std::string& stateId) { return stateOwners.contains(stateId) ? stateOwners.at(stateId) : std::string{}; };
-    // "A", "A and B", "A, B and C", "A, B, C and 2 others".
-    const auto list = [](const std::vector<std::string>& names) {
-        std::string text;
-        const std::size_t shown = std::min<std::size_t>(names.size(), 3);
-        for (std::size_t index = 0; index < shown; ++index) {
-            if (index) text += index + 1 == shown && shown == names.size() ? " and " : ", ";
-            text += names[index];
-        }
-        if (shown < names.size()) text += " and " + std::to_string(names.size() - shown) + (names.size() - shown == 1 ? " other" : " others");
-        return text;
-    };
+    const auto list = listText;
     std::set<std::string> checked;
     for (const auto* setters : {&termValueStateIds, &relationshipStateIds, &programValueStateIds}) {
         for (const auto& stateId : *setters) {
             if (declaredKind(stateId) != "rate" || !checked.insert(stateId).second) continue;
             const auto& setBy = valueSources[stateId];
             const auto who = setBy.empty() ? std::string("something") : list(setBy);
-            add(result, "valueIntoRateState", "error", label(stateId) + " is a rate: it changes by what is added to it over each step. "
+            auto& issue = add(result, "valueIntoRateState", "error", labelText(stateId) + " is a rate: it changes by what is added to it over each step. "
                 "But " + who + (setBy.size() == 1 ? " sets" : " set") + " its value. Make it an update, so its value is set after "
                 "each step, or make " + (setBy.size() == 1 ? "that" : "those") + " add a rate instead.", "node", owner(stateId), "states");
+            issue.arguments.entity("state", "state", stateId, labelText(stateId));
+            listArguments(issue.arguments, "setters", setBy);
         }
     }
     std::set<std::string> updates(termValueStateIds.begin(), termValueStateIds.end());
@@ -1422,10 +1537,13 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
             const auto why = declaredKind(stateId) == "update" || setBy.empty() ? std::string(": its value is set after each step")
                 : std::string(", because ") + list(setBy) + (setBy.size() == 1 ? " sets" : " set") + " its value after each step";
             const auto who = addedBy.empty() ? std::string("something") : list(addedBy);
-            add(result, "rateIntoUpdateState", "error", label(stateId) + " is an update" + why + ". But " + who +
+            auto& issue = add(result, "rateIntoUpdateState", "error", labelText(stateId) + " is an update" + why + ". But " + who +
                 (addedBy.size() == 1 ? " adds" : " add") + " a rate to it, and an update has no rate to add to. Make " +
                 (addedBy.size() == 1 ? "that" : "those") + " set a value too, or give the rate to a state that is a rate.",
                 "node", owner(stateId), "states");
+            issue.arguments.entity("state", "state", stateId, labelText(stateId)).variant(declaredKind(stateId) == "update" || setBy.empty() ? "declared" : "setBy");
+            listArguments(issue.arguments, "setters", setBy);
+            listArguments(issue.arguments, "adders", addedBy);
         }
     }
     // The plan compiled here, if any, serves the stability pass below too: compiling a large model takes seconds.
@@ -1439,7 +1557,7 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
         try {
             compiledPlan = std::make_shared<const ExecutionPlan>(compileExecutionPlan(document));
         } catch (const VerletStructureError& error) {
-            add(result, "nodeIntegrationInvalid", "error", error.what(), "node", std::to_string(error.nodeId), "numerics");
+            add(result, "nodeIntegrationInvalid", "error", error.what(), "node", std::to_string(error.nodeId), "numerics").arguments.variant("verletStructure").text("reason", error.what());
         } catch (const std::exception& error) {
             add(result, "modelCompileFailed", "error", error.what(), "model", "");
         }
@@ -1448,7 +1566,8 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
     for (const auto& stateId : programValueStateIds) {
         if (stateContributorCounts[stateId] <= 1 && !relationshipStateIds.contains(stateId)) continue;
         add(result, "setsValueNotSoleContributor", "error",
-            label(stateId) + " is set by its node's program after each step, so nothing else can reach it.", "node", owner(stateId), "states");
+            labelText(stateId) + " is set by its node's program after each step, so nothing else can reach it.", "node", owner(stateId), "states")
+            .arguments.entity("state", "state", stateId, labelText(stateId));
     }
     // Pre-run phase of docs/proposals/numericalStabilityDiagnostics.md: a local, linearized
     // Explicit Euler stability check per node, against the active run configuration's step size.
@@ -1491,7 +1610,8 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                               << ", and Explicit Euler makes an undamped oscillation grow at every step size, however many substeps "
                               << "it has: in the oscillator benchmark its energy grows about nine million-fold over 1024 s. Semi-implicit "
                               << "Euler keeps that energy within 1 %: use semi-implicit for this node (Numerics tab, Integration).";
-                        add(result, "numericsUndampedOscillation", "warning", plain.str(), "node", nodeId, "numerics");
+                        add(result, "numericsUndampedOscillation", "warning", plain.str(), "node", nodeId, "numerics")
+                            .arguments.flag("named", !symbol.empty()).text("symbol", symbol);
                         continue;
                     }
                     if (assessment->unconditionallyUnstable) {
@@ -1510,12 +1630,30 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                     }
                     auto& issue = add(result, "numericsPotentiallyUnstable", "warning", message.str(), "node", nodeId, "numerics");
                     if (resolved) issue.attributedParameter = resolved->location;
+                    // What drives it, when known: a relationship's parameter (its relationship named) or the node's own part's.
+                    issue.arguments.variant(assessment->unconditionallyUnstable ? "nodeGrowsWhateverStep" : "nodeSubsteps")
+                        .number("amplification", assessment->maxAmplificationFactor).flag("named", !symbol.empty()).text("symbol", symbol)
+                        .text("driver", !resolved ? "none" : resolved->location.kind == "edge" ? "relationship" : "ownPart");
+                    if (resolved) {
+                        const auto& parameter = *assessment->dominantParameter;
+                        std::string parameterName;
+                        if (resolved->location.kind == "edge") {
+                            const auto& edge = *entities->edges.at(parameter.sourceId);
+                            parameterName = value(*findParameter(edge, parameter.parameterId), "name");
+                            issue.arguments.entity("relationship", "edge", resolved->location.ownerId, value(edge, "name"));
+                        } else {
+                            parameterName = value(*findParameter(*entities->sourceTerms.at(parameter.sourceId), parameter.parameterId), "name");
+                        }
+                        issue.arguments.entity("parameter", "parameter", resolved->location.parameterId, parameterName);
+                    }
+                    if (assessment->unconditionallyUnstable) issue.arguments.text("method", node.verlet ? "verlet" : "explicitEuler");
+                    else issue.arguments.number("requiredSubsteps", static_cast<double>(*assessment->requiredSubsteps));
                 } else if (assessment->stiffnessRatio && *assessment->stiffnessRatio > 1000) {
                     std::ostringstream message;
                     message << "This node is stable but stiff (fastest/slowest rate ratio " << *assessment->stiffnessRatio
                             << ") -- one state's dynamics are much faster than another's on the same node, forcing a smaller "
                             << "step than the slower dynamics alone would need.";
-                    add(result, "numericsStiffModel", "warning", message.str(), "node", nodeId, "numerics");
+                    add(result, "numericsStiffModel", "warning", message.str(), "node", nodeId, "numerics").arguments.variant("node").number("ratio", *assessment->stiffnessRatio);
                 }
             }
         } catch (const std::exception&) {
@@ -1532,18 +1670,19 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
             if (!compiledPlan) compiledPlan = std::make_shared<const ExecutionPlan>(compileExecutionPlan(document));
             for (const auto& group : compiledPlan->settleGroups) {
                 if (!group.ring) continue;
-                std::vector<std::string> names;
+                std::vector<NamedPart> names;
                 std::string firstState;
                 for (const auto stepIndex : group.steps) {
                     const auto stateId = std::to_string(compiledPlan->stateIds.at(compiledPlan->updateSteps.at(stepIndex).writes));
                     if (firstState.empty()) firstState = stateId;
-                    const auto name = label(stateId);
-                    if (std::find(names.begin(), names.end(), name) == names.end()) names.push_back(name);
+                    note(names, label(stateId));
                 }
-                add(result, "updatesRing", "warning", "These values are set from each other in a ring: " + list(names) + ". Their nodes "
+                auto& issue = add(result, "updatesRing", "warning", "These values are set from each other in a ring: " + list(names) + ". Their nodes "
                     "settle within the step, so each step the ring is worked out again and again until it settles, up to " +
                     std::to_string(group.limit) + " times. If it has no settled value the run carries on and says so. To have the ring "
                     "go round once a step instead, let its nodes update once per step.", "node", owner(firstState), "numerics");
+                listArguments(issue.arguments, "states", names);
+                issue.arguments.number("limit", static_cast<double>(group.limit));
             }
             addNodeProgramRings(result, *compiledPlan, nodesById, label, list);
             // A program that settles gives other numbers on an engine from before it could, which refuses the file only when the file
@@ -1552,18 +1691,21 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
             const bool said = required && std::any_of(required->begin(), required->end(),
                 [](const auto& entry) { return entry.second.template get_value<std::string>() == "settlingNodePrograms"; });
             if (!said) {
-                std::vector<std::string> names;
+                std::vector<NamedPart> names;
                 std::string firstNode;
                 for (const auto& node : compiledPlan->nodes) {
                     if (!node.nodeProvider || !node.nodeProvider->settles) continue;
                     const auto nodeId = std::to_string(node.nodeId);
                     if (firstNode.empty()) firstNode = nodeId;
                     const auto found = nodesById.find(nodeId);
-                    names.push_back(found == nodesById.end() ? std::string("A node") : value(*found->second, "name"));
+                    names.push_back({"node", nodeId, found == nodesById.end() ? std::string("A node") : value(*found->second, "name")});
                 }
-                if (!names.empty()) add(result, "requiresMissing", "warning", "The program of " + list(names) + " settles its values within the "
-                    "step, but the file does not list \"settlingNodePrograms\" in its requires, so a Konjugate from before it was added would run "
-                    "the file with other numbers instead of refusing it. Saving the model here adds it.", "node", firstNode, "numerics");
+                if (!names.empty()) {
+                    auto& issue = add(result, "requiresMissing", "warning", "The program of " + list(names) + " settles its values within the "
+                        "step, but the file does not list \"settlingNodePrograms\" in its requires, so a Konjugate from before it was added would run "
+                        "the file with other numbers instead of refusing it. Saving the model here adds it.", "node", firstNode, "numerics");
+                    listArguments(issue.arguments, "nodes", names);
+                }
             }
         } catch (const std::exception&) {
             // Reported above, or not this check's to report.

@@ -1,6 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 #include "wholeModelIntegration.hpp"
+#include "messageArguments.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -399,7 +400,8 @@ void checkRequiredFeatures(const boost::property_tree::ptree& document) {
     for (const auto& entry : *required) {
         const auto name = entry.second.get_value<std::string>();
         if (!known.contains(name)) {
-            throw std::runtime_error("This model requires \"" + name + "\", which this version of Konjugate does not know; open it in a newer version.");
+            throw CodedError("requiresUnknownFeature", "This model requires \"" + name + "\", which this version of Konjugate does not know; open it in a newer version.",
+                MessageArguments().text("feature", name));
         }
     }
 }

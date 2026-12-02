@@ -2,6 +2,7 @@
 
 #include "validationReport.hpp"
 #include "engineProtocol.pb.h"
+#include "messageArgumentsProtocol.hpp"
 #include <fstream>
 
 namespace konjugate {
@@ -43,6 +44,7 @@ void writeValidationReport(const std::filesystem::path& path, const ValidationRe
             attributed->set_owner_id(item.attributedParameter->ownerId);
             attributed->set_parameter_id(item.attributedParameter->parameterId);
         }
+        writeMessageArguments(item.arguments, entry->mutable_arguments());
     }
     atomicWrite(path, message.SerializeAsString());
 }

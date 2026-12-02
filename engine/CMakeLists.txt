@@ -158,6 +158,7 @@ add_executable(konjugateEngine
     src/fmiImport.cpp
     src/programUnits.cpp
     src/providerRuntime.cpp
+    src/runFailureCodes.cpp
     src/duringRunStabilityMonitor.cpp
     src/resultWriter.cpp
     src/simulationRunner.cpp
@@ -303,6 +304,7 @@ if(BUILD_TESTING)
         src/cppToolchain.cpp
         src/programUnits.cpp
         src/providerRuntime.cpp
+        src/runFailureCodes.cpp
         src/childProcess.cpp
     )
     target_include_directories(relationshipProviderTests PRIVATE include ${BOOST_INCLUDE_DIR} "${CMAKE_CURRENT_BINARY_DIR}")
@@ -395,6 +397,7 @@ if(BUILD_TESTING)
         src/cppToolchain.cpp
         src/programUnits.cpp
         src/providerRuntime.cpp
+        src/runFailureCodes.cpp
         src/childProcess.cpp
     )
     target_include_directories(nodeProviderRuntimeTests PRIVATE include ${BOOST_INCLUDE_DIR} "${CMAKE_CURRENT_BINARY_DIR}")
@@ -501,6 +504,7 @@ if(BUILD_TESTING)
         tests/reportProtocolTests.cpp
         src/causalInferenceReport.cpp
         src/validationReport.cpp
+        src/runFailureCodes.cpp
         ${PROTOCOL_SOURCES}
         ${PROTOCOL_HEADERS}
     )
@@ -538,6 +542,7 @@ if(BUILD_TESTING)
         src/cppToolchain.cpp
         src/programUnits.cpp
         src/providerRuntime.cpp
+        src/runFailureCodes.cpp
         src/duringRunStabilityMonitor.cpp
         src/resultWriter.cpp
         src/simulationRunner.cpp
@@ -576,6 +581,7 @@ if(BUILD_TESTING)
         src/cppToolchain.cpp
         src/programUnits.cpp
         src/providerRuntime.cpp
+        src/runFailureCodes.cpp
         src/childProcess.cpp
     )
     target_include_directories(providerBatchingBenchmark PRIVATE include ${BOOST_INCLUDE_DIR} "${CMAKE_CURRENT_BINARY_DIR}")

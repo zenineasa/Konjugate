@@ -3,6 +3,7 @@
 #pragma once
 
 #include "executionPlan.hpp"
+#include "messageArguments.hpp"
 #include <cstddef>
 #include <string>
 #include <unordered_map>
@@ -26,6 +27,8 @@ struct DuringRunStabilityFinding {
     std::string code;
     std::string message;
     double globalTime = 0;
+    // The values `message` puts into its sentence, for the app to say it in the person's language.
+    MessageArguments arguments;
 };
 
 // During-run phase of docs/proposals/numericalStabilityDiagnostics.md: growth tracking (Tier 1,

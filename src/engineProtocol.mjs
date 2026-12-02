@@ -675,18 +675,33 @@ export function decodeSampleBatchPayload(buffer, stateIds) {
     });
 }
 
+// A value an engine message puts into its sentence (MessageArgument in protocol/engineProtocol.proto), as the report decoder
+// (src/reportProtocol.mjs) gives it: { name, number } or { name, text }, with entityKind and entityId for a part of the model.
+export function decodedMessageArgument(buffer) {
+    const argument = { name: '' };
+    for (const item of fields(buffer)) {
+        if (item.number === 1 && item.wireType === 2) argument.name = decodeUtf8(item.value);
+        else if (item.number === 2 && item.wireType === 1) argument.number = readDoubleLE(item.value);
+        else if (item.number === 3 && item.wireType === 2) argument.text = decodeUtf8(item.value);
+        else if (item.number === 4 && item.wireType === 2) argument.entityKind = decodeUtf8(item.value);
+        else if (item.number === 5 && item.wireType === 2) argument.entityId = decodeUtf8(item.value);
+    }
+    return argument;
+}
+
 function decodedStabilityFinding(buffer) {
     // docs/proposals/numericalStabilityDiagnostics.md's during-run phase -- a real
     // protobuf field (StabilityFindingReport), not JSON, for the same reason the one-shot
     // report messages moved off hand-written JSON: doubles like globalTime natively
     // survive Infinity/NaN in protobuf, where a hand-rolled JSON string would not.
-    const finding = { nodeId: 0, stateId: 0, code: '', message: '', globalTime: 0 };
+    const finding = { nodeId: 0, stateId: 0, code: '', message: '', globalTime: 0, arguments: [] };
     for (const item of fields(buffer)) {
         if (item.number === 1 && item.wireType === 0) finding.nodeId = item.value;
         else if (item.number === 2 && item.wireType === 0) finding.stateId = item.value;
         else if (item.number === 3 && item.wireType === 2) finding.code = decodeUtf8(item.value);
         else if (item.number === 4 && item.wireType === 2) finding.message = decodeUtf8(item.value);
         else if (item.number === 5 && item.wireType === 1) finding.globalTime = readDoubleLE(item.value);
+        else if (item.number === 6 && item.wireType === 2) finding.arguments.push(decodedMessageArgument(item.value));
     }
     return finding;
 }
@@ -908,6 +923,15 @@ export function decodeEngineEvent(buffer) {
                 }
             }
             event.sessionInfo = { algebraicStateIds, features };
+        } else if (field.number === 7 && field.wireType === 2) {
+            // Why the run stopped (RunFailure): its code and values, besides the English stderr says.
+            const runFailure = { code: '', message: '', arguments: [] };
+            for (const item of fields(field.value)) {
+                if (item.number === 1 && item.wireType === 2) runFailure.code = decodeUtf8(item.value);
+                else if (item.number === 2 && item.wireType === 2) runFailure.message = decodeUtf8(item.value);
+                else if (item.number === 3 && item.wireType === 2) runFailure.arguments.push(decodedMessageArgument(item.value));
+            }
+            event.runFailure = runFailure;
         }
     }
     if (event.protocolVersion !== 1) throw new Error(`Unsupported engine protocol version ${event.protocolVersion}.`);

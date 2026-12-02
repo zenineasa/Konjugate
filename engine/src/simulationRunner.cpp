@@ -4,6 +4,7 @@
 #include "engineProtocol.pb.h"
 #include "dependencyGraph.hpp"
 #include "duringRunStabilityMonitor.hpp"
+#include "messageArgumentsProtocol.hpp"
 #include "executionBackend.hpp"
 #include "executionPlan.hpp"
 #include "partitionPlan.hpp"
@@ -2239,6 +2240,7 @@ protocol::ResultFile Simulation::resultHeader(const std::string& lifecycle, doub
         report->set_code(finding.code);
         report->set_message(finding.message);
         report->set_global_time(finding.globalTime);
+        writeMessageArguments(finding.arguments, report->mutable_arguments());
     }
     return result;
 }
@@ -2722,6 +2724,7 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
             finding.code = "eventsChattering";
             finding.globalTime = currentTime;
             std::ostringstream message;
+            finding.arguments.number("changes", static_cast<double>(switching->limit)).number("time", currentTime);
             message << "Switching conditions changed " << switching->limit << " times within one step starting at " << currentTime
                     << " s, so the rest of that step read them as they stood at each internal step's start instead of locating each change. "
                     << "A condition that switches back and forth this fast (a diode or friction at zero, a threshold without hysteresis) "
@@ -2861,6 +2864,12 @@ void Simulation::updateStates(double time, bool afterStep, double stepSize) {
         }
         std::string names;
         const std::size_t shown = std::min<std::size_t>(ringStates.size(), 6);
+        // Its arguments as its sentence: the states it names (at most six) and how many, the sweeps, the largest change and where, the steps.
+        MessageArguments arguments;
+        for (std::size_t index = 0; index < shown; ++index) arguments.entity("states", "state", std::to_string(ringStates[index]), label(ringStates[index]));
+        arguments.number("statesCount", static_cast<double>(ringStates.size())).number("sweeps", static_cast<double>(group.limit))
+            .number("change", kept.largestChange).entity("changedState", "state", std::to_string(kept.largestState), label(kept.largestState))
+            .number("steps", static_cast<double>(kept.times));
         for (std::size_t index = 0; index < shown; ++index) {
             if (index) names += index + 1 == shown && shown == ringStates.size() ? " and " : ", ";
             names += label(ringStates[index]);
@@ -2873,6 +2882,7 @@ void Simulation::updateStates(double time, bool afterStep, double stepSize) {
                 << "sweep's values. The ring may have no settled value; if it settles slowly, give its nodes more sweeps, or let them "
                 << "update once per step, so the ring goes round once a step.";
         stabilityFindings.at(kept.finding).message = message.str();
+        stabilityFindings.at(kept.finding).arguments = std::move(arguments);
     }
 }
 

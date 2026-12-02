@@ -22,7 +22,7 @@ konjugate fit model.kjt measured.csv --report report.json [--backend nlopt-bobyq
 konjugate session model.kjt --configuration session.json
 ```
 
-Reports are written atomically. Machine consumers should always provide `--report`; concise human output may be added later.
+Reports are written atomically. Machine consumers should always provide `--report`; concise human output may be added later. Every message the engine writes is English; a validation issue, a stability finding and, on the event stream, a run's failure (`runFailure`, sent before `ENGINE_FAILURE: message` on stderr) also carry the values their sentence holds, for the app to say them in the person's language ([Engine messages](proposals/i18n.md#engine-messages)).
 
 The engine binary reads a project in container version 1 only. A project that keeps files of its own, an imported FMU's archive above all ([FMU import](proposals/fmuImportWorkflow.md), stage 8), is container version 2, which the binary refuses with `UNSUPPORTED_VERSION`; the binary also knows nothing of FMUs, whose nodes the app turns into programs the engine runs (`src/fmiResolver.mjs`) before a document reaches it. Run such a project with the app's `--cli` (below), which reads the attachments, installs the FMUs and resolves them as the app does when it opens the project.
 

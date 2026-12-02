@@ -11,6 +11,7 @@
 
 #include "causalInferenceReport.hpp"
 #include "engineProtocol.pb.h"
+#include "runFailureCodes.hpp"
 #include "validationReport.hpp"
 #include <cmath>
 #include <cstdint>
@@ -94,6 +95,7 @@ void writeValidationReportRoundTripsIssuesAndSummary() {
     issue.severity = "error";
     issue.message = "The state symbol must be lower-camel-case.";
     issue.location = {"node", "42", "states"};
+    issue.arguments.variant("shared").number("limit", 12).entity("state", "state", "7", "Tank · Level");
     result.issues.push_back(issue);
 
     const auto scratchPath = std::filesystem::temp_directory_path() / "konjugateValidationReportTest.bin";
@@ -111,6 +113,49 @@ void writeValidationReportRoundTripsIssuesAndSummary() {
     require(issueOut.code() == "stateSymbolInvalid" && issueOut.severity() == "error", "Expected the issue's code/severity to round-trip.");
     require(issueOut.location().kind() == "node" && issueOut.location().entity_id() == "42" && issueOut.location().field() == "states",
         "Expected the issue's location to round-trip.");
+    // The values its sentence holds, for the app to say it in the person's language: a text, a number and a part of the model.
+    require(issueOut.arguments_size() == 3, "Expected the issue's three arguments to round-trip.");
+    require(issueOut.arguments(0).name() == "variant" && issueOut.arguments(0).has_text() && issueOut.arguments(0).text() == "shared" &&
+        issueOut.arguments(0).entity_kind().empty(), "Expected a text argument to round-trip.");
+    require(issueOut.arguments(1).name() == "limit" && issueOut.arguments(1).has_number() && issueOut.arguments(1).number() == 12,
+        "Expected a number argument to round-trip.");
+    require(issueOut.arguments(2).name() == "state" && issueOut.arguments(2).text() == "Tank · Level" && issueOut.arguments(2).entity_kind() == "state" &&
+        issueOut.arguments(2).entity_id() == "7", "Expected an entity argument to round-trip with its kind, id and name.");
+}
+
+// What an FMU's host wrote when it refused a call (refused() in fmiImportedNode.hpp) reads back as its values; anything else is a reason.
+std::string argumentText(const konjugate::MessageArguments& arguments, const std::string& name) {
+    for (const auto& argument : arguments.items) if (argument.name == name) return argument.number ? std::to_string(*argument.number) : argument.text;
+    return "(none)";
+}
+
+void nodeProgramErrorReadsAnFmuRefusal() {
+    const auto setting = konjugate::nodeProgramError("nodeProgramFailed", "A node program failed: ",
+        "The FMU 'Feedthrough' refused fmi3SetInt64 (setting 'Enumeration_input') at t = 0.5: logStatusError: 0 is not a legal value.");
+    require(setting.code() == "fmuRefused", "Expected an FMU's refusal to be told apart.");
+    require(std::string(setting.what()) == "A node program failed: The FMU 'Feedthrough' refused fmi3SetInt64 (setting 'Enumeration_input') at t = 0.5: "
+        "logStatusError: 0 is not a legal value.", "Expected the English to stay as it was.");
+    const auto& arguments = setting.arguments();
+    require(argumentText(arguments, "model") == "Feedthrough" && argumentText(arguments, "call") == "fmi3SetInt64" &&
+        argumentText(arguments, "fatal") == "false" && argumentText(arguments, "doing") == "setting" &&
+        argumentText(arguments, "variable") == "Enumeration_input" && argumentText(arguments, "timed") == "true" &&
+        argumentText(arguments, "time") == "0.500000" && argumentText(arguments, "said") == "true" &&
+        argumentText(arguments, "reason") == "logStatusError: 0 is not a legal value.", "Expected the refusal's values.");
+
+    const auto step = konjugate::nodeProgramError("nodeProgramFailed", "", "The FMU 'Heater' refused fmi2DoStep (a step of 0.1) at t = 3.2: it gave no reason.");
+    require(argumentText(step.arguments(), "doing") == "step" && argumentText(step.arguments(), "step") == "0.100000" &&
+        argumentText(step.arguments(), "said") == "false" && argumentText(step.arguments(), "reason").empty(), "Expected a step's length and no reason.");
+
+    const auto fatal = konjugate::nodeProgramError("nodeProgramCouldNotStart", "", "The FMU 'Plant' failed fatally in fmi2Instantiate: it gave no reason.");
+    require(argumentText(fatal.arguments(), "fatal") == "true" && argumentText(fatal.arguments(), "doing") == "none" &&
+        argumentText(fatal.arguments(), "timed") == "false" && argumentText(fatal.arguments(), "time") == "(none)", "Expected a fatal call at no time.");
+
+    const auto other = konjugate::nodeProgramError("nodeProgramFailed", "A node program failed: ", "division by zero");
+    require(other.code() == "nodeProgramFailed" && argumentText(other.arguments(), "reason") == "division by zero",
+        "Expected another program's failure to keep its code and say its reason.");
+    const auto named = konjugate::withNode(other, "12");
+    require(named.code() == "nodeProgramFailed" && named.arguments().items.back().entityKind == "node" && named.arguments().items.back().entityId == "12" &&
+        std::string(named.what()) == other.what(), "Expected the node to be added and nothing else changed.");
 }
 
 void writeInspectionReportRoundTripsFields() {
@@ -132,6 +177,7 @@ int main() {
     try {
         writeInferenceReportRoundTripsEdgesWithAndWithoutInteractionTerms();
         writeValidationReportRoundTripsIssuesAndSummary();
+        nodeProgramErrorReadsAnFmuRefusal();
         writeInspectionReportRoundTripsFields();
         std::cout << "Report protocol tests passed.\n";
         return 0;

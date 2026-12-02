@@ -7,6 +7,7 @@
 #include "konjugate/providerSharedMemoryChannel.hpp"
 #include "konjugate/providerInProcessAbi.hpp"
 #include "programUnits.hpp"
+#include "runFailureCodes.hpp"
 
 #include <boost/property_tree/json_parser.hpp>
 #include <boost/property_tree/ptree.hpp>
@@ -883,8 +884,7 @@ public:
             for (const auto& key : keys) keyPointers.push_back(key.c_str());
             if (!vtable_->initializeInstance(instance_, instanceId, keyPointers.data(),
                                              static_cast<std::uint32_t>(keyPointers.size()))) {
-                throw std::runtime_error("A node program could not start: " +
-                    std::string(vtable_->lastError(instance_)));
+                throw nodeProgramError("nodeProgramCouldNotStart", "A node program could not start: ", vtable_->lastError(instance_));
             }
         }
         pendingInstances_.clear();
@@ -904,8 +904,7 @@ public:
         if (!vtable_->evaluateInstance(instance_, instanceId, simulationTime, stepSize,
                                        inputs.data(), static_cast<std::uint32_t>(inputs.size()),
                                        outValues.data(), static_cast<std::uint32_t>(outValues.size()))) {
-            throw std::runtime_error("A node program failed: " +
-                std::string(vtable_->lastError(instance_)));
+            throw nodeProgramError("nodeProgramFailed", "A node program failed: ", vtable_->lastError(instance_));
         }
         std::vector<std::pair<std::string, double>> results;
         results.reserve(outputKeys_.size());
@@ -922,7 +921,7 @@ public:
         std::int32_t given = 0;
         if (!initialOutputs_(instance_, instanceId, simulationTime, inputs.data(), static_cast<std::uint32_t>(inputs.size()),
                              outValues.data(), static_cast<std::uint32_t>(outValues.size()), &given)) {
-            throw std::runtime_error("A node program failed: " + std::string(vtable_->lastError(instance_)));
+            throw nodeProgramError("nodeProgramFailed", "A node program failed: ", vtable_->lastError(instance_));
         }
         if (!given) return std::nullopt;
         std::vector<std::pair<std::string, double>> results;
@@ -2038,7 +2037,8 @@ public:
             auto& instance = instances_.at(starts[index].instanceId);
             const auto& outcome = outcomes.at(index);
             if (outcome.status) {
-                throw std::runtime_error(description_.name + " on " + instance.owner + " failed in initialize(): " + outcome.message + lineText(outcome.line));
+                throw programFailure(description_.name + " on " + instance.owner + " failed in initialize(): " + outcome.message + lineText(outcome.line),
+                    instance, "initialize", std::nan(""), outcome, nullptr);
             }
             instance.clockPeriod = outcome.clockPeriod;
             if (!(instance.clockPeriod >= 0) || !std::isfinite(instance.clockPeriod)) {
@@ -2125,8 +2125,8 @@ public:
         const auto& outcome = outcomes.at(0);
         if (outcome.status == 3) return std::nullopt;
         if (outcome.status) {
-            throw std::runtime_error(description_.name + " on " + instance.owner + " failed in jacobian() at t = " + formatNumber(time) + " s" +
-                stageText() + ": " + outcome.message + lineText(outcome.line) + inputsText(instance, instance.values));
+            throw programFailure(description_.name + " on " + instance.owner + " failed in jacobian() at t = " + formatNumber(time) + " s" +
+                stageText() + ": " + outcome.message + lineText(outcome.line) + inputsText(instance, instance.values), instance, "jacobian", time, outcome, &instance.values);
         }
         const auto& map = instance.outputs[at];
         const double outputScale = map.identity ? 1.0 : map.scale;
@@ -2165,8 +2165,8 @@ public:
             auto& instance = instances_.at(calls[index].first);
             const auto& outcome = outcomes.at(index);
             if (outcome.status) {
-                throw std::runtime_error(description_.name + " on " + instance.owner + " failed in advance() at t = " + formatNumber(time) + " s: " +
-                    outcome.message + lineText(outcome.line) + inputsText(instance, instance.values));
+                throw programFailure(description_.name + " on " + instance.owner + " failed in advance() at t = " + formatNumber(time) + " s: " +
+                    outcome.message + lineText(outcome.line) + inputsText(instance, instance.values), instance, "advance", time, outcome, &instance.values);
             }
             instance.advanced = true;
         }
@@ -2290,6 +2290,30 @@ private:
         return " (stage " + std::to_string(context.stage) + " of " + std::to_string(context.stages) + ", " + context.method + ")";
     }
 
+    // A program's failure in one of its calls as a CodedError (programFailed): what is English in `message`, as values. `time` is NaN
+    // for a call made at no time (initialize()).
+    CodedError programFailure(const std::string& message, const Instance& instance, const char* call, double time, const ProgramReply& outcome,
+                              const std::vector<double>* values) const {
+        MessageArguments arguments;
+        static const char* const ownerKinds[] = {"nodeProgram", "sourceTerm", "edge"};
+        arguments.text("program", description_.name)
+            .entity("owner", ownerKinds[std::min<std::size_t>(instance.ownerKind, 2)], std::to_string(instance.ownerId), instance.owner)
+            .text("call", call).flag("timed", time == time);
+        if (time == time) arguments.number("time", time);
+        const auto& context = programCallContext();
+        arguments.flag("staged", context.method && context.stage).text("method", context.method ? context.method : "")
+            .number("stage", static_cast<double>(context.stage)).number("stages", static_cast<double>(context.stages))
+            .text("reason", outcome.message).flag("lined", outcome.line != 0).number("line", outcome.line);
+        if (values) {
+            for (std::size_t port = 0; port < description_.inputs.size(); ++port) {
+                const auto& declared = description_.inputs[port];
+                arguments.text("inputs", declared.key + " = " + formatNumber((*values)[port]) + (declared.unit.empty() ? "" : " " + declared.unit));
+            }
+            arguments.number("inputsCount", static_cast<double>(description_.inputs.size()));
+        }
+        return CodedError("programFailed", message, std::move(arguments));
+    }
+
     std::string inputsText(const Instance& instance, const std::vector<double>& values) const {
         std::string text;
         for (std::size_t port = 0; port < description_.inputs.size(); ++port) {
@@ -2350,8 +2374,8 @@ private:
                     lineText(outcome.line) + inputsText(instance, instance.values));
             }
             if (outcome.status) {
-                throw std::runtime_error(who + " failed in evaluate() at t = " + formatNumber(time) + " s" + stageText() + ": " + outcome.message +
-                    lineText(outcome.line) + inputsText(instance, instance.values));
+                throw programFailure(who + " failed in evaluate() at t = " + formatNumber(time) + " s" + stageText() + ": " + outcome.message +
+                    lineText(outcome.line) + inputsText(instance, instance.values), instance, "evaluate", time, outcome, &instance.values);
             }
             std::vector<double> converted;
             converted.reserve(instance.outputs.size());
@@ -2871,7 +2895,11 @@ std::vector<std::pair<std::string, double>> ProviderRuntime::evaluateNode(
     if (instanceIt == taskInstanceIds_.end()) {
         throw std::runtime_error("Computational-node provider task not registered in ProviderRuntime.");
     }
-    return processIt->second->evaluateNode(instanceIt->second, simulationTime, stepSize, inputs);
+    try {
+        return processIt->second->evaluateNode(instanceIt->second, simulationTime, stepSize, inputs);
+    } catch (const CodedError& error) {
+        throw withNode(error, std::to_string(task.nodeId));
+    }
 }
 
 std::optional<std::vector<std::pair<std::string, double>>> ProviderRuntime::initialNodeOutputs(
@@ -2881,7 +2909,11 @@ std::optional<std::vector<std::pair<std::string, double>>> ProviderRuntime::init
     if (processIt == processes_.end() || instanceIt == taskInstanceIds_.end()) {
         throw std::runtime_error("Computational-node provider task not registered in ProviderRuntime.");
     }
-    return processIt->second->initialNodeOutputs(instanceIt->second, simulationTime, inputs);
+    try {
+        return processIt->second->initialNodeOutputs(instanceIt->second, simulationTime, inputs);
+    } catch (const CodedError& error) {
+        throw withNode(error, std::to_string(task.nodeId));
+    }
 }
 
 std::vector<std::byte> ProviderRuntime::requestNodeCheckpoint(const NodeProviderTask& task) {

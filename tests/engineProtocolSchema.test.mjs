@@ -80,6 +80,12 @@ test('events written to the schema are read back field for field', () => {
     assert.deepEqual(event({ stateTable: { states: [{ stateId: 2 }, { stateId: 2 ** 33 }] } }).stateTable, [2, 2 ** 33]);
     assert.deepEqual(event({ sessionInfo: { algebraicStateIds: [3, 300, 2 ** 35], features: ['followState'] } }).sessionInfo, { algebraicStateIds: [3, 300, 2 ** 35], features: ['followState'] }, 'Packed, as proto3 writes it.');
     assert.deepEqual(event({ sessionInfo: {} }).sessionInfo, { algebraicStateIds: [], features: [] }, 'An older engine says nothing of what it can do.');
+    assert.deepEqual(event({ runFailure: { code: 'relationshipNonFinite', message: 'The relationship 12 produced a non-finite value for state 3 at 1.000000 s.', arguments: [
+        { name: 'relationship', text: '', entityKind: 'edge', entityId: '12' }, { name: 'time', number: 1 }
+    ] } }).runFailure, { code: 'relationshipNonFinite', message: 'The relationship 12 produced a non-finite value for state 3 at 1.000000 s.', arguments: [
+        { name: 'relationship', text: '', entityKind: 'edge', entityId: '12' }, { name: 'time', number: 1 }
+    ] }, 'Why a run stopped, with the values its sentence holds.');
+    assert.deepEqual(event({ runFailure: { message: 'Out of memory.' } }).runFailure, { code: '', message: 'Out of memory.', arguments: [] }, 'A failure the engine has no code for.');
     const { providerStates, ...reply } = event({
         sessionReply: { sequence: 41, ok: true, time: 600, values: [20, 5.5], providerStates: [{ nodeId: 8, payload: [1, 2, 3] }], computeNanoseconds: 2 ** 36, checkpointsTaken: 2 }
     }).sessionReply;
@@ -119,7 +125,9 @@ test('a result file is read whole: its samples, checkpoints, stability findings 
         metadata: { solver: 'euler' },
         header: {
             checkpoints: [{ uuid: 'c-1', time: 3, values: [30, 3], solverKind: 'euler', solverVersion: 2, providerStates: [{ nodeId: 8, payload: [1, 2, 3, 4, 5] }] }],
-            stabilityFindings: [{ nodeId: 1, stateId: 2, code: 'oscillation', message: 'It rings.', globalTime: Infinity }],
+            stabilityFindings: [{ nodeId: 1, stateId: 2, code: 'oscillation', message: 'It rings.', globalTime: Infinity, arguments: [
+                { name: 'steps', number: 12 }, { name: 'variant', text: 'grows' }, { name: 'states', text: 'Tank · Level', entityKind: 'state', entityId: '2' }
+            ] }],
             interventions: [
                 { appliedTime: 1, setValue: { parameterId: 20, value: 0.5 } },
                 { appliedTime: 2, schedule: { parameterId: 20, mode: 'PARAMETER_SCHEDULE_MODE_PIECEWISE', samples: [{ time: 0, value: 1 }, { time: 1, value: 2 }] } },
@@ -135,7 +143,9 @@ test('a result file is read whole: its samples, checkpoints, stability findings 
     assert.deepEqual(times(result), [0, 1, 2, 3, 4, 5]);
     assert.deepEqual(result.samples[4].states, [{ stateId: 2, value: 40 }, { stateId: 3, value: 4 }]);
     assert.deepEqual(result.checkpoints, [{ uuid: 'c-1', time: 3, solver: { kind: 'euler', version: 2 }, states: [{ stateId: 2, value: 30 }, { stateId: 3, value: 3 }], providerStates: [{ nodeId: 8, payload: 'AQIDBAU=' }] }]);
-    assert.deepEqual(result.stabilityFindings, [{ nodeId: 1, stateId: 2, code: 'oscillation', message: 'It rings.', globalTime: Infinity }]);
+    assert.deepEqual(result.stabilityFindings, [{ nodeId: 1, stateId: 2, code: 'oscillation', message: 'It rings.', globalTime: Infinity, arguments: [
+        { name: 'steps', number: 12 }, { name: 'variant', text: 'grows' }, { name: 'states', text: 'Tank · Level', entityKind: 'state', entityId: '2' }
+    ] }], 'A finding keeps the values its sentence holds, a part of the model by its kind and id.');
     assert.deepEqual(result.interventions, [
         { time: 1, kind: 'value', parameterId: 20, value: 0.5 },
         { time: 2, kind: 'schedule', parameterId: 20, mode: 'piecewise', startTime: 0, duration: 0, targetValue: 0, baseValue: 0, samples: [{ time: 0, value: 1 }, { time: 1, value: 2 }] },

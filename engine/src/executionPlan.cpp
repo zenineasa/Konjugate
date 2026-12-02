@@ -2,6 +2,7 @@
 
 #include "executionPlan.hpp"
 #include "wholeModelIntegration.hpp"
+#include "messageArguments.hpp"
 #include <algorithm>
 #include <cerrno>
 #include <cstdlib>
@@ -1861,7 +1862,10 @@ namespace {
 
 double finalizeContribution(const ContributionTask& task, double contribution) {
     if (task.negateOutput) contribution = -contribution;
-    if (!std::isfinite(contribution)) throw std::runtime_error("A contribution task produced a non-finite derivative.");
+    if (!std::isfinite(contribution)) {
+        throw CodedError("contributionNonFinite", "A contribution task produced a non-finite derivative.",
+            MessageArguments().entity("source", "part", std::to_string(task.sourceId), "").entity("state", "state", std::to_string(task.outputStateId), ""));
+    }
     return contribution;
 }
 
@@ -1994,7 +1998,10 @@ void evaluateContributionTasksInto(
             }
             // A version 2 program's output into an Update state is read at the update instant (applyProgramUpdates), not here.
             if (found->setsValue && task.programVersion == 2) continue;
-            if (!std::isfinite(outputValue)) throw std::runtime_error("A computational-node provider produced a non-finite value.");
+            if (!std::isfinite(outputValue)) {
+                throw CodedError("nodeProgramNonFinite", "A computational-node provider produced a non-finite value.",
+                    MessageArguments().entity("node", "node", std::to_string(task.nodeId), "").text("output", outputKey));
+            }
             if (found->setsValue) {
                 // A plain replacement, exactly like applyAlgebraicTasks -- see
                 // NodeProviderOutputBinding::setsValue and this function's declaration comment.
@@ -2307,7 +2314,10 @@ bool applyInitialNodeOutputs(const ExecutionPlan& plan, StateValues& states, con
         for (const auto& [key, value] : *outputs) {
             const auto output = std::find_if(task.outputs.begin(), task.outputs.end(), [&](const auto& candidate) { return candidate.key == key; });
             if (output == task.outputs.end() || !output->setsValue) continue;
-            if (!std::isfinite(value)) throw std::runtime_error("A computational-node provider produced a non-finite value.");
+            if (!std::isfinite(value)) {
+                throw CodedError("nodeProgramNonFinite", "A computational-node provider produced a non-finite value.",
+                    MessageArguments().entity("node", "node", std::to_string(task.nodeId), "").text("output", key));
+            }
             states.at(node.stateIndexes.at(output->stateIndex)) = value;
             written = true;
         }
@@ -2729,8 +2739,10 @@ UpdateOutcome applyUpdates(const ExecutionPlan& plan, StateValues& states, const
             for (const auto definition : output.eagerDefinitions) if (done[definition] != 1) reader.workOutOne(definition);
             const auto result = evaluateCompiled(output.expression, output.program, reader);
             if (!std::isfinite(result)) {
-                throw std::runtime_error("The relationship " + std::to_string(relationship.edgeId) + " produced a non-finite value for state " +
-                    std::to_string(output.outputStateId) + " at " + std::to_string(simulationTime) + " s.");
+                throw CodedError("relationshipNonFinite", "The relationship " + std::to_string(relationship.edgeId) + " produced a non-finite value for state " +
+                    std::to_string(output.outputStateId) + " at " + std::to_string(simulationTime) + " s.",
+                    MessageArguments().entity("relationship", "edge", std::to_string(relationship.edgeId), "")
+                        .entity("state", "state", std::to_string(output.outputStateId), "").number("time", simulationTime));
             }
             return result;
         }

@@ -7,6 +7,7 @@
 // build path now calls into this file too.
 
 #include "cppToolchain.hpp"
+#include "messageArguments.hpp"
 
 #include <algorithm>
 #include <array>
@@ -440,7 +441,8 @@ void buildNativeArtifact(const std::filesystem::path& sourcePathArgument, const 
     }
     if (!result.success) {
         std::filesystem::remove(artifactPath);
-        throw std::runtime_error("Failed to compile " + failureContext + ":\n" + result.diagnostics);
+        throw CodedError("programCompileFailed", "Failed to compile " + failureContext + ":\n" + result.diagnostics,
+            MessageArguments().text("what", failureContext).text("diagnostics", result.diagnostics));
     }
 }
 

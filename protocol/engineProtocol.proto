@@ -335,6 +335,22 @@ message ProgramMemory {
     repeated ProgramMemoryField fields = 5;
 }
 
+// A value an engine message puts into its English sentence, sent beside it so the app can say the sentence in the person's
+// language (docs/proposals/i18n.md, Engine messages). The engine stays English: the message is what the CLI and the logs show,
+// and what the app shows for a code or a value it does not know. Several arguments of one name are a list, in their order.
+message MessageArgument {
+    string name = 1;
+    oneof value {
+        double number = 2;
+        string text = 3;
+    }
+    // A part of the model, for the app to name as the person sees it: its kind (node, edge, state, parameter, sharedParameter,
+    // sourceTerm, nodeProgram, runConfiguration, or part: an edge or a source term, which its id tells) and id. `text` is then the
+    // name the English sentence gave it, empty where the sentence gave none.
+    string entity_kind = 4;
+    string entity_id = 5;
+}
+
 // docs/proposals/numericalStabilityDiagnostics.md's during-run phase: node_id/state_id are raw
 // entity ids, not names -- resolving them to something human-readable is a caller (UI) concern,
 // the same way ValidationIssueReport's entity_id is. state_id is 0 ("no state") for a Tier-2
@@ -346,6 +362,7 @@ message StabilityFindingReport {
     string code = 3;
     string message = 4;
     double global_time = 5;
+    repeated MessageArgument arguments = 6;
 }
 
 // A parameter change the engine applied during a run, in the order it applied them: what was asked, and the simulation
@@ -446,7 +463,17 @@ message EngineEvent {
         SampleBatch sample_batch = 4;
         SessionReply session_reply = 5;
         SessionInfo session_info = 6;
+        RunFailure run_failure = 7;
     }
+}
+
+// Why a run stopped, sent as its last event before the engine says the same on stderr (ENGINE_FAILURE: message) and exits: a
+// code and the values its sentence holds, for the app to say it in the person's language. A failure the engine has no code for
+// is sent with an empty code. An app from before this event skips it and reads stderr.
+message RunFailure {
+    string code = 1;
+    string message = 2;
+    repeated MessageArgument arguments = 3;
 }
 
 // What a session says about the model once, when it starts, after its StateTable: the states the model computes from others (a
@@ -491,6 +518,7 @@ message ValidationIssueReport {
     string message = 3;
     IssueLocationReport location = 4;
     IssueAttributedParameterReport attributed_parameter = 5;
+    repeated MessageArgument arguments = 6;
 }
 
 message ValidationSummary {

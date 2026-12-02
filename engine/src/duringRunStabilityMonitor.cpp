@@ -62,7 +62,8 @@ std::vector<DuringRunStabilityFinding> DuringRunStabilityMonitor::observeGlobalS
                 std::ostringstream message;
                 message << "This state has grown for " << trend.consecutiveGrowthSteps
                         << " consecutive global steps -- possible developing instability.";
-                findings.push_back({nodeId, node->stateIds.at(localIndex), "duringRunGrowthTrend", message.str(), globalTime});
+                findings.push_back({nodeId, node->stateIds.at(localIndex), "duringRunGrowthTrend", message.str(), globalTime, {}});
+                findings.back().arguments.number("steps", static_cast<double>(trend.consecutiveGrowthSteps));
             }
         }
 
@@ -87,12 +88,14 @@ std::vector<DuringRunStabilityFinding> DuringRunStabilityMonitor::observeGlobalS
                 // Its own code, so the findings list can offer semi-implicit Euler for the node (docs/proposals/integrators.md, decision 1).
                 message << "This node oscillates without damping, and Explicit Euler is making the oscillation grow (amplification factor "
                         << assessment->maxAmplificationFactor << " per global step). Semi-implicit Euler keeps its energy bounded.";
-                findings.push_back({nodeId, 0, "duringRunUndampedOscillation", message.str(), globalTime});
+                findings.push_back({nodeId, 0, "duringRunUndampedOscillation", message.str(), globalTime, {}});
+                findings.back().arguments.number("amplification", assessment->maxAmplificationFactor);
                 continue;
             }
             message << "This node's growth trend was confirmed by a re-check of its current dynamics: amplification factor "
                     << assessment->maxAmplificationFactor << " > 1 per global step at its current state.";
-            findings.push_back({nodeId, 0, "duringRunPotentiallyUnstable", message.str(), globalTime});
+            findings.push_back({nodeId, 0, "duringRunPotentiallyUnstable", message.str(), globalTime, {}});
+            findings.back().arguments.number("amplification", assessment->maxAmplificationFactor);
         }
     }
 

@@ -7,6 +7,7 @@
 // ({ key, kind: "state", nodeId, stateId }), and a value reaching a component's in port, or any Konjugate state, is a one-way
 // relationship that sets it. No DOM, so `npm test` runs it.
 
+import { t } from './i18n.mjs';
 import { stateKinds } from './ratesAndUpdates.mjs';
 
 const nodeName = (node) => node.title ?? node.name ?? '';
@@ -31,7 +32,7 @@ export function fmuBoxPorts(node, ports, nodes = []) {
             // With no node, it reads one of the FMU node's own states (Connect to…'s "this."), as a drag of its output to its input does.
             const source = binding.nodeId == null ? node : nodes.find((candidate) => candidate.id === binding.nodeId && !candidate.deleted);
             const state = source?.states?.find((candidate) => candidate.id === binding.stateId);
-            reads = { nodeId: binding.nodeId ?? node.id, stateId: binding.stateId, text: source && state ? `${source === node ? 'this' : nodeName(source)}.${state.symbol}` : 'a state no longer there' };
+            reads = { nodeId: binding.nodeId ?? node.id, stateId: binding.stateId, text: source && state ? `${source === node ? 'this' : nodeName(source)}.${state.symbol}` : t('boxPorts.stateGone') };
         } else if (binding?.kind === 'value') {
             reads = { value: Number(binding.value), text: String(binding.value) };
         }
@@ -59,12 +60,12 @@ export function instanceBoxPorts(ports) {
 // its inputs at the start of each step, so a value from an Update arrives a step late.
 export function inputTerminalText(input, { kind, startText = null }) {
     if (kind === 'fmu') {
-        if (!input.reads) return { detail: `the FMU's own start${startText ? ` · ${startText}` : ''}`, tooltip: `${input.name} reads nothing, so it keeps the FMU's own start value. Drag a state or an output here to connect it.` };
-        return { detail: `reads ${input.reads.text}`, tooltip: `${input.name} reads ${input.reads.text}, at the start of each step: one step late. Drag another state here to read that instead.` };
+        if (!input.reads) return { detail: startText ? t('boxPorts.fmuStartAt', { start: startText }) : t('boxPorts.fmuStart'), tooltip: t('boxPorts.fmuReadsNothing', { input: input.name }) };
+        return { detail: t('boxPorts.reads', { source: input.reads.text }), tooltip: t('boxPorts.readsTooltip', { input: input.name, source: input.reads.text }) };
     }
     return input.connected
-        ? { detail: 'connected', tooltip: `${input.name} is set by a relationship from outside.` }
-        : { detail: `nothing connected${startText ? ` · stays at ${startText}` : ''}`, tooltip: `${input.name} has nothing connected, so it stays at its start. Drag an output or a state here to set it.` };
+        ? { detail: t('boxPorts.connected'), tooltip: t('boxPorts.connectedTooltip', { input: input.name }) }
+        : { detail: startText ? t('ports.status.staysAt', { start: startText }) : t('boxPorts.nothingConnected'), tooltip: t('boxPorts.nothingConnectedTooltip', { input: input.name }) };
 }
 
 // A name for a part placed beside others of the same name (an FMU added twice, a component placed twice): its own when free, else
@@ -93,14 +94,13 @@ export function placementBeside({ atX, atScreenX, pixelsPerUnit, drawnRightPx, m
 // terminal }, a node { kind: "node", node }, or null for empty canvas. A drop is never silently dropped (the bug hunt: a drag onto a
 // row hidden under another box's terminal landed on that terminal and did nothing).
 export function boxDropProblem(drag, target) {
-    const dragged = `${drag.box.name}'s ${drag.terminal.name}`;
-    const wanted = drag.role === 'input' ? 'an output, a node or one of its states' : 'an input, a node or one of its states';
-    if (!target) return `Nothing was connected: drop ${dragged} on ${wanted}.`;
+    const dragged = { box: drag.box.name, terminal: drag.terminal.name, role: drag.role === 'input' ? 'input' : 'output' };
+    if (!target) return t('boxPorts.dropNowhere', dragged);
     // As the card's Connect to… does not offer it: a program cannot read a switched-off node.
-    if (target.kind === 'node' && target.node.enabled === false && drag.role === 'input') return `Nothing was connected: ${nodeName(target.node)} is switched off. Switch it on to connect ${dragged} to it.`;
+    if (target.kind === 'node' && target.node.enabled === false && drag.role === 'input') return t('boxPorts.dropOnSwitchedOff', { ...dragged, node: nodeName(target.node) });
     if (target.kind !== 'terminal' || target.role !== drag.role) return '';
-    if (target.box.key === drag.box.key && String(target.terminal.key) === String(drag.terminal.key)) return `Nothing was connected: ${dragged} was let go where it started.`;
-    return `Nothing was connected: ${target.box.name}'s ${target.terminal.name} is an ${drag.role} too. Drop ${dragged} on ${wanted}.`;
+    if (target.box.key === drag.box.key && String(target.terminal.key) === String(drag.terminal.key)) return t('boxPorts.dropWhereStarted', dragged);
+    return t('boxPorts.dropOnSameRole', { ...dragged, targetBox: target.box.name, targetTerminal: target.terminal.name });
 }
 
 // Whether to ask the library again for an FMU's ports, to draw its box's terminals: never once they are known; once at first; and again
@@ -128,15 +128,14 @@ export function fmuInputBinding(inputKey, source, ownNodeId = null) {
 export function settingRefusal(target, nodes, edges) {
     const node = nodes.find((candidate) => candidate.id === target.nodeId);
     const state = node?.states?.find((candidate) => candidate.id === target.stateId);
-    if (!state) return 'That state is no longer there.';
-    if (stateKinds(nodes, edges).get(Number(state.id))?.kind !== 'update') {
-        return `${nodeName(node)}.${state.symbol} is a Rate: a relationship would add to its rate, not set it. Make it an Update on its node's Equations tab to set it from here.`;
-    }
+    if (!state) return t('boxPorts.stateNoLongerThere');
+    if (stateKinds(nodes, edges).get(Number(state.id))?.kind !== 'update') return t('boxPorts.isRate', { state: `${nodeName(node)}.${state.symbol}` });
     const already = edges.find((edge) => !edge.deleted && (() => { const end = endpointOf(edge, 'target'); return end.nodeId === target.nodeId && end.stateId === target.stateId; })());
-    if (already) return `${nodeName(node)}.${state.symbol} is already set by ${describeEdge(already)}: remove that relationship first.`;
+    if (already) return already.title ?? already.name
+        ? t('boxPorts.alreadySet', { state: `${nodeName(node)}.${state.symbol}`, relationship: already.title ?? already.name })
+        : t('boxPorts.alreadySetUnnamed', { state: `${nodeName(node)}.${state.symbol}` });
     return null;
 }
-const describeEdge = (item) => `“${item.title ?? item.name ?? 'a relationship'}”`;
 
 const capitalised = (symbol) => `${symbol.charAt(0).toUpperCase()}${symbol.slice(1)}`;
 

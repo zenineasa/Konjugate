@@ -949,8 +949,8 @@
          and a column grows downward instead of sideways. Each button shows its icon alone and widens
          over the canvas, on its own, while hovered or keyboard-focused, so nothing re-fits as the
          pointer passes. -->
-    <nav id="addonRail" class="addonRail" aria-label="Extensions and add-ons">
-        <button id="extensionsButton" class="toolButton railTool" type="button" aria-label="Manage extensions" aria-haspopup="dialog">
+    <nav id="addonRail" class="addonRail" aria-label="Extensions and add-ons" data-i18n-attr="aria-label:frame.addonRail">
+        <button id="extensionsButton" class="toolButton railTool" type="button" aria-label="Manage extensions" aria-haspopup="dialog" data-i18n-attr="aria-label:frame.extensionsButton">
             <span class="railToolSymbol">
                 <img class="documentActionIcon" src="../../assets/extensions.svg" alt="">
                 <span id="extensionsRestartBadge" class="diagnosticsBadge" hidden></span>
@@ -959,18 +959,18 @@
                      different state that can be showing at the same time. -->
                 <span id="extensionsUpdateBadge" class="diagnosticsBadge extensionsUpdateBadge" hidden></span>
             </span>
-            <span id="extensionsButtonLabel" class="railToolLabel">Extensions</span>
+            <span id="extensionsButtonLabel" class="railToolLabel" data-i18n="frame.extensionsButtonLabel">Extensions</span>
         </button>
         <span class="railSeparator" aria-hidden="true"></span>
         <div id="addonRailButtons" class="addonRailButtons"></div>
         <!-- Tutorials (docs/proposals/tutorials.md): short, checked walkthroughs in the app itself, found in one searchable list. -->
-        <button id="tutorialsButton" class="toolButton railTool" type="button" aria-label="Tutorials" aria-haspopup="dialog">
+        <button id="tutorialsButton" class="toolButton railTool" type="button" aria-label="Tutorials" aria-haspopup="dialog" data-i18n-attr="aria-label:frame.tutorials">
             <span class="railToolSymbol"><svg class="toolSvg" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 4.2C6.6 3.2 4.6 2.8 2.5 3v8.8c2.1-.2 4.1.2 5.5 1.2 1.4-1 3.4-1.4 5.5-1.2V3c-2.1-.2-4.1.2-5.5 1.2z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M8 4.2V13" fill="none" stroke="currentColor" stroke-width="1.2"/></svg></span>
-            <span class="railToolLabel">Tutorials</span>
+            <span class="railToolLabel" data-i18n="frame.tutorials">Tutorials</span>
         </button>
-        <button id="helpFeedbackButton" class="toolButton railTool" type="button" aria-label="Help and feedback" aria-haspopup="dialog">
+        <button id="helpFeedbackButton" class="toolButton railTool" type="button" aria-label="Help and feedback" aria-haspopup="dialog" data-i18n-attr="aria-label:frame.helpFeedbackButton">
             <span class="railToolSymbol"><svg class="toolSvg" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M2.5 3.5h11v7h-5l-3 2.5v-2.5h-3z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M6 6.2h4M6 8.2h2.4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg></span>
-            <span class="railToolLabel">Help &amp; feedback</span>
+            <span class="railToolLabel" data-i18n="frame.helpFeedback">Help &amp; feedback</span>
         </button>
     </nav>
 
@@ -978,10 +978,10 @@
         <div id="webglContainer" class="webglContainer"></div>
         <div id="css2dContainer" class="css2dContainer"></div>
         <div id="selectionRectangle" class="selectionRectangle" aria-hidden="true" hidden></div>
-        <nav id="subsystemBreadcrumb" class="subsystemBreadcrumb" aria-label="Subsystem location" hidden></nav>
+        <nav id="subsystemBreadcrumb" class="subsystemBreadcrumb" aria-label="Subsystem location" hidden data-i18n-attr="aria-label:canvas.subsystemBreadcrumb"></nav>
         <!-- A project with ports is a component (docs/proposals/rootPorts.md): its interface said, its ports edited here, and the ways to use it elsewhere. -->
-        <div id="componentProjectBar" class="endpointPickBanner componentBar" role="status" hidden><span>Component</span><strong id="componentProjectBarText">This is a component, used by other models when placed from a file.</strong><small id="componentProjectBarHint">Its ports are drawn at the sides and edited here, in Ports; it opens and runs on its own, with nothing connected to its in ports.</small><small id="componentProjectBarWarning" class="componentBarWarning"></small><div class="componentBarButtons"><button id="componentProjectPorts" type="button">Ports</button><button id="componentProjectLibrary" type="button" title="Keep this whole model in my library as a component, to place in any model">Save to my library</button><button id="componentProjectPlace" type="button" title="Save it if needed, and place it, linked, in another open model">Place in another model…</button></div></div>
-        <div id="componentLinkBar" class="endpointPickBanner componentBar" role="status" hidden><span>Linked component</span><strong id="componentLinkBarText"></strong><small id="componentLinkBarHint"></small><div class="componentBarButtons"><button id="componentLinkEdit" type="button">Edit component</button><button id="componentLinkUpdate" type="button">Update from file…</button><button id="componentLinkLocate" type="button">Locate…</button><button id="componentLinkKeep" type="button">Keep using the saved copy</button><button id="componentLinkRemove" type="button">Update and remove</button><button id="componentLinkOld" type="button">Keep the old version</button><button id="componentLinkSave" type="button">Save to my library</button><button id="componentLinkDiscard" type="button">Discard changes</button><button id="componentLinkDetach" type="button">Detach</button></div></div>
+        <div id="componentProjectBar" class="endpointPickBanner componentBar" role="status" hidden><span data-i18n="canvas.component.component">Component</span><strong id="componentProjectBarText" data-i18n="canvas.component.componentProjectBarText">This is a component, used by other models when placed from a file.</strong><small id="componentProjectBarHint" data-i18n="canvas.component.componentProjectBarHint">Its ports are drawn at the sides and edited here, in Ports; it opens and runs on its own, with nothing connected to its in ports.</small><small id="componentProjectBarWarning" class="componentBarWarning"></small><div class="componentBarButtons"><button id="componentProjectPorts" type="button" data-i18n="canvas.component.componentProjectPorts">Ports</button><button id="componentProjectLibrary" type="button" title="Keep this whole model in my library as a component, to place in any model" data-i18n="canvas.component.componentProjectLibrary" data-i18n-attr="title:canvas.component.componentProjectLibraryTitle">Save to my library</button><button id="componentProjectPlace" type="button" title="Save it if needed, and place it, linked, in another open model" data-i18n="canvas.component.componentProjectPlace" data-i18n-attr="title:canvas.component.componentProjectPlaceTitle">Place in another model…</button></div></div>
+        <div id="componentLinkBar" class="endpointPickBanner componentBar" role="status" hidden><span data-i18n="canvas.componentLink.linkedComponent">Linked component</span><strong id="componentLinkBarText"></strong><small id="componentLinkBarHint"></small><div class="componentBarButtons"><button id="componentLinkEdit" type="button" data-i18n="canvas.componentLink.componentLinkEdit">Edit component</button><button id="componentLinkUpdate" type="button" data-i18n="canvas.componentLink.componentLinkUpdate">Update from file…</button><button id="componentLinkLocate" type="button" data-i18n="canvas.componentLink.componentLinkLocate">Locate…</button><button id="componentLinkKeep" type="button" data-i18n="canvas.componentLink.componentLinkKeep">Keep using the saved copy</button><button id="componentLinkRemove" type="button" data-i18n="canvas.componentLink.componentLinkRemove">Update and remove</button><button id="componentLinkOld" type="button" data-i18n="canvas.componentLink.componentLinkOld">Keep the old version</button><button id="componentLinkSave" type="button" data-i18n="canvas.component.componentProjectLibrary">Save to my library</button><button id="componentLinkDiscard" type="button" data-i18n="canvas.componentLink.componentLinkDiscard">Discard changes</button><button id="componentLinkDetach" type="button" data-i18n="canvas.componentLink.componentLinkDetach">Detach</button></div></div>
         <!-- Choosing what the twin follows on the canvas (renderer.mjs, startTwinPick): a node clicked offers its states. -->
         <div id="twinPickBanner" class="endpointPickBanner twinPickBanner" role="status" aria-live="polite" hidden>
             <span><strong id="twinPickTitle">Choosing what the twin follows</strong><small>Click a node to choose its states. The model cannot be changed meanwhile.</small></span>
@@ -990,9 +990,9 @@
         </div>
         <div id="twinPickMenu" class="twinPickMenu" role="dialog" aria-label="The node's states" hidden></div>
         <div id="endpointPickBanner" class="endpointPickBanner" role="status" aria-live="polite" hidden>
-            <span><strong id="endpointPickTitle">Choose a node</strong><small id="endpointPickHint">Select a highlighted node on the canvas</small></span>
-            <select id="endpointPickList" aria-label="Choose the node from a list"></select>
-            <button id="cancelEndpointPick" type="button">Cancel <kbd>Esc</kbd></button>
+            <span><strong id="endpointPickTitle" data-i18n="canvas.endpointPick.endpointPickTitle">Choose a node</strong><small id="endpointPickHint" data-i18n="canvas.endpointPick.endpointPickHint">Select a highlighted node on the canvas</small></span>
+            <select id="endpointPickList" aria-label="Choose the node from a list" data-i18n-attr="aria-label:canvas.endpointPick.endpointPickList"></select>
+            <button id="cancelEndpointPick" type="button" data-i18n="common.cancel">Cancel <kbd>Esc</kbd></button>
         </div>
         <aside id="componentLibraryPanel" class="componentLibraryPanel" aria-label="Component library" hidden>
             <header><div><span class="contextKicker">Reusable components</span><strong>Component library</strong></div><button id="closeComponentLibraryPanel" type="button" aria-label="Close component library">×</button></header>
@@ -1095,8 +1095,8 @@
                 <div id="assistantPlanUsage" class="assistantPlanUsage" hidden><label id="assistantModelChoice" class="assistantAccountChoice" hidden>Model <select id="assistantModel" aria-label="Model the assistant asks"></select></label><label id="assistantAccountChoice" class="assistantAccountChoice" hidden>As <select id="assistantAccount" aria-label="Account the assistant asks with"></select></label><span id="assistantAccountNote" class="assistantAccountNote" hidden></span><span id="assistantPlanMeters" class="assistantPlanMeters" aria-label="Your plan's limits"></span></div>
             </form>
         </aside>
-        <aside id="validationPanel" class="validationPanel" aria-label="Model issues" hidden>
-            <header><div><span class="contextKicker">Model validation</span><strong id="validationPanelTitle">No issues</strong></div><button id="closeValidationPanel" type="button" aria-label="Close issues">×</button></header>
+        <aside id="validationPanel" class="validationPanel" aria-label="Model issues" hidden data-i18n-attr="aria-label:canvas.validation.validationPanel">
+            <header><div><span class="contextKicker" data-i18n="canvas.validation.modelValidation">Model validation</span><strong id="validationPanelTitle" data-i18n="canvas.validation.validationPanelTitle">No issues</strong></div><button id="closeValidationPanel" type="button" aria-label="Close issues" data-i18n-attr="aria-label:canvas.validation.closeValidationPanelLabel">×</button></header>
             <div id="validationIssues"></div>
         </aside>
         <!-- An FMU that could not be added, or the web edition's word that FMUs run in the desktop app (stage 4 of
@@ -1136,8 +1136,8 @@
         <template id="relationshipBundleTemplate">
             <div class="bundleLabel" tabindex="0">
                 <header>
-                    <div><strong>Relationships</strong><span>0 relationships</span></div>
-                    <button class="collapseBundle" type="button" title="Keep expanded">＋</button>
+                    <div><strong></strong><span></span></div>
+                    <button class="collapseBundle" type="button" title="Keep expanded" data-i18n-attr="title:canvas.bundle.keepExpanded">＋</button>
                 </header>
             </div>
         </template>
@@ -1677,70 +1677,70 @@
         </div>
 
         <div id="addPalette" class="contextCard addPalette hidden">
-            <span class="contextKicker">Add to model</span>
-            <button data-add-kind="node" type="button"><i class="primitiveIcon">●</i><span><strong>Node</strong><small>States and their equations</small></span><b>›</b></button>
-            <button data-add-kind="edge" type="button"><i class="primitiveIcon edgeIcon">↔</i><span><strong>Relationship</strong><small>Connect two nodes with an equation</small></span><b>›</b></button>
+            <span class="contextKicker" data-i18n="canvas.add.addToModel">Add to model</span>
+            <button data-add-kind="node" type="button"><i class="primitiveIcon">●</i><span><strong data-i18n="canvas.add.node">Node</strong><small data-i18n="canvas.add.statesAndTheirEquations">States and their equations</small></span><b>›</b></button>
+            <button data-add-kind="edge" type="button"><i class="primitiveIcon edgeIcon">↔</i><span><strong data-i18n="canvas.add.relationship">Relationship</strong><small data-i18n="canvas.add.connectTwoNodesWith">Connect two nodes with an equation</small></span><b>›</b></button>
             <!-- Ports at the top level (docs/proposals/rootPorts.md): a small node holding one state, offered outside as the model's own port. -->
-            <button id="addInputPort" type="button"><i class="primitiveIcon">◆</i><span><strong>Input port</strong><small>A signal this model takes from outside</small></span><b>›</b></button>
-            <button id="addOutputPort" type="button"><i class="primitiveIcon">◆</i><span><strong>Output port</strong><small>A signal this model offers outside</small></span><b>›</b></button>
-            <button id="addComponentFromFile" type="button"><i class="primitiveIcon">▤</i><span><strong>Component from file…</strong><small>Place a subsystem saved as a .kjt, or one from any project</small></span><b>›</b></button>
+            <button id="addInputPort" type="button"><i class="primitiveIcon">◆</i><span><strong data-i18n="canvas.add.inputPort">Input port</strong><small data-i18n="canvas.add.aSignalThisModel">A signal this model takes from outside</small></span><b>›</b></button>
+            <button id="addOutputPort" type="button"><i class="primitiveIcon">◆</i><span><strong data-i18n="canvas.add.outputPort">Output port</strong><small data-i18n="canvas.add.aSignalThisModel2">A signal this model offers outside</small></span><b>›</b></button>
+            <button id="addComponentFromFile" type="button"><i class="primitiveIcon">▤</i><span><strong data-i18n="canvas.add.componentFromFile">Component from file…</strong><small data-i18n="canvas.add.placeASubsystemSaved">Place a subsystem saved as a .kjt, or one from any project</small></span><b>›</b></button>
             <!-- An FMU as a node (docs/proposals/fmuImportWorkflow.md, stage 4): one picked here or dropped on the canvas, and the FMUs
                  already in the library below it. In the web edition it says FMUs run in the desktop app. -->
-            <button id="addFmuFromFile" type="button"><i class="primitiveIcon">⧉</i><span><strong>FMU…</strong><small>A model from another tool, or exported from Konjugate, as a node</small></span><b>›</b></button>
+            <button id="addFmuFromFile" type="button"><i class="primitiveIcon">⧉</i><span><strong data-i18n="canvas.add.fmu">FMU…</strong><small data-i18n="canvas.add.aModelFromAnother">A model from another tool, or exported from Konjugate, as a node</small></span><b>›</b></button>
             <div id="addFmuRecent" class="addFmuRecent" hidden></div>
             <hr>
-            <span class="contextKicker">Selection</span>
-            <button data-action="select-all" type="button"><i class="primitiveIcon">▦</i><span><strong>Select all</strong><small>Select every node in the model</small></span><kbd id="selectAllShortcutHint">Ctrl+A</kbd></button>
+            <span class="contextKicker" data-i18n="canvas.add.selection">Selection</span>
+            <button data-action="select-all" type="button"><i class="primitiveIcon">▦</i><span><strong data-i18n="canvas.add.selectAll">Select all</strong><small data-i18n="canvas.add.selectEveryNodeIn">Select every node in the model</small></span><kbd id="selectAllShortcutHint">Ctrl+A</kbd></button>
         </div>
 
         <div id="nodeContextMenu" class="contextCard addPalette hidden">
-            <span class="contextKicker">Node</span>
-            <button id="nodeContextConnect" type="button"><i class="primitiveIcon edgeIcon">↔</i><span><strong>Connect from here</strong><small>Start a new relationship at this node</small></span><b>›</b></button>
-            <button id="nodeContextToggle" type="button"><i class="primitiveIcon">⏻</i><span><strong id="nodeContextToggleLabel">Disable node</strong><small>Keep it saved, drop it from the engine</small></span><b>›</b></button>
-            <button id="nodeContextAddToGroup" type="button" hidden><i class="primitiveIcon edgeIcon">⬡</i><span><strong>Add to relationship group</strong><small>Join the group currently open for editing</small></span><b>›</b></button>
-            <button id="nodeContextDetachFromGroup" type="button" hidden><i class="primitiveIcon edgeIcon">⬡</i><span><strong>Detach from relationship group</strong><small>Its relationships to the group stay, as ordinary ones</small></span><b>›</b></button>
-            <button id="nodeContextOfferPort" type="button" hidden><i class="primitiveIcon">◆</i><span><strong>Offer outside as a port</strong><small id="nodeContextOfferPortHint">In, out, or in and out: one of this model's ports</small></span><b>›</b></button>
-            <div id="nodeContextPortDirections" class="contextChoiceRow" hidden><span>Offer <b id="nodeContextPortState"></b> as</span><button type="button" data-offer-direction="in">In</button><button type="button" data-offer-direction="out">Out</button><button type="button" data-offer-direction="both">In and out</button></div>
-            <button id="nodeContextSaveTemplate" type="button"><i class="primitiveIcon">⊞</i><span><strong>Save to my library</strong><small>Keep the selection as a reusable component</small></span><b>›</b></button>
-            <button id="nodeContextDisableAll" type="button" hidden><i class="primitiveIcon">⏻</i><span><strong>Disable all</strong><small>Disable every selected node</small></span><b>›</b></button>
-            <button id="nodeContextEnableAll" type="button" hidden><i class="primitiveIcon">⏻</i><span><strong>Enable all</strong><small>Enable every selected node</small></span><b>›</b></button>
+            <span class="contextKicker" data-i18n="canvas.add.node">Node</span>
+            <button id="nodeContextConnect" type="button"><i class="primitiveIcon edgeIcon">↔</i><span><strong data-i18n="canvas.nodeMenu.connectFromHere">Connect from here</strong><small data-i18n="canvas.nodeMenu.startANewRelationship">Start a new relationship at this node</small></span><b>›</b></button>
+            <button id="nodeContextToggle" type="button"><i class="primitiveIcon">⏻</i><span><strong id="nodeContextToggleLabel" data-i18n="canvas.nodeMenu.nodeContextToggleLabel">Disable node</strong><small data-i18n="canvas.nodeMenu.keepItSavedDrop">Keep it saved, drop it from the engine</small></span><b>›</b></button>
+            <button id="nodeContextAddToGroup" type="button" hidden><i class="primitiveIcon edgeIcon">⬡</i><span><strong data-i18n="canvas.nodeMenu.addToRelationshipGroup">Add to relationship group</strong><small data-i18n="canvas.nodeMenu.joinTheGroupCurrently">Join the group currently open for editing</small></span><b>›</b></button>
+            <button id="nodeContextDetachFromGroup" type="button" hidden><i class="primitiveIcon edgeIcon">⬡</i><span><strong data-i18n="canvas.nodeMenu.detachFromRelationshipGroup">Detach from relationship group</strong><small data-i18n="canvas.nodeMenu.itsRelationshipsToThe">Its relationships to the group stay, as ordinary ones</small></span><b>›</b></button>
+            <button id="nodeContextOfferPort" type="button" hidden><i class="primitiveIcon">◆</i><span><strong data-i18n="canvas.nodeMenu.offerOutsideAsA">Offer outside as a port</strong><small id="nodeContextOfferPortHint" data-i18n="canvas.nodeMenu.nodeContextOfferPortHint">In, out, or in and out: one of this model's ports</small></span><b>›</b></button>
+            <div id="nodeContextPortDirections" class="contextChoiceRow" hidden><span>Offer <b id="nodeContextPortState"></b> as</span><button type="button" data-offer-direction="in" data-i18n="canvas.nodeMenu.in">In</button><button type="button" data-offer-direction="out" data-i18n="canvas.nodeMenu.out">Out</button><button type="button" data-offer-direction="both" data-i18n="canvas.nodeMenu.inAndOut">In and out</button></div>
+            <button id="nodeContextSaveTemplate" type="button"><i class="primitiveIcon">⊞</i><span><strong data-i18n="canvas.component.componentProjectLibrary">Save to my library</strong><small data-i18n="canvas.nodeMenu.keepTheSelectionAs">Keep the selection as a reusable component</small></span><b>›</b></button>
+            <button id="nodeContextDisableAll" type="button" hidden><i class="primitiveIcon">⏻</i><span><strong data-i18n="canvas.nodeMenu.disableAll">Disable all</strong><small data-i18n="canvas.nodeMenu.disableEverySelectedNode">Disable every selected node</small></span><b>›</b></button>
+            <button id="nodeContextEnableAll" type="button" hidden><i class="primitiveIcon">⏻</i><span><strong data-i18n="canvas.nodeMenu.enableAll">Enable all</strong><small data-i18n="canvas.nodeMenu.enableEverySelectedNode">Enable every selected node</small></span><b>›</b></button>
             <div id="nodeContextMoveTargets"></div>
-            <button id="nodeContextCreateEdgeGroup" type="button" hidden><i class="primitiveIcon edgeIcon">⬡</i><span><strong>Create relationship group</strong><small>One relationship, meshed across the selection</small></span><b>›</b></button>
+            <button id="nodeContextCreateEdgeGroup" type="button" hidden><i class="primitiveIcon edgeIcon">⬡</i><span><strong data-i18n="canvas.nodeMenu.createRelationshipGroup">Create relationship group</strong><small data-i18n="canvas.nodeMenu.oneRelationshipMeshedAcross">One relationship, meshed across the selection</small></span><b>›</b></button>
             <hr>
-            <button id="nodeContextDelete" type="button"><i class="primitiveIcon dangerIcon">✕</i><span><strong id="nodeContextDeleteLabel">Delete node</strong></span><b>›</b></button>
+            <button id="nodeContextDelete" type="button"><i class="primitiveIcon dangerIcon">✕</i><span><strong id="nodeContextDeleteLabel" data-i18n="canvas.nodeMenu.nodeContextDeleteLabel">Delete node</strong></span><b>›</b></button>
         </div>
 
         <!-- A drop on a node of several states, connecting a box's terminal (docs/proposals/rootPorts.md, stage 5): which state. -->
         <div id="boxStateChooser" class="contextCard addPalette hidden">
-            <span class="contextKicker" id="boxStateChooserTitle">Which state?</span>
+            <span class="contextKicker" id="boxStateChooserTitle" data-i18n="canvas.stateChooser.boxStateChooserTitle">Which state?</span>
             <div id="boxStateChooserList"></div>
         </div>
 
         <div id="subsystemContextMenu" class="contextCard addPalette hidden">
-            <span class="contextKicker">Subsystem</span>
-            <button id="subsystemContextOpen" type="button"><i class="primitiveIcon">▤</i><span><strong>Open subsystem</strong><small>Step inside to see and edit what it holds</small></span><b>›</b></button>
-            <button id="subsystemContextRename" type="button"><i class="primitiveIcon">✎</i><span><strong>Rename subsystem</strong><small>Give it a name of its own</small></span><b>›</b></button>
-            <button id="subsystemContextOpenComponent" type="button" hidden><i class="primitiveIcon">↗</i><span><strong>Open in new window</strong><small>Its component file, where it is changed</small></span><b>›</b></button>
-            <button id="subsystemContextSaveFile" type="button"><i class="primitiveIcon">⤓</i><span><strong>Save as component file…</strong><small>A .kjt of its own, linked to this subsystem</small></span><b>›</b></button>
-            <button id="subsystemContextReplaceFmu" type="button"><i class="primitiveIcon">⇄</i><span><strong>Replace with its FMU…</strong><small>An FMU exported from it, connected the same way</small></span><b>›</b></button>
-            <button id="subsystemContextDissolve" type="button"><i class="primitiveIcon">⇲</i><span><strong>Dissolve subsystem</strong><small>Put its contents in the level above, as they are</small></span><b>›</b></button>
+            <span class="contextKicker" data-i18n="canvas.subsystemMenu.subsystem">Subsystem</span>
+            <button id="subsystemContextOpen" type="button"><i class="primitiveIcon">▤</i><span><strong data-i18n="canvas.subsystemMenu.openSubsystem">Open subsystem</strong><small data-i18n="canvas.subsystemMenu.stepInsideToSee">Step inside to see and edit what it holds</small></span><b>›</b></button>
+            <button id="subsystemContextRename" type="button"><i class="primitiveIcon">✎</i><span><strong data-i18n="canvas.subsystemMenu.renameSubsystem">Rename subsystem</strong><small data-i18n="canvas.subsystemMenu.giveItAName">Give it a name of its own</small></span><b>›</b></button>
+            <button id="subsystemContextOpenComponent" type="button" hidden><i class="primitiveIcon">↗</i><span><strong data-i18n="canvas.subsystemMenu.openInNewWindow">Open in new window</strong><small data-i18n="canvas.subsystemMenu.itsComponentFileWhere">Its component file, where it is changed</small></span><b>›</b></button>
+            <button id="subsystemContextSaveFile" type="button"><i class="primitiveIcon">⤓</i><span><strong data-i18n="canvas.subsystemMenu.saveAsComponentFile">Save as component file…</strong><small data-i18n="canvas.subsystemMenu.aKjtOfIts">A .kjt of its own, linked to this subsystem</small></span><b>›</b></button>
+            <button id="subsystemContextReplaceFmu" type="button"><i class="primitiveIcon">⇄</i><span><strong data-i18n="canvas.subsystemMenu.replaceWithItsFmu">Replace with its FMU…</strong><small data-i18n="canvas.subsystemMenu.anFmuExportedFrom">An FMU exported from it, connected the same way</small></span><b>›</b></button>
+            <button id="subsystemContextDissolve" type="button"><i class="primitiveIcon">⇲</i><span><strong data-i18n="canvas.subsystemMenu.dissolveSubsystem">Dissolve subsystem</strong><small data-i18n="canvas.subsystemMenu.putItsContentsIn">Put its contents in the level above, as they are</small></span><b>›</b></button>
             <hr>
-            <button id="subsystemContextDelete" type="button"><i class="primitiveIcon dangerIcon">✕</i><span><strong>Delete subsystem</strong><small>With everything inside it</small></span><b>›</b></button>
+            <button id="subsystemContextDelete" type="button"><i class="primitiveIcon dangerIcon">✕</i><span><strong data-i18n="canvas.subsystemMenu.deleteSubsystem">Delete subsystem</strong><small data-i18n="canvas.subsystemMenu.withEverythingInsideIt">With everything inside it</small></span><b>›</b></button>
         </div>
 
         <div id="edgeContextMenu" class="contextCard addPalette hidden">
-            <span class="contextKicker">Relationship</span>
-            <button id="edgeContextAddWaypoint" type="button"><i class="primitiveIcon edgeIcon">✛</i><span><strong>Add waypoint here</strong><small>Route the relationship around this point</small></span><b>›</b></button>
-            <button id="edgeContextDirection" type="button"><i class="primitiveIcon edgeIcon" id="edgeContextDirectionIcon">⇄</i><span><strong id="edgeContextDirectionLabel">Make it act both ways</strong><small id="edgeContextDirectionHint">The other end gets the same term, negated</small></span><b>›</b></button>
-            <button id="edgeContextToggle" type="button"><i class="primitiveIcon edgeIcon">⏻</i><span><strong id="edgeContextToggleLabel">Disable relationship</strong><small>Keep it saved, drop it from the engine</small></span><b>›</b></button>
-            <button id="edgeContextOpenGroup" type="button" hidden><i class="primitiveIcon edgeIcon">⬡</i><span><strong>Open relationship group</strong><small>Detach a member from its own row in the editor</small></span><b>›</b></button>
+            <span class="contextKicker" data-i18n="canvas.add.relationship">Relationship</span>
+            <button id="edgeContextAddWaypoint" type="button"><i class="primitiveIcon edgeIcon">✛</i><span><strong data-i18n="canvas.edgeMenu.addWaypointHere">Add waypoint here</strong><small data-i18n="canvas.edgeMenu.routeTheRelationshipAround">Route the relationship around this point</small></span><b>›</b></button>
+            <button id="edgeContextDirection" type="button"><i class="primitiveIcon edgeIcon" id="edgeContextDirectionIcon">⇄</i><span><strong id="edgeContextDirectionLabel" data-i18n="canvas.edgeMenu.edgeContextDirectionLabel">Make it act both ways</strong><small id="edgeContextDirectionHint" data-i18n="canvas.edgeMenu.edgeContextDirectionHint">The other end gets the same term, negated</small></span><b>›</b></button>
+            <button id="edgeContextToggle" type="button"><i class="primitiveIcon edgeIcon">⏻</i><span><strong id="edgeContextToggleLabel" data-i18n="canvas.edgeMenu.edgeContextToggleLabel">Disable relationship</strong><small data-i18n="canvas.nodeMenu.keepItSavedDrop">Keep it saved, drop it from the engine</small></span><b>›</b></button>
+            <button id="edgeContextOpenGroup" type="button" hidden><i class="primitiveIcon edgeIcon">⬡</i><span><strong data-i18n="canvas.edgeMenu.openRelationshipGroup">Open relationship group</strong><small data-i18n="canvas.edgeMenu.detachAMemberFrom">Detach a member from its own row in the editor</small></span><b>›</b></button>
             <hr>
-            <button id="edgeContextDelete" type="button"><i class="primitiveIcon dangerIcon">✕</i><span><strong>Delete relationship</strong></span><b>›</b></button>
+            <button id="edgeContextDelete" type="button"><i class="primitiveIcon dangerIcon">✕</i><span><strong data-i18n="canvas.edgeMenu.deleteRelationship">Delete relationship</strong></span><b>›</b></button>
         </div>
 
         <div id="waypointContextMenu" class="contextCard addPalette hidden">
-            <span class="contextKicker">Waypoint</span>
-            <button id="waypointContextRemove" type="button"><i class="primitiveIcon dangerIcon">✕</i><span><strong>Remove waypoint</strong></span><b>›</b></button>
+            <span class="contextKicker" data-i18n="canvas.waypointMenu.waypoint">Waypoint</span>
+            <button id="waypointContextRemove" type="button"><i class="primitiveIcon dangerIcon">✕</i><span><strong data-i18n="canvas.waypointMenu.removeWaypoint">Remove waypoint</strong></span><b>›</b></button>
         </div>
 
         <section id="liveParameterPanel" class="liveParameterPanel" aria-label="Live simulation parameters" hidden>
@@ -1870,43 +1870,43 @@
             </section>
         </div>
         <div id="restoredNotice" class="restoredNotice" role="status" hidden>
-            <span id="restoredNoticeText">Restored your last model.</span>
-            <button id="restoredNoticeStartFresh" type="button">Start fresh</button>
-            <button id="restoredNoticeDismiss" class="restoredNoticeDismiss" type="button" aria-label="Dismiss">×</button>
+            <span id="restoredNoticeText" data-i18n="canvas.restored.restoredNoticeText">Restored your last model.</span>
+            <button id="restoredNoticeStartFresh" type="button" data-i18n="canvas.restored.restoredNoticeStartFresh">Start fresh</button>
+            <button id="restoredNoticeDismiss" class="restoredNoticeDismiss" type="button" aria-label="Dismiss" data-i18n-attr="aria-label:canvas.restored.restoredNoticeDismissLabel">×</button>
         </div>
         <div class="canvasHelp">
-            <span><b>Left click</b> inspect</span><i></i><span><b>Right click</b> actions</span><i></i><span><b>Drag</b> move or orbit</span><i></i><span><b>Shift-drag</b> pan</span><i></i><span><b>Scroll or −/+</b> zoom</span>
+            <span data-i18n="canvas.help.inspect"><b data-i18n="canvas.help.leftClick">Left click</b> inspect</span><i></i><span data-i18n="canvas.help.actions"><b data-i18n="canvas.help.rightClick">Right click</b> actions</span><i></i><span data-i18n="canvas.help.moveOrOrbit"><b data-i18n="canvas.help.drag">Drag</b> move or orbit</span><i></i><span data-i18n="canvas.help.pan"><b data-i18n="canvas.help.shiftDrag">Shift-drag</b> pan</span><i></i><span data-i18n="canvas.help.zoom"><b data-i18n="canvas.help.scrollOr">Scroll or −/+</b> zoom</span>
         </div>
-        <div id="viewCube" class="viewCube" aria-label="3D view cube">
-            <button id="lock2DButton" type="button" aria-pressed="false" aria-label="Lock camera to 2D plane" data-tooltip="Lock to 2D plane"><img src="../../assets/lock2DOpen.svg" alt=""></button>
-            <div class="panPad" aria-label="Camera pan controls">
-                <button class="panUp" data-nav-pan="up" type="button" aria-label="Pan camera up"><span aria-hidden="true"></span></button>
-                <button class="panLeft" data-nav-pan="left" type="button" aria-label="Pan camera left"><span aria-hidden="true"></span></button>
-                <button class="panRight" data-nav-pan="right" type="button" aria-label="Pan camera right"><span aria-hidden="true"></span></button>
-                <button class="panDown" data-nav-pan="down" type="button" aria-label="Pan camera down"><span aria-hidden="true"></span></button>
+        <div id="viewCube" class="viewCube" aria-label="3D view cube" data-i18n-attr="aria-label:canvas.viewCube.viewCube">
+            <button id="lock2DButton" type="button" aria-pressed="false" aria-label="Lock camera to 2D plane" data-tooltip="Lock to 2D plane" data-i18n-attr="aria-label:canvas.viewCube.lock2DButton;data-tooltip:canvas.viewCube.lock2DButtonTooltip"><img src="../../assets/lock2DOpen.svg" alt=""></button>
+            <div class="panPad" aria-label="Camera pan controls" data-i18n-attr="aria-label:canvas.viewCube.cameraPanControls">
+                <button class="panUp" data-nav-pan="up" type="button" aria-label="Pan camera up" data-i18n-attr="aria-label:canvas.viewCube.panCameraUp"><span aria-hidden="true"></span></button>
+                <button class="panLeft" data-nav-pan="left" type="button" aria-label="Pan camera left" data-i18n-attr="aria-label:canvas.viewCube.panCameraLeft"><span aria-hidden="true"></span></button>
+                <button class="panRight" data-nav-pan="right" type="button" aria-label="Pan camera right" data-i18n-attr="aria-label:canvas.viewCube.panCameraRight"><span aria-hidden="true"></span></button>
+                <button class="panDown" data-nav-pan="down" type="button" aria-label="Pan camera down" data-i18n-attr="aria-label:canvas.viewCube.panCameraDown"><span aria-hidden="true"></span></button>
             </div>
             <div class="viewCubeScene">
                 <div id="viewCubeObject" class="viewCubeObject">
-                    <button class="cubeFace cubeFront" data-nav-view="front" type="button">Front</button>
-                    <button class="cubeFace cubeBack" data-nav-view="back" type="button">Back</button>
-                    <button class="cubeFace cubeRight" data-nav-view="right" type="button">Right</button>
-                    <button class="cubeFace cubeLeft" data-nav-view="left" type="button">Left</button>
-                    <button class="cubeFace cubeTop" data-nav-view="top" type="button">Top</button>
-                    <button class="cubeFace cubeBottom" data-nav-view="bottom" type="button">Bottom</button>
-                    <button class="cubeCorner cornerPPP" data-nav-corner="1,1,1" type="button" title="Isometric view"></button>
-                    <button class="cubeCorner cornerPPN" data-nav-corner="1,1,-1" type="button" title="Isometric view"></button>
-                    <button class="cubeCorner cornerPNP" data-nav-corner="1,-1,1" type="button" title="Isometric view"></button>
-                    <button class="cubeCorner cornerPNN" data-nav-corner="1,-1,-1" type="button" title="Isometric view"></button>
-                    <button class="cubeCorner cornerNPP" data-nav-corner="-1,1,1" type="button" title="Isometric view"></button>
-                    <button class="cubeCorner cornerNPN" data-nav-corner="-1,1,-1" type="button" title="Isometric view"></button>
-                    <button class="cubeCorner cornerNNP" data-nav-corner="-1,-1,1" type="button" title="Isometric view"></button>
-                    <button class="cubeCorner cornerNNN" data-nav-corner="-1,-1,-1" type="button" title="Isometric view"></button>
+                    <button class="cubeFace cubeFront" data-nav-view="front" type="button" data-i18n="canvas.viewCube.front">Front</button>
+                    <button class="cubeFace cubeBack" data-nav-view="back" type="button" data-i18n="common.back">Back</button>
+                    <button class="cubeFace cubeRight" data-nav-view="right" type="button" data-i18n="canvas.viewCube.right">Right</button>
+                    <button class="cubeFace cubeLeft" data-nav-view="left" type="button" data-i18n="canvas.viewCube.left">Left</button>
+                    <button class="cubeFace cubeTop" data-nav-view="top" type="button" data-i18n="canvas.viewCube.top">Top</button>
+                    <button class="cubeFace cubeBottom" data-nav-view="bottom" type="button" data-i18n="canvas.viewCube.bottom">Bottom</button>
+                    <button class="cubeCorner cornerPPP" data-nav-corner="1,1,1" type="button" title="Isometric view" data-i18n-attr="title:canvas.viewCube.isometricView"></button>
+                    <button class="cubeCorner cornerPPN" data-nav-corner="1,1,-1" type="button" title="Isometric view" data-i18n-attr="title:canvas.viewCube.isometricView"></button>
+                    <button class="cubeCorner cornerPNP" data-nav-corner="1,-1,1" type="button" title="Isometric view" data-i18n-attr="title:canvas.viewCube.isometricView"></button>
+                    <button class="cubeCorner cornerPNN" data-nav-corner="1,-1,-1" type="button" title="Isometric view" data-i18n-attr="title:canvas.viewCube.isometricView"></button>
+                    <button class="cubeCorner cornerNPP" data-nav-corner="-1,1,1" type="button" title="Isometric view" data-i18n-attr="title:canvas.viewCube.isometricView"></button>
+                    <button class="cubeCorner cornerNPN" data-nav-corner="-1,1,-1" type="button" title="Isometric view" data-i18n-attr="title:canvas.viewCube.isometricView"></button>
+                    <button class="cubeCorner cornerNNP" data-nav-corner="-1,-1,1" type="button" title="Isometric view" data-i18n-attr="title:canvas.viewCube.isometricView"></button>
+                    <button class="cubeCorner cornerNNN" data-nav-corner="-1,-1,-1" type="button" title="Isometric view" data-i18n-attr="title:canvas.viewCube.isometricView"></button>
                 </div>
             </div>
-            <div class="viewNavActions" aria-label="Camera zoom controls">
-                <button data-nav-action="zoomOut" type="button" aria-label="Zoom camera out" data-tooltip="Zoom camera out">−</button>
-                <button class="cubeFit" data-nav-action="fit" type="button" aria-label="Fit visible model" data-tooltip="Fit visible model">⌗ Fit</button>
-                <button data-nav-action="zoomIn" type="button" aria-label="Zoom camera in" data-tooltip="Zoom camera in">＋</button>
+            <div class="viewNavActions" aria-label="Camera zoom controls" data-i18n-attr="aria-label:canvas.viewCube.cameraZoomControls">
+                <button data-nav-action="zoomOut" type="button" aria-label="Zoom camera out" data-tooltip="Zoom camera out" data-i18n-attr="aria-label:canvas.viewCube.zoomCameraOut;data-tooltip:canvas.viewCube.zoomCameraOut">−</button>
+                <button class="cubeFit" data-nav-action="fit" type="button" aria-label="Fit visible model" data-tooltip="Fit visible model" data-i18n="canvas.viewCube.fit" data-i18n-attr="aria-label:canvas.viewCube.fitVisibleModel;data-tooltip:canvas.viewCube.fitVisibleModel">⌗ Fit</button>
+                <button data-nav-action="zoomIn" type="button" aria-label="Zoom camera in" data-tooltip="Zoom camera in" data-i18n-attr="aria-label:canvas.viewCube.zoomCameraIn;data-tooltip:canvas.viewCube.zoomCameraIn">＋</button>
             </div>
         </div>
         <div class="modelStatus"><i></i><span>0 nodes</span><span>0 relationships</span><span>SI units</span></div>

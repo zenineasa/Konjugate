@@ -14653,7 +14653,7 @@ class Heater(Node):
         // Opened without one (a project saved before edge groups had none to write): none is left from the project before.
         const { edgeGroups: _dropped, ...withoutGroups } = { ...empty, nodes: [body(7, 'C')] };
         await evaluate(window, `window.__debugProject.load(${JSON.stringify(withoutGroups)}, 'plain.kjt')`);
-        await waitFor(window, `document.querySelector('.modelStatus')?.textContent.includes('1 nodes')`, 'The second project did not load.');
+        await waitFor(window, `document.querySelector('.modelStatus')?.textContent.includes('1 node')`, 'The second project did not load.');
         assert.deepEqual(await evaluate(window, `window.__debugProject.serialize().edgeGroups`), [], 'The edge group of the project before was kept.');
         await evaluate(window, `window.__debugProject.load(${JSON.stringify(empty)}, 'empty.kjt')`);
     });
@@ -16071,10 +16071,11 @@ class Heater(Node):
         const sameVisit = `window.__debugFirstSteps.offer().then(() => window.__debugFirstSteps.offered())`;
         await firstVisit();
         assert.equal(await isRenderedVisible(window, '#emptyCanvasState section'), true, 'The empty canvas says what to do first.');
-        assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#emptyCanvasState section > div button')].map((button) => button.textContent)`), ['Start the 3-minute tutorial', 'Open an example', 'Remind me later', 'Dismiss']);
+        // Its choices, not the language picker's own buttons beside them.
+        assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#emptyCanvasState section > div button')].filter((button) => !button.closest('#emptyCanvasLanguage')).map((button) => button.textContent)`), ['Start the 3-minute tutorial', 'Open an example', 'Remind me later', 'Dismiss']);
         // Over a model it steps aside, and is back on an empty canvas while it has not been dismissed.
         await evaluate(window, `window.__debugProject.load(${JSON.stringify({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, runConfigurations: [], sharedParameters: [], nodes: [{ id: 1, name: 'Heater', position: [0, 0, 0], sourceTerms: [], appearance: { type: 'primitive', shape: 'box', color: '#888888' }, states: [{ id: 2, name: 'Temperature', symbol: 'temperature', initialValue: 300 }] }], edges: [], subsystems: [], edgeGroups: [] })}, 'one node.kjt')`);
-        await waitFor(window, `document.querySelector('.modelStatus').textContent.includes('1 nodes') && ${cardHidden}`, 'The empty canvas card stayed over a model.');
+        await waitFor(window, `document.querySelector('.modelStatus').textContent.includes('1 node') && ${cardHidden}`, 'The empty canvas card stayed over a model.');
         await clean();
         await waitFor(window, `!${cardHidden}`, 'The first steps were not offered again on an empty canvas before being dismissed.');
         // Remind me later: hidden for this visit (a reload in it too, as session storage outlasts one), offered again on the next.

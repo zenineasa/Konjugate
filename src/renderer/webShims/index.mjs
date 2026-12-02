@@ -65,17 +65,17 @@ document.addEventListener('drop', async (event) => {
 // missing, not carry forward a claim once it's stopped being true.
 const banner = document.createElement('div');
 banner.className = 'webEditionBanner';
-// A phone is shown the short form (the phone block of styles.css), so the first screen is mostly the model.
-banner.innerHTML = '<span><span class="webEditionBannerFull">This is a free, lightweight trial of Konjugate running in your browser. </span>' +
-    '<span class="webEditionBannerShort">Free browser trial. </span>' +
-    '<span class="webEditionBannerDetail">Run here is batch-only (no live progress or mid-run control), and programmable C++ providers, ' +
-    "FMU import/export, and AI-assisted authoring aren't available yet. </span>" +
-    '<span class="webEditionBannerFull">For the full experience, </span><a href="https://github.com/zenineasa/Konjugate/releases/latest" target="_blank" ' +
-    'rel="noopener">download the free desktop app</a><span class="webEditionBannerFull">.</span></span>' +
-    '<button type="button" aria-label="Dismiss">×</button>';
+// A phone is shown the short form (the phone block of styles.css), so the first screen is mostly the model. Its words are
+// put in by src/renderer/startLanguage.mjs, which translates every data-i18n element once the language is loaded, after this.
+banner.innerHTML = '<span><span class="webEditionBannerFull" data-i18n="web.banner.trial"></span>' +
+    '<span class="webEditionBannerShort" data-i18n="web.banner.trialShort"></span>' +
+    '<span class="webEditionBannerDetail" data-i18n="web.banner.missing"></span>' +
+    '<span class="webEditionBannerFull" data-i18n="web.banner.forFull"></span><a href="https://github.com/zenineasa/Konjugate/releases/latest" target="_blank" ' +
+    'rel="noopener" data-i18n="web.banner.download"></a><span class="webEditionBannerFull" data-i18n="web.banner.end"></span></span>' +
+    '<button type="button" data-dismiss data-i18n-attr="aria-label:web.banner.dismiss">×</button>';
 // The offline button lives in the banner while there is one, and in a hidden holder after it is dismissed, so the phone menu (which
 // presses the real button) can still reach it.
-const dismissButton = banner.querySelector('button[aria-label="Dismiss"]');
+const dismissButton = banner.querySelector('button[data-dismiss]');
 const offlineHolder = document.createElement('div');
 offlineHolder.hidden = true;
 document.body.append(offlineHolder);

@@ -2,11 +2,14 @@
 
 // Root ports on the canvas (docs/proposals/rootPorts.md, stage 2): what a project's top-level port terminal says, where it
 // stands, and the node Add › Input port and Add › Output port make for one. No DOM and no three.js, so `npm test` runs it;
-// the canvas turns the positions into terminals drawn as a subsystem's inside view draws its own.
+// the canvas turns the positions into terminals drawn as a subsystem's inside view draws its own. Its words are the app's
+// (src/i18n.mjs).
+
+import { formatList, joinList, t } from './i18n.mjs';
 
 // The mark a terminal carries, as a subsystem's terminals do.
 export function portBadge(direction) {
-    return direction === 'in' ? '→ In' : direction === 'out' ? 'Out →' : '⇄ Both';
+    return direction === 'in' ? t('ports.badge.in') : direction === 'out' ? t('ports.badge.out') : t('ports.badge.both');
 }
 
 // In ports stand on the left of what is shown, out ports and ports both ways on the right.
@@ -16,7 +19,7 @@ export function portSide(direction) {
 
 // How a direction is said in a list: "In", "Out", "In and out".
 export function portDirectionLabel(direction) {
-    return direction === 'in' ? 'In' : direction === 'out' ? 'Out' : 'In and out';
+    return direction === 'in' ? t('ports.direction.in') : direction === 'out' ? t('ports.direction.out') : t('ports.direction.both');
 }
 
 // Whether a port takes a value from outside: an in port, or one both ways.
@@ -27,30 +30,39 @@ export const takesFromOutside = (port) => port.direction !== 'out';
 // With a test signal (stage 6), what it does when run here instead ("nothing connected · run here, set to 21 °C").
 export function rootPortStatus(port, startText, signalText = null) {
     if (!takesFromOutside(port) || port.reached) return '';
-    return signalText ? `nothing connected · run here, ${signalText}` : `nothing connected · stays at ${startText}`;
+    return signalText ? t('ports.status.runHere', { signal: signalText }) : t('ports.status.staysAt', { start: startText });
 }
 
 // What a port's test signal does, in a few words: "set to 21 °C", "follows its schedule" (docs/proposals/rootPorts.md, stage 6).
 export function rootPortSignalText(signal, valueText) {
-    if (signal?.kind === 'constant') return `set to ${valueText(signal.value)}`;
-    if (signal?.kind === 'schedule') return `follows its schedule (${signal.samples.length} sample${signal.samples.length === 1 ? '' : 's'})`;
+    if (signal?.kind === 'constant') return t('ports.signal.setTo', { value: valueText(signal.value) });
+    if (signal?.kind === 'schedule') return t('ports.signal.followsSchedule', { count: signal.samples.length });
     return null;
 }
 
-// A terminal's text: `{ badge, name, detail, tooltip }`. `startText` is the port's start value written with its unit.
-export function rootPortTerminalText(port, { startText, signalText = null }) {
+// The same said of the port in a sentence: "sets it to 21 °C", "follows its schedule (3 samples)".
+export function rootPortSignalSentence(signal, valueText) {
+    if (signal?.kind === 'constant') return t('ports.signal.setsItTo', { value: valueText(signal.value) });
+    if (signal?.kind === 'schedule') return t('ports.signal.followsSchedule', { count: signal.samples.length });
+    return null;
+}
+
+// A terminal's text: `{ badge, name, detail, summary, tooltip }`. `startText` is the port's start value written with its unit;
+// `signalText` and `signalSentence` its test signal's words (rootPortSignalText, rootPortSignalSentence), when it has one.
+export function rootPortTerminalText(port, { startText, signalText = null, signalSentence = signalText }) {
     const status = rootPortStatus(port, startText, signalText);
     const unit = port.unit ? port.unit : '';
     const detail = status || [port.symbol, unit].filter(Boolean).join(' · ');
-    const kind = port.direction === 'in' ? 'Input port' : port.direction === 'out' ? 'Output port' : 'Port both ways';
-    const when = !status ? '' : signalText
-        ? ` When this model runs on its own, nothing is connected to it, and its test signal ${signalText.replace(/^set/, 'sets it')}.`
-        : ` When this model runs on its own, nothing is connected to it, so it stays at ${startText}.`;
+    const offering = { direction: port.direction === 'in' || port.direction === 'out' ? port.direction : 'both', name: port.name, symbol: port.symbol };
+    const sentences = [unit ? t('ports.tooltip.offeringWithUnit', { ...offering, unit }) : t('ports.tooltip.offering', offering)];
+    if (status) sentences.push(signalText ? t('ports.tooltip.whenSignal', { signal: signalSentence }) : t('ports.tooltip.whenStays', { start: startText }));
     return {
         badge: portBadge(port.direction),
         name: port.name,
         detail,
-        tooltip: `${kind} “${port.name}”, offering ${port.symbol}${unit ? ` (${unit})` : ''} outside.${when} Click to see this model's ports; drag to move it.`
+        // The tooltip without its last sentence (what clicking does), for the status line when it is clicked.
+        summary: sentences.join(' '),
+        tooltip: [...sentences, t('ports.tooltip.click')].join(' ')
     };
 }
 
@@ -101,7 +113,7 @@ export function portSymbolFromName(name, direction = 'in') {
 // The node Add › Input port or Output port makes, as a project document's node: one Update state of the port's name and
 // unit starting at 0, at `position`. `ids` gives the node's and the state's ids.
 export function portNodeDocument({ name, unit = '', direction, position, ids, saysKinds = true }) {
-    const title = String(name ?? '').trim() || (direction === 'out' ? 'Output' : 'Input');
+    const title = String(name ?? '').trim() || (direction === 'out' ? t('ports.defaultName.out') : t('ports.defaultName.in'));
     return {
         id: ids.nodeId, name: title, position: [...position], rotation: [0, 0, 0], scale: [1, 1, 1],
         states: [{ id: ids.stateId, name: title, symbol: portSymbolFromName(title, direction), initialValue: 0, unit: String(unit ?? '').trim(), ...(saysKinds ? { kind: 'update' } : {}) }],
@@ -112,35 +124,31 @@ export function portNodeDocument({ name, unit = '', direction, position, ids, sa
 // How many in and out ports a project offers, said for a summary ("2 in, 1 out"; "1 in and out"); '' for none.
 export function portCountText(ports) {
     const count = (direction) => ports.filter((port) => (port.direction ?? 'both') === direction).length;
-    return [[count('in'), 'in'], [count('out'), 'out'], [count('both'), 'in and out']]
-        .filter(([number]) => number > 0).map(([number, label]) => `${number} ${label}`).join(', ');
+    return joinList([['in', count('in')], ['out', count('out')], ['both', count('both')]]
+        .filter(([, number]) => number > 0).map(([direction, number]) => t(`ports.count.${direction}`, { count: number })));
 }
-
-const counted = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
 // The component bar's interface line (docs/proposals/rootPorts.md, Opening a component file): "PID controller is a component:
 // 2 in ports, 1 out port, 3 exposed parameters."
 export function componentInterfaceLine(name, ports, exposedParameters = 0) {
     const count = (direction) => ports.filter((port) => (port.direction ?? 'both') === direction).length;
     const parts = [
-        count('in') ? counted(count('in'), 'in port') : null,
-        count('out') ? counted(count('out'), 'out port') : null,
-        count('both') ? counted(count('both'), 'port in and out', 'ports in and out') : null,
-        exposedParameters ? counted(exposedParameters, 'exposed parameter') : null
+        count('in') ? t('ports.interface.in', { count: count('in') }) : null,
+        count('out') ? t('ports.interface.out', { count: count('out') }) : null,
+        count('both') ? t('ports.interface.both', { count: count('both') }) : null,
+        exposedParameters ? t('ports.interface.parameters', { count: exposedParameters }) : null
     ].filter(Boolean);
-    return `${name} is a component: ${parts.length ? parts.join(', ') : 'no ports yet'}.`;
+    return parts.length ? t('ports.interface.line', { name, parts: joinList(parts) }) : t('ports.interface.none', { name });
 }
-
-const listed = (items) => (items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
 
 // What saving a component file changes for the models that link it, from interfaceChanges' conflicts (ports and parameters
 // removed or changed) and the open projects known to link the file, by name: '' when nothing would be asked.
 export function linkedChangeWarning(conflicts, linkingNames = []) {
     if (!conflicts.length) return '';
-    const removed = conflicts.filter((item) => item.change === 'removed').map((item) => `‘${item.name}’`);
-    const changed = conflicts.filter((item) => item.change !== 'removed').map((item) => `‘${item.name}’`);
-    const about = [removed.length ? `removing ${listed(removed)}` : null, changed.length ? `the change to ${listed(changed)}` : null].filter(Boolean).join(' and ');
-    if (!linkingNames.length) return `Saving changes its interface: models that link this file will be asked about ${about}.`;
-    const who = linkingNames.length === 1 ? `1 open project linked to this file (${linkingNames[0]}) will be asked` : `${linkingNames.length} open projects linked to this file (${listed(linkingNames)}) will be asked`;
-    return `Saving changes its interface: ${who} about ${about}.`;
+    const quoted = (item) => t('common.quoted', { text: item.name });
+    const removed = conflicts.filter((item) => item.change === 'removed').map(quoted);
+    const changed = conflicts.filter((item) => item.change !== 'removed').map(quoted);
+    const about = formatList([removed.length ? t('ports.linked.removing', { names: formatList(removed) }) : null, changed.length ? t('ports.linked.changing', { names: formatList(changed) }) : null].filter(Boolean));
+    if (!linkingNames.length) return t('ports.linked.anyModel', { about });
+    return t('ports.linked.openProjects', { count: linkingNames.length, names: formatList(linkingNames), about });
 }

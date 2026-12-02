@@ -129,7 +129,7 @@ import {
 } from '../components.mjs';
 import { exposeBakedParameters, fmuExportInterface, fmuInterfaceSummary } from '../fmuInterface.mjs';
 import { boxDropProblem, fmuBoxPorts, fmuPortsRetryMs, shouldAskFmuPorts, fmuInputBinding, inputArrowhead, inputTerminalLineEnd, inputTerminalOrder, inputTerminalText, instanceBoxPorts, placementBeside, settingRefusal, settingRelationship } from '../boxPorts.mjs';
-import { componentInterfaceLine, layoutRootPortTerminals, linkedChangeWarning, placedTerminalPositions, portCountText, portDirectionLabel, portNodeDocument, rootPortSignalText, rootPortStatus, rootPortTerminalText, takesFromOutside } from '../rootPortTerminals.mjs';
+import { componentInterfaceLine, layoutRootPortTerminals, linkedChangeWarning, placedTerminalPositions, portCountText, portDirectionLabel, portNodeDocument, rootPortSignalSentence, rootPortSignalText, rootPortStatus, rootPortTerminalText, takesFromOutside } from '../rootPortTerminals.mjs';
 import {
     executionProjectDocument, hydrateSubsystems, normalizeSubsystemName, subsystemBoundaryCrossings, subsystemContents, subsystemDeletion,
     subsystemLocations, subsystemMoveTargets
@@ -159,7 +159,7 @@ import {
     CSS2DRenderer
 } from 'three/addons/renderers/CSS2DRenderer.js';
 import { installNumberFields } from './numberFields.mjs';
-import { formatDate, formatDateTime, formatNumber as localizedNumber, formatTime, t } from '../i18n.mjs';
+import { formatDate, formatDateTime, formatNumber as localizedNumber, formatTime, joinList, t, translateTree } from '../i18n.mjs';
 
 // A comma typed in a number field is a decimal point, in every language (numberFields.mjs).
 installNumberFields(window);
@@ -677,8 +677,8 @@ function updateDocumentTitle() {
 function updateEncryptionControls() {
     const encrypted = Boolean(currentProjectPassword);
     $('#encryptionStatus').hidden = !encrypted;
-    $('#saveEncryptedButton').dataset.tooltip = encrypted ? 'Encryption options…' : 'Save encrypted…';
-    $('#saveEncryptedButton').ariaLabel = encrypted ? 'Encryption options' : 'Save encrypted project';
+    $('#saveEncryptedButton').dataset.tooltip = encrypted ? t('frame.encryptionOptionsTooltip') : t('frame.saveEncryptedButtonTooltip');
+    $('#saveEncryptedButton').ariaLabel = encrypted ? t('frame.encryptionOptions') : t('frame.saveEncryptedButton');
 }
 
 updateDocumentTitle();
@@ -951,12 +951,12 @@ function updateUiZoomControls(factor = window.uiZoom.get()) {
     const largest = factor >= window.uiZoom.limits.maximum;
     $('#zoomOutButton').disabled = smallest;
     $('#zoomInButton').disabled = largest;
-    $('#zoomOutButton').dataset.tooltip = `Zoom interface out · ${percent}%`;
-    $('#zoomInButton').dataset.tooltip = `Zoom interface in · ${percent}%`;
+    $('#zoomOutButton').dataset.tooltip = t('frame.zoomOutTooltip', { zoom: percent / 100 });
+    $('#zoomInButton').dataset.tooltip = t('frame.zoomInTooltip', { zoom: percent / 100 });
     $('#settingsZoomOut').disabled = smallest;
     $('#settingsZoomIn').disabled = largest;
     $('#settingsZoomReset').disabled = percent === 100;
-    $('#settingsZoomValue').textContent = `${percent}%`;
+    $('#settingsZoomValue').textContent = t('frame.zoomPercent', { zoom: percent / 100 });
 }
 
 // Whether the window may go: the code editor asks first whether to apply its unsaved changes, then unsaved work is
@@ -998,8 +998,8 @@ let updateStatus = null;
 function refreshWelcomeButton() {
     const showBadge = Boolean(updateStatus?.badge);
     $('#appUpdateBadge').hidden = !showBadge;
-    $('#welcomeButton').dataset.tooltip = showBadge ? `Konjugate ${updateStatus.latest.version} is available` : `Konjugate · version ${runningVersion}`;
-    $('#welcomeButton').ariaLabel = showBadge ? `Konjugate, version ${updateStatus.latest.version} is available` : 'Konjugate';
+    $('#welcomeButton').dataset.tooltip = showBadge ? t('frame.updateAvailableTooltip', { version: updateStatus.latest.version }) : t('frame.runningVersionTooltip', { version: runningVersion });
+    $('#welcomeButton').ariaLabel = showBadge ? t('frame.updateAvailableLabel', { version: updateStatus.latest.version }) : 'Konjugate';
 }
 window.applicationInfo.get().then(({ version }) => {
     runningVersion = version;
@@ -1461,12 +1461,12 @@ function createSubsystemObject(definition) {
     const wrapper = document.createElement('div');
     wrapper.className = 'subsystem-label';
     // The label lets clicks through to the box behind it, which selects the subsystem; only its Open button steps inside.
-    wrapper.innerHTML = `<div class="subsystemLabel"><strong>${escapeHtml(definition.name)}</strong><span class="subsystemLinkTag" hidden>Linked</span><small>${boundaryPortCountText(liveBoundaryCrossings(definition.id).length)}</small><button class="subsystemOpen" type="button">Open</button></div>`;
+    wrapper.innerHTML = `<div class="subsystemLabel"><strong>${escapeHtml(definition.name)}</strong><span class="subsystemLinkTag" hidden>${escapeHtml(t('canvas.subsystem.linkedTag'))}</span><small>${boundaryPortCountText(liveBoundaryCrossings(definition.id).length)}</small><button class="subsystemOpen" type="button">${escapeHtml(t('canvas.subsystem.open'))}</button></div>`;
     object.userData.summary = $('.subsystemLabel small', wrapper);
     object.userData.linkTag = $('.subsystemLinkTag', wrapper);
     object.userData.nameElement = $('.subsystemLabel strong', wrapper);
     object.userData.labelElement = $('.subsystemLabel', wrapper);
-    $('.subsystemOpen', wrapper).setAttribute('aria-label', `Open ${definition.name}`);
+    $('.subsystemOpen', wrapper).setAttribute('aria-label', t('canvas.subsystem.openNamed', { name: definition.name }));
     $('.subsystemOpen', wrapper).addEventListener('pointerdown', (event) => event.stopPropagation());
     $('.subsystemOpen', wrapper).addEventListener('click', (event) => {
         event.stopPropagation();
@@ -1505,7 +1505,7 @@ function liveBoundaryCrossings(subsystemId) {
 }
 
 function boundaryPortCountText(count) {
-    return `${count} boundary ${count === 1 ? 'port' : 'ports'}`;
+    return t('canvas.subsystem.boundaryPorts', { count });
 }
 
 // Inside a subsystem, each relationship crossing its boundary ends at a terminal at the side of the view standing in for the
@@ -1566,6 +1566,7 @@ function currentRootPorts() {
 const portStartText = (port) => stateValueText(port.startValue, port.unit).text;
 // What a port's test signal does when the project runs on its own, when it has one it can use (stage 6); null otherwise.
 const portSignalText = (port) => (port.signal && !rootPortSignalUsable(port) ? rootPortSignalText(port.signal, (value) => stateValueText(value, port.unit).text) : null);
+const portSignalSentence = (port) => (port.signal && !rootPortSignalUsable(port) ? rootPortSignalSentence(port.signal, (value) => stateValueText(value, port.unit).text) : null);
 
 function removeRootPortTerminals() {
     rootPortTerminals.forEach(({ object, label, line }) => {
@@ -1631,7 +1632,7 @@ function createRootPortTerminal(port, text, { position, side }) {
 // Draws the terminals again when the ports change, and keeps each dotted line on its node as nodes and terminals move.
 function syncRootPortTerminals() {
     const ports = activeSubsystemId === null ? currentRootPorts() : [];
-    const described = ports.map((port) => ({ port, text: rootPortTerminalText(port, { startText: portStartText(port), signalText: portSignalText(port) }) }));
+    const described = ports.map((port) => ({ port, text: rootPortTerminalText(port, { startText: portStartText(port), signalText: portSignalText(port), signalSentence: portSignalSentence(port) }) }));
     const signature = JSON.stringify([activeSubsystemId, projectComponentBlock?.terminalPositions ?? [],
         described.map(({ port, text }) => [port.key, port.nodeId, port.direction, port.reached, text.badge, text.name, text.detail])]);
     if (signature !== rootPortTerminalSignature) {
@@ -1674,7 +1675,7 @@ function showRootPort(portKey) {
     if (node?.visible) selectNode(node);
     setPortsPanelOpen(true, { highlight: portKey });
     const text = rootPortTerminals.get(portKey)?.text;
-    if (text) $('#statusText').textContent = text.tooltip.replace(/ Click to see .*$/, '');
+    if (text) $('#statusText').textContent = text.summary;
 }
 
 function describeBoundaryCrossing(crossing) {
@@ -1685,9 +1686,7 @@ function describeBoundaryCrossing(crossing) {
     const state = outside.states?.find((candidate) => candidate.id === outsideStateId) ?? null;
     const group = edge.groupId === null || edge.groupId === undefined ? null : model.edgeGroups.find((candidate) => candidate.id === edge.groupId) ?? null;
     const location = subsystemPathName(outside.subsystemId);
-    const badge = crossing.direction === 'incoming' ? '→ In' : crossing.direction === 'outgoing' ? 'Out →' : '⇄ Both';
-    const relation = crossing.direction === 'incoming' ? 'from' : crossing.direction === 'outgoing' ? 'to' : 'with';
-    const kind = crossing.direction === 'bidirectional' ? 'Two-way relationship' : `${crossing.direction === 'incoming' ? 'Incoming' : 'Outgoing'} relationship`;
+    const badge = crossing.direction === 'incoming' ? t('ports.badge.in') : crossing.direction === 'outgoing' ? t('ports.badge.out') : t('ports.badge.both');
     // The port the relationship reaches inside, if the subsystem declares one there.
     const insideStateId = crossing.role === 'source' ? edge.sourceStateId : edge.targetStateId;
     const port = declaredPortsOf(activeSubsystemId).get(insideStateId);
@@ -1695,9 +1694,14 @@ function describeBoundaryCrossing(crossing) {
         ...crossing, edge, outside,
         badge,
         name: outside.title,
-        detail: [state?.symbol, location, group ? `group ${group.name}` : null, port ? `port ${port.name}` : null].filter(Boolean).join(' · '),
-        tooltip: `${kind} “${edge.title}” ${relation} ${outside.title}${state ? ` (${state.symbol})` : ''}, in ${location}. Click to select it.`
+        detail: [state?.symbol, location, group ? t('canvas.terminal.group', { name: group.name }) : null, port ? t('canvas.terminal.port', { name: port.name }) : null].filter(Boolean).join(' · '),
+        ...withClick(t('canvas.terminal.crossing', { direction: crossing.direction, relationship: edge.title, node: state ? `${outside.title} (${state.symbol})` : outside.title, location }), t('canvas.terminal.clickSelectIt'))
     };
+}
+
+// A terminal's tooltip, and the same without its last sentence (what clicking does) for the status line when it is clicked.
+function withClick(summary, click) {
+    return { summary, tooltip: `${summary} ${click}` };
 }
 
 function removeSubsystemTerminals() {
@@ -1761,7 +1765,7 @@ function createSubsystemTerminal(description, { position, side }) {
     const element = document.createElement('div');
     element.className = `subsystemTerminal ${description.direction} ${side}`;
     element.dataset.terminalEdge = description.edgeId;
-    element.innerHTML = `<button class="subsystemTerminalEdge" type="button"><b>${description.badge}</b><strong>${escapeHtml(description.name)}</strong><small>${escapeHtml(description.detail)}</small></button><button class="subsystemTerminalJump" type="button" aria-label="Go to ${escapeHtml(description.name)}" title="Go to ${escapeHtml(description.name)}">↗</button>`;
+    element.innerHTML = `<button class="subsystemTerminalEdge" type="button"><b>${description.badge}</b><strong>${escapeHtml(description.name)}</strong><small>${escapeHtml(description.detail)}</small></button><button class="subsystemTerminalJump" type="button" aria-label="${escapeHtml(t('canvas.terminal.goTo', { name: description.name }))}" title="${escapeHtml(t('canvas.terminal.goTo', { name: description.name }))}">↗</button>`;
     $('.subsystemTerminalEdge', element).title = description.tooltip;
     element.addEventListener('pointerdown', (event) => event.stopPropagation());
     $('.subsystemTerminalEdge', element).addEventListener('click', (event) => {
@@ -1769,7 +1773,7 @@ function createSubsystemTerminal(description, { position, side }) {
         if (description.emptyPort) {
             const node = nodeObjects.get(description.internalNodeId);
             if (node?.visible) selectNode(node);
-            $('#statusText').textContent = description.tooltip.replace(/ Click to select .*$/, '');
+            $('#statusText').textContent = description.summary;
             return;
         }
         selectSubsystemTerminal(description.edgeId);
@@ -1802,7 +1806,7 @@ function selectSubsystemTerminal(edgeId) {
     selectRelationship(definition);
     transformControls.detach();
     openRelationshipEditor(definition);
-    if (terminal) $('#statusText').textContent = terminal.crossing.tooltip.replace(/ Click to select it\.$/, '');
+    if (terminal) $('#statusText').textContent = terminal.crossing.summary;
 }
 
 // Puts a terminal where it was dragged to, in the subsystem's record, as one undo step; undone, it goes back to where it
@@ -1818,7 +1822,7 @@ function moveSubsystemTerminal(subsystemId, edgeId, position) {
     };
     apply(position);
     recordHistory({ undo: () => apply(previous), redo: () => apply(position) });
-    $('#statusText').textContent = 'Terminal moved';
+    $('#statusText').textContent = t('canvas.terminal.moved');
     return true;
 }
 
@@ -1846,13 +1850,14 @@ function syncSubsystemBoundaries() {
     subsystemObjects.forEach((object) => {
         if (!object.visible || !object.userData.summary) return;
         const declared = [...declaredPortsOf(object.userData.id).values()].map((entry) => entry.name);
-        const text = `${boundaryPortCountText(liveBoundaryCrossings(object.userData.id).length)}${declared.length ? ` · ports: ${declared.join(', ')}` : ''}`;
+        const text = declared.length ? t('canvas.subsystem.boundaryAndPorts', { boundary: boundaryPortCountText(liveBoundaryCrossings(object.userData.id).length), ports: joinList(declared) })
+            : boundaryPortCountText(liveBoundaryCrossings(object.userData.id).length);
         if (object.userData.summary.textContent !== text) object.userData.summary.textContent = text;
         // A linked component's box says so, in compact labels too, naming what it is linked to.
         const link = subsystemDefinitionOf(subsystemById(object.userData.id))?.link;
         const tag = object.userData.linkTag;
         if (tag && tag.hidden !== !link) tag.hidden = !link;
-        const title = link ? `Linked to ${linkLabel(link)}: ${changeLinkedAdvice(link)}` : '';
+        const title = link ? t('canvas.subsystem.linkedTitle', { link: linkLabel(link), advice: changeLinkedAdvice(link) }) : '';
         if (tag && tag.title !== title) tag.title = title;
     });
     const crossings = activeSubsystemId === null ? [] : liveBoundaryCrossings(activeSubsystemId).map(describeBoundaryCrossing);
@@ -1861,8 +1866,8 @@ function syncSubsystemBoundaries() {
     const emptyPorts = activeSubsystemId === null ? [] : [...declaredPortsOf(activeSubsystemId).entries()].filter(([stateId]) => !bound.has(stateId)).map(([, entry]) => ({
         edgeId: -entry.port.key, emptyPort: true, internalNodeId: entry.node.id, externalNodeId: null,
         role: entry.port.direction === 'in' ? 'target' : 'source', direction: entry.port.direction === 'in' ? 'incoming' : entry.port.direction === 'out' ? 'outgoing' : 'bidirectional',
-        badge: '○ Port', name: entry.name, detail: `${entry.state.symbol}${entry.state.unit ? ` · ${entry.state.unit}` : ''} · not connected`,
-        tooltip: `Port “${entry.name}” of this subsystem, not connected outside. Click to select ${entry.node.title}.`
+        badge: t('canvas.terminal.emptyBadge'), name: entry.name, detail: [entry.state.symbol, entry.state.unit, t('canvas.terminal.notConnected')].filter(Boolean).join(' · '),
+        ...withClick(t('canvas.terminal.emptyPort', { name: entry.name }), t('canvas.terminal.clickSelectNode', { node: entry.node.title }))
     }));
     const descriptions = [...crossings, ...emptyPorts];
     const signature = JSON.stringify([activeSubsystemId, subsystemById(activeSubsystemId)?.terminalPositions ?? [],
@@ -1936,14 +1941,14 @@ function renderSubsystemBreadcrumb() {
     const current = model.subsystems.find((item) => item.id === activeSubsystemId);
     const uses = current?.definitionId == null ? 1 : model.subsystems.filter((item) => !item.deleted && item.definitionId === current.definitionId).length;
     const linked = Boolean(subsystemDefinitionOf(current)?.link);
-    breadcrumb.innerHTML = `<button type="button" data-subsystem-parent>← ${current?.parentSubsystemId === null ? 'Model' : 'Parent'}</button><span>/</span><button type="button" data-subsystem-rename title="Rename this subsystem">${escapeHtml(current?.name ?? 'Subsystem')}</button>${uses > 1 ? `<em data-subsystem-uses>used ${uses} times</em>` : ''}${linked ? '<em data-subsystem-linked>linked</em>' : ''}`;
+    breadcrumb.innerHTML = `<button type="button" data-subsystem-parent>${escapeHtml(current?.parentSubsystemId === null ? t('canvas.breadcrumb.model') : t('canvas.breadcrumb.parent'))}</button><span>/</span><button type="button" data-subsystem-rename title="${escapeHtml(t('canvas.breadcrumb.rename'))}">${escapeHtml(current?.name ?? t('canvas.breadcrumb.subsystem'))}</button>${uses > 1 ? `<em data-subsystem-uses>${escapeHtml(t('canvas.breadcrumb.uses', { count: uses }))}</em>` : ''}${linked ? `<em data-subsystem-linked>${escapeHtml(t('canvas.breadcrumb.linked'))}</em>` : ''}`;
     $('[data-subsystem-parent]', breadcrumb).addEventListener('click', () => enterSubsystem(current?.parentSubsystemId ?? null));
     $('[data-subsystem-rename]', breadcrumb).addEventListener('click', (event) => {
         if (activeResult || !current) return;
         const input = document.createElement('input');
         input.value = current.name;
         input.maxLength = 120;
-        input.setAttribute('aria-label', 'Subsystem name');
+        input.setAttribute('aria-label', t('canvas.breadcrumb.nameLabel'));
         input.dataset.subsystemRenameInput = '';
         let settled = false;
         const finish = (commit) => {
@@ -2683,7 +2688,7 @@ function chooseNodeState(node, stateId, event) {
     return new Promise((resolve) => {
         const menu = $('#boxStateChooser');
         hideCards(menu);
-        $('#boxStateChooserTitle').textContent = `Which state of ${node.title}?`;
+        $('#boxStateChooserTitle').textContent = t('canvas.stateChooser.title', { node: node.title });
         $('#boxStateChooserList').replaceChildren(...node.states.map((state) => {
             const button = document.createElement('button');
             button.type = 'button';
@@ -2716,7 +2721,7 @@ async function endBoxPortDrag(event) {
         return;
     }
     if (activeResult) {
-        $('#statusText').textContent = 'Close the results to connect.';
+        $('#statusText').textContent = t('canvas.connect.closeResults');
         return;
     }
     const target = boxDropTarget(event, drag);
@@ -2741,7 +2746,7 @@ async function endBoxPortDrag(event) {
         }
     }
     if (!source || !destination) {
-        $('#statusText').textContent = 'Connect an output to an input: drag from one terminal to another, or between a terminal and a node.';
+        $('#statusText').textContent = t('canvas.connect.how');
         return;
     }
     if (destination.kind === 'terminal' && destination.box.kind === 'fmu') {
@@ -2767,8 +2772,8 @@ function connectFmuInput(box, input, source) {
     if (!object || !state) return;
     changeNodeModel(object, (snapshot) => { snapshot.implementation.bindings = bindPort(snapshot.implementation.bindings, input.key, fmuInputBinding(input.key, source, box.id)); });
     $('#statusText').textContent = source.nodeId === box.id
-        ? `${box.name}'s ${input.name} reads its own ${state.symbol}, from the step before`
-        : `${box.name}'s ${input.name} reads ${from.title}.${state.symbol}, at the start of each step`;
+        ? t('canvas.connect.readsOwn', { box: box.name, input: input.name, symbol: state.symbol })
+        : t('canvas.connect.reads', { box: box.name, input: input.name, source: `${from.title}.${state.symbol}` });
 }
 
 function setStateFrom(source, target) {
@@ -2785,7 +2790,7 @@ function setStateFrom(source, target) {
         made = settingRelationship({ id: allocateModelEntityId(), source, target, nodes: document_.nodes });
         document_.edges.push(made);
         return document_;
-    }, () => `${made.name}: set from it, a one-way relationship`);
+    }, () => t('canvas.connect.setFrom', { name: made.name }));
 }
 
 // The reading node's card, at the input's row.
@@ -3064,13 +3069,14 @@ function selectSubsystem(id) {
 
 // The status line's selection count. A Shift-click always shows it; any other change rewrites it only while it is
 // the line shown, so a count never outlives the selection it described and other messages are left alone.
-const selectionCountPattern = /^(\d+ nodes? selected|No nodes selected)$/;
+let selectionCountText = null;
 function showSelectionCount({ always = false } = {}) {
     if (activeResult) return;
     const status = $('#statusText');
-    if (!always && selectedNodeIds.size < 2 && !selectionCountPattern.test(status.textContent)) return;
+    if (!always && selectedNodeIds.size < 2 && status.textContent !== selectionCountText) return;
     const count = selectedNodeIds.size;
-    status.textContent = count ? `${count} node${count === 1 ? '' : 's'} selected` : 'No nodes selected';
+    status.textContent = count ? t('canvas.selection.count', { count }) : t('canvas.selection.none');
+    selectionCountText = status.textContent;
 }
 
 function selectNode(node, { additive = false } = {}) {
@@ -6161,11 +6167,11 @@ function openNodeContextMenu(clientX, clientY) {
     $('#nodeContextAddToGroup').hidden = multi || !activeGroup || activeGroup.memberNodeIds.includes(soleSelectedId);
     $('#nodeContextDetachFromGroup').hidden = multi || !activeGroup || !activeGroup.memberNodeIds.includes(soleSelectedId);
     if (multi) {
-        $('#nodeContextDeleteLabel').textContent = `Delete ${selectedNodeIds.size} nodes`;
+        $('#nodeContextDeleteLabel').textContent = t('canvas.nodeMenu.deleteSeveral', { count: selectedNodeIds.size });
     } else {
         const enabled = selectedNode?.userData.definition.enabled !== false;
-        $('#nodeContextToggleLabel').textContent = enabled ? 'Disable node' : 'Enable node';
-        $('#nodeContextDeleteLabel').textContent = 'Delete node';
+        $('#nodeContextToggleLabel').textContent = enabled ? t('canvas.nodeMenu.nodeContextToggleLabel') : t('canvas.nodeMenu.enableNode');
+        $('#nodeContextDeleteLabel').textContent = t('canvas.nodeMenu.nodeContextDeleteLabel');
     }
     positionCard(menu, clientX, clientY);
 }
@@ -6175,14 +6181,14 @@ function openEdgeContextMenu(clientX, clientY) {
     hideCards(menu);
     const grouped = selectedRelationship?.groupId != null;
     const enabled = selectedRelationship?.enabled !== false;
-    $('#edgeContextToggleLabel').textContent = enabled ? 'Disable relationship' : 'Enable relationship';
+    $('#edgeContextToggleLabel').textContent = enabled ? t('canvas.edgeMenu.edgeContextToggleLabel') : t('canvas.edgeMenu.enableRelationship');
     $('#edgeContextAddWaypoint').hidden = grouped || !pendingWaypoint;
     $('#edgeContextToggle').hidden = grouped;
     // Its direction, the other way from what it is; a group's members, and a relationship with several equations, are directed.
     const bothWays = selectedRelationship?.directionality === 'bidirectional';
     $('#edgeContextDirection').hidden = grouped || !selectedRelationship || isSeveralEquations(selectedRelationship.equationModel);
-    $('#edgeContextDirectionLabel').textContent = bothWays ? 'Make it one way' : 'Make it act both ways';
-    $('#edgeContextDirectionHint').textContent = bothWays ? 'Only the node it runs to changes' : 'The other end gets the same term, negated';
+    $('#edgeContextDirectionLabel').textContent = bothWays ? t('canvas.edgeMenu.oneWay') : t('canvas.edgeMenu.edgeContextDirectionLabel');
+    $('#edgeContextDirectionHint').textContent = bothWays ? t('canvas.edgeMenu.oneWayHint') : t('canvas.edgeMenu.edgeContextDirectionHint');
     $('#edgeContextDirectionIcon').textContent = bothWays ? '→' : '⇄';
     $('#edgeContextDelete').hidden = grouped;
     $('#edgeContextOpenGroup').hidden = !grouped;
@@ -7135,12 +7141,11 @@ function startEndpointPick(endpoint) {
         node.material.needsUpdate = true;
         node.children.find((child) => child.isCSS2DObject)?.element.classList.toggle('endpointEligible', eligible);
     });
-    const endpointLabel = endpoint === 'source' ? 'source' : 'target';
-    $('#endpointPickTitle').textContent = `Choose the ${endpointLabel} node`;
-    $('#endpointPickHint').textContent = eligibleIds.size
-        ? 'Select a highlighted node on the canvas, or choose it from the list'
-        : 'Choose it from the list';
-    $('#endpointPickList').replaceChildren(new Option('Choose from the list…', ''), ...endpointNodeChoices(otherEndpoint));
+    // Which end is being chosen, for the code that follows the pick (the tours); the words are the language's.
+    $('#endpointPickBanner').dataset.endpoint = endpoint === 'source' ? 'source' : 'target';
+    $('#endpointPickTitle').textContent = endpoint === 'source' ? t('canvas.endpointPick.source') : t('canvas.endpointPick.target');
+    $('#endpointPickHint').textContent = eligibleIds.size ? t('canvas.endpointPick.selectOrList') : t('canvas.endpointPick.fromList');
+    $('#endpointPickList').replaceChildren(new Option(t('canvas.endpointPick.listFirst'), ''), ...endpointNodeChoices(otherEndpoint));
     $('#endpointPickBanner').hidden = false;
 }
 
@@ -7182,9 +7187,9 @@ function updateModelStatus() {
     const status = $$('.modelStatus span');
     const visibleNodes = model.nodes.filter((node) => !node.deleted).length;
     const visibleRelationships = model.relationships.filter((relationship) => !relationship.deleted).length;
-    status[0].textContent = `${visibleNodes} nodes`;
-    status[1].textContent = `${visibleRelationships} relationships`;
-    status[2].textContent = `${model.metadata.units} units`;
+    status[0].textContent = t('canvas.modelStatus.nodes', { count: visibleNodes });
+    status[1].textContent = t('canvas.modelStatus.relationships', { count: visibleRelationships });
+    status[2].textContent = t('canvas.modelStatus.units', { units: model.metadata.units });
     syncContextualOverlays();
     updateValidationStatus();
 }
@@ -7299,7 +7304,7 @@ function scheduleEngineValidation(projectDocument = null) {
                 return;
             }
             console.error('C++ model validation failed.', error);
-            renderValidationFailure(`The C++ validation engine failed: ${error.message}`);
+            renderValidationFailure(t('canvas.validation.engineFailed', { message: error.message }));
             releaseValidationWaiters();
         }
     }, 180);
@@ -7318,11 +7323,11 @@ function renderValidationPending() {
     delete summary.dataset.validationSource;
     summary.classList.remove('error', 'warning');
     summary.classList.add('pending');
-    $('#statusText').textContent = 'Validating…';
+    $('#statusText').textContent = t('canvas.validation.validating');
     $('#runButton').disabled = true;
-    $('#runButton').title = 'Wait for model validation to finish';
-    $('#validationPanelTitle').textContent = 'Validating…';
-    $('#validationIssues').innerHTML = '<p class="validationEmpty">The C++ engine is validating this model.</p>';
+    $('#runButton').title = t('canvas.validation.waitToRun');
+    $('#validationPanelTitle').textContent = t('canvas.validation.validating');
+    $('#validationIssues').innerHTML = `<p class="validationEmpty">${escapeHtml(t('canvas.validation.engineValidating'))}</p>`;
 }
 
 function renderValidationFailure(message) {
@@ -7355,14 +7360,14 @@ function renderValidationStatus() {
     // saved"): validation writes "Validating…" when it starts, so anything else there now was said since, and stays, the validation
     // summary beside it saying the model is valid. Errors and warnings are always said.
     const shown = $('#statusText').textContent;
-    const saidSinceValidating = Boolean(shown) && shown !== 'Validating…' && shown !== lastValidationStatusText;
+    const saidSinceValidating = Boolean(shown) && shown !== t('canvas.validation.validating') && shown !== lastValidationStatusText;
     if (errors || warnings || !saidSinceValidating) {
-        $('#statusText').textContent = errors ? `${errors} model ${errors === 1 ? 'error' : 'errors'}`
-            : warnings ? `${warnings} model ${warnings === 1 ? 'warning' : 'warnings'}` : 'Model valid';
+        $('#statusText').textContent = errors ? t('canvas.validation.errors', { count: errors })
+            : warnings ? t('canvas.validation.warnings', { count: warnings }) : t('canvas.validation.valid');
         lastValidationStatusText = $('#statusText').textContent;
     }
     $('#runButton').disabled = runButtonDisabled();
-    $('#runButton').title = errors ? 'Run settings (resolve model errors before starting)' : 'Run simulation';
+    $('#runButton').title = errors ? t('canvas.validation.runWithErrors') : t('canvas.validation.run');
 
     const severityByEntity = new Map();
     issues.forEach((item) => {
@@ -7389,10 +7394,10 @@ function renderValidationStatus() {
     updateRelationshipSelection();
 
     $('#validationPanelTitle').textContent = issues.length
-        ? `${errors} errors · ${warnings} warnings` : 'No issues';
+        ? t('canvas.validation.panelTitle', { errors, warnings }) : t('canvas.validation.validationPanelTitle');
     const container = $('#validationIssues');
     container.replaceChildren();
-    if (!issues.length) container.innerHTML = '<p class="validationEmpty">This model is structurally valid and ready for a simulation runtime.</p>';
+    if (!issues.length) container.innerHTML = `<p class="validationEmpty">${escapeHtml(t('canvas.validation.noIssues'))}</p>`;
     issues.forEach((item) => {
         const button = document.createElement('button');
         button.type = 'button';
@@ -7512,7 +7517,7 @@ function showRingOnCanvas(ring) {
     nodes.forEach((node) => selectNode(node, { additive: true }));
     shownRing = { nodeIds: new Set(selectedNodeIds), edgeIds: new Set(ring.links.map((link) => link.edgeId)) };
     updateRelationshipSelection();
-    $('#statusText').textContent = `The ring: ${nodes.length} ${nodes.length === 1 ? 'node' : 'nodes'} selected and ${shownRing.edgeIds.size} ${shownRing.edgeIds.size === 1 ? 'relationship' : 'relationships'} drawn as selected`;
+    $('#statusText').textContent = t('canvas.ring.shown', { nodes: nodes.length, relationships: shownRing.edgeIds.size });
 }
 
 function showRingButton(ringOf) {
@@ -11357,6 +11362,8 @@ function syncContextualOverlays() {
 
 function createRelationshipBundleOverlay(key) {
     const element = $('#relationshipBundleTemplate').content.firstElementChild.cloneNode(true);
+    // A template's contents are not in the page when its words are put in: each copy is given them.
+    translateTree(element);
     element.dataset.bundle = key;
     const anchor = new THREE.Object3D();
     const object = new CSS2DObject(element);
@@ -11396,7 +11403,7 @@ function createRelationshipBundleOverlay(key) {
         element.classList.toggle('pinned');
         const pinned = element.classList.contains('pinned');
         event.currentTarget.textContent = pinned ? '−' : '＋';
-        event.currentTarget.title = pinned ? 'Use automatic detail' : 'Keep expanded';
+        event.currentTarget.title = pinned ? t('canvas.bundle.automaticDetail') : t('canvas.bundle.keepExpanded');
     });
     return { anchor, element, signature: '', key };
 }
@@ -11412,7 +11419,7 @@ function renderRelationshipBundle(overlay, bundle) {
         : directed.length < bundle.relationships.length ? `${source.title} ↔ ${target.title}`
             : forward ? `${source.title} → ${target.title}` : backward ? `${target.title} → ${source.title}` : `${source.title} ↔ ${target.title}`;
     $('header strong', overlay.element).textContent = header;
-    $('header span', overlay.element).textContent = `${bundle.relationships.length} ${bundle.relationships.length === 1 ? 'relationship' : 'relationships'}`;
+    $('header span', overlay.element).textContent = t('canvas.modelStatus.relationships', { count: bundle.relationships.length });
     const signature = JSON.stringify(bundle.relationships.map((relationship) => ({
         id: relationship.id,
         title: relationship.title,
@@ -17335,7 +17342,7 @@ async function renderAddFmuRecent() {
         const button = document.createElement('button');
         button.type = 'button';
         button.dataset.fmuId = fmu.packageId;
-        button.append(document.createTextNode(fmu.name), Object.assign(document.createElement('small'), { textContent: `FMI ${fmu.manifest?.fmiVersion ?? ''} · in your library`.replace('FMI  · ', '') }));
+        button.append(document.createTextNode(fmu.name), Object.assign(document.createElement('small'), { textContent: fmu.manifest?.fmiVersion ? t('canvas.add.fmuInLibraryVersion', { version: fmu.manifest.fmiVersion }) : t('canvas.add.fmuInLibrary') }));
         button.addEventListener('click', () => {
             hideCards();
             addFmuToModel({ installed: { guid: fmu.packageId, version: fmu.version, name: fmu.name, reused: true } });
@@ -19097,9 +19104,9 @@ async function connectTourNodes(from, to) {
     if ($('#endpointPickBanner').hidden) await moveTourNodeApart(tourNodeObject(to));
     if ($('#endpointPickBanner').hidden) chooseFromAddMenu('edge');
     await waitUntil(() => !$('#endpointPickBanner').hidden, 3000);
-    if (!$('#endpointPickTitle').textContent.toLowerCase().includes('target')) {
+    if ($('#endpointPickBanner').dataset.endpoint !== 'target') {
         tourNodeLabel(from)?.click();
-        await waitUntil(() => $('#endpointPickTitle').textContent.toLowerCase().includes('target'), 5000);
+        await waitUntil(() => $('#endpointPickBanner').dataset.endpoint === 'target', 5000);
     }
     const count = model.relationships.filter((relationship) => !relationship.deleted).length;
     tourNodeLabel(to)?.click();
@@ -19365,7 +19372,7 @@ const tour = createTour({
                     if (activeResult?.interventions?.length) for (const id of changedParameterIds(activeResult.interventions)) tutorialSteered.add(Number(id));
                     return [...tutorialSteered];
                 })(),
-                endpointPick: $('#endpointPickBanner').hidden ? null : ($('#endpointPickTitle').textContent.toLowerCase().includes('target') ? 'target' : 'source'),
+                endpointPick: $('#endpointPickBanner').hidden ? null : ($('#endpointPickBanner').dataset.endpoint === 'target' ? 'target' : 'source'),
                 labelOf: tourNodeLabel,
                 // A terminal of an FMU node or an instance's box (stage 5 of docs/proposals/rootPorts.md), by its input or output key.
                 boxPortOf: (role, key) => document.querySelector(`.boxPort[data-box-port="${role}"][data-port-key="${key}"]`),
@@ -19505,9 +19512,9 @@ const tour = createTour({
                 document.querySelector(`[data-template-id="${template}"]`)?.click();
                 await waitUntil(() => !$('#endpointPickBanner').hidden, 5000);
             }
-            if (!$('#endpointPickBanner').hidden && !$('#endpointPickTitle').textContent.toLowerCase().includes('target')) {
+            if (!$('#endpointPickBanner').hidden && $('#endpointPickBanner').dataset.endpoint !== 'target') {
                 tourNodeLabel(from)?.click();
-                await waitUntil(() => $('#endpointPickTitle').textContent.toLowerCase().includes('target'), 5000);
+                await waitUntil(() => $('#endpointPickBanner').dataset.endpoint === 'target', 5000);
             }
             if (!$('#endpointPickBanner').hidden) tourNodeLabel(to)?.click();
             await waitUntil(() => model.relationships.filter((relationship) => !relationship.deleted).length > count, 5000);
@@ -20579,7 +20586,8 @@ function hideRestoredNotice() {
 
 function showRestoredNotice(kept) {
     const name = kept.fileName && kept.fileName !== 'untitled.kjt' ? ` (${kept.fileName.replace(/\.kjt$/i, '')})` : '';
-    $('#restoredNoticeText').textContent = `Restored your last model${name}.${kept.resultLeftOut ? ' Its results are not kept in the browser: run it again to see them.' : ''}`;
+    const restored = name ? t('canvas.restored.named', { name: name.slice(2, -1) }) : t('canvas.restored.restoredNoticeText');
+    $('#restoredNoticeText').textContent = kept.resultLeftOut ? `${restored} ${t('canvas.restored.resultsLeftOut')}` : restored;
     $('#restoredNotice').hidden = false;
 }
 
@@ -21220,14 +21228,14 @@ function renderPackageUpdatesBadge() {
     const badge = $('#extensionsUpdateBadge');
     badge.hidden = count === 0;
     badge.textContent = String(count);
-    const label = count ? `Manage extensions (${count} update${count === 1 ? '' : 's'} available)` : 'Manage extensions';
+    const label = count ? t('frame.manageExtensionsUpdates', { count }) : t('frame.extensionsButton');
     $('#extensionsButton').setAttribute('aria-label', label);
     // The titlebar's Extensions button says the same.
     $('#extensionsTitleBadge').hidden = count === 0;
     $('#extensionsTitleBadge').textContent = String(count);
-    $('#extensionsTitleButton').setAttribute('aria-label', count ? `Extensions (${count} update${count === 1 ? '' : 's'} available)` : 'Extensions');
-    $('#extensionsTitleButton').dataset.tooltip = count ? `Extensions · ${count} update${count === 1 ? '' : 's'} available` : 'Extensions';
-    $('#extensionsButtonLabel').textContent = count ? `Extensions · ${count} update${count === 1 ? '' : 's'} available` : 'Extensions';
+    $('#extensionsTitleButton').setAttribute('aria-label', count ? t('frame.extensionsUpdatesLabel', { count }) : t('frame.extensionsTitleButton'));
+    $('#extensionsTitleButton').dataset.tooltip = count ? t('frame.extensionsUpdates', { count }) : t('frame.extensionsTitleButton');
+    $('#extensionsButtonLabel').textContent = count ? t('frame.extensionsUpdates', { count }) : t('frame.extensionsButtonLabel');
 }
 
 // A human-readable warning if uninstalling/disabling entry would leave an installed bundle sibling
@@ -22160,8 +22168,6 @@ function sharedVisibleNodeAxisValue(axisIndex) {
 }
 
 const labelModeOrder = ['compact', 'expanded', 'hidden'];
-const labelModeText = { compact: 'compact', expanded: 'expanded', hidden: 'hidden' };
-const labelNoun = { nodes: 'Node', edges: 'Relationship' };
 
 // `mode` is 'compact' | 'expanded' | 'hidden'; a boolean still means expanded/compact for older callers.
 function setLabelDetail(detail, mode) {
@@ -22171,8 +22177,9 @@ function setLabelDetail(detail, mode) {
     const next = labelModeOrder[(labelModeOrder.indexOf(mode) + 1) % labelModeOrder.length];
     button.dataset.mode = mode;
     button.classList.toggle('active', mode === 'expanded');
-    button.setAttribute('aria-label', `${labelNoun[detail]} labels: ${labelModeText[mode]}. Click to make them ${labelModeText[next]}.`);
-    button.title = `${labelNoun[detail]} labels: ${labelModeText[mode]} · click for ${labelModeText[next]}`;
+    const which = detail === 'nodes' ? 'nodes' : 'edges';
+    button.setAttribute('aria-label', t('toolstrip.labelModeLabel', { which, mode, next }));
+    button.title = t('toolstrip.labelModeTitle', { which, mode, next });
     button.dataset.baseTitle = button.title;
     // A label's size changes with its detail: measured again as each is next shown.
     if (detail === 'nodes') nodeLabelSizes.clear();
@@ -23391,7 +23398,7 @@ function subsystemById(id) {
 function updateSubsystemNameDisplays(subsystem) {
     const object = subsystemObjects.get(subsystem.id);
     if (object?.userData.nameElement) object.userData.nameElement.textContent = subsystem.name;
-    object?.userData.labelElement?.querySelector('.subsystemOpen')?.setAttribute('aria-label', `Open ${subsystem.name}`);
+    object?.userData.labelElement?.querySelector('.subsystemOpen')?.setAttribute('aria-label', t('canvas.subsystem.openNamed', { name: subsystem.name }));
     renderSubsystemBreadcrumb();
     if (currentSubsystemCardId() === subsystem.id) renderSubsystemEditor(subsystem.id);
     // Terminals name where an outside node is, by its subsystem path.
@@ -24109,7 +24116,7 @@ function linkedDefinitionsInUse() {
 }
 
 function linkLabel(link) {
-    return link?.kind === 'library' ? `“${link.templateName ?? 'component'}” in my library` : link?.fileName ?? 'its file';
+    return link?.kind === 'library' ? t('canvas.componentLink.inLibrary', { name: link.templateName ?? t('canvas.componentLink.componentWord') }) : link?.fileName ?? t('canvas.componentLink.itsFile');
 }
 
 // Checks every link (or those to `path`), one at a time; a check asked for while one runs runs after it.
@@ -24261,45 +24268,46 @@ function renderComponentLinkBar() {
     const link = definition.link;
     const status = componentLinkStates.get(definition.id) ?? { state: 'ok' };
     const uses = model.subsystems.filter((subsystem) => !subsystem.deleted && subsystem.definitionId === definition.id).length;
-    const name = definition.document.component?.name ?? 'Component';
+    const name = definition.document.component?.name ?? t('canvas.component.component');
     const show = (buttons) => ['Edit', 'Update', 'Locate', 'Keep', 'Detach', 'Save', 'Discard', 'Remove', 'Old'].forEach((key) => {
         const button = $(`#componentLink${key}`);
         if (button) button.hidden = !buttons.includes(key);
     });
-    let text = `${linkLabel(link)} · linked · used ${uses === 1 ? 'once' : `${uses} times`} here`;
-    $('#componentLinkEdit').textContent = editComponentLabel(link) ?? 'Edit component';
-    let hint = link.kind === 'library' ? 'Changes are made with Edit component, and saved to the library; every model linked to it follows.'
-        : window.componentFiles.followsPaths ? 'Changes are made to the file, in a new window (Open in new window); this model follows when it is saved.'
-            : 'In the browser, change the component by opening its file as a project, saving it, and choosing it here with Update from file.';
+    let text = t('canvas.componentLink.linked', { link: linkLabel(link), count: uses });
+    $('#componentLinkEdit').textContent = editComponentLabel(link) ?? t('canvas.componentLink.componentLinkEdit');
+    let hint = link.kind === 'library' ? t('canvas.componentLink.hintLibrary')
+        : window.componentFiles.followsPaths ? t('canvas.componentLink.hintFile') : t('canvas.componentLink.hintBrowser');
     let buttons = link.kind === 'library' ? ['Edit', 'Detach'] : window.componentFiles.followsPaths ? ['Edit', 'Detach'] : ['Update', 'Detach'];
     if (link.editing) {
-        text = `Editing ${name} from my library`;
-        hint = 'Change it here; Save to my library keeps the change for every model linked to it, Discard changes puts it back.';
+        text = t('canvas.componentLink.editing', { name });
+        hint = t('canvas.componentLink.editingHint');
         buttons = ['Save', 'Discard'];
     } else if (status.state === 'missing') {
-        text = link.kind === 'library' ? `${name} is no longer in my library` : `${link.fileName} cannot be found`;
-        hint = 'This model runs on the copy of it saved with the project. Locate the file, detach to keep the copy as your own, or carry on with the saved copy.';
+        text = link.kind === 'library' ? t('canvas.componentLink.notInLibrary', { name }) : t('canvas.componentLink.notFound', { file: link.fileName });
+        hint = t('canvas.componentLink.missingHint');
         buttons = link.kind === 'library' ? ['Keep', 'Detach'] : ['Locate', 'Keep', 'Detach'];
     } else if (status.state === 'unchecked') {
-        text = `${link.fileName} is linked to a file; the browser cannot check it for changes`;
+        text = t('canvas.componentLink.unchecked', { file: link.fileName });
         buttons = ['Update', 'Detach'];
     } else if (status.state === 'locked') {
-        text = `${link.fileName} is encrypted and may have changed`;
-        hint = 'Update from file asks for its password and takes in the new version; until then the copy saved with the project is used.';
+        text = t('canvas.componentLink.locked', { file: link.fileName });
+        hint = t('canvas.componentLink.lockedHint');
         buttons = ['Update', 'Detach'];
     } else if (status.state === 'cycle') {
-        text = `${linkLabel(link)} contains this model`;
-        hint = `${status.chain.join(' → ')}: a component cannot contain the model it is placed in. The copy saved with the project is used.`;
+        text = t('canvas.componentLink.cycle', { link: linkLabel(link) });
+        hint = t('canvas.componentLink.cycleHint', { chain: status.chain.join(' → ') });
         buttons = ['Detach'];
     } else if (status.state === 'conflict') {
-        const lost = status.changes.conflicts.map((item) => `${item.kind} ${item.name ?? item.key} ${item.change}`).join(', ');
-        const affected = status.conflicts.map((item) => `${item.name}: ${countText(item.edgeIds.length, 'relationship')}${item.parameterKeys.length ? `, ${countText(item.parameterKeys.length, 'parameter binding')}` : ''}`).join('; ');
-        text = `${linkLabel(link)} has changed what it offers (${lost})`;
-        hint = affected ? `Connected to what is no longer offered: ${affected}. Update and remove takes the new version and removes those; Keep the old version stays on the copy saved with the project.` : 'Nothing here is connected to what changed.';
+        const lost = joinList(status.changes.conflicts.map((item) => t('canvas.componentLink.lostItem', { kind: item.kind, name: String(item.name ?? item.key), change: item.change })));
+        const affected = status.conflicts.map((item) => (item.parameterKeys.length
+            ? t('canvas.componentLink.affectedWithBindings', { name: item.name, relationships: item.edgeIds.length, bindings: item.parameterKeys.length })
+            : t('canvas.componentLink.affected', { name: item.name, relationships: item.edgeIds.length }))).join('; ');
+        text = t('canvas.componentLink.conflict', { link: linkLabel(link), lost });
+        hint = affected ? t('canvas.componentLink.conflictHint', { affected }) : t('canvas.componentLink.conflictNothing');
         buttons = ['Remove', 'Old', 'Detach'];
     } else if (link.behind) {
-        text = `${name} is behind ${linkLabel(link)}`;
-        hint = 'The old version is kept; Update from file takes in the new one.';
+        text = t('canvas.componentLink.behind', { name, link: linkLabel(link) });
+        hint = t('canvas.componentLink.behindHint');
         buttons = link.kind === 'library' ? ['Remove', 'Detach'] : ['Update', 'Detach'];
     }
     $('#componentLinkBarText').textContent = text;
@@ -24317,14 +24325,14 @@ $('#componentLinkEdit').addEventListener('click', () => editLinkedComponent(link
 // edited here. Null where there is no such action (a file link in the browser, which cannot open a file by its path).
 function editComponentLabel(link) {
     if (!link) return null;
-    if (link.kind === 'library') return 'Edit component';
-    return window.componentFiles.followsPaths ? 'Open in new window' : null;
+    if (link.kind === 'library') return t('canvas.componentLink.componentLinkEdit');
+    return window.componentFiles.followsPaths ? t('canvas.subsystemMenu.openInNewWindow') : null;
 }
 
 // The advice a refusal gives: the action that changes the component, or Detach.
 function changeLinkedAdvice(link) {
     const label = editComponentLabel(link);
-    return label ? `change it with ${label}, or Detach` : 'change its file, or Detach';
+    return label ? t('canvas.componentLink.adviceEdit', { action: label }) : t('canvas.componentLink.adviceFile');
 }
 
 // Edit component: a library component made editable here, a file opened in a window of its own.
@@ -24929,7 +24937,7 @@ function renderNodeContextMoveTargets() {
     if (insideLinkedInstance(activeSubsystemId)) return;
     const targets = subsystemMoveTargets({ subsystems: model.subsystems, activeSubsystemId });
     targets.into = targets.into.filter((id) => !insideLinkedInstance(id));
-    const what = selectedNodeIds.size === 1 ? 'this node' : `the ${selectedNodeIds.size} selected nodes`;
+    const several = selectedNodeIds.size;
     const button = (target, title, detail) => {
         const element = document.createElement('button');
         element.type = 'button';
@@ -24941,10 +24949,10 @@ function renderNodeContextMoveTargets() {
         });
         return element;
     };
-    targets.into.forEach((id) => container.append(button(id, `Move into “${subsystemById(id).name}”`, `Put ${what} inside that subsystem`)));
+    targets.into.forEach((id) => container.append(button(id, t('canvas.nodeMenu.moveInto', { name: subsystemById(id).name }), t('canvas.nodeMenu.moveIntoHint', { count: several }))));
     if (targets.parent !== undefined) {
-        const parentName = targets.parent === null ? 'the model' : `“${subsystemById(targets.parent)?.name}”`;
-        container.append(button(targets.parent, 'Move to parent', `Put ${what} in ${parentName}, a level up`));
+        const hint = targets.parent === null ? t('canvas.nodeMenu.moveToModelHint', { count: several }) : t('canvas.nodeMenu.moveToParentHint', { count: several, name: subsystemById(targets.parent)?.name });
+        container.append(button(targets.parent, t('canvas.nodeMenu.moveToParent'), hint));
     }
 }
 
@@ -25258,7 +25266,8 @@ function renderNodeContextOfferPort() {
     row.hidden = true;
     if (offer.hidden) return;
     const port = node.states.length === 1 ? (projectComponentBlock?.ports ?? []).find((candidate) => candidate.stateId === node.states[0].id) : null;
-    $('#nodeContextOfferPortHint').textContent = port ? `${node.states[0].label || node.states[0].symbol} is a port, ${portDirectionLabel(port.direction ?? 'both').toLowerCase()}: change or stop it` : node.states.length === 1 ? 'In, out, or in and out: one of this model\'s ports' : 'Choose which of its states in the Ports list';
+    $('#nodeContextOfferPortHint').textContent = port ? t('canvas.nodeMenu.isPort', { state: node.states[0].label || node.states[0].symbol, direction: port.direction ?? 'both' })
+        : node.states.length === 1 ? t('canvas.nodeMenu.nodeContextOfferPortHint') : t('canvas.nodeMenu.offerWhichState');
 }
 
 $('#nodeContextOfferPort').addEventListener('click', (event) => {
@@ -25314,9 +25323,7 @@ function renderComponentProjectBar() {
     const exposed = model.sharedParameters.filter((shared) => shared.exposed && shared.subsystemId == null).length;
     const line = componentInterfaceLine(componentBlockName(), ports, exposed);
     if ($('#componentProjectBarText').textContent !== line) $('#componentProjectBarText').textContent = line;
-    const hint = ports.length
-        ? 'Its ports are drawn at the sides and edited here, in Ports. Placed in another model, they are what gets connected; run here on its own, an in port with nothing connected stays at its start.'
-        : 'It has no ports yet: add one with Add › Input port or Output port, or offer a state outside. Placed in another model, its ports are what gets connected.';
+    const hint = ports.length ? t('canvas.component.hintPorts') : t('canvas.component.hintNoPorts');
     if ($('#componentProjectBarHint').textContent !== hint) $('#componentProjectBarHint').textContent = hint;
     const placeable = ports.length > 0 && Boolean(window.componentFiles?.placeInWindow);
     $('#componentProjectLibrary').hidden = !ports.length;
@@ -25697,14 +25704,16 @@ $('#copySelection').addEventListener('click', copySelectedGraph);
 $('#pasteSelection').addEventListener('click', pasteGraph);
 window.addEventListener('focus', updateSelectionActionControls);
 
-$('#newWindowButton').dataset.tooltip = `New window (${isMac ? '⌘N' : 'Ctrl+N'})`;
-$('#loadButton').dataset.tooltip = `Open project (${isMac ? '⌘O' : 'Ctrl+O'})`;
-$('#saveButton').dataset.tooltip = `Save project (${isMac ? '⌘S' : 'Ctrl+S'})`;
+// A button's name and its shortcut, as one message so a language can put them in its own order.
+const withShortcut = (action, shortcut) => t('frame.withShortcut', { action, shortcut });
+$('#newWindowButton').dataset.tooltip = withShortcut(t('frame.newWindowButton'), isMac ? '⌘N' : 'Ctrl+N');
+$('#loadButton').dataset.tooltip = withShortcut(t('frame.loadButton'), isMac ? '⌘O' : 'Ctrl+O');
+$('#saveButton').dataset.tooltip = withShortcut(t('frame.saveButton'), isMac ? '⌘S' : 'Ctrl+S');
 updateEncryptionControls();
-$('#undoButton').dataset.tooltip = `Undo (${isMac ? '⌘Z' : 'Ctrl+Z'})`;
-$('#redoButton').dataset.tooltip = `Redo (${isMac ? '⇧⌘Z' : 'Ctrl+Y'})`;
-$('#copySelection').dataset.tooltip = `Copy selected (${isMac ? '⌘C' : 'Ctrl+C'})`;
-$('#pasteSelection').dataset.tooltip = `Paste (${isMac ? '⌘V' : 'Ctrl+V'})`;
+$('#undoButton').dataset.tooltip = withShortcut(t('toolstrip.undoButtonLabel'), isMac ? '⌘Z' : 'Ctrl+Z');
+$('#redoButton').dataset.tooltip = withShortcut(t('toolstrip.redoButtonLabel'), isMac ? '⇧⌘Z' : 'Ctrl+Y');
+$('#copySelection').dataset.tooltip = withShortcut(t('toolstrip.copySelectionTooltip'), isMac ? '⌘C' : 'Ctrl+C');
+$('#pasteSelection').dataset.tooltip = withShortcut(t('toolstrip.pasteSelectionTooltip'), isMac ? '⌘V' : 'Ctrl+V');
 $('#selectAllShortcutHint').textContent = isMac ? '⌘A' : 'Ctrl+A';
 $('#undoButton').addEventListener('click', undo);
 $('#redoButton').addEventListener('click', redo);
@@ -25844,8 +25853,8 @@ window.addEventListener('keydown', (event) => {
         window.uiZoom.reset();
         $('#zoomOutButton').disabled = false;
         $('#zoomInButton').disabled = false;
-        $('#zoomOutButton').dataset.tooltip = 'Zoom interface out · 100%';
-        $('#zoomInButton').dataset.tooltip = 'Zoom interface in · 100%';
+        $('#zoomOutButton').dataset.tooltip = t('frame.zoomOutTooltip', { zoom: 1 });
+        $('#zoomInButton').dataset.tooltip = t('frame.zoomInTooltip', { zoom: 1 });
         return;
     }
     if (!isEditing && commandKey && event.key.toLowerCase() === 'n') {

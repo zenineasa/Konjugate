@@ -155,6 +155,18 @@ function languageForTag(tag) {
     return locale.language;
 }
 
+// ---- Lists --------------------------------------------------------------------------------------------------------------
+
+// Words listed with "and" in the current language: "A, B and C", „A, B und C“. English as Konjugate has always written it,
+// without a comma before "and".
+export function formatList(items) {
+    const locale = current.code === sourceLanguage || current.code === 'en-XA' ? 'en-GB' : current.code === 'ja-XA' ? 'ja' : current.code;
+    return new Intl.ListFormat(locale, { type: 'conjunction' }).format(items.map(String));
+}
+
+// Items listed with only the language's separator between them: "2 in, 1 out".
+export const joinList = (items) => items.join(t('common.listSeparator'));
+
 // ---- Numbers and dates --------------------------------------------------------------------------------------------------
 
 // A number in a sentence or a read-only display, in the current language's way (1.234,5 in German). Fields, equations,

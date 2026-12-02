@@ -4,6 +4,7 @@
 // run configuration is saved. The engine checks the same rules again (simulationRunner.cpp); this is
 // so the dialog can say what is wrong in plain words instead of the engine failing at launch.
 
+import { t } from '../i18n.mjs';
 import { integrationMethod, integrationMethodProblem } from '../integrationMethods.mjs';
 
 export function validateRunConfigurationValues({ globalTimeStep, outputInterval, execution, method, stepsPerGlobalStep, tolerance }) {
@@ -14,11 +15,11 @@ export function validateRunConfigurationValues({ globalTimeStep, outputInterval,
         execution.automaticParallelThreshold <= 1000000 &&
         Number.isFinite(execution.automaticMaximumPartitionCutFraction) &&
         execution.automaticMaximumPartitionCutFraction >= 0 && execution.automaticMaximumPartitionCutFraction <= 1;
-    if (!validExecution) return 'Execution values must be within their displayed bounds.';
+    if (!validExecution) return t('run.executionOutOfBounds');
     const outputRatio = outputInterval / globalTimeStep;
     if (!(globalTimeStep > 0) || !Number.isFinite(globalTimeStep) || !(outputInterval > 0) || !Number.isFinite(outputInterval) ||
         outputInterval < globalTimeStep || Math.abs(outputRatio - Math.round(outputRatio)) > 1e-9) {
-        return 'Use positive values; output interval must be an integer multiple of the global timestep.';
+        return t('run.outputIntervalMultiple');
     }
     // The method, when the values name one; steps per global step and tolerances only where the method has them.
     if (method !== undefined) return integrationMethodProblem(method, integrationMethod(method)?.stepsPerGlobalStep ? stepsPerGlobalStep : 1, tolerance);

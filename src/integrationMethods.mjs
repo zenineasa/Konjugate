@@ -111,34 +111,39 @@ export function dialogMethodOf(method) {
 // Choosing a method: the short guide the Run dialog's "?" opens (beside Method, the Stiff solver and a node's Integration), and the one
 // source of docs/choosingAMethod.md (methodGuideMarkdown; scripts/writeMethodGuide.mjs writes it, and a test checks it is current). Each
 // sign names what to try and the benchmark that shows it, a path under benchmarks/; a sign's topic is what it is shown first for (the
-// Stiff solver's "?", or a node's Integration).
+// Stiff solver's "?", or a node's Integration). Each sign's and method's id names its translation (src/locales, run.methodGuide).
 export const benchmarkEvidenceUrl = (path) => `https://github.com/zenineasa/Konjugate/tree/master/benchmarks/${path}`;
 export const methodGuide = Object.freeze({
     title: 'Choosing a method',
     lead: 'Start with Euler, node by node. Change the method when you see one of these signs.',
     signs: Object.freeze([
         Object.freeze({
+            id: 'halvingStep',
             sign: 'Halving the global step changes the results you care about.',
             advice: 'Use Runge–Kutta 4, or Adaptive to have the steps chosen for you.',
             evidence: Object.freeze([Object.freeze({ name: 'Convergence order', path: 'verification/convergenceOrder' })])
         }),
         Object.freeze({
+            id: 'energyGrows',
             sign: 'Energy grows in an oscillator that should keep it: a spring, a pendulum, an LC circuit.',
             topic: 'integration',
             advice: 'On the node\'s Numerics tab, set Integration to Semi-implicit Euler, or Verlet for second order.',
             evidence: Object.freeze([Object.freeze({ name: 'Harmonic oscillator', path: 'mechanical/harmonicOscillator' }), Object.freeze({ name: 'Pendulum', path: 'mechanical/pendulum' })])
         }),
         Object.freeze({
+            id: 'switches',
             sign: 'Results jump or lag at a switch: a PWM, a thermostat, a contact.',
             advice: 'Use Runge–Kutta 4, Adaptive or Stiff: each finds the instant a condition switches and steps to it.',
             evidence: Object.freeze([Object.freeze({ name: 'Switched circuits', path: 'electrical/switchedCircuits' }), Object.freeze({ name: 'Bouncing ball', path: 'mechanical/bouncingBall' })])
         }),
         Object.freeze({
+            id: 'coupledNodes',
             sign: 'Tightly coupled nodes need many substeps, or disagree with the same model built as one node.',
             advice: 'Use Runge–Kutta 4, Adaptive or Stiff, which step every node together.',
             evidence: Object.freeze([Object.freeze({ name: 'Graph split', path: 'coupling/graphSplit' })])
         }),
         Object.freeze({
+            id: 'stiff',
             sign: 'The model check says the model is stiff, or Adaptive takes tiny steps and rejects many.',
             topic: 'stiff',
             advice: 'Use Stiff.',
@@ -146,12 +151,14 @@ export const methodGuide = Object.freeze({
                 Object.freeze({ name: 'Prothero–Robinson', path: 'verification/protheroRobinson' })])
         }),
         Object.freeze({
+            id: 'tightTolerance',
             sign: 'A stiff model needs a tight tolerance, 1e-6 or tighter, and is slow under Stiff.',
             topic: 'stiff',
             advice: 'Under Stiff, choose Rosenbrock, fifth order: it takes far fewer steps for the same accuracy. Stiff chooses it for you when the relative tolerance is tighter than 1e-6, unless the run already names its solver.',
             evidence: Object.freeze([Object.freeze({ name: 'Robertson', path: 'chemistry/robertson' })])
         }),
         Object.freeze({
+            id: 'largeStiff',
             sign: 'A stiff model with thousands of states is slow under Stiff.',
             topic: 'stiff',
             advice: 'Under Stiff, try the BDF solver, which factorises less often. Keep Rosenbrock if the model switches often.',
@@ -159,14 +166,14 @@ export const methodGuide = Object.freeze({
         })
     ]),
     methods: Object.freeze([
-        Object.freeze({ name: 'Euler, node by node', use: 'The default. Each node steps on its own: quick, and fine for a first look. A node\'s Integration can be Explicit, Semi-implicit or Verlet.' }),
-        Object.freeze({ name: 'Semi-implicit Euler and Verlet', use: 'For a node that oscillates: its energy stays bounded instead of growing. Verlet is second order.' }),
-        Object.freeze({ name: 'Runge–Kutta 4', use: 'Smooth models, accurate at a step you choose.' }),
-        Object.freeze({ name: 'Adaptive', use: 'An accurate answer without choosing the step: it keeps the error within a tolerance. Its solver is Tsit5.' }),
-        Object.freeze({ name: 'Adaptive, Dormand–Prince', use: 'The classic pair (MATLAB\'s ode45, SciPy\'s RK45), Adaptive\'s method before Tsit5: about the same work for a somewhat larger error.' }),
-        Object.freeze({ name: 'Stiff, Rosenbrock', use: 'Models with very fast and very slow parts together. Best for most stiff models.' }),
-        Object.freeze({ name: 'Stiff, Rosenbrock, fifth order', use: 'The same at a tight tolerance, and chosen for you tighter than 1e-6: far fewer steps than Rosenbrock for the same accuracy, each a little dearer.' }),
-        Object.freeze({ name: 'Stiff, BDF', use: 'Large stiff models, thousands of states, that switch rarely: it factorises less often than Rosenbrock, which pays where factorising is slow.' })
+        Object.freeze({ id: 'nodeByNode', name: 'Euler, node by node', use: 'The default. Each node steps on its own: quick, and fine for a first look. A node\'s Integration can be Explicit, Semi-implicit or Verlet.' }),
+        Object.freeze({ id: 'semiImplicit', name: 'Semi-implicit Euler and Verlet', use: 'For a node that oscillates: its energy stays bounded instead of growing. Verlet is second order.' }),
+        Object.freeze({ id: 'rungeKutta4', name: 'Runge–Kutta 4', use: 'Smooth models, accurate at a step you choose.' }),
+        Object.freeze({ id: 'adaptive', name: 'Adaptive', use: 'An accurate answer without choosing the step: it keeps the error within a tolerance. Its solver is Tsit5.' }),
+        Object.freeze({ id: 'dormandPrince', name: 'Adaptive, Dormand–Prince', use: 'The classic pair (MATLAB\'s ode45, SciPy\'s RK45), Adaptive\'s method before Tsit5: about the same work for a somewhat larger error.' }),
+        Object.freeze({ id: 'rosenbrock', name: 'Stiff, Rosenbrock', use: 'Models with very fast and very slow parts together. Best for most stiff models.' }),
+        Object.freeze({ id: 'rosenbrock5', name: 'Stiff, Rosenbrock, fifth order', use: 'The same at a tight tolerance, and chosen for you tighter than 1e-6: far fewer steps than Rosenbrock for the same accuracy, each a little dearer.' }),
+        Object.freeze({ id: 'bdf', name: 'Stiff, BDF', use: 'Large stiff models, thousands of states, that switch rarely: it factorises less often than Rosenbrock, which pays where factorising is slow.' })
     ])
 });
 

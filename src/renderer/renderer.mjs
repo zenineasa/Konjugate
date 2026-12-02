@@ -9165,7 +9165,7 @@ $('#repeatFromRecord').addEventListener('click', async () => {
     runLaunchSettings.targetTime = targetTime;
     openForkLaunchDialog();
     $('#runTargetTime').value = targetTime;
-    $('#runLaunchDescription').textContent = `Repeat the run from its start with its record: ${commands.length} ${commands.length === 1 ? 'change' : 'changes'}, each at the step it was made.`;
+    $('#runLaunchDescription').textContent = t('run.repeatDescription', { count: commands.length });
 });
 $('#closeControlHistoryPanel').addEventListener('click', () => setControlHistoryOpen(false));
 
@@ -9688,7 +9688,7 @@ $('#continueRun').addEventListener('click', () => {
     };
     const continueSource = fillRunConfigurationFields({ continuing: true });
     runLaunchSettings.targetTime = Math.max(runUntil(), checkpoint.time + continueSource.globalTimeStep);
-    $('#runLaunchDescription').textContent = `Continue from ${formatResultTime(checkpoint.time)}.`;
+    $('#runLaunchDescription').textContent = t('run.continueDescription', { time: formatResultTime(checkpoint.time) });
     $('#runTargetTime').value = runLaunchSettings.targetTime;
     $('#runOnlineMode').checked = runLaunchSettings.online;
     $('#runPacingMode').value = runLaunchSettings.pacing.mode === 'limitedRatio' ? 'limitedRatio' : 'realTime';
@@ -9743,7 +9743,7 @@ function openForkLaunchDialog() {
     pendingRestart = null;
     const forkSource = fillRunConfigurationFields({ continuing: true });
     runLaunchSettings.targetTime = Math.max(runUntil(), pendingFork.checkpoint.time + forkSource.globalTimeStep);
-    $('#runLaunchDescription').textContent = `Fork from ${formatResultTime(pendingFork.checkpoint.time)}${pendingFork.overrides.length ? ' with parameter changes' : ''}.`;
+    $('#runLaunchDescription').textContent = t(pendingFork.overrides.length ? 'run.forkChangedDescription' : 'run.forkDescription', { time: formatResultTime(pendingFork.checkpoint.time) });
     $('#runTargetTime').value = runLaunchSettings.targetTime;
     $('#runOnlineMode').checked = runLaunchSettings.online;
     $('#runPacingMode').value = runLaunchSettings.pacing.mode === 'limitedRatio' ? 'limitedRatio' : 'realTime';
@@ -10068,9 +10068,9 @@ async function startSimulation() {
         updateLiveResultControls();
     }
     $('#runButton').disabled = true;
-    $('#runButton').title = 'Simulation is running';
+    $('#runButton').title = t('run.isRunning');
     hideRunFailure();
-    $('#statusText').textContent = pendingFork ? 'Starting fork…' : 'Running simulation…';
+    $('#statusText').textContent = pendingFork ? t('run.startingFork') : t('run.running');
     const previousResultSessionId = activeEngineJobId;
     const forkingFromSessionId = pendingFork ? previousResultSessionId : null;
     const tutorialRunBefore = tutorialRunModel;
@@ -10102,7 +10102,7 @@ async function startSimulation() {
             // Extended, not forked: the engine writes the run so far into this one's result, so it is one result from the start.
             ...(pendingRestart && !pendingFork && previousResultSessionId ? { continuesJobId: previousResultSessionId } : {})
         });
-        if (!execution.available) throw new Error('The C++ simulation engine is unavailable.');
+        if (!execution.available) throw new Error(t('run.engineUnavailable'));
         activeEngineJobId = execution.jobId;
         // Which version of every component the run used, so a result can be told apart from one made before an update.
         componentVersionsByJob.set(execution.jobId, await componentVersionsOf(runDocument));
@@ -10145,13 +10145,13 @@ async function startSimulation() {
         console.error('C++ simulation failed.', error);
         // A run that never started is not the latest run.
         if (tutorialRunModel && tutorialRunModel.jobId === null) tutorialRunModel = tutorialRunBefore;
-        $('#statusText').textContent = 'Simulation failed';
+        $('#statusText').textContent = t('run.failed');
         $('#runButton').title = error.message;
         showRunFailure(error.message);
         simulationRunning = false;
         pendingFork = null;
         $('#runButton').disabled = runButtonDisabled();
-        if (currentValidation.valid) $('#runButton').title = 'Run simulation';
+        if (currentValidation.valid) $('#runButton').title = t('canvas.validation.run');
     }
 }
 
@@ -10164,7 +10164,7 @@ function openRunDialog() {
     pendingRestart = null;
     pendingFork = null;
     fillRunConfigurationFields({ continuing: false });
-    $('#runLaunchDescription').textContent = "Run from the model's initial state.";
+    $('#runLaunchDescription').textContent = t('run.runLaunchDescription');
     runLaunchSettings.targetTime = runUntil();
     $('#runTargetTime').value = runLaunchSettings.targetTime;
     $('#runOnlineMode').checked = runLaunchSettings.online;
@@ -10172,7 +10172,7 @@ function openRunDialog() {
     $('#runPacingRatio').value = runLaunchSettings.pacing.simulationSecondsPerWallSecond;
     $('#runStabilityMonitoring').checked = runLaunchSettings.stabilityMonitoring;
     updateRunModeFields();
-    $('#runLaunchError').textContent = currentValidation.valid ? '' : 'The model has errors. Settings can be saved now; a run can start once the errors are fixed.';
+    $('#runLaunchError').textContent = currentValidation.valid ? '' : t('run.modelHasErrors');
     $('#runLaunchDialog').showModal();
 }
 // On a phone the results sheet starts folded down to the scrubber and playback, so the model stays in view.
@@ -10193,10 +10193,8 @@ $('#runButton').addEventListener('click', () => ($('#validationSummary').dataset
 $('#runLaunchCancel').addEventListener('click', () => $('#runLaunchDialog').close());
 function updateRunModeFields() {
     const online = $('#runOnlineMode').checked;
-    $('#runModeName').textContent = online ? 'Online' : 'Offline';
-    $('#runModeDescription').textContent = online
-        ? 'Synchronize the run with wall-clock time for live interaction.'
-        : 'Run at maximum speed without wall-clock synchronization.';
+    $('#runModeName').textContent = online ? t('run.onlineSimulation') : t('run.offlineSimulation');
+    $('#runModeDescription').textContent = online ? t('run.onlineDescription') : t('run.runModeDescription');
     $('#runPacingModeField').hidden = !online;
     $('#runPacingRatioField').hidden = !online || $('#runPacingMode').value !== 'limitedRatio';
     // The live controls are offered only to an online run, so starting paused to set them is too: the button is there once
@@ -10256,8 +10254,8 @@ function fillRunConfigurationFields({ continuing }) {
     $('#runAutomaticMaximumPartitionCutFraction').value = execution.automaticMaximumPartitionCutFraction;
     updateExecutionConfigurationFields();
     $('#runConfigurationScope').textContent = continuing
-        ? 'Applies from this point on, to this run only; the model keeps its own settings. A different timestep gives one result that changes step size here.'
-        : 'Saved with the model, and used by the command line and code export.';
+        ? t('run.scope.continuing')
+        : t('run.scope.saved');
     $('#saveRunConfiguration').hidden = continuing;
     $('#startRun').disabled = !continuing && !currentValidation.valid;
     updateRunFmuSteps();
@@ -10301,7 +10299,7 @@ function updateRunFmuSteps() {
     $('#runFmuSteps').hidden = !sentences.length;
     $('#runFmuStepsText').textContent = sentences.join(' ');
     $('#runFmuStepsFix').hidden = !check.fix;
-    $('#runFmuStepsFix').textContent = check.fix ? `Use ${check.fix.globalTimeStep} s` : '';
+    $('#runFmuStepsFix').textContent = check.fix ? t('run.fmu.useStep', { step: check.fix.globalTimeStep }) : '';
     const suggestion = fmuRunSuggestion(nodes);
     const target = Number($('#runTargetTime').value);
     const step = Number($('#runGlobalTimeStep').value);
@@ -10309,8 +10307,8 @@ function updateRunFmuSteps() {
     runFmuSuggested = differs ? suggestion : null;
     $('#runFmuSuggestion').hidden = !differs;
     if (differs) {
-        const parts = [suggestion.stopTime !== null && `to ${suggestion.stopTime} s`, suggestion.stepSize !== null && `in steps of ${suggestion.stepSize} s`].filter(Boolean);
-        $('#runFmuSuggestionText').textContent = `'${suggestion.name}' suggests running ${parts.join(' ')}.`;
+        const which = suggestion.stopTime !== null && suggestion.stepSize !== null ? 'both' : suggestion.stopTime !== null ? 'stop' : 'step';
+        $('#runFmuSuggestionText').textContent = t('run.fmu.suggests', { fmu: suggestion.name, which, stop: suggestion.stopTime, step: suggestion.stepSize });
     }
 }
 // Taken before the fields change: setting one says everything again, which recomputes them.
@@ -10336,24 +10334,31 @@ for (const selector of ['#runGlobalTimeStep', '#runOutputInterval', '#runTargetT
 
 // The Run dialog's Method (docs/proposals/integrators.md): its line under the choice, Steps per global step for Runge–Kutta 4,
 // what the global step means for it, and, under a whole-model method, what will be stepped on its own or held, by name.
-for (const method of integrationMethods) if (method.offered !== false) $('#runMethod').append(new Option(method.name, method.id));
+// The methods', solvers' and Jacobians' names and lines in the reader's language, by id: src/integrationMethods.mjs keeps the English,
+// which docs/choosingAMethod.md and the result's summary are written from (a test checks src/locales/en.json says the same).
+const methodText = (group, id, field) => t(`run.${group}.${id}.${field}`);
+for (const method of integrationMethods) if (method.offered !== false) $('#runMethod').append(new Option(methodText('methods', method.id, 'name'), method.id));
+// Names in a sentence, at most four, then how many more (nameList's way, in the reader's language).
+function shownNames(names, shown = 4) {
+    return names.length <= shown ? formatList(names) : t('run.namesAndMore', { names: joinList(names.slice(0, shown)), count: names.length - shown });
+}
 function updateRunMethodFields() {
     const method = integrationMethod($('#runMethod').value) ?? integrationMethods[0];
-    $('#runMethodDescription').textContent = method.description;
+    $('#runMethodDescription').textContent = methodText('methods', method.id, 'description');
     // Under Adaptive, its solver: Tsit5, the default, or Dormand–Prince.
     const adaptive = method.id === adaptiveIntegrationMethod;
     $('#runAdaptiveSolverField').hidden = !adaptive;
     $('#runAdaptiveSolverDescription').hidden = !adaptive;
-    $('#runAdaptiveSolverDescription').textContent = adaptiveSolvers.find((solver) => solver.id === $('#runAdaptiveSolver').value)?.description ?? '';
+    $('#runAdaptiveSolverDescription').textContent = adaptiveSolvers.some((solver) => solver.id === $('#runAdaptiveSolver').value) ? methodText('adaptiveSolvers', $('#runAdaptiveSolver').value, 'description') : '';
     // Under Stiff, its solver: Rosenbrock, or BDF for large models.
     const stiff = method.id === stiffIntegrationMethod;
     $('#runStiffSolverField').hidden = !stiff;
     $('#runStiffSolverDescription').hidden = !stiff;
-    $('#runStiffSolverDescription').textContent = stiffSolvers.find((solver) => solver.id === $('#runStiffSolver').value)?.description ?? '';
+    $('#runStiffSolverDescription').textContent = stiffSolvers.some((solver) => solver.id === $('#runStiffSolver').value) ? methodText('stiffSolvers', $('#runStiffSolver').value, 'description') : '';
     // And its Jacobian: exact from the equations, or by small changes.
     $('#runStiffJacobianField').hidden = !stiff;
     $('#runStiffJacobianDescription').hidden = !stiff;
-    $('#runStiffJacobianDescription').textContent = stiffJacobians.find((jacobian) => jacobian.id === $('#runStiffJacobian').value)?.description ?? '';
+    $('#runStiffJacobianDescription').textContent = stiffJacobians.some((jacobian) => jacobian.id === $('#runStiffJacobian').value) ? methodText('jacobians', $('#runStiffJacobian').value, 'description') : '';
     $('#runStepsPerGlobalStepField').hidden = !method.stepsPerGlobalStep;
     $('#runStepsPerGlobalStep').disabled = !method.stepsPerGlobalStep;
     for (const field of ['Relative', 'Absolute']) {
@@ -10362,66 +10367,67 @@ function updateRunMethodFields() {
     }
     const steps = Number($('#runStepsPerGlobalStep').value);
     $('#runGlobalStepMeaning').textContent = method.tolerance
-        ? `Updates, controls and samples happen at every global step; ${method.name} chooses smaller steps within it, as many as the tolerance asks for, every node together. A state may set its own absolute tolerance (Numerics tab).`
+        ? t('run.globalStep.tolerance', { method: methodText('methods', method.id, 'name') })
         : method.stepsPerGlobalStep
-        ? `Updates, controls and samples happen at every global step; the method takes ${steps > 1 ? `${steps} steps` : 'one step'} within it, every node together.`
-        : 'Updates, controls and samples happen at every global step; each node takes its own substeps within it (Numerics tab).';
+        ? t('run.globalStep.steps', { steps: steps > 1 ? steps : 1 })
+        : t('run.globalStep.substeps');
     const participation = method.id === 'nodeByNode' ? { stepped: [], programs: [], older: [] } : stageParticipation(serializeProjectDocument());
     const lines = [];
     if (participation.stepped.length) {
-        lines.push(`Stepped on their own and read by the rest as they were at each step's start, so coupled at first order: ${nameList(participation.stepped)}.`);
+        lines.push(t('run.participation.stepped', { names: shownNames(participation.stepped) }));
     }
     if (participation.programs.length) {
-        lines.push(`Under ${method.name}, these programs are held once per global step, coupled at first order, because they use the older program format: ${nameList(participation.programs)}.`);
+        lines.push(t('run.participation.programs', { method: methodText('methods', method.id, 'name'), names: shownNames(participation.programs) }));
     }
     // Each program in the older format, with the way out beside it: its code editor, opened on the conversion.
     const links = participation.older.map((program) => {
         const link = document.createElement('button');
         link.type = 'button';
         link.className = 'linkButton runConvertLink';
-        link.textContent = participation.older.length > 1 ? `Convert ${program.name} to version 2 ›` : 'Convert to version 2 ›';
+        link.textContent = participation.older.length > 1 ? t('run.convertProgram', { program: program.name }) : t('run.convert');
         link.addEventListener('click', () => openProgramConversion(program.target));
         return link;
     });
     $('#runMethodParticipation').replaceChildren(document.createTextNode(lines.join(' ')), ...(links.length ? [document.createElement('br'), ...links] : []));
     $('#runMethodParticipation').hidden = !lines.length;
 }
-for (const solver of adaptiveSolvers) $('#runAdaptiveSolver').append(new Option(solver.name, solver.id));
+for (const solver of adaptiveSolvers) $('#runAdaptiveSolver').append(new Option(methodText('adaptiveSolvers', solver.id, 'name'), solver.id));
 $('#runAdaptiveSolver').addEventListener('change', updateRunMethodFields);
-for (const solver of stiffSolvers) $('#runStiffSolver').append(new Option(solver.name, solver.id));
-for (const jacobian of stiffJacobians) $('#runStiffJacobian').append(new Option(jacobian.name, jacobian.id));
+for (const solver of stiffSolvers) $('#runStiffSolver').append(new Option(methodText('stiffSolvers', solver.id, 'name'), solver.id));
+for (const jacobian of stiffJacobians) $('#runStiffJacobian').append(new Option(methodText('jacobians', jacobian.id, 'name'), jacobian.id));
 $('#runStiffJacobian').addEventListener('change', updateRunMethodFields);
 
 // Choosing a method (src/integrationMethods.mjs, methodGuide): the "?" beside Method, the Stiff solver and a node's Integration open it,
 // the last two with their own signs marked; each sign's evidence opens its benchmark.
 function openMethodGuide(topic = null) {
-    $('#methodGuideTitle').textContent = methodGuide.title;
-    $('#methodGuideLead').textContent = methodGuide.lead;
+    $('#methodGuideTitle').textContent = t('run.methodGuide.title');
+    $('#methodGuideLead').textContent = t('run.methodGuide.lead');
     $('#methodGuideSigns').replaceChildren(...methodGuide.signs.map((item) => {
         const entry = document.createElement('li');
         entry.dataset.topic = item.topic ?? '';
         entry.classList.toggle('methodGuideHighlight', topic !== null && item.topic === topic);
         const sign = document.createElement('strong');
-        sign.textContent = item.sign;
+        sign.textContent = t(`run.methodGuide.signs.${item.id}.sign`);
         const evidence = document.createElement('span');
         evidence.className = 'methodGuideEvidence';
-        evidence.append(' Evidence: ', ...item.evidence.flatMap((benchmark, index) => {
+        evidence.append(` ${t('run.methodGuide.evidence')} `, ...item.evidence.flatMap((benchmark, index) => {
             const link = document.createElement('button');
             link.type = 'button';
             link.className = 'helpFeedbackLink';
-            link.textContent = `${benchmark.name} ›`;
-            link.title = `The ${benchmark.name} benchmark, on GitHub`;
+            const name = t(`run.methodGuide.benchmarks.${benchmark.path.split('/').at(-1)}`);
+            link.textContent = `${name} ›`;
+            link.title = t('run.methodGuide.benchmarkTitle', { benchmark: name });
             link.addEventListener('click', () => window.applicationInfo.openExternal?.(benchmarkEvidenceUrl(benchmark.path)));
-            return index ? [', ', link] : [link];
+            return index ? [t('common.listSeparator'), link] : [link];
         }));
-        entry.append(sign, ` ${item.advice}`, evidence);
+        entry.append(sign, ` ${t(`run.methodGuide.signs.${item.id}.advice`)}`, evidence);
         return entry;
     }));
     $('#methodGuideMethods').replaceChildren(...methodGuide.methods.map((item) => {
         const entry = document.createElement('li');
         const name = document.createElement('strong');
-        name.textContent = item.name;
-        entry.append(name, `: ${item.use}`);
+        name.textContent = t(`run.methodGuide.methods.${item.id}.name`);
+        entry.append(name, `: ${t(`run.methodGuide.methods.${item.id}.use`)}`);
         return entry;
     }));
     const dialog = $('#methodGuideDialog');
@@ -10513,11 +10519,11 @@ $('#runLaunchDialog form').addEventListener('submit', async (event) => {
         return;
     }
     if (!targetTimeIsReachable(targetTime, startTime, values.globalTimeStep)) {
-        $('#runLaunchError').textContent = `Run until must be at least one global timestep (${formatResultTime(values.globalTimeStep)}) after ${formatResultTime(startTime)}: ${formatResultTime(startTime + values.globalTimeStep)} or later.`;
+        $('#runLaunchError').textContent = t('run.untilTooSoon', { step: formatResultTime(values.globalTimeStep), start: formatResultTime(startTime), earliest: formatResultTime(startTime + values.globalTimeStep) });
         return;
     }
     if (pacingMode === 'limitedRatio' && (!(pacingRatio > 0) || !Number.isFinite(pacingRatio))) {
-        $('#runLaunchError').textContent = 'A custom rate needs a positive number of simulation seconds per wall second.';
+        $('#runLaunchError').textContent = t('run.customRateNeeded');
         return;
     }
     const configurationChanged = !continuing && saveRunConfigurationFields(values);
@@ -10553,7 +10559,7 @@ window.engine.onComplete(({ jobId, result }) => {
     // A tutorial counts the runs whose record has a wave in it as they end, not when it next looks (a repeat can start at once).
     if (tour.active && (result?.interventions ?? activeResult?.interventions ?? []).some((change) => change.mode === 'waveform')) tutorialWaveformRuns.add(jobId);
     simulationRunning = false;
-    runResultIn(result.lifecycle === 'stopped' ? 'Simulation stopped · partial results retained' : 'Simulation complete');
+    runResultIn(result.lifecycle === 'stopped' ? t('run.stoppedPartial') : t('run.complete'));
     updateOriginalComparison();
     releaseRunWaiters();
 });
@@ -10624,7 +10630,7 @@ $('#runFailureOpenResult').addEventListener('click', (event) => {
     hideRunFailure();
     activeEngineJobId = offered.jobId;
     activateResult(offered.result);
-    runResultIn('Simulation failed · partial results retained');
+    runResultIn(t('run.failedPartial'));
 });
 
 window.engine.onError(({ jobId, message, partial }) => {
@@ -10638,7 +10644,7 @@ window.engine.onError(({ jobId, message, partial }) => {
     const shown = Boolean(partial && activeResult);
     if (shown) applyLiveResult(jobId, partial);
     simulationRunning = false;
-    if (shown) runResultIn('Simulation failed · partial results retained');
+    if (shown) runResultIn(t('run.failedPartial'));
     else {
         // A fork that has nothing to show leaves the run it was made from.
         if (pendingFork) {
@@ -10646,7 +10652,7 @@ window.engine.onError(({ jobId, message, partial }) => {
             activeEngineJobId = branches.get(activeBranchUuid)?.jobId ?? null;
         }
         updateLiveResultControls();
-        $('#statusText').textContent = 'Simulation failed';
+        $('#statusText').textContent = t('run.failed');
     }
     releaseRunWaiters();
     $('#runButton').title = message;

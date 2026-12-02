@@ -162,3 +162,31 @@ test('the method guide is one source: docs/choosingAMethod.md is written from it
     const named = methodGuide.methods.map((item) => item.name).join(' ');
     for (const name of ['Euler, node by node', 'Semi-implicit', 'Verlet', 'Runge–Kutta 4', 'Adaptive', 'Rosenbrock', 'BDF']) assert.ok(named.includes(name), `The guide names ${name}.`);
 });
+
+test('the Run dialog shows the methods, solvers, Jacobians and guide by id, and src/locales/en.json says what this module says', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const { join } = await import('node:path');
+    const { adaptiveSolvers, methodGuide, stiffJacobians, stiffSolvers } = await import('../src/integrationMethods.mjs');
+    const english = JSON.parse(await readFile(join(import.meta.dirname, '..', 'src', 'locales', 'en.json'), 'utf8'));
+    const says = (key, text) => assert.equal(english[key], text, `${key} in src/locales/en.json says what src/integrationMethods.mjs says.`);
+    const groups = { methods: integrationMethods.filter((method) => method.offered !== false), adaptiveSolvers, stiffSolvers, jacobians: stiffJacobians };
+    for (const [group, items] of Object.entries(groups)) {
+        for (const item of items) {
+            says(`run.${group}.${item.id}.name`, item.name);
+            says(`run.${group}.${item.id}.description`, item.description);
+        }
+    }
+    says('run.methodGuide.title', methodGuide.title);
+    says('run.methodGuide.lead', methodGuide.lead);
+    assert.equal(new Set(methodGuide.signs.map((item) => item.id)).size, methodGuide.signs.length, 'Each sign has its own id.');
+    assert.equal(new Set(methodGuide.methods.map((item) => item.id)).size, methodGuide.methods.length, 'Each method has its own id.');
+    for (const item of methodGuide.signs) {
+        says(`run.methodGuide.signs.${item.id}.sign`, item.sign);
+        says(`run.methodGuide.signs.${item.id}.advice`, item.advice);
+        for (const benchmark of item.evidence) says(`run.methodGuide.benchmarks.${benchmark.path.split('/').at(-1)}`, benchmark.name);
+    }
+    for (const item of methodGuide.methods) {
+        says(`run.methodGuide.methods.${item.id}.name`, item.name);
+        says(`run.methodGuide.methods.${item.id}.use`, item.use);
+    }
+});

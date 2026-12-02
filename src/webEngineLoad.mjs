@@ -5,6 +5,7 @@
 // shorter than expected size". The build records the file's real size in konjugateEngine.json beside it (scripts/buildWebShell.mjs); when
 // the first start fails, the file is fetched again past the HTTP cache, checked against that size, and handed to the module as bytes.
 // A file that is still short is reported as that, with both sizes, which points at the host and not at the model.
+import { LocalizedError } from './i18n.mjs';
 
 const attempts = 3;
 
@@ -32,10 +33,10 @@ export async function completeEngineBinary(engineModuleUrl, fetchFunction = fetc
             if (received === expected) return bytes;
         } catch (error) {
             received = 0;
-            if (attempt === attempts) throw new Error(`The engine file could not be downloaded (${error.message}).`);
+            if (attempt === attempts) throw new LocalizedError('engine.web.notDownloaded', { reason: error.message });
         }
     }
-    throw new Error(`The engine file keeps arriving incomplete (${received} of ${expected} bytes). Reload the page; if it persists, the host is cutting the download short.`);
+    throw new LocalizedError('engine.web.incomplete', { received, expected });
 }
 
 // `options` are the module's own (print, printErr). `importModule` and `fetchFunction` are the page's, replaceable for a test.

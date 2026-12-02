@@ -143,7 +143,7 @@ test('the compiler set in Settings gives the C driver beside it, or says why it 
     const gcc = computer({ programs: { '/opt/gcc/bin/gcc': { code: 0, stdout: 'gcc (GCC) 13.2.0\n', stderr: '' } } });
     assert.deepEqual(await findCCompiler({ platform: 'linux', cxxOverride: '/opt/gcc/bin/g++', ...gcc }), { compiler: '/opt/gcc/bin/gcc', flavor: 'gcc', banner: 'gcc (GCC) 13.2.0' });
     assert.match((await findCCompiler({ platform: 'linux', cxxOverride: '/opt/gcc/bin/g++', ...computer({}) })).message,
-        /^The C compiler beside the one set in Settings › Provider toolchains \(\/opt\/gcc\/bin\/gcc\) does not run\. Building this FMU needs a C compiler/);
+        /^The C compiler beside the one set in Settings › Providers \(\/opt\/gcc\/bin\/gcc\) does not run\. Building this FMU needs a C compiler/);
     assert.match((await findCCompiler({ platform: 'linux', cxxOverride: '/opt/icx', ...computer({}) })).message, /has no C compiler Konjugate knows beside it/);
 });
 

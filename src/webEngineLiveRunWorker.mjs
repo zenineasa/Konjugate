@@ -45,6 +45,7 @@ import { contentForEngine } from './components.mjs';
 import { ensureCppProvidersReady, ensurePythonProvidersReady } from './webEngineAdapter.mjs';
 import { drainStdinBytes } from './webEngineStdinBuffer.mjs';
 import { startEngineModule } from './webEngineLoad.mjs';
+import { LocalizedError } from './i18n.mjs';
 
 self.onmessage = async (startEvent) => {
     const { engineModuleUrl, content, configuration, stdinRing } = startEvent.data;
@@ -144,12 +145,13 @@ self.onmessage = async (startEvent) => {
             '--control-stream', 'protobuf', '--event-stream', 'protobuf'
         ]);
         if (exitCode !== 0) {
-            throw new Error(stderrBuffer.join('\n').trim() || stdoutBuffer.join('').trim() || `The engine exited with code ${exitCode}.`);
+            const said = stderrBuffer.join('\n').trim() || stdoutBuffer.join('').trim();
+            throw said ? new Error(said) : new LocalizedError('engine.process.exited', { code: String(exitCode) });
         }
         const finalBytes = Module.FS.readFile(outputPath);
         const finalSnapshot = decodeResultFile(finalBytes);
         post({ type: 'complete', result: finalSnapshot });
     } catch (error) {
-        post({ type: 'error', message: error.message, ...(runFailure ? { runFailure } : {}) });
+        post({ type: 'error', message: error.message, ...(error.key ? { key: error.key, values: error.values } : {}), ...(runFailure ? { runFailure } : {}) });
     }
 };

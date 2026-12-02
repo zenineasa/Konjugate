@@ -4090,7 +4090,7 @@ const engineOptions = async () => {
     // A plugin that needs a newer Konjugate is never run: a model that references it gets the reason, not a missing-file error.
     const incompatiblePluginKeys = Object.fromEntries([...(await incompatiblePackages())]
         .filter(([key]) => key.startsWith('plugin:'))
-        .map(([key, verdict]) => [key, `needs Konjugate ${verdict.required} or later; this is Konjugate ${verdict.running}.`]));
+        .map(([key, verdict]) => [key, { required: verdict.required, running: verdict.running }]));
     return {
         applicationPath: app.getAppPath(),
         resourcesPath: process.resourcesPath,
@@ -4687,7 +4687,7 @@ ipcMain.handle('engineStart', async (event, content, configuration) => {
             console.error(`[Engine Error] What job ${execution.jobId} had could not be read:`, unreadable.message);
         }
         if (!partial) execution.cleanup().catch(() => { });
-        if (!owner.isDestroyed()) owner.send('engineRunError', { jobId: execution.jobId, message: error.message, partial, runFailure: error.runFailure ?? null });
+        if (!owner.isDestroyed()) owner.send('engineRunError', { jobId: execution.jobId, message: localizedMessage(error), partial, runFailure: error.runFailure ?? null });
     }).finally(() => {
         const job = activeEngineJobs.get(execution.jobId);
         activeEngineJobs.delete(execution.jobId);

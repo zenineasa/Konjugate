@@ -9,6 +9,8 @@
 // Each FMU node is { name, fmuName, substeps, internalStep } (internalStep a number of seconds, or none). Returns
 // { problems: [{ name, fmuName, step, internalStep }], fix: { globalTimeStep, outputInterval } | null, disagree: [names] }.
 
+import { t } from './i18n.mjs';
+
 const tolerance = 1e-9;
 
 // A number as a person reads it: 0.3, not 0.30000000000000004.
@@ -44,8 +46,8 @@ export function fmuStepCheck({ globalTimeStep, outputInterval }, fmuNodes) {
 
 // What the Run dialog says of it: a sentence per FMU node whose step does not fit, and the fix, or who disagrees.
 export function fmuStepSentences(check) {
-    const lines = check.problems.map((problem) => `${problem.fmuName === problem.name ? `'${problem.name}'` : `The FMU in '${problem.name}'`} steps by ${problem.internalStep} s inside; this run steps it by ${problem.step} s, which is not a whole number of its steps. Some FMUs refuse that (Konjugate's own exports do); others approximate.`);
-    if (check.disagree.length) lines.push(`No one global step suits every FMU here (${check.disagree.map((name) => `'${name}'`).join(', ')}): give one of them more substeps (Numerics tab), or choose the step yourself.`);
+    const lines = check.problems.map((problem) => t(problem.fmuName === problem.name ? 'fmuSteps.notWhole' : 'fmuSteps.notWholeIn', { name: problem.name, internalStep: problem.internalStep, step: problem.step }));
+    if (check.disagree.length) lines.push(t('fmuSteps.disagree', { names: check.disagree.map((name) => `'${name}'`).join(', ') }));
     return lines;
 }
 

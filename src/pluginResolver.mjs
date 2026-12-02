@@ -4,6 +4,7 @@ import { access, readFile } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 import { packageKey } from './packageArchive.mjs';
 import { PluginResolutionError, pluginIdPattern, pluginVersionPattern, resolveReferencesInDocument } from './pluginReferences.mjs';
+import { messagePart } from './i18n.mjs';
 
 export { PluginResolutionError };
 
@@ -30,12 +31,13 @@ async function resolvePluginSource(implementation, pluginDirectory, disabledPlug
         throw new PluginResolutionError('A plugin implementation requires pluginId and pluginVersion.', 'PLUGIN_REFERENCE_INVALID'); // i18n-ignore: for the plugin's author (docs/proposals/i18n.md: author-facing messages stay English)
     }
     if (disabledPluginKeys.includes(packageKey('plugin', pluginId, version))) {
-        throw new PluginResolutionError(`Plugin ${pluginId} is disabled. Enable it from Extensions before running this model.`, 'PLUGIN_DISABLED');
+        throw new PluginResolutionError(messagePart('packages.plugin.disabled', { plugin: pluginId }), 'PLUGIN_DISABLED');
     }
-    // `incompatiblePluginKeys` maps a plugin's key to why this Konjugate cannot run it (docs/proposals/packageCompatibility.md).
+    // `incompatiblePluginKeys` maps a plugin's key to `{ required, running }`, the Konjugate it needs and this one
+    // (docs/proposals/packageCompatibility.md).
     const incompatibility = incompatiblePluginKeys[packageKey('plugin', pluginId, version)];
     if (incompatibility) {
-        throw new PluginResolutionError(`Plugin ${pluginId} ${version} ${incompatibility} Update or reinstall it from Extensions before running this model.`, 'PLUGIN_INCOMPATIBLE');
+        throw new PluginResolutionError(messagePart('packages.plugin.needsNewerKonjugate', { plugin: pluginId, version, required: incompatibility.required, running: incompatibility.running }), 'PLUGIN_INCOMPATIBLE');
     }
     const pluginRoot = resolve(pluginDirectory, 'plugins', pluginId, version);
     if (!pluginRoot.startsWith(`${resolve(pluginDirectory, 'plugins')}${sep}`)) {
@@ -47,7 +49,7 @@ async function resolvePluginSource(implementation, pluginDirectory, disabledPlug
     }
     const contribution = (manifest.contributes ?? []).find((item) => item.providerId === implementation.providerId);
     if (!contribution || !['cpp', 'python'].includes(contribution.runtime) || contribution.apiVersion !== 1) {
-        throw new PluginResolutionError(`Plugin ${pluginId} does not provide the requested provider.`, 'PLUGIN_PROVIDER_MISSING');
+        throw new PluginResolutionError(messagePart('packages.plugin.noProvider', { plugin: pluginId }), 'PLUGIN_PROVIDER_MISSING');
     }
     const entry = safeRelativePath(contribution.entry, 'entry');
     const sourcePath = resolve(pluginRoot, entry);
@@ -55,7 +57,7 @@ async function resolvePluginSource(implementation, pluginDirectory, disabledPlug
     try {
         await access(sourcePath);
     } catch {
-        throw new PluginResolutionError(`Plugin provider entry is missing: ${entry}.`, 'PLUGIN_ENTRY_MISSING');
+        throw new PluginResolutionError(messagePart('packages.plugin.entryMissing', { entry }), 'PLUGIN_ENTRY_MISSING');
     }
     return { ...implementation, kind: contribution.runtime, providerApiVersion: contribution.apiVersion, source: sourcePath };
 }

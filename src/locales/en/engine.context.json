@@ -72,5 +72,22 @@
     "engine.problem.unknownSymbol": "{detail} is the symbol, as written in the equation.",
     "engine.problem.unreadable": "{detail} is the equation in LaTeX.",
     "engine.problem.unsupportedOperation": "{detail} is the operation's name in MathJSON (Sin, Power, …), kept as it is.",
-    "engine.resultUnreadable": "Why a simulation run failed, in the status bar."
+    "engine.resultUnreadable": "Why a simulation run failed, in the status bar.",
+    "engine.process.validationExited": "Why a run, a check or a build stopped when the engine (the program that runs the simulation) gave no reason of its own. {code} is its exit code.",
+    "engine.process.inferenceExited": "Why a run, a check or a build stopped when the engine (the program that runs the simulation) gave no reason of its own. {code} is its exit code.",
+    "engine.process.fittingExited": "Why a run, a check or a build stopped when the engine (the program that runs the simulation) gave no reason of its own. {code} is its exit code.",
+    "engine.process.exitedCheckingSubsteps": "Why a run, a check or a build stopped when the engine (the program that runs the simulation) gave no reason of its own. {code} is its exit code.",
+    "engine.process.exitedBuildingFmu": "Why a run, a check or a build stopped when the engine (the program that runs the simulation) gave no reason of its own. {code} is its exit code.",
+    "engine.process.resultsNotPrepared": "When saving a project with its results. {reason} is the engine's own words.",
+    "engine.process.simulationSignal": "Why a run, a check or a build stopped when the engine (the program that runs the simulation) gave no reason of its own. {signal} is the operating system's name for what stopped it, such as SIGKILL.",
+    "engine.process.simulationExited": "Why a run, a check or a build stopped when the engine (the program that runs the simulation) gave no reason of its own. {code} is its exit code.",
+    "engine.process.notTerminated": "When a run is closed and the engine does not stop.",
+    "engine.process.notCancelled": "When a run is cancelled and the engine does not stop.",
+    "engine.process.sessionSignal": "A live twin or a run kept open for live control: the engine stopped. {signal} is the operating system's name for what stopped it.",
+    "engine.process.sessionExited": "A live twin or a run kept open for live control: the engine stopped.",
+    "engine.process.withDiagnostics": "A sentence on why the engine stopped, then what the engine printed, in its own words.",
+    "engine.process.exited": "Why a run, a check or a build stopped when the engine (the program that runs the simulation) gave no reason of its own. {code} is its exit code.",
+    "engineUnavailable.webSimulation": "In the web edition, when its engine (the simulation program, written in C++) could not be started.",
+    "engine.web.notDownloaded": "In the web edition, while the page loads its engine (a large file the browser downloads). {reason} is the browser's words.",
+    "engine.web.incomplete": "In the web edition, while the page loads its engine (a large file the browser downloads)."
 }

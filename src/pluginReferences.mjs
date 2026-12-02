@@ -5,11 +5,18 @@
 // edition its browser storage), and saying which plugins a model needs that are not available. pluginResolver.mjs (desktop) and
 // webPackageStore.mjs (web) are the two hosts, so a reference means the same thing in both.
 
+import { englishText } from './i18n.mjs';
 import { packageKey } from './packageInspection.mjs';
 
 export class PluginResolutionError extends Error {
+    // `message`: the words, or messagePart(key, values), which .message holds in English and localizedMessage shows translated.
     constructor(message, code = 'PLUGIN_RESOLUTION_FAILED') {
-        super(message);
+        const part = typeof message === 'object' && typeof message?.messageKey === 'string';
+        super(part ? englishText(message.messageKey, message.values) : message);
+        if (part) {
+            this.key = message.messageKey;
+            this.values = message.values ?? {};
+        }
         this.name = 'PluginResolutionError';
         this.code = code;
     }

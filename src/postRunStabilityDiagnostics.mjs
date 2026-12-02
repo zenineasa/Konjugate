@@ -22,6 +22,7 @@ import { join } from 'node:path';
 import { runEngine } from './engineAdapter.mjs';
 import { encodeProjectFile } from './projectFile.mjs';
 import { decodeResultFile } from './engineProtocol.mjs';
+import { LocalizedError } from './i18n.mjs';
 import { detectInstabilityFingerprint, recommendedSubstepFixProposal } from './instabilityFingerprint.mjs';
 
 // Re-exported, not defined here: see instabilityFingerprint.mjs's own file header for why these
@@ -36,7 +37,7 @@ async function runOnce(executable, document, runConfiguration, directory, label)
     await writeFile(configurationPath, JSON.stringify(runConfiguration));
     const execution = await runEngine(executable, ['run', inputPath, '--configuration', configurationPath, '--output', outputPath]);
     if (execution.code !== 0) {
-        throw new Error(execution.diagnostics || `The engine exited with code ${execution.code} while checking substep convergence.`);
+        throw execution.diagnostics ? new Error(execution.diagnostics) : new LocalizedError('engine.process.exitedCheckingSubsteps', { code: String(execution.code) });
     }
     return decodeResultFile(await readFile(outputPath));
 }

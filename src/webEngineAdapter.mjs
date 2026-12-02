@@ -41,6 +41,7 @@ import { fitArguments } from './fitArguments.mjs';
 import { encodeProjectContent } from './browserProjectCodec.mjs';
 // An in port's test signal is applied for the engine, as on the desktop (docs/proposals/rootPorts.md, stage 6).
 import { contentForEngine } from './components.mjs';
+import { LocalizedError } from './i18n.mjs';
 import { startEngineModule } from './webEngineLoad.mjs';
 
 // Python providers (docs/proposals/webEdition.md, phase 4) need a Pyodide interpreter loaded and
@@ -165,7 +166,7 @@ async function runOneShot(engineModuleUrl, { setup, argv, readOutput, acceptedEx
         stderrBuffer = [];
         const exitCode = Module.callMain(argv(paths));
         if (!acceptedExitCodes.includes(exitCode)) {
-            throw new Error(stderrBuffer.join('\n').trim() || `The engine exited with code ${exitCode}.`);
+            throw stderrBuffer.join('\n').trim() ? new Error(stderrBuffer.join('\n').trim()) : new LocalizedError('engine.process.exited', { code: String(exitCode) });
         }
         // Explicitly awaited, not just returned: readOutput is async (validate/infer/fit's own
         // readOutput lazily imports reportProtocol.mjs first -- see this module's own header
@@ -183,7 +184,7 @@ export async function getWebEngineCapabilities(engineModuleUrl) {
     const Module = await loadModule(engineModuleUrl);
     stdoutBuffer = [];
     const exitCode = Module.callMain(['capabilities']);
-    if (exitCode !== 0) throw new Error(`The engine exited with code ${exitCode}.`);
+    if (exitCode !== 0) throw new LocalizedError('engine.process.exited', { code: String(exitCode) });
     return { available: true, capabilities: JSON.parse(stdoutBuffer.join('')) };
 }
 

@@ -14,7 +14,7 @@ import { strFromU8, strToU8 } from 'fflate';
 import { validateComponentTemplate } from './componentTemplate.mjs';
 import { PluginResolutionError, pluginIdPattern, pluginVersionPattern, resolveReferencesInDocument } from './pluginReferences.mjs';
 import { webAddonRefusal, maximumSettingsBytes } from './webAddonBridge.mjs';
-import { formatList, t } from './i18n.mjs';
+import { formatList, messagePart, t } from './i18n.mjs';
 import { inspectPackageArchive, packageCompatibility, PackageArchiveError, failureReason, packageKey, safeArchivePath, validatePackageManifest } from './packageInspection.mjs';
 
 const packagesRoot = 'packages';
@@ -360,23 +360,23 @@ export function createPackageStore({ storage, appVersion, onAddonRemoved = null 
         }
         const entry = (await list()).find((item) => item.packageType === 'plugin' && item.packageId === pluginId && item.version === pluginVersionOfReference);
         if (!entry) {
-            throw new PluginResolutionError(`Plugin ${pluginId} ${pluginVersionOfReference} is not installed. Install it from Extensions before running this model.`, 'PLUGIN_NOT_INSTALLED');
+            throw new PluginResolutionError(messagePart('packages.plugin.notInstalled', { plugin: pluginId, version: pluginVersionOfReference }), 'PLUGIN_NOT_INSTALLED');
         }
         if (entry.incompatible) {
-            throw new PluginResolutionError(`Plugin ${pluginId} ${pluginVersionOfReference} needs Konjugate ${entry.incompatible.required} or later; this is Konjugate ${entry.incompatible.running}. Update or reinstall it from Extensions before running this model.`, 'PLUGIN_INCOMPATIBLE');
+            throw new PluginResolutionError(messagePart('packages.plugin.needsNewerKonjugate', { plugin: pluginId, version: pluginVersionOfReference, required: entry.incompatible.required, running: entry.incompatible.running }), 'PLUGIN_INCOMPATIBLE');
         }
         if (!entry.enabled) {
-            throw new PluginResolutionError(`Plugin ${pluginId} is disabled. Enable it from Extensions before running this model.`, 'PLUGIN_DISABLED');
+            throw new PluginResolutionError(messagePart('packages.plugin.disabled', { plugin: pluginId }), 'PLUGIN_DISABLED');
         }
         const contribution = (entry.manifest.contributes ?? []).find((item) => isProvider(item) && item.providerId === providerId);
         if (!contribution || contribution.apiVersion !== 1) {
-            throw new PluginResolutionError(`Plugin ${pluginId} does not provide the requested provider.`, 'PLUGIN_PROVIDER_MISSING');
+            throw new PluginResolutionError(messagePart('packages.plugin.noProvider', { plugin: pluginId }), 'PLUGIN_PROVIDER_MISSING');
         }
         if (!webProviderRuntimes.includes(contribution.runtime)) {
-            throw new PluginResolutionError(`Plugin ${pluginId} provides ${providerId} as ${contribution.runtime === 'cpp' ? 'C++' : contribution.runtime}, which the web edition cannot run yet. Run this model in the desktop app.`, 'PLUGIN_RUNTIME_UNSUPPORTED');
+            throw new PluginResolutionError(messagePart('packages.plugin.webRuntime', { plugin: pluginId, provider: providerId, runtime: contribution.runtime === 'cpp' ? 'C++' : contribution.runtime }), 'PLUGIN_RUNTIME_UNSUPPORTED');
         }
         const bytes = await readFile(entry, contribution.entry);
-        if (!bytes) throw new PluginResolutionError(`Plugin provider entry is missing: ${contribution.entry}.`, 'PLUGIN_ENTRY_MISSING');
+        if (!bytes) throw new PluginResolutionError(messagePart('packages.plugin.entryMissing', { entry: contribution.entry }), 'PLUGIN_ENTRY_MISSING');
         return { ...implementation, kind: contribution.runtime, providerApiVersion: contribution.apiVersion, source: strFromU8(bytes) };
     }
 

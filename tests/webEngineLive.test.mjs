@@ -286,5 +286,6 @@ test('the batch Worker answers each run by its request id, whether it finished o
     assert.deepEqual(posted[0].outcome.result.samples.map((sample) => sample.states[0].value), [20, 21]);
     engine.callMain = () => 4;
     await batchWorker({ data: { requestId: 8, engineModuleUrl, content, configuration: {} } });
-    assert.deepEqual(posted[1], { requestId: 8, ok: false, message: 'The engine exited with code 4.' });
+    // With its key, so the page says it in the language in use.
+    assert.deepEqual(posted[1], { requestId: 8, ok: false, message: 'The engine exited with code 4.', key: 'engine.process.exited', values: { code: '4' } });
 });

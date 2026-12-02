@@ -51,7 +51,7 @@ export function exporterRecipe(exporter, { cmakeListsText = null, platform = pro
             compiles: openModelicaCompiles.map((pattern) => pattern.source),
             // The compilers its sources compile with, in the order Konjugate looks for one, and why another will not do.
             compilerFlavors: ['gcc', 'clang'],
-            compilerReason: 'OpenModelica\'s generated C uses GNU C extensions (an empty initializer for an array of unknown size) that MSVC does not compile',
+            compilerReason: t('fmuBuild.openModelicaGnuC'),
             leavesOut: openModelicaLeavesOut.map((pattern) => pattern.source)
         }
     };

@@ -4,7 +4,7 @@
 // (fmuBuildInformation, src/fmuBuildInformation.mjs) this makes the plan the engine's buildFmuSources command reads: each source file
 // set with its language, standard and definitions, the FMI standard's own headers searched first, and the override-prefix macro, so
 // the library exports the unprefixed names Konjugate's glue loads (FMI 2.0.4 §2.1.1, FMI 3.0.2 §2.2.2). It also finds the C compiler:
-// the C driver beside the C++ compiler programs already use (or the one set in Settings › Provider toolchains), else the platform's
+// the C driver beside the C++ compiler programs already use (or the one set in Settings › Providers), else the platform's
 // own, and says per platform what to install when there is none. Only the compiler runs, never a shell, and nothing here opens a
 // network connection.
 
@@ -12,6 +12,7 @@ import { execFile } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { recipeCompiles } from './fmuRecipes.mjs';
+import { formatList, t } from './i18n.mjs';
 
 // A path's last part, whichever separator it uses (a Windows path read on any computer, as Settings may hold one).
 const fileName = (path) => String(path).split(/[\\/]/).pop();
@@ -59,16 +60,16 @@ export function fmuSourceBuildPlan(build, { fmiVersion, sourceRoot, headersDirec
     const recipe = givenRecipe ?? build?.recipe ?? null;
     const problems = [...(build?.problems ?? [])];
     const notes = [];
-    if (!build?.configuration) return { plan: null, notes, problems: problems.length ? problems : ['it says nothing about building it'] };
+    if (!build?.configuration) return { plan: null, notes, problems: problems.length ? problems : [t('fmuBuild.saysNothing')] };
     const major = String(fmiVersion).startsWith('3.') ? 3 : 2;
     const sets = [];
     for (const set of build.configuration.sourceFileSets) {
         const language = languageOf(set.language);
         if (!language) continue; // said by fmuBuildInformation
         const options = set.compilerOptions ? compilerOptionsOf(set.compilerOptions) : { flags: [] };
-        if (options.refused) problems.push(`its build description asks the compiler for ${options.refused}, which Konjugate does not pass on`);
+        if (options.refused) problems.push(t('fmuBuild.refusedOption', { option: options.refused }));
         if (set.compiler && compilerFamily && !sameFamily(set.compiler, compilerFamily)) {
-            notes.push(`Its build description asks for ${set.compiler}; Konjugate builds it with ${compilerFamily}.`);
+            notes.push(t('fmuBuild.otherCompiler', { asked: set.compiler, used: compilerFamily }));
         }
         sets.push({
             ...language,
@@ -117,16 +118,14 @@ export function cDriverFor(cxxCompiler) {
 
 // What the build says when there is no C compiler on this computer, per platform (the proposal's table).
 export function missingCompilerMessage(platform = process.platform) {
-    if (platform === 'darwin') return 'Building this FMU needs Apple\'s command line tools. Open Terminal, run xcode-select --install, then add the FMU again.';
-    if (platform === 'win32') return 'Building this FMU needs a C compiler. Install Visual Studio Build Tools with \'Desktop development with C++\', or set a compiler in Settings › Provider toolchains.';
-    return 'Building this FMU needs a C compiler. Install your distribution\'s build tools (for example sudo apt install build-essential), or set one in Settings › Provider toolchains.';
+    return t(platform === 'darwin' ? 'fmuBuild.noCompilerMac' : platform === 'win32' ? 'fmuBuild.noCompilerWindows' : 'fmuBuild.noCompilerLinux');
 }
 
 // What to install when an FMU's sources need a compiler of `flavors` (an exporter recipe's) and this computer has none of them.
 export function missingFlavorMessage(platform = process.platform, flavors = ['gcc', 'clang']) {
-    const names = flavors.map((flavor) => ({ gcc: 'GCC', clang: 'clang', msvc: 'MSVC' })[flavor] ?? flavor).join(' or ');
-    if (platform === 'win32') return `Building this FMU needs ${names}, which this computer does not have: install MinGW-w64's GCC (for example with MSYS2) or LLVM's clang, so that gcc or clang runs from a command prompt.`;
-    return `Building this FMU needs ${names}, which this computer does not have. ${missingCompilerMessage(platform)}`;
+    const names = formatList(flavors.map((flavor) => ({ gcc: 'GCC', clang: 'clang', msvc: 'MSVC' })[flavor] ?? flavor), 'disjunction');
+    if (platform === 'win32') return t('fmuBuild.needsFlavorWindows', { compilers: names });
+    return t('fmuBuild.needsFlavor', { compilers: names, install: missingCompilerMessage(platform) });
 }
 
 // Runs a program with arguments, no shell, a time limit; `{ code, stdout, stderr }`, code null when it could not be started.
@@ -166,7 +165,7 @@ async function msvcByVswhere({ run, exists, readText, environment, arch }) {
 }
 
 // The C compiler a build uses: `{ compiler, flavor, banner }`, or `{ message }` saying what to install (or that the compiler set in
-// Settings does not run, or has no C driver beside it). `cxxOverride` is the C++ compiler set in Settings › Provider toolchains (the C
+// Settings does not run, or has no C driver beside it). `cxxOverride` is the C++ compiler set in Settings › Providers (the C
 // driver is derived from it, decision 4). `flavors` (an exporter recipe's compilerFlavors) keeps to compilers of those flavors, looked
 // for in that order. `run`, `exists`, `readText`, `environment`, `platform` and `arch` are the computer's; tests give their own.
 export async function findCCompiler({
@@ -180,8 +179,8 @@ export async function findCCompiler({
     };
     if (cxxOverride) {
         const driver = cDriverFor(cxxOverride);
-        if (!driver) return { message: `The compiler set in Settings › Provider toolchains (${cxxOverride}) has no C compiler Konjugate knows beside it. Set a clang++, g++ or cl.exe there.` };
-        return (await tryCompiler(driver)) ?? { message: `The C compiler beside the one set in Settings › Provider toolchains (${driver}) does not run. ${missingCompilerMessage(platform)}` };
+        if (!driver) return { message: t('fmuBuild.overrideNoC', { compiler: cxxOverride }) };
+        return (await tryCompiler(driver)) ?? { message: t('fmuBuild.overrideCDoesNotRun', { compiler: driver, install: missingCompilerMessage(platform) }) };
     }
     const candidates = [];
     if (platform === 'darwin') {

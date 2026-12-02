@@ -7,6 +7,8 @@
 
 // `original` is { modelName, times, outputs: { name: values }, nodeId }; `nodes` the model's nodes; `samples` the run's; `outputName(node,
 // output)` an output's FMU name. { title, lines, compared } or null when there is nothing to compare (no comparison, or its node gone).
+import { t } from './i18n.mjs';
+
 export function compareWithOriginal({ original, nodes, samples, outputName }) {
     if (!original || !samples?.length) return null;
     const node = (nodes ?? []).find((candidate) => candidate.id === original.nodeId && !candidate.deleted && candidate.implementation?.kind === 'fmi');
@@ -28,18 +30,18 @@ export function compareWithOriginal({ original, nodes, samples, outputName }) {
             if (index === undefined || !Number.isFinite(value)) continue;
             const gap = Math.abs(value - reference[index]);
             if (gap > difference) difference = gap;
-            if (gap > largest) { largest = gap; where = `${name} at t = ${sample.time} s`; }
+            if (gap > largest) { largest = gap; where = t('fmuComparison.where', { name, time: sample.time }); }
             count += 1;
         }
         if (!count) continue;
         compared += count;
-        lines.push(`${name}: ${count} samples, largest difference ${difference === 0 ? '0 (identical)' : difference.toPrecision(3)}.`);
+        lines.push(difference === 0 ? t('fmuComparison.identicalLine', { name, count }) : t('fmuComparison.line', { name, count, difference: difference.toPrecision(3) }));
     }
     if (!lines.length) {
-        lines.push('No output of the FMU matched one of the original run, by name and time: compare the samples the two runs share, or run both to the same times.');
+        lines.push(t('fmuComparison.noneMatched'));
     }
-    const title = !compared ? `Not compared with ${original.modelName}'s run.`
-        : largest === 0 ? `Identical to ${original.modelName}'s run: largest difference 0 over ${compared} values.`
-            : `Largest difference from ${original.modelName}'s run: ${largest.toPrecision(3)} (${where}).`;
+    const title = !compared ? t('fmuComparison.notCompared', { model: original.modelName })
+        : largest === 0 ? t('fmuComparison.identical', { model: original.modelName, count: compared })
+            : t('fmuComparison.largest', { model: original.modelName, difference: largest.toPrecision(3), where });
     return { title, lines, compared };
 }

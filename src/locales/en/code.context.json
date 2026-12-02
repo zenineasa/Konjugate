@@ -174,5 +174,18 @@
     "codeEditor.bind.resultsLocked": "In the code editor's Ports panel, why an input could not be bound. ",
     "codeEditor.bind.programGone": "In the code editor's Ports panel, why an input could not be bound. ",
     "codeEditor.bind.targetGone": "In the code editor's Ports panel, why an input could not be bound. ",
-    "codeEditor.bind.boundOnCard": "In the code editor's Ports panel, why an input could not be bound. "
+    "codeEditor.bind.boundOnCard": "In the code editor's Ports panel, why an input could not be bound. ",
+    "codeExport.nonFinite": "In Export › Code: why the model cannot be exported. {value} is NaN or Infinity.",
+    "codeExport.verlet": "In Export › Code: why the model cannot be exported. A node integrated with Verlet: its states are split in two parts, each moved from the other. {problem} and {split} are the next four messages.",
+    "codeExport.verlet.onePart": "In Export › Code: why the model cannot be exported. A node integrated with Verlet: its states are split in two parts, each moved from the other. In brackets after \"here\".",
+    "codeExport.verlet.secondPart": "In Export › Code: why the model cannot be exported. A node integrated with Verlet: its states are split in two parts, each moved from the other. In brackets after \"here\".",
+    "codeExport.verlet.readsItself": "In Export › Code: why the model cannot be exported. A node integrated with Verlet: its states are split in two parts, each moved from the other. After \"cannot be integrated with Verlet:\".",
+    "codeExport.verlet.readsSamePart": "In Export › Code: why the model cannot be exported. A node integrated with Verlet: its states are split in two parts, each moved from the other. After \"cannot be integrated with Verlet:\".",
+    "codeExport.noProviderClass": "In Export › Code: why the model cannot be exported. {entity} is like \"relationship \"Spring\"\". RelationshipProvider and NodeProvider are names in the program's code.",
+    "codeExport.noProgramClass": "In Export › Code: why the model cannot be exported. {entity} is like \"relationship \"Spring\"\".",
+    "codeExport.unknownUnit": "In Export › Code: why the model cannot be exported. {port} is one of the port messages below.",
+    "codeExport.unitKinds": "In Export › Code: why the model cannot be exported. {port} is one of the port messages below. {from} and {to} are units.",
+    "codeExport.port.input": "In Export › Code: why the model cannot be exported. Before why a port's unit cannot be converted. {entity} is like \"relationship \"Spring\"\".",
+    "codeExport.port.output": "In Export › Code: why the model cannot be exported. Before why a port's unit cannot be converted. {entity} is like \"relationship \"Spring\"\".",
+    "codeExport.port.namedOutput": "In Export › Code: why the model cannot be exported. Before why a port's unit cannot be converted. {entity} is like \"relationship \"Spring\"\"."
 }

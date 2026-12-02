@@ -173,7 +173,7 @@ const pythonOperators = {
 // x) with x a double does not compile. String() already writes a large or small value with an exponent (1e+21), which
 // is a double.
 export function doubleLiteral(value) {
-    if (!Number.isFinite(value)) throw new Error(`Cannot embed a non-finite constant (${value}) in generated code.`);
+    if (!Number.isFinite(value)) throw new LocalizedError('codeExport.nonFinite', { value: String(value) });
     if (Object.is(value, -0)) return '-0.0';
     const text = String(value);
     return /[.e]/.test(text) ? text : `${text}.0`;
@@ -528,14 +528,10 @@ function verletParts(plan) {
     sorted.forEach((list, index) => {
         for (const read of list) {
             if (read !== index && kicked[read] !== kicked[index]) continue;
-            const splitText = split === count ? 'none of its states reads one listed before it, so they are all one part'
-                : `the second part starts at ${name(states[split])}, the first state whose rate reads one listed before it`;
-            const problem = read === index ? `the rate of ${name(states[index])} reads ${name(states[index])} itself`
-                : `the rate of ${name(states[index])} reads ${name(states[read])}, in the same part`;
-            throw new Error(`Node "${name(plan.node)}" cannot be integrated with Verlet: ${problem}. Verlet splits a node's states, in their listed order, `
-                + 'in two parts and moves each from the other, so a state\'s rate may read only states of the other part, as a position\'s reads its speed '
-                + `and a speed's reads positions (here ${splitText}). Reorder the states, or choose semi-implicit Euler for this node, or Runge–Kutta 4 `
-                + 'for the whole model in the Run settings.');
+            const splitText = split === count ? messagePart('codeExport.verlet.onePart') : messagePart('codeExport.verlet.secondPart', { state: name(states[split]) });
+            const problem = read === index ? messagePart('codeExport.verlet.readsItself', { state: name(states[index]) })
+                : messagePart('codeExport.verlet.readsSamePart', { state: name(states[index]), other: name(states[read]) });
+            throw new LocalizedError('codeExport.verlet', { node: name(plan.node), problem, split: splitText });
         }
     });
     return kicked;
@@ -882,9 +878,9 @@ export function stripLeadingCppInclude(source) {
     return source.replace(/^#include\s*<konjugate\/relationshipProvider\.hpp>\s*\n/, '');
 }
 
-function pythonProviderClassName(source, entityLabel) {
+function pythonProviderClassName(source, entity) {
     const match = source.match(/^class\s+(\w+)\s*\(\s*(RelationshipProvider|NodeProvider)\s*\)\s*:/m);
-    if (!match) throw new Error(`Could not find a class implementing RelationshipProvider or NodeProvider in the provider source for the ${entityLabel}.`);
+    if (!match) throw new LocalizedError('codeExport.noProviderClass', { entity });
     return { className: match[1], baseClassName: match[2], pattern: new RegExp(`\\bclass\\s+${match[1]}\\s*\\(`) };
 }
 
@@ -2533,14 +2529,14 @@ function generatePython(model, providers, meta, document) {
             // A program in the current format: its class renamed as the older ones are, its import from konjugate.v2 left out (the SDK is
             // pasted in once).
             const match = provider.implementation.source.match(/^class\s+(\w+)\s*\(\s*(?:Relationship|Node)\s*\)\s*:/m);
-            if (!match) throw new Error(`Could not find the program's class in the source for the ${provider.entityLabel}.`);
+            if (!match) throw new LocalizedError('codeExport.noProgramClass', { entity: provider.entity });
             const uniqueName = `${match[1]}Program${providerIndex}`;
             providerIndex += 1;
             providerInfo.set(provider, { className: uniqueName, instanceVariable: `${uniqueName.charAt(0).toLowerCase()}${uniqueName.slice(1)}`, index: providerIndex - 1 });
             return provider.implementation.source.replace(/^from konjugate\.v2 import\s*(\([^)]*\)|[^\n]*)\n?/m, '')
                 .replace(new RegExp(`\\bclass\\s+${match[1]}\\s*\\(`), `class ${uniqueName}(`);
         }
-        const { className, pattern } = pythonProviderClassName(provider.implementation.source, provider.entityLabel);
+        const { className, pattern } = pythonProviderClassName(provider.implementation.source, provider.entity);
         const uniqueName = `${className}Provider${providerIndex}`;
         providerIndex += 1;
         providerInfo.set(provider, { className: uniqueName, instanceVariable: `${uniqueName.charAt(0).toLowerCase()}${uniqueName.slice(1)}`, index: providerIndex - 1 });
@@ -2811,13 +2807,13 @@ function portConversion(from, to, rate, what) {
     if (!from || !to) return null;
     const source = parseUnit(from);
     const target = parseUnit(to);
-    if (!source || !target) throw new Error(`${what}: "${!source ? from : to}" is not a unit Konjugate knows.`);
+    if (!source || !target) throw new LocalizedError('codeExport.unknownUnit', { port: what, unit: !source ? from : to });
     const angle = 7;
     const time = 2;
     const onlyAngle = Math.abs(Math.abs(source.dimensions[angle] - target.dimensions[angle]) - 1) < 1e-12
         && source.dimensions.every((value, index) => index === angle || value === target.dimensions[index]);
     const same = source.dimensions.every((value, index) => value === target.dimensions[index]);
-    if (!same && !onlyAngle) throw new Error(`${what}: ${from} and ${to} measure different kinds of quantity -- export blocked.`);
+    if (!same && !onlyAngle) throw new LocalizedError('codeExport.unitKinds', { port: what, from, to });
     const cycle = onlyAngle && source.dimensions[time] < 0 ? (source.dimensions[angle] > target.dimensions[angle] ? 1 / (2 * Math.PI) : 2 * Math.PI) : 1;
     const tidy = (value) => (Math.abs(value - Math.round(value)) < 1e-12 * Math.max(1, Math.abs(value)) ? Math.round(value) : value);
     const scale = tidy(source.scale * cycle / target.scale);
@@ -2837,11 +2833,11 @@ function programCall(task, declared, language, stateUnit, rate) {
             if (port.default === undefined) throw new LocalizedError('codeExport.unboundInput', { input: port.key, entity: task.entity });
             return literal(port.default);
         }
-        const conversion = portConversion(task.symbols.get(port.key).unit, port.unit, false, `Input ‘${port.key}’ of the program of the ${task.entityLabel}`);
+        const conversion = portConversion(task.symbols.get(port.key).unit, port.unit, false, messagePart('codeExport.port.input', { port: port.key, entity: task.entity }));
         const text = texts.get(port.key);
         return conversion ? `(${text}) * ${literal(conversion.scale)} + ${literal(conversion.offset)}` : text;
     });
-    const output = portConversion(declared.outputs[0]?.unit, rate ? perSecondUnit(stateUnit) : stateUnit, rate, `The output of the program of the ${task.entityLabel}`);
+    const output = portConversion(declared.outputs[0]?.unit, rate ? perSecondUnit(stateUnit) : stateUnit, rate, messagePart('codeExport.port.output', { entity: task.entity }));
     return { values, output: output ? { scale: literal(output.scale), offset: literal(output.offset) } : null };
 }
 
@@ -2897,7 +2893,7 @@ function nodeProgramCall(task, language) {
         if (index < 0) throw new LocalizedError('codeExport.noOutput', { entity: task.entity, output: output.key });
         const rate = !output.setsValue;
         const conversion = portConversion(task.program.outputs[index].unit, rate ? perSecondUnit(output.unit) : output.unit, rate,
-            `Output ‘${output.key}’ of the program of the ${task.entityLabel}`);
+            messagePart('codeExport.port.namedOutput', { port: output.key, entity: task.entity }));
         return { ...output, index, conversion: conversion ? { scale: doubleLiteral(conversion.scale), offset: doubleLiteral(conversion.offset) } : null };
     });
     return { values, outputs };

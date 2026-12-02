@@ -14,6 +14,6 @@ self.onmessage = async (event) => {
         const outcome = await runWithWebEngine(engineModuleUrl, content, configuration);
         self.postMessage({ requestId, ok: true, outcome });
     } catch (error) {
-        self.postMessage({ requestId, ok: false, message: error.message });
+        self.postMessage({ requestId, ok: false, message: error.message, ...(error.key ? { key: error.key, values: error.values } : {}) });
     }
 };

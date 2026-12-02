@@ -248,7 +248,7 @@ export async function generateFmuPackage(document, { modelName, engineOptions, f
             '--output', artifactPath,
             '--sdk-path', cppProviderSdkPath(engineOptions)
         ]);
-        if (execution.code !== 0) throw new Error(execution.diagnostics || `The engine exited with code ${execution.code} while building the FMU.`);
+        if (execution.code !== 0) throw execution.diagnostics ? new Error(execution.diagnostics) : new LocalizedError('engine.process.exitedBuildingFmu', { code: String(execution.code) });
 
         const libraryBytes = new Uint8Array(await readFile(artifactPath));
         const archive = zipSync({

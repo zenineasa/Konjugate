@@ -7,6 +7,7 @@
 
 import { encodeEngineCommand } from './engineProtocol.mjs';
 import { createStdinRingBuffer, pushStdinBytes } from './webEngineStdinBuffer.mjs';
+import { LocalizedError } from './i18n.mjs';
 
 export const canSendCommands = () => typeof SharedArrayBuffer !== 'undefined' && typeof Atomics !== 'undefined' && globalThis.crossOriginIsolated === true;
 
@@ -24,7 +25,7 @@ function runInBatchWorker(engineModuleUrl, content, configuration) {
         const onMessage = (event) => {
             if (event.data.requestId !== requestId) return;
             worker.removeEventListener('message', onMessage);
-            if (!event.data.ok) reject(new Error(event.data.message));
+            if (!event.data.ok) reject(event.data.key ? new LocalizedError(event.data.key, event.data.values) : new Error(event.data.message));
             else if (!event.data.outcome.available) reject(new Error('The simulation engine is unavailable.'));
             else resolve(event.data.outcome.result);
         };
@@ -44,7 +45,7 @@ function runInLiveWorker(engineModuleUrl, content, configuration, commands) {
                 resolve(event.data.result);
             } else if (type === 'error') {
                 worker.terminate();
-                reject(new Error(event.data.message));
+                reject(event.data.key ? new LocalizedError(event.data.key, event.data.values) : new Error(event.data.message));
             }
         });
         worker.addEventListener('error', (event) => {

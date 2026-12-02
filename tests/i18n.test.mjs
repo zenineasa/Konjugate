@@ -547,3 +547,37 @@ test('a data log or logger table that cannot be read, and the assistant\'s error
         setLanguage('en');
     }
 });
+
+test('why the engine stopped, an FMU cannot be built or does not step evenly, a plugin cannot run and a model cannot be exported, in the person\'s language', async () => {
+    const { missingCompilerMessage, missingFlavorMessage } = await import('../src/fmuSourceBuild.mjs');
+    const { fmuStepSentences } = await import('../src/fmuSteps.mjs');
+    const { PluginResolutionError } = await import('../src/pluginReferences.mjs');
+    const { doubleLiteral } = await import('../src/codeExport.mjs');
+    const { messages: german } = await loadCatalog('de');
+    const exited = new LocalizedError('engine.process.exited', { code: '4' });
+    const check = { problems: [{ name: 'Federung', fmuName: 'springMassDamper', internalStep: 0.01, step: 0.015 }], disagree: [] };
+    const plugin = new PluginResolutionError(messagePart('packages.plugin.needsNewerKonjugate', { plugin: 'example.helloProvider', version: '0.1.0', required: '1.2.0', running: '1.1.0' }), 'PLUGIN_INCOMPATIBLE');
+    const notFinite = (() => {
+        try {
+            doubleLiteral(Number.NaN);
+        } catch (error) {
+            return error;
+        }
+    })();
+    assert.equal(exited.message, 'The engine exited with code 4.');
+    assert.match(missingFlavorMessage('linux', ['gcc', 'clang']), /^Building this FMU needs GCC or clang, which this computer does not have\. Building this FMU needs a C compiler\. .* Settings › Providers\.$/);
+    assert.match(fmuStepSentences(check)[0], /^The FMU in 'Federung' steps by 0\.01 s inside/);
+    assert.equal(plugin.message, 'Plugin example.helloProvider 0.1.0 needs Konjugate 1.2.0 or later; this is Konjugate 1.1.0. Update or reinstall it from Extensions before running this model.');
+    assert.equal(notFinite.message, 'Cannot embed a non-finite constant (NaN) in generated code.');
+    try {
+        setLanguage('de', german);
+        assert.equal(localizedMessage(exited), 'Die Engine wurde mit Code 4 beendet.');
+        assert.match(missingCompilerMessage('darwin'), /^Um diese FMU zu bauen, werden die Befehlszeilenwerkzeuge von Apple benötigt\./);
+        assert.match(missingFlavorMessage('linux', ['gcc', 'clang']), /^Um diese FMU zu bauen, wird GCC oder clang benötigt/);
+        assert.match(fmuStepSentences(check)[0], /^Die FMU in ‚Federung‘ rechnet intern mit Schritten von 0\.01 s/);
+        assert.equal(localizedMessage(plugin), 'Das Plugin example.helloProvider 0.1.0 braucht Konjugate 1.2.0 oder neuer; dies ist Konjugate 1.1.0. Aktualisieren oder installieren Sie es unter Erweiterungen neu, bevor Sie dieses Modell laufen lassen.');
+        assert.equal(localizedMessage(notFinite), 'Eine nicht endliche Konstante (NaN) kann nicht in erzeugten Code geschrieben werden.');
+    } finally {
+        setLanguage('en');
+    }
+});

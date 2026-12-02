@@ -37,9 +37,9 @@ export class FmuBuildDescriptionError extends Error {
 // libraries: [{ name, version, external, description }] }] }`. Throws FmuBuildDescriptionError when it is not that file.
 export function parseBuildDescription(xmlText) {
     const validation = XMLValidator.validate(xmlText);
-    if (validation !== true) throw new FmuBuildDescriptionError(`it is not valid XML: ${validation.err.msg}`);
+    if (validation !== true) throw new FmuBuildDescriptionError(t('fmuBuild.notXml', { reason: validation.err.msg }));
     const root = parser.parse(xmlText).fmiBuildDescription;
-    if (!root) throw new FmuBuildDescriptionError('it has no <fmiBuildDescription> root element');
+    if (!root) throw new FmuBuildDescriptionError(t('fmuBuild.noRoot'));
     return {
         fmiVersion: text(root['@_fmiVersion']),
         configurations: list(root.BuildConfiguration).map((configuration) => ({

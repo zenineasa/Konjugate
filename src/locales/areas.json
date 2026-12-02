@@ -134,7 +134,9 @@
                 "fmuLibrary",
                 "fmiExport",
                 "fmuReplacement",
-                "fmuInterface"
+                "fmuInterface",
+                "fmuComparison",
+                "fmuSteps"
             ]
         },
         {

@@ -22,13 +22,21 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildProvidersConfiguration, resolveEnginePath } from './engineAdapter.mjs';
 import { encodeEngineCommand, FramedEngineEventDecoder } from './engineProtocol.mjs';
+import { englishText, messagePart } from './i18n.mjs';
 import { encodeProjectFile } from './projectFile.mjs';
 import { resolveInstalledFmus } from './fmiResolver.mjs';
 import { resolveInstalledPlugins } from './pluginResolver.mjs';
 
 export class EngineSessionError extends Error {
+    // `message`: the words (the engine's own), or messagePart(key, values), which .message holds in English and
+    // localizedMessage shows translated.
     constructor(message, reply = null) {
-        super(message);
+        const part = typeof message === 'object' && typeof message?.messageKey === 'string';
+        super(part ? englishText(message.messageKey, message.values) : message);
+        if (part) {
+            this.key = message.messageKey;
+            this.values = message.values ?? {};
+        }
         this.name = 'EngineSessionError';
         this.reply = reply;
     }
@@ -53,7 +61,7 @@ export class EngineSession {
     // `configuration`: { globalTimeStep, outputInterval, checkpointInterval?, reportedStateIds?, execution?, providers? }.
     static async start(content, configuration, options) {
         const executable = await resolveEnginePath(options);
-        if (!executable) throw new EngineSessionError('The native simulation engine is unavailable.');
+        if (!executable) throw new EngineSessionError(messagePart('engineUnavailable.simulation'));
         const directory = await mkdtemp(join(tmpdir(), 'konjugateSession-'));
         const resolvedContent = await resolveInstalledFmus(await resolveInstalledPlugins(content, options), options);
         const inputPath = join(directory, 'input.kjt');
@@ -110,7 +118,9 @@ export class EngineSession {
         child.stdin.on('error', () => {});
         this.#exited = new Promise((resolve) => child.once('exit', (code, signal) => {
             this.#ended = true;
-            const error = new EngineSessionError(`The engine session stopped${signal ? ` (${signal})` : ` with code ${code}`}. ${this.#diagnostics.trim()}`.trim());
+            const stopped = signal ? messagePart('engine.process.sessionSignal', { signal }) : messagePart('engine.process.sessionExited', { code: String(code) });
+            const said = this.#diagnostics.trim();
+            const error = new EngineSessionError(said ? messagePart('engine.process.withDiagnostics', { message: stopped, diagnostics: said }) : stopped);
             readyReject(error);
             this.#fail(error);
             resolve({ code, signal });

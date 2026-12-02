@@ -18,6 +18,7 @@ import { binaryDirectoryCandidates, platformTuple } from './fmiBinary.mjs';
 import { unzipSync, zipSync } from 'fflate';
 import { fmuBuildInformation } from './fmuBuildInformation.mjs';
 import { renameRetrying } from './renameRetrying.mjs';
+import { LocalizedError, t } from './i18n.mjs';
 import { findCCompiler, fmiStandardHeadersDirectory, fmuSourceBuildPlan, runProgram } from './fmuSourceBuild.mjs';
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -69,7 +70,7 @@ export async function installedBuildInformation(fmuRoot, description) {
 async function installedFmu(fmuDirectory, guid, version) {
     const fmusRoot = resolve(fmuDirectory, 'fmus');
     const fmuRoot = resolve(fmusRoot, guid, version);
-    if (!fmuRoot.startsWith(`${fmusRoot}${sep}`)) throw new Error('The FMU reference path is unsafe.');
+    if (!fmuRoot.startsWith(`${fmusRoot}${sep}`)) throw new LocalizedError('fmuBuild.unsafeReference');
     const description = parseModelDescription(await readFile(resolve(fmuRoot, 'modelDescription.xml'), 'utf8'));
     const meta = JSON.parse(await readFile(resolve(fmuRoot, 'fmuMeta.json'), 'utf8').catch(() => '{}'));
     const archiveSha256 = meta.archiveSha256 ?? sha256(await readFile(resolve(fmuRoot, 'archive.fmu')));
@@ -246,16 +247,16 @@ export async function buildInstalledFmu({
 }) {
     const fmu = await installedFmu(fmuDirectory, guid, version);
     const name = fmu.description.modelName;
-    if (!fmu.build) return { status: 'refused', name, message: `${name} carries no build information (no buildDescription.xml and no <SourceFiles>).` };
-    if (fmu.build.problems.length) return { status: 'refused', name, message: `Konjugate cannot build ${name}: ${fmu.build.problems[0]}.` };
-    if (!compiler || compiler.message) return { status: 'refused', name, message: compiler?.message ?? 'No C compiler was found.' };
+    if (!fmu.build) return { status: 'refused', name, message: t('fmuBuild.noInformation', { name }) };
+    if (fmu.build.problems.length) return { status: 'refused', name, message: t('fmuBuild.cannotBuild', { name, problem: fmu.build.problems[0] }) };
+    if (!compiler || compiler.message) return { status: 'refused', name, message: compiler?.message ?? t('fmuBuild.noCompilerFound') };
     // The exporter's recipe, when Konjugate keeps one for it (stage 4), unless the caller gives its own.
     recipe = recipe ?? fmu.build.recipe ?? null;
     // An exporter whose sources compile with some compilers only (OpenModelica's: GCC or clang) is built with one of them, found on
     // this computer when the compiler given is another (MSVC, on Windows), or refused saying why and what to install.
     if (recipe?.compilerFlavors && !recipe.compilerFlavors.includes(compiler.flavor)) {
         const fitting = await findCompiler({ flavors: recipe.compilerFlavors });
-        if (fitting.message) return { status: 'refused', name, message: `Konjugate cannot build ${name} with ${compiler.banner}: ${recipe.compilerReason}. ${fitting.message}` };
+        if (fitting.message) return { status: 'refused', name, message: t('fmuBuild.cannotBuildWith', { name, compiler: compiler.banner, reason: recipe.compilerReason, install: fitting.message }) };
         compiler = fitting;
     }
     const builds = buildsDirectoryOf(fmuDirectory);
@@ -270,7 +271,7 @@ export async function buildInstalledFmu({
             fmiVersion: fmu.description.fmiVersion, sourceRoot: join(folder, 'sources'), headersDirectory, objectDirectory: join(folder, 'objects'),
             output: join(folder, libraryName), compilerFamily: compiler.flavor, recipe, timeoutSeconds
         });
-        if (problems.length) return { status: 'refused', name, message: `Konjugate cannot build ${name}: ${problems[0]}.` };
+        if (problems.length) return { status: 'refused', name, message: t('fmuBuild.cannotBuild', { name, problem: problems[0] }) };
         await writeFile(join(folder, 'plan.json'), JSON.stringify(plan));
         const printed = await runProgram(engine, ['buildFmuSources', join(folder, 'plan.json'), '--compiler', compiler.compiler, '--print-steps']);
         if (printed.code !== 0) return { status: 'failed', name, message: firstError(printed.stderr), log: printed.stderr };

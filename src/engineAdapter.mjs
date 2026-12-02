@@ -167,7 +167,7 @@ export async function validateWithEngine(content, options) {
         await writeFile(inputPath, await encodeProjectFile(resolvedContent));
         const execution = await runEngine(executable, ['validate', inputPath, '--report', reportPath], {}, options.signal);
         if (execution.code !== 0 && execution.code !== 2) {
-            throw new Error(execution.diagnostics || `The validation engine exited with code ${execution.code}.`);
+            throw execution.diagnostics ? new Error(execution.diagnostics) : new LocalizedError('engine.process.validationExited', { code: String(execution.code) });
         }
         return { available: true, report: decodeValidationReport(await readFile(reportPath)) };
     } finally {
@@ -225,7 +225,7 @@ export async function inferWithEngine(csvContent, config, options) {
         if (config?.includeInteractionTerms !== undefined) args.push('--include-interaction-terms', String(config.includeInteractionTerms));
         const execution = await runEngine(executable, args, {}, options.signal);
         if (execution.code !== 0) {
-            throw new Error(execution.diagnostics || `The inference engine exited with code ${execution.code}.`);
+            throw execution.diagnostics ? new Error(execution.diagnostics) : new LocalizedError('engine.process.inferenceExited', { code: String(execution.code) });
         }
         return { available: true, report: decodeInferenceReport(await readFile(reportPath)) };
     } finally {
@@ -262,7 +262,7 @@ export async function fitWithEngine(content, csvContent, config, options) {
         if (execution.code !== 0 && execution.code !== 1) {
             // Exit code 1 is a completed-but-not-converged fit (see main.cpp's fit branch) --
             // still a real report worth reading back, unlike every other nonzero code here.
-            throw new Error(execution.diagnostics || `The fitting engine exited with code ${execution.code}.`);
+            throw execution.diagnostics ? new Error(execution.diagnostics) : new LocalizedError('engine.process.fittingExited', { code: String(execution.code) });
         }
         return { available: true, report: decodeFittingReport(await readFile(reportPath)) };
     } finally {
@@ -391,14 +391,14 @@ export async function resultForProject(path, options) {
     const bytes = await readFile(path);
     if (bytes.subarray(0, 4).toString('latin1') !== 'KJR\x03') return bytes;
     const executable = await resolveEnginePath(options);
-    if (!executable) throw new Error('The native simulation engine is unavailable.');
+    if (!executable) throw new LocalizedError('engineUnavailable.simulation');
     const directory = await mkdtemp(join(tmpdir(), 'konjugateResult-'));
     try {
         const output = join(directory, 'result.bin');
         await execute(executable, ['convert', path, '--output', output]);
         return await readFile(output);
     } catch (error) {
-        throw new Error(`The simulation results could not be prepared for saving: ${String(error.stderr || error.message).trim()}`, { cause: error });
+        throw new LocalizedError('engine.process.resultsNotPrepared', { reason: String(error.stderr || error.message).trim() }, { cause: error });
     } finally {
         await rm(directory, { recursive: true, force: true });
     }
@@ -564,7 +564,8 @@ export async function startEngineRun(content, configuration, options, { onUpdate
             try {
                 if (failure) throw failure;
                 if (code !== 0) {
-                    const error = new Error(diagnostics.trim() || (signal ? `The simulation engine was stopped by ${signal}.` : `The simulation engine exited with code ${code}.`));
+                    const error = diagnostics.trim() ? new Error(diagnostics.trim())
+                        : signal ? new LocalizedError('engine.process.simulationSignal', { signal }) : new LocalizedError('engine.process.simulationExited', { code: String(code) });
                     if (runFailure) error.runFailure = runFailure;
                     throw error;
                 }
@@ -648,7 +649,7 @@ export async function startEngineRun(content, configuration, options, { onUpdate
             if (await awaitExit(gracefulTimeoutMilliseconds)) return;
             child.kill('SIGTERM');
             if (await awaitExit(terminationTimeoutMilliseconds)) return;
-            if (!child.kill('SIGKILL') && !childExited) throw new Error('The simulation engine could not be terminated.');
+            if (!child.kill('SIGKILL') && !childExited) throw new LocalizedError('engine.process.notTerminated');
             await completion.catch(() => {});
         })();
         return shutdownPromise;
@@ -662,7 +663,7 @@ export async function startEngineRun(content, configuration, options, { onUpdate
                 child.kill('SIGTERM');
             }
             if (await awaitExit(1000)) return;
-            if (!child.kill('SIGKILL') && !childExited) throw new Error('The simulation engine could not be cancelled.');
+            if (!child.kill('SIGKILL') && !childExited) throw new LocalizedError('engine.process.notCancelled');
             await completion.catch(() => {});
         })();
         return shutdownPromise;

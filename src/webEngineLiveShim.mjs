@@ -30,6 +30,7 @@ import { nearestResultSample, rendererResultProjection, resultPartSeries, result
 import { createStdinRingBuffer, pushStdinBytes } from './webEngineStdinBuffer.mjs';
 import { liveControlParameterIds } from './sharedParameters.mjs';
 import { heldUntil, parameterScheduleCommand } from './parameterSchedule.mjs';
+import { LocalizedError, localizedMessage, t } from './i18n.mjs';
 
 const jobs = new Map(); // jobId -> the raw decodeResultFile()-shaped result (full precision, not projected)
 const liveJobs = new Map(); // jobId -> { worker, stdinRing, commandSequence, liveParameterIds } -- real live jobs only, see startRealLiveRun()
@@ -65,6 +66,9 @@ export function registerCompletedResult(jobId, result) {
 }
 
 let batchWorker = null;
+// An error a worker sent: its English, and its key when it has one, so the page says it in the language in use.
+const workerError = ({ message, key, values }) => (key ? new LocalizedError(key, values) : new Error(message));
+
 function getBatchWorker() {
     if (!batchWorker) batchWorker = new Worker(new URL('./webEngineWorker.mjs', import.meta.url), { type: 'module' });
     return batchWorker;
@@ -79,7 +83,7 @@ function runInBatchWorker(engineModuleUrl, content, configuration) {
             if (event.data.requestId !== requestId) return;
             instance.removeEventListener('message', onMessage);
             if (event.data.ok) resolve(event.data.outcome);
-            else reject(new Error(event.data.message));
+            else reject(workerError(event.data));
         };
         instance.addEventListener('message', onMessage);
         instance.postMessage({
@@ -98,7 +102,7 @@ function startBatchRun(engineModuleUrl, content, configuration) {
     const jobId = crypto.randomUUID();
     runInBatchWorker(engineModuleUrl, content, configuration).then((outcome) => {
         if (!outcome.available) {
-            errorListeners.forEach((listener) => listener({ jobId, message: 'The C++ simulation engine is unavailable.' }));
+            errorListeners.forEach((listener) => listener({ jobId, message: t('engineUnavailable.webSimulation') }));
             return;
         }
         registerCompletedResult(jobId, outcome.result);
@@ -155,7 +159,7 @@ function startRealLiveRun(engineModuleUrl, content, configuration) {
             completeListeners.forEach((listener) => listener({ jobId, result: rendererResultProjection(event.data.result) }));
         } else if (type === 'error') {
             finish();
-            errorListeners.forEach((listener) => listener({ jobId, message: event.data.message, ...(event.data.runFailure ? { runFailure: event.data.runFailure } : {}) }));
+            errorListeners.forEach((listener) => listener({ jobId, message: localizedMessage(workerError(event.data)), ...(event.data.runFailure ? { runFailure: event.data.runFailure } : {}) }));
         }
     });
     worker.postMessage({
@@ -178,7 +182,7 @@ function sendLiveCommand(job, command) {
 
 export async function setWebEngineLivePacing(jobId, pacing) {
     const job = liveJobs.get(jobId);
-    if (!job) throw new Error("Live pacing isn't available in the web edition's batch-run mode.");
+    if (!job) throw new LocalizedError('run.web.batchNoPacing');
     const normalized = normalizePacing(pacing);
     sendLiveCommand(job, { type: 'setPacing', pacing: normalized });
     return normalized;
@@ -186,7 +190,7 @@ export async function setWebEngineLivePacing(jobId, pacing) {
 
 export async function setWebEngineLiveExecutionState(jobId, executionState, { applyAt } = {}) {
     const job = liveJobs.get(jobId);
-    if (!job) throw new Error("Pausing or stopping a run isn't available in the web edition's batch-run mode.");
+    if (!job) throw new LocalizedError('run.web.batchNoPause');
     if (!['running', 'paused', 'stopped'].includes(executionState)) throw new Error('Unsupported execution state.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
     sendLiveCommand(job, { type: 'setRunState', state: executionState, ...heldUntil(applyAt) });
     return executionState;
@@ -194,7 +198,7 @@ export async function setWebEngineLiveExecutionState(jobId, executionState, { ap
 
 export async function setWebEngineLiveParameterValue(jobId, parameterId, value, { applyAt } = {}) {
     const job = liveJobs.get(jobId);
-    if (!job) throw new Error("Live parameter control isn't available in the web edition's batch-run mode.");
+    if (!job) throw new LocalizedError('run.web.batchNoLiveParameters');
     if (!job.liveParameterIds.has(parameterId)) throw new Error('That parameter is not available for live control.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
     const numericValue = Number(value);
     if (!Number.isFinite(numericValue)) throw new Error('A live parameter value must be finite.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
@@ -206,7 +210,7 @@ export async function setWebEngineLiveParameterValue(jobId, parameterId, value, 
 // desktop's (parameterScheduleCommand in src/parameterSchedule.mjs).
 export async function scheduleWebEngineLiveParameterValue(jobId, parameterId, schedule, { applyAt } = {}) {
     const job = liveJobs.get(jobId);
-    if (!job) throw new Error("Live parameter control isn't available in the web edition's batch-run mode.");
+    if (!job) throw new LocalizedError('run.web.batchNoLiveParameters');
     if (!job.liveParameterIds.has(parameterId)) throw new Error('That parameter is not available for live control.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
     sendLiveCommand(job, { ...parameterScheduleCommand(parameterId, schedule), ...heldUntil(applyAt) });
     return { parameterId, ...schedule };

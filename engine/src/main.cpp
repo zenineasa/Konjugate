@@ -113,7 +113,7 @@ void sendRunFailure(std::ostream* events, const std::exception& error) {
         event.set_protocol_version(1);
         auto* failure = event.mutable_run_failure();
         failure->set_message(error.what());
-        if (const auto* coded = dynamic_cast<const konjugate::CodedError*>(&error)) {
+        if (const auto* coded = dynamic_cast<const konjugate::MessageCode*>(&error); coded && !coded->code().empty()) {
             failure->set_code(coded->code());
             konjugate::writeMessageArguments(coded->arguments(), failure->mutable_arguments());
         }

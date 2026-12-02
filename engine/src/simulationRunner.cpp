@@ -290,7 +290,7 @@ std::string escape(const std::string& input) {
 void atomicWrite(const std::filesystem::path& path, const std::string& content) {
     const auto temporary = path.string() + ".tmp";
     std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
-    if (!stream) throw std::runtime_error("The simulation result could not be created.");
+    if (!stream) throw CodedError("resultNotCreated", "The simulation result could not be created.");
     stream << content;
     stream.close();
     std::error_code error;
@@ -326,7 +326,7 @@ StoredResult readStoredResult(const std::filesystem::path& path) {
     buffer << stream.rdbuf();
     const std::string content = buffer.str();
     if (content.size() < 12 || content.compare(0, 4, "KJR\x02", 4) != 0 || content.compare(content.size() - 4, 4, "KJIX") != 0) {
-        throw std::runtime_error("The result of the run to continue is not a result file.");
+        throw CodedError("continuedResultInvalid", "The result of the run to continue is not a result file.");
     }
     StoredResult result;
     const auto headerLength = storedResultLength(content, 4);
@@ -1002,7 +1002,7 @@ bool checkTimeSettings(double targetTime, double globalTimeStep, double outputIn
         throw std::runtime_error("A run requires a finite positive targetTime and numerical timestep values.");
     }
     if (outputInterval < globalTimeStep || std::abs(outputRatio - std::round(outputRatio)) > 1e-9) {
-        throw std::runtime_error("outputInterval must be an integer multiple of globalTimeStep.");
+        throw CodedError("outputIntervalNotMultiple", "outputInterval must be an integer multiple of globalTimeStep.");
     }
     return true;
 }
@@ -2384,7 +2384,9 @@ void Simulation::checkProgramClocks() {
                 << " s, which is not a whole number of the run's time steps (" << globalTimeStep << " s). Use a period of " << below << " s";
         if (above != below) message << " or " << above << " s";
         message << " in the program, or a time step that divides " << period << " s.";
-        throw std::runtime_error(message.str());
+        auto arguments = providerRuntime->programArguments(owner);
+        arguments.number("period", period).number("step", globalTimeStep).number("below", below).flag("twoPeriods", above != below).number("above", above);
+        throw CodedError("programClockPeriod", message.str(), std::move(arguments));
     }
 }
 

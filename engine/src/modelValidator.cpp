@@ -838,6 +838,8 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
             try {
                 const auto integration = integrationSettingsFromTree(configuration);
                 if (configurationId == activeId) activeIntegration = integration;
+            } catch (const CodedError& error) {
+                add(result, "runConfigurationMethodInvalid", "error", error.what(), "runConfiguration", configurationId, "numerics").arguments = error.arguments();
             } catch (const std::exception& error) {
                 add(result, "runConfigurationMethodInvalid", "error", error.what(), "runConfiguration", configurationId, "numerics");
             }
@@ -1557,7 +1559,12 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
         try {
             compiledPlan = std::make_shared<const ExecutionPlan>(compileExecutionPlan(document));
         } catch (const VerletStructureError& error) {
-            add(result, "nodeIntegrationInvalid", "error", error.what(), "node", std::to_string(error.nodeId), "numerics").arguments.variant("verletStructure").text("reason", error.what());
+            add(result, "nodeIntegrationInvalid", "error", error.what(), "node", std::to_string(error.nodeId), "numerics").arguments = error.arguments();
+        } catch (const CodedError& error) {
+            // A model that cannot be compiled for a reason with a code of its own: that code, as the variant, and its values.
+            auto& issue = add(result, "modelCompileFailed", "error", error.what(), "model", "");
+            issue.arguments.variant(error.code());
+            issue.arguments.items.insert(issue.arguments.items.end(), error.arguments().items.begin(), error.arguments().items.end());
         } catch (const std::exception& error) {
             add(result, "modelCompileFailed", "error", error.what(), "model", "");
         }

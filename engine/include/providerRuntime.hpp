@@ -83,6 +83,8 @@ public:
     std::vector<std::pair<EntityId, double>> programClocks() const;
     // The name of the program of `owner` ("PidController"), empty for none.
     std::string programName(EntityId owner) const;
+    // The same as values: the program's name (program) and where it runs (owner, an entity), for a message's arguments.
+    MessageArguments programArguments(EntityId owner) const;
 
     void shutdown() noexcept;
 

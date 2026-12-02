@@ -1,6 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 #include "resultWriter.hpp"
+#include "messageArguments.hpp"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -91,7 +92,7 @@ std::string checkpointUuid(std::string_view runUuid, std::uint64_t sample) {
 
 ResultWriter::ResultWriter(const std::filesystem::path& path, const protocol::ResultRunHeader& header)
     : file(path, std::ios::binary | std::ios::trunc), lastFlush(std::chrono::steady_clock::now()) {
-    if (!file) throw std::runtime_error("The simulation result could not be created.");
+    if (!file) throw CodedError("resultNotCreated", "The simulation result could not be created.");
     stateCount = static_cast<std::size_t>(header.state_table().states_size());
     run.columnCount = stateCount + static_cast<std::size_t>(header.part_table().parts_size());
     for (const auto& described : header.streams()) {
@@ -462,7 +463,7 @@ std::uint32_t sectionLength(std::uint64_t length) {
 
 void convertToVersion2(const std::filesystem::path& from, const std::filesystem::path& to) {
     std::ofstream out(to, std::ios::binary | std::ios::trunc);
-    if (!out) throw std::runtime_error("The simulation result could not be created.");
+    if (!out) throw CodedError("resultNotCreated", "The simulation result could not be created.");
     std::uint64_t position = 0;
     const auto write = [&](const std::string& bytes) {
         out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));

@@ -404,7 +404,8 @@ private:
         try {
             process_ = std::make_unique<ChildProcess>(commands, environment, true);
         } catch (const std::exception& error) {
-            throw std::runtime_error("Provider process " + processKey_ + " could not be started: " + error.what());
+            throw CodedError("programProcessCouldNotStart", "Provider process " + processKey_ + " could not be started: " + error.what(),
+                MessageArguments().text("reason", error.what()));
         }
     }
 
@@ -416,8 +417,9 @@ private:
         const auto resp = roundTrip(msg, "the handshake");
         if (resp.has_failure()) {
             // A program that could not be loaded says why in words (a misspelt port names its line): that message is the error.
-            if (apiVersion_ == 2) throw std::runtime_error(std::string(resp.failure().message()));
-            throw std::runtime_error("Provider process handshake failed: " + std::string(resp.failure().message()));
+            const std::string said(resp.failure().message());
+            if (apiVersion_ == 2) throw CodedError("programCouldNotLoad", said, MessageArguments().variant("said").text("reason", said));
+            throw CodedError("programCouldNotLoad", "Provider process handshake failed: " + said, MessageArguments().text("reason", said));
         }
         if (!resp.has_handshake()) {
             throw std::runtime_error("Unexpected response to handshake from provider process " + processKey_);
@@ -453,8 +455,14 @@ private:
         if (!answered) {
             auto said = process_->diagnostics();
             while (!said.empty() && (said.back() == '\n' || said.back() == '\r')) said.pop_back();
-            throw std::runtime_error("Provider process " + processKey_ + " ended during " + during +
-                (said.empty() ? std::string(".") : ": " + said));
+            // Which call it was in, by a name of its own (a word, for the app's message), and the last of what it wrote, if anything.
+            static const std::pair<const char*, const char*> calls[] = {{"the handshake", "handshake"}, {"initialization", "initialization"},
+                {"starting the program", "start"}, {"evaluate()", "evaluate"}, {"evaluateBatch", "evaluate"}, {"nodeEvaluate", "evaluate"},
+                {"advance()", "advance"}, {"jacobian()", "jacobian"}, {"checkpoint", "checkpoint"}, {"restore", "restore"}};
+            std::string call = "other";
+            for (const auto& [text, name] : calls) if (std::string_view(during) == text) call = name;
+            throw CodedError("programProcessEnded", "Provider process " + processKey_ + " ended during " + during +
+                (said.empty() ? std::string(".") : ": " + said), MessageArguments().text("call", call).flag("said", !said.empty()).text("reason", said));
         }
         return resp;
     }
@@ -585,8 +593,8 @@ public:
             }
 
             if (channel->failed) {
-                throw std::runtime_error("Provider process " + channel_.processKey() +
-                    " failed during shared-memory evaluation: " + std::string(channel->errorMessage));
+                throw CodedError("programFailedInMemory", "Provider process " + channel_.processKey() +
+                    " failed during shared-memory evaluation: " + std::string(channel->errorMessage), MessageArguments().text("reason", std::string(channel->errorMessage)));
             }
             for (std::size_t index = 0; index < count; ++index) {
                 results.emplace_back(channel->slots[index].instanceId, channel->slots[index].output);
@@ -1944,11 +1952,15 @@ public:
             const auto& binding = spec.bindings[index];
             const auto found = std::find_if(description_.inputs.begin(), description_.inputs.end(), [&](const auto& port) { return port.key == binding.symbol; });
             if (found == description_.inputs.end()) {
-                throw std::runtime_error("The program " + name + " on " + spec.owner + " has no input ‘" + binding.symbol + "’ (its inputs: " +
-                    (known.empty() ? std::string("none") : known) + "). Bind one of those on the Program tab, or declare ‘" + binding.symbol + "’ in the code.");
+                throw CodedError("programInputUnknown", "The program " + name + " on " + spec.owner + " has no input ‘" + binding.symbol + "’ (its inputs: " +
+                    (known.empty() ? std::string("none") : known) + "). Bind one of those on the Program tab, or declare ‘" + binding.symbol + "’ in the code.",
+                    programArguments(spec.ownerKind, spec.ownerId, spec.owner).text("input", binding.symbol).flag("hasInputs", !known.empty()).text("inputs", known));
             }
             const auto port = static_cast<std::size_t>(found - description_.inputs.begin());
-            if (instance.bound[port]) throw std::runtime_error("Input ‘" + found->key + "’ of " + name + " on " + spec.owner + " is bound twice.");
+            if (instance.bound[port]) {
+                throw CodedError("programInputBoundTwice", "Input ‘" + found->key + "’ of " + name + " on " + spec.owner + " is bound twice.",
+                    programArguments(spec.ownerKind, spec.ownerId, spec.owner).text("input", found->key));
+            }
             instance.bound[port] = 1;
             instance.portOfBinding[index] = port;
             instance.portLabels[port] = binding.label;
@@ -1956,8 +1968,10 @@ public:
             if (!found->unit.empty() && !binding.unit.empty()) {
                 const auto conversion = unitConversion(binding.unit, found->unit, false);
                 if (!conversion.error.empty()) {
-                    throw std::runtime_error("Input ‘" + found->key + "’ of the program " + name + " on " + spec.owner + " is in " + found->unit +
-                        " but is bound to " + (binding.label.empty() ? std::string("a value") : binding.label) + ", in " + binding.unit + ".");
+                    throw CodedError("programInputUnitMismatch", "Input ‘" + found->key + "’ of the program " + name + " on " + spec.owner + " is in " + found->unit +
+                        " but is bound to " + (binding.label.empty() ? std::string("a value") : binding.label) + ", in " + binding.unit + ".",
+                        programArguments(spec.ownerKind, spec.ownerId, spec.owner).text("input", found->key).text("unit", found->unit)
+                            .flag("labelled", !binding.label.empty()).text("bound", binding.label).text("boundUnit", binding.unit));
                 }
                 instance.scale[port] = conversion.scale;
                 instance.offset[port] = conversion.offset;
@@ -1969,8 +1983,8 @@ public:
             const auto& declared = description_.inputs[port];
             if (instance.bound[port]) continue;
             if (!declared.hasDefault) {
-                throw std::runtime_error("Input ‘" + declared.key + "’ of " + name + " on " + spec.owner + " is not bound to anything and has no default. "
-                    "Bind it on the Program tab, or give it a default in the code.");
+                throw CodedError("programInputUnbound", "Input ‘" + declared.key + "’ of " + name + " on " + spec.owner + " is not bound to anything and has no default. "
+                    "Bind it on the Program tab, or give it a default in the code.", programArguments(spec.ownerKind, spec.ownerId, spec.owner).text("input", declared.key));
             }
             instance.defaults[port] = declared.defaultValue;
         }
@@ -2135,8 +2149,13 @@ public:
             const auto port = instance.portOfBinding[binding];
             const double entry = outcome.values.at(map.index * inputCount + port);
             if (!std::isfinite(entry)) {
+                auto arguments = programArguments(instance.ownerKind, instance.ownerId, instance.owner);
+                arguments.text("value", formatNumber(entry)).text("output", description_.outputs[map.index].key).text("input", description_.inputs[port].key)
+                    .number("time", time);
+                stageArguments(arguments);
                 throw ProgramOutOfDomain(description_.name + " on " + instance.owner + " gave " + formatNumber(entry) + " in its Jacobian for ‘" +
-                    description_.outputs[map.index].key + "’ by ‘" + description_.inputs[port].key + "’ at t = " + formatNumber(time) + " s" + stageText() + ".");
+                    description_.outputs[map.index].key + "’ by ‘" + description_.inputs[port].key + "’ at t = " + formatNumber(time) + " s" + stageText() + ".",
+                    "programJacobianNonFinite", std::move(arguments));
             }
             derivatives[binding] = outputScale * entry * (instance.identity[port] ? 1.0 : instance.scale[port]);
         }
@@ -2205,6 +2224,10 @@ public:
 
     bool hasMemory() const noexcept { return description_.memorySize > 0; }
     const std::string& owner(std::uint64_t instanceId) const { return instances_.at(instanceId).owner; }
+    MessageArguments ownerArguments(std::uint64_t instanceId) const {
+        const auto& instance = instances_.at(instanceId);
+        return programArguments(instance.ownerKind, instance.ownerId, instance.owner);
+    }
 
     // Memory from a checkpoint, field by field by name: a field kept with the same type and size is restored; a field new since starts from
     // its declared value, and one dropped is left out, each said in `notes`; one whose type or size changed stops the continuation.
@@ -2283,6 +2306,31 @@ private:
 
     static std::string lineText(std::uint32_t line) { return line ? " (line " + std::to_string(line) + ")" : std::string(); }
 
+    // A message's values for the program and where it runs: its name (program), and its owner as an entity (a node's program, a
+    // node's own part or a relationship) labelled as the English names it.
+    MessageArguments programArguments(std::uint8_t ownerKind, EntityId ownerId, const std::string& owner) const {
+        static const char* const ownerKinds[] = {"nodeProgram", "sourceTerm", "edge"};
+        MessageArguments arguments;
+        arguments.text("program", description_.name).entity("owner", ownerKinds[std::min<std::size_t>(ownerKind, 2)], std::to_string(ownerId), owner);
+        return arguments;
+    }
+
+    // The stage a call was made in, as stageText says it: none, the method alone, or the stage of how many and the method.
+    static void stageArguments(MessageArguments& arguments) {
+        const auto& context = programCallContext();
+        arguments.text("stageShown", !context.method ? "none" : !context.stage ? "method" : "stage").text("method", context.method ? context.method : "")
+            .number("stage", static_cast<double>(context.stage)).number("stages", static_cast<double>(context.stages));
+    }
+
+    // The inputs a call was given, as inputsText says them ("key = value unit"), and how many.
+    void inputArguments(MessageArguments& arguments, const std::vector<double>& values) const {
+        for (std::size_t port = 0; port < description_.inputs.size(); ++port) {
+            const auto& declared = description_.inputs[port];
+            arguments.text("inputs", declared.key + " = " + formatNumber(values[port]) + (declared.unit.empty() ? "" : " " + declared.unit));
+        }
+        arguments.number("inputsCount", static_cast<double>(description_.inputs.size()));
+    }
+
     static std::string stageText() {
         const auto& context = programCallContext();
         if (!context.method) return {};
@@ -2294,23 +2342,14 @@ private:
     // for a call made at no time (initialize()).
     CodedError programFailure(const std::string& message, const Instance& instance, const char* call, double time, const ProgramReply& outcome,
                               const std::vector<double>* values) const {
-        MessageArguments arguments;
-        static const char* const ownerKinds[] = {"nodeProgram", "sourceTerm", "edge"};
-        arguments.text("program", description_.name)
-            .entity("owner", ownerKinds[std::min<std::size_t>(instance.ownerKind, 2)], std::to_string(instance.ownerId), instance.owner)
-            .text("call", call).flag("timed", time == time);
+        auto arguments = programArguments(instance.ownerKind, instance.ownerId, instance.owner);
+        arguments.text("call", call).flag("timed", time == time);
         if (time == time) arguments.number("time", time);
         const auto& context = programCallContext();
         arguments.flag("staged", context.method && context.stage).text("method", context.method ? context.method : "")
             .number("stage", static_cast<double>(context.stage)).number("stages", static_cast<double>(context.stages))
             .text("reason", outcome.message).flag("lined", outcome.line != 0).number("line", outcome.line);
-        if (values) {
-            for (std::size_t port = 0; port < description_.inputs.size(); ++port) {
-                const auto& declared = description_.inputs[port];
-                arguments.text("inputs", declared.key + " = " + formatNumber((*values)[port]) + (declared.unit.empty() ? "" : " " + declared.unit));
-            }
-            arguments.number("inputsCount", static_cast<double>(description_.inputs.size()));
-        }
+        if (values) inputArguments(arguments, *values);
         return CodedError("programFailed", message, std::move(arguments));
     }
 
@@ -2354,10 +2393,11 @@ private:
                 const auto& second = again[at].values;
                 for (std::size_t output = 0; output < std::min(first.size(), second.size()); ++output) {
                     if (std::bit_cast<std::uint64_t>(first[output]) != std::bit_cast<std::uint64_t>(second[output])) {
-                        throw std::runtime_error(description_.name + " on " + instance.owner + " gave a different ‘" + description_.outputs[output].key +
+                        throw CodedError("programNotDeterministic", description_.name + " on " + instance.owner + " gave a different ‘" + description_.outputs[output].key +
                             "’ when called twice with the same inputs at t = " + formatNumber(time) + " s (" + formatNumber(first[output]) + ", then " +
                             formatNumber(second[output]) + "). evaluate() must not change anything: keep what it remembers in declared memory and "
-                            "change it in advance().");
+                            "change it in advance().", programArguments(instance.ownerKind, instance.ownerId, instance.owner)
+                                .text("output", description_.outputs[output].key).number("time", time).number("first", first[output]).number("second", second[output]));
                     }
                 }
                 instance.checked = true;
@@ -2370,8 +2410,13 @@ private:
             const auto& outcome = outcomes[index];
             const auto who = description_.name + " on " + instance.owner;
             if (outcome.status == 2) {
+                auto arguments = programArguments(instance.ownerKind, instance.ownerId, instance.owner);
+                arguments.number("time", time);
+                stageArguments(arguments);
+                arguments.text("reason", outcome.message).flag("lined", outcome.line != 0).number("line", outcome.line);
+                inputArguments(arguments, instance.values);
                 throw ProgramOutOfDomain(who + " refused its inputs at t = " + formatNumber(time) + " s" + stageText() + ": " + outcome.message +
-                    lineText(outcome.line) + inputsText(instance, instance.values));
+                    lineText(outcome.line) + inputsText(instance, instance.values), "programOutOfDomain", std::move(arguments));
             }
             if (outcome.status) {
                 throw programFailure(who + " failed in evaluate() at t = " + formatNumber(time) + " s" + stageText() + ": " + outcome.message +
@@ -2383,18 +2428,30 @@ private:
                 const double raw = outcome.values.at(map.index);
                 const auto& key = description_.outputs[map.index].key;
                 if (std::bit_cast<std::uint64_t>(raw) == std::bit_cast<std::uint64_t>(InProcessProgramTransport::unsetOutput())) {
-                    throw std::runtime_error(description_.name + " did not set ‘" + key + "’ (evaluate() at t = " + formatNumber(time) + " s, on " + instance.owner + ").");
+                    throw CodedError("programOutputUnset", description_.name + " did not set ‘" + key + "’ (evaluate() at t = " + formatNumber(time) + " s, on " + instance.owner + ").",
+                        programArguments(instance.ownerKind, instance.ownerId, instance.owner).text("output", key).number("time", time));
                 }
                 if (!std::isfinite(raw)) {
                     std::string cause = " from finite inputs" + inputsText(instance, instance.values);
+                    // Its values: what it gave, for which output, when, and why: from finite inputs (which), or an input already not finite.
+                    auto arguments = programArguments(instance.ownerKind, instance.ownerId, instance.owner);
+                    arguments.text("value", formatNumber(raw)).text("output", key).number("time", time);
+                    stageArguments(arguments);
+                    MessageArguments because;
+                    because.variant("finiteInputs");
+                    inputArguments(because, instance.values);
                     for (std::size_t port = 0; port < description_.inputs.size(); ++port) {
                         if (std::isfinite(instance.values[port])) continue;
                         const auto& label = instance.portLabels[port];
                         cause = ": the input ‘" + description_.inputs[port].key + "’ was already " + formatNumber(instance.values[port]) +
                             (label.empty() ? std::string() : ": look at what sets " + label);
+                        because = MessageArguments().variant("input").text("input", description_.inputs[port].key).text("inputValue", formatNumber(instance.values[port]))
+                            .flag("labelled", !label.empty()).text("label", label);
                         break;
                     }
-                    throw ProgramOutOfDomain(who + " gave " + formatNumber(raw) + " for ‘" + key + "’ at t = " + formatNumber(time) + " s" + stageText() + cause + ".");
+                    arguments.items.insert(arguments.items.end(), because.items.begin(), because.items.end());
+                    throw ProgramOutOfDomain(who + " gave " + formatNumber(raw) + " for ‘" + key + "’ at t = " + formatNumber(time) + " s" + stageText() + cause + ".",
+                        "programNonFinite", std::move(arguments));
                 }
                 converted.push_back(map.identity ? raw : raw * map.scale + map.offset);
             }
@@ -3106,6 +3163,12 @@ std::string ProviderRuntime::programName(EntityId owner) const {
     const auto found = programOwners_.find(owner);
     if (found == programOwners_.end()) return {};
     return found->second.backend->description().name + " on " + found->second.backend->owner(found->second.instanceId);
+}
+
+MessageArguments ProviderRuntime::programArguments(EntityId owner) const {
+    const auto found = programOwners_.find(owner);
+    if (found == programOwners_.end()) return {};
+    return found->second.backend->ownerArguments(found->second.instanceId);
 }
 
 namespace {

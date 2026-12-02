@@ -53,18 +53,28 @@ struct MessageArguments {
     [[nodiscard]] bool empty() const noexcept { return items.empty(); }
 };
 
-// An error the engine stops on that says what it is as a code and arguments as well as in English (RunFailure in
-// protocol/engineProtocol.proto): what() is the English, as every other error's.
-class CodedError : public std::runtime_error {
+// What an error is, as a code and the values of its sentence (RunFailure in protocol/engineProtocol.proto), beside its English: a
+// base of CodedError, and of an error of another kind that says it too (ProgramOutOfDomain, an integrator's stage rejection). An
+// empty code says nothing.
+class MessageCode {
 public:
-    CodedError(std::string code, const std::string& message, MessageArguments arguments = {})
-        : std::runtime_error(message), code_(std::move(code)), arguments_(std::move(arguments)) {}
+    MessageCode() = default;
+    MessageCode(std::string code, MessageArguments arguments) : code_(std::move(code)), arguments_(std::move(arguments)) {}
+    virtual ~MessageCode() = default;
     [[nodiscard]] const std::string& code() const noexcept { return code_; }
     [[nodiscard]] const MessageArguments& arguments() const noexcept { return arguments_; }
 
 private:
     std::string code_;
     MessageArguments arguments_;
+};
+
+// An error the engine stops on that says what it is as a code and arguments as well as in English: what() is the English, as
+// every other error's.
+class CodedError : public std::runtime_error, public MessageCode {
+public:
+    CodedError(std::string code, const std::string& message, MessageArguments arguments = {})
+        : std::runtime_error(message), MessageCode(std::move(code), std::move(arguments)) {}
 };
 
 }

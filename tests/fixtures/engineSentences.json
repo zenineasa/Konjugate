@@ -447,20 +447,6 @@
    ]
   },
   {
-   "code": "nodeIntegrationInvalid",
-   "message": "Node \"Shoulder motor\" cannot be integrated with Verlet: the rate of Armature current reads Armature current itself. Verlet splits a node's states, in their listed order, in two parts and moves each from the other, so a state's rate may read only states of the other part, as a position's reads its speed and a speed's reads positions (here none of its states reads one listed before it, so they are all one part). Reorder the states, or choose semi-implicit Euler for this node, or Runge–Kutta 4 for the whole model in the Run settings.",
-   "arguments": [
-    {
-     "name": "variant",
-     "text": "verletStructure"
-    },
-    {
-     "name": "reason",
-     "text": "Node \"Shoulder motor\" cannot be integrated with Verlet: the rate of Armature current reads Armature current itself. Verlet splits a node's states, in their listed order, in two parts and moves each from the other, so a state's rate may read only states of the other part, as a position's reads its speed and a speed's reads positions (here none of its states reads one listed before it, so they are all one part). Reorder the states, or choose semi-implicit Euler for this node, or Runge–Kutta 4 for the whole model in the Run settings."
-    }
-   ]
-  },
-  {
    "code": "parameterSymbolInvalid",
    "message": "Shared parameter symbol must be lower camel case.",
    "arguments": [
@@ -1084,18 +1070,8 @@
    ]
   },
   {
-   "code": "runConfigurationMethodInvalid",
-   "message": "The run's method \"adaptive\" is not one this version of Konjugate knows (it knows nodeByNode, rungeKutta4, dormandPrince54, tsit5, rodas4, rodas5p and bdf); open the model in the version that wrote it, or choose another method.",
-   "arguments": []
-  },
-  {
    "code": "runConfigurationInvalid",
    "message": "Numerical configuration values must be finite and positive; output interval must be an integer multiple of the global timestep.",
-   "arguments": []
-  },
-  {
-   "code": "modelCompileFailed",
-   "message": "This model requires \"teleportation\", which this version of Konjugate does not know; open it in a newer version.",
    "arguments": []
   },
   {
@@ -1663,6 +1639,98 @@
      "text": "3"
     }
    ]
+  },
+  {
+   "code": "runConfigurationMethodInvalid",
+   "message": "The run's method \"bdf15\" is not one this version of Konjugate knows (it knows nodeByNode, rungeKutta4, dormandPrince54, tsit5, rodas4, rodas5p and bdf); open the model in the version that wrote it, or choose another method.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "unknownMethod"
+    },
+    {
+     "name": "method",
+     "text": "bdf15"
+    }
+   ]
+  },
+  {
+   "code": "nodeIntegrationInvalid",
+   "message": "Node \"Motor\" cannot be integrated with Verlet: the rate of Armature current reads Armature current itself. Verlet splits a node's states, in their listed order, in two parts and moves each from the other, so a state's rate may read only states of the other part, as a position's reads its speed and a speed's reads positions (here the second part starts at Angular velocity, the first state whose rate reads one listed before it). Reorder the states, or choose semi-implicit Euler for this node, or Runge–Kutta 4 for the whole model in the Run settings.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "verletStructure"
+    },
+    {
+     "name": "node",
+     "text": "Motor",
+     "entityKind": "node",
+     "entityId": "3"
+    },
+    {
+     "name": "state",
+     "text": "Armature current",
+     "entityKind": "state",
+     "entityId": "4"
+    },
+    {
+     "name": "itself",
+     "text": "true"
+    },
+    {
+     "name": "read",
+     "text": "Armature current",
+     "entityKind": "state",
+     "entityId": "4"
+    },
+    {
+     "name": "split",
+     "text": "true"
+    },
+    {
+     "name": "splitState",
+     "text": "Angular velocity",
+     "entityKind": "state",
+     "entityId": "5"
+    }
+   ]
+  },
+  {
+   "code": "nodeIntegrationInvalid",
+   "message": "Node \"Shoulder motor\" cannot be integrated with Verlet: the rate of Armature current reads Armature current itself. Verlet splits a node's states, in their listed order, in two parts and moves each from the other, so a state's rate may read only states of the other part, as a position's reads its speed and a speed's reads positions (here none of its states reads one listed before it, so they are all one part). Reorder the states, or choose semi-implicit Euler for this node, or Runge–Kutta 4 for the whole model in the Run settings.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "verletStructure"
+    },
+    {
+     "name": "node",
+     "text": "Shoulder motor",
+     "entityKind": "node",
+     "entityId": "3"
+    },
+    {
+     "name": "state",
+     "text": "Armature current",
+     "entityKind": "state",
+     "entityId": "4"
+    },
+    {
+     "name": "itself",
+     "text": "true"
+    },
+    {
+     "name": "read",
+     "text": "Armature current",
+     "entityKind": "state",
+     "entityId": "4"
+    },
+    {
+     "name": "split",
+     "text": "false"
+    }
+   ]
   }
  ],
  "findings": [
@@ -1794,11 +1862,6 @@
  ],
  "failures": [
   {
-   "code": "",
-   "message": "Input ‘cold’ of the program Conduction on relationship Wall → Room is in K but is bound to Room.temperature, in m.",
-   "arguments": []
-  },
-  {
    "code": "programFailed",
    "message": "Conduction on relationship Wall → Room failed in evaluate() at t = 0 s: ZeroDivisionError: float division by zero (line 18). Inputs: hot = 310 K, cold = 295 K, conductance = 4 W/K, capacity = 0 J/K",
    "arguments": [
@@ -1899,6 +1962,669 @@
     {
      "name": "feature",
      "text": "teleportation"
+    }
+   ]
+  },
+  {
+   "code": "programInputUnitMismatch",
+   "message": "Input ‘cold’ of the program Conduction on relationship Wall → Room is in K but is bound to Room.temperature, in m.",
+   "arguments": [
+    {
+     "name": "program",
+     "text": "Conduction"
+    },
+    {
+     "name": "owner",
+     "text": "relationship Wall → Room",
+     "entityKind": "edge",
+     "entityId": "31"
+    },
+    {
+     "name": "input",
+     "text": "cold"
+    },
+    {
+     "name": "unit",
+     "text": "K"
+    },
+    {
+     "name": "labelled",
+     "text": "true"
+    },
+    {
+     "name": "bound",
+     "text": "Room.temperature"
+    },
+    {
+     "name": "boundUnit",
+     "text": "m"
+    }
+   ]
+  },
+  {
+   "code": "programInputUnbound",
+   "message": "Input ‘capacity’ of Conduction on relationship Wall → Room is not bound to anything and has no default. Bind it on the Program tab, or give it a default in the code.",
+   "arguments": [
+    {
+     "name": "program",
+     "text": "Conduction"
+    },
+    {
+     "name": "owner",
+     "text": "relationship Wall → Room",
+     "entityKind": "edge",
+     "entityId": "31"
+    },
+    {
+     "name": "input",
+     "text": "capacity"
+    }
+   ]
+  },
+  {
+   "code": "programInputUnknown",
+   "message": "The program Conduction on relationship Wall → Room has no input ‘capacty’ (its inputs: hot, cold, conductance, capacity). Bind one of those on the Program tab, or declare ‘capacty’ in the code.",
+   "arguments": [
+    {
+     "name": "program",
+     "text": "Conduction"
+    },
+    {
+     "name": "owner",
+     "text": "relationship Wall → Room",
+     "entityKind": "edge",
+     "entityId": "31"
+    },
+    {
+     "name": "input",
+     "text": "capacty"
+    },
+    {
+     "name": "hasInputs",
+     "text": "true"
+    },
+    {
+     "name": "inputs",
+     "text": "hot, cold, conductance, capacity"
+    }
+   ]
+  },
+  {
+   "code": "programFailed",
+   "message": "Conduction on relationship Wall → Room failed in evaluate() at t = 0 s: ZeroDivisionError: float division by zero (line 18). Inputs: hot = 310 K, cold = 295 K, conductance = 4 W/K, capacity = 0 J/K",
+   "arguments": [
+    {
+     "name": "program",
+     "text": "Conduction"
+    },
+    {
+     "name": "owner",
+     "text": "relationship Wall → Room",
+     "entityKind": "edge",
+     "entityId": "31"
+    },
+    {
+     "name": "call",
+     "text": "evaluate"
+    },
+    {
+     "name": "timed",
+     "text": "true"
+    },
+    {
+     "name": "time",
+     "number": 0
+    },
+    {
+     "name": "staged",
+     "text": "false"
+    },
+    {
+     "name": "method",
+     "text": ""
+    },
+    {
+     "name": "stage",
+     "number": 0
+    },
+    {
+     "name": "stages",
+     "number": 0
+    },
+    {
+     "name": "reason",
+     "text": "ZeroDivisionError: float division by zero"
+    },
+    {
+     "name": "lined",
+     "text": "true"
+    },
+    {
+     "name": "line",
+     "number": 18
+    },
+    {
+     "name": "inputs",
+     "text": "hot = 310 K"
+    },
+    {
+     "name": "inputs",
+     "text": "cold = 295 K"
+    },
+    {
+     "name": "inputs",
+     "text": "conductance = 4 W/K"
+    },
+    {
+     "name": "inputs",
+     "text": "capacity = 0 J/K"
+    },
+    {
+     "name": "inputsCount",
+     "number": 4
+    }
+   ]
+  },
+  {
+   "code": "programNotDeterministic",
+   "message": "Counting on relationship Wall → Room gave a different ‘warming’ when called twice with the same inputs at t = 0 s (1, then 2). evaluate() must not change anything: keep what it remembers in declared memory and change it in advance().",
+   "arguments": [
+    {
+     "name": "program",
+     "text": "Counting"
+    },
+    {
+     "name": "owner",
+     "text": "relationship Wall → Room",
+     "entityKind": "edge",
+     "entityId": "31"
+    },
+    {
+     "name": "output",
+     "text": "warming"
+    },
+    {
+     "name": "time",
+     "number": 0
+    },
+    {
+     "name": "first",
+     "number": 1
+    },
+    {
+     "name": "second",
+     "number": 2
+    }
+   ]
+  },
+  {
+   "code": "programClockPeriod",
+   "message": "The clock of PidController on node Heater ticks every 0.01 s, which is not a whole number of the run's time steps (0.004 s). Use a period of 0.008 s or 0.012 s in the program, or a time step that divides 0.01 s.",
+   "arguments": [
+    {
+     "name": "program",
+     "text": "PidController"
+    },
+    {
+     "name": "owner",
+     "text": "node Heater",
+     "entityKind": "nodeProgram",
+     "entityId": "1"
+    },
+    {
+     "name": "period",
+     "number": 0.01
+    },
+    {
+     "name": "step",
+     "number": 0.004
+    },
+    {
+     "name": "below",
+     "number": 0.008
+    },
+    {
+     "name": "twoPeriods",
+     "text": "true"
+    },
+    {
+     "name": "above",
+     "number": 0.012
+    }
+   ]
+  },
+  {
+   "code": "runConfigurationMethodInvalid",
+   "message": "The run's method \"bdf15\" is not one this version of Konjugate knows (it knows nodeByNode, rungeKutta4, dormandPrince54, tsit5, rodas4, rodas5p and bdf); open the model in the version that wrote it, or choose another method.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "unknownMethod"
+    },
+    {
+     "name": "method",
+     "text": "bdf15"
+    }
+   ]
+  },
+  {
+   "code": "runConfigurationMethodInvalid",
+   "message": "stepsPerGlobalStep must be an integer from 1 through 10000.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "steps"
+    }
+   ]
+  },
+  {
+   "code": "requiresUnknownFeature",
+   "message": "This model requires \"extrapolatedCoupling\", which this version of Konjugate does not know; open it in a newer version.",
+   "arguments": [
+    {
+     "name": "feature",
+     "text": "extrapolatedCoupling"
+    }
+   ]
+  },
+  {
+   "code": "outputIntervalNotMultiple",
+   "message": "outputInterval must be an integer multiple of globalTimeStep.",
+   "arguments": []
+  },
+  {
+   "code": "runConfigurationMethodInvalid",
+   "message": "The run's relative tolerance must be a number greater than 0 and less than 1.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "relativeTolerance"
+    }
+   ]
+  },
+  {
+   "code": "runConfigurationMethodInvalid",
+   "message": "The run's absolute tolerance must be a finite number greater than 0.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "absoluteTolerance"
+    }
+   ]
+  },
+  {
+   "code": "runConfigurationMethodInvalid",
+   "message": "stepsPerGlobalStep does not apply to the bdf method, which chooses its own steps.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "bdfSteps"
+    }
+   ]
+  },
+  {
+   "code": "programInputUnitMismatch",
+   "message": "Input ‘cold’ of the program Conduction on relationship Wall → Room is in K but is bound to Room.temperature, in m.",
+   "arguments": [
+    {
+     "name": "program",
+     "text": "Conduction"
+    },
+    {
+     "name": "owner",
+     "text": "relationship Wall → Room",
+     "entityKind": "edge",
+     "entityId": "31"
+    },
+    {
+     "name": "input",
+     "text": "cold"
+    },
+    {
+     "name": "unit",
+     "text": "K"
+    },
+    {
+     "name": "labelled",
+     "text": "true"
+    },
+    {
+     "name": "bound",
+     "text": "Room.temperature"
+    },
+    {
+     "name": "boundUnit",
+     "text": "m"
+    }
+   ]
+  },
+  {
+   "code": "programInputUnbound",
+   "message": "Input ‘capacity’ of Conduction on relationship Wall → Room is not bound to anything and has no default. Bind it on the Program tab, or give it a default in the code.",
+   "arguments": [
+    {
+     "name": "program",
+     "text": "Conduction"
+    },
+    {
+     "name": "owner",
+     "text": "relationship Wall → Room",
+     "entityKind": "edge",
+     "entityId": "31"
+    },
+    {
+     "name": "input",
+     "text": "capacity"
+    }
+   ]
+  },
+  {
+   "code": "programInputUnknown",
+   "message": "The program Conduction on relationship Wall → Room has no input ‘capacty’ (its inputs: hot, cold, conductance, capacity). Bind one of those on the Program tab, or declare ‘capacty’ in the code.",
+   "arguments": [
+    {
+     "name": "program",
+     "text": "Conduction"
+    },
+    {
+     "name": "owner",
+     "text": "relationship Wall → Room",
+     "entityKind": "edge",
+     "entityId": "31"
+    },
+    {
+     "name": "input",
+     "text": "capacty"
+    },
+    {
+     "name": "hasInputs",
+     "text": "true"
+    },
+    {
+     "name": "inputs",
+     "text": "hot, cold, conductance, capacity"
+    }
+   ]
+  },
+  {
+   "code": "programFailed",
+   "message": "Conduction on relationship Wall → Room failed in evaluate() at t = 0 s: ZeroDivisionError: float division by zero (line 18). Inputs: hot = 310 K, cold = 295 K, conductance = 4 W/K, capacity = 0 J/K",
+   "arguments": [
+    {
+     "name": "program",
+     "text": "Conduction"
+    },
+    {
+     "name": "owner",
+     "text": "relationship Wall → Room",
+     "entityKind": "edge",
+     "entityId": "31"
+    },
+    {
+     "name": "call",
+     "text": "evaluate"
+    },
+    {
+     "name": "timed",
+     "text": "true"
+    },
+    {
+     "name": "time",
+     "number": 0
+    },
+    {
+     "name": "staged",
+     "text": "false"
+    },
+    {
+     "name": "method",
+     "text": ""
+    },
+    {
+     "name": "stage",
+     "number": 0
+    },
+    {
+     "name": "stages",
+     "number": 0
+    },
+    {
+     "name": "reason",
+     "text": "ZeroDivisionError: float division by zero"
+    },
+    {
+     "name": "lined",
+     "text": "true"
+    },
+    {
+     "name": "line",
+     "number": 18
+    },
+    {
+     "name": "inputs",
+     "text": "hot = 310 K"
+    },
+    {
+     "name": "inputs",
+     "text": "cold = 295 K"
+    },
+    {
+     "name": "inputs",
+     "text": "conductance = 4 W/K"
+    },
+    {
+     "name": "inputs",
+     "text": "capacity = 0 J/K"
+    },
+    {
+     "name": "inputsCount",
+     "number": 4
+    }
+   ]
+  },
+  {
+   "code": "programNonFinite",
+   "message": "Conduction on relationship Wall → Room gave inf for ‘warming’ at t = 0 s from finite inputs. Inputs: hot = 310 K, cold = 295 K, conductance = 4 W/K, capacity = 0 J/K.",
+   "arguments": [
+    {
+     "name": "program",
+     "text": "Conduction"
+    },
+    {
+     "name": "owner",
+     "text": "relationship Wall → Room",
+     "entityKind": "edge",
+     "entityId": "31"
+    },
+    {
+     "name": "value",
+     "text": "inf"
+    },
+    {
+     "name": "output",
+     "text": "warming"
+    },
+    {
+     "name": "time",
+     "number": 0
+    },
+    {
+     "name": "stageShown",
+     "text": "none"
+    },
+    {
+     "name": "method",
+     "text": ""
+    },
+    {
+     "name": "stage",
+     "number": 0
+    },
+    {
+     "name": "stages",
+     "number": 0
+    },
+    {
+     "name": "variant",
+     "text": "finiteInputs"
+    },
+    {
+     "name": "inputs",
+     "text": "hot = 310 K"
+    },
+    {
+     "name": "inputs",
+     "text": "cold = 295 K"
+    },
+    {
+     "name": "inputs",
+     "text": "conductance = 4 W/K"
+    },
+    {
+     "name": "inputs",
+     "text": "capacity = 0 J/K"
+    },
+    {
+     "name": "inputsCount",
+     "number": 4
+    }
+   ]
+  },
+  {
+   "code": "programNotDeterministic",
+   "message": "Counting on relationship Wall → Room gave a different ‘warming’ when called twice with the same inputs at t = 0 s (1, then 2). evaluate() must not change anything: keep what it remembers in declared memory and change it in advance().",
+   "arguments": [
+    {
+     "name": "program",
+     "text": "Counting"
+    },
+    {
+     "name": "owner",
+     "text": "relationship Wall → Room",
+     "entityKind": "edge",
+     "entityId": "31"
+    },
+    {
+     "name": "output",
+     "text": "warming"
+    },
+    {
+     "name": "time",
+     "number": 0
+    },
+    {
+     "name": "first",
+     "number": 1
+    },
+    {
+     "name": "second",
+     "number": 2
+    }
+   ]
+  },
+  {
+   "code": "programCouldNotLoad",
+   "message": "The program Conduction reads 'capactiy', which is not one of its inputs or memory (capacity, cold, conductance, hot). Line 18.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "said"
+    },
+    {
+     "name": "reason",
+     "text": "The program Conduction reads 'capactiy', which is not one of its inputs or memory (capacity, cold, conductance, hot). Line 18."
+    }
+   ]
+  },
+  {
+   "code": "programOutOfDomain",
+   "message": "Decay on node Store's own part refused its inputs at t = 0.05 s (stage 2 of 4, Runge–Kutta 4): an amount of -1.5 cannot decay (line 10). Inputs: amount = -1.5",
+   "arguments": [
+    {
+     "name": "program",
+     "text": "Decay"
+    },
+    {
+     "name": "owner",
+     "text": "node Store's own part",
+     "entityKind": "sourceTerm",
+     "entityId": "101"
+    },
+    {
+     "name": "time",
+     "number": 0.05
+    },
+    {
+     "name": "stageShown",
+     "text": "stage"
+    },
+    {
+     "name": "method",
+     "text": "Runge–Kutta 4"
+    },
+    {
+     "name": "stage",
+     "number": 2
+    },
+    {
+     "name": "stages",
+     "number": 4
+    },
+    {
+     "name": "reason",
+     "text": "an amount of -1.5 cannot decay"
+    },
+    {
+     "name": "lined",
+     "text": "true"
+    },
+    {
+     "name": "line",
+     "number": 10
+    },
+    {
+     "name": "inputs",
+     "text": "amount = -1.5"
+    },
+    {
+     "name": "inputsCount",
+     "number": 1
+    }
+   ]
+  },
+  {
+   "code": "programClockPeriod",
+   "message": "The clock of PidController on node Heater ticks every 0.01 s, which is not a whole number of the run's time steps (0.004 s). Use a period of 0.008 s or 0.012 s in the program, or a time step that divides 0.01 s.",
+   "arguments": [
+    {
+     "name": "program",
+     "text": "PidController"
+    },
+    {
+     "name": "owner",
+     "text": "node Heater",
+     "entityKind": "nodeProgram",
+     "entityId": "1"
+    },
+    {
+     "name": "period",
+     "number": 0.01
+    },
+    {
+     "name": "step",
+     "number": 0.004
+    },
+    {
+     "name": "below",
+     "number": 0.008
+    },
+    {
+     "name": "twoPeriods",
+     "text": "true"
+    },
+    {
+     "name": "above",
+     "number": 0.012
     }
    ]
   }

@@ -12,9 +12,9 @@ import { describeRunFailure } from '../src/runFailure.mjs';
 // (validate reports, run events and results): engine/src/modelValidator.cpp, simulationRunner.cpp, providerRuntime.cpp.
 const recorded = JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures', 'engineSentences.json'), 'utf8'));
 const reports = [...recorded.issues.map((report) => ['issue', report]), ...recorded.findings.map((report) => ['finding', report])];
-
-// The codes whose whole sentence is English the engine was given (an error's own text), which the catalog leaves to the engine.
-const englishOnly = new Set(['nodeIntegrationInvalid', 'runConfigurationMethodInvalid', 'modelCompileFailed']);
+// Run failures the app words its own way from the same values: naming which part gave which state the value, or a setting in
+// words rather than by its name in the configuration.
+const saidMoreFully = new Set(['contributionNonFinite', 'outputIntervalNotMultiple']);
 
 const inLanguage = async (code, body) => {
     await useLanguage(code, { unreviewed: true });
@@ -27,9 +27,7 @@ const inLanguage = async (code, body) => {
 
 test('the English catalog says every recorded issue and finding word for word as the engine does', () => {
     let said = 0;
-    for (const [family, report] of reports) {
-        const variant = report.arguments.find((argument) => argument.name === 'variant')?.text;
-        if (englishOnly.has(report.code) && (report.code !== 'nodeIntegrationInvalid' || variant === 'verletStructure')) continue;
+    for (const [family, report] of [...reports, ...recorded.failures.filter((report) => !saidMoreFully.has(report.code)).map((report) => ['failure', report])]) {
         assert.equal(catalogMessage(family, report.code, report.arguments), report.message, `${family} ${report.code}`);
         said++;
     }
@@ -45,12 +43,7 @@ test('in English an issue shows the engine\'s own sentence, whatever its values'
 test('in German every recorded issue and finding is said from the catalog, every value in place', async () => {
     await inLanguage('de', () => {
         for (const [family, report] of reports) {
-            const variant = report.arguments.find((argument) => argument.name === 'variant')?.text;
             const shown = engineMessage(family, report);
-            if (englishOnly.has(report.code) && (report.code !== 'nodeIntegrationInvalid' || variant === 'verletStructure')) {
-                assert.equal(shown, report.message, `${report.code} is left to the engine`);
-                continue;
-            }
             assert.notEqual(shown, report.message, `${family} ${report.code} is in German`);
             // Braces left are LaTeX the engine names, never a value the catalog missed.
             assert.doesNotMatch(shown.replace(/\\[a-z]+\{[^{}]*\}|\\frac\{[\s\S]*/g, ''), /\{[A-Za-z]+\}/, `${family} ${report.code}`);
@@ -120,6 +113,12 @@ test('a run failure is said from its code and values, naming what it is about fr
     assert.equal(describeRunFailure(program.message, document, {}, program).title, `The run stopped: ${program.message}.`);
     await inLanguage('de', () => {
         assert.match(describeRunFailure(nonFinite.message, document, {}, nonFinite).title, /Die Beziehung „Heat loss“ gab Room · Temperature bei t = 1,5 s einen Wert/);
+        for (const failure of recorded.failures.filter((report) => !saidMoreFully.has(report.code))) {
+            const shown = catalogMessage('failure', failure.code, failure.arguments);
+            assert.ok(shown && shown !== failure.message, `${failure.code} is said in German`);
+            assert.doesNotMatch(shown, /\{[A-Za-z]+\}/, failure.code);
+        }
+        assert.match(catalogMessage('failure', 'programOutOfDomain', recorded.failures.find((failure) => failure.code === 'programOutOfDomain').arguments), /^Decay auf dem eigenen Anteil des Knotens Store lehnte seine Eingänge bei t = 0,05 s ab \(Stufe 2 von 4, Runge–Kutta 4\)/);
         assert.match(describeRunFailure(program.message, document, {}, program).title, /Conduction auf der Beziehung Wall → Room schlug in evaluate\(\) fehl bei t = 0 s: ZeroDivisionError: float division by zero \(Zeile 18\)\. Eingänge: hot = 310 K, cold = 295 K/);
     });
     // Named by an id the project does not have: the engine's sentence, read as before codes.

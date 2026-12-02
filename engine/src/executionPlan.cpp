@@ -1343,7 +1343,9 @@ namespace {
 // the step, and a term written as a program is held through the substep, so neither ties one state to another within it.
 // Each rate may read only states of the other part; the first that does not is refused, in words.
 void assignVerletParts(NodeExecutionPlan& node, const std::unordered_map<EntityId, std::string>& names) {
-    if (node.nodeProvider) throw VerletStructureError(node.nodeId, "A node with a computational-node provider is integrated explicitly.");
+    if (node.nodeProvider) {
+        throw VerletStructureError(node.nodeId, "A node with a computational-node provider is integrated explicitly.", MessageArguments().variant("program"));
+    }
     const auto count = node.stateIds.size();
     std::unordered_map<EntityId, std::size_t> localIndexes;
     for (std::size_t index = 0; index < count; ++index) localIndexes[node.stateIds[index]] = index;
@@ -1378,11 +1380,17 @@ void assignVerletParts(NodeExecutionPlan& node, const std::unordered_map<EntityI
                 : "the second part starts at " + name(node.stateIds[split]) + ", the first state whose rate reads one listed before it";
             const auto problem = read == index ? "the rate of " + name(node.stateIds[index]) + " reads " + name(node.stateIds[index]) + " itself"
                 : "the rate of " + name(node.stateIds[index]) + " reads " + name(node.stateIds[read]) + ", in the same part";
+            // Its values: the node, the state whose rate reads one of its own part (itself, or another), and where the parts split.
+            MessageArguments arguments;
+            arguments.variant("verletStructure").entity("node", "node", std::to_string(node.nodeId), name(node.nodeId))
+                .entity("state", "state", std::to_string(node.stateIds[index]), name(node.stateIds[index])).flag("itself", read == index)
+                .entity("read", "state", std::to_string(node.stateIds[read]), name(node.stateIds[read])).flag("split", split != count);
+            if (split != count) arguments.entity("splitState", "state", std::to_string(node.stateIds[split]), name(node.stateIds[split]));
             throw VerletStructureError(node.nodeId, "Node \"" + name(node.nodeId) + "\" cannot be integrated with Verlet: " + problem +
                 ". Verlet splits a node's states, in their listed order, in two parts and moves each from the other, so a state's "
                 "rate may read only states of the other part, as a position's reads its speed and a speed's reads positions (here " +
                 splitText + "). Reorder the states, or choose semi-implicit Euler for this node, or Runge–Kutta 4 for the whole model "
-                "in the Run settings.");
+                "in the Run settings.", std::move(arguments));
         }
     }
 }

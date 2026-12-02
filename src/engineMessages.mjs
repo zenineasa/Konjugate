@@ -31,15 +31,17 @@ const stateSymbolShapes = [
 ];
 
 // For a message: how the engine composed an argument's text (shapes, above); how a list of it is cut short ('others': "and 2
-// others", the default; 'more': "and 2 more"; 'joined': every item, with no "and"); the significant digits of a number (6, as
-// the engine writes them, unless said); and values the engine leaves out when there are none.
+// others", the default; 'more': "and 2 more"; 'joined': every item, with no "and"); the significant digits of its numbers (6, as
+// the engine's validator writes them, unless said); and values the engine leaves out when there are none.
 const special = {
     'engine.issue.valueIntoRateState': { shapes: { setters: partShapes } },
     'engine.issue.rateIntoUpdateState': { shapes: { setters: partShapes, adders: partShapes } },
     'engine.finding.ringDidNotSettle': { shapes: { states: stateSymbolShapes, changedState: stateSymbolShapes }, lists: { states: 'more' } },
-    'engine.failure.programFailed': { shapes: { owner: ownerShapes }, lists: { inputs: 'joined' }, digits: { time: 10 }, defaults: { inputs: '', inputsCount: '0' } },
-    'engine.failure.relationshipNonFinite': { digits: { time: 10 } }
+    'engine.failure.programFailed': { defaults: { inputs: '', inputsCount: '0' } }
 };
+// For every run failure: a program's owner taken apart, its inputs listed as they are, numbers to ten significant digits, as the
+// engine writes a run's.
+const failureSettings = { shapes: { owner: ownerShapes }, lists: { inputs: 'joined' }, digits: 10 };
 
 // The current language's own message for `key` said with `values`, or undefined when it has none or cannot say them all.
 function say(key, values) {
@@ -111,7 +113,7 @@ function argumentText(argument, name, settings, document) {
         }
         return undefined;
     }
-    if (typeof argument.number === 'number') return numberText(argument.number, settings.digits?.[name]);
+    if (typeof argument.number === 'number') return numberText(argument.number, settings.digits);
     return argument.text ?? '';
 }
 
@@ -126,7 +128,8 @@ function listText(items, count, style) {
 // The values of a message's arguments: arguments of one name are a list (with <name>Count, how many there are in all), an
 // expression's problems one sentence after another as `problems`.
 function messageValues(key, list, document = null) {
-    const settings = special[key] ?? special[key.replace(/\.[^.]*$/, '')] ?? {};
+    const own = special[key] ?? special[key.replace(/\.[^.]*$/, '')] ?? {};
+    const settings = key.startsWith('engine.failure.') ? { ...failureSettings, ...own, shapes: { ...failureSettings.shapes, ...own.shapes }, lists: { ...failureSettings.lists, ...own.lists } } : own;
     const values = { ...(settings.defaults ?? {}) };
     const groups = new Map();
     for (const argument of list ?? []) {
@@ -152,11 +155,18 @@ function messageValues(key, list, document = null) {
 }
 
 // The catalog's key for a message: engine.<family>.<code>.<variant> where English words that variant on its own, else
-// engine.<family>.<code>.
+// engine.<family>.<code>. A run failure with no wording of its own is said as the issue of the same code is (a run refusing
+// its settings says what the validator says of them), and a model that could not be compiled for a reason with a code of its
+// own (its variant) as that reason's run failure.
 function messageKey(family, code, list) {
-    const base = `engine.${family}.${code}`;
     const variant = (list ?? []).find((argument) => argument?.name === 'variant')?.text;
-    return variant && typeof english[`${base}.${variant}`] === 'string' ? `${base}.${variant}` : base;
+    const candidates = [];
+    for (const kind of family === 'failure' ? ['failure', 'issue'] : [family]) {
+        if (variant) candidates.push(`engine.${kind}.${code}.${variant}`);
+        candidates.push(`engine.${kind}.${code}`);
+    }
+    if (family === 'issue' && code === 'modelCompileFailed' && variant) candidates.push(`engine.failure.${variant}`);
+    return candidates.find((key) => typeof english[key] === 'string') ?? candidates[0];
 }
 
 // The engine's message about `code` in the person's language, from the catalog, or null when the catalog cannot say it.

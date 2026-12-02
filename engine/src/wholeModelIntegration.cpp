@@ -23,24 +23,27 @@ IntegrationSettings integrationSettingsFromTree(const boost::property_tree::ptre
     else if (method == "rodas5p") settings.method = IntegrationMethod::rodas5p;
     else if (method == "bdf") settings.method = IntegrationMethod::bdf;
     else {
-        throw std::runtime_error("The run's method \"" + method + "\" is not one this version of Konjugate knows (it knows nodeByNode, "
-            "rungeKutta4, dormandPrince54, tsit5, rodas4, rodas5p and bdf); open the model in the version that wrote it, or choose another method.");
+        throw CodedError("runConfigurationMethodInvalid", "The run's method \"" + method + "\" is not one this version of Konjugate knows (it knows nodeByNode, "
+            "rungeKutta4, dormandPrince54, tsit5, rodas4, rodas5p and bdf); open the model in the version that wrote it, or choose another method.",
+            MessageArguments().variant("unknownMethod").text("method", method));
     }
     // BDF always chooses its own steps and orders: a multistep method has no fixed-step form to check here.
     if (settings.method == IntegrationMethod::bdf && configuration.get_optional<std::string>("stepsPerGlobalStep")) {
-        throw std::runtime_error("stepsPerGlobalStep does not apply to the bdf method, which chooses its own steps.");
+        throw CodedError("runConfigurationMethodInvalid", "stepsPerGlobalStep does not apply to the bdf method, which chooses its own steps.",
+            MessageArguments().variant("bdfSteps"));
     }
     // The stiff methods' Jacobian: analytic unless the run says otherwise.
     if (const auto jacobian = configuration.get_optional<std::string>("jacobian")) {
         if (!isRosenbrock(settings.method) && settings.method != IntegrationMethod::bdf) {
-            throw std::runtime_error("jacobian applies to the stiff methods, rodas4, rodas5p and bdf, which work out a Jacobian; this run's method does not.");
+            throw CodedError("runConfigurationMethodInvalid", "jacobian applies to the stiff methods, rodas4, rodas5p and bdf, which work out a Jacobian; this run's method does not.",
+                MessageArguments().variant("jacobianNotStiff"));
         }
         if (*jacobian == "analytic") settings.jacobian = JacobianMethod::analytic;
         else if (*jacobian == "finiteDifference") settings.jacobian = JacobianMethod::finiteDifference;
         else if (*jacobian == "check") settings.jacobian = JacobianMethod::check;
         else {
-            throw std::runtime_error("The run's jacobian \"" + *jacobian + "\" is not one this version of Konjugate knows (it knows analytic, "
-                "finiteDifference and check).");
+            throw CodedError("runConfigurationMethodInvalid", "The run's jacobian \"" + *jacobian + "\" is not one this version of Konjugate knows (it knows analytic, "
+                "finiteDifference and check).", MessageArguments().variant("unknownJacobian").text("jacobian", *jacobian));
         }
     }
     // Dormand–Prince, Tsit5, Rodas4 and Rodas5P choose their own steps unless told how many to take.
@@ -51,25 +54,25 @@ IntegrationSettings integrationSettingsFromTree(const boost::property_tree::ptre
         char* end = nullptr;
         const auto value = std::strtod(steps->c_str(), &end);
         if (steps->empty() || end != steps->c_str() + steps->size() || !(value >= 1) || value > 10000 || value != std::floor(value)) {
-            throw std::runtime_error("stepsPerGlobalStep must be an integer from 1 through 10000.");
+            throw CodedError("runConfigurationMethodInvalid", "stepsPerGlobalStep must be an integer from 1 through 10000.", MessageArguments().variant("steps"));
         }
         settings.stepsPerGlobalStep = static_cast<std::size_t>(value);
     }
     // A relative tolerance is a fraction, below 1; an absolute one is in the state's own unit, any finite positive number.
-    const auto positive = [&](const char* key, double fallback, bool fraction, const char* message) {
+    const auto positive = [&](const char* key, double fallback, bool fraction, const char* message, const char* variant) {
         const auto text = configuration.get_optional<std::string>(key);
         if (!text) return fallback;
         char* end = nullptr;
         const auto value = std::strtod(text->c_str(), &end);
         if (text->empty() || end != text->c_str() + text->size() || !std::isfinite(value) || !(value > 0) || (fraction && !(value < 1))) {
-            throw std::runtime_error(message);
+            throw CodedError("runConfigurationMethodInvalid", message, MessageArguments().variant(variant));
         }
         return value;
     };
     settings.relativeTolerance = positive("tolerance.relative", settings.relativeTolerance, true,
-        "The run's relative tolerance must be a number greater than 0 and less than 1.");
+        "The run's relative tolerance must be a number greater than 0 and less than 1.", "relativeTolerance");
     settings.absoluteTolerance = positive("tolerance.absolute", settings.absoluteTolerance, false,
-        "The run's absolute tolerance must be a finite number greater than 0.");
+        "The run's absolute tolerance must be a finite number greater than 0.", "absoluteTolerance");
     return settings;
 }
 

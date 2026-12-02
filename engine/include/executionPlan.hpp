@@ -3,6 +3,7 @@
 #pragma once
 
 #include "konjugate/integrators/dormandPrince54.hpp"
+#include "messageArguments.hpp"
 #include <boost/property_tree/ptree.hpp>
 #include <cstddef>
 #include <cstdint>
@@ -304,8 +305,9 @@ struct NodeProviderTask {
 // Version 2 programs (docs/proposals/programSdkV2.md). A program refusing its inputs (OutOfDomain) or giving a value that is not a
 // finite number: an adaptive or stiff method rejects the step and tries a smaller one; every other method stops the run with the
 // message, which names the program, what it belongs to, the port, the time and the stage.
-struct ProgramOutOfDomain : integrators::StageRejected {
-    using integrators::StageRejected::StageRejected;
+struct ProgramOutOfDomain : integrators::StageRejected, MessageCode {
+    ProgramOutOfDomain(const std::string& message, std::string code, MessageArguments arguments)
+        : integrators::StageRejected(message), MessageCode(std::move(code), std::move(arguments)) {}
 };
 
 // Where a program is being called from, for its messages: the method and the stage, set by the whole-model integration before each stage
@@ -437,8 +439,10 @@ public:
 
 // A node whose integration is "verlet" but whose rates do not split into two parts, each read only by the other: what is
 // wrong, in words, and the node it is on (the validator files it against the node's Numerics tab).
-struct VerletStructureError : std::runtime_error {
-    VerletStructureError(EntityId node, const std::string& message) : std::runtime_error(message), nodeId(node) {}
+// A CodedError (nodeIntegrationInvalid), with the values of its sentence.
+struct VerletStructureError : CodedError {
+    VerletStructureError(EntityId node, const std::string& message, MessageArguments arguments)
+        : CodedError("nodeIntegrationInvalid", message, std::move(arguments)), nodeId(node) {}
     EntityId nodeId;
 };
 

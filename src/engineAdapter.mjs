@@ -473,9 +473,14 @@ export async function startEngineRun(content, configuration, options, { onUpdate
         console.error('[Engine stderr]', text.trim());
     });
     const eventDecoder = new FramedEngineEventDecoder();
+    // Why the run stopped, as a code and the values of its sentence (RunFailure, sent before the engine exits), for the run
+    // failure panel to say in the person's language (src/runFailure.mjs).
+    let runFailure = null;
+    const stdoutClosed = new Promise((resolveClosed) => child.stdout.once('close', resolveClosed));
     child.stdout.on('data', (chunk) => {
         try {
             for (const event of eventDecoder.append(chunk)) {
+                if (event.runFailure) runFailure = event.runFailure;
                 if (event.stateTable) protocolStateIds = event.stateTable;
                 if (event.sampleBatch) {
                     const { times, stateCount, values } = event.sampleBatch;
@@ -558,7 +563,11 @@ export async function startEngineRun(content, configuration, options, { onUpdate
             let failure = processError;
             try {
                 if (failure) throw failure;
-                if (code !== 0) throw new Error(diagnostics.trim() || (signal ? `The simulation engine was stopped by ${signal}.` : `The simulation engine exited with code ${code}.`));
+                if (code !== 0) {
+                    const error = new Error(diagnostics.trim() || (signal ? `The simulation engine was stopped by ${signal}.` : `The simulation engine exited with code ${code}.`));
+                    if (runFailure) error.runFailure = runFailure;
+                    throw error;
+                }
                 if (!result) {
                     throw lastSnapshotError
                         ? new LocalizedError('engine.resultUnreadable', { reason: lastSnapshotError.message })
@@ -580,7 +589,12 @@ export async function startEngineRun(content, configuration, options, { onUpdate
             else resolve(result);
         };
         child.once('error', (error) => { void finalize(null, error); });
-        child.once('exit', (code, signal) => { void finalize(code, null, signal); });
+        // A run that failed said why on its event stream just before it exited: what of it is still in the pipe is read first,
+        // for as long as the pipe takes to close, or at most half a second (a program the run started may hold it open).
+        child.once('exit', (code, signal) => {
+            const read = code === 0 || !onUpdate ? Promise.resolve() : Promise.race([stdoutClosed, new Promise((resolveWait) => setTimeout(resolveWait, 500))]);
+            void read.then(() => finalize(code, null, signal));
+        });
     });
 
     // A run that ends closes its end of the pipe: a command written as it finishes fails with EPIPE (ENOTCONN on macOS, where the

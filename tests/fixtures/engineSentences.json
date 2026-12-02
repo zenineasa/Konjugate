@@ -1,0 +1,1906 @@
+{
+ "issues": [
+  {
+   "code": "valueIntoRateState",
+   "message": "Elbow link · Angle is a rate: it changes by what is added to it over each step. But Elbow link's own part \"\\mathrm{angularVelocity}\" sets its value. Make it an update, so its value is set after each step, or make that add a rate instead.",
+   "arguments": [
+    {
+     "name": "state",
+     "text": "Elbow link · Angle",
+     "entityKind": "state",
+     "entityId": "23"
+    },
+    {
+     "name": "setters",
+     "text": "Elbow link's own part \"\\mathrm{angularVelocity}\"",
+     "entityKind": "sourceTerm",
+     "entityId": "25"
+    },
+    {
+     "name": "settersCount",
+     "number": 1
+    }
+   ]
+  },
+  {
+   "code": "stateKindInvalid",
+   "message": "State \"Voltage\" has kind \"sideways\": a state is a rate (it changes over time by what reaches it) or an update (what reaches it is its next value).",
+   "arguments": [
+    {
+     "name": "state",
+     "text": "Voltage",
+     "entityKind": "state",
+     "entityId": "2"
+    },
+    {
+     "name": "kind",
+     "text": "sideways"
+    }
+   ]
+  },
+  {
+   "code": "stateAbsoluteToleranceInvalid",
+   "message": "State \"Voltage\"'s absolute tolerance must be a finite number greater than 0.",
+   "arguments": [
+    {
+     "name": "state",
+     "text": "Voltage",
+     "entityKind": "state",
+     "entityId": "2"
+    }
+   ]
+  },
+  {
+   "code": "stateTuningInvalid",
+   "message": "A tunable initial value needs minimum < maximum and the initial value within them.",
+   "arguments": []
+  },
+  {
+   "code": "sourceStateMissing",
+   "message": "A node's own part lands on a state that no longer exists.",
+   "arguments": []
+  },
+  {
+   "code": "stateSymbolInvalid",
+   "message": "State symbol must be lower camel case.",
+   "arguments": []
+  },
+  {
+   "code": "stateSymbolDuplicate",
+   "message": "State symbol \"Bad\" is duplicated in this node.",
+   "arguments": [
+    {
+     "name": "symbol",
+     "text": "Bad"
+    }
+   ]
+  },
+  {
+   "code": "sharedParameterMissing",
+   "message": "Parameter \"Armature resistance\" links to a shared parameter that does not exist.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "parameter"
+    },
+    {
+     "name": "parameter",
+     "text": "Armature resistance",
+     "entityKind": "parameter",
+     "entityId": "10"
+    }
+   ]
+  },
+  {
+   "code": "sharedParameterTuningUnsupported",
+   "message": "A parameter linked to a shared parameter cannot be marked as tunable.",
+   "arguments": []
+  },
+  {
+   "code": "parameterModeInvalid",
+   "message": "Parameter mode must be constant or live.",
+   "arguments": []
+  },
+  {
+   "code": "parameterTuningInvalid",
+   "message": "Tunable parameter fitting bounds require minimum < maximum and an initial value within the bounds.",
+   "arguments": []
+  },
+  {
+   "code": "parameterSymbolDuplicate",
+   "message": "Parameter symbol \"x\" is duplicated.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "parameter"
+    },
+    {
+     "name": "symbol",
+     "text": "x"
+    }
+   ]
+  },
+  {
+   "code": "invalidId",
+   "message": "Node \"Shoulder supply\" does not have a valid positive integer id.",
+   "arguments": [
+    {
+     "name": "what",
+     "text": "node"
+    },
+    {
+     "name": "name",
+     "text": "Shoulder supply"
+    }
+   ]
+  },
+  {
+   "code": "edgeSourceMissing",
+   "message": "Relationship source node no longer exists.",
+   "arguments": []
+  },
+  {
+   "code": "edgeTargetMissing",
+   "message": "Relationship target node no longer exists.",
+   "arguments": []
+  },
+  {
+   "code": "edgeSourceStateMissing",
+   "message": "Relationship source state no longer exists.",
+   "arguments": []
+  },
+  {
+   "code": "edgeTargetStateMissing",
+   "message": "Relationship target state no longer exists.",
+   "arguments": []
+  },
+  {
+   "code": "edgeBindingMissing",
+   "message": "Equation binding references a missing endpoint state.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "endpointState"
+    }
+   ]
+  },
+  {
+   "code": "edgeOutputMissing",
+   "message": "Choose an existing state updated by this equation.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "existingState"
+    }
+   ]
+  },
+  {
+   "code": "duplicateId",
+   "message": "State \"Voltage\" reuses an existing id.",
+   "arguments": [
+    {
+     "name": "what",
+     "text": "state"
+    },
+    {
+     "name": "name",
+     "text": "Voltage"
+    }
+   ]
+  },
+  {
+   "code": "sourceBindingMissing",
+   "message": "A node's own part reads a state of the node that no longer exists.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "state"
+    }
+   ]
+  },
+  {
+   "code": "sourceOutputMissing",
+   "message": "A node's own part needs a state to land on.",
+   "arguments": []
+  },
+  {
+   "code": "edgeEquationInvalid",
+   "message": "The LaTeX expression has unbalanced braces. Assignments are not supported in relationship expressions. Unknown executable symbol: q. Unknown executable symbol: z. True/False can only be used as a condition. A cases expression needs a final \\text{otherwise} branch.",
+   "arguments": [
+    {
+     "name": "problem",
+     "text": "unbalancedBraces"
+    },
+    {
+     "name": "detail",
+     "text": ""
+    },
+    {
+     "name": "problem",
+     "text": "assignment"
+    },
+    {
+     "name": "detail",
+     "text": ""
+    },
+    {
+     "name": "problem",
+     "text": "unknownSymbol"
+    },
+    {
+     "name": "detail",
+     "text": "q"
+    },
+    {
+     "name": "problem",
+     "text": "unknownSymbol"
+    },
+    {
+     "name": "detail",
+     "text": "z"
+    },
+    {
+     "name": "problem",
+     "text": "trueFalseNotCondition"
+    },
+    {
+     "name": "detail",
+     "text": "True"
+    },
+    {
+     "name": "problem",
+     "text": "casesNeedsOtherwise"
+    },
+    {
+     "name": "detail",
+     "text": ""
+    }
+   ]
+  },
+  {
+   "code": "sourceExpressionInvalid",
+   "message": "Unknown executable symbol: nope.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "problem"
+    },
+    {
+     "name": "problem",
+     "text": "unknownSymbol"
+    },
+    {
+     "name": "detail",
+     "text": "nope"
+    }
+   ]
+  },
+  {
+   "code": "edgeEquationInvalid",
+   "message": "True/False can only be used as a condition. Unsupported or malformed executable operation: Frob. Unsupported or malformed executable operation: Sin. A comparison (And) can only be used as the condition of a cases expression.",
+   "arguments": [
+    {
+     "name": "problem",
+     "text": "trueFalseNotCondition"
+    },
+    {
+     "name": "detail",
+     "text": "True"
+    },
+    {
+     "name": "problem",
+     "text": "unsupportedOperation"
+    },
+    {
+     "name": "detail",
+     "text": "Frob"
+    },
+    {
+     "name": "problem",
+     "text": "unsupportedOperation"
+    },
+    {
+     "name": "detail",
+     "text": "Sin"
+    },
+    {
+     "name": "problem",
+     "text": "comparisonOutsideCases"
+    },
+    {
+     "name": "detail",
+     "text": "And"
+    }
+   ]
+  },
+  {
+   "code": "sourceExpressionEmpty",
+   "message": "A node's own part needs an equation.",
+   "arguments": []
+  },
+  {
+   "code": "sourceExpressionInvalid",
+   "message": "A node's own part needs an equation that can be worked out.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "unreadable"
+    }
+   ]
+  },
+  {
+   "code": "edgeBindingMissing",
+   "message": "Equation binding references a missing parameter.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "parameter"
+    }
+   ]
+  },
+  {
+   "code": "edgeEquationInvalid",
+   "message": "Equation requires a valid executable expression: \\frac{\\mathrm{sourceVoltage} - \\mathrm{resistance} \\cdot \\mathrm{targetCurrent} - \\mathrm{backEmfConstant} \\cdot \\mathrm{targetAngularVelocity}}{\\mathrm{inductance}} could not be read.",
+   "arguments": [
+    {
+     "name": "problem",
+     "text": "unreadable"
+    },
+    {
+     "name": "detail",
+     "text": "\\frac{\\mathrm{sourceVoltage} - \\mathrm{resistance} \\cdot \\mathrm{targetCurrent} - \\mathrm{backEmfConstant} \\cdot \\mathrm{targetAngularVelocity}}{\\mathrm{inductance}}"
+    }
+   ]
+  },
+  {
+   "code": "edgeOutputMissing",
+   "message": "Equation output role must be source or target.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "role"
+    }
+   ]
+  },
+  {
+   "code": "edgeEquationEmpty",
+   "message": "Relationship requires an equation.",
+   "arguments": []
+  },
+  {
+   "code": "edgeOutputMissing",
+   "message": "Choose the state updated by this equation.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "chooseState"
+    }
+   ]
+  },
+  {
+   "code": "edgeSelfConnection",
+   "message": "A relationship must connect two different nodes.",
+   "arguments": []
+  },
+  {
+   "code": "nodeStatesEmpty",
+   "message": "This node has no state variables.",
+   "arguments": []
+  },
+  {
+   "code": "edgeSourceStateless",
+   "message": "Relationship source node \"Shoulder supply\" has no state variables for the relationship to act on. Add a state to it, or connect another node.",
+   "arguments": [
+    {
+     "name": "node",
+     "text": "Shoulder supply",
+     "entityKind": "node",
+     "entityId": "1"
+    }
+   ]
+  },
+  {
+   "code": "edgeTargetStateless",
+   "message": "Relationship target node \"Shoulder motor\" has no state variables for the relationship to act on. Add a state to it, or connect another node.",
+   "arguments": [
+    {
+     "name": "node",
+     "text": "Shoulder motor",
+     "entityKind": "node",
+     "entityId": "3"
+    }
+   ]
+  },
+  {
+   "code": "nodeSubstepsInvalid",
+   "message": "Node substeps per global step must be an integer from 1 through 10000.",
+   "arguments": []
+  },
+  {
+   "code": "nodeIntegrationInvalid",
+   "message": "A node's integration must be explicit, semiImplicit or verlet.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "unknown"
+    }
+   ]
+  },
+  {
+   "code": "nodeUpdatesInvalid",
+   "message": "A node's updates are oncePerStep or settle.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "updates"
+    }
+   ]
+  },
+  {
+   "code": "nodeUpdatesInvalid",
+   "message": "A node's updatesLimit is a positive whole number of sweeps.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "limit"
+    }
+   ]
+  },
+  {
+   "code": "nodeIntegrationInvalid",
+   "message": "Node \"Shoulder motor\" cannot be integrated with Verlet: the rate of Armature current reads Armature current itself. Verlet splits a node's states, in their listed order, in two parts and moves each from the other, so a state's rate may read only states of the other part, as a position's reads its speed and a speed's reads positions (here none of its states reads one listed before it, so they are all one part). Reorder the states, or choose semi-implicit Euler for this node, or Runge–Kutta 4 for the whole model in the Run settings.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "verletStructure"
+    },
+    {
+     "name": "reason",
+     "text": "Node \"Shoulder motor\" cannot be integrated with Verlet: the rate of Armature current reads Armature current itself. Verlet splits a node's states, in their listed order, in two parts and moves each from the other, so a state's rate may read only states of the other part, as a position's reads its speed and a speed's reads positions (here none of its states reads one listed before it, so they are all one part). Reorder the states, or choose semi-implicit Euler for this node, or Runge–Kutta 4 for the whole model in the Run settings."
+    }
+   ]
+  },
+  {
+   "code": "parameterSymbolInvalid",
+   "message": "Shared parameter symbol must be lower camel case.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "shared"
+    }
+   ]
+  },
+  {
+   "code": "parameterValueInvalid",
+   "message": "A shared parameter needs a finite value.",
+   "arguments": []
+  },
+  {
+   "code": "parameterScheduleInvalid",
+   "message": "A parameter schedule's interpolation must be linear or hold.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "interpolation"
+    }
+   ]
+  },
+  {
+   "code": "parameterScheduleInvalid",
+   "message": "A parameter schedule needs at least one [time, value] sample, every number finite and the times strictly increasing.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "samples"
+    }
+   ]
+  },
+  {
+   "code": "parameterScheduleTuned",
+   "message": "A parameter that follows a schedule cannot also be a fitting target.",
+   "arguments": []
+  },
+  {
+   "code": "parameterControlInvalid",
+   "message": "Live parameter slider settings require minimum < maximum, step > 0 and an initial value within the bounds.",
+   "arguments": []
+  },
+  {
+   "code": "parameterSymbolDuplicate",
+   "message": "Shared parameter symbol \"g\" is duplicated.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "shared"
+    },
+    {
+     "name": "symbol",
+     "text": "g"
+    }
+   ]
+  },
+  {
+   "code": "providerBindingMissing",
+   "message": "Provider binding references a missing parameter.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "parameter"
+    }
+   ]
+  },
+  {
+   "code": "providerBindingKeyDuplicate",
+   "message": "Provider input key \"a\" is duplicated.",
+   "arguments": [
+    {
+     "name": "key",
+     "text": "a"
+    }
+   ]
+  },
+  {
+   "code": "providerBindingMissing",
+   "message": "Provider binding references a missing endpoint state.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "endpointState"
+    }
+   ]
+  },
+  {
+   "code": "providerBindingKeyInvalid",
+   "message": "Provider input keys must be lower camel case.",
+   "arguments": []
+  },
+  {
+   "code": "providerBindingKindInvalid",
+   "message": "Provider binding kind must be state or parameter.",
+   "arguments": []
+  },
+  {
+   "code": "programOutputsUnsupported",
+   "message": "Only a program in the current program format can give a relationship several outputs.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "olderFormat"
+    }
+   ]
+  },
+  {
+   "code": "programOutputsUnsupported",
+   "message": "A two-way relationship gives one output, which reaches both ends; give a program with several outputs a one-way relationship.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "bidirectional"
+    }
+   ]
+  },
+  {
+   "code": "providerOutputMissing",
+   "message": "Provider output role must be source or target.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "role"
+    }
+   ]
+  },
+  {
+   "code": "providerOutputKeyDuplicate",
+   "message": "Provider output key \"o\" is duplicated.",
+   "arguments": [
+    {
+     "name": "key",
+     "text": "o"
+    }
+   ]
+  },
+  {
+   "code": "providerOutputKeyInvalid",
+   "message": "Provider output key must be lower camel case.",
+   "arguments": []
+  },
+  {
+   "code": "providerOutputMissing",
+   "message": "Provider output must reference an existing endpoint state.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "endpointState"
+    }
+   ]
+  },
+  {
+   "code": "providerKindInvalid",
+   "message": "Relationship implementation kind must be equation, cpp or python.",
+   "arguments": []
+  },
+  {
+   "code": "programVersionMismatch",
+   "message": "This program's code is written in the older program format, but the file says it is in the newer one. Include <konjugate/sdk/v2/program.hpp>, or set its providerApiVersion to 1.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "fileSaysNewer"
+    },
+    {
+     "name": "language",
+     "text": "cpp"
+    }
+   ]
+  },
+  {
+   "code": "providerBindingMissing",
+   "message": "Provider binding references a missing source-term parameter.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "sourceTermParameter"
+    }
+   ]
+  },
+  {
+   "code": "providerBindingMissing",
+   "message": "Provider binding references a missing local state.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "localState"
+    }
+   ]
+  },
+  {
+   "code": "providerOutputMissing",
+   "message": "Provider output must reference an existing local state.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "localState"
+    }
+   ]
+  },
+  {
+   "code": "sourceKindInvalid",
+   "message": "A node's own part must be written as an equation, a C++ program or a Python program.",
+   "arguments": []
+  },
+  {
+   "code": "providerSourceEmpty",
+   "message": "A node's own part written as a program needs its program's source.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "ownPart"
+    }
+   ]
+  },
+  {
+   "code": "relationshipOutputsInvalid",
+   "message": "A relationship with several equations is written as equations, not a program.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "notEquations"
+    }
+   ]
+  },
+  {
+   "code": "relationshipOutputsInvalid",
+   "message": "A relationship with several equations is directed: each equation names the state it sets.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "bidirectional"
+    }
+   ]
+  },
+  {
+   "code": "relationshipDefinitionInvalid",
+   "message": "Definition \"9bad\": Its expression is missing.",
+   "arguments": [
+    {
+     "name": "symbol",
+     "text": "9bad"
+    },
+    {
+     "name": "problem",
+     "text": "expressionMissing"
+    },
+    {
+     "name": "detail",
+     "text": ""
+    }
+   ]
+  },
+  {
+   "code": "relationshipDefinitionInvalid",
+   "message": "Definition \"d\": Unknown executable symbol: zz.",
+   "arguments": [
+    {
+     "name": "symbol",
+     "text": "d"
+    },
+    {
+     "name": "problem",
+     "text": "unknownSymbol"
+    },
+    {
+     "name": "detail",
+     "text": "zz"
+    }
+   ]
+  },
+  {
+   "code": "edgeOutputMissing",
+   "message": "Each equation sets an existing state of one of the relationship's two nodes.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "equationState"
+    }
+   ]
+  },
+  {
+   "code": "relationshipOutputNotAlgebraic",
+   "message": "Each equation of a relationship with several equations sets its state's value (setsValue).",
+   "arguments": []
+  },
+  {
+   "code": "edgeEquationInvalid",
+   "message": "Equation requires a valid executable expression.",
+   "arguments": [
+    {
+     "name": "problem",
+     "text": "expressionRequired"
+    },
+    {
+     "name": "detail",
+     "text": ""
+    }
+   ]
+  },
+  {
+   "code": "relationshipOutputDuplicate",
+   "message": "A relationship sets each state with one equation.",
+   "arguments": []
+  },
+  {
+   "code": "rateIntoUpdateState",
+   "message": "Elbow link · Angle is an update, because relationship \"Elbow rotational drive\" sets its value after each step. But Elbow link's own part \"\\mathrm{angularVelocity}\" adds a rate to it, and an update has no rate to add to. Make that set a value too, or give the rate to a state that is a rate.",
+   "arguments": [
+    {
+     "name": "state",
+     "text": "Elbow link · Angle",
+     "entityKind": "state",
+     "entityId": "23"
+    },
+    {
+     "name": "variant",
+     "text": "setBy"
+    },
+    {
+     "name": "setters",
+     "text": "relationship \"Elbow rotational drive\"",
+     "entityKind": "edge",
+     "entityId": "32"
+    },
+    {
+     "name": "settersCount",
+     "number": 1
+    },
+    {
+     "name": "adders",
+     "text": "Elbow link's own part \"\\mathrm{angularVelocity}\"",
+     "entityKind": "sourceTerm",
+     "entityId": "25"
+    },
+    {
+     "name": "addersCount",
+     "number": 1
+    }
+   ]
+  },
+  {
+   "code": "edgeOutputMissing",
+   "message": "A relationship with several equations needs at least one.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "noEquations"
+    }
+   ]
+  },
+  {
+   "code": "setsValueSelfReference",
+   "message": "A node's own part that sets its state directly may not read that state.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "ownPart"
+    }
+   ]
+  },
+  {
+   "code": "unsupportedProject",
+   "message": "The project format or schema version is not supported.",
+   "arguments": []
+  },
+  {
+   "code": "invalidDocument",
+   "message": "The project must contain node and relationship arrays.",
+   "arguments": []
+  },
+  {
+   "code": "nodeProviderKindInvalid",
+   "message": "Computational-node provider implementation kind must be python or cpp.",
+   "arguments": []
+  },
+  {
+   "code": "providerSourceEmpty",
+   "message": "Programmable computational-node providers require inline source.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "nodeProgram"
+    }
+   ]
+  },
+  {
+   "code": "programUpdatesInvalid",
+   "message": "A node program's values settle (\"settle\") or, left out, are a step after what they read.",
+   "arguments": []
+  },
+  {
+   "code": "nodeProviderOutputsEmpty",
+   "message": "A computational-node provider must declare at least one named output.",
+   "arguments": []
+  },
+  {
+   "code": "programUpdatesUnsupported",
+   "message": "Only a node program in the current format can settle its values within the step: convert this one to the current format first, or let its values be a step after what they read.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "olderProgram"
+    }
+   ]
+  },
+  {
+   "code": "nodeProviderImplementationIncomplete",
+   "message": "This computational-node provider has no input bindings and still contains the generated template.",
+   "arguments": []
+  },
+  {
+   "code": "nodeProviderOutputKeyInvalid",
+   "message": "Provider output key must be lower camel case.",
+   "arguments": []
+  },
+  {
+   "code": "nodeProviderOutputKeyDuplicate",
+   "message": "Provider output key \"o\" is duplicated.",
+   "arguments": [
+    {
+     "name": "key",
+     "text": "o"
+    }
+   ]
+  },
+  {
+   "code": "nodeProviderOutputMissing",
+   "message": "Provider output must reference an existing local state.",
+   "arguments": []
+  },
+  {
+   "code": "programUpdatesUnsupported",
+   "message": "An FMU advances over the step from what it read at its start, so its values cannot settle within the step: let them be a step after what they read.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "fmu"
+    }
+   ]
+  },
+  {
+   "code": "providerBindingParameterNotShared",
+   "message": "A computational-node provider binds only shared parameters, by sharedParameterId: a node has no parameters of its own.",
+   "arguments": []
+  },
+  {
+   "code": "providerBindingStateDisabled",
+   "message": "Provider binding reads a state of a disabled node.",
+   "arguments": []
+  },
+  {
+   "code": "setsValueSelfReference",
+   "message": "A computational-node-provider output that sets its state's value directly may not also be one of that provider's own input bindings.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "nodeProgram"
+    }
+   ]
+  },
+  {
+   "code": "valueIntoRateState",
+   "message": "Bucket tip · Height is a rate: it changes by what is added to it over each step. But relationship \"Boom reach\", relationship \"Stick reach\" and relationship \"Bucket reach\" set its value. Make it an update, so its value is set after each step, or make those add a rate instead.",
+   "arguments": [
+    {
+     "name": "state",
+     "text": "Bucket tip · Height",
+     "entityKind": "state",
+     "entityId": "41"
+    },
+    {
+     "name": "setters",
+     "text": "relationship \"Boom reach\"",
+     "entityKind": "edge",
+     "entityId": "225"
+    },
+    {
+     "name": "setters",
+     "text": "relationship \"Stick reach\"",
+     "entityKind": "edge",
+     "entityId": "227"
+    },
+    {
+     "name": "setters",
+     "text": "relationship \"Bucket reach\"",
+     "entityKind": "edge",
+     "entityId": "229"
+    },
+    {
+     "name": "settersCount",
+     "number": 3
+    }
+   ]
+  },
+  {
+   "code": "parameterSymbolDuplicate",
+   "message": "Source-term parameter symbols must be unique.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "sourceTerm"
+    },
+    {
+     "name": "symbol",
+     "text": "same"
+    }
+   ]
+  },
+  {
+   "code": "activeRunConfigurationMissing",
+   "message": "Choose an existing active run configuration.",
+   "arguments": []
+  },
+  {
+   "code": "sourceBindingMissing",
+   "message": "A node's own part reads a parameter that no longer exists.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "parameter"
+    }
+   ]
+  },
+  {
+   "code": "edgeEquationInvalid",
+   "message": "Unknown executable symbol: sourceBoomAngle.",
+   "arguments": [
+    {
+     "name": "problem",
+     "text": "unknownSymbol"
+    },
+    {
+     "name": "detail",
+     "text": "sourceBoomAngle"
+    }
+   ]
+  },
+  {
+   "code": "numericsPotentiallyUnstable",
+   "message": "This node's dynamics may be unstable at its current substep count (amplification factor 65.6667 > 1 per global step) -- driven mainly by this node's own 'Swing command' source-term parameter -- give it at least 34 substeps (Numerics tab, Substeps per global step) ('swingRate' needs that many to stabilize), make 'swingRate' an Update, or move its dynamics onto a node of their own.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "nodeSubsteps"
+    },
+    {
+     "name": "amplification",
+     "number": 65.66666666666667
+    },
+    {
+     "name": "named",
+     "text": "true"
+    },
+    {
+     "name": "symbol",
+     "text": "swingRate"
+    },
+    {
+     "name": "driver",
+     "text": "ownPart"
+    },
+    {
+     "name": "parameter",
+     "text": "Swing command",
+     "entityKind": "parameter",
+     "entityId": "200"
+    },
+    {
+     "name": "requiredSubsteps",
+     "number": 34
+    }
+   ]
+  },
+  {
+   "code": "numericsPotentiallyUnstable",
+   "message": "The model may be unstable with Runge–Kutta 4 at its step of 20 s (amplification factor 775819 > 1 per step) -- take at least 24 steps per global step (Run settings, Steps per global step), or a global timestep of at most 0.835588 s ('swingRate' moves fastest).",
+   "arguments": [
+    {
+     "name": "named",
+     "text": "true"
+    },
+    {
+     "name": "symbol",
+     "text": "swingRate"
+    },
+    {
+     "name": "judged",
+     "text": "false"
+    },
+    {
+     "name": "stateCount",
+     "number": 8
+    },
+    {
+     "name": "variant",
+     "text": "fixedSteps"
+    },
+    {
+     "name": "method",
+     "text": "rungeKutta4"
+    },
+    {
+     "name": "step",
+     "number": 20
+    },
+    {
+     "name": "amplification",
+     "number": 775819.1069958849
+    },
+    {
+     "name": "requiredSteps",
+     "number": 24
+    },
+    {
+     "name": "largestStep",
+     "number": 0.8355880690217834
+    }
+   ]
+  },
+  {
+   "code": "runConfigurationMethodInvalid",
+   "message": "The run's method \"adaptive\" is not one this version of Konjugate knows (it knows nodeByNode, rungeKutta4, dormandPrince54, tsit5, rodas4, rodas5p and bdf); open the model in the version that wrote it, or choose another method.",
+   "arguments": []
+  },
+  {
+   "code": "runConfigurationInvalid",
+   "message": "Numerical configuration values must be finite and positive; output interval must be an integer multiple of the global timestep.",
+   "arguments": []
+  },
+  {
+   "code": "modelCompileFailed",
+   "message": "This model requires \"teleportation\", which this version of Konjugate does not know; open it in a newer version.",
+   "arguments": []
+  },
+  {
+   "code": "setsValueNotSoleContributor",
+   "message": "Cab · Swing angle is set by its node's program after each step, so nothing else can reach it.",
+   "arguments": [
+    {
+     "name": "state",
+     "text": "Cab · Swing angle",
+     "entityKind": "state",
+     "entityId": "2"
+    }
+   ]
+  },
+  {
+   "code": "numericsUndampedOscillation",
+   "message": "This node oscillates without damping ('x' swings back and forth), and Explicit Euler makes an undamped oscillation grow at every step size, however many substeps it has: in the oscillator benchmark its energy grows about nine million-fold over 1024 s. Semi-implicit Euler keeps that energy within 1 %: use semi-implicit for this node (Numerics tab, Integration).",
+   "arguments": [
+    {
+     "name": "named",
+     "text": "true"
+    },
+    {
+     "name": "symbol",
+     "text": "x"
+    }
+   ]
+  },
+  {
+   "code": "numericsBdfOscillatoryModes",
+   "message": "The model oscillates as it decays (a mode 63 degrees from the negative real axis, 'y' moving fastest): BDF's higher orders are not stable for such modes, so it will keep to low orders or small steps there. The Rosenbrock solver (Rodas4) is stable for every mode that decays.",
+   "arguments": [
+    {
+     "name": "named",
+     "text": "true"
+    },
+    {
+     "name": "symbol",
+     "text": "y"
+    },
+    {
+     "name": "judged",
+     "text": "false"
+    },
+    {
+     "name": "stateCount",
+     "number": 14
+    },
+    {
+     "name": "angle",
+     "number": 63
+    }
+   ]
+  },
+  {
+   "code": "rateIntoUpdateState",
+   "message": "Crank pin B · X position is an update, because relationship \"Crank drive X\" and relationship \"Crank drive Y\" set its value after each step. But Crank pin B's own part \"\\mathrm{vx}\" adds a rate to it, and an update has no rate to add to. Make that set a value too, or give the rate to a state that is a rate.",
+   "arguments": [
+    {
+     "name": "state",
+     "text": "Crank pin B · X position",
+     "entityKind": "state",
+     "entityId": "28"
+    },
+    {
+     "name": "variant",
+     "text": "setBy"
+    },
+    {
+     "name": "setters",
+     "text": "relationship \"Crank drive X\"",
+     "entityKind": "edge",
+     "entityId": "53"
+    },
+    {
+     "name": "setters",
+     "text": "relationship \"Crank drive Y\"",
+     "entityKind": "edge",
+     "entityId": "55"
+    },
+    {
+     "name": "settersCount",
+     "number": 2
+    },
+    {
+     "name": "adders",
+     "text": "Crank pin B's own part \"\\mathrm{vx}\"",
+     "entityKind": "sourceTerm",
+     "entityId": "37"
+    },
+    {
+     "name": "addersCount",
+     "number": 1
+    }
+   ]
+  },
+  {
+   "code": "rateIntoUpdateState",
+   "message": "Coupler-rocker pin C · X position is an update, because relationship \"Coupler rod X\", relationship \"Coupler rod Y\", relationship \"Rocker rod X\" and 1 other set its value after each step. But Coupler-rocker pin C's own part \"\\mathrm{vx}\" adds a rate to it, and an update has no rate to add to. Make that set a value too, or give the rate to a state that is a rate.",
+   "arguments": [
+    {
+     "name": "state",
+     "text": "Coupler-rocker pin C · X position",
+     "entityKind": "state",
+     "entityId": "41"
+    },
+    {
+     "name": "variant",
+     "text": "setBy"
+    },
+    {
+     "name": "setters",
+     "text": "relationship \"Coupler rod X\"",
+     "entityKind": "edge",
+     "entityId": "57"
+    },
+    {
+     "name": "setters",
+     "text": "relationship \"Coupler rod Y\"",
+     "entityKind": "edge",
+     "entityId": "62"
+    },
+    {
+     "name": "setters",
+     "text": "relationship \"Rocker rod X\"",
+     "entityKind": "edge",
+     "entityId": "67"
+    },
+    {
+     "name": "settersCount",
+     "number": 4
+    },
+    {
+     "name": "adders",
+     "text": "Coupler-rocker pin C's own part \"\\mathrm{vx}\"",
+     "entityKind": "sourceTerm",
+     "entityId": "50"
+    },
+    {
+     "name": "addersCount",
+     "number": 1
+    }
+   ]
+  },
+  {
+   "code": "rateIntoUpdateState",
+   "message": "Suction Line 3 · Flow rate is an update, because Suction Line 3's own part \"\\frac{-8271106581094.391\\cdot8\\cdot((...\" sets its value after each step. But relationship \"Branch Junction drives Suction Line 3\" and relationship \"Pump opposes Suction Line 3\" add a rate to it, and an update has no rate to add to. Make those set a value too, or give the rate to a state that is a rate.",
+   "arguments": [
+    {
+     "name": "state",
+     "text": "Suction Line 3 · Flow rate",
+     "entityKind": "state",
+     "entityId": "12"
+    },
+    {
+     "name": "variant",
+     "text": "setBy"
+    },
+    {
+     "name": "setters",
+     "text": "Suction Line 3's own part \"\\frac{-8271106581094.391\\cdot8\\cdot((...\"",
+     "entityKind": "sourceTerm",
+     "entityId": "44"
+    },
+    {
+     "name": "settersCount",
+     "number": 1
+    },
+    {
+     "name": "adders",
+     "text": "relationship \"Branch Junction drives Suction Line 3\"",
+     "entityKind": "edge",
+     "entityId": "35"
+    },
+    {
+     "name": "adders",
+     "text": "relationship \"Pump opposes Suction Line 3\"",
+     "entityKind": "edge",
+     "entityId": "37"
+    },
+    {
+     "name": "addersCount",
+     "number": 2
+    }
+   ]
+  },
+  {
+   "code": "numericsPotentiallyUnstable",
+   "message": "The model may be unstable with Runge–Kutta 4 at its step of 0.02 s (amplification factor 1.00173 > 1 per step) -- 'x' has a mode that grows whatever the step, so no step can stabilize it -- this looks like a modeling or gain-tuning issue rather than a numerics one; check whether this dynamics is intentionally unstable before adjusting numerics.",
+   "arguments": [
+    {
+     "name": "named",
+     "text": "true"
+    },
+    {
+     "name": "symbol",
+     "text": "x"
+    },
+    {
+     "name": "judged",
+     "text": "false"
+    },
+    {
+     "name": "stateCount",
+     "number": 44
+    },
+    {
+     "name": "variant",
+     "text": "fixedGrowsWhateverStep"
+    },
+    {
+     "name": "method",
+     "text": "rungeKutta4"
+    },
+    {
+     "name": "step",
+     "number": 0.02
+    },
+    {
+     "name": "amplification",
+     "number": 1.001729866984207
+    }
+   ]
+  },
+  {
+   "code": "numericsPotentiallyUnstable",
+   "message": "The model has a mode that grows whatever the step ('x' moves fastest) -- this looks like a modeling or gain-tuning issue rather than a numerics one; check whether this dynamics is intentionally unstable.",
+   "arguments": [
+    {
+     "name": "named",
+     "text": "true"
+    },
+    {
+     "name": "symbol",
+     "text": "x"
+    },
+    {
+     "name": "judged",
+     "text": "false"
+    },
+    {
+     "name": "stateCount",
+     "number": 44
+    },
+    {
+     "name": "variant",
+     "text": "growsWhateverStep"
+    }
+   ]
+  },
+  {
+   "code": "updatesRing",
+   "message": "These values are set from each other in a ring: Tank · Head and Pump · Flow. Their nodes settle within the step, so each step the ring is worked out again and again until it settles, up to 1000 times. If it has no settled value the run carries on and says so. To have the ring go round once a step instead, let its nodes update once per step.",
+   "arguments": [
+    {
+     "name": "states",
+     "text": "Tank · Head",
+     "entityKind": "state",
+     "entityId": "21"
+    },
+    {
+     "name": "states",
+     "text": "Pump · Flow",
+     "entityKind": "state",
+     "entityId": "11"
+    },
+    {
+     "name": "statesCount",
+     "number": 2
+    },
+    {
+     "name": "limit",
+     "number": 1000
+    }
+   ]
+  },
+  {
+   "code": "requiresMissing",
+   "message": "The program of Middle settles its values within the step, but the file does not list \"settlingNodePrograms\" in its requires, so a Konjugate from before it was added would run the file with other numbers instead of refusing it. Saving the model here adds it.",
+   "arguments": [
+    {
+     "name": "nodes",
+     "text": "Middle",
+     "entityKind": "node",
+     "entityId": "2"
+    },
+    {
+     "name": "nodesCount",
+     "number": 1
+    }
+   ]
+  },
+  {
+   "code": "requiresMissing",
+   "message": "The program of Middle and After settles its values within the step, but the file does not list \"settlingNodePrograms\" in its requires, so a Konjugate from before it was added would run the file with other numbers instead of refusing it. Saving the model here adds it.",
+   "arguments": [
+    {
+     "name": "nodes",
+     "text": "Middle",
+     "entityKind": "node",
+     "entityId": "2"
+    },
+    {
+     "name": "nodes",
+     "text": "After",
+     "entityKind": "node",
+     "entityId": "4"
+    },
+    {
+     "name": "nodesCount",
+     "number": 2
+    }
+   ]
+  },
+  {
+   "code": "nodeProgramInRing",
+   "message": "Tank's program is in a ring of values set from each other: Pump · Flow and Tank · Head. A node program's values into Updates are worked out from the Updates as they were at the start of the step (and the Rates at its end) and set after the step's updates, whatever its node's Updates setting says, so they do not settle with the Updates around them: the ring is not worked out within the step, and goes round at most once a step. To have it settle, choose Settle within the step for its program's values (its Numerics tab), or write the calculation as a relationship program or as equations.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "program"
+    },
+    {
+     "name": "node",
+     "text": "Tank",
+     "entityKind": "node",
+     "entityId": "2"
+    },
+    {
+     "name": "states",
+     "text": "Pump · Flow",
+     "entityKind": "state",
+     "entityId": "11"
+    },
+    {
+     "name": "states",
+     "text": "Tank · Head",
+     "entityKind": "state",
+     "entityId": "21"
+    },
+    {
+     "name": "statesCount",
+     "number": 2
+    }
+   ]
+  },
+  {
+   "code": "programVersionMismatch",
+   "message": "This program's code is written in the newer program format, but the file says it is in the older one. Save the program again from its editor, or set its providerApiVersion to 2.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "fileSaysOlder"
+    }
+   ]
+  },
+  {
+   "code": "rateIntoUpdateState",
+   "message": "Tank · Head is an update: its value is set after each step. But Tank's program adds a rate to it, and an update has no rate to add to. Make that set a value too, or give the rate to a state that is a rate.",
+   "arguments": [
+    {
+     "name": "state",
+     "text": "Tank · Head",
+     "entityKind": "state",
+     "entityId": "21"
+    },
+    {
+     "name": "variant",
+     "text": "declared"
+    },
+    {
+     "name": "settersCount",
+     "number": 0
+    },
+    {
+     "name": "adders",
+     "text": "Tank's program",
+     "entityKind": "nodeProgram",
+     "entityId": "2"
+    },
+    {
+     "name": "addersCount",
+     "number": 1
+    }
+   ]
+  },
+  {
+   "code": "nodeProgramInRing",
+   "message": "Tank's program is in a ring of values set from each other: Pump · Flow, Tank · Head and Middle · M. A node program's values into Updates are worked out from the Updates as they were at the start of the step (and the Rates at its end) and set after the step's updates, whatever its node's Updates setting says, so they do not settle with the Updates around them: the ring is not worked out within the step, and goes round at most once a step. To have it settle, choose Settle within the step for its program's values (its Numerics tab), or write the calculation as a relationship program or as equations.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "program"
+    },
+    {
+     "name": "node",
+     "text": "Tank",
+     "entityKind": "node",
+     "entityId": "2"
+    },
+    {
+     "name": "states",
+     "text": "Pump · Flow",
+     "entityKind": "state",
+     "entityId": "11"
+    },
+    {
+     "name": "states",
+     "text": "Tank · Head",
+     "entityKind": "state",
+     "entityId": "21"
+    },
+    {
+     "name": "states",
+     "text": "Middle · M",
+     "entityKind": "state",
+     "entityId": "31"
+    },
+    {
+     "name": "statesCount",
+     "number": 3
+    }
+   ]
+  },
+  {
+   "code": "nodeProgramInRing",
+   "message": "Tank's program is in a ring of values set from each other: Pump · Flow and Tank · Head. Tank's program, in the older format, advances over the step from what it read at its start, whatever its node's Updates setting says, so its values do not settle with the Updates around it: the ring is not worked out within the step, and goes round at most once a step. To have it settle, convert it to the current format and write the calculation as a relationship program (one node gathering its inputs, another holding its outputs), or as equations.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "olderProgram"
+    },
+    {
+     "name": "node",
+     "text": "Tank",
+     "entityKind": "node",
+     "entityId": "2"
+    },
+    {
+     "name": "states",
+     "text": "Pump · Flow",
+     "entityKind": "state",
+     "entityId": "11"
+    },
+    {
+     "name": "states",
+     "text": "Tank · Head",
+     "entityKind": "state",
+     "entityId": "21"
+    },
+    {
+     "name": "statesCount",
+     "number": 2
+    }
+   ]
+  },
+  {
+   "code": "nodeProgramInRing",
+   "message": "Tank's FMU is in a ring of values set from each other: Pump · Flow and Tank · Head. Tank's FMU advances over the step from what it read at its start, whatever its node's Updates setting says, so its values do not settle with the Updates around it: the ring is not worked out within the step, and goes round at most once a step. An FMU cannot be made to settle within the step: to make the step of delay plain, put a Previous step on the link into or out of it (Component library), or accept the delay.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "fmu"
+    },
+    {
+     "name": "node",
+     "text": "Tank",
+     "entityKind": "node",
+     "entityId": "2"
+    },
+    {
+     "name": "states",
+     "text": "Pump · Flow",
+     "entityKind": "state",
+     "entityId": "11"
+    },
+    {
+     "name": "states",
+     "text": "Tank · Head",
+     "entityKind": "state",
+     "entityId": "21"
+    },
+    {
+     "name": "statesCount",
+     "number": 2
+    }
+   ]
+  },
+  {
+   "code": "updatesRing",
+   "message": "These values are set from each other in a ring: Node 2 · H1, Node 3 · H1 and Node 1 · H1. Their nodes settle within the step, so each step the ring is worked out again and again until it settles, up to 3 times. If it has no settled value the run carries on and says so. To have the ring go round once a step instead, let its nodes update once per step.",
+   "arguments": [
+    {
+     "name": "states",
+     "text": "Node 2 · H1",
+     "entityKind": "state",
+     "entityId": "21"
+    },
+    {
+     "name": "states",
+     "text": "Node 3 · H1",
+     "entityKind": "state",
+     "entityId": "31"
+    },
+    {
+     "name": "states",
+     "text": "Node 1 · H1",
+     "entityKind": "state",
+     "entityId": "11"
+    },
+    {
+     "name": "statesCount",
+     "number": 3
+    },
+    {
+     "name": "limit",
+     "number": 3
+    }
+   ]
+  },
+  {
+   "code": "numericsStiffModel",
+   "message": "The model is stiff (fastest/slowest rate ratio 99999.9): Adaptive stays stable only with steps of at most about 0.00330657 s ('y' moves fastest), whatever its tolerance, so it will take many small steps where its slowest parts need few.",
+   "arguments": [
+    {
+     "name": "named",
+     "text": "true"
+    },
+    {
+     "name": "symbol",
+     "text": "y"
+    },
+    {
+     "name": "judged",
+     "text": "false"
+    },
+    {
+     "name": "stateCount",
+     "number": 2
+    },
+    {
+     "name": "variant",
+     "text": "adaptive"
+    },
+    {
+     "name": "ratio",
+     "number": 99999.89999999998
+    },
+    {
+     "name": "largestStep",
+     "number": 0.0033065711992066905
+    }
+   ]
+  },
+  {
+   "code": "providerApiVersionInvalid",
+   "message": "This program is written for version 3 of the program SDK, which this Konjugate does not have; update Konjugate.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "unknown"
+    },
+    {
+     "name": "version",
+     "text": "3"
+    }
+   ]
+  }
+ ],
+ "findings": [
+  {
+   "code": "ringDidNotSettle",
+   "message": "A ring of values settled within the step (Node 2's h1, Node 3's h1 and Node 1's h1) was still changing after 3 sweeps, by up to 1.44 in Node 3's h1, in 4 steps of the run. The run carried on with the last sweep's values. The ring may have no settled value; if it settles slowly, give its nodes more sweeps, or let them update once per step, so the ring goes round once a step.",
+   "arguments": [
+    {
+     "name": "states",
+     "text": "Node 2's h1",
+     "entityKind": "state",
+     "entityId": "21"
+    },
+    {
+     "name": "states",
+     "text": "Node 3's h1",
+     "entityKind": "state",
+     "entityId": "31"
+    },
+    {
+     "name": "states",
+     "text": "Node 1's h1",
+     "entityKind": "state",
+     "entityId": "11"
+    },
+    {
+     "name": "statesCount",
+     "number": 3
+    },
+    {
+     "name": "sweeps",
+     "number": 3
+    },
+    {
+     "name": "change",
+     "number": 1.4400000000000004
+    },
+    {
+     "name": "changedState",
+     "text": "Node 3's h1",
+     "entityKind": "state",
+     "entityId": "31"
+    },
+    {
+     "name": "steps",
+     "number": 4
+    }
+   ]
+  },
+  {
+   "code": "ringDidNotSettle",
+   "message": "A ring of values settled within the step (Holder's u and Program's y) was still changing after 2 sweeps, by up to 1 in Holder's u, in 3 steps of the run. The run carried on with the last sweep's values. The ring may have no settled value; if it settles slowly, give its nodes more sweeps, or let them update once per step, so the ring goes round once a step.",
+   "arguments": [
+    {
+     "name": "states",
+     "text": "Holder's u",
+     "entityKind": "state",
+     "entityId": "11"
+    },
+    {
+     "name": "states",
+     "text": "Program's y",
+     "entityKind": "state",
+     "entityId": "21"
+    },
+    {
+     "name": "statesCount",
+     "number": 2
+    },
+    {
+     "name": "sweeps",
+     "number": 2
+    },
+    {
+     "name": "change",
+     "number": 1
+    },
+    {
+     "name": "changedState",
+     "text": "Holder's u",
+     "entityKind": "state",
+     "entityId": "11"
+    },
+    {
+     "name": "steps",
+     "number": 3
+    }
+   ]
+  },
+  {
+   "code": "adaptiveStepsLimitedByStiffness",
+   "message": "This model looks stiff: Adaptive is taking steps limited by stability, not accuracy -- many small steps even where its fastest parts have settled, which a looser tolerance will not make fewer.",
+   "arguments": []
+  },
+  {
+   "code": "duringRunGrowthTrend",
+   "message": "This state has grown for 4 consecutive global steps -- possible developing instability.",
+   "arguments": [
+    {
+     "name": "steps",
+     "number": 4
+    }
+   ]
+  },
+  {
+   "code": "duringRunPotentiallyUnstable",
+   "message": "This node's growth trend was confirmed by a re-check of its current dynamics: amplification factor 1.1 > 1 per global step at its current state.",
+   "arguments": [
+    {
+     "name": "amplification",
+     "number": 1.1
+    }
+   ]
+  },
+  {
+   "code": "eventsChattering",
+   "message": "Switching conditions changed 100 times within one step starting at 0.5 s, so the rest of that step read them as they stood at each internal step's start instead of locating each change. A condition that switches back and forth this fast (a diode or friction at zero, a threshold without hysteresis) makes the result depend on the step; a band between switching on and off, or a smooth transition, avoids it.",
+   "arguments": [
+    {
+     "name": "changes",
+     "number": 100
+    },
+    {
+     "name": "time",
+     "number": 0.5
+    }
+   ]
+  }
+ ],
+ "failures": [
+  {
+   "code": "",
+   "message": "Input ‘cold’ of the program Conduction on relationship Wall → Room is in K but is bound to Room.temperature, in m.",
+   "arguments": []
+  },
+  {
+   "code": "programFailed",
+   "message": "Conduction on relationship Wall → Room failed in evaluate() at t = 0 s: ZeroDivisionError: float division by zero (line 18). Inputs: hot = 310 K, cold = 295 K, conductance = 4 W/K, capacity = 0 J/K",
+   "arguments": [
+    {
+     "name": "program",
+     "text": "Conduction"
+    },
+    {
+     "name": "owner",
+     "text": "relationship Wall → Room",
+     "entityKind": "edge",
+     "entityId": "31"
+    },
+    {
+     "name": "call",
+     "text": "evaluate"
+    },
+    {
+     "name": "timed",
+     "text": "true"
+    },
+    {
+     "name": "time",
+     "number": 0
+    },
+    {
+     "name": "staged",
+     "text": "false"
+    },
+    {
+     "name": "method",
+     "text": ""
+    },
+    {
+     "name": "stage",
+     "number": 0
+    },
+    {
+     "name": "stages",
+     "number": 0
+    },
+    {
+     "name": "reason",
+     "text": "ZeroDivisionError: float division by zero"
+    },
+    {
+     "name": "lined",
+     "text": "true"
+    },
+    {
+     "name": "line",
+     "number": 18
+    },
+    {
+     "name": "inputs",
+     "text": "hot = 310 K"
+    },
+    {
+     "name": "inputs",
+     "text": "cold = 295 K"
+    },
+    {
+     "name": "inputs",
+     "text": "conductance = 4 W/K"
+    },
+    {
+     "name": "inputs",
+     "text": "capacity = 0 J/K"
+    },
+    {
+     "name": "inputsCount",
+     "number": 4
+    }
+   ]
+  },
+  {
+   "code": "contributionNonFinite",
+   "message": "A contribution task produced a non-finite derivative.",
+   "arguments": [
+    {
+     "name": "source",
+     "text": "",
+     "entityKind": "part",
+     "entityId": "7"
+    },
+    {
+     "name": "state",
+     "text": "",
+     "entityKind": "state",
+     "entityId": "2"
+    }
+   ]
+  },
+  {
+   "code": "requiresUnknownFeature",
+   "message": "This model requires \"teleportation\", which this version of Konjugate does not know; open it in a newer version.",
+   "arguments": [
+    {
+     "name": "feature",
+     "text": "teleportation"
+    }
+   ]
+  }
+ ]
+}

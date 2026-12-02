@@ -105,3 +105,19 @@ test('a change sent as a run ends is refused calmly, never raised as an uncaught
         process.off('uncaughtException', onUncaught);
     }
 });
+
+// Why a run stopped reaches the window as the engine's code and the values of its sentence too (RunFailure, written on the event
+// stream just before the engine exits), for the run failure panel to say in the person's language (src/runFailure.mjs).
+test('a run that fails carries the engine\'s code and values for why', { skip: !existsSync(enginePath) && 'the engine is not built' }, async () => {
+    const project = JSON.parse(await decodeProjectFile(await readFile(join(root, 'examples', 'heatedWaterTank.kjt'))));
+    project.requires = ['teleportation'];
+    const run = await startEngineRun(JSON.stringify(project), { name: 'Short', targetTime: 2, globalTimeStep: 0.1, outputInterval: 0.1 },
+        { applicationPath: root, resourcesPath: '', packaged: false }, { onUpdate: () => {} });
+    const failure = await run.completion.then(() => null, (error) => error);
+    assert.match(failure?.message ?? '', /teleportation/);
+    assert.deepEqual(failure.runFailure, {
+        code: 'requiresUnknownFeature',
+        message: 'This model requires "teleportation", which this version of Konjugate does not know; open it in a newer version.',
+        arguments: [{ name: 'feature', text: 'teleportation' }]
+    });
+});

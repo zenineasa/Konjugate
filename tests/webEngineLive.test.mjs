@@ -261,6 +261,22 @@ test('the live-run Worker reports what the engine said on stderr before what it 
     assert.deepEqual(posted, [{ type: 'error', message: 'ENGINE_FAILURE: A contribution task produced a non-finite derivative.' }]);
 });
 
+// And says it as a code and the values of its sentence on the event stream just before, for the panel to say in the person's language.
+test('the live-run Worker passes on why the engine said the run stopped, as its code and values', async () => {
+    posted.length = 0;
+    const said = 'A contribution task produced a non-finite derivative.';
+    engine.callMain = (Module) => {
+        Module.emitEngineEvent(framedEvent({ runFailure: { code: 'contributionNonFinite', message: said, arguments: [{ name: 'state', text: '', entityKind: 'state', entityId: '12' }] } }));
+        Module.options.printErr(`ENGINE_FAILURE: ${said}`);
+        return 1;
+    };
+    await liveRunWorker({ data: { engineModuleUrl, content, configuration: {}, stdinRing: createStdinRingBuffer() } });
+    assert.deepEqual(posted, [{
+        type: 'error', message: `ENGINE_FAILURE: ${said}`,
+        runFailure: { code: 'contributionNonFinite', message: said, arguments: [{ name: 'state', text: '', entityKind: 'state', entityId: '12' }] }
+    }]);
+});
+
 test('the batch Worker answers each run by its request id, whether it finished or failed', async () => {
     posted.length = 0;
     engine.callMain = (Module, argv) => { Module.FS.writeFile(argv[5], resultFile({ stateIds: [2], batches: [[0, 1]], values: (time) => [20 + time] })); return 0; };

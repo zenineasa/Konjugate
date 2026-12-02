@@ -80,6 +80,13 @@ export function setLanguage(code, messages = null) {
 }
 
 export const currentLanguage = () => current.code;
+
+// The current language's own message for `key`, parsed, or null when its catalog lacks it (t() would show the English): for
+// a caller with a better English of its own to fall back on, as the engine's sentences are (src/engineMessages.mjs).
+export function ownMessage(key) {
+    const own = current.messages[key];
+    return typeof own === 'string' ? parsedFor(current.code, key, own) : null;
+}
 // The locale Intl writes the current language's numbers, dates, lists and plurals in: its own code, or for a pseudo-language
 // that is no locale (x-dot) the one it names.
 const intlLocale = () => languageEntry(current.code)?.intl ?? current.code;

@@ -59,6 +59,7 @@ import {
     documentRequires, fmiNodeFromPorts, fmuAboutLines, fmuConnectionNotes, fmuInputRows, fmuKeepLimitBytes, fmuKeptInProject, fmuPortHint, fmuPortNotes, fmuPortRole, freeKey, nodeProgramErrors, nodeProgramInputCandidates, nodeProgramInputValue
 } from '../nodeProgram.mjs';
 import { describeRunFailure } from '../runFailure.mjs';
+import { findingMessage, issueMessage } from '../engineMessages.mjs';
 import { fmuInUseText, fmuRemovalQuestion, fmuSizeText, fmuUsage, modelFmuReferences } from '../fmuLibrary.mjs';
 import { fmuRunSuggestion, fmuStepCheck, fmuStepSentences, wholeNumberOf } from '../fmuSteps.mjs';
 import { generateFmiModel } from '../fmiCodeGen.mjs';
@@ -7389,7 +7390,7 @@ function renderValidationStatus() {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = `validationIssue ${item.severity}`;
-        button.innerHTML = `<i></i><span><strong>${escapeHtml(item.message)}</strong><small>${escapeHtml(item.location.kind)}${item.location.field ? ` · ${escapeHtml(item.location.field)}` : ''}</small></span>`;
+        button.innerHTML = `<i></i><span><strong>${escapeHtml(issueMessage(item))}</strong><small>${escapeHtml(item.location.kind)}${item.location.field ? ` · ${escapeHtml(item.location.field)}` : ''}</small></span>`;
         button.addEventListener('click', () => navigateToValidationIssue(item));
         container.appendChild(item.code === 'updatesRing' ? withRingCutAction(button, item)
             : withSemiImplicitAction(button, item.code === 'numericsUndampedOscillation' ? Number(item.location.entityId) : null));
@@ -8185,7 +8186,7 @@ function renderStabilityFindings() {
             button.title = t('results.stability.earlyTitle');
         }
         button.dataset.nodeId = String(finding.nodeId);
-        button.innerHTML = `<i></i><span><strong>${escapeHtml(subject)}</strong><small>${escapeHtml(finding.message)} · ${escapeHtml(when)}</small></span>`;
+        button.innerHTML = `<i></i><span><strong>${escapeHtml(subject)}</strong><small>${escapeHtml(findingMessage(finding))} · ${escapeHtml(when)}</small></span>`;
         button.addEventListener('click', () => navigateToStabilityFinding(finding));
         list.appendChild(withSemiImplicitAction(button, finding.code === 'duringRunUndampedOscillation' ? finding.nodeId : null));
         if (finding.code === 'ringDidNotSettle') list.appendChild(showRingButton((document_) => updateRings(document_).find((ring) => ring.states.includes(Number(finding.stateId))) ?? null));
@@ -10587,7 +10588,7 @@ function nextRunFailure() {
     panel.dataset.shown = String(Number(panel.dataset.shown || 0) + 1);
     return panel.dataset.shown;
 }
-async function showRunFailure(message) {
+async function showRunFailure(message, runFailure = null) {
     const shown = nextRunFailure();
     const project = serializeProjectDocument();
     const fmuPorts = {};
@@ -10600,7 +10601,7 @@ async function showRunFailure(message) {
         } catch { /* named by its model instead */ }
     }
     if (shown !== $('#runFailurePanel').dataset.shown) return;
-    const failure = describeRunFailure(message, project, fmuPorts);
+    const failure = describeRunFailure(message, project, fmuPorts, runFailure);
     $('#runFailureTitle').textContent = failure.title;
     $('#runFailureLines').replaceChildren(...failure.lines.map((line) => {
         const item = document.createElement('li');
@@ -10647,7 +10648,7 @@ $('#runFailureOpenResult').addEventListener('click', (event) => {
     runResultIn(t('run.failedPartial'));
 });
 
-window.engine.onError(({ jobId, message, partial }) => {
+window.engine.onError(({ jobId, message, partial, runFailure }) => {
     if (jobId !== activeEngineJobId) {
         if (partial) window.engine.releaseResult(jobId).catch(() => {});
         return;
@@ -10670,7 +10671,7 @@ window.engine.onError(({ jobId, message, partial }) => {
     }
     releaseRunWaiters();
     $('#runButton').title = message;
-    showRunFailure(message);
+    showRunFailure(message, runFailure);
     if (partial && !shown) offerFailedRun({ jobId, result: partial });
     if (!activeResult) {
         activeEngineJobId = null;
@@ -12098,7 +12099,7 @@ function showAssistantProblems(issues, model) {
     for (const issue of issues.filter((item) => item.severity === 'error')) {
         const id = issue.location?.entityId ?? '';
         const name = id ? assistantEntityName(model, id) : null;
-        const text = name ? `${name}: ${issue.message}` : issue.message;
+        const text = name ? `${name}: ${issueMessage(issue)}` : issueMessage(issue);
         if (seen.has(text)) continue;
         seen.add(text);
         problems.push({ text, id });
@@ -13340,7 +13341,7 @@ async function commitCausalInference() {
     if (!validation.available || !validation.report.valid) {
         status.className = 'equationDiagnostics';
         status.textContent = validation.available
-            ? (validation.report.issues.filter((issue) => issue.severity === 'error').map((issue) => issue.message).join(' ')
+            ? (validation.report.issues.filter((issue) => issue.severity === 'error').map(issueMessage).join(' ')
                 || t('causal.validatorRejected'))
             : t('engineUnavailable.validation');
         return;
@@ -15482,7 +15483,7 @@ async function applyFittedValues(values) {
         return {
             applied: false,
             message: validation.available
-                ? (validation.report.issues.filter((issue) => issue.severity === 'error').map((issue) => issue.message).join(' ') || t('tuning.review.validatorRejected'))
+                ? (validation.report.issues.filter((issue) => issue.severity === 'error').map(issueMessage).join(' ') || t('tuning.review.validatorRejected'))
                 : t('engineUnavailable.validation')
         };
     }

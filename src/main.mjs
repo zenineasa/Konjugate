@@ -4685,7 +4685,7 @@ ipcMain.handle('engineStart', async (event, content, configuration) => {
             console.error(`[Engine Error] What job ${execution.jobId} had could not be read:`, unreadable.message);
         }
         if (!partial) execution.cleanup().catch(() => { });
-        if (!owner.isDestroyed()) owner.send('engineRunError', { jobId: execution.jobId, message: error.message, partial });
+        if (!owner.isDestroyed()) owner.send('engineRunError', { jobId: execution.jobId, message: error.message, partial, runFailure: error.runFailure ?? null });
     }).finally(() => {
         const job = activeEngineJobs.get(execution.jobId);
         activeEngineJobs.delete(execution.jobId);

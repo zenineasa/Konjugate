@@ -155,7 +155,7 @@ function startRealLiveRun(engineModuleUrl, content, configuration) {
             completeListeners.forEach((listener) => listener({ jobId, result: rendererResultProjection(event.data.result) }));
         } else if (type === 'error') {
             finish();
-            errorListeners.forEach((listener) => listener({ jobId, message: event.data.message }));
+            errorListeners.forEach((listener) => listener({ jobId, message: event.data.message, ...(event.data.runFailure ? { runFailure: event.data.runFailure } : {}) }));
         }
     });
     worker.postMessage({

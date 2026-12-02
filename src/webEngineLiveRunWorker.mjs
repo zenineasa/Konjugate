@@ -54,6 +54,8 @@ self.onmessage = async (startEvent) => {
     let latestSamples = [];
     let lastSnapshotKey = '';
     const eventDecoder = new FramedEngineEventDecoder();
+    // Why the run stopped, as a code and its values (RunFailure), as the desktop's run gives it (src/engineAdapter.mjs).
+    let runFailure = null;
     const outputPath = '/live/result.bin';
 
     let Module;
@@ -116,6 +118,7 @@ self.onmessage = async (startEvent) => {
         Module.emitEngineEvent = (bytes) => {
             try {
                 for (const event of eventDecoder.append(bytes)) {
+                    if (event.runFailure) runFailure = event.runFailure;
                     if (event.stateTable) protocolStateIds = event.stateTable;
                     if (event.sampleBatch) {
                         const { times, stateCount, values } = event.sampleBatch;
@@ -147,6 +150,6 @@ self.onmessage = async (startEvent) => {
         const finalSnapshot = decodeResultFile(finalBytes);
         post({ type: 'complete', result: finalSnapshot });
     } catch (error) {
-        post({ type: 'error', message: error.message });
+        post({ type: 'error', message: error.message, ...(runFailure ? { runFailure } : {}) });
     }
 };

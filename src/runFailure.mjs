@@ -7,9 +7,37 @@
 // variable started from, or every parameter's when the FMU refused a step, since a parameter left at 0 is the usual
 // cause. See docs/proposals/fmuImportWorkflow.md, stage 1.
 
+import { catalogMessage } from './engineMessages.mjs';
 import { formatList, joinList, t } from './i18n.mjs';
 
 const fmuRefusal = /^The FMU '(.+?)' (refused|failed fatally in) (\S+)(?: \(([^)]*)\))?(?: at t = (\S+?))?: (.*)$/s;
+
+// What an FMU refused: { modelName, fatal, call, what, time, reason }, from the engine's code and values (fmuRefused,
+// engine/src/runFailureCodes.cpp), or, from an engine before them, read from its sentence. Null when it is not an FMU's refusal.
+function fmuRefusalOf(text, runFailure) {
+    if (runFailure?.code === 'fmuRefused') {
+        const value = (name) => (runFailure.arguments ?? []).find((argument) => argument.name === name);
+        const doing = value('doing')?.text;
+        const what = doing === 'setting' || doing === 'getting' ? `${doing} '${value('variable')?.text ?? ''}'`
+            : doing === 'step' ? `a step of ${numberText(value('step')?.number)}`
+            : doing === 'other' ? value('what')?.text : undefined;
+        return {
+            modelName: value('model')?.text ?? '', fatal: value('fatal')?.text === 'true', call: value('call')?.text ?? '', what,
+            time: value('timed')?.text === 'true' ? numberText(value('time')?.number) : undefined,
+            reason: value('said')?.text === 'true' ? value('reason')?.text ?? '' : ''
+        };
+    }
+    const refusal = fmuRefusal.exec(text);
+    if (!refusal) return null;
+    const [, modelName, how, call, what, time, reason] = refusal;
+    return { modelName, fatal: how !== 'refused', call, what, time, reason };
+}
+
+// The ids of the nodes a run failure's values name, as the document has them.
+function namedNodeIds(runFailure, nodes) {
+    const named = (runFailure?.arguments ?? []).filter((argument) => argument.entityKind === 'node').map((argument) => String(argument.entityId));
+    return nodes.filter((node) => named.includes(String(node.id))).map((node) => node.id);
+}
 
 // What an FMI call was for, as a person would say it; what names the variable or step, from the engine's message.
 function plainCall(call, what) {
@@ -76,26 +104,31 @@ const maximumListed = 8;
 
 // message: the engine's text. document: { nodes, edges, sharedParameters } as the project serializes them. fmuPorts: an
 // object from node id to that node's FMU ports (src/fmiResolver.mjs describeInstalledFmuPorts), for the FMU nodes
-// whose ports could be read. Returns { title, lines, nodeIds, message } -- message the engine's text without its code.
-export function describeRunFailure(message, document = {}, fmuPorts = {}) {
+// whose ports could be read. runFailure: the engine's { code, message, arguments } for it, when the run gave one (an engine
+// before them, or a run without an event stream, gives none, and its sentence is read instead). Returns { title, lines,
+// nodeIds, message } -- message the engine's text without its code.
+export function describeRunFailure(message, document = {}, fmuPorts = {}, runFailure = null) {
     const nodes = document.nodes ?? [];
     const edges = document.edges ?? [];
     const sharedParameters = document.sharedParameters ?? [];
-    let text = String(message ?? '').trim();
+    let text = String((message || runFailure?.message) ?? '').trim();
     for (let previous = ''; previous !== text;) {
         previous = text;
         text = text.replace(/^[A-Z][A-Z0-9_]+:\s*/, '').replace(/^Error:\s*/, '').replace(/^A node program failed:\s*/, '');
     }
     if (!text) return { title: t('runFailure.noReason'), lines: [], nodeIds: [], message: text };
 
-    const refusal = fmuRefusal.exec(text);
+    const refusal = fmuRefusalOf(text, runFailure);
     if (refusal) {
-        const [, modelName, how, call, what, time, reason] = refusal;
+        const { modelName, fatal, call, what, time, reason } = refusal;
         const fmuNodes = nodes.filter((node) => node.implementation?.kind === 'fmi');
-        let running = fmuNodes.filter((node) => fmuPorts[node.id]?.name === modelName);
+        // The node the engine names, else the nodes running an FMU of that model.
+        const named = namedNodeIds(runFailure, fmuNodes);
+        let running = fmuNodes.filter((node) => named.includes(node.id));
+        if (!running.length) running = fmuNodes.filter((node) => fmuPorts[node.id]?.name === modelName);
         if (!running.length && fmuNodes.length === 1) running = fmuNodes;
         const where = running.length ? t('runFailure.where.nodes', { nodes: listOf(running.map((node) => t('runFailure.quoted', { name: nodeName(node) }))) }) : t('runFailure.where.model', { model: modelName });
-        const title = t(`runFailure.title.${how === 'refused' ? 'refused' : 'fatal'}${time === undefined ? '' : 'At'}`, { time: time ?? '', where, call: plainCall(call, what) });
+        const title = t(`runFailure.title.${fatal ? 'fatal' : 'refused'}${time === undefined ? '' : 'At'}`, { time: time ?? '', where, call: plainCall(call, what) });
         const lines = [];
         const said = plainReason(reason);
         if (said) lines.push(t('runFailure.itSaid', { said }));
@@ -121,11 +154,18 @@ export function describeRunFailure(message, document = {}, fmuPorts = {}) {
         return { title, lines, nodeIds: running.map((node) => node.id), message: text };
     }
 
-    // Not an FMU: the engine's sentence, with a relationship named by its name rather than its number.
+    // Not an FMU: the engine's sentence from its code and values, in the person's language, naming what it is about.
+    const said = runFailure ? catalogMessage('failure', runFailure.code, runFailure.arguments, document) : null;
+    if (said) {
+        const lines = /NonFinite$/.test(runFailure.code) ? [t('runFailure.nonFinite')] : [];
+        return { title: t('runFailure.engineSaid', { said: /[.:!?]$/.test(said.trim()) ? said : `${said}.` }), lines, nodeIds: namedNodeIds(runFailure, nodes), message: text };
+    }
+
+    // From an engine before codes: its sentence, with a relationship named by its name rather than its number.
     const relationship = /^The relationship (\d+) /.exec(text);
     const edge = relationship ? edges.find((candidate) => String(candidate.id) === relationship[1]) : null;
-    const said = edge ? text.replace(/^The relationship \d+ /, `The relationship '${edge.name ?? edge.id}' `) : text;
+    const sentence = edge ? text.replace(/^The relationship \d+ /, `The relationship '${edge.name ?? edge.id}' `) : text;
     const lines = [];
     if (/non-finite/.test(text)) lines.push(t('runFailure.nonFinite'));
-    return { title: t('runFailure.engineSaid', { said: said.endsWith('.') ? said : `${said}.` }), lines, nodeIds: [], message: text };
+    return { title: t('runFailure.engineSaid', { said: sentence.endsWith('.') ? sentence : `${sentence}.` }), lines, nodeIds: [], message: text };
 }

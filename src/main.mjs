@@ -950,7 +950,7 @@ function causalInferenceInteractionHelpMarkdownPath() {
 async function openCausalInferenceInteractionHelp(projectWindow) {
     const markdown = await readFile(causalInferenceInteractionHelpMarkdownPath(), 'utf8');
     return openGuideWindow(projectWindow, {
-        title: 'Causal inference',
+        title: t('toolstrip.causalInferenceButton'),
         markdown,
         kind: 'help'
     });
@@ -969,7 +969,7 @@ function openProviderEditorWindow(projectWindow, ownerWebContents, payload) {
             minHeight: 360,
             frame: false,
             backgroundColor: '#09131b',
-            title: 'Program',
+            title: t('codeEditor.windowTitle'),
             webPreferences: {
                 preload: join(currentDir, 'providerEditor', 'preload.cjs'),
                 contextIsolation: true,
@@ -1047,7 +1047,7 @@ function openTwinWindow(projectWindow, payload) {
         ...auxiliaryWindowBounds(projectWindow, 1280, 820, state.twinBounds ?? (saved ? { x: saved.x, y: saved.y, width: saved.width, height: saved.height } : null), screen),
         ...auxiliaryWindowPresentation(projectWindow),
         ...windowShowOption(),
-        minWidth: 900, minHeight: 600, frame: false, backgroundColor: '#08111f', title: 'Live twin',
+        minWidth: 900, minHeight: 600, frame: false, backgroundColor: '#08111f', title: t('twin.titleBar.liveTwin'),
         webPreferences: { preload: join(currentDir, 'twinWindow', 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: false }
     });
     state.twinWindow = createdWindow;
@@ -1482,7 +1482,7 @@ async function openResultsVisualizer(projectWindow, { addonDirectory, manifest }
         minHeight: 480,
         ...auxiliaryWindowPresentation(projectWindow),
         ...windowShowOption(),
-        title: `${state.visualizerSession.projectName} — Results`,
+        title: t('main.window.results', { project: state.visualizerSession.projectName }),
         frame: false,
         backgroundColor: '#081119',
         webPreferences: {
@@ -2207,7 +2207,7 @@ async function buildFmuHere(event, { guid, version, force = false, prefer = fals
     const window = getWindowFromEvent(event);
     const engineOptions = { applicationPath: app.getAppPath(), resourcesPath: process.resourcesPath, packaged: app.isPackaged };
     const engine = await resolveEnginePath(engineOptions);
-    if (!engine) return { status: 'refused', message: 'The Konjugate engine binary could not be found, and it builds FMUs from their sources.' };
+    if (!engine) return { status: 'refused', message: t('main.fmu.noEngine') };
     const compiler = await findCCompiler({ cxxOverride: (await providerToolchainStore.get()).cpp.compilerPath || null });
     const controller = new AbortController();
     fmuBuildControllers.get(event.sender.id)?.abort();
@@ -3097,19 +3097,19 @@ async function resolvePythonInterpreter() {
 // it is actually runnable, before it is saved as an override or used to explain a failure.
 async function testToolchainPath(kind, path) {
     const trimmed = (path ?? '').trim();
-    if (!trimmed) return { valid: false, message: 'Enter a path first.' };
+    if (!trimmed) return { valid: false, message: t('main.toolchain.enterPath') };
     if (kind === 'python') {
         const result = await runProcess(trimmed, ['--version']);
-        if (result.code === 0) return { valid: true, message: (result.stdout || result.stderr).trim() || 'Python found.' };
-        return { valid: false, message: result.stderr.trim() || result.stdout.trim() || 'That path could not be run.' };
+        if (result.code === 0) return { valid: true, message: (result.stdout || result.stderr).trim() || t('main.toolchain.pythonFound') };
+        return { valid: false, message: result.stderr.trim() || result.stdout.trim() || t('main.toolchain.cannotRun') };
     }
     const versionResult = await runProcess(trimmed, ['--version']);
-    if (versionResult.code === 0) return { valid: true, message: versionResult.stdout.trim().split('\n')[0] || 'Compiler found.' };
+    if (versionResult.code === 0) return { valid: true, message: versionResult.stdout.trim().split('\n')[0] || t('main.toolchain.compilerFound') };
     const helpResult = await runProcess(trimmed, ['/?']);
     if (helpResult.code === 0 || helpResult.stdout.includes('Microsoft') || helpResult.stderr.includes('Microsoft')) {
-        return { valid: true, message: 'MSVC compiler found.' };
+        return { valid: true, message: t('main.toolchain.msvcFound') };
     }
-    return { valid: false, message: versionResult.stderr.trim() || versionResult.stdout.trim() || 'That path could not be run.' };
+    return { valid: false, message: versionResult.stderr.trim() || versionResult.stdout.trim() || t('main.toolchain.cannotRun') };
 }
 
 async function resolveAppleSdkSysroot() {
@@ -3233,7 +3233,7 @@ async function validateCppSource(source, { signal, setup } = {}) {
                 line: 1,
                 column: 1,
                 severity: 'error',
-                message: output || `The C++ compiler ("${compiler}") exited with code ${result.code}.`
+                message: output || t('main.compiler.exited', { compiler, code: String(result.code) })
             });
         }
         return { valid: result.code === 0, diagnostics };
@@ -3674,7 +3674,7 @@ let activeAISignIn = null;
 ipcMain.handle('aiSignIn', async (event, provider) => {
     requireProjectWindow(event);
     const descriptor = aiProviderRegistry.descriptors().find((item) => item.id === provider);
-    if (!descriptor?.signIn) return { ok: false, error: { message: 'Signing in to that provider is not available.', code: 'signInUnavailable' } };
+    if (!descriptor?.signIn) return { ok: false, error: { message: t('main.signIn.unavailable'), code: 'signInUnavailable' } };
     activeAISignIn?.controller.abort();
     const controller = new AbortController();
     const signIn = { owner: event.sender, controller };
@@ -3713,7 +3713,7 @@ ipcMain.handle('aiSignIn', async (event, provider) => {
         logAIIssue(`signing in to ${provider}`, error);
         // A client the provider no longer accepts is forgotten, so the next sign-in registers Konjugate again.
         if (error.providerCode === 'invalid_client') await aiConfigurationStore.rememberRegisteredClient(provider, null).catch((cause) => logAIIssue('forgetting a refused client', cause));
-        return { ok: false, error: { message: cancelled ? 'Signing in was cancelled.' : error.message, code: cancelled ? 'signInCancelled' : error.code ?? 'signInFailed' } };
+        return { ok: false, error: { message: cancelled ? t('main.signIn.cancelled') : error.message, code: cancelled ? 'signInCancelled' : error.code ?? 'signInFailed' } };
     } finally {
         event.sender.removeListener('destroyed', abort);
         if (activeAISignIn === signIn) activeAISignIn = null;
@@ -3818,7 +3818,7 @@ const runAIToolTask = async (event, provider, task) => {
     } catch (error) {
         logAIIssue(`running ${provider}'s installer or sign-in`, error);
         const cancelled = error.name === 'AbortError';
-        return { ok: false, error: { message: cancelled ? 'Stopped.' : error.message, code: cancelled ? 'taskCancelled' : error.code ?? 'toolTaskFailed' } };
+        return { ok: false, error: { message: cancelled ? t('main.tool.stopped') : error.message, code: cancelled ? 'taskCancelled' : error.code ?? 'toolTaskFailed' } };
     } finally {
         event.sender.removeListener('destroyed', abort);
         if (activeAIToolTask === current) activeAIToolTask = null;
@@ -3827,7 +3827,7 @@ const runAIToolTask = async (event, provider, task) => {
 ipcMain.handle('aiInstallTool', async (event, provider) => {
     requireProjectWindow(event);
     const installer = aiProviderRegistry.toolInstaller(provider);
-    if (!installer) return { ok: false, error: { message: 'Konjugate cannot install that tool on this computer.', code: 'installUnavailable' } };
+    if (!installer) return { ok: false, error: { message: t('main.tool.installUnavailable'), code: 'installUnavailable' } };
     const { response } = await dialog.showMessageBox(BrowserWindow.fromWebContents(event.sender), {
         type: 'question', buttons: [t('common.cancel'), t('dialog.install')], defaultId: 1, cancelId: 0,
         message: t('dialog.installNamed', { name: installer.name }), detail: `${installer.notice}\n\n${t('dialog.installer', { source: installer.source })}`
@@ -4309,7 +4309,7 @@ async function testObjectiveProgram({ language, source, run }) {
             if (built.code !== 0) {
                 const output = `${built.stderr}\n${built.stdout}`.trim();
                 const first = parseCompilerDiagnostics(output, sourcePath).find((diagnostic) => diagnostic.severity === 'error');
-                return { available: true, ok: false, message: first?.message ?? (output || 'The objective program did not compile.'), line: first?.line ?? null };
+                return { available: true, ok: false, message: first?.message ?? (output || t('main.objective.didNotCompile')), line: first?.line ?? null };
             }
             command = artifact;
             args = [];

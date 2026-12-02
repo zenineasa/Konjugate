@@ -634,5 +634,15 @@
     "codeEditor.sdk.python.Setup": "The description of Setup, a name in the program SDK (Python), shown when completing or pointing at it in the code editor. Names in code (such as advance() or `value`) stay as they are.",
     "codeEditor.sdk.python.Step": "The description of Step, a name in the program SDK (Python), shown when completing or pointing at it in the code editor. Names in code (such as advance() or `value`) stay as they are.",
     "codeEditor.sdk.python.random_seed": "The description of random_seed, a name in the program SDK (Python), shown when completing or pointing at it in the code editor. Names in code (such as advance() or `value`) stay as they are.",
-    "cards.equation.timeChip": "A chip under the equation editor that inserts the simulation time; {symbol} is its symbol, usually t."
+    "cards.equation.timeChip": "A chip under the equation editor that inserts the simulation time; {symbol} is its symbol, usually t.",
+    "main.window.results": "The title of the window that shows a run's results in 3D; {project} is the project's name.",
+    "main.fmu.noEngine": "Why an FMU could not be built.",
+    "main.toolchain.enterPath": "Under a path to Python or a C++ compiler in Settings › Providers, after it was tried.",
+    "main.toolchain.pythonFound": "Under a path to Python or a C++ compiler in Settings › Providers, after it was tried.",
+    "main.toolchain.cannotRun": "Under a path to Python or a C++ compiler in Settings › Providers, after it was tried.",
+    "main.toolchain.compilerFound": "Under a path to Python or a C++ compiler in Settings › Providers, after it was tried.",
+    "main.toolchain.msvcFound": "Under a path to Python or a C++ compiler in Settings › Providers, after it was tried.",
+    "main.compiler.exited": "When compiling a program failed and the compiler said nothing; {compiler} is its path.",
+    "main.tool.stopped": "A tool's installer or sign-in that the person stopped.",
+    "main.objective.didNotCompile": "A tuning objective written as a C++ program."
 }

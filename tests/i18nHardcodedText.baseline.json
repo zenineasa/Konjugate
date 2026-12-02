@@ -1,7 +1,7 @@
 {
     "src/exampleGuide/index.html": 3,
     "src/exampleGuide/renderer.mjs": 2,
-    "src/main.mjs": 30,
+    "src/main.mjs": 17,
     "src/providerEditor/completions.mjs": 9,
     "src/providerEditor/editorCore.mjs": 10,
     "src/providerEditor/index.html": 2,

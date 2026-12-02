@@ -109,7 +109,7 @@ test('each later move reads its jump off the move before and resets the measured
     for (const cycle of twin.cycles.slice(1)) {
         // The move before held T at its anchor's reading; the reading has risen 2 K over the stride since.
         const measured = 20 + cycle.anchor / 100;
-        assert.deepEqual(cycle.jumps.T, { predicted: measured - 2, measured, jump: -2 });
+        assert.deepEqual(cycle.jumps.T, { predicted: measured - 2, measured, jump: -2, over: 200 });
         assert.equal(cycle.restored.values[0], measured);
     }
     await twin.close();
@@ -146,7 +146,7 @@ test('a state the model computes from others is compared, never set', async (t) 
     assert.match(first.corrections.T.reason, /computed by the model from other states/);
     assert.equal(first.restored.values[1], 40, 'Twice the temperature, left as the model has it.');
     assert.equal(first.forecastFrom.T.applied, null);
-    assert.deepEqual(second.jumps.T, { predicted: 40, measured: 40, jump: 0 });
+    assert.deepEqual(second.jumps.T, { predicted: 40, measured: 40, jump: 0, over: 200 });
     await twin.close();
 });
 
@@ -324,31 +324,51 @@ test('after skipping a backlog, the catch-up runs on the inputs that were applie
     await twin.close();
 });
 
-test('the trend calls a lean only once it is clear twice running, and raises the warning past it', async (t) => {
+test('the trend calls a lean only once it is confirmed a sixth of the span before, and raises the warning past it as a rate', async (t) => {
     installFakeEngine(t, tankModel);
-    const twin = session({ alertAt: 1 });
+    // Judged over ten minutes (three moves): every jump is 2 K over 200 s, the model drifting 36 K an hour below the readings.
+    const twin = session({ alertAt: 1, trendSpan: 600 });
     twin.push(temperatures(0, 1400));
     await twin.end();
     const trends = twin.cycles.map((cycle) => cycle.trend);
     assert.deepEqual(trends.slice(0, 4).map((trend) => trend.direction), ['none', 'none', 'none', 'none'],
-        'Under three jumps there is nothing to read; with three, the move before had not leaned yet.');
+        'Under three jumps there is nothing to read; with three, the trend a sixth of the span before had not leaned yet.');
     assert.equal(trends[4].direction, 'below', 'Every jump is 2 K below the reading.');
-    assert.equal(trends[4].mean, -2);
-    assert.equal(trends[4].alarm, true, '2 K is past one tolerance.');
+    assert.ok(Math.abs(trends[4].ratePerHour + 36) < 1e-9, `36 K an hour, not ${trends[4].ratePerHour}.`);
+    assert.equal(trends[4].over, 600, 'Judged over the span: three jumps of 200 s.');
+    assert.equal(trends[4].alarm, true, '36 K an hour is past one tolerance an hour.');
 
-    const quiet = session({ alertAt: 3 });
+    const quiet = session({ alertAt: 40, trendSpan: 600 });
     quiet.push(temperatures(0, 1400));
     await quiet.end();
     assert.equal(quiet.cycles[4].trend.direction, 'below');
-    assert.equal(quiet.cycles[4].trend.alarm, false, '2 K is short of three tolerances.');
+    assert.equal(quiet.cycles[4].trend.alarm, false, '36 K an hour is short of forty tolerances an hour.');
 
-    const small = session({ tolerances: { T: 100 } });
+    const small = session({ tolerances: { T: 100 }, trendSpan: 600 });
     small.push(temperatures(0, 1400));
     await small.end();
-    assert.equal(small.cycles[4].trend.direction, 'none', 'A lean under a fifth of the tolerance is not a drift.');
+    assert.equal(small.cycles[4].trend.direction, 'none', 'A drift that would not take the model out of its tolerance within the span is not a drift.');
+    assert.throws(() => session({ trendSpan: 0 }), /span of time longer than nothing/);
     await twin.close();
     await quiet.close();
     await small.close();
+});
+
+test('the same drift is judged the same rate whatever the time between moves', async (t) => {
+    installFakeEngine(t, tankModel);
+    const rates = [];
+    // The closer moves with only the latest kept whole: the trend reads its own jumps, not the moves (which are thinned as a twin runs).
+    for (const stride of [100, 200]) {
+        const twin = session({ stride, trendSpan: 1200, ...(stride === 100 ? { detailedMoves: 1 } : {}) });
+        twin.push(temperatures(0, 2400));
+        await twin.end();
+        const last = twin.cycles.at(-1);
+        assert.equal(last.jumps.T.jump, -stride / 100, 'A jump is the drift since the move before, so it is smaller with closer moves.');
+        assert.equal(last.trend.direction, 'below');
+        rates.push(last.trend.ratePerHour);
+        await twin.close();
+    }
+    assert.ok(rates.every((rate) => Math.abs(rate + 36) < 1e-9), `36 K an hour at both strides: ${rates.join(', ')}.`);
 });
 
 test('a model that runs away on a move is said', async (t) => {

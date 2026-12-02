@@ -56,7 +56,7 @@ const tolerances = Object.fromEntries(suggestions.filter((entry) => entry.role =
     return [entry.name, Number(Math.max(defaultTolerance(readings), 4 * readingNoise(readings.map((reading) => reading.value))).toPrecision(2))];
 }));
 const events = [];
-const twin = new LiveTwin({ document, mapping, window: 3600, stride: 600, horizon: 3600, timeStep: 60, tolerances, alertAt: 0.25, conversions, keepUp: false }, { kind: 'recording', content, speed: Infinity }, engineOptions, (event) => events.push(event));
+const twin = new LiveTwin({ document, mapping, window: 3600, stride: 600, horizon: 3600, timeStep: 60, tolerances, alertAt: 1.5, conversions, keepUp: false }, { kind: 'recording', content, speed: Infinity }, engineOptions, (event) => events.push(event));
 for (let waited = 0; waited < 300000 && !events.some((event) => event.type === 'ended' || event.type === 'error'); waited += 50) await new Promise((resolve) => setTimeout(resolve, 50));
 await twin.stop();
 assert.equal(events.find((event) => event.type === 'error'), undefined);

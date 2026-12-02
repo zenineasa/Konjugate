@@ -19,6 +19,13 @@ export const dataClock = (seconds) => (Math.abs(seconds) < 60 ? `${Number(second
 export const formatSpan = (seconds) => (seconds < 1 ? `${Number((seconds * 1000).toPrecision(3))} ms` : seconds < 60 ? `${Number(seconds.toPrecision(3))} s`
     : seconds < 3600 ? `${Number((seconds / 60).toPrecision(3))} min` : `${Number((seconds / 3600).toPrecision(3))} h`);
 export const timingText = ({ window, stride }) => `a ${formatSpan(window)} window, moving every ${formatSpan(stride)}`;
+// How fast the model drifts is said per the unit of time that suits the span it is judged over (src/windowSession.mjs, trendSpan): an
+// hour for a tank's or a vessel's, a minute, a second for a motor's half minute. `seconds` is that unit, `word` how it reads after a
+// rate ("0.48 °C an hour").
+export const rateUnit = (trendSpan) => (trendSpan >= 3600 ? { seconds: 3600, word: 'an hour' }
+    : trendSpan >= 60 ? { seconds: 60, word: 'a minute' } : { seconds: 1, word: 'a second' });
+// The span the drift is judged over, as the room says it: "the last hour", "the last 30 s".
+export const spanText = (trendSpan) => (Math.abs(trendSpan - 3600) < 1e-9 ? 'the last hour' : `the last ${formatSpan(trendSpan)}`);
 export const dataTime = (seconds) => `at ${dataClock(seconds)} of data`;
 export const plural = (count, word, many = `${word}s`) => `${count} ${count === 1 ? word : many}`;
 

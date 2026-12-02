@@ -49,6 +49,7 @@ const timing = events.find((event) => event.type === 'timing');
 assert.ok(timing, 'The twin said the timing it chose.');
 assert.deepEqual([timing.window, timing.stride, timing.horizon, timing.timeStep], [6, 1, 6, motor.timeStep], `Chosen from readings every ${timing.spacing} s.`);
 assert.equal(timing.spacing, 0.05);
+assert.equal(timing.trendSpan, 30, 'The drift is judged over thirty of those moves, not the hour slower readings get.');
 assert.ok(events.indexOf(timing) < events.findIndex((event) => event.type === 'cycle'), 'The timing is said before the first move.');
 const cycles = events.filter((event) => event.type === 'cycle').map((event) => event.cycle);
 assert.equal(cycles[0].now, 6, 'The first move once six seconds of readings are in, not an hour.');

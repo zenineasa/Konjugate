@@ -136,7 +136,7 @@ Agreed 2026-11-06.
 - **The output interval divides the stride.** A cycle's anchor must be a retained checkpoint, so the session sets the output interval to the time step for the window and checks that the stride is a whole number of steps. The stride is also at most the window, so that every anchor lies in a stretch already run on actual inputs, not in a forecast.
 - **A provider that cannot checkpoint** cannot be rewound; the session refuses to start, with the node named.
 - **The forecast holds inputs at their last value;** a declared forecast per input comes later.
-- **The jump trend's alert threshold** is a multiple of the tolerance, shown and editable, with no alert until a person sets one.
+- **The jump trend's alert threshold** is a rate, a multiple of the tolerance an hour, judged over a span of the data's time whatever the time between moves ([Connecting a data source](../connectingADataSource.md), "Drift"), shown and editable; the twin's window sets one by default.
 
 - **Desktop first.** The web edition's engine runs in a worker and already polls control bytes, so a session can work the same way there; it follows when the web edition's engine is rebuilt, with no other design.
 - **Every execution backend,** serial, thread pool and partitioned, through the two state operations described in [Where the partitions' states live](#where-the-partitions-states-live). A `Restore` is only accepted between steps, when no message is in flight between partitions; the session only ever holds at the end of an `AdvanceTo`, and the engine checks that, not assumes it. Partitions that keep their own states are the design for when they leave the process.

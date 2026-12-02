@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { defaultTiming, modelTimeStep, normalizeTwinSetup, timingFromReadings, timingProblem, twinSessionMapping } from '../src/twinSetup.mjs';
+import { alertRateOf, defaultAlertRate, defaultTiming, modelTimeStep, normalizeTwinSetup, timingFromReadings, timingProblem, twinSessionMapping } from '../src/twinSetup.mjs';
 
 test('a setup keeps its source, its usable mapping entries and its settings, and drops the rest', () => {
     const setup = normalizeTwinSetup({
@@ -19,13 +19,13 @@ test('a setup keeps its source, its usable mapping entries and its settings, and
             { source: 'x', name: '1bad', role: null },
             { source: 'y', name: 'zero', role: 'output', target: { kind: 'state', id: 5 }, conversion: { scale: 0, offset: 1 } }
         ],
-        live: { window: 3600, stride: 600, horizon: -1, speed: '600', alert: 0.3 }
+        live: { window: 3600, stride: 600, horizon: -1, speed: '600', alertRate: 0.3, trendSpan: 1800 }
     });
     assert.deepEqual(setup.source, { kind: 'opcua', url: 'opc.tcp://plc:4840', security: 'signAndEncrypt' });
     assert.deepEqual(setup.mapping.map((entry) => entry.name), ['TT101', 'JI101', 'note', 'wrong', 'zero'], 'A repeated name and a name that is not an identifier are dropped.');
     assert.deepEqual(setup.mapping[3], { source: 'ns=2;s=Wrong', name: 'wrong', role: null, target: null, unit: '', conversion: null }, 'A measured signal cannot map to a parameter: kept, unmapped.');
     assert.equal(setup.mapping[4].conversion, null, 'A scale of zero is no conversion.');
-    assert.deepEqual(setup.live, { window: 3600, stride: 600, speed: '600', alert: 0.3 });
+    assert.deepEqual(setup.live, { window: 3600, stride: 600, speed: '600', alertRate: 0.3, trendSpan: 1800 });
     assert.equal(normalizeTwinSetup({ source: { kind: 'ftp' } }), null);
     assert.equal(normalizeTwinSetup('nonsense'), null);
 
@@ -72,13 +72,15 @@ test('timing the twin cannot run with is said in the engineer\'s terms', () => {
 });
 
 test('timing not kept with a setup follows how often the readings come, and can always run', () => {
-    // Readings a minute apart, or none known: the usual hour's window moving every ten minutes.
-    assert.deepEqual(defaultTiming({ spacing: 60, timeStep: 60 }), { window: 3600, stride: 600, horizon: 3600 });
-    assert.deepEqual(defaultTiming({ timeStep: 60 }), { window: 3600, stride: 600, horizon: 3600 });
-    // A motor read every 50 ms on a millisecond step: a move a second, six seconds of window and of forecast.
-    assert.deepEqual(defaultTiming({ spacing: 0.05, timeStep: 0.001 }), { window: 6, stride: 1, horizon: 6 });
-    // Readings every ten seconds: a round five minutes between moves.
-    assert.deepEqual(defaultTiming({ spacing: 10, timeStep: 1 }), { window: 1800, stride: 300, horizon: 1800 });
+    // Readings a minute apart, or none known: the usual hour's window moving every ten minutes, the drift judged over the hour.
+    assert.deepEqual(defaultTiming({ spacing: 60, timeStep: 60 }), { window: 3600, stride: 600, horizon: 3600, trendSpan: 3600 });
+    assert.deepEqual(defaultTiming({ timeStep: 60 }), { window: 3600, stride: 600, horizon: 3600, trendSpan: 3600 });
+    // A motor read every 50 ms on a millisecond step: a move a second, six seconds of window and of forecast, the drift judged over
+    // thirty moves.
+    assert.deepEqual(defaultTiming({ spacing: 0.05, timeStep: 0.001 }), { window: 6, stride: 1, horizon: 6, trendSpan: 30 });
+    // Readings every ten seconds: a round five minutes between moves; every five (the lab vessel), two minutes, and still the hour.
+    assert.deepEqual(defaultTiming({ spacing: 10, timeStep: 1 }), { window: 1800, stride: 300, horizon: 1800, trendSpan: 3600 });
+    assert.deepEqual(defaultTiming({ spacing: 5, timeStep: 5 }), { window: 720, stride: 120, horizon: 720, trendSpan: 3600 });
     for (const [spacing, timeStep] of [[0.05, 0.001], [2, 0.01], [5, 0.5], [7, 3], [0.001, 0.001], [3600, 60]]) {
         assert.equal(timingProblem({ ...defaultTiming({ spacing, timeStep }), timeStep }), null, `${spacing} s readings on a ${timeStep} s step`);
     }
@@ -87,11 +89,35 @@ test('timing not kept with a setup follows how often the readings come, and can 
 test('a live source\'s timing is chosen once a measured signal has enough readings, from their spacing', () => {
     const every = (step, count) => Array.from({ length: count }, (_, index) => 100 + index * step + (index % 2 ? 1e-7 : 0));
     assert.equal(timingFromReadings({ motorSpeed: every(0.05, 5) }, { timeStep: 0.001 }), null, 'Not before six readings.');
-    assert.deepEqual(timingFromReadings({ motorSpeed: every(0.05, 6), slow: every(1, 6) }, { timeStep: 0.001 }), { window: 6, stride: 1, horizon: 6, timeStep: 0.001, spacing: 0.05 });
+    assert.deepEqual(timingFromReadings({ motorSpeed: every(0.05, 6), slow: every(1, 6) }, { timeStep: 0.001 }), { window: 6, stride: 1, horizon: 6, trendSpan: 30, timeStep: 0.001, spacing: 0.05 });
     // The step follows the readings when it was not kept: a model stepped every minute, read every 50 ms, is stepped every 50 ms.
     assert.equal(timingFromReadings({ motorSpeed: every(0.05, 6) }, { timeStep: 60, step: true }).timeStep, 0.05);
     assert.equal(timingFromReadings({ motorSpeed: every(0.05, 6) }, { timeStep: 60 }).timeStep, 60);
-    assert.deepEqual(timingFromReadings({ tank: every(60, 6) }, { timeStep: 60, step: true }), { window: 3600, stride: 600, horizon: 3600, timeStep: 60, spacing: 60 });
+    assert.deepEqual(timingFromReadings({ tank: every(60, 6) }, { timeStep: 60, step: true }), { window: 3600, stride: 600, horizon: 3600, trendSpan: 3600, timeStep: 60, spacing: 60 });
+});
+
+test('the drift warning is a rate an hour, and one kept a move from before becomes the same rate at its time between moves', () => {
+    const live = (given) => normalizeTwinSetup({ source: { kind: 'push' }, mapping: [], live: given }).live;
+    // 0.08 K a move at ten-minute moves is 0.48 K an hour; at two-minute moves, 2.4.
+    assert.deepEqual(live({ stride: 600, alert: 0.08 }), { stride: 600, alertRate: 0.48 });
+    assert.deepEqual(live({ stride: 120, alert: 0.08 }), { stride: 120, alertRate: 2.4 });
+    // None, from before, is still none.
+    assert.deepEqual(live({ alert: 0 }), { alertRate: 0 });
+    // A rate kept wins over a warning a move; a negative one is dropped.
+    assert.deepEqual(live({ stride: 600, alert: 0.08, alertRate: 0.3 }), { stride: 600, alertRate: 0.3 });
+    assert.deepEqual(live({ alertRate: -1, trendSpan: 0 }), {});
+    // With no timing kept, the time between moves is the readings' to choose: the warning a move is kept until the twin starts, and
+    // converted then at the timing it runs with.
+    const kept = live({ alert: 0.08 });
+    assert.deepEqual(kept, { alert: 0.08 });
+    assert.equal(alertRateOf({ ...kept, stride: 120 }, 0.32), 2.4);
+    // Written back, a setup keeps the rate only: read again, the same.
+    const migrated = live({ stride: 600, alert: 0.08 });
+    assert.deepEqual(live(JSON.parse(JSON.stringify(migrated))), migrated);
+    // With none kept: one and a half tolerances over the span the drift is judged over (0.48 K an hour for a 0.32 K tolerance and an
+    // hour's span, the quarter of the tolerance a ten-minute move it used to be).
+    assert.ok(Math.abs(alertRateOf({ trendSpan: 3600 }, 0.32) - 0.48) < 1e-12);
+    assert.equal(defaultAlertRate(30), 180);
 });
 
 test('a model\'s own step is its active run configuration\'s', () => {

@@ -16,7 +16,7 @@ import { formatDataLog } from '../../src/dataLogFormat.mjs';
 import { defaultTolerance } from '../../src/dataLogReplay.mjs';
 import { LiveTwin } from '../../src/liveTwinHost.mjs';
 import { readingNoise } from '../../src/stateEstimator.mjs';
-import { normalizeTwinSetup } from '../../src/twinSetup.mjs';
+import { defaultAlertRate, defaultTiming, normalizeTwinSetup } from '../../src/twinSetup.mjs';
 import { motor, motorProject, motorRun } from '../../scripts/generateMotorTwin.mjs';
 
 const root = join(import.meta.dirname, '..', '..');
@@ -34,7 +34,8 @@ const setup = normalizeTwinSetup(document.twin);
 assert.deepEqual([setup.live.window, setup.live.stride, setup.live.horizon, setup.live.timeStep, setup.live.speed], [5, 1, 5, 0.001, '1']);
 assert.deepEqual(setup.mapping.map((entry) => [entry.name, entry.role]), [['motorVoltage', 'input'], ['motorSpeed', 'output']]);
 
-// The twin, as the window sets it up from the project's setup: a tolerance above the tachometer's noise, the warning at a quarter of it.
+// The twin, as the window sets it up from the project's setup: a tolerance above the tachometer's noise, the drift judged over the
+// span the readings' spacing gives (half a minute for 50 ms), and the warning at its default for that span.
 const log = readDataLog(content);
 const mapping = [
     { signal: 'motorVoltage', role: 'input', unit: 'V', parameterId: setup.mapping[0].target.id },
@@ -42,8 +43,10 @@ const mapping = [
 ];
 const firstWindow = log.observations.filter((observation) => observation.signal === 'motorSpeed' && observation.time <= 5).map((observation) => ({ value: observation.value }));
 const tolerance = Number(Math.max(defaultTolerance(firstWindow), 4 * readingNoise(firstWindow.map((reading) => reading.value))).toPrecision(2));
+const { trendSpan } = defaultTiming({ spacing: 0.05, timeStep: motor.timeStep });
+assert.equal(trendSpan, 30);
 const events = [];
-const twin = new LiveTwin({ document, mapping, window: 5, stride: 1, horizon: 5, timeStep: motor.timeStep, tolerances: { motorSpeed: tolerance }, alertAt: 0.25, keepUp: false },
+const twin = new LiveTwin({ document, mapping, window: 5, stride: 1, horizon: 5, timeStep: motor.timeStep, tolerances: { motorSpeed: tolerance }, trendSpan, alertAt: defaultAlertRate(trendSpan), keepUp: false },
     { kind: 'recording', content, speed: Infinity }, engineOptions, (event) => events.push(event));
 for (let waited = 0; waited < 120000 && !events.some((event) => event.type === 'ended' || event.type === 'error'); waited += 50) await new Promise((resolve) => setTimeout(resolve, 50));
 await twin.stop();

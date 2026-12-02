@@ -6,7 +6,7 @@
 // measured signal, the parameters the estimator tracks, and the twin's timing take effect when it starts again.
 
 import { enhanceSelect } from './picker.mjs';
-import { $, $$, cleanError, dataClock, element, formatSpan, shown } from './common.mjs';
+import { $, $$, cleanError, dataClock, element, formatSpan, rateUnit, shown, spanText } from './common.mjs';
 import { withOutlineValues } from '../twinOutline.mjs';
 import { addEvent, currentTwin, notYet, onTabShown } from './room.mjs';
 import { followableStatesIn, forecastChoices, forecastLabels, parsePlan, planText, scoreSentence } from '../inputForecast.mjs';
@@ -31,7 +31,7 @@ export function initEngineer(given) {
     $('#refitKeep').addEventListener('click', () => applyRefit(true));
     $('#alertAmount').addEventListener('change', () => setAlert());
     $('#lateMode').addEventListener('change', () => { $('#lateAmountField').hidden = $('#lateMode').value !== 'within'; });
-    for (const field of ['#members', '#inputUncertainty', '#timingWindow', '#timingStride', '#timingHorizon', '#timingStep', '#lateMode', '#lateAmount']) $(field).addEventListener('change', () => markDirty());
+    for (const field of ['#members', '#inputUncertainty', '#timingWindow', '#timingStride', '#timingHorizon', '#timingTrend', '#timingStep', '#lateMode', '#lateAmount']) $(field).addEventListener('change', () => markDirty());
     // The unit the window, the time between moves and the forecast are typed in: what they read is kept, only said in another unit.
     $('#timingUnit').addEventListener('change', () => {
         const from = Number($('#timingUnit').dataset.factor) || 60;
@@ -84,10 +84,7 @@ export function engineerOpened(twin) {
     const first = twin.tiles[0];
     // A drift is a difference, the same in kelvin and in °C: said in the unit the room shows.
     const unit = first?.target?.unit === 'K' && twin.layout?.temperature !== 'K' ? '°C' : first?.target?.unit ?? '';
-    $('#alertLabel').textContent = twin.tiles.length > 1
-        ? `Warn when a signal drifts by (${unit ? `${unit} ` : ''}a move on ${first?.target?.label ?? first?.signal}; the same share of each other signal's tolerance)`
-        : `Warn when it drifts by (${unit ? `${unit} ` : ''}a move)`;
-    $('#alertAmount').value = live.alert > 0 ? String(Number(live.alert.toPrecision(2))) : '';
+    showAlert(twin, unit);
     showTiming(twin);
     $('#lateMode').value = live.late?.mode ?? 'automatic';
     $('#lateAmount').value = String(live.late?.seconds > 0 ? Number((live.late.seconds / 60).toPrecision(6)) : 60);
@@ -363,7 +360,7 @@ function inputsFromForm(twin, factor) {
 // ---- Timing ------------------------------------------------------------------------------------------------------------------------
 // The window, the time between moves and the forecast, in the unit that reads at the twin's scale: seconds for a motor that moves
 // every second, minutes for a tank that moves every ten, hours for one that moves every hour or more. The time step is in seconds.
-const timingFields = ['#timingWindow', '#timingStride', '#timingHorizon'];
+const timingFields = ['#timingWindow', '#timingStride', '#timingHorizon', '#timingTrend'];
 const timingUnitOf = (stride) => (stride < 60 ? 1 : stride < 3600 ? 60 : 3600);
 
 function showTimingUnit(factor) {
@@ -377,7 +374,7 @@ export function showTiming(twin) {
     const live = twin.run.live;
     const factor = timingUnitOf(live.stride);
     showTimingUnit(factor);
-    for (const [field, key] of [['#timingWindow', 'window'], ['#timingStride', 'stride'], ['#timingHorizon', 'horizon']]) $(field).value = String(Number((live[key] / factor).toPrecision(12)));
+    for (const [field, key] of [['#timingWindow', 'window'], ['#timingStride', 'stride'], ['#timingHorizon', 'horizon'], ['#timingTrend', 'trendSpan']]) $(field).value = String(Number((live[key] / factor).toPrecision(12)));
     $('#timingStep').value = String(live.timeStep);
     timingNote(twin, live);
 }
@@ -552,13 +549,27 @@ async function applyRefit(keep) {
 }
 
 // ---- The warning --------------------------------------------------------------------------------------------------------------------
+// The warning as a rate, in the unit of time that suits the span the drift is judged over (kept in the signal's unit an hour).
+function showAlert(twin, unit) {
+    const first = twin.tiles[0];
+    const per = rateUnit(twin.run.live.trendSpan ?? 3600);
+    $('#alertLabel').textContent = twin.tiles.length > 1
+        ? `Warn when a signal drifts faster than (${unit ? `${unit} ` : ''}${per.word} on ${first?.target?.label ?? first?.signal}; the same share of each other signal's tolerance)`
+        : `Warn when it drifts faster than (${unit ? `${unit} ` : ''}${per.word})`;
+    $('#alertHint').textContent = `How fast the model may drift from the readings, judged over ${spanText(twin.run.live.trendSpan ?? 3600)}, before the room warns; empty for none. Taken at once.`;
+    const rate = twin.run.live.alertRate;
+    $('#alertAmount').value = rate > 0 ? String(Number((rate * per.seconds / 3600).toPrecision(2))) : '';
+}
+
 async function setAlert() {
     const twin = currentTwin();
     if (!twin) return;
     const text = $('#alertAmount').value.trim();
     const amount = Number(text);
+    const per = rateUnit(twin.run.live.trendSpan ?? 3600);
+    const perHour = amount * 3600 / per.seconds;
     const tolerance = twin.tiles[0]?.tolerance;
-    const alertAt = text !== '' && amount > 0 && tolerance > 0 ? amount / tolerance : null;
+    const alertAt = text !== '' && amount > 0 && tolerance > 0 ? perHour / tolerance : null;
     const modelUnit = twin.tiles[0]?.target?.unit ?? '';
     const shownUnit = modelUnit === 'K' && twin.layout?.temperature !== 'K' ? '°C' : modelUnit;
     const unit = shownUnit ? ` ${shownUnit}` : '';
@@ -569,9 +580,9 @@ async function setAlert() {
         return;
     }
     twin.settings = { ...twin.settings, alertAt };
-    twin.run.live.alert = alertAt === null ? 0 : amount;
-    host.saveLive({ alert: twin.run.live.alert });
-    addEvent('info', alertAt === null ? 'No drift warning now' : `The warning set to ${shown(amount)}${unit} a move`, 'from the next move on');
+    twin.run.live.alertRate = alertAt === null ? 0 : perHour;
+    host.saveLive({ alertRate: twin.run.live.alertRate });
+    addEvent('info', alertAt === null ? 'No drift warning now' : `The warning set to ${shown(amount)}${unit} ${per.word}`, `drifting faster, judged over ${spanText(twin.run.live.trendSpan ?? 3600)}; from the next move on`);
 }
 
 // ---- What each move does with each measured signal, and what the estimator tracks ------------------------------------------------
@@ -665,6 +676,7 @@ function liveFromForm(twin) {
     return {
         ...twin.run.live,
         window: span('#timingWindow', twin.run.live.window), stride: span('#timingStride', twin.run.live.stride), horizon: span('#timingHorizon', twin.run.live.horizon),
+        trendSpan: span('#timingTrend', twin.run.live.trendSpan),
         timeStep: Number($('#timingStep').value) > 0 ? Number($('#timingStep').value) : twin.run.live.timeStep,
         corrections,
         members: Math.round(Number($('#members').value)) || 32,

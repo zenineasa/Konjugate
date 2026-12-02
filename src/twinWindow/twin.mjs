@@ -13,9 +13,9 @@ import { describeLoggerCsv, readLoggerCsv } from '../loggerCsv.mjs';
 import { readingNoise } from '../stateEstimator.mjs';
 import { rememberMapping, suggestMapping } from '../signalMatching.mjs';
 import { forecastLabels } from '../inputForecast.mjs';
-import { defaultTiming, medianGap, normalizeTwinSetup, timingProblem, twinSessionMapping } from '../twinSetup.mjs';
+import { alertRateOf, defaultTiming, defaultTrendSpan, medianGap, normalizeTwinSetup, timingProblem, twinSessionMapping } from '../twinSetup.mjs';
 import { unitConversion } from '../units.mjs';
-import { $, $$, cleanError, formatSpan, shown, sparkline, timingText } from './common.mjs';
+import { $, $$, cleanError, formatSpan, shown, spanText, sparkline, timingText } from './common.mjs';
 import { abandonRoom, addEvent, addPast, closeRoom, closeTileMenu, currentTwin, handleEvent, initRoom, modelChanged, openRoom, openTileMenu } from './room.mjs';
 import { initEngineer } from './engineer.mjs';
 import { followCandidates, followPicker, followSummary, openFollowDialog } from './follow.mjs';
@@ -779,20 +779,26 @@ function buildRun(setup) {
     // 50 ms is not left with an hour's window.
     const spacing = logSpacing(rows, readings);
     const timing = defaultTiming({ spacing, timeStep });
-    let live = { ...timing, ...saved, timeStep, alert: saved.alert ?? 0.25 * tolerances[first.signal] };
+    let live = { ...timing, ...saved, timeStep };
     // Timing kept with the setup that the twin cannot run with (from a file written elsewhere): the defaults instead, said, since
     // timing is changed only in the room, which the twin would never reach.
     const problem = timingProblem(live);
     if (problem) {
         const fallback = timingProblem({ ...timing, timeStep }) ? { ...defaultTiming({ timeStep: 60 }), timeStep: 60 } : { ...timing, timeStep };
-        live = { ...live, ...fallback };
+        live = { ...live, ...fallback, trendSpan: saved.trendSpan ?? fallback.trendSpan };
         state.timingReset = `The timing kept with the setup could not run (${problem.replace(/\.$/, '')}), so the twin uses the default: ${timingText(fallback)}.`;
     } else state.timingReset = null;
+    // With no span kept, the drift is judged over the default for the time between moves the twin runs with (one kept, not the readings').
+    if (!(saved.trendSpan > 0)) live = { ...live, trendSpan: defaultTrendSpan(live.stride) };
+    // The warning as a rate an hour (a warning a move kept from before, converted at the time between moves it runs with), or the default
+    // for the span the drift is judged over: one and a half tolerances over it.
+    live = { ...live, alertRate: alertRateOf(live, tolerances[first.signal]) };
+    delete live.alert;
     // A live source (a broker, a server, the push service) says nothing of how often its readings come until they come: with no timing
     // kept, the twin waits for its first few readings and chooses from their spacing, as it does from a log's, and says so.
     const fromReadings = !state.log && !problem && !('window' in (setup.live ?? {})) ? { step: !('timeStep' in (setup.live ?? {})) } : null;
     // A default that is not the usual hour, said, so a person knows where it came from and where to change it.
-    state.timingChosen = !problem && !('window' in (setup.live ?? {})) && timing.stride !== 600 ? `The readings come every ${formatSpan(spacing)}, so the twin uses ${timingText(timing)} and a ${formatSpan(timing.horizon)} forecast. Change it under Engineer, Timing.` : null;
+    state.timingChosen = !problem && !('window' in (setup.live ?? {})) && timing.stride !== 600 ? `The readings come every ${formatSpan(spacing)}, so the twin uses ${timingText(timing)} and a ${formatSpan(timing.horizon)} forecast, and judges the drift over ${spanText(live.trendSpan)}. Change it under Engineer, Timing.` : null;
     const estimating = Object.values(live.corrections).some((correction) => correction.estimate);
     const trackable = estimating ? outline.tunable.map((parameter) => parameter.parameterId).filter((id) => !live.untracked.includes(id)) : [];
     // The model's revision, as this window was told it, in place of the model, which the main process asks the project window for.
@@ -800,10 +806,17 @@ function buildRun(setup) {
         revision: state.context.revision, mapping, window: live.window, stride: live.stride, horizon: live.horizon, timeStep: live.timeStep,
         tolerances, corrections: structuredClone(live.corrections), conversions,
         estimator: { members: live.members, parameters: trackable, drift: Object.fromEntries(Object.entries(live.drift ?? {}).map(([id, value]) => [Number(id), value])), inputUncertainty: live.inputUncertainty !== false },
-        alertAt: live.alert > 0 && tolerances[first.signal] > 0 ? live.alert / tolerances[first.signal] : null,
+        trendSpan: live.trendSpan,
+        alertAt: live.alertRate > 0 && tolerances[first.signal] > 0 ? live.alertRate / tolerances[first.signal] : null,
         ...(live.late ? { late: { ...live.late } } : {}),
         ...(live.follow ? { follow: [...live.follow] } : {}),
-        ...(fromReadings ? { timingFromReadings: fromReadings } : {}),
+        // Chosen with the timing from a live source's first readings: the span when none is kept, and the warning when it is the default
+        // or a warning a move kept from before (src/liveTwinHost.mjs).
+        ...(fromReadings ? { timingFromReadings: {
+            ...fromReadings,
+            trendSpan: !('trendSpan' in (setup.live ?? {})),
+            ...(setup.live?.alertRate !== undefined ? {} : setup.live?.alert !== undefined ? { alertPerMove: setup.live.alert / tolerances[first.signal] } : { alertDefault: true })
+        } } : {}),
         // How each input is carried past now in the forecast (src/inputForecast.mjs): held, unless the engineer chose otherwise.
         inputForecasts: Object.fromEntries(Object.entries(live.inputs ?? {}).map(([name, { forecast, ...spans }]) => [name, { choice: forecast, ...spans }]))
     };
@@ -899,13 +912,13 @@ initEngineer({
     // The twin started again with the engineer's settings, kept with the setup.
     restartWith: async (live) => {
         const twin = currentTwin();
-        const { window, stride, horizon, timeStep, corrections, members, untracked, drift, inputs = {}, inputUncertainty = true, late = null } = live;
-        state.saved = normalizeTwinSetup({ ...state.saved, live: { ...(state.saved?.live ?? {}), window, stride, horizon, timeStep, corrections, members, untracked, drift, inputs, inputUncertainty, late } });
+        const { window, stride, horizon, trendSpan, timeStep, corrections, members, untracked, drift, inputs = {}, inputUncertainty = true, late = null } = live;
+        state.saved = normalizeTwinSetup({ ...state.saved, live: { ...(state.saved?.live ?? {}), window, stride, horizon, trendSpan, timeStep, corrections, members, untracked, drift, inputs, inputUncertainty, late } });
         await api.liveTwin.stop();
         const estimated = Object.entries(corrections).filter(([, correction]) => correction.estimate).map(([name]) => name);
         await startTwin({
             events: twin?.events ?? [],
-            said: ['The twin was started again with the engineer\'s settings', `${timingText({ window, stride })}, a ${formatSpan(horizon)} forecast, a ${formatSpan(timeStep)} time step${estimated.length ? `; estimating ${estimated.map((name) => state.rows.find((row) => row.name === name)?.target?.label ?? name).join(', ')}` : ''}${Object.values(inputs).some((setting) => setting.forecast !== 'hold') ? `; ahead, ${Object.entries(inputs).filter(([, setting]) => setting.forecast !== 'hold').map(([name, setting]) => `${state.rows.find((row) => row.name === name)?.target?.label?.replace(/^Shared · /, '') ?? name} ${forecastLabels[setting.forecast].toLowerCase()}`).join(', ')}` : ''}`]
+            said: ['The twin was started again with the engineer\'s settings', `${timingText({ window, stride })}, a ${formatSpan(horizon)} forecast, drift judged over ${formatSpan(trendSpan)}, a ${formatSpan(timeStep)} time step${estimated.length ? `; estimating ${estimated.map((name) => state.rows.find((row) => row.name === name)?.target?.label ?? name).join(', ')}` : ''}${Object.values(inputs).some((setting) => setting.forecast !== 'hold') ? `; ahead, ${Object.entries(inputs).filter(([, setting]) => setting.forecast !== 'hold').map(([name, setting]) => `${state.rows.find((row) => row.name === name)?.target?.label?.replace(/^Shared · /, '') ?? name} ${forecastLabels[setting.forecast].toLowerCase()}`).join(', ')}` : ''}`]
         });
     }
 });

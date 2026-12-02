@@ -7,8 +7,11 @@
 //   source    { kind: 'file', fileName } | { kind: 'mqtt', url } | { kind: 'opcua', url, security } | { kind: 'push' }
 //   mapping   [{ source, name, role, target: { kind, id } | null, unit, conversion: { scale, offset } | null }]: `source` is what the
 //             source calls the signal (a column, a topic, a tag's node id, a pushed signal), `name` the identifier the twin uses
-//   live      { window, stride, horizon, speed, alert, timeStep, corrections, members, untracked }: the twin's settings, the
-//             engineer's to change. `alert` is the drift warning in the first measured signal's unit a move (0 for none);
+//   live      { window, stride, horizon, trendSpan, speed, alertRate, timeStep, corrections, members, untracked }: the twin's settings,
+//             the engineer's to change. `trendSpan` is how much of the data's time the drift is judged over, in seconds; `alertRate`
+//             the drift warning, how fast the model may drift from the readings in the first measured signal's unit an hour (0 for
+//             none). A setup from before the drift was judged over time keeps `alert`, the warning in that unit a move: it becomes the
+//             same rate at the time between moves it was set with (src/windowSession.mjs, "#trend");
 //             `corrections` { name: { gain } | { estimate: true } } what a move does with each measured signal (reset to the
 //             reading when not given), an estimate with the readings' `noise` (a standard deviation) when one is given; `members` the
 //             estimator's ensemble; `untracked` the tunable parameters the estimator leaves alone (every other one is tracked when a
@@ -110,7 +113,15 @@ export function normalizeTwinSetup(raw) {
     const live = {};
     for (const key of ['window', 'stride', 'horizon']) if (positive(raw.live?.[key])) live[key] = raw.live[key];
     if (raw.live?.speed === 'follow' || raw.live?.speed === 'Infinity' || positive(Number(raw.live?.speed))) live.speed = String(raw.live.speed);
-    if (finite(raw.live?.alert) && raw.live.alert >= 0) live.alert = raw.live.alert;
+    if (positive(raw.live?.trendSpan)) live.trendSpan = raw.live.trendSpan;
+    if (finite(raw.live?.alertRate) && raw.live.alertRate >= 0) live.alertRate = raw.live.alertRate;
+    else if (finite(raw.live?.alert) && raw.live.alert >= 0) {
+        // A warning a move, from before: the same rate at the time between moves it was set with. With none kept, the timing came from
+        // the readings, and the twin converts it at that when it starts (alertRateOf).
+        if (raw.live.alert === 0) live.alertRate = 0;
+        else if (positive(raw.live.stride)) live.alertRate = raw.live.alert * 3600 / raw.live.stride;
+        else live.alert = raw.live.alert;
+    }
     if (positive(raw.live?.timeStep)) live.timeStep = raw.live.timeStep;
     if (Number.isInteger(raw.live?.members) && raw.live.members >= 4 && raw.live.members <= 1000) live.members = raw.live.members;
     const corrections = {};
@@ -200,7 +211,8 @@ export function timingProblem({ window, stride, horizon, timeStep }) {
 // The twin's timing when none is kept with the setup, from how often the readings come (`spacing`, seconds; 0 when not known): a
 // move about every twenty readings, but at least once a second and at most every ten minutes, a whole number of time steps; a
 // window of six moves, and a forecast as long. Readings a minute apart give an hour's window moving every ten minutes; a motor read
-// every 50 ms a six-second window moving every second.
+// every 50 ms a six-second window moving every second. The drift is judged over `trendSpan`: an hour, or thirty of these moves when
+// that is shorter (half a minute for the motor), whatever time between moves is then chosen (docs/connectingADataSource.md, "Drift").
 export function defaultTiming({ spacing = 0, timeStep }) {
     const longest = 600;
     let stride = positive(spacing) ? Math.min(longest, Math.max(1, 20 * spacing)) : longest;
@@ -210,7 +222,26 @@ export function defaultTiming({ spacing = 0, timeStep }) {
         stride = (stride >= 60 ? [60, 120, 300, 600] : [1, 2, 5, 10].map((step) => step * power)).find((round) => round >= stride - 1e-9);
     }
     if (positive(timeStep)) stride = Math.max(1, Math.ceil(stride / timeStep - 1e-9)) * timeStep;
-    return { window: 6 * stride, stride, horizon: 6 * stride };
+    return { window: 6 * stride, stride, horizon: 6 * stride, trendSpan: defaultTrendSpan(stride) };
+}
+
+// The drift warning a twin runs with, in the first measured signal's unit an hour: the one kept, or one kept a move from before at the
+// time between moves it runs with, or the default for the span the drift is judged over (`tolerance` the signal's).
+export function alertRateOf(live, tolerance) {
+    if (finite(live.alertRate) && live.alertRate >= 0) return live.alertRate;
+    if (finite(live.alert) && live.alert >= 0) return live.alert * 3600 / live.stride;
+    return defaultAlertRate(live.trendSpan) * tolerance;
+}
+
+// The span the drift is judged over for a default time between moves: an hour, or thirty moves when that is shorter.
+export function defaultTrendSpan(stride) {
+    return Math.min(3600, 30 * stride);
+}
+
+// The drift warning by default, as a multiple of the tolerance an hour: one and a half tolerances over the span the drift is judged
+// over, which for an hour's span and ten-minute moves is the quarter of the tolerance a move it used to be.
+export function defaultAlertRate(trendSpan) {
+    return 1.5 * 3600 / trendSpan;
 }
 
 // The usual time between readings: the median gap between those at the given times (in order), 0 with fewer than two.

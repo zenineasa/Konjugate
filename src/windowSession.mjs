@@ -61,6 +61,30 @@ function fitLine(points) {
 const mostVeryLate = 10000;
 const dayLong = 86400;
 
+// What is left of points about the parabola that fits them best (with five or more; else about the line): a drift that grows bends
+// the jumps it makes, and what is left about a line would count the bend as scatter.
+function detrended(points) {
+    const n = points.length;
+    const meanX = points.reduce((sum, [x]) => sum + x, 0) / n;
+    if (n < 5) {
+        const line = fitLine(points);
+        return points.map(([x, y]) => y - line.mean - line.slope * (x - meanX));
+    }
+    const sums = [0, 0, 0, 0, 0];
+    const right = [0, 0, 0];
+    for (const [x, y] of points) {
+        const u = x - meanX;
+        for (let power = 0; power <= 4; power += 1) sums[power] += u ** power;
+        for (let power = 0; power <= 2; power += 1) right[power] += y * u ** power;
+    }
+    const matrix = [[sums[0], sums[1], sums[2]], [sums[1], sums[2], sums[3]], [sums[2], sums[3], sums[4]]];
+    const det = (m) => m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+    const whole = det(matrix);
+    if (!(Math.abs(whole) > 0)) return points.map(() => 0);
+    const [c0, c1, c2] = [0, 1, 2].map((column) => det(matrix.map((row, index) => row.map((value, at) => (at === column ? right[index] : value)))) / whole);
+    return points.map(([x, y]) => y - c0 - c1 * (x - meanX) - c2 * (x - meanX) ** 2);
+}
+
 export class WindowSession {
     #engine = null;
     #queue = Promise.resolve();
@@ -108,8 +132,10 @@ export class WindowSession {
     // document: the model; header and mapping: the log's description and how its signals map to the model (as replay maps them);
     // window, stride, horizon, timeStep in seconds; tolerances: { signal: tolerance } for the comparison; engineOptions: how to find
     // the engine. onCycle(cycle, index) is awaited after each cycle; onFailure(error) is called once, as soon as a move fails (the
-    // engine refused a command, or stopped), and no move is made after it. trendCycles: how many jumps the trend is read over; alertAt:
-    // a multiple of the tolerance the jumps' recent mean must pass to raise the alarm, or null for no alarm. keepUp: when the data
+    // engine refused a command, or stopped), and no move is made after it. trendSpan: how much of the data's time, in seconds, the
+    // jumps' trend is read over (an hour by default; at least three moves whatever it is), so the same drift is judged the same way
+    // whatever the time between moves; alertAt: how fast the model may drift, as a multiple of the tolerance an hour, before the alarm
+    // is raised, or null for no alarm. keepUp: when the data
     // is arriving in real time and the twin falls `maxBehind` strides or more behind it, skip to the newest anchor instead of
     // working through the backlog (the first rung of the window document's degrade ladder: a longer stride, said so in stats()).
     // corrections: { signal: { gain } } (docs/proposals/predictionActualWindow.md, "Other ways to bring the model back in step"): at
@@ -134,9 +160,10 @@ export class WindowSession {
     // forecasts have been off (its score), so the band takes in what the inputs may do (`estimator.inputUncertainty`, on by default).
     // follow: the ids of the states without a sensor to report and show (src/twinSetup.mjs, followedStateIds); not given, all of them up to
     // followThreshold, and none past it. Changed while running with setFollow.
-    constructor({ document, follow, header, mapping, window, stride, horizon, timeStep, tolerances = {}, engineOptions, onCycle = null, onFailure = null, trendCycles = 6, alertAt = null, keepUp = false, maxBehind = 3, corrections = {}, estimator = {}, inputForecasts = {}, detailedMoves = Infinity, record = null, keepMoves = Infinity, late = {}, arrivalSpeed = 1 }) {
+    constructor({ document, follow, header, mapping, window, stride, horizon, timeStep, tolerances = {}, engineOptions, onCycle = null, onFailure = null, trendSpan = 3600, alertAt = null, keepUp = false, maxBehind = 3, corrections = {}, estimator = {}, inputForecasts = {}, detailedMoves = Infinity, record = null, keepMoves = Infinity, late = {}, arrivalSpeed = 1 }) {
         const timing = timingProblem({ window, stride, horizon, timeStep });
         if (timing) throw new Error(timing);
+        if (!(trendSpan > 0)) throw new Error('The drift is judged over a span of time longer than nothing.');
         this.document = document;
         this.header = header;
         this.mapping = mapping;
@@ -164,7 +191,7 @@ export class WindowSession {
             if (!state) throw new Error(`${signal} follows a state of the model past now: name one that is in it.`);
             if (state.why) throw new Error(`${signal} cannot follow ${state.label} past now: ${state.why}. Choose a controller's output in the input's unit, in the engineer's view.`);
         }
-        Object.assign(this, { window, stride, horizon, timeStep, tolerances, engineOptions, onCycle, onFailure, trendCycles, alertAt, keepUp, maxBehind, corrections, inputForecasts, detailedMoves: Math.max(1, detailedMoves), record, keepMoves: Math.max(8, keepMoves), late, arrivalSpeed });
+        Object.assign(this, { window, stride, horizon, timeStep, tolerances, engineOptions, onCycle, onFailure, trendSpan, alertAt, keepUp, maxBehind, corrections, inputForecasts, detailedMoves: Math.max(1, detailedMoves), record, keepMoves: Math.max(8, keepMoves), late, arrivalSpeed });
         this.estimated = this.outputs.filter((entry) => corrections[entry.signal]?.estimate);
         this.follow = Array.isArray(follow) ? [...follow] : undefined;
         if (this.estimator.parameters.length && !this.estimated.length) throw new Error('A parameter is estimated from readings: choose "estimate" for at least one measured signal.');
@@ -241,9 +268,10 @@ export class WindowSession {
         }));
     }
 
-    // The warning, changed while the twin runs: from the next move on (a multiple of the first measured signal's tolerance, or null).
+    // The warning, changed while the twin runs: from the next move on (how fast the model may drift, a multiple of each measured
+    // signal's tolerance an hour, or null).
     setAlert(alertAt) {
-        if (alertAt !== null && !(alertAt > 0)) throw new Error('The warning is a positive multiple of the tolerance, or none.');
+        if (alertAt !== null && !(alertAt > 0)) throw new Error('The warning is a positive multiple of the tolerance an hour, or none.');
         this.alertAt = alertAt;
     }
 
@@ -674,7 +702,9 @@ export class WindowSession {
                 continue;
             }
             const predicted = previous ? interpolate(this.#modelSeries(previous, entry.signal), anchor) : NaN;
-            if (Number.isFinite(predicted)) jumps[entry.signal] = { predicted, measured, jump: predicted - measured };
+            // `over`: the data's time the jump is the drift of, from the move whose prediction it corrects (more than a stride after skipped
+            // anchors).
+            if (Number.isFinite(predicted)) jumps[entry.signal] = { predicted, measured, jump: predicted - measured, over: anchor - previous.anchor };
             const gain = this.corrections[entry.signal]?.gain ?? 1;
             if (computed.has(entry.stateId)) {
                 corrections[entry.signal] = { applied: null, reason: 'computed by the model from other states: compared, not set' };
@@ -792,7 +822,7 @@ export class WindowSession {
         // Every measured signal's trend, and the one that matters most on the move itself: one past the warning, else the one
         // leaning furthest for its tolerance, else the first signal's (a twin with one sensor reads as it always has).
         cycle.trends = Object.fromEntries(this.outputs.map((entry) => [entry.signal, this.#trend(cycle, entry.signal)]));
-        const share = (trend) => Math.abs(trend.mean) / (this.tolerances[trend.signal] > 0 ? this.tolerances[trend.signal] : 1);
+        const share = (trend) => Math.abs(trend.ratePerHour) / (this.tolerances[trend.signal] > 0 ? this.tolerances[trend.signal] : 1);
         const ranked = Object.values(cycle.trends).sort((a, b) => (b.alarm - a.alarm) || ((b.direction !== 'none') - (a.direction !== 'none')) || share(b) - share(a));
         cycle.trend = ranked[0].alarm || ranked[0].direction !== 'none' ? ranked[0] : cycle.trends[this.outputs[0].signal];
         // A model that ran away on the move: a value that is not a number, or a thousand times further from the latest reading than the
@@ -1200,44 +1230,95 @@ export class WindowSession {
         return cycle.model[signal];
     }
 
-    // What the jumps of the last few cycles say of one measured signal: their trend in units an hour, whether they lean to one side by
-    // more than their own scatter allows, and the alarm.
+    // What the jumps over the last `trendSpan` of the data say of one measured signal (docs/connectingADataSource.md, "Drift"): how fast
+    // the model drifts from the readings, in its unit an hour; whether that leans to one side by more than the jumps' own scatter
+    // allows; and the alarm. A jump is the drift over the time since the move before it, so the jumps added up over a span are the
+    // drift over that span, whatever the time between moves: two-minute moves make each jump a fifth of a ten-minute move's, and five
+    // times as many of them. Judged per move against fixed thresholds, the same drift vanished into a thermostat's scatter when the
+    // moves came closer together (the lab vessel's fouling heater, called and withdrawn within a quarter of an hour). The jumps are kept
+    // apart from the moves (`#recentJumps`, four spans of them, each with the trend it was judged to have), since old moves are thinned
+    // or let go of.
     #trend(cycle, signal) {
-        const recent = this.#recentJumps[signal] ??= [];
-        if (cycle.jumps[signal]) recent.push({ anchor: cycle.anchor, jump: cycle.jumps[signal].jump });
-        while (recent.length > Math.max(3, this.trendCycles)) recent.shift();
-        if (recent.length < 3) return { signal, slopePerHour: 0, mean: 0, direction: 'none', alarm: false };
-        const line = fitLine(recent.map(({ anchor, jump }) => [anchor / 3600, jump]));
-        const spread = Math.sqrt(recent.reduce((sum, { jump }) => sum + (jump - line.mean) ** 2, 0) / (recent.length - 1));
-        // A lean must be clear of the jumps' own scatter, and big enough to matter: at least a fifth of the tolerance. Without the
-        // second, a model whose every jump is a steady few thousandths (its own step error, with noise-free data) would be called
-        // drifting.
+        const anchor = cycle.anchor;
+        const judged = this.#recentJumps[signal] ??= [];
+        if (cycle.jumps[signal]) judged.push({ anchor, jump: cycle.jumps[signal].jump, over: cycle.jumps[signal].over, trend: null });
+        while (judged.length > 3 && judged[0].anchor <= anchor - 4 * this.trendSpan + 1e-9) judged.shift();
+        const inSpan = judged.filter((entry) => entry.anchor > anchor - this.trendSpan + 1e-9);
+        const recent = inSpan.length >= 3 ? inSpan : judged.slice(-3);
+        const finish = (trend) => {
+            if (judged.at(-1)?.anchor === anchor) judged.at(-1).trend = trend;
+            return trend;
+        };
+        if (recent.length < 3) return finish({ signal, ratePerHour: 0, over: 0, direction: 'none', alarm: false });
+        // The drift added up move by move, from the anchor before the first jump (a jump from before `over` was recorded covers a
+        // stride), and the rate as the slope of the line through all of it rather than its two ends: most of a jump's scatter is the
+        // reading the move resets to, which ends one jump and starts the next and so cancels in the sum but for the first and the last,
+        // and read from the ends alone the rate turned with every new reading (by 0.15 K an hour at one-minute moves on the lab vessel).
+        const first = recent[0].anchor - (recent[0].over ?? this.stride);
+        let total = 0;
+        const accumulated = [[0, 0], ...recent.map((entry) => [(entry.anchor - first) / 3600, total += entry.jump])];
+        const hours = accumulated.at(-1)[0];
+        const ratePerHour = fitLine(accumulated).slope;
+        // How sure that rate is, from the jumps themselves: their variance, and how one jump's error carries into the next. Where a
+        // reset's reading is remembered past the next move (a vessel of water), that reading ends one jump and starts the next, the two
+        // errors cancel in the sum, and the rate scatters by about one jump over the time judged, however many moves that holds
+        // (measured on the lab vessel: a jump scatters by 0.1 K at every stride from one to ten minutes, and its hour's sum by under
+        // 0.1 K, six jumps or sixty). Where the model forgets it within a move (a motor), each jump's error is its own and they add up.
+        // Both are measured about the jumps' trend line, not their mean: when the jumps grow, the growth is the drift, and counting it
+        // as scatter would hide the very thing being looked for.
+        const residuals = detrended(recent.map((entry) => [entry.anchor / 3600, entry.jump]));
+        const variance = residuals.reduce((sum, value) => sum + value * value, 0) / Math.max(1, residuals.length - (residuals.length < 5 ? 2 : 3));
+        // How much of one jump's error carries into the next is the system's and the stride's, not the moment's: read from up to four
+        // spans of jumps, in runs of at least twenty, each about its own curve (six jumps alone said it so loosely that a motor's
+        // tachometer noise was called a lean). Taking each run's own curve away makes neighbours look less alike than they are, by about
+        // 3/m for a run of m jumps whose errors are their own (and hardly at all for those that cancel): put back.
+        const run = Math.max(20, recent.length);
+        let products = 0;
+        let squares = 0;
+        let length = 0;
+        for (let end = judged.length; end >= Math.min(run, judged.length) && end >= 8; end -= run) {
+            const part = detrended(judged.slice(Math.max(0, end - run), end).map((entry) => [entry.anchor / 3600, entry.jump]));
+            squares += part.reduce((sum, value) => sum + value * value, 0);
+            products += part.slice(1).reduce((sum, value, index) => sum + value * part[index], 0);
+            length = Math.max(length, part.length);
+        }
+        const carried = squares > 0 ? Math.min(1, Math.max(-0.5, (products / squares + 3 / length) / (1 - 6 / length))) : 0;
+        // The slope is a weighted sum of the jumps (each weighs on the accumulated drift from its own point on), so its scatter follows.
+        const meanX = accumulated.reduce((sum, [x]) => sum + x, 0) / accumulated.length;
+        const spreadOfX = accumulated.reduce((sum, [x]) => sum + (x - meanX) ** 2, 0);
+        const weights = new Array(recent.length);
+        for (let index = recent.length - 1, after = 0; index >= 0; index -= 1) weights[index] = (after += accumulated[index + 1][0] - meanX) / spreadOfX;
+        const slopeVariance = variance * Math.max(
+            weights.reduce((sum, weight) => sum + weight * weight, 0) + 2 * carried * weights.slice(1).reduce((sum, weight, index) => sum + weight * weights[index], 0),
+            // never surer than a single jump over the time judged allows
+            1 / (hours * hours));
+        // A lean must be clear of three times that, and big enough to matter: a drift that would take the model out of its tolerance
+        // within the time judged, were nothing put right. Without the second, a model whose every jump is a steady few thousandths (its
+        // own step error, with noise-free data) would be called drifting, and so would a model a little off in some stretches and not
+        // others (the lab vessel's, by a tenth of a kelvin an hour, with the valve open or after the setpoint changed: no noise, and no
+        // drift).
         const tolerance = this.tolerances[signal];
-        const floor = tolerance > 0 ? tolerance / 5 : 0;
-        // The jumps' scatter is measured about their trend line, not about their mean: when the jumps are growing, the growth is the
-        // drift, and counting it as scatter would hide the very thing being looked for.
-        const threshold = Math.max(2 * line.residual / Math.sqrt(recent.length), floor);
-        // Once a lean is called it stays called until the jumps' mean falls below half of what called it, or changes side: one jump
-        // that happens to land near zero (a thermostat that was off for that stride, say) must not make the call flicker.
-        // A new lean is called only when the move before leaned the same way too, by at least half of its own threshold (the margin
-        // that holds a lean once called): the test is about two standard deviations, so on noisy readings one move in a few dozen passes
-        // it by chance, and the call came and went (a motor's tachometer, every second). Not clear of it twice in a row: a drift growing
-        // move after move raises the threshold with its own growth, and the move after a clear one can fall just short (the lab
-        // vessel's heater, its call then never made).
-        const side = line.mean > 0 ? 'above' : 'below';
+        const floor = tolerance > 0 ? tolerance / hours : 0;
+        const threshold = Math.max(3 * Math.sqrt(slopeVariance), floor);
+        // Once a lean is called it stays called until the rate falls below half of what called it, or changes side: one jump that happens
+        // to land near zero (a thermostat that was off for that stride, say) must not make the call flicker. A new lean is called only
+        // when the trend a sixth of the span before leaned the same way too, by at least half of its own threshold: on noisy readings a
+        // rate passes its threshold by chance now and then, and the call came and went (a motor's tachometer, every second).
+        const side = ratePerHour > 0 ? 'above' : 'below';
         const previous = this.cycles.at(-1)?.trends?.[signal];
-        const holding = previous?.direction === side && previous.threshold > 0 && Math.abs(line.mean) > previous.threshold / 2;
-        const clear = Math.abs(line.mean) > threshold;
-        const confirmed = previous?.mean !== undefined && (previous.mean > 0 ? 'above' : 'below') === side && Math.abs(previous.mean) > (previous.threshold ?? 0) / 2;
+        const earlier = judged.findLast((entry) => entry.trend && entry.anchor <= anchor - this.trendSpan / 6 + 1e-9)?.trend;
+        const holding = previous?.direction === side && previous.threshold > 0 && Math.abs(ratePerHour) > previous.threshold / 2;
+        const clear = Math.abs(ratePerHour) > threshold;
+        const confirmed = earlier?.ratePerHour !== undefined && (earlier.ratePerHour > 0 ? 'above' : 'below') === side && Math.abs(earlier.ratePerHour) > (earlier.threshold ?? 0) / 2;
         const leaning = holding || (clear && confirmed);
         const direction = !leaning ? 'none' : side;
-        // Past the warning means drifting past it: leaning to one side, not jumps that are large but scattered either side of nothing.
-        // Once raised, the warning holds until the mean falls below half of it, as the lean does: a mean hovering at the warning must not
-        // raise it and drop it move after move.
+        // Past the warning means drifting faster than it: leaning to one side, not jumps that are large but scattered either side of
+        // nothing. Once raised, the warning holds until the rate falls below half of it, as the lean does: a rate hovering at the warning
+        // must not raise it and drop it move after move.
         const warnAt = this.alertAt !== null && tolerance > 0 ? this.alertAt * tolerance : Infinity;
-        const alarm = leaning && (Math.abs(line.mean) > warnAt || (previous?.alarm === true && previous.direction === side && Math.abs(line.mean) > warnAt / 2));
+        const alarm = leaning && (Math.abs(ratePerHour) > warnAt || (previous?.alarm === true && previous.direction === side && Math.abs(ratePerHour) > warnAt / 2));
         // The threshold kept is the one that called the lean, so holding it is judged against what called it.
-        return { signal, slopePerHour: line.slope, mean: line.mean, direction, alarm, threshold: holding && !clear ? previous.threshold : threshold };
+        return finish({ signal, ratePerHour, over: hours * 3600, carried, direction, alarm, threshold: holding && !clear ? previous.threshold : threshold });
     }
 
     // After the engine died: a new one is given the state the last cycle restored, the inputs it ran on, and run up to the anchor

@@ -338,8 +338,8 @@
                     </section>
                     <section>
                         <h3>The warning</h3>
-                        <label class="field"><span id="alertLabel">Warn when it drifts by (a move)</span><input id="alertAmount" type="number" min="0" step="any"></label>
-                        <p class="hint">How far the model's corrections may keep to one side, on average a move, before the room warns; empty for none. Taken at once.</p>
+                        <label class="field"><span id="alertLabel">Warn when it drifts faster than (an hour)</span><input id="alertAmount" type="number" min="0" step="any"></label>
+                        <p id="alertHint" class="hint">How fast the model may drift from the readings, judged over the last hour, before the room warns; empty for none. Taken at once.</p>
                     </section>
                     <section>
                         <h3>Each measured signal <button type="button" class="engineerAll small" aria-pressed="false" hidden>All</button></h3>
@@ -384,6 +384,7 @@
                             <label class="field"><span>Window (<span class="timingUnitName">min</span>)</span><input id="timingWindow" type="number" min="0" step="any"></label>
                             <label class="field"><span>Moves every (<span class="timingUnitName">min</span>)</span><input id="timingStride" type="number" min="0" step="any"></label>
                             <label class="field"><span>Forecast (<span class="timingUnitName">min</span>)</span><input id="timingHorizon" type="number" min="0" step="any"></label>
+                            <label class="field" title="How much of the data the drift is judged over: the jumps added up over it say how fast the model drifts from the readings, the same whatever the time between moves."><span>Drift judged over (<span class="timingUnitName">min</span>)</span><input id="timingTrend" type="number" min="0" step="any"></label>
                             <label class="field"><span>Time step (s)</span><input id="timingStep" type="number" min="0" step="any"></label>
                         </div>
                         <p id="timingNote" class="status"></p>

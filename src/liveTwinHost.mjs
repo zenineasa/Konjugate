@@ -24,7 +24,7 @@ import { followMqtt } from './mqttSource.mjs';
 import { followOpcUa } from './opcuaSource.mjs';
 import { followPush } from './pushSource.mjs';
 import { TwinRecord } from './twinRecord.mjs';
-import { timingFromReadings } from './twinSetup.mjs';
+import { defaultAlertRate, timingFromReadings } from './twinSetup.mjs';
 import { WindowSession } from './windowSession.mjs';
 
 // What a window needs of a cycle, kept small: the jumps, the comparison in the window, the forecast and the trend.
@@ -128,7 +128,7 @@ export class LiveTwin {
     #early = [];
     #stopped = false;
 
-    // settings: { document, mapping, window, stride, horizon, timeStep, tolerances, alertAt, corrections, conversions }; source as
+    // settings: { document, mapping, window, stride, horizon, trendSpan, timeStep, tolerances, alertAt, corrections, conversions }; source as
     // above. `timingFromReadings` { step }: the timing is not known yet (a live source's readings come at a pace nothing has said), so
     // the twin waits for its first few readings and chooses the window, the time between moves and the forecast from their spacing,
     // and with `step` the time step too (src/twinSetup.mjs, timingFromReadings); it says what it chose with a 'timing' event. conversions: { signal: { scale, offset, unit } }, a mapping's unit conversions (docs/proposals/controlRoom.md), applied to
@@ -190,9 +190,14 @@ export class LiveTwin {
                 for (const list of Object.values(times)) list.sort((a, b) => a - b);
                 const timing = timingFromReadings(times, { timeStep: settings.timeStep, step: settings.timingFromReadings.step === true });
                 if (!timing || !header) return;
-                const { spacing, ...chosen } = timing;
-                begin(chosen);
-                this.#onEvent({ type: 'timing', ...chosen, spacing });
+                const { spacing, trendSpan, ...chosen } = timing;
+                // The span the drift is judged over follows the readings too unless one is kept, and so does the warning when it is the
+                // default for that span, or one kept a move from before (the same rate at the time between moves now chosen).
+                const asked = settings.timingFromReadings;
+                const span = asked.trendSpan === true || settings.trendSpan === undefined ? trendSpan : settings.trendSpan;
+                const alertAt = asked.alertDefault ? defaultAlertRate(span) : asked.alertPerMove !== undefined ? (asked.alertPerMove > 0 ? asked.alertPerMove * 3600 / chosen.stride : null) : settings.alertAt ?? null;
+                begin({ ...chosen, trendSpan: span, alertAt });
+                this.#onEvent({ type: 'timing', ...chosen, trendSpan: span, alertAt, spacing });
                 this.#session.push(held);
                 held = [];
             } catch (error) {

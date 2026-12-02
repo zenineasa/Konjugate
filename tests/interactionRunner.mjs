@@ -18,6 +18,7 @@ import { createPackageArchive } from '../src/packageArchive.mjs';
 import { startRigServer } from './fixtures/opcuaRigServer.mjs';
 import { groupTutorials } from '../src/tutorials/index.mjs';
 import { olderProviderSource } from '../src/providerTemplate.mjs';
+import { labVesselProject } from '../scripts/generateLabVesselModel.mjs';
 import { startFakeOllama } from './fixtures/fakeOllama.mjs';
 
 // What a scenario checks: what it is about, by ids, data attributes and state (a row's count, a control's value, a
@@ -7862,6 +7863,67 @@ export async function runInteractionTests(driver) {
         await closeWhenValidated(opened);
     }, { skip: !driver.capabilities.multiWindow && 'opens its own project window through an OS-style file open; no web-edition equivalent' });
 
+    await run('the lab trial at the timing the twin chooses: two-minute moves find the fouling heater, warn of it and keep saying so', async () => {
+        // The vessel calibrated as the lab trial calibrates it (tests/engine/labTrial.mjs), its logger's file brought to the twin by the
+        // tuning card, and played at the timing the twin chooses from readings five seconds apart. Judged per move, the drift was called
+        // at 6.67 h and withdrawn a quarter of an hour later, the room saying "back in step" for the rest of the run while the heater
+        // went on fouling; judged over the last hour, whatever the time between moves (docs/connectingADataSource.md, "Drift"), it is
+        // found after the fouling starts, warned of, and kept.
+        const directory = await mkdtemp(join(tmpdir(), 'konjugate-lab-default-'));
+        const logPath = join(directory, 'vessel.csv');
+        const made = spawnSync('python3', [join(process.cwd(), 'examples', 'dataSources', 'labVessel.py'), logPath, '--speed', '1e9'], { encoding: 'utf8' });
+        assert.equal(made.status, 0, made.stderr);
+        const text = await readFile(logPath, 'utf8');
+        const projectPath = join(directory, 'vessel.kjt');
+        await writeFile(projectPath, await encodeProjectFile(JSON.stringify(labVesselProject({ capacitance: 503663, heatLoss: 14.93 }))));
+        const before = driver.allHandles();
+        await driver.simulateOsFileOpen(projectPath);
+        const opened = await driver.waitForNewHandle(before);
+        await waitFor(opened, `document.querySelectorAll('.node-label-container').length === 4`, 'The vessel model did not load.');
+        await evaluate(opened, `document.querySelector('#parameterTuningButton').click()`);
+        await waitFor(opened, `!document.querySelector('#parameterTuning').classList.contains('hidden')`, 'The tuning card did not open.');
+        await evaluate(opened, `document.querySelector('#parameterTuningGoalReplay').click()`);
+        await evaluate(opened, `window.__debugParameterTuning.loadCsv(${JSON.stringify(text)}, 'vessel.csv')`);
+        await waitFor(opened, `!document.querySelector('#parameterTuningLoggerSection').hidden`, 'Another logger\'s file was not offered to describe.');
+        const column = (name) => `#loggerColumns .loggerColumn[data-column="${name}"]`;
+        const set = (selector, value) => evaluate(opened, `(() => { const field = document.querySelector(${JSON.stringify(selector)}); field.value = ${JSON.stringify(value)}; field.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await set('#loggerTimeZone', 'Europe/Berlin');
+        for (const [name, use, fields] of [
+            ['TC1 (°C)', 'output', { name: 'waterTemperature', unit: 'K', offset: '273.15' }],
+            ['Heizung (%)', 'input', { name: 'heaterPower', unit: 'W', scale: '30' }],
+            ['Ventil', 'input', { name: 'inflowRate', unit: 'kg/s', values: 'OPEN=0.015, CLOSED=0' }],
+            ['Raum (°C)', 'input', { name: 'roomTemperature', unit: 'K', offset: '273.15' }]
+        ]) {
+            await set(`${column(name)} select`, use);
+            for (const [field, value] of Object.entries(fields)) await set(`${column(name)} input[data-field="${field}"]`, value);
+        }
+        await evaluate(opened, `document.querySelector('#loggerRead').click()`);
+        await waitFor(opened, `/^Read: /.test(document.querySelector('#loggerStatus').textContent)`, 'The logger\'s file was not read.');
+
+        const twin = await openTwinWindow(opened, '#replayLiveTwin');
+        await waitFor(twin, `!document.querySelector('#openRoom').disabled`, 'The logger\'s signals were not matched.');
+        await evaluate(twin, `window.__debugTwinWindow.setSpeed('Infinity')`);
+        await evaluate(twin, `document.querySelector('#openRoom').click()`);
+        await waitFor(twin, `window.__debugTwinWindow.summary()?.ended === 'played'`, 'The live twin did not play the logger\'s file through.', 120000);
+        const events = await twinEvents(twin);
+        assert.ok(events.some((text) => /a 12 min window, moving every 2 min.*judges the drift over the last hour/.test(text)), `The twin did not say the timing it chose and the span it judges the drift over: ${events.join(' | ')}`);
+        assert.equal((await evaluate(twin, `window.__debugTwinWindow.summary()`)).moves, 235);
+        const hour = 3600;
+        const moves = await evaluate(twin, `window.__debugTwinWindow.twin().cycles.map((cycle) => [cycle.now, cycle.trend?.direction ?? 'none', Boolean(cycle.trend?.alarm)])`);
+        const called = moves.find(([, direction]) => direction !== 'none');
+        const warned = moves.find(([, , alarm]) => alarm);
+        assert.ok(called && warned, 'The heater fouling is found and warned of.');
+        assert.ok(called[0] > 5 * hour && called[0] <= 8 * hour, `Found after the heater starts fouling at 5 h, not before: at ${called[0] / hour} h.`);
+        assert.ok(moves.filter(([now]) => now >= called[0]).every(([, direction]) => direction === 'above'), 'Once found it is kept to the end.');
+        assert.ok(moves.filter(([now]) => now >= warned[0]).every(([, , alarm]) => alarm), 'Once warned of, the warning is kept to the end.');
+        assert.ok(events.some((text) => /drifting past the warning.*drifts from the readings by .* °C an hour, judged over the last hour/.test(text)), 'The room says it is drifting past the warning, as a rate.');
+        assert.ok(!events.some((text) => /back in step/.test(text)), `The room never says it is back in step: ${events.filter((text) => /step/.test(text)).join(' | ')}`);
+        assert.match(await evaluate(twin, `document.querySelector('#tiles .tile .facts').textContent`), /drifting past the warning/);
+        await twin.close();
+        await evaluate(opened, `window.confirm = () => true; undefined`);
+        await closeWhenValidated(opened);
+    }, { skip: !driver.capabilities.multiWindow && 'opens its own project window through an OS-style file open; no web-edition equivalent' });
+
     await run('a live twin follows an OPC UA server: the server trusted when asked, its tags browsed with their units, and what arrives recorded', async () => {
         const directory = await mkdtemp(join(tmpdir(), 'konjugate-opcua-'));
         const server = await startRigServer({ pkiFolder: join(directory, 'serverPki') });
@@ -8792,9 +8854,10 @@ export async function runInteractionTests(driver) {
         await waitFor(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => /The model's change was applied to the twin/.test(item.textContent))`, 'The model\'s change was not applied.');
         assert.equal(await evaluate(twin, `document.querySelector('#modelBanner').hidden`), true);
 
-        // The warning, taken at once.
+        // The warning, a rate judged over the last hour (the drift's span for readings a minute apart), taken at once.
+        assert.equal(await evaluate(twin, `document.querySelector('#alertLabel').textContent`), 'Warn when it drifts faster than (°C an hour)');
         await evaluate(twin, `(() => { const field = document.querySelector('#alertAmount'); field.value = '0.05'; field.dispatchEvent(new Event('change')); })()`);
-        await waitFor(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => /The warning set to 0.05 °C a move/.test(item.textContent))`, 'The warning was not set.');
+        await waitFor(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => /The warning set to 0.05 °C an hour/.test(item.textContent) && /judged over the last hour/.test(item.textContent))`, 'The warning was not set.');
 
         // Trying something: the heater at half power for an hour, drawn dotted, and kept as a draft scenario. Half: the recording turns
         // the heater off at 2 h, and a slow runner can open the sandbox after that, when "off" is what it already has (nothing changed).

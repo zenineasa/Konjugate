@@ -6,7 +6,7 @@
 // the twin has made. "Try something" opens a sandbox from now, which never changes the twin, and keeps what was tried as a draft
 // scenario. A change to the model in the project window is offered to the engineer to apply.
 
-import { $, $$, ago, clock, cleanError, dataClock, dataTime, element, formatSpan, plotLayout, plural, readable, shown, sparkline, stepOf, timingText, trendFloor, trendOf, valueAt } from './common.mjs';
+import { $, $$, ago, clock, cleanError, dataClock, dataTime, element, formatSpan, plotLayout, plural, rateUnit, readable, shown, spanText, sparkline, stepOf, timingText, trendFloor, trendOf, valueAt } from './common.mjs';
 import { engineerCycle, engineerOpened, engineerTabChanged, engineerWaits, showEngineer, showTiming, engineerOn } from './engineer.mjs';
 import { liveRange } from '../inputBindings.mjs';
 import { forecastLabels } from '../inputForecast.mjs';
@@ -690,16 +690,17 @@ function drawTile(tile, cycle, past, time = visibleTime(cycle)) {
     // an estimate's band, and the warning while there is no state to say. Each says the rest in its tooltip; on a narrow strip what
     // comes last shrinks and ends in an ellipsis.
     const within = `${brief(shownAs.by(tile.tolerance))}${unit}`;
-    const warnsAt = Number.isFinite(twin.settings.alertAt) && twin.settings.alertAt > 0 ? `${brief(shownAs.by(twin.settings.alertAt * tile.tolerance))}${unit}` : null;
+    const warnsAt = Number.isFinite(twin.settings.alertAt) && twin.settings.alertAt > 0 ? driftRate(twin, twin.settings.alertAt * tile.tolerance, shownAs, unit) : null;
+    const judged = spanText(twin.settings.trendSpan ?? 3600);
     facts.append(element('span', {
         className: 'jumps',
-        title: `How far each move set the model right (the latest last). A jump larger than ±${within} leans the strip amber${warnsAt ? `; when the jumps keep to one side by more than ${warnsAt}, on average a move, the room warns of a drift` : ''}.`
+        title: `How far each move set the model right (the latest last). A jump larger than ±${within} leans the strip amber${warnsAt ? `; when the jumps, added up over ${judged}, say the model drifts one way faster than ${warnsAt}, the room warns of a drift` : ''}.`
     }, `jumps`, sparkline(jumps, plotColors.model), `${Number.isFinite(jump) ? brief(shownAs.by(jump)) : '—'} of ±${within}`));
     if (alarm) facts.append(element('span', { className: 'state', textContent: 'drifting past the warning' }));
     else if (leaning) facts.append(element('span', { className: 'state', textContent: `leaning ${trend.direction} the readings` }));
     const honesty = tile.estimated ? bandOf(tile, upTo) : null;
     if (honesty) facts.append(element('span', { className: `state ${honesty.word === 'honest' ? '' : 'lean'}`, textContent: honesty.text, title: honesty.title }));
-    if (warnsAt && !alarm && !leaning) facts.append(element('span', { textContent: `warns at ${warnsAt}`, title: `When the jumps keep to one side by more than ${warnsAt}, on average a move, the room warns of a drift` }));
+    if (warnsAt && !alarm && !leaning) facts.append(element('span', { textContent: `warns at ${warnsAt}`, title: `When the jumps, added up over ${judged}, say the model drifts one way faster than ${warnsAt}, the room warns of a drift` }));
     if (!globalThis.Plotly || !drawNow(tile.element)) return;
     // Only what is in the span is drawn (a little before it too, so a line enters from the edge): the plot stays readable, and quick.
     const from = time.start - (time.end - time.start) * 0.02;
@@ -1567,6 +1568,13 @@ function keepRecord() {
     host.saveRecord({ startedAt: twin.startedAt.toISOString(), events: twin.events.map((event) => ({ at: event.at.toISOString(), kind: event.kind, text: event.text, detail: event.detail })) });
 }
 
+// How fast the model drifts, given in its unit an hour, as the room says it: in the unit of time that suits the span the drift is judged
+// over ("0.48 °C an hour", "0.04 rad/s a second").
+function driftRate(twin, perHour, shownAs, unit) {
+    const per = rateUnit(twin.settings.trendSpan ?? 3600);
+    return `${brief(shownAs.by(perHour * per.seconds / 3600))}${unit} ${per.word}`;
+}
+
 // A signal's trend on a move: its own, or (from a twin that judged only its first signal) the move's when it is this signal's.
 const trendOfSignal = (cycle, signal) => cycle.trends?.[signal] ?? (cycle.trend?.signal === signal ? cycle.trend : null);
 const driftOf = (trend) => (trend?.alarm ? 'bad' : trend?.direction && trend.direction !== 'none' ? 'lean' : 'good');
@@ -1584,9 +1592,9 @@ function cycleEvents(cycle, stats) {
         const name = tile.target?.label ?? tile.signal;
         const shownAs = displayOf(tile.target?.unit);
         const unit = shownAs.unit ? ` ${shownAs.unit}` : '';
-        const jumps = `the model is put right by ${brief(shownAs.by(Math.abs(trend.mean)))}${unit} a move on average`;
+        const jumps = `the model drifts from the readings by ${driftRate(twin, Math.abs(trend.ratePerHour ?? 0), shownAs, unit)}, judged over ${spanText(twin.settings.trendSpan ?? 3600)}`;
         const advice = estimating ? '' : '. An engineer can refit on the latest window to find what changed, or estimate the signal and track the tunable parameters as it goes';
-        if (drift === 'bad') addEvent('bad', `${name} is drifting past the warning`, `${jumps}; it warns at ${brief(shownAs.by(twin.settings.alertAt * (tile.tolerance ?? 0)))}${unit} a move on average${advice}`, cycle.now, showAction(tile));
+        if (drift === 'bad') addEvent('bad', `${name} is drifting past the warning`, `${jumps}; it warns at ${driftRate(twin, twin.settings.alertAt * (tile.tolerance ?? 0), shownAs, unit)}${advice}`, cycle.now, showAction(tile));
         else if (drift === 'lean') addEvent('lean', `${name} is leaning ${trend.direction} the readings`, jumps, cycle.now, showAction(tile));
         else addEvent('good', `${name} is back in step with the readings`, '', cycle.now, showAction(tile));
     }
@@ -1745,14 +1753,14 @@ export function handleEvent(update) {
         reportStatus();
     } else if (update.type === 'timing') {
         // The timing chosen from a live source's first readings: what the room draws and the engineer shows from now on.
-        const { window, stride, horizon, timeStep, spacing } = update;
-        Object.assign(twin.settings, { window, stride, horizon, timeStep });
-        Object.assign(twin.run.live, { window, stride, horizon, timeStep });
+        const { window, stride, horizon, trendSpan, alertAt, timeStep, spacing } = update;
+        Object.assign(twin.settings, { window, stride, horizon, trendSpan, alertAt, timeStep });
+        Object.assign(twin.run.live, { window, stride, horizon, trendSpan, timeStep, alertRate: alertAt > 0 ? alertAt * (twin.tiles[0]?.tolerance ?? 0) : 0 });
         $('#sandboxMinutes').value = String(Math.max(1, Math.round(horizon / 60)));
         twin.timingKnown = true;
         if (!twin.cycles.length) $('#healthTwin').textContent = 'Starting the twin…';
         refreshWaits();
-        addEvent('info', 'The twin\'s timing follows the readings', `The readings come every ${formatSpan(spacing)}, so the twin uses ${timingText({ window, stride })}, a ${formatSpan(horizon)} forecast and a ${formatSpan(timeStep)} time step. Change it under Engineer, Timing.`);
+        addEvent('info', 'The twin\'s timing follows the readings', `The readings come every ${formatSpan(spacing)}, so the twin uses ${timingText({ window, stride })}, a ${formatSpan(horizon)} forecast and a ${formatSpan(timeStep)} time step, and judges the drift over ${spanText(trendSpan)}. Change it under Engineer, Timing.`);
         if (engineerOn()) showTiming(twin);
     } else if (update.type === 'note') {
         $('#roomStatus').textContent = update.message;

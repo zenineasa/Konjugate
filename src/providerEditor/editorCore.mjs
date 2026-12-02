@@ -52,56 +52,58 @@ const asksToRelint = (update) => update.transactions.some((transaction) => trans
 import { programExamples } from '../programExamples.mjs';
 import { formatCell, nudgedValue, outputsUnmoved, plotPath, tableText, testInputs, testSummary, traceTable } from './testTable.mjs';
 import { lintHash } from '../lintScheduler.mjs';
+import { t, translateTree } from '../i18n.mjs';
 import {
     confirmLeave, createEditorSession, formatLabel, leaveQuestion, portDeclarationLine, problemCountText, programEditorTitle, sameTarget
 } from './editorSession.mjs';
 
-const themeLabels = { background: 'Background', foreground: 'Text', gutterBackground: 'Gutter', gutterForeground: 'Line numbers', caret: 'Cursor & accent',
-    comment: 'Comment', keyword: 'Keyword', string: 'String', number: 'Number', function: 'Function', typeName: 'Type' };
+// The language is set before this module loads (startLanguage.mjs), so these are in it.
+const themeLabels = Object.fromEntries(['background', 'foreground', 'gutterBackground', 'gutterForeground', 'caret', 'comment', 'keyword', 'string', 'number', 'function', 'typeName']
+    .map((field) => [field, t(`codeEditor.theme.${field}`)]));
 
 const markup = `
     <div class="programEditorToolbar">
         <span id="programEditorFormat" class="kindBadge"></span>
-        <button id="programEditorConvert" class="linkButton" type="button" hidden>Convert to version 2 ›</button>
-        <button id="programEditorProblems" class="problemCount" type="button" role="status">Checking…</button>
+        <button id="programEditorConvert" class="linkButton" type="button" hidden data-i18n="codeEditor.convert">Convert to version 2 ›</button>
+        <button id="programEditorProblems" class="problemCount" type="button" role="status" data-i18n="codeEditor.checking">Checking…</button>
         <span class="toolbarSpacer"></span>
-        <button id="programEditorTemplates" class="secondaryButton" type="button" hidden aria-haspopup="true" aria-expanded="false" title="Start from a blank template or a worked example (undo takes it back)">Template ▾</button>
+        <button id="programEditorTemplates" class="secondaryButton" type="button" hidden aria-haspopup="true" aria-expanded="false" title="Start from a blank template or a worked example (undo takes it back)" data-i18n="codeEditor.template" data-i18n-attr="title:codeEditor.templateTitle">Template ▾</button>
         <div id="programEditorTemplateMenu" class="programEditorMenu templateMenu" hidden role="menu"></div>
-        <button id="programEditorTest" class="secondaryButton" type="button" hidden title="Runs the program once at the model's values, with its standard checks: its ports, its outputs, purity and its memory">Test</button>
-        <button id="programEditorCancel" class="secondaryButton" type="button" title="Close without applying">Cancel</button>
-        <button id="programEditorApply" class="applyButton" type="button" title="Apply to the model (Ctrl+S)">Apply</button>
-        <button id="programEditorMore" class="moreButton" type="button" aria-label="More" aria-haspopup="true" aria-expanded="false">⋯</button>
+        <button id="programEditorTest" class="secondaryButton" type="button" hidden title="Runs the program once at the model's values, with its standard checks: its ports, its outputs, purity and its memory" data-i18n="codeEditor.test" data-i18n-attr="title:codeEditor.testTitle">Test</button>
+        <button id="programEditorCancel" class="secondaryButton" type="button" title="Close without applying" data-i18n="common.cancel" data-i18n-attr="title:codeEditor.cancelTitle">Cancel</button>
+        <button id="programEditorApply" class="applyButton" type="button" title="Apply to the model (Ctrl+S)" data-i18n="codeEditor.apply" data-i18n-attr="title:codeEditor.applyTitle">Apply</button>
+        <button id="programEditorMore" class="moreButton" type="button" aria-label="More" data-i18n-attr="aria-label:codeEditor.more" aria-haspopup="true" aria-expanded="false">⋯</button>
         <div id="programEditorMenu" class="programEditorMenu" hidden>
-            <label><span>Colour theme</span><select id="programEditorTheme" aria-label="Editor colour theme"></select></label>
+            <label><span data-i18n="codeEditor.colourTheme">Colour theme</span><select id="programEditorTheme" aria-label="Editor colour theme" data-i18n-attr="aria-label:codeEditor.colourThemeLabel"></select></label>
             <div id="programEditorThemeColors" class="themeColors" hidden></div>
         </div>
     </div>
     <div id="programEditorFormatNotice" class="editorNotice" hidden>
         <span id="programEditorFormatNoticeText"></span>
-        <button id="programEditorNoticeConvert" class="linkButton" type="button">Convert to version 2 ›</button>
+        <button id="programEditorNoticeConvert" class="linkButton" type="button" data-i18n="codeEditor.convert">Convert to version 2 ›</button>
     </div>
     <div id="programEditorApplyFailure" class="editorNotice failure" hidden role="alert"></div>
     <div id="programEditorConvertPanel" class="editorConvertPanel" hidden>
         <p id="programEditorConvertSummary" class="convertSummary"></p>
         <ul id="programEditorConvertNotes" class="convertNotes"></ul>
         <div class="convertColumns">
-            <div><h3>As it is</h3><pre id="programEditorConvertBefore"></pre></div>
-            <div><h3 id="programEditorConvertAfterHeading">Converted</h3><pre id="programEditorConvertAfter"></pre></div>
+            <div><h3 data-i18n="codeEditor.asItIs">As it is</h3><pre id="programEditorConvertBefore"></pre></div>
+            <div><h3 id="programEditorConvertAfterHeading" data-i18n="codeEditor.converted">Converted</h3><pre id="programEditorConvertAfter"></pre></div>
         </div>
         <div class="convertActions">
-            <button id="programEditorConvertCancel" class="secondaryButton" type="button">Keep it as it is</button>
-            <button id="programEditorConvertAccept" class="applyButton" type="button">Use it</button>
+            <button id="programEditorConvertCancel" class="secondaryButton" type="button" data-i18n="codeEditor.keepAsItIs">Keep it as it is</button>
+            <button id="programEditorConvertAccept" class="applyButton" type="button" data-i18n="settings.useIt">Use it</button>
         </div>
     </div>
     <div class="programEditorBody">
         <div id="programEditorHost" class="programEditorHost"></div>
         <aside id="programEditorSide" class="programEditorSide" hidden>
-            <div id="programEditorSideResize" class="sideResize" title="Drag to resize"></div>
+            <div id="programEditorSideResize" class="sideResize" title="Drag to resize" data-i18n-attr="title:codeEditor.dragToResize"></div>
             <div class="sideTabs">
-                <button class="sideTab active" type="button" data-side-tab="ports">Ports</button>
-                <button class="sideTab" type="button" data-side-tab="test" hidden>Test</button>
+                <button class="sideTab active" type="button" data-side-tab="ports" data-i18n="codeEditor.ports">Ports</button>
+                <button class="sideTab" type="button" data-side-tab="test" hidden data-i18n="codeEditor.test">Test</button>
                 <span class="toolbarSpacer"></span>
-                <button id="programEditorFold" class="foldButton" type="button" title="Fold the panel away" aria-label="Fold the panel away">›</button>
+                <button id="programEditorFold" class="foldButton" type="button" title="Fold the panel away" aria-label="Fold the panel away" data-i18n-attr="title:codeEditor.fold;aria-label:codeEditor.fold">›</button>
             </div>
             <div id="programEditorPorts" class="portsPanel" data-side-panel="ports">
                 <p id="programEditorPortsNote" class="portsNote" hidden></p>
@@ -109,19 +111,19 @@ const markup = `
             </div>
             <div id="programEditorTestPanel" class="testPanel" data-side-panel="test" hidden>
                 <div id="programEditorObjectiveTest" class="objectiveTest" hidden>
-                    <p class="testHold">Test runs the objective once, on one trial: the model at its current values, for the tuning card's run length and step.</p>
-                    <button id="programEditorRunObjective" class="secondaryButton" type="button">Run once</button>
+                    <p class="testHold" data-i18n="codeEditor.objectiveTestHold">Test runs the objective once, on one trial: the model at its current values, for the tuning card's run length and step.</p>
+                    <button id="programEditorRunObjective" class="secondaryButton" type="button" data-i18n="codeEditor.runOnce">Run once</button>
                     <p id="programEditorObjectiveSummary" class="testSummary" role="status"></p>
                     <ul id="programEditorObjectiveProblems" class="testProblems"></ul>
                     <table id="programEditorObjectiveReports" class="objectiveReports" hidden></table>
                 </div>
-                <div class="testHead" data-test-part="program"><span>Inputs</span><small>from the model now, editable</small><button id="programEditorTestReset" class="linkButton" type="button" title="The model's values again">Reset</button></div>
+                <div class="testHead" data-test-part="program"><span data-i18n="codeEditor.inputs">Inputs</span><small data-i18n="codeEditor.inputsHint">from the model now, editable</small><button id="programEditorTestReset" class="linkButton" type="button" title="The model's values again" data-i18n="codeEditor.reset" data-i18n-attr="title:codeEditor.resetTitle">Reset</button></div>
                 <div id="programEditorTestInputs" class="testInputs" data-test-part="program"></div>
                 <div class="testControls" data-test-part="program">
-                    <button id="programEditorRunOnce" class="secondaryButton" type="button">Run once</button>
-                    <button id="programEditorStep" class="secondaryButton" type="button">Step</button>
-                    <input id="programEditorSteps" class="testSteps" type="number" min="1" max="10000" step="1" value="10" aria-label="Steps">
-                    <label class="testStepSize"><span>Δt</span><input id="programEditorStepSize" type="number" min="0" step="any" aria-label="Step size in seconds"><span>s</span></label>
+                    <button id="programEditorRunOnce" class="secondaryButton" type="button" data-i18n="codeEditor.runOnce">Run once</button>
+                    <button id="programEditorStep" class="secondaryButton" type="button" data-i18n="codeEditor.step">Step</button>
+                    <input id="programEditorSteps" class="testSteps" type="number" min="1" max="10000" step="1" value="10" aria-label="Steps" data-i18n-attr="aria-label:codeEditor.steps">
+                    <label class="testStepSize"><span>Δt</span><input id="programEditorStepSize" type="number" min="0" step="any" aria-label="Step size in seconds" data-i18n-attr="aria-label:codeEditor.stepSize"><span>s</span></label>
                 </div>
                 <p id="programEditorTestHold" class="testHold" data-test-part="program"></p>
                 <p id="programEditorTestSummary" class="testSummary" role="status" data-test-part="program"></p>
@@ -129,21 +131,21 @@ const markup = `
                 <ul id="programEditorTestProblems" class="testProblems" data-test-part="program"></ul>
                 <ul id="programEditorTestHints" class="testHints" data-test-part="program"></ul>
                 <div id="programEditorTestResults" class="testResults" hidden>
-                    <div class="testHead"><span>Results</span><button id="programEditorTestCopy" class="linkButton" type="button" title="Copy the table at full precision">Copy</button></div>
+                    <div class="testHead"><span data-i18n="codeEditor.results">Results</span><button id="programEditorTestCopy" class="linkButton" type="button" title="Copy the table at full precision" data-i18n="common.copy" data-i18n-attr="title:codeEditor.copyTitle">Copy</button></div>
                     <div class="testTableWrap"><table id="programEditorTestTable"></table></div>
-                    <div class="testPlot"><svg id="programEditorTestPlot" viewBox="0 0 240 48" preserveAspectRatio="none" aria-hidden="true"><path></path></svg><select id="programEditorTestPlotColumn" aria-label="The column the plot shows"></select></div>
+                    <div class="testPlot"><svg id="programEditorTestPlot" viewBox="0 0 240 48" preserveAspectRatio="none" aria-hidden="true"><path></path></svg><select id="programEditorTestPlotColumn" aria-label="The column the plot shows" data-i18n-attr="aria-label:codeEditor.plotColumn"></select></div>
                 </div>
             </div>
         </aside>
-        <button id="programEditorUnfold" class="unfoldButton" type="button" hidden title="Show the Ports panel">‹ Ports</button>
+        <button id="programEditorUnfold" class="unfoldButton" type="button" hidden title="Show the Ports panel" data-i18n="codeEditor.unfold" data-i18n-attr="title:codeEditor.unfoldTitle">‹ Ports</button>
     </div>
     <div id="programEditorLeave" class="programEditorLeave" hidden>
         <div class="leaveCard" role="alertdialog" aria-modal="true" aria-labelledby="programEditorLeaveQuestion">
             <p id="programEditorLeaveQuestion"></p>
             <div class="leaveActions">
-                <button id="programEditorLeaveKeep" class="secondaryButton" type="button">Keep editing</button>
-                <button id="programEditorLeaveDiscard" class="secondaryButton" type="button">Don’t apply</button>
-                <button id="programEditorLeaveApply" class="applyButton" type="button">Apply</button>
+                <button id="programEditorLeaveKeep" class="secondaryButton" type="button" data-i18n="codeEditor.keepEditing">Keep editing</button>
+                <button id="programEditorLeaveDiscard" class="secondaryButton" type="button" data-i18n="codeEditor.dontApply">Don’t apply</button>
+                <button id="programEditorLeaveApply" class="applyButton" type="button" data-i18n="codeEditor.apply">Apply</button>
             </div>
         </div>
     </div>`;
@@ -151,6 +153,7 @@ const markup = `
 export function createProgramEditor({ root, host, storage = globalThis.localStorage }) {
     root.classList.add('programEditor');
     root.innerHTML = markup;
+    translateTree(root);
     const $ = (selector) => root.querySelector(selector);
 
     const session = createEditorSession();
@@ -202,7 +205,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
 
     $('#programEditorTheme').replaceChildren(
         ...Object.entries(themePresets).map(([id, preset]) => new Option(preset.label, id)),
-        new Option('Custom…', 'custom'));
+        new Option(t('codeEditor.customTheme'), 'custom'));
     $('#programEditorTheme').value = activeThemeId;
     $('#programEditorThemeColors').replaceChildren(...[...customThemeFields, ...customTokenFields].map((field) => {
         const label = document.createElement('label');
@@ -326,7 +329,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
             item.dataset.group = row.group;
             if (row.line) {
                 item.dataset.line = String(row.line);
-                item.title = `Line ${row.line}`;
+                item.title = t('codeEditor.line', { line: String(row.line) });
             }
             const head = document.createElement('div');
             head.className = 'portHead';
@@ -344,7 +347,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
                 // An input's binding is chosen here: its "bound to" opens the choices.
                 const bound = bindable
                     ? Object.assign(document.createElement('button'), { type: 'button', className: `portBound portBindButton${row.bound ? '' : ' unbound'}${!row.bound && row.state === 'problem' ? ' missing' : ''}`,
-                        textContent: row.bound ?? 'not bound', title: `Choose what ${row.key} reads` })
+                        textContent: row.bound ?? t('codeEditor.notBound'), title: t('codeEditor.chooseReads', { key: row.key }) })
                     : Object.assign(document.createElement('span'), { className: 'portBound', textContent: boundText });
                 if (bindable) { bound.dataset.bindPort = row.key; bound.setAttribute('aria-expanded', String(pickerPort === row.key)); }
                 detail.append(bound, Object.assign(document.createElement('span'), { className: 'portValue', textContent: value }));
@@ -352,14 +355,14 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
             }
             if (row.note) item.append(Object.assign(document.createElement('div'), { className: 'portNote', textContent: row.note }));
             if (canBind && row.group === 'stale' && row.tag === 'IN') {
-                const remove = Object.assign(document.createElement('button'), { type: 'button', className: 'portUnbindButton linkButton', textContent: 'Remove this binding' });
+                const remove = Object.assign(document.createElement('button'), { type: 'button', className: 'portUnbindButton linkButton', textContent: t('codeEditor.removeBinding') });
                 remove.dataset.unbindPort = row.key;
                 item.append(remove);
             }
             if (bindable && pickerPort === row.key) item.append(portPicker(row));
             return item;
         }));
-        if (!rows.length && !portsNote) list.append(Object.assign(document.createElement('p'), { className: 'portsEmpty', textContent: 'The program declares no ports yet.' }));
+        if (!rows.length && !portsNote) list.append(Object.assign(document.createElement('p'), { className: 'portsEmpty', textContent: t('codeEditor.noPorts') }));
         list.querySelector('.portRow.selected')?.scrollIntoView({ block: 'nearest' });
     }
     // The choices for an input: what converts to its unit first, what does not listed but not offered (with the reason), and, when it is
@@ -368,7 +371,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         const picker = document.createElement('div');
         picker.className = 'portPicker';
         picker.setAttribute('role', 'listbox');
-        picker.setAttribute('aria-label', `What ${row.key} reads`);
+        picker.setAttribute('aria-label', t('codeEditor.whatReads', { key: row.key }));
         const option = (value, label, note, { enabled = true, current = false } = {}) => {
             const button = Object.assign(document.createElement('button'), { type: 'button', className: `portChoice${current ? ' current' : ''}`, disabled: !enabled });
             button.dataset.choice = value;
@@ -380,15 +383,15 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
             return button;
         };
         const choices = portBindingChoices(row.unit, portContext.candidates);
-        if (row.bound) picker.append(option('', 'Not bound', 'reads nothing'));
+        if (row.bound) picker.append(option('', t('codeEditor.notBoundChoice'), t('codeEditor.readsNothing')));
         picker.append(...choices.map((choice) => option(choice.value, `${choice.label}${choice.unit ? ` · ${choice.unit}` : ''}`, choice.note,
             { enabled: choice.compatible, current: choice.value === row.choice })));
-        if (!choices.length) picker.append(Object.assign(document.createElement('p'), { className: 'portsEmpty', textContent: 'Nothing in the model to bind it to.' }));
+        if (!choices.length) picker.append(Object.assign(document.createElement('p'), { className: 'portsEmpty', textContent: t('codeEditor.nothingToBind') }));
         return picker;
     }
     async function bindPort(key, value) {
         pickerPort = null;
-        bindingNote = 'Binding…';
+        bindingNote = t('codeEditor.binding');
         renderPorts();
         let answer;
         try { answer = await host.bind(key, value, target); } catch (error) { answer = { applied: false, error: error?.message ?? String(error) }; }
@@ -397,7 +400,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
             if (answer.checkInputs) context = { ...context, checkInputs: answer.checkInputs };
             bindingNote = '';
         } else {
-            bindingNote = `Not bound: ${answer?.error ?? 'the project did not take it.'}`;
+            bindingNote = `${t('codeEditor.notBoundBecause')} ${answer?.error ?? t('codeEditor.projectRefused')}`;
         }
         renderPorts();
     }
@@ -436,7 +439,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
             description = null;
             portsStale = false;
             portsNote = programSourceVersion(kind, source) === 1
-                ? 'Older program format: its bindings only. Convert to version 2 to see its ports with their units, its memory and its clock.'
+                ? t('codeEditor.olderFormatPorts')
                 : '';
             renderPorts();
             return;
@@ -451,7 +454,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         if (!answer) {
             // Until the engine answers, the ports as the code declares them.
             if (!lastGoodDescription) { description = sourcePorts(kind, source); portsNote = ''; renderPorts(); }
-            try { answer = await host.describe(source, kind, inputs); } catch (error) { answer = { available: false, reason: `The ports could not be read: ${error?.message ?? error}` }; }
+            try { answer = await host.describe(source, kind, inputs); } catch (error) { answer = { available: false, reason: `${t('codeEditor.portsUnread')} ${error?.message ?? error}` }; }
             if (answer?.available && (answer.ok || answer.problems?.length)) {
                 describeCache.set(cacheKey, answer);
                 while (describeCache.size > 16) describeCache.delete(describeCache.keys().next().value);
@@ -462,7 +465,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
             // No engine to read it here: its ports as the code declares them, without its memory and clock.
             description = sourcePorts(kind, source);
             portsStale = false;
-            portsNote = `${answer?.reason ?? 'The simulation engine is not available here.'} Its ports are read from the code as written.`;
+            portsNote = `${answer?.reason ?? t('codeEditor.noEngineHere')} ${t('codeEditor.portsFromCode')}`;
         } else if (answer.ok) {
             description = answer;
             lastGoodDescription = answer;
@@ -473,10 +476,10 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
             description = null;
             portsStale = true;
             const first = answer.problems?.[0];
-            const problem = first ? `${first.message}${first.line ? ` (line ${first.line})` : ''}` : 'it does not load';
+            const problem = first ? `${first.message}${first.line ? ` (${t('codeEditor.lineLower', { line: String(first.line) })})` : ''}` : t('codeEditor.doesNotLoad');
             portsNote = lastGoodDescription
-                ? `The program does not load as it is, so these are its ports as they last were. ${problem}`
-                : `The program does not load as it is: ${problem}`;
+                ? `${t('codeEditor.doesNotLoadLast')} ${problem}`
+                : `${t('codeEditor.doesNotLoadAsIs')} ${problem}`;
         }
         renderPorts();
         if (revealPortOnDescription && description) {
@@ -492,10 +495,10 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         const button = $('#programEditorApply');
         button.disabled = state === 'clean' || state === 'applying';
         button.classList.toggle('applyFailed', state === 'failed');
-        button.textContent = state === 'applying' ? 'Applying…' : state === 'failed' ? 'Apply failed' : 'Apply';
-        button.title = state === 'failed' ? session.failure : 'Apply to the model (Ctrl+S)';
+        button.textContent = state === 'applying' ? t('codeEditor.applying') : state === 'failed' ? t('codeEditor.applyFailed') : t('codeEditor.apply');
+        button.title = state === 'failed' ? session.failure : t('codeEditor.applyTitle');
         $('#programEditorApplyFailure').hidden = state !== 'failed';
-        $('#programEditorApplyFailure').textContent = state === 'failed' ? `Not applied: ${session.failure}` : '';
+        $('#programEditorApplyFailure').textContent = state === 'failed' ? `${t('codeEditor.notApplied')} ${session.failure}` : '';
         root.dataset.applyState = state;
         if (session.dirty !== lastDirty) {
             lastDirty = session.dirty;
@@ -508,7 +511,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         if (source === null) return session.applyState !== 'failed';
         refreshApplyState();
         let result;
-        try { result = await host.apply(source, target); } catch (error) { result = { applied: false, error: error?.message ?? 'The apply request failed.' }; }
+        try { result = await host.apply(source, target); } catch (error) { result = { applied: false, error: error?.message ?? t('codeEditor.applyRequestFailed') }; }
         session.finishApply(result);
         refreshApplyState();
         return Boolean(result?.applied);
@@ -588,7 +591,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         const source = editorView.state.doc.toString();
         const sequence = ++validationSequence;
         let result;
-        try { result = await host.validate(source, kind); } catch (error) { result = { valid: null, message: `Could not check: ${error?.message ?? error}` }; }
+        try { result = await host.validate(source, kind); } catch (error) { result = { valid: null, message: `${t('codeEditor.couldNotCheck')} ${error?.message ?? error}` }; }
         // A newer keystroke or check superseded this request: what is drawn stays.
         if (sequence !== validationSequence || result?.superseded) return lastMarks.doc === editorView.state.doc ? lastMarks.marks : [];
         const lineCount = editorView.state.doc.lines;
@@ -600,10 +603,10 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         const fromTest = [
             ...(testResult.source === source ? testDiagnostics : [])
                 .filter((problem) => problem.line >= 1 && problem.line <= lineCount)
-                .map((problem) => ({ ...wholeLine(problem.line), severity: 'error', message: `Test: ${problem.message}` })),
+                .map((problem) => ({ ...wholeLine(problem.line), severity: 'error', message: `${t('codeEditor.fromTest')} ${problem.message}` })),
             ...(context.program ? portProblems : [])
                 .filter((problem) => problem.line >= 1 && problem.line <= lineCount)
-                .map((problem) => ({ ...wholeLine(problem.line), severity: 'warning', message: `In the model: ${problem.message}` }))
+                .map((problem) => ({ ...wholeLine(problem.line), severity: 'warning', message: `${t('codeEditor.inTheModel')} ${problem.message}` }))
         ];
         if (result?.valid === null || result?.valid === undefined) {
             diagnostics = [];
@@ -613,11 +616,11 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
             return fromTest;
         }
         diagnostics = result.diagnostics ?? [];
-        lintResult = { source, problems: result.valid ? [] : (diagnostics.length ? diagnostics.filter((diagnostic) => diagnostic.severity !== 'info' && diagnostic.severity !== 'warning') : [{ line: null, message: 'The program has a problem.' }]).map((diagnostic) => ({ line: diagnostic.line ?? null, message: diagnostic.message })) };
+        lintResult = { source, problems: result.valid ? [] : (diagnostics.length ? diagnostics.filter((diagnostic) => diagnostic.severity !== 'info' && diagnostic.severity !== 'warning') : [{ line: null, message: t('codeEditor.hasProblem') }]).map((diagnostic) => ({ line: diagnostic.line ?? null, message: diagnostic.message })) };
         reportStatus();
         // Hints (an input never read) are underlined but are not problems.
         const counted = diagnostics.filter((diagnostic) => diagnostic.severity !== 'info').length || (result.valid ? 0 : 1);
-        showProblemCount(counted ? problemCountText(counted) : 'No problems', !result.valid ? 'invalid' : counted ? 'warning' : 'valid');
+        showProblemCount(counted ? problemCountText(counted) : problemCountText(0), !result.valid ? 'invalid' : counted ? 'warning' : 'valid');
         const marks = [...diagnostics
             .filter((diagnostic) => diagnostic.line >= 1 && diagnostic.line <= lineCount)
             .map((diagnostic) => {
@@ -648,7 +651,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
     function renderObjectivePorts() {
         const note = $('#programEditorPortsNote');
         note.hidden = false;
-        note.textContent = 'Its keys, bound in the tuning card: a state or measured column is read as run.series(key), a tuned parameter as run.value(key).';
+        note.textContent = t('codeEditor.objectiveKeysNote');
         $('#programEditorPortsList').classList.remove('stale');
         $('#programEditorPortsList').replaceChildren(...context.objectivePorts.map((port) => {
             const item = document.createElement('div');
@@ -661,13 +664,13 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
                 Object.assign(document.createElement('span'), { className: 'portUnit', textContent: port.kindWord }));
             const detail = document.createElement('div');
             detail.className = 'portDetail';
-            detail.append(Object.assign(document.createElement('span'), { className: 'portBound', textContent: port.bound ?? 'not bound' }),
+            detail.append(Object.assign(document.createElement('span'), { className: 'portBound', textContent: port.bound ?? t('codeEditor.notBound') }),
                 Object.assign(document.createElement('span'), { className: 'portValue', textContent: `${port.reads}("${port.key}")` }));
             item.append(head, detail);
-            if (!port.bound) item.append(Object.assign(document.createElement('div'), { className: 'portNote', textContent: 'Bind it in the tuning card.' }));
+            if (!port.bound) item.append(Object.assign(document.createElement('div'), { className: 'portNote', textContent: t('codeEditor.bindInTuning') }));
             return item;
         }));
-        if (!context.objectivePorts.length) $('#programEditorPortsList').append(Object.assign(document.createElement('p'), { className: 'portsEmpty', textContent: 'No keys yet: add them in the tuning card.' }));
+        if (!context.objectivePorts.length) $('#programEditorPortsList').append(Object.assign(document.createElement('p'), { className: 'portsEmpty', textContent: t('codeEditor.noKeys') }));
     }
 
     // ---- The program's format, and Convert -----------------------------------------------------------------------------------------
@@ -675,7 +678,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         const source = session.source;
         const version = context.program ? programSourceVersion(kind, source) : 2;
         const older = context.program && version === 1;
-        $('#programEditorFormat').textContent = context.objective ? `${formatLabel(kind, 2, false)} · objective` : formatLabel(kind, version, context.program);
+        $('#programEditorFormat').textContent = context.objective ? `${formatLabel(kind, 2, false)} · ${t('codeEditor.objective')}` : formatLabel(kind, version, context.program);
         $('#programEditorConvert').hidden = !older;
         $('#programEditorFormatNotice').hidden = !older;
         $('#programEditorFormatNoticeText').textContent = older ? olderFormatNotice : '';
@@ -706,9 +709,9 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         showReplacement({
             source: converted.source,
             summary: converted.complete
-                ? 'The converted program is complete: it takes part in every stage of every method. Use it, then Apply to save it in the model.'
-                : 'Converted as far as its ports. It is not finished: each place that needs a decision is marked in the code. Until it compiles, the model cannot run.',
-            notes: converted.notes, afterHeading: 'Converted', acceptLabel: 'Use the converted program'
+                ? t('codeEditor.convertedComplete')
+                : t('codeEditor.convertedPartly'),
+            notes: converted.notes, afterHeading: t('codeEditor.converted'), acceptLabel: t('codeEditor.useConverted')
         });
     }
     $('#programEditorConvert').addEventListener('click', showConversion);
@@ -738,7 +741,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         menu.replaceChildren(...['Blank', 'Examples'].flatMap((group) => {
             const items = choices.filter((choice) => choice.group === group);
             if (!items.length) return [];
-            return [Object.assign(document.createElement('h4'), { textContent: group }), ...items.map((choice) => {
+            return [Object.assign(document.createElement('h4'), { textContent: t(group === 'Blank' ? 'codeEditor.blank' : 'codeEditor.examples') }), ...items.map((choice) => {
                 const item = Object.assign(document.createElement('button'), { type: 'button', className: 'templateChoice' });
                 // Its own attribute: the page around the web edition's panel has the component library's data-template-id.
                 item.dataset.programTemplate = choice.id;
@@ -772,8 +775,8 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         }
         showReplacement({
             source: choice.source,
-            summary: `${choice.label}${choice.group === 'Examples' ? ', a worked example' : ''} in place of the program as it is. Undo takes it back; Apply saves it in the model.`,
-            afterHeading: choice.label, acceptLabel: `Use ${choice.group === 'Examples' ? 'the example' : 'the template'}`
+            summary: t(choice.group === 'Examples' ? 'codeEditor.replaceWithExample' : 'codeEditor.replaceWithTemplate', { name: choice.label }),
+            afterHeading: choice.label, acceptLabel: t(choice.group === 'Examples' ? 'codeEditor.useExample' : 'codeEditor.useTemplate')
         });
     });
 
@@ -818,13 +821,13 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         };
         container.replaceChildren(
             ...rows.map((row) => field(row.key, row.key, row.unit, row.key in testValues ? testValues[row.key] : row.value,
-                row.fromModel ? 'Its value in the model now' : 'Not bound: its default')),
-            field('__time', 't', 's', testTime, 'The time Test starts at'));
+                row.fromModel ? t('codeEditor.valueInModel') : t('codeEditor.notBoundDefault'))),
+            field('__time', 't', 's', testTime, t('codeEditor.startTime')));
         if (!stepSizeTouched) $('#programEditorStepSize').value = String(defaultStepSize());
         const clock = clockOf();
         $('#programEditorTestHold').textContent = clock
-            ? `Inputs held where they are; Step advances at the clock's period${clock.period ? ` (${formatCell(clock.period)} s)` : ''} unless Δt says otherwise.`
-            : 'Inputs held where they are; Step advances by Δt, the model\'s step unless changed.';
+            ? (clock.period ? t('codeEditor.holdClockPeriod', { period: formatCell(clock.period) }) : t('codeEditor.holdClock'))
+            : t('codeEditor.holdStep');
     }
     $('#programEditorTestInputs').addEventListener('input', (event) => {
         const key = event.target.dataset.testInput;
@@ -871,8 +874,8 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
     // Copying the table, by the button or from the table itself, copies every digit.
     $('#programEditorTestCopy').addEventListener('click', async () => {
         const text = $('#programEditorTestTable').dataset.text ?? '';
-        try { await navigator.clipboard.writeText(text); $('#programEditorTestCopy').textContent = 'Copied'; } catch { $('#programEditorTestCopy').textContent = 'Copy failed'; }
-        setTimeout(() => { $('#programEditorTestCopy').textContent = 'Copy'; }, 1500);
+        try { await navigator.clipboard.writeText(text); $('#programEditorTestCopy').textContent = t('codeEditor.copied'); } catch { $('#programEditorTestCopy').textContent = t('codeEditor.copyFailed'); }
+        setTimeout(() => { $('#programEditorTestCopy').textContent = t('common.copy'); }, 1500);
     });
     $('#programEditorTestTable').addEventListener('copy', (event) => {
         event.clipboardData?.setData('text/plain', $('#programEditorTestTable').dataset.text ?? '');
@@ -890,24 +893,24 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         const buttons = [$('#programEditorTest'), $('#programEditorRunObjective')];
         buttons.forEach((button) => { button.disabled = true; });
         summary.className = 'testSummary';
-        summary.textContent = kind === 'cpp' ? 'Compiling the objective and running one trial…' : 'Running one trial…';
+        summary.textContent = t(kind === 'cpp' ? 'codeEditor.compilingTrial' : 'codeEditor.runningTrial');
         $('#programEditorObjectiveProblems').replaceChildren();
         $('#programEditorObjectiveReports').hidden = true;
         let answer;
-        try { answer = await host.testObjective(source, target); } catch (error) { answer = { available: false, reason: `Test could not run: ${error?.message ?? error}` }; }
+        try { answer = await host.testObjective(source, target); } catch (error) { answer = { available: false, reason: `${t('codeEditor.testCouldNotRun')} ${error?.message ?? error}` }; }
         finally { buttons.forEach((button) => { button.disabled = false; }); }
         if (!answer?.available) {
             summary.className = 'testSummary failed';
-            summary.textContent = answer?.reason ?? 'The objective cannot be tested here.';
+            summary.textContent = answer?.reason ?? t('codeEditor.objectiveUntestable');
             return;
         }
         if (!answer.ok) {
             summary.className = 'testSummary failed';
-            summary.textContent = 'The objective failed on the trial.';
+            summary.textContent = t('codeEditor.objectiveFailed');
             const item = document.createElement('li');
-            item.append(document.createTextNode(`✗ ${answer.message || 'It gave no number.'}`));
+            item.append(document.createTextNode(`✗ ${answer.message || t('codeEditor.noNumber')}`));
             if (answer.line) {
-                const link = Object.assign(document.createElement('button'), { type: 'button', className: 'linkButton testLineLink', textContent: `line ${answer.line} ›` });
+                const link = Object.assign(document.createElement('button'), { type: 'button', className: 'linkButton testLineLink', textContent: `${t('codeEditor.lineLower', { line: String(answer.line) })} ›` });
                 link.dataset.line = String(answer.line);
                 item.append(document.createTextNode(' '), link);
             }
@@ -918,7 +921,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
             return;
         }
         summary.className = 'testSummary passed';
-        summary.textContent = `Objective: ${formatCell(answer.value)}`;
+        summary.textContent = t('codeEditor.objectiveValue', { value: formatCell(answer.value) });
         const reports = answer.reports ?? [];
         const table = $('#programEditorObjectiveReports');
         table.hidden = !reports.length;
@@ -951,7 +954,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         const stepSize = stepSizeTouched || !clocked ? (Number.isFinite(typed) && typed > 0 ? typed : defaultStepSize()) : 0;
         const buttons = [$('#programEditorTest'), $('#programEditorRunOnce'), $('#programEditorStep')];
         buttons.forEach((button) => { button.disabled = true; });
-        $('#programEditorTestSummary').textContent = steps ? `Stepping ${steps} times…` : 'Running once…';
+        $('#programEditorTestSummary').textContent = steps ? t('codeEditor.stepping', { count: steps }) : t('codeEditor.runningOnce');
         $('#programEditorTestSummary').className = 'testSummary';
         $('#programEditorTestChecks').replaceChildren();
         $('#programEditorTestProblems').replaceChildren();
@@ -961,28 +964,28 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         try {
             answer = await host.test(source, kind, { inputs, time: testTime, steps, stepSize });
         } catch (error) {
-            answer = { available: false, reason: `Test could not run: ${error?.message ?? error}` };
+            answer = { available: false, reason: `${t('codeEditor.testCouldNotRun')} ${error?.message ?? error}` };
         } finally {
             buttons.forEach((button) => { button.disabled = false; });
         }
         if (!answer?.available) {
-            $('#programEditorTestSummary').textContent = answer?.reason ?? 'The simulation engine is not available, so the program cannot be tested here.';
+            $('#programEditorTestSummary').textContent = answer?.reason ?? t('codeEditor.untestable');
             $('#programEditorTestSummary').className = 'testSummary failed';
             return;
         }
         const summary = testSummary(answer);
-        const name = answer.program || 'The program';
-        $('#programEditorTestSummary').textContent = summary.passed ? `${name}: passed.` : `${name}: ${problemCountText(summary.problems.length || 1)}.`;
+        const name = answer.program || t('codeEditor.theProgram');
+        $('#programEditorTestSummary').textContent = summary.passed ? t('codeEditor.passed', { name }) : `${name}: ${problemCountText(summary.problems.length || 1)}.`;
         $('#programEditorTestSummary').className = `testSummary ${summary.passed ? 'passed' : 'failed'}`;
         $('#programEditorTestChecks').replaceChildren(...summary.checks.map((check) => Object.assign(document.createElement('li'), {
             className: check.passed ? 'passed' : 'failed', textContent: `${check.passed ? '✓' : '✗'} ${check.label}`
         })));
         $('#programEditorTestProblems').replaceChildren(...summary.problems.map((problem) => {
             const item = document.createElement('li');
-            const where = problem.step !== null ? ` at step ${problem.step}` : '';
+            const where = problem.step !== null ? ` ${t('codeEditor.atStep', { step: String(problem.step) })}` : '';
             item.append(document.createTextNode(`✗ ${problem.message}${where}`));
             if (problem.line) {
-                const link = Object.assign(document.createElement('button'), { type: 'button', className: 'linkButton testLineLink', textContent: `line ${problem.line} ›` });
+                const link = Object.assign(document.createElement('button'), { type: 'button', className: 'linkButton testLineLink', textContent: `${t('codeEditor.lineLower', { line: String(problem.line) })} ›` });
                 link.dataset.line = String(problem.line);
                 item.append(document.createTextNode(' '), link);
             }
@@ -990,7 +993,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         }));
         lastTrace = answer.trace ?? null;
         renderTestTable();
-        testResult = { source, ok: summary.passed, problems: summary.problems.length ? summary.problems.map(({ line, message }) => ({ line, message })) : (summary.passed ? [] : [{ line: null, message: 'Test found a problem.' }]) };
+        testResult = { source, ok: summary.passed, problems: summary.problems.length ? summary.problems.map(({ line, message }) => ({ line, message })) : (summary.passed ? [] : [{ line: null, message: t('codeEditor.testFoundProblem') }]) };
         // The same problems, underlined in the code.
         testDiagnostics = summary.problems.filter((problem) => problem.line);
         relint();
@@ -1008,7 +1011,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         const hints = $('#programEditorTestHints');
         const keys = Object.keys(inputs).slice(0, 12);
         if (!keys.length) { hints.replaceChildren(); return; }
-        hints.replaceChildren(Object.assign(document.createElement('li'), { className: 'pending', textContent: 'Checking which inputs move the outputs…' }));
+        hints.replaceChildren(Object.assign(document.createElement('li'), { className: 'pending', textContent: t('codeEditor.checkingInputs') }));
         const baseline = trace.rows.slice(0, steps + 1);
         const still = [];
         for (const key of keys) {
@@ -1018,7 +1021,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
             if (answer?.available && answer.ok && outputsUnmoved(baseline, answer.trace?.rows)) still.push(key);
         }
         hints.replaceChildren(...still.map((key) => Object.assign(document.createElement('li'), {
-            textContent: `Hint: ‘${key}’ moves no output over these steps. It may be read only in some cases, or not at all.`
+            textContent: t('codeEditor.stillInput', { key })
         })));
     }
     $('#programEditorTestProblems').addEventListener('click', (event) => {
@@ -1136,7 +1139,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         session.load(payload.source ?? '');
         programKind = payload.programKind === 'node' ? 'node' : 'relationship';
         blankTemplates = Array.isArray(payload.blankTemplates) ? payload.blankTemplates
-            : payload.templateSource ? [{ id: 'blank', label: 'Blank', description: 'From the program\'s bindings', source: payload.templateSource }] : [];
+            : payload.templateSource ? [{ id: 'blank', label: t('codeEditor.blank'), description: t('codeEditor.fromBindings'), source: payload.templateSource }] : [];
         $('#programEditorTemplates').hidden = !context.program && !blankTemplates.length;
         showTemplateMenu(false);
         lintResult = { source: null, problems: [] };
@@ -1154,7 +1157,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         $('#programEditorTestChecks').replaceChildren();
         $('#programEditorTestProblems').replaceChildren();
         diagnostics = [];
-        showProblemCount('Checking…', 'unknown');
+        showProblemCount(t('codeEditor.checking'), 'unknown');
         host.setTitle(programEditorTitle(title));
         createView(session.source);
         refreshApplyState();

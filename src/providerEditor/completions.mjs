@@ -6,22 +6,23 @@
 // completions and tooltips, and a unit test reads them.
 
 import { programSdkNames } from '../programSdkNames.mjs';
+import { t } from '../i18n.mjs';
 
 export const programDocsUrl = 'https://github.com/zenineasa/Konjugate/blob/master/docs/programs.md';
 
 // Snippets, never inserted on their own: ${name} fields the person tabs through (CodeMirror's snippet syntax).
 export const programSnippets = {
     python: [
-        { label: 'memory with advance()', detail: 'a value remembered between steps', template: '${total} = Memory(${0.0})\n\ndef advance(self, step, x, m):\n\tm.${total} = x.${total} + ${step.size}' },
-        { label: 'clock', detail: 'advance() every period', template: 'clock = Clock(${0.01})' },
-        { label: 'OutOfDomain for a lookup', detail: 'refuse inputs outside a table', template: 'if not (${0.0} <= x.${input} <= ${1.0}):\n\traise OutOfDomain(f"${input} = {x.${input}} is outside the table")' },
-        { label: 'jacobian()', detail: 'the derivatives of the outputs', template: 'def jacobian(self, t, x):\n\treturn {("${output}", "${input}"): ${1.0}}' }
+        { label: 'memory with advance()', detail: t('codeEditor.snippet.memory'), template: '${total} = Memory(${0.0})\n\ndef advance(self, step, x, m):\n\tm.${total} = x.${total} + ${step.size}' },
+        { label: 'clock', detail: t('codeEditor.snippet.clock'), template: 'clock = Clock(${0.01})' },
+        { label: 'OutOfDomain for a lookup', detail: t('codeEditor.snippet.outOfDomain'), template: 'if not (${0.0} <= x.${input} <= ${1.0}):\n\traise OutOfDomain(f"${input} = {x.${input}} is outside the table")' },
+        { label: 'jacobian()', detail: t('codeEditor.snippet.jacobian'), template: 'def jacobian(self, t, x):\n\treturn {("${output}", "${input}"): ${1.0}}' }
     ],
     cpp: [
-        { label: 'memory with advance()', detail: 'a value remembered between steps', template: 'k::Memory<double> ${total}{this, "${total}", ${0.0}};\n\nvoid advance(const k::Step& step, const k::Inputs& x, k::MemoryWriter& m) const override {\n\tm[${total}] = x[${total}] + ${step.size};\n}' },
-        { label: 'clock', detail: 'advance() every period', template: 'k::Clock clock{this, ${0.01}};' },
-        { label: 'OutOfDomain for a lookup', detail: 'refuse inputs outside a table', template: 'if (x[${input}] < ${0.0} || x[${input}] > ${1.0}) throw k::OutOfDomain("${input} is outside the table");' },
-        { label: 'jacobian()', detail: 'the derivatives of the outputs', template: 'void jacobian(double t, const k::Inputs& x, k::Jacobian& J) const override {\n\tJ(${output}, ${input}) = ${1.0};\n}' }
+        { label: 'memory with advance()', detail: t('codeEditor.snippet.memory'), template: 'k::Memory<double> ${total}{this, "${total}", ${0.0}};\n\nvoid advance(const k::Step& step, const k::Inputs& x, k::MemoryWriter& m) const override {\n\tm[${total}] = x[${total}] + ${step.size};\n}' },
+        { label: 'clock', detail: t('codeEditor.snippet.clock'), template: 'k::Clock clock{this, ${0.01}};' },
+        { label: 'OutOfDomain for a lookup', detail: t('codeEditor.snippet.outOfDomain'), template: 'if (x[${input}] < ${0.0} || x[${input}] > ${1.0}) throw k::OutOfDomain("${input} is outside the table");' },
+        { label: 'jacobian()', detail: t('codeEditor.snippet.jacobian'), template: 'void jacobian(double t, const k::Inputs& x, k::Jacobian& J) const override {\n\tJ(${output}, ${input}) = ${1.0};\n}' }
     ]
 };
 
@@ -29,7 +30,7 @@ export const programSnippets = {
 export function portDetail(port, binding) {
     const parts = [];
     if (port.unit) parts.push(port.unit);
-    if (port.group !== 'memory' && port.group !== 'output') parts.push(binding?.label ? binding.label : 'not bound');
+    if (port.group !== 'memory' && port.group !== 'output') parts.push(binding?.label ? binding.label : t('codeEditor.notBound'));
     if (binding?.value !== null && binding?.value !== undefined && Number.isFinite(Number(binding.value))) parts.push(`= ${Number(Number(binding.value).toPrecision(6))}`);
     return parts.join(' · ');
 }
@@ -60,7 +61,7 @@ export function programCompletions({ kind, before, declared = {}, bindings = {},
         info: port.group === 'memory' ? `Memory ${port.key}` : `${port.group === 'output' ? 'Output' : port.group[0].toUpperCase() + port.group.slice(1)} ${port.key}`
     });
     const sdk = (programSdkNames[kind === 'python' ? 'python' : 'cpp'] ?? []).map((entry) => ({
-        label: entry.name, type: entry.kind === 'function' ? 'function' : 'class', detail: 'program SDK', info: entry.doc
+        label: entry.name, type: entry.kind === 'function' ? 'function' : 'class', detail: t('codeEditor.programSdk'), info: entry.doc
     }));
     let options;
     switch (context.what) {
@@ -92,11 +93,11 @@ export function programHover({ kind, name, before = '', declared = {}, bindings 
     const entry = throughSdk ? programSdkNames[language].find((candidate) => candidate.name === name) : null;
     if (entry && (!port || language === 'cpp')) {
         return { title: language === 'cpp' ? `k::${entry.name}` : entry.name, text: entry.doc, link: `${programDocsUrl}${entry.section ? `#${entry.section}` : ''}`,
-            linkText: 'Writing a program ›' };
+            linkText: t('codeEditor.writingAProgram') };
     }
     if (port) {
         const kindWord = port.group === 'memory' ? 'Memory' : port.group === 'output' ? 'Output' : port.group[0].toUpperCase() + port.group.slice(1);
-        return { title: `${kindWord} ${port.key}`, text: portDetail(port, bindings[port.key]) || 'no unit', link: null, linkText: null };
+        return { title: `${kindWord} ${port.key}`, text: portDetail(port, bindings[port.key]) || t('codeEditor.noUnit'), link: null, linkText: null };
     }
     return null;
 }

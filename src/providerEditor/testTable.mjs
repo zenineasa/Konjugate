@@ -4,7 +4,10 @@
 // passed, its problems with their lines, and the engine's trace (testProgram) as a table and a small plot. Pure: the Test panel draws
 // these, and a unit test reads them.
 
-const checkLabels = { ports: 'ports', outputs: 'outputs', purity: 'purity', memory: 'memory round trip', jacobian: 'Jacobian against differences' };
+import { t } from '../i18n.mjs';
+
+// The language is set before this module loads (startLanguage.mjs), so these are in it.
+const checkLabels = Object.fromEntries(['ports', 'outputs', 'purity', 'memory', 'jacobian'].map((name) => [name, t(`codeEditor.check.${name}`)]));
 
 // The inputs Test runs at: every input, parameter and constant the program declares, each at its value in the model now, else its
 // default, else 0. declared: [{ key, kind, unit, default }] (the engine's description, or the source's). modelValues: { key: value }.

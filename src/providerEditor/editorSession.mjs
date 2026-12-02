@@ -4,6 +4,8 @@
 // page so both hosts share them and a unit test can drive them. The source is "unsaved" while it differs from what was last loaded or
 // applied: typing and then undoing back to it leaves nothing to save.
 
+import { t } from '../i18n.mjs';
+
 export function createEditorSession() {
     let savedSource = '';
     let currentSource = '';
@@ -45,7 +47,7 @@ export function createEditorSession() {
                 savedSource = applied ?? savedSource;
                 failure = '';
             } else {
-                failure = result?.error || 'The project did not take the change.';
+                failure = result?.error || t('codeEditor.projectRefusedChange');
             }
             return Boolean(result?.applied);
         },
@@ -75,13 +77,13 @@ export async function confirmLeave(session, { ask, apply }) {
 // "Heater · Program": what the window and panel are called.
 export function programEditorTitle(title) {
     const name = String(title ?? '').trim();
-    return name ? `${name} · Program` : 'Program';
+    return name ? t('codeEditor.windowTitleNamed', { name }) : t('codeEditor.windowTitle');
 }
 
 // "Apply your changes to Heater's program?"
 export function leaveQuestion(title) {
     const name = String(title ?? '').trim();
-    return name ? `Apply your changes to ${name}’s program?` : 'Apply your changes to the program?';
+    return name ? t('codeEditor.leaveQuestionNamed', { name }) : t('codeEditor.leaveQuestion');
 }
 
 // Two targets name the same program (the same relationship, node, part or objective).
@@ -105,11 +107,10 @@ export function portDeclarationLine(source, port) {
 export function formatLabel(kind, version, program = true) {
     const language = kind === 'python' ? 'Python' : 'C++';
     if (!program) return language;
-    return version === 1 ? `${language} · older format` : `${language} · version 2`;
+    return t(version === 1 ? 'codeEditor.olderFormat' : 'codeEditor.version2', { language });
 }
 
 // The one problem count: "No problems", "1 problem", "3 problems".
 export function problemCountText(count) {
-    if (!count) return 'No problems';
-    return `${count} ${count === 1 ? 'problem' : 'problems'}`;
+    return t('codeEditor.problems', { count: count || 0 });
 }

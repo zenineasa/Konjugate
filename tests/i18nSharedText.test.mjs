@@ -21,3 +21,21 @@ test('each sign-in description in the catalog is the provider\'s own', async () 
 test('the note on reasoning\'s cost in the catalog is the one src/suggestedLocalModels.mjs keeps', () => {
     assert.equal(english['settings.assistant.reasoningCost'], reasoningCostNote);
 });
+
+test('the code editor\'s markup says in English what its keys say', async () => {
+    const source = await readFile(new URL('../src/providerEditor/editorCore.mjs', import.meta.url), 'utf8');
+    const markup = source.slice(source.indexOf('const markup = `'), source.indexOf('`;', source.indexOf('const markup = `')));
+    const tags = [...markup.matchAll(/<([a-z0-9]+)\b([^>]*)>([^<]*)/g)];
+    let checked = 0;
+    for (const [, , attributes, text] of tags) {
+        const key = /\bdata-i18n="([^"]+)"/.exec(attributes)?.[1];
+        if (key) { assert.equal(text, english[key], `${key}'s English is not the markup's.`); checked++; }
+        for (const pair of (/\bdata-i18n-attr="([^"]+)"/.exec(attributes)?.[1] ?? '').split(';').filter(Boolean)) {
+            const [name, attributeKey] = pair.split(':');
+            const written = new RegExp(`\\b${name}="([^"]*)"`).exec(attributes)?.[1];
+            assert.equal(written?.replaceAll('&#39;', '\''), english[attributeKey], `${attributeKey}'s English is not the markup's ${name}.`);
+            checked++;
+        }
+    }
+    assert.ok(checked > 30, 'The markup is marked for translation.');
+});

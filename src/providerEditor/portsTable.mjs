@@ -12,16 +12,17 @@
 //   outputs:  [{ key, label, unit, rate }]    where each output goes; rate true for a Rate state (which takes unit/s)
 
 import { inputPortConversion, outputPortConversion } from '../programPortUnits.mjs';
+import { t } from '../i18n.mjs';
 
 const tags = { input: 'IN', parameter: 'PAR', constant: 'CONST' };
 
 const conversionNote = (conversion) => (conversion.error
-    ? { note: `Units do not match: ${conversion.error}`, state: 'problem' }
+    ? { note: `${t('codeEditor.unitsMismatch')} ${conversion.error}`, state: 'problem' }
     : { note: conversion.text ?? '', state: 'ok' });
 
 // The words of a run that finds an input bound to nothing and with no default.
 export function unboundInputSentence(key) {
-    return `Input ‘${key}’ is not bound to anything and has no default.`;
+    return t('codeEditor.unboundInput', { key });
 }
 
 export function portsTable(description, context = {}) {
@@ -32,11 +33,11 @@ export function portsTable(description, context = {}) {
         // Without a description (an older program, or no engine to read it): its bindings, by key, and nothing it cannot know.
         for (const binding of bindings) {
             rows.push({ group: 'input', tag: 'IN', key: binding.key, unit: '', bound: binding.label || null, value: binding.value ?? null,
-                note: binding.label ? '' : 'not bound', state: binding.label ? 'ok' : 'problem', line: null });
+                note: binding.label ? '' : t('codeEditor.notBound'), state: binding.label ? 'ok' : 'problem', line: null });
         }
         for (const output of outputs) {
             rows.push({ group: 'output', tag: 'OUT', key: output.key, unit: '', bound: output.label || null, value: null,
-                note: output.label ? '' : 'not bound', state: output.label ? 'ok' : 'problem', line: null, part: output.rate === false ? 'a value' : 'a rate' });
+                note: output.label ? '' : t('codeEditor.notBound'), state: output.label ? 'ok' : 'problem', line: null, part: t(output.rate === false ? 'codeEditor.aValue' : 'codeEditor.aRate') });
         }
         return { rows, described: false };
     }
@@ -52,16 +53,16 @@ export function portsTable(description, context = {}) {
         } else if (port.default === undefined || port.default === null) {
             Object.assign(row, { note: unboundInputSentence(port.key), state: 'problem' });
         } else {
-            row.note = 'not bound: its default';
+            row.note = t('codeEditor.notBoundItsDefault');
         }
         rows.push(row);
     }
     for (const port of description.outputs ?? []) {
         const output = outputs.find((candidate) => candidate.key === port.key && candidate.label);
         const row = { group: 'output', tag: 'OUT', key: port.key, unit: port.unit ?? '', bound: output?.label ?? null, value: null,
-            line: port.line ?? null, part: output ? (output.rate === false ? 'a value' : 'a rate') : '', note: '', state: 'ok' };
+            line: port.line ?? null, part: output ? t(output.rate === false ? 'codeEditor.aValue' : 'codeEditor.aRate') : '', note: '', state: 'ok' };
         if (output) Object.assign(row, conversionNote(outputPortConversion(port.unit ?? '', { unit: output.unit ?? '', rate: output.rate !== false })));
-        else Object.assign(row, { note: 'not bound: reaches no state', state: 'problem' });
+        else Object.assign(row, { note: t('codeEditor.reachesNoState'), state: 'problem' });
         rows.push(row);
     }
     for (const memory of description.memory ?? []) {
@@ -70,20 +71,20 @@ export function portsTable(description, context = {}) {
     }
     if (description.clock) {
         const period = description.clock.period;
-        rows.push({ group: 'clock', tag: 'CLOCK', key: period === null || period === undefined ? 'clock' : `every ${Number(period.toPrecision(6))} s`,
-            unit: '', bound: null, value: null, line: description.clock.line ?? null, note: description.clock.constant ? `its period is ${description.clock.constant}` : '', state: 'ok' });
+        rows.push({ group: 'clock', tag: 'CLOCK', key: period === null || period === undefined ? t('codeEditor.clock') : t('codeEditor.every', { period: String(Number(period.toPrecision(6))) }),
+            unit: '', bound: null, value: null, line: description.clock.line ?? null, note: description.clock.constant ? t('codeEditor.periodIs', { constant: description.clock.constant }) : '', state: 'ok' });
     }
     // A binding to a key the program no longer declares stays in sight, so nothing disappears without being noticed.
     for (const binding of bindings) {
         if (binding.label && !declaredInputs.has(binding.key)) {
             rows.push({ group: 'stale', tag: 'IN', key: binding.key, unit: '', bound: binding.label, value: binding.value ?? null, line: null,
-                note: 'not a port of this program', state: 'stale', choice: binding.choice ?? null });
+                note: t('codeEditor.notAPort'), state: 'stale', choice: binding.choice ?? null });
         }
     }
     for (const output of outputs) {
         if (output.label && !declaredOutputs.has(output.key)) {
             rows.push({ group: 'stale', tag: 'OUT', key: output.key, unit: '', bound: output.label, value: null, line: null,
-                note: 'not a port of this program', state: 'stale' });
+                note: t('codeEditor.notAPort'), state: 'stale' });
         }
     }
     return { rows, described: true };

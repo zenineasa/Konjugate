@@ -12,6 +12,7 @@
 import { runPythonSyntaxCheck } from '../../webPythonProviderBridge.mjs';
 import { threads } from './buildInfo.mjs';
 import { createLintScheduler, lintHash } from '../../lintScheduler.mjs';
+import { t } from '../../i18n.mjs';
 
 export const cppNeedsDesktopMessage = 'C++ programs are checked and run in the desktop app, or in a browser that allows the faster web build.';
 const boundsKey = 'konjugate.providerEditor.panelBounds';
@@ -57,9 +58,9 @@ function ensurePanel() {
     panel.id = 'webProgramEditorPanel';
     panel.hidden = true;
     panel.setAttribute('role', 'dialog');
-    panel.setAttribute('aria-label', 'Program');
+    panel.setAttribute('aria-label', t('codeEditor.windowTitle'));
     panel.innerHTML = `
-        <header class="webProgramEditorTitleBar"><span>Program</span><button type="button" class="webProgramEditorClose" aria-label="Close">×</button></header>
+        <header class="webProgramEditorTitleBar"><span>${t('codeEditor.windowTitle')}</span><button type="button" class="webProgramEditorClose" aria-label="${t('common.close')}">×</button></header>
         <div class="webProgramEditorBody"></div>`;
     titleElement = panel.querySelector('.webProgramEditorTitleBar span');
     document.body.append(panel);

@@ -7,6 +7,8 @@
 // two bodies at 320.07 and 319.93 K after 60 s, acting both ways as the equation did. A program runs in a process of its own, with Python
 // (or a C++ compiler, for C++) on the computer, so this tutorial is for the desktop app.
 
+import { t } from '../i18n.mjs';
+
 export const programRelationshipValues = Object.freeze({
     relationship: 'Conduction',
     cold: 'Cold body',
@@ -34,42 +36,42 @@ const written = (document) => {
 const steps = Object.freeze([
     {
         id: 'welcome',
-        title: 'Write a relationship as a program',
-        text: 'Some relationships are not one formula: a lookup table, a controller with memory, a calculation from another library. Any relationship can be a C++ or Python program instead of an equation. Here you will write the heat flow between these two bodies as a short Python program, and see it give exactly the equation\'s result.',
-        advance: 'next', nextLabel: 'Start', done: () => true
+        get title() { return t('tutorials.programRelationship.welcome.title'); },
+        get text() { return t('tutorials.programRelationship.welcome.text'); },
+        advance: 'next', get nextLabel() { return t('tutorials.programRelationship.welcome.next'); }, done: () => true
     },
     {
         id: 'open',
-        title: 'Open the relationship',
-        text: `Click "${values.relationship}" in the label between the two bodies to open it.`,
+        get title() { return t('tutorials.programRelationship.open.title'); },
+        get text() { return t('tutorials.programRelationship.open.text', { relationship: values.relationship }); },
         target: (ui) => ui.relationshipRowOf(values.relationship), skip: 'openRelationship', relationship: values.relationship,
         done: ({ document, ui }) => ui.edgeEditorFor === values.relationship || isPython(document)
     },
     {
         id: 'switch',
-        title: 'Make it a Python program',
-        text: 'Press "{ } Program" at the top of its equation, with Python chosen beside it. The equation gives way to the program\'s summary and Edit program: the program declares the inputs it reads, each bound in the code editor\'s Ports to a state or parameter, and adds its result to its output.',
+        get title() { return t('tutorials.programRelationship.switch.title'); },
+        get text() { return t('tutorials.programRelationship.switch.text'); },
         target: '#editEdgeWrittenAs', skip: 'setImplementation', relationship: values.relationship, kind: 'python',
         done: ({ document }) => isPython(document)
     },
     {
         id: 'write',
-        title: 'Write the program',
-        text: 'Press Edit program. The program reads the two temperatures as inputs, so declare them: replace the line "No inputs declared yet" with hot = Input() and, on the next line, cold = Input(). Then, in its evaluate method, replace return 0.0 with return 0.05 * (x.hot - x.cold): the conductance over the capacitance, times the difference. The editor checks it as you type; Apply puts it in the model.',
+        get title() { return t('tutorials.programRelationship.write.title'); },
+        get text() { return t('tutorials.programRelationship.write.text'); },
         target: () => '#editOpenProviderEditor', skip: 'writeProgram', relationship: values.relationship, line: values.line,
         done: ({ document }) => written(document)
     },
     {
         id: 'bind',
-        title: 'Bind the two temperatures',
-        text: `In the editor's Ports, beside the code, hot and cold say "not bound". Click hot's, and choose ${values.bindings[0].reference}; then cold's, and choose ${values.bindings[1].reference}. Ports lists what each input reads, its value now, and the conversion at the port when the units differ.`,
+        get title() { return t('tutorials.programRelationship.bind.title'); },
+        get text() { return t('tutorials.programRelationship.bind.text', { bindings0Reference: values.bindings[0].reference, bindings1Reference: values.bindings[1].reference }); },
         target: () => '#editEdgeProviderSection .programBindLink', skip: 'setProgramBindings', relationship: values.relationship, bindings: values.bindings,
         done: ({ document }) => bound(document)
     },
     {
         id: 'run',
-        title: 'Run it',
-        text: `Press Run, set "Run until" to ${values.runSeconds} s and press Start. The program is started once, in a process of its own, and asked for its contribution at every step.`,
+        get title() { return t('tutorials.programRelationship.run.title'); },
+        get text() { return t('tutorials.programRelationship.run.text', { runSeconds: values.runSeconds }); },
         target: (ui) => (ui.runDialogOpen ? '#startRun' : '#runButton'), skip: 'runModel', runSeconds: values.runSeconds,
         done: ({ ui }) => written(ui.runModel)
     },
@@ -77,23 +79,23 @@ const steps = Object.freeze([
         id: 'plot',
         // Its text says what the plot shows: it waits for Next once the plot is on screen.
         waitForNext: true,
-        title: 'The same answer',
-        text: `Click the ${values.cold} to plot it: it warms to 319.93 K in the minute while the hot body cools to 320.07 K, exactly as with the equation. The relationship still acts both ways: what the program adds to one body is taken from the other.`,
+        get title() { return t('tutorials.programRelationship.plot.title'); },
+        get text() { return t('tutorials.programRelationship.plot.text', { cold: values.cold }); },
         target: (ui) => (ui.nodePlotVisible ? '#nodeResultPlot' : ui.labelOf(values.cold)), skip: 'plotNode', node: values.cold,
         done: ({ ui }) => ui.plotsSeenSinceRun.includes(values.cold)
     },
     {
         id: 'finish',
-        title: 'You have written a relationship as a program',
-        text: 'C++ works the same way, compiled once when a run starts. Which Python and which compiler are used is set in Settings › Providers. A node can be a program too, computing its own states, and a program can keep state of its own between steps. Installed plugins can contribute ready-made programs.',
-        advance: 'next', nextLabel: 'Finish', done: () => false
+        get title() { return t('tutorials.programRelationship.finish.title'); },
+        get text() { return t('tutorials.programRelationship.finish.text'); },
+        advance: 'next', get nextLabel() { return t('tutorials.programRelationship.finish.next'); }, done: () => false
     }
 ]);
 
 export const programRelationship = Object.freeze({
     id: 'programRelationship',
-    title: 'Write a relationship as a program',
-    summary: 'Write a relationship as a short Python program instead of an equation, and get exactly the same result.',
+    get title() { return t('tutorials.programRelationship.title'); },
+    get summary() { return t('tutorials.programRelationship.summary'); },
     minutes: 4,
     area: 'modelling',
     tags: ['program', 'Python', 'C++', 'code', 'provider', 'bindings', 'relationship', 'implementation', 'script', 'thermal', 'conduction'],

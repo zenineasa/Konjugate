@@ -572,7 +572,7 @@ test('the FMUs a tutorial puts in the library are shipped beside the examples, w
 
 // docs/proposals/i18n.md, stage 4: a tutorial's words are catalog messages, looked up when shown, so a step reads in the person's language.
 // The tutorials whose words are in the catalog so far (stage 4 moves them in parts).
-const inTheCatalog = ['firstModel', 'calibrateTank', 'optimiseObjective', 'buildFromComponents', 'organiseModel', 'reuseComponent', 'equationsThatDoMore'];
+const inTheCatalog = ['firstModel', 'calibrateTank', 'optimiseObjective', 'buildFromComponents', 'organiseModel', 'reuseComponent', 'equationsThatDoMore', 'programRelationship', 'askAssistant', 'parametersAndRuns', 'layoutModel', 'fixInstability'];
 const shownFields = ['title', 'text', 'nextLabel', 'fillLabel', 'desktopText', 'webText'];
 
 test('a tutorial in the catalog says every word through it, looked up when shown', () => {
@@ -637,4 +637,14 @@ test('in German, the reuse tutorial asks for German names and takes the German o
     const withPort = (name) => ({ nodes: [], edges: [], subsystems: [{ id: 's1', name: 'Paar', definitionId: 'd1', parentSubsystemId: null }], subsystemDefinitions: [{ id: 'd1', document: { component: { ports: [{ name }] } } }] });
     for (const name of ['Auslass', 'Outlet']) assert.equal(stepOf('port').done({ document: withPort(name), ui: ui() }), true, `the port is taken named ${name}`);
     assert.equal(stepOf('port').done({ document: withPort('Eingang'), ui: ui() }), false, 'Another name is not the one asked for.');
+});
+
+test('in German, the assistant is asked in German, and the shape library\'s domain is named as its button is', async (context) => {
+    context.after(() => useLanguage('en'));
+    const ask = tutorialById('askAssistant').steps.find((candidate) => candidate.id === 'ask');
+    const english = ask.request;
+    await useLanguage('de', { unreviewed: true });
+    assert.notEqual(ask.request, english, 'The skip types the request in the language in use.');
+    assert.ok(ask.text.includes(`„${ask.request}“`), 'The step quotes the request it types.');
+    assert.match(tutorialById('layoutModel').steps.find((candidate) => candidate.id === 'shape').text, /Wählen Sie Fluidik, dann „Tank“/);
 });

@@ -33,10 +33,12 @@ import { fmuAttachmentsRequirement, fmuStartValuesRequirement } from './nodeProg
 import { contentForEngine } from './components.mjs';
 import { installedFmuArchive } from './fmuPackage.mjs';
 import { currentBuildFor, installedBuildInformation } from './fmuBuilds.mjs';
+import { LocalizedError, t } from './i18n.mjs';
 
-export class FmiResolutionError extends Error {
-    constructor(message, code = 'FMI_RESOLUTION_FAILED') {
-        super(message);
+// Said in the person's language wherever it is shown (src/i18n.mjs LocalizedError), with a code naming the kind of problem.
+export class FmiResolutionError extends LocalizedError {
+    constructor(key, values = {}, code = 'FMI_RESOLUTION_FAILED') {
+        super(key, values);
         this.name = 'FmiResolutionError';
         this.code = code;
     }
@@ -67,16 +69,14 @@ function sanitizeToLowerCamelCase(name) {
 // "Motor.Speed" and "motorSpeed" would both sanitize to "motorSpeed") -- rare in practice, but a
 // silent collision would mean one binding/output secretly aliases two different FMU variables, so
 // this is checked explicitly and rejected with a clear error rather than risked.
-function keyByVariableName(variables, describeWhat) {
+function keyByVariableName(variables, which) {
     const keys = new Map();
     for (const variable of variables) {
         const key = sanitizeToLowerCamelCase(variable.name);
         const collidingName = [...keys.entries()].find(([, existingKey]) => existingKey === key)?.[0];
         if (collidingName) {
-            throw new FmiResolutionError(
-                `FMU ${describeWhat} '${variable.name}' and '${collidingName}' both sanitize to the binding key '${key}' -- Konjugate cannot tell them apart.`,
-                'FMU_KEY_COLLISION'
-            );
+            throw new FmiResolutionError(which === 'output' ? 'fmiResolver.keyCollisionOutput' : 'fmiResolver.keyCollisionInput',
+                { name: variable.name, other: collidingName, key }, 'FMU_KEY_COLLISION');
         }
         keys.set(variable.name, key);
     }
@@ -169,29 +169,26 @@ ${valueRows.join(',\n')}
 // returned unchanged, since FMI import requires it to already name every FMU output exactly.
 // An FMU is not switched off on its own (its node is): a list of disabled FMUs an older caller passes is not read.
 export async function resolveFmiSource(implementation, fmuDirectory) {
-    if (!fmuDirectory) throw new FmiResolutionError('FMI import requires an installed FMU directory.', 'FMU_DIRECTORY_MISSING');
+    if (!fmuDirectory) throw new FmiResolutionError('fmiResolver.directoryMissing', {}, 'FMU_DIRECTORY_MISSING');
     const guid = implementation.fmuId;
     const version = implementation.fmuVersion;
     if (typeof guid !== 'string' || !guid || typeof version !== 'string' || !versionPattern.test(version)) {
-        throw new FmiResolutionError('An fmi implementation requires fmuId and fmuVersion.', 'FMU_REFERENCE_INVALID');
+        throw new FmiResolutionError('fmiResolver.referenceMissing', {}, 'FMU_REFERENCE_INVALID');
     }
 
     const fmusRoot = resolve(fmuDirectory, 'fmus');
     const fmuRoot = resolve(fmusRoot, guid, version);
-    if (!fmuRoot.startsWith(`${fmusRoot}${sep}`)) throw new FmiResolutionError('The FMU reference path is unsafe.', 'FMU_REFERENCE_INVALID');
+    if (!fmuRoot.startsWith(`${fmusRoot}${sep}`)) throw new FmiResolutionError('fmiResolver.unsafePath', {}, 'FMU_REFERENCE_INVALID');
 
     let xmlText;
     try {
         xmlText = await readFile(resolve(fmuRoot, 'modelDescription.xml'), 'utf8');
     } catch {
-        throw new FmiResolutionError(`FMU ${guid} version ${version} is not installed.`, 'FMU_NOT_INSTALLED');
+        throw new FmiResolutionError('fmiResolver.notInstalled', { guid, version }, 'FMU_NOT_INSTALLED');
     }
     const description = parseModelDescription(xmlText);
     if (description.coSimulation?.needsExecutionTool) {
-        throw new FmiResolutionError(
-            `FMU ${description.modelName} needs the tool it was exported from installed and running beside it (needsExecutionTool), which Konjugate cannot start; export it from that tool as a standalone FMU.`,
-            'FMU_NEEDS_TOOL'
-        );
+        throw new FmiResolutionError('fmiResolver.needsTool', { name: description.modelName }, 'FMU_NEEDS_TOOL');
     }
 
     let chosen = await chooseInstalledFmuBinary(fmuRoot, description);
@@ -209,22 +206,16 @@ export async function resolveFmiSource(implementation, fmuDirectory) {
             chosen = { relativePath: `fmuBuilds/${built.record.key}/${built.record.library}`, bytes: built.library };
             platformBinaryPath = built.libraryPath;
         } else if (await installedBuildInformation(fmuRoot, description)) {
-            throw new FmiResolutionError(
-                `FMU ${description.modelName} needs to be built from its sources on this computer: ${chosen.error}. Run the model to be asked, or press Build from its sources on its card.`,
-                'FMU_NEEDS_BUILD'
-            );
+            throw new FmiResolutionError('fmiResolver.needsBuild', { name: description.modelName, problem: chosen.problem ?? chosen.error }, 'FMU_NEEDS_BUILD');
         } else {
-            throw new FmiResolutionError(
-                `FMU ${description.modelName} (${guid}) cannot run here: ${chosen.error}. Export or merge a build for this platform before using it here -- see "Merge platform FMUs" in the code export dialog.`,
-                'FMU_PLATFORM_MISSING'
-            );
+            throw new FmiResolutionError('fmiResolver.platformMissing', { name: description.modelName, guid, problem: chosen.problem ?? chosen.error }, 'FMU_PLATFORM_MISSING');
         }
     }
     const contentHash = createHash('sha256').update(chosen.bytes).digest('hex');
 
     const inputVariables = description.variables.filter((variable) => variable.causality === 'input' || variable.causality === 'parameter');
     const outputVariables = description.variables.filter((variable) => variable.causality === 'output');
-    const inputKeys = keyByVariableName(inputVariables, 'input/parameter');
+    const inputKeys = keyByVariableName(inputVariables, 'input');
     const outputKeys = keyByVariableName(outputVariables, 'output');
 
     // Each input or parameter is bound to a state or a shared parameter (the driver sets it from them), given a value of its
@@ -234,9 +225,9 @@ export async function resolveFmiSource(implementation, fmuDirectory) {
     const bindingByKey = new Map();
     for (const binding of bindings) {
         if (!validInputKeys.has(binding.key)) {
-            throw new FmiResolutionError(`Binding key '${binding.key}' does not name an input or parameter of FMU ${guid}.`, 'FMU_BINDING_UNKNOWN');
+            throw new FmiResolutionError('fmiResolver.bindingUnknown', { key: binding.key, guid }, 'FMU_BINDING_UNKNOWN');
         }
-        if (bindingByKey.has(binding.key)) throw new FmiResolutionError(`FMU ${guid}'s binding key '${binding.key}' is bound twice.`, 'FMU_BINDING_DUPLICATE');
+        if (bindingByKey.has(binding.key)) throw new FmiResolutionError('fmiResolver.bindingTwice', { key: binding.key, guid }, 'FMU_BINDING_DUPLICATE');
         bindingByKey.set(binding.key, binding);
     }
     const boundInputs = [];
@@ -245,13 +236,13 @@ export async function resolveFmiSource(implementation, fmuDirectory) {
         const binding = bindingByKey.get(inputKeys.get(variable.name));
         if (binding?.kind === 'value') {
             if (typeof binding.value !== 'number' || !Number.isFinite(binding.value)) {
-                throw new FmiResolutionError(`FMU ${description.modelName}'s ${variable.causality} '${variable.name}' is given ${JSON.stringify(binding.value)}, which is not a number.`, 'FMU_VALUE_INVALID');
+                throw new FmiResolutionError('fmiResolver.valueNotNumber', { name: description.modelName, causality: variable.causality, variable: variable.name, value: JSON.stringify(binding.value) }, 'FMU_VALUE_INVALID');
             }
             givenValues.push({ variable, value: binding.value });
         } else if (binding) {
             boundInputs.push(variable);
         } else if (variable.start === undefined || !Number.isFinite(variable.start)) {
-            throw new FmiResolutionError(`FMU ${description.modelName}'s ${variable.causality} '${variable.name}' has no start value of its own, so it must be given one or bound.`, 'FMU_BINDING_MISSING');
+            throw new FmiResolutionError('fmiResolver.startMissing', { name: description.modelName, causality: variable.causality, variable: variable.name }, 'FMU_BINDING_MISSING');
         }
     }
     const engineBindings = bindings.filter((binding) => binding.kind !== 'value');
@@ -261,13 +252,13 @@ export async function resolveFmiSource(implementation, fmuDirectory) {
     for (const variable of outputVariables) {
         const key = outputKeys.get(variable.name);
         if (!declaredOutputKeys.has(key)) {
-            throw new FmiResolutionError(`FMU ${guid}'s output '${variable.name}' (binding key '${key}') has no entry in outputs.`, 'FMU_OUTPUT_MISSING');
+            throw new FmiResolutionError('fmiResolver.outputMissing', { guid, variable: variable.name, key }, 'FMU_OUTPUT_MISSING');
         }
     }
     const validOutputKeys = new Set(outputKeys.values());
     for (const output of outputs) {
         if (!validOutputKeys.has(output.key)) {
-            throw new FmiResolutionError(`Output key '${output.key}' does not name an output of FMU ${guid}.`, 'FMU_OUTPUT_UNKNOWN');
+            throw new FmiResolutionError('fmiResolver.outputUnknown', { key: output.key, guid }, 'FMU_OUTPUT_UNKNOWN');
         }
     }
 
@@ -355,23 +346,23 @@ function fmuAbout(description, platforms, chosen, build = null, built = null) {
 // inputs: [{ key, name, causality, type, variability }], outputs: [{ key, name, type }], notExposed: [{ name, causality,
 // type }], binary } -- binary the sentence describeChosenBinary gives (which file runs, or why none can).
 export async function describeInstalledFmuPorts(fmuDirectory, guid, version) {
-    if (!fmuDirectory) throw new FmiResolutionError('FMI import requires an installed FMU directory.', 'FMU_DIRECTORY_MISSING');
+    if (!fmuDirectory) throw new FmiResolutionError('fmiResolver.directoryMissing', {}, 'FMU_DIRECTORY_MISSING');
     if (typeof guid !== 'string' || !guid || typeof version !== 'string' || !versionPattern.test(version)) {
-        throw new FmiResolutionError('An FMU is named by its fmuId and fmuVersion.', 'FMU_REFERENCE_INVALID');
+        throw new FmiResolutionError('fmiResolver.referenceNamed', {}, 'FMU_REFERENCE_INVALID');
     }
     const fmusRoot = resolve(fmuDirectory, 'fmus');
     const fmuRoot = resolve(fmusRoot, guid, version);
-    if (!fmuRoot.startsWith(`${fmusRoot}${sep}`)) throw new FmiResolutionError('The FMU reference path is unsafe.', 'FMU_REFERENCE_INVALID');
+    if (!fmuRoot.startsWith(`${fmusRoot}${sep}`)) throw new FmiResolutionError('fmiResolver.unsafePath', {}, 'FMU_REFERENCE_INVALID');
     let xmlText;
     try {
         xmlText = await readFile(resolve(fmuRoot, 'modelDescription.xml'), 'utf8');
     } catch {
-        throw new FmiResolutionError(`FMU ${guid} version ${version} is not installed.`, 'FMU_NOT_INSTALLED');
+        throw new FmiResolutionError('fmiResolver.notInstalled', { guid, version }, 'FMU_NOT_INSTALLED');
     }
     const description = parseModelDescription(xmlText);
     const inputVariables = description.variables.filter((variable) => variable.causality === 'input' || variable.causality === 'parameter');
     const outputVariables = description.variables.filter((variable) => variable.causality === 'output');
-    const inputKeys = keyByVariableName(inputVariables, 'input/parameter');
+    const inputKeys = keyByVariableName(inputVariables, 'input');
     const outputKeys = keyByVariableName(outputVariables, 'output');
     const chosen = await chooseInstalledFmuBinary(fmuRoot, description);
     const archiveSha256 = await installedArchiveSha256(fmuRoot);
@@ -386,7 +377,7 @@ export async function describeInstalledFmuPorts(fmuDirectory, guid, version) {
         })),
         outputs: outputVariables.map((variable) => ({ key: outputKeys.get(variable.name), name: variable.name, type: variable.type, ...variableExtras(variable) })),
         notExposed: description.notExposed,
-        binary: built ? `Runs the build of its sources made on this computer (${built.record.library})${chosen.error ? '' : ', in place of its own binary'}.` : describeChosenBinary(chosen, description.fmiVersion),
+        binary: built ? t(chosen.error ? 'fmiResolver.runsBuild' : 'fmiResolver.runsBuildInPlace', { library: built.record.library }) : describeChosenBinary(chosen, description.fmiVersion),
         about: {
             ...fmuAbout(description, await installedPlatforms(fmuRoot), chosen, await installedBuildSummary(fmuRoot, description), built),
             ...(kept ? { buildKept: true } : {}),
@@ -428,10 +419,9 @@ export async function resolveInstalledFmus(content, { fmuDirectory } = {}) {
         const xmlText = await readFile(resolve(fmuRoot, 'modelDescription.xml'), 'utf8').catch(() => null);
         const description = xmlText ? parseModelDescription(xmlText) : null;
         if (description?.coSimulation?.canBeInstantiatedOnlyOncePerProcess) {
-            throw new FmiResolutionError(
-                `FMU ${description.modelName} can run only once at a time (canBeInstantiatedOnlyOncePerProcess), but ${nodes.length} nodes use it: ${nodes.map((node) => `'${node.name ?? node.id}'`).join(', ')}. Keep one of them.`,
-                'FMU_ONCE_PER_PROCESS'
-            );
+            throw new FmiResolutionError('fmiResolver.oncePerProcess', {
+                name: description.modelName, count: String(nodes.length), nodes: nodes.map((node) => `'${node.name ?? node.id}'`).join(', ')
+            }, 'FMU_ONCE_PER_PROCESS');
         }
     }
     for (const node of document.nodes ?? []) {

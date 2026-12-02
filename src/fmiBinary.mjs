@@ -11,6 +11,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { messagePart, t } from './i18n.mjs';
 
 // process.arch in FMI 3.0's architecture names.
 export function fmiArchitecture(arch = process.arch) {
@@ -81,10 +82,14 @@ export function binaryArchitectures(bytes) {
     return null;
 }
 
+// Processors named in a sentence: "x86_64", "x86_64 and arm", "x86_64, x86 and arm".
+const architectureList = (names) => (names.length === 1 ? names[0] : messagePart('fmiBinary.architectureList', { first: names.slice(0, -1).join(', '), last: names.at(-1) }));
+
 // The binary this machine runs from an installed or inspected FMU. readBinary(relativePath) returns its bytes, or
 // null when the FMU has no such file. Returns { directory, relativePath, bytes, architectures, standardName } --
 // standardName false when the binary was found under the other FMI version's directory name -- or
-// { error, found } naming what the FMU has instead.
+// { error, problem, machine } saying why none can run: `error` in the language chosen, `problem` the same as a part of a
+// sentence (src/i18n.mjs messagePart), for a message that says it in its own language.
 export async function chooseFmuBinary(description, readBinary, { platform = process.platform, arch = process.arch } = {}) {
     const system = operatingSystems(platform);
     const wanted = fmiArchitecture(arch);
@@ -96,14 +101,17 @@ export async function chooseFmuBinary(description, readBinary, { platform = proc
         if (!bytes) continue;
         const architectures = binaryArchitectures(bytes);
         if (architectures && !architectures.includes(wanted)) {
-            refused.push(`${relativePath} is built for ${architectures.join(' and ')}`);
+            refused.push(messagePart('fmiBinary.builtFor', { path: relativePath, architectures: architectureList(architectures) }));
             continue;
         }
         return { directory, relativePath, bytes, architectures, standardName: index === 0 };
     }
     const machine = `${wanted}-${system.tuple}`;
-    const detail = refused.length ? ` (${refused.join('; ')})` : '';
-    return { error: `it has no binary this computer (${machine}) can run${detail}`, machine };
+    // Two directories are tried, so at most two binaries are refused.
+    const [first, second] = refused;
+    const problem = second ? messagePart('fmiBinary.noBinaryRefusedTwo', { machine, refused: first, other: second })
+        : first ? messagePart('fmiBinary.noBinaryRefused', { machine, refused: first }) : messagePart('fmiBinary.noBinary', { machine });
+    return { error: t(problem.messageKey, problem.values), problem, machine };
 }
 
 // chooseFmuBinary over an FMU installed at fmuRoot.
@@ -119,7 +127,7 @@ export function chooseInstalledFmuBinary(fmuRoot, description, options) {
 
 // A plain sentence saying which binary is used, for the install dialog and the node editor.
 export function describeChosenBinary(chosen, fmiVersion) {
-    if (chosen.error) return `This computer cannot run it: ${chosen.error}.`;
-    const note = chosen.standardName ? '' : ` (the FMI ${String(fmiVersion).startsWith('3.') ? '2.0' : '3.0'} name for this computer's binaries)`;
-    return `Runs ${chosen.relativePath}${note}.`;
+    if (chosen.error) return t('fmiBinary.cannotRun', { problem: chosen.problem ?? chosen.error });
+    if (chosen.standardName) return t('fmiBinary.runs', { path: chosen.relativePath });
+    return t('fmiBinary.runsOtherName', { path: chosen.relativePath, version: String(fmiVersion).startsWith('3.') ? '2.0' : '3.0' });
 }

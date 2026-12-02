@@ -190,3 +190,43 @@ test('a CSV file\'s rows, the twin\'s timing and merging FMUs say what is wrong 
         setLanguage('en');
     }
 });
+
+test('why an FMU\'s binaries cannot run here is said in the person\'s language, the binaries refused within it', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const { chooseFmuBinary, describeChosenBinary } = await import('../src/fmiBinary.mjs');
+    const { FmiResolutionError } = await import('../src/fmiResolver.mjs');
+    const german = JSON.parse(await readFile(new URL('../src/locales/de.json', import.meta.url), 'utf8'));
+    // An Intel-only Mach-O binary, and a universal one for Intel's two processors: neither runs on Apple Silicon.
+    const machO = (cpu) => {
+        const bytes = new Uint8Array(8);
+        new DataView(bytes.buffer).setUint32(0, 0xcffaedfe, false);
+        new DataView(bytes.buffer).setUint32(4, cpu, true);
+        return bytes;
+    };
+    const universal = (...cpus) => {
+        const bytes = new Uint8Array(8 + cpus.length * 20);
+        const view = new DataView(bytes.buffer);
+        view.setUint32(0, 0xcafebabe, false);
+        view.setUint32(4, cpus.length, false);
+        cpus.forEach((cpu, index) => view.setUint32(8 + index * 20, cpu, false));
+        return bytes;
+    };
+    const files = { 'binaries/darwin64/M.dylib': universal(0x01000007, 7), 'binaries/aarch64-darwin/M.dylib': machO(0x01000007) };
+    const choose = () => chooseFmuBinary({ fmiVersion: '2.0', modelIdentifier: 'M' }, async (path) => files[path] ?? null, { platform: 'darwin', arch: 'arm64' });
+    const none = await choose();
+    assert.equal(describeChosenBinary(none, '2.0'),
+        'This computer cannot run it: it has no binary this computer (aarch64-darwin) can run (binaries/darwin64/M.dylib is built for x86_64 and x86; binaries/aarch64-darwin/M.dylib is built for x86_64).');
+    const error = new FmiResolutionError('fmiResolver.platformMissing', { name: 'M', guid: 'g', problem: none.problem }, 'FMU_PLATFORM_MISSING');
+    assert.equal(error.code, 'FMU_PLATFORM_MISSING');
+    assert.match(error.message, /^FMU M \(g\) cannot run here: it has no binary this computer \(aarch64-darwin\) can run \(.*\)\. Export or merge/);
+    try {
+        setLanguage('de', german);
+        assert.equal(describeChosenBinary(await choose(), '2.0'),
+            'Dieser Computer kann sie nicht ausführen: sie hat keine Binärdatei, die dieser Computer (aarch64-darwin) ausführen kann (binaries/darwin64/M.dylib ist für x86_64 und x86 gebaut; binaries/aarch64-darwin/M.dylib ist für x86_64 gebaut).');
+        // Thrown in English in the main process, it is said in German in the window, the binaries refused with it.
+        const arrived = new Error(`Error invoking remote method 'validate': Error: ${errorForWindow(error).message}`);
+        assert.match(localizedMessage(arrived), /^Die FMU M \(g\) kann hier nicht laufen: sie hat keine Binärdatei, .* \(binaries\/darwin64\/M\.dylib ist für x86_64 und x86 gebaut; .*\)\. Exportieren Sie/);
+    } finally {
+        setLanguage('en');
+    }
+});

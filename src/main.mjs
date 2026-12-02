@@ -2285,10 +2285,12 @@ ipcMain.handle('packageAddFmu', async (event, { path = null } = {}) => {
         // (docs/proposals/sourceFmuImport.md, stage 3); one that cannot be built says why.
         const fromSources = Boolean(chosen.error && inspected.build && !inspected.build.problems.length);
         if (chosen.error && !fromSources) {
-            const sources = inspected.build ? ` It carries its sources, but Konjugate cannot build it: ${inspected.build.problems[0]}.` : '';
-            return { error: `${name} cannot run on this computer: ${chosen.error}.${sources}` };
+            return {
+                error: inspected.build ? t('fmiBinary.install.cannotRunOrBuild', { name, problem: chosen.problem, buildProblem: inspected.build.problems[0] })
+                    : t('fmiBinary.install.cannotRun', { name, problem: chosen.problem })
+            };
         }
-        if (inspected.description.coSimulation?.needsExecutionTool) return { error: `${name} needs the tool it was exported from installed and running beside it, which Konjugate cannot start; export it from that tool as a standalone FMU.` };
+        if (inspected.description.coSimulation?.needsExecutionTool) return { error: t('fmiBinary.install.needsTool', { name }) };
         const directory = join(app.getPath('userData'), 'packages');
         // The library's copy only when it is this very archive: a different build that kept its ID goes beside it (FMI review #1).
         const installed = await installOrReuseFmu(directory, archive, { sourceFileName: basename(chosenPath) });

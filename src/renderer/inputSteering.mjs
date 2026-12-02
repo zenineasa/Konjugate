@@ -11,6 +11,10 @@ import {
     bindingTarget, controlLabel, createBinding, createBindingDriver, createChangeRecorder, defaultMapping, givesPosition,
     keyName, normalizeInputBindings, readingMatches
 } from '../inputBindings.mjs';
+import { t } from '../i18n.mjs';
+
+// A device's name as shown: the keyboard's in the language in use (a binding keeps it in English).
+export const deviceName = (device) => (device.kind === 'keyboard' ? t('settings.controllers.keyboard') : device.name);
 
 const tickMilliseconds = 40;
 const newId = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`);
@@ -152,7 +156,7 @@ export function createSteering({ humanInput, store, modelName = () => '', status
             const stored = normalizeInputBindings(await store.set(kept));
             if (thisSave === latestSave) bindings = stored;
         } catch (error) {
-            status(`The controller bindings could not be kept: ${error.message}`);
+            status(`${t('steering.notKept')} ${error.message}`);
         }
         return bindings;
     }
@@ -161,8 +165,8 @@ export function createSteering({ humanInput, store, modelName = () => '', status
     function chipText(entry) {
         const state = states.get(entry.id);
         const notes = [];
-        if (!humanInput.isConnected(entry.device)) notes.push(entry.device.kind === 'midi' && humanInput.midiState === 'unsupported' ? 'no MIDI in this browser' : 'not plugged in');
-        else if (state?.overridden) notes.push('the slider took over until the control moves again');
+        if (!humanInput.isConnected(entry.device)) notes.push(entry.device.kind === 'midi' && humanInput.midiState === 'unsupported' ? t('steering.noMidi') : t('steering.notPluggedIn'));
+        else if (state?.overridden) notes.push(t('steering.sliderTookOver'));
         return { label: labelOf(entry), note: notes.join(' · ') };
     }
 
@@ -175,14 +179,14 @@ export function createSteering({ humanInput, store, modelName = () => '', status
         const own = bindings.bindings.filter((entry) => bindingTarget(entry, [target], modelName()));
         const chips = own.map((entry) => {
             const { label, note } = chipText(entry);
-            const chip = element('button', { type: 'button', className: `inputBindingChip${note ? ' inputBindingChipNote' : ''}`, title: `${label}${note ? ` (${note})` : ''}: change how it drives ${target.name}` },
+            const chip = element('button', { type: 'button', className: `inputBindingChip${note ? ' inputBindingChipNote' : ''}`, title: t(note ? 'steering.chipTitleNote' : 'steering.chipTitle', { label, note, target: target.name }) },
                 element('span', { textContent: label }), note ? element('small', { textContent: note }) : null);
             chip.dataset.bindingId = entry.id;
             chip.addEventListener('click', () => openSettings(entry.id));
             return chip;
         });
-        const bind = element('button', { type: 'button', className: 'inputBindButton', textContent: binding?.key === key ? 'Move a control… (Esc to stop)' : 'Bind…',
-            title: `Steer ${target.name} with a gamepad, a MIDI controller or a key: press this, then move the control or press the key` });
+        const bind = element('button', { type: 'button', className: 'inputBindButton', textContent: binding?.key === key ? t('steering.moveControl') : t('steering.bind'),
+            title: t('steering.bindTitle', { target: target.name }) });
         bind.dataset.bind = 'true';
         bind.addEventListener('click', () => (binding?.key === key ? binding.abort() : bindTo(key)));
         slot.replaceChildren(...chips, bind);
@@ -198,7 +202,7 @@ export function createSteering({ humanInput, store, modelName = () => '', status
         const current = { key, abort: () => controller.abort() };
         binding = current;
         waiting(true);
-        status(`Move a control or press a key to steer ${parameter.name}; Escape stops.`);
+        status(t('steering.waitingSteer', { target: parameter.name }));
         humanInput.requestMidi();
         const moved = await humanInput.capture({ signal: controller.signal });
         if (binding === current) binding = null;
@@ -209,7 +213,7 @@ export function createSteering({ humanInput, store, modelName = () => '', status
         const same = (entry) => entry.device.kind === created.device.kind && entry.device.id === created.device.id
             && JSON.stringify(entry.control) === JSON.stringify(created.control) && entry.parameter.symbol === created.parameter.symbol;
         await save({ ...bindings, bindings: [...bindings.bindings.filter((entry) => !same(entry)), created] });
-        status(`${controlLabel(created.device, created.control)} now drives ${parameter.name}.`);
+        status(t('steering.nowDrives', { control: controlLabel(created.device, created.control), target: parameter.name }));
         return created;
     }
 
@@ -224,7 +228,7 @@ export function createSteering({ humanInput, store, modelName = () => '', status
         const current = { key: null, rebinding: id, abort: () => controller.abort() };
         binding = current;
         waiting(true);
-        status(`Move a control or press a key to drive ${entry.parameter.name} instead; Escape stops.`);
+        status(t('steering.waitingRebind', { target: entry.parameter.name }));
         humanInput.requestMidi();
         const moved = await humanInput.capture({ signal: controller.signal });
         if (binding === current) binding = null;
@@ -237,7 +241,7 @@ export function createSteering({ humanInput, store, modelName = () => '', status
         const same = (other) => other.id !== id && other.device.kind === changed.device.kind && other.device.id === changed.device.id
             && JSON.stringify(other.control) === JSON.stringify(changed.control) && other.parameter.symbol === changed.parameter.symbol;
         await save({ ...bindings, bindings: bindings.bindings.filter((other) => !same(other)).map((other) => (other.id === id ? changed : other)) });
-        status(`${controlLabel(changed.device, changed.control)} now drives ${changed.parameter.name}.`);
+        status(t('steering.nowDrives', { control: controlLabel(changed.device, changed.control), target: changed.parameter.name }));
         return bindings.bindings.find((candidate) => candidate.id === id) ?? null;
     }
 
@@ -256,44 +260,44 @@ export function createSteering({ humanInput, store, modelName = () => '', status
         dialog?.remove();
         const position = entry.mapping.kind === 'range' || givesPosition(entry.control) || entry.control.type === 'button';
         const field = (label, input, hint) => element('label', { className: 'inputBindingField' }, element('span', { textContent: label }), input, hint ? element('small', { textContent: hint }) : null);
-        const number = (value, name) => Object.assign(element('input', { type: 'number', step: 'any', value: value ?? '', placeholder: 'default' }), { name });
+        const number = (value, name) => Object.assign(element('input', { type: 'number', step: 'any', value: value ?? '', placeholder: t('steering.default') }), { name });
         const select = (name, options, value) => {
             const node = element('select', { name });
             for (const [optionValue, text] of options) node.append(new Option(text, optionValue, false, optionValue === value));
             return node;
         };
-        const kinds = entry.control.type === 'keys' ? [['ramp', 'Up and down while held']]
-            : [...(position ? [['range', 'Across the live range']] : []), ['momentary', 'One value while held'], ['toggle', 'Toggle between two values'], ['step', 'Step by an amount']];
+        const kinds = entry.control.type === 'keys' ? [['ramp', t('steering.kind.ramp')]]
+            : [...(position ? [['range', t('steering.kind.range')]] : []), ['momentary', t('steering.kind.momentary')], ['toggle', t('steering.kind.toggle')], ['step', t('steering.kind.step')]];
         const kind = select('kind', kinds, entry.mapping.kind);
         const name = element('input', { type: 'text', name: 'label', value: entry.label, placeholder: controlLabel(entry.device, entry.control), maxLength: 80 });
         const onlyHere = element('input', { type: 'checkbox', name: 'model', checked: entry.model !== null });
         const model = entry.model ?? modelName();
         const groups = {
             range: element('div', { className: 'inputBindingGroup' },
-                field('Direction', select('invert', [['false', 'As it moves'], ['true', 'Inverted']], String(entry.mapping.invert ?? false))),
-                field('Curve', select('curve', [['linear', 'Linear'], ['fineMiddle', 'Finer near the middle (a setpoint)'], ['fineLow', 'Finer near the bottom (a throttle)']], entry.mapping.curve ?? 'linear')),
-                entry.centred ? field('Centre', select('centre', [['middle', 'The middle of the range'], ['value', 'The value the parameter had']], entry.mapping.centre ?? 'middle')) : null),
-            momentary: element('div', { className: 'inputBindingGroup' }, field('While held', number(entry.mapping.pressed, 'pressed'), 'empty: the live maximum'), field('When let go', number(entry.mapping.released, 'released'), 'empty: the live minimum')),
-            toggle: element('div', { className: 'inputBindingGroup' }, field('On', number(entry.mapping.on, 'on'), 'empty: the live maximum'), field('Off', number(entry.mapping.off, 'off'), 'empty: the live minimum')),
-            step: element('div', { className: 'inputBindingGroup' }, field('Each press adds', number(entry.mapping.amount, 'amount'), 'empty: one live step; negative steps down'),
-                field('Held down', select('repeat', [['true', 'Repeats'], ['false', 'Once']], String(entry.mapping.repeat ?? true)))),
-            ramp: element('div', { className: 'inputBindingGroup' }, field('Rate, a second', number(entry.mapping.rate, 'rate'), 'empty: the whole range in five seconds'))
+                field(t('steering.direction'), select('invert', [['false', t('steering.asItMoves')], ['true', t('steering.inverted')]], String(entry.mapping.invert ?? false))),
+                field(t('steering.curve'), select('curve', [['linear', t('steering.linear')], ['fineMiddle', t('steering.fineMiddle')], ['fineLow', t('steering.fineLow')]], entry.mapping.curve ?? 'linear')),
+                entry.centred ? field(t('steering.centre'), select('centre', [['middle', t('steering.centreMiddle')], ['value', t('steering.centreValue')]], entry.mapping.centre ?? 'middle')) : null),
+            momentary: element('div', { className: 'inputBindingGroup' }, field(t('steering.whileHeld'), number(entry.mapping.pressed, 'pressed'), t('steering.emptyMaximum')), field(t('steering.whenLetGo'), number(entry.mapping.released, 'released'), t('steering.emptyMinimum'))),
+            toggle: element('div', { className: 'inputBindingGroup' }, field(t('steering.on'), number(entry.mapping.on, 'on'), t('steering.emptyMaximum')), field(t('steering.off'), number(entry.mapping.off, 'off'), t('steering.emptyMinimum'))),
+            step: element('div', { className: 'inputBindingGroup' }, field(t('steering.eachPress'), number(entry.mapping.amount, 'amount'), t('steering.emptyStep')),
+                field(t('steering.heldDown'), select('repeat', [['true', t('steering.repeats')], ['false', t('steering.once')]], String(entry.mapping.repeat ?? true)))),
+            ramp: element('div', { className: 'inputBindingGroup' }, field(t('steering.rate'), number(entry.mapping.rate, 'rate'), t('steering.emptyRate')))
         };
         const showGroup = () => { for (const [groupKind, group] of Object.entries(groups)) group.hidden = groupKind !== kind.value; };
         kind.addEventListener('change', showGroup);
-        const secondKey = entry.control.type === 'key' ? element('button', { type: 'button', textContent: 'Add a key for down…', title: 'Make two keys one control: this one up, the next you press down' }) : null;
-        const remove = element('button', { type: 'button', textContent: 'Remove', className: 'inputBindingRemove' });
-        const changeControl = element('button', { type: 'button', textContent: 'Change control…', title: 'Drive this with another control, keeping these settings: press this, then move the control or press the key' });
+        const secondKey = entry.control.type === 'key' ? element('button', { type: 'button', textContent: t('steering.addDownKey'), title: t('steering.addDownKeyTitle') }) : null;
+        const remove = element('button', { type: 'button', textContent: t('common.remove'), className: 'inputBindingRemove' });
+        const changeControl = element('button', { type: 'button', textContent: t('steering.changeControl'), title: t('steering.changeControlTitle') });
         changeControl.dataset.rebind = 'true';
-        const done = element('button', { type: 'submit', textContent: 'Done', className: 'doneButton' });
+        const done = element('button', { type: 'submit', textContent: t('common.done'), className: 'doneButton' });
         const form = element('form', { method: 'dialog' },
-            element('span', { className: 'contextKicker', textContent: 'Controller' }),
+            element('span', { className: 'contextKicker', textContent: t('steering.controller') }),
             element('strong', { textContent: controlLabel(entry.device, entry.control) }),
-            element('p', { textContent: `${entry.device.name}, driving ${entry.parameter.name} (${entry.parameter.symbol}).` }),
-            field('Name', name),
-            field('How it maps', kind),
+            element('p', { textContent: t('steering.driving', { device: deviceName(entry.device), target: entry.parameter.name, symbol: entry.parameter.symbol }) }),
+            field(t('common.name'), name),
+            field(t('steering.howItMaps'), kind),
             ...Object.values(groups),
-            element('label', { className: 'inputBindingCheck' }, onlyHere, element('span', { textContent: `Only in “${model || 'this model'}”` })),
+            element('label', { className: 'inputBindingCheck' }, onlyHere, element('span', { textContent: (model ? t('steering.onlyIn', { model }) : t('steering.onlyInThisModel')) })),
             element('footer', {}, remove, changeControl, secondKey, done));
         // Its own dialog: a reopened one (after a second key is added) must not be closed or removed by the one it replaced.
         const own = element('dialog', { className: 'passwordDialog inputBindingDialog' }, form);
@@ -324,7 +328,7 @@ export function createSteering({ humanInput, store, modelName = () => '', status
             own.close();
         });
         changeControl.addEventListener('click', async () => {
-            changeControl.textContent = 'Move a control… (Esc to stop)';
+            changeControl.textContent = t('steering.moveControl');
             changeControl.disabled = true;
             const changed = await rebind(id);
             if (!own.isConnected) return;
@@ -332,7 +336,7 @@ export function createSteering({ humanInput, store, modelName = () => '', status
             if (changed) openSettings(id);
         });
         secondKey?.addEventListener('click', async () => {
-            secondKey.textContent = 'Press the key for down…';
+            secondKey.textContent = t('steering.pressDownKey');
             let moved = null;
             while (moved === null || (moved && moved.device.kind !== 'keyboard')) {
                 moved = await humanInput.capture();
@@ -345,7 +349,7 @@ export function createSteering({ humanInput, store, modelName = () => '', status
                 openSettings(id);
                 return;
             }
-            secondKey.textContent = 'Add a key for down…';
+            secondKey.textContent = t('steering.addDownKey');
         });
         own.addEventListener('close', () => { own.remove(); if (dialog === own) dialog = null; });
         own.showModal();

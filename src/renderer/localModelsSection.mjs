@@ -9,7 +9,7 @@
 // timeoutSeconds })` makes the assistant use a model Ollama has.
 
 import { formatBytes, huggingFaceOllamaName, memoryFit, memoryForFile, suggestedLocalModels } from '../suggestedLocalModels.mjs';
-import { formatNumber } from '../i18n.mjs';
+import { formatNumber, t } from '../i18n.mjs';
 
 export function createLocalModelsSection({ root, api, endpoint = () => '', inUse = () => null, useModel, platform = '' }) {
     const find = (selector) => root.querySelector(selector);
@@ -40,10 +40,10 @@ export function createLocalModelsSection({ root, api, endpoint = () => '', inUse
             const progress = element('progress');
             progress.max = 1;
             if (pull.total > 0) progress.value = pull.completed / pull.total;
-            progress.setAttribute('aria-label', `Downloading ${model}`);
+            progress.setAttribute('aria-label', t('settings.local.downloadingModel', { model }));
             const text = element('small', 'localModelProgressText', pull.total > 0
-                ? `${formatBytes(pull.completed)} of ${formatBytes(pull.total)}` : pull.status || 'Starting…');
-            const stop = element('button', 'settingsButton', 'Stop');
+                ? t('settings.local.progress', { done: formatBytes(pull.completed), total: formatBytes(pull.total) }) : pull.status || t('settings.local.starting'));
+            const stop = element('button', 'settingsButton', t('settings.tools.stop'));
             stop.type = 'button';
             stop.dataset.localModelStop = model;
             stop.addEventListener('click', () => api.cancelPull(model));
@@ -53,18 +53,18 @@ export function createLocalModelsSection({ root, api, endpoint = () => '', inUse
         const button = element('button', primary ? 'settingsButton primary' : 'settingsButton');
         button.type = 'button';
         if (inUse()?.toLowerCase() === model.toLowerCase() && has(model)) {
-            button.textContent = 'In use';
+            button.textContent = t('settings.inUse');
             button.disabled = true;
             button.className = 'settingsButton';
         } else if (has(model)) {
-            button.textContent = 'Use it';
+            button.textContent = t('settings.useIt');
             button.dataset.localModelUse = model;
             button.addEventListener('click', async () => {
                 button.disabled = true;
                 try { await onUse(); } finally { render(); }
             });
         } else {
-            button.textContent = 'Download';
+            button.textContent = t('settings.local.download');
             button.dataset.localModelDownload = model;
             button.addEventListener('click', () => download(model));
         }
@@ -75,11 +75,11 @@ export function createLocalModelsSection({ root, api, endpoint = () => '', inUse
 
     async function download(model) {
         failures.delete(model);
-        pulls.set(model, { completed: 0, total: 0, status: 'Starting…' });
+        pulls.set(model, { completed: 0, total: 0, status: t('settings.local.starting') });
         render();
         const result = await api.pull(endpoint(), model);
         pulls.delete(model);
-        if (!result.ok) failures.set(model, result.error?.message ?? 'The download failed.');
+        if (!result.ok) failures.set(model, result.error?.message ?? t('settings.local.downloadFailed'));
         await check();
     }
 
@@ -90,7 +90,7 @@ export function createLocalModelsSection({ root, api, endpoint = () => '', inUse
             card.dataset.localModel = suggestion.model;
             const heading = element('div', 'localModelHeading');
             heading.append(element('strong', '', suggestion.title), element('span', 'localModelBadge', suggestion.badge));
-            const facts = element('small', 'localModelFacts', `About ${formatBytes(suggestion.downloadBytes)} to download · needs ${Math.round(suggestion.memoryBytes / 2 ** 30)} GB of memory`);
+            const facts = element('small', 'localModelFacts', t('settings.local.facts', { size: formatBytes(suggestion.downloadBytes), memory: Math.round(suggestion.memoryBytes / 2 ** 30) }));
             card.append(heading, element('p', '', suggestion.description), facts);
             const fit = memoryFit(suggestion.memoryBytes, status?.totalMemory);
             if (!fit.fits) card.append(element('small', 'localModelFit', fit.note));
@@ -108,7 +108,7 @@ export function createLocalModelsSection({ root, api, endpoint = () => '', inUse
         const back = element('button', 'settingsButton', '‹ Results');
         back.type = 'button';
         back.addEventListener('click', () => { chosenRepository = null; search(); });
-        const open = element('button', 'settingsButton', 'Open on Hugging Face');
+        const open = element('button', 'settingsButton', t('settings.local.openOnHuggingFace'));
         open.type = 'button';
         open.addEventListener('click', () => api.openPage(chosenRepository.repository));
         header.append(back, element('strong', '', chosenRepository.repository), open);
@@ -123,8 +123,8 @@ export function createLocalModelsSection({ root, api, endpoint = () => '', inUse
             row.append(label, details, actionFor(name, () => useModel({ model: name, title: `${shortName} ${file.quantization}`, think: null, timeoutSeconds: 180 }), { primary: false }));
             return row;
         });
-        results.replaceChildren(header, ...(chosenRepository.license ? [element('small', 'huggingFaceLicense', `Licence: ${chosenRepository.license}. Check the model's page for its terms before you rely on it.`)] : []), ...rows);
-        find('#huggingFaceStatus').textContent = files.length ? '' : 'This model has no GGUF file that Ollama can download by itself.';
+        results.replaceChildren(header, ...(chosenRepository.license ? [element('small', 'huggingFaceLicense', t('settings.local.licence', { licence: chosenRepository.license }))] : []), ...rows);
+        find('#huggingFaceStatus').textContent = files.length ? '' : t('settings.local.noGguf');
     }
 
     let lastResults = [];
@@ -142,10 +142,10 @@ export function createLocalModelsSection({ root, api, endpoint = () => '', inUse
 
     async function search() {
         const query = find('#huggingFaceSearch').value;
-        find('#huggingFaceStatus').textContent = 'Searching Hugging Face…';
+        find('#huggingFaceStatus').textContent = t('settings.local.searching');
         try {
             lastResults = await api.searchHuggingFace(query);
-            find('#huggingFaceStatus').textContent = lastResults.length ? '' : 'No models found.';
+            find('#huggingFaceStatus').textContent = lastResults.length ? '' : t('settings.local.noneFound');
         } catch (error) {
             lastResults = [];
             find('#huggingFaceStatus').textContent = error.message;
@@ -156,7 +156,7 @@ export function createLocalModelsSection({ root, api, endpoint = () => '', inUse
     async function choose(result) {
         chosenRepository = result;
         files = [];
-        find('#huggingFaceStatus').textContent = 'Reading the model’s files…';
+        find('#huggingFaceStatus').textContent = t('settings.local.readingFiles');
         find('#huggingFaceResults').replaceChildren();
         try {
             files = await api.huggingFaceFiles(result.repository);
@@ -178,7 +178,7 @@ export function createLocalModelsSection({ root, api, endpoint = () => '', inUse
         find('#localModelsLinuxNote').hidden = platform !== 'linux';
         find('#localModelsCards').hidden = !running;
         find('#huggingFaceBrowser').hidden = !running;
-        setState(!status ? 'Looking for Ollama…' : running ? `Ollama ${status.version ?? ''} is running`.replace('  ', ' ') : 'Ollama is not running');
+        setState(!status ? t('settings.local.lookingForOllama') : running ? (status.version ? t('settings.local.ollamaRunningVersion', { version: status.version }) : t('settings.local.ollamaRunning')) : t('settings.local.ollamaStopped'));
         find('#localModelsState').classList.toggle('stopped', Boolean(status) && !running);
         find('#localModelsState').dataset.state = !status ? 'looking' : running ? 'running' : 'stopped';
         if (running) {
@@ -193,7 +193,7 @@ export function createLocalModelsSection({ root, api, endpoint = () => '', inUse
         checking ??= (async () => {
             try {
                 status = await api.status(endpoint());
-                for (const model of status.pulling ?? []) if (!pulls.has(model)) pulls.set(model, { completed: 0, total: 0, status: 'Downloading…' });
+                for (const model of status.pulling ?? []) if (!pulls.has(model)) pulls.set(model, { completed: 0, total: 0, status: t('settings.local.downloading') });
             } catch (error) {
                 status = { running: false, models: [], error: error.message };
             } finally {

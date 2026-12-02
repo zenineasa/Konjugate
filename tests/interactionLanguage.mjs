@@ -2,7 +2,7 @@
 
 // The language the interaction scenarios run in (docs/proposals/i18n.md, "Tests"). English by default, forced whatever the
 // computer's language (the desktop runner starts the app with --lang=en, the web runner gives the browser en-US), since the
-// scenarios check English words. KONJUGATE_INTERACTION_LANG=en-XA, ja-XA (src/pseudoLanguages.mjs) or a language the app
+// scenarios check English words. KONJUGATE_INTERACTION_LANG=en-XA, ja-XA, x-dot (src/pseudoLanguages.mjs) or a language the app
 // has runs them in that language instead, as npm run test:interaction:pseudo does: then the checks that compare words
 // cannot hold, so an assertion that fails is recorded and the scenario goes on; and after each scenario the window is
 // looked over for text still in English (in a pseudo-language), text cut off and text overlapping, and a screenshot of
@@ -10,7 +10,9 @@
 
 export const interactionLanguage = process.env.KONJUGATE_INTERACTION_LANG || 'en';
 export const inAnotherLanguage = interactionLanguage !== 'en';
-export const inPseudoLanguage = /^[a-z]{2}-XA$/.test(interactionLanguage);
+// The pseudo-languages, by their codes (src/pseudoLanguages.mjs); auditPage, which runs in the page, repeats the test.
+const isPseudo = (language) => /^[a-z]{2}-XA$/.test(language) || language === 'x-dot';
+export const inPseudoLanguage = isPseudo(interactionLanguage);
 
 // `base` (node:assert/strict), with a failed assertion handed to `record(error)` instead of thrown.
 export function softAssert(base, record) {
@@ -44,7 +46,7 @@ export function softAssert(base, record) {
 // Run in the page: what a person would see wrong there in this language. { untranslated, clipped, overlapping }, each a
 // list of { text, where } (where: a short path of tag, id and class), at most `limit` of each.
 export function auditPage(language, limit = 40) {
-    const pseudo = /^[a-z]{2}-XA$/.test(language);
+    const pseudo = /^[a-z]{2}-XA$/.test(language) || language === 'x-dot';
     const visible = (element) => {
         if (!element.isConnected) return false;
         const style = getComputedStyle(element);
@@ -66,11 +68,12 @@ export function auditPage(language, limit = 40) {
     const notWords = 'input, textarea, select, option, script, style, code, pre, svg, canvas, math-field, .cm-editor, [contenteditable="true"], .documentTitle';
     const elements = [...document.querySelectorAll('body *')].filter((element) => !element.closest(notWords) && visible(element));
 
-    // A pseudo-language changes every letter of a translated message; English words without one are still hard-coded.
+    // A pseudo-language changes every letter of a translated message; English words without one are still hard-coded. In
+    // x-dot a translated message is only "·", so any word at all is.
     const untranslated = [];
     if (pseudo) {
         const seen = new Set();
-        const marked = language === 'en-XA' ? /[À-ɏḀ-ỿ]/ : /[぀-ヿ㐀-鿿]/;
+        const marked = language === 'en-XA' ? /[À-ɏḀ-ỿ]/ : language === 'ja-XA' ? /[぀-ヿ㐀-鿿]/ : /(?!)/;
         const texts = (element) => [ownText(element), ...['title', 'placeholder', 'aria-label', 'data-tooltip'].map((name) => element.getAttribute(name) ?? '')];
         for (const element of elements) {
             for (const text of texts(element)) {
@@ -155,4 +158,31 @@ export function languageReport(language, scenarios) {
         if (scenario.auditError) lines.push(`(The window could not be looked over: ${scenario.auditError})`, '');
     }
     return `${lines.join('\n')}\n`;
+}
+
+// The pseudo-languages' runs side by side, as markdown: a row per scenario and a column per language, each cell what was
+// found there ("3 English, 1 cut off", or "clean"), a scenario that did not finish marked so. `reports`: each language's
+// report.json ({ language, scenarios }), in the order run.
+export function pseudoSummary(reports) {
+    const cell = (scenario) => {
+        if (!scenario) return '—';
+        const counts = scenario.audit?.counts ?? {};
+        const found = [['untranslated', 'English'], ['clipped', 'cut off'], ['overlapping', 'overlapping']]
+            .filter(([kind]) => counts[kind]).map(([kind, word]) => `${counts[kind]} ${word}`);
+        const said = found.length ? found.join(', ') : scenario.audit ? 'clean' : 'not looked over';
+        return scenario.status === 'passed' ? said : `${said} (${scenario.status})`;
+    };
+    const names = [...new Set(reports.flatMap((report) => report.scenarios.map((scenario) => scenario.name)))];
+    const total = (report, kind) => report.scenarios.reduce((sum, scenario) => sum + (scenario.audit?.counts?.[kind] ?? 0), 0);
+    const row = (cells) => `| ${cells.map((text) => String(text).replaceAll('|', '\\|')).join(' | ')} |`;
+    return `${[
+        '# Interaction scenarios in the pseudo-languages',
+        '',
+        'What each pseudo-language\'s run found, per scenario; each column\'s report (out/interaction-<language>/report.md) says what and where.',
+        '',
+        row(['Scenario', ...reports.map((report) => report.language)]),
+        row(['---', ...reports.map(() => '---')]),
+        ...names.map((name) => row([name, ...reports.map((report) => cell(report.scenarios.find((scenario) => scenario.name === name)))])),
+        row(['**All**', ...reports.map((report) => `${total(report, 'untranslated')} English, ${total(report, 'clipped')} cut off, ${total(report, 'overlapping')} overlapping`)])
+    ].join('\n')}\n`;
 }

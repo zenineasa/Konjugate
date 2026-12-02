@@ -33,6 +33,8 @@ Every language is in the language picker, named in English and in itself, for ex
 
 To see the scenarios' screens in your language, `KONJUGATE_INTERACTION_LANG=de node scripts/runInteractionTests.mjs` keeps a screenshot of each in `out/interaction-de/`, with a report of anything cut off or overlapping.
 
+To find words not yet in any catalog, open the app with `--lang=x-dot` (`?lang=x-dot` on the web): every message is a single "·", so any word still on screen is English the catalog does not hold. `npm run test:interaction:pseudo` runs the scenarios in it as well as in `en-XA` and `ja-XA`, and `out/interaction-pseudo.md` puts the three side by side.
+
 The app's words are set when a window opens, so a change applies from the restart (on the web, the reload). Your language shows only where its words have been moved into the catalog; the rest of the app is still in English, and the check's table says how much that is.
 
 ## Writing a message

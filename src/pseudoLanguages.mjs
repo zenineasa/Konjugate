@@ -9,13 +9,17 @@
 //   languages are: "Settings" is "[Šéţţîñĝš ···]". Text on screen without the accents is still hard-coded English.
 // - ja-XA: each word as CJK characters, about as wide as the English, and without spaces, for the fonts and the line
 //   breaking of Chinese, Japanese and Korean: "Run settings" is "[実行計算設定]".
+// - x-dot: every message one character, "·", its values and all: any word left on screen is English that does not come
+//   from the catalog, plain at a glance. A message that places elements (<0>…</0>) places each with "·" in it, so their
+//   English goes too. Numbers, dates and lists are written as in English (`intl`), since x-dot is no locale Intl knows.
 //
-// Only a message's own words change: every {value}, plural and select, '{' quoted text and # is kept, so a message works as
-// its English does. No DOM and no Node: the main process, the windows and the web edition share it.
+// In en-XA and ja-XA only a message's own words change: every {value}, plural and select, '{' quoted text and # is kept, so
+// a message works as its English does. No DOM and no Node: the main process, the windows and the web edition share it.
 
 export const pseudoLanguages = Object.freeze([
     Object.freeze({ code: 'en-XA', name: 'Pseudo-English (accented, longer)', englishName: 'Pseudo-English', reviewed: false, pseudo: true }),
-    Object.freeze({ code: 'ja-XA', name: 'Pseudo-CJK', englishName: 'Pseudo-CJK', reviewed: false, pseudo: true })
+    Object.freeze({ code: 'ja-XA', name: 'Pseudo-CJK', englishName: 'Pseudo-CJK', reviewed: false, pseudo: true }),
+    Object.freeze({ code: 'x-dot', name: 'Pseudo (one character)', englishName: 'Pseudo (one character)', reviewed: false, pseudo: true, intl: 'en-GB' })
 ]);
 
 const accented = {
@@ -104,6 +108,7 @@ function mapWords(message, literal) {
 
 // A message in a pseudo-language.
 export function pseudoMessage(code, message) {
+    if (code === 'x-dot') return `·${[...message.matchAll(/<(\d+)>[\s\S]*?<\/\1>/g)].map(([, index]) => `<${index}>·</${index}>`).join('')}`;
     const transform = transforms[code];
     if (!transform) throw new Error(`No pseudo-language '${code}'.`);
     let letters = 0;

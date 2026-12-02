@@ -39,7 +39,6 @@ import { addUsage, describeUsage, shortUsage } from '../assistantUsage.mjs';
 import { assistantFailureActions, plainAssistantError } from '../assistantFailure.mjs';
 import { modelDisplayName } from '../assistantModelNames.mjs';
 import { planUsageMeters } from './assistantPlanUsage.mjs';
-import { reasoningCostNote } from '../suggestedLocalModels.mjs';
 import { constraintRows, measuredDataObjectiveLatex, objectivePayload, objectiveVocabulary, reportedNames, runSettingsError } from './tuningObjective.mjs';
 import { firstModelValues } from '../tutorials/firstModel.mjs';
 import { fmuRoundTripValues } from '../tutorials/fmuRoundTrip.mjs';
@@ -53,7 +52,7 @@ import { controllersNotSeen } from '../connectedControllers.mjs';
 import { controllerOutline, controlsNotDrawn, moveControllerOutlines } from './controllerOutline.mjs';
 import { recordAsCommands } from '../interventionSchedules.mjs';
 import { createHumanInput } from './humanInput.mjs';
-import { createSteering } from './inputSteering.mjs';
+import { createSteering, deviceName } from './inputSteering.mjs';
 import { originalScheduleModes, parseScheduleText, scheduleError, scheduleSummary, scheduleText, waveformPreview, waveformProblem, waveformShapes, waveformValue } from '../parameterSchedule.mjs';
 import {
     documentRequires, fmiNodeFromPorts, fmuAboutLines, fmuConnectionNotes, fmuInputRows, fmuKeepLimitBytes, fmuKeptInProject, fmuPortHint, fmuPortNotes, fmuPortRole, freeKey, nodeProgramErrors, nodeProgramInputCandidates, nodeProgramInputValue
@@ -10715,7 +10714,7 @@ function showFmuLibrary(rows) {
     if (!rows.length) {
         const empty = document.createElement('div');
         empty.className = 'settingsItem';
-        empty.innerHTML = '<div class="settingsItemText"><span class="settingsItemLabel">No FMUs yet</span><small class="settingsItemHint">Add one to a model with Add › FMU….</small></div>';
+        empty.innerHTML = `<div class="settingsItemText"><span class="settingsItemLabel">${t('settings.fmus.none')}</span><small class="settingsItemHint">${t('settings.fmus.noneHint')}</small></div>`;
         list.replaceChildren(empty);
         return;
     }
@@ -10727,10 +10726,10 @@ function showFmuLibrary(rows) {
         text.className = 'settingsItemText';
         const label = document.createElement('span');
         label.className = 'settingsItemLabel';
-        label.textContent = `${row.name} · version ${row.version}`;
+        label.textContent = t('settings.fmus.nameVersion', { name: row.name, version: row.version });
         const hint = document.createElement('small');
         hint.className = 'settingsItemHint';
-        const use = fmuInUseText(row) || 'No open model uses it';
+        const use = fmuInUseText(row) || t('settings.fmus.unused');
         hint.textContent = [row.size, use].filter(Boolean).join(' · ');
         text.append(label, hint);
         item.append(text);
@@ -10740,7 +10739,7 @@ function showFmuLibrary(rows) {
             const remove = document.createElement('button');
             remove.type = 'button';
             remove.className = 'settingsButton';
-            remove.textContent = 'Remove';
+            remove.textContent = t('common.remove');
             remove.addEventListener('click', async () => {
                 if (!window.confirm(fmuRemovalQuestion(row))) return;
                 try {
@@ -10791,7 +10790,7 @@ async function refreshToolchainField(kind) {
 
 async function testToolchainField(kind) {
     const { path, status } = toolchainFields(kind);
-    status.textContent = 'Testing…';
+    status.textContent = t('settings.toolchain.testing');
     status.className = 'assistantConfigurationStatus';
     const result = await window.providerToolchains.test(kind, path.value);
     status.textContent = result.message;
@@ -10809,13 +10808,13 @@ async function browseToolchainField(kind) {
 async function keepToolchainField(kind) {
     const { path, status } = toolchainFields(kind);
     status.className = 'assistantConfigurationStatus';
-    status.textContent = path.value.trim() ? 'Checking…' : '';
+    status.textContent = path.value.trim() ? t('settings.toolchain.checking') : '';
     try {
         await window.providerToolchains.set(kind, path.value);
-        status.textContent = path.value.trim() ? 'Kept.' : 'The one found on this machine is used.';
+        status.textContent = path.value.trim() ? t('settings.toolchain.kept') : t('settings.toolchain.found');
     } catch (error) {
         status.className = 'assistantConfigurationStatus error';
-        status.textContent = `Not kept · ${error.message}`;
+        status.textContent = `${t('settings.notKept')} · ${error.message}`;
     }
 }
 
@@ -10905,11 +10904,11 @@ async function keepNewProjectDefaults() {
     try {
         ownershipDefaultsCache = await window.ownershipDefaults.set(pending.defaults);
         $('#ownershipDefaultsStatus').className = 'assistantConfigurationStatus';
-        $('#ownershipDefaultsStatus').textContent = 'Kept for new projects.';
+        $('#ownershipDefaultsStatus').textContent = t('settings.ownership.kept');
     } catch (error) {
         console.error(error);
         $('#ownershipDefaultsStatus').className = 'assistantConfigurationStatus error';
-        $('#ownershipDefaultsStatus').textContent = `Not kept · ${error.message}`;
+        $('#ownershipDefaultsStatus').textContent = `${t('settings.notKept')} · ${error.message}`;
     }
 }
 
@@ -11002,23 +11001,23 @@ function renderControllerDevices() {
     });
     // Connected to the computer but not shown to Konjugate yet: a browser shows a controller only once it has been used in the window.
     for (const controller of notSeenControllers()) {
-        const row = controllerDeviceRow('waiting', controller.name, 'Connected to this computer. Press one of its buttons while this window is in front, and it appears here with its sticks and buttons.');
+        const row = controllerDeviceRow('waiting', controller.name, t('settings.controllers.notSeenHint'));
         row.classList.add('controllerNotSeen');
         rows.push(row);
     }
     if (!rows.length) {
         const empty = connectedControllers
-            ? controllerDeviceRow('waiting', 'No controller connected to this computer', 'Connect one over Bluetooth or with a cable. It appears here once it is connected; "Not seeing your controller?" below has the steps.')
-            : controllerDeviceRow('waiting', 'No gamepad or joystick seen yet', 'Connect one, then press any of its buttons while this window is in front: a controller is shown here only once it has been used in this window.');
+            ? controllerDeviceRow('waiting', t('settings.controllers.noneConnected'), t('settings.controllers.noneConnectedHint'))
+            : controllerDeviceRow('waiting', t('settings.controllers.noneSeen'), t('settings.controllers.noneSeenHint'));
         empty.classList.add('controllerNoDevice');
         rows.push(empty);
     }
-    const keyboard = controllerDeviceRow('connected', 'Keyboard', 'Always there. A key bound to a parameter steers it while this window is in front and no field is being typed in.');
+    const keyboard = controllerDeviceRow('connected', t('settings.controllers.keyboard'), t('settings.controllers.keyboardHint'));
     const held = controllerElement('div', 'controllerReadings controllerHeldKeys');
     held.dataset.heldKeys = '';
     keyboard.append(held);
     rows.push(keyboard);
-    for (const device of humanInput.devices().filter((candidate) => candidate.kind === 'midi')) rows.push(controllerDeviceRow('connected', device.name, 'MIDI controller'));
+    for (const device of humanInput.devices().filter((candidate) => candidate.kind === 'midi')) rows.push(controllerDeviceRow('connected', device.name, t('settings.controllers.midi')));
     container.replaceChildren(...rows);
     // The steps for connecting one open by themselves while nothing is seen, and close once a controller is, whatever the person did
     // with them before; in between, opening or closing them is left as the person left it.
@@ -11081,8 +11080,8 @@ async function listenForControllerParameter(parameter, mode, { chained = false }
     const parameters = controllerParametersInModel();
     const after = parameters.slice(parameters.findIndex((candidate) => candidate.symbol === parameter.symbol) + 1);
     const next = mode === 'bind' ? after.find((candidate) => !steering.document.bindings.some((entry) => bindingDrivesHere(entry, candidate.symbol))) : null;
-    const bound = `Bound ${steering.describe(created).label} to ${parameter.name}.`;
-    showControllerStatus(next ? `${bound} Now ${next.name}: move the control for it, or press Esc to stop.` : `${bound} Move it, and the bar on its row follows.`);
+    const bound = t('settings.controllers.bound', { control: steering.describe(created).label, target: parameter.name });
+    showControllerStatus(`${bound} ${next ? t('settings.controllers.boundNext', { target: next.name }) : t('settings.controllers.boundMoveIt')}`);
     if (next) listenForControllerParameter(next, 'bind', { chained: true });
     else renderControllerSettings();
 }
@@ -11094,7 +11093,7 @@ async function rebindController(id) {
     const changed = await steering.rebind(id);
     if (controllerListening?.token !== token) return;
     controllerListening = null;
-    if (changed) showControllerStatus(`${steering.describe(changed).label} now drives ${changed.parameter.name}, with the rest of the binding as it was.`);
+    if (changed) showControllerStatus(t('settings.controllers.rebound', { control: steering.describe(changed).label, target: changed.parameter.name }));
     renderControllerSettings();
 }
 const stopControllerListening = () => { controllerListening = null; steering.stopBinding(); renderControllerSettings(); };
@@ -11114,33 +11113,33 @@ function controllerBindingRow(entry, { here, added, modelName }) {
     row.classList.toggle('elsewhere', !here);
     row.classList.toggle('listening', listening);
     const status = controllerElement('span', `controllerStatusDot ${described.connected ? 'connected' : 'missing'}`);
-    status.title = described.connected ? 'Connected' : 'Not plugged in';
+    status.title = described.connected ? t('settings.controllers.connected') : t('settings.controllers.notPluggedIn');
     const text = controllerElement('div', 'settingsItemText');
     const heading = controllerElement('div', 'controllerBindingHeading');
     heading.append(controllerElement('strong', 'controllerChip', described.label));
     if (!here) heading.append(controllerElement('span', 'controllerBindingTarget', `→ ${entry.parameter.name}`));
     const notes = listening
-        ? ['Move the control to use instead, or press Esc to keep this one']
-        : [`${entry.device.name}${described.connected ? '' : ' · not plugged in'}`, ...(here ? [] : [entry.parameter.symbol]), ...(entry.model ? [`only in “${entry.model}”`] : []), ...(here ? [] : [entry.model && entry.model !== modelName ? 'in another model' : 'not in this model'])];
+        ? [t('settings.controllers.moveInstead')]
+        : [`${deviceName(entry.device)}${described.connected ? '' : ` · ${t('steering.notPluggedIn')}`}`, ...(here ? [] : [entry.parameter.symbol]), ...(entry.model ? [t('settings.controllers.onlyIn', { model: entry.model })] : []), ...(here ? [] : [entry.model && entry.model !== modelName ? t('settings.controllers.inAnotherModel') : t('settings.controllers.notInThisModel')])];
     text.append(heading, controllerElement('small', 'settingsItemHint', notes.join(' · ')));
     const reading = controllerElement('div', 'controllerReadings');
     const inverted = entry.mapping.kind === 'range' && entry.mapping.invert;
-    if (entry.device.kind === 'gamepad' && entry.control.type === 'axis') reading.append(controllerAxisMeter(`${described.label}${inverted ? ', inverted' : ''}`, { pad: entry.device.id, axis: String(entry.control.index), inverted: String(inverted) }));
+    if (entry.device.kind === 'gamepad' && entry.control.type === 'axis') reading.append(controllerAxisMeter((inverted ? t('settings.controllers.labelInverted', { label: described.label }) : described.label), { pad: entry.device.id, axis: String(entry.control.index), inverted: String(inverted) }));
     else if (entry.device.kind === 'gamepad') reading.append(controllerDot(described.label, { pad: entry.device.id, button: String(entry.control.index) }));
     else if (entry.control.type === 'keys') reading.append(controllerDot(keyName(entry.control.down), { key: entry.control.down }), controllerDot(keyName(entry.control.up), { key: entry.control.up }));
     else if (entry.control.type === 'key') reading.append(controllerDot(keyName(entry.control.code), { key: entry.control.code }));
     const actions = controllerElement('div', 'settingsItemControl controllerBindingActions');
     if (entry.mapping.kind === 'range') {
-        const invert = controllerButton(inverted ? 'Inverted' : 'Invert', `controllerToggle${inverted ? ' on' : ''}`, { invert: '' }, `Make ${entry.parameter.name} go the other way when this control moves`);
+        const invert = controllerButton(inverted ? t('steering.inverted') : t('settings.controllers.invert'), `controllerToggle${inverted ? ' on' : ''}`, { invert: '' }, t('settings.controllers.invertTitle', { target: entry.parameter.name }));
         invert.setAttribute('aria-pressed', String(inverted));
         invert.addEventListener('click', () => invertControllerBinding(entry.id));
         actions.append(invert);
     }
-    const rebind = controllerButton(listening ? 'Stop' : 'Rebind', '', { rebind: '' }, 'Drive this with another control, keeping its settings: press this, then move the control or press the key');
+    const rebind = controllerButton(listening ? t('settings.tools.stop') : t('settings.controllers.rebind'), '', { rebind: '' }, t('settings.controllers.rebindTitle'));
     rebind.addEventListener('click', () => (listening ? stopControllerListening() : rebindController(entry.id)));
-    const options = controllerButton('Options…', '', { change: '' }, 'How it maps, its name, and whether it is only for this model');
+    const options = controllerButton(t('settings.controllers.options'), '', { change: '' }, t('settings.controllers.optionsTitle'));
     options.addEventListener('click', () => steering.openSettings(entry.id));
-    const remove = controllerButton('Remove', 'danger', { remove: '' });
+    const remove = controllerButton(t('common.remove'), 'danger', { remove: '' });
     remove.addEventListener('click', () => steering.save({ ...steering.document, bindings: steering.document.bindings.filter((other) => other.id !== entry.id) }));
     actions.append(rebind, options, remove);
     row.append(status, text, reading, actions);
@@ -11159,11 +11158,11 @@ function controllerParameterRow(parameter, own, context) {
     const range = liveParameterRange(parameter);
     const unit = parameter.unit ? ` ${parameter.unit}` : '';
     const hint = listening
-        ? `Listening for ${parameter.name}: move a stick, press a button or press a key. Esc stops.`
-        : `${parameter.symbol} · live from ${controllerNumber(range.minimum)} to ${controllerNumber(range.maximum)}${unit}${own.length ? '' : ' · not bound'}`;
+        ? t('settings.controllers.listeningFor', { target: parameter.name })
+        : `${t('settings.controllers.liveRange', { symbol: parameter.symbol, minimum: controllerNumber(range.minimum), maximum: controllerNumber(range.maximum), unit })}${own.length ? '' : ` · ${t('settings.controllers.notBound')}`}`;
     text.append(controllerElement('span', 'settingsItemLabel', parameter.name), controllerElement('small', 'settingsItemHint', hint));
-    const bind = controllerButton(listening ? 'Stop listening' : own.length ? 'Add another' : 'Bind', own.length || listening ? '' : 'primary', { bindSymbol: parameter.symbol },
-        listening ? 'Stop waiting for a control' : `Steer ${parameter.name} with a gamepad, a joystick, a MIDI controller or a key: press this, then move the control or press the key`);
+    const bind = controllerButton(listening ? t('settings.controllers.stopListening') : own.length ? t('settings.controllers.addAnother') : t('settings.controllers.bind'), own.length || listening ? '' : 'primary', { bindSymbol: parameter.symbol },
+        listening ? t('settings.controllers.stopListeningTitle') : t('settings.controllers.bindTitle', { target: parameter.name }));
     bind.addEventListener('click', () => (listening ? stopControllerListening() : listenForControllerParameter(parameter, own.length ? 'add' : 'bind')));
     const control = controllerElement('div', 'settingsItemControl');
     control.append(bind);
@@ -11189,8 +11188,8 @@ function renderControllerSettings() {
     const midi = humanInput.midiState;
     $('#controllersMidiNote').hidden = midi !== 'unsupported' && midi !== 'denied';
     $('#controllersMidiNote').textContent = midi === 'unsupported'
-        ? 'This browser has no Web MIDI, so a MIDI controller cannot be used here; gamepads, joysticks and the keyboard can.'
-        : 'MIDI controllers are not available to this page; gamepads, joysticks and the keyboard are.';
+        ? t('settings.controllers.noWebMidi')
+        : t('settings.controllers.midiDenied');
     renderControllerDevices();
     const shownBefore = controllerBindingIdsShown;
     const now = Date.now();
@@ -11203,13 +11202,13 @@ function renderControllerSettings() {
     const rows = parameters.map((parameter) => controllerParameterRow(parameter, kept.bindings.filter((entry) => bindingDrivesHere(entry, parameter.symbol, modelName)), context));
     if (!rows.length) {
         rows.push(controllerElement('div', 'settingsItem settingsEmpty controllerNoParameters',
-            'This model has no live parameter to steer. Set a parameter\'s Mode to Live in its relationship\'s or node\'s editor, with the range it may take, and it is listed here to bind.'));
+            t('settings.controllers.noLiveParameter')));
     }
     $('#controllerParameters').replaceChildren(...rows);
     // The rest: bindings kept for parameters this model does not have, folded away under the list.
     const elsewhere = kept.bindings.filter((entry) => !(symbols.has(entry.parameter.symbol) && (entry.model === null || entry.model === modelName)));
     $('#controllerOtherBindings').hidden = !elsewhere.length;
-    $('#controllerOtherBindingsTitle').textContent = `Bindings for other models (${elsewhere.length})`;
+    $('#controllerOtherBindingsTitle').textContent = t('settings.controllers.otherModels', { count: elsewhere.length });
     $('#controllerBindingList').replaceChildren(...elsewhere.map((entry) => controllerBindingRow(entry, { ...context, here: false })));
     $('#controllerThreshold').value = String(Number((kept.threshold * 100).toPrecision(4)));
     animateControllerReadings();
@@ -11263,7 +11262,7 @@ $('#providerExecutionMode').addEventListener('change', async () => {
     try {
         await window.providerToolchains.executionMode.set($('#providerExecutionMode').value);
     } catch (error) {
-        $('#statusText').textContent = `The execution mode was not kept · ${error.message}`;
+        $('#statusText').textContent = `${t('settings.executionModeNotKept')} · ${error.message}`;
     }
 });
 
@@ -14697,10 +14696,11 @@ function showPushServiceState(state) {
     const failed = !state.listening && Boolean(state.failure);
     chip.hidden = !state.listening && !failed;
     chip.classList.toggle('failed', failed);
-    const where = state.encrypted ? `on the network${state.addresses?.length ? ` at ${state.addresses.find((address) => !address.includes(':')) ?? state.addresses[0]}:${state.port}` : ''}` : `on ${state.host}:${state.port}`;
-    $('#pushServiceChipText').textContent = failed ? 'Push service stopped'
-        : `Listening ${where}, ${state.clients ?? 0} client${state.clients === 1 ? '' : 's'}`;
-    chip.title = failed ? `The push service ended: ${state.failure} Open Settings › Push service.` : 'The push service is listening: open Settings › Push service';
+    const clients = t('settings.push.clients', { count: state.clients ?? 0 });
+    const address = state.encrypted ? (state.addresses?.length ? `${state.addresses.find((item) => !item.includes(':')) ?? state.addresses[0]}:${state.port}` : '') : `${state.host}:${state.port}`;
+    $('#pushServiceChipText').textContent = failed ? t('settings.push.chip.stopped')
+        : t(state.encrypted ? (address ? 'settings.push.chip.networkAt' : 'settings.push.chip.network') : 'settings.push.chip.on', { address, clients });
+    chip.title = failed ? t('settings.push.chip.endedTitle', { failure: state.failure }) : t('settings.push.chip.listeningTitle');
 }
 
 if (pushService) {
@@ -15896,14 +15896,14 @@ const assistantOnThisComputer = (configuration) => {
 // How a model was set up, said on its card: "Signed in · through Claude Code", "API key · Anthropic", "On this computer · Ollama".
 function assistantRouteTag(configuration, provider) {
     const route = assistantRouteOf(configuration);
-    if (route === 'signIn' && provider?.vendorTool) return `Signed in · ${(/\((through [^)]*)\)/.exec(provider.name)?.[1]) ?? provider.name}`;
-    if (route === 'signIn') return `Signed in${configuration.account ? ` as ${configuration.account}` : ''} · ${provider?.name ?? configuration.provider}`;
+    if (route === 'signIn' && provider?.vendorTool) return `${t('settings.signIn.signedIn')} · ${(/\((through [^)]*)\)/.exec(provider.name)?.[1]) ?? provider.name}`;
+    if (route === 'signIn') return `${configuration.account ? t('settings.signIn.signedInAs', { account: configuration.account }) : t('settings.signIn.signedIn')} · ${provider?.name ?? configuration.provider}`;
     if (route === 'local' && !assistantOnThisComputer(configuration)) {
         let host = '';
         try { host = new URL(configuration.endpoint).host; } catch { /* an address not read */ }
-        return `On your network · ${provider?.name ?? configuration.provider}${host ? ` · ${host}` : ''}`;
+        return `${t('settings.assistant.route.network')} · ${provider?.name ?? configuration.provider}${host ? ` · ${host}` : ''}`;
     }
-    return `${route === 'local' ? 'On this computer' : 'API key'} · ${provider?.name ?? configuration.provider}`;
+    return `${t(route === 'local' ? 'settings.assistant.route.local' : 'settings.assistant.route.key')} · ${provider?.name ?? configuration.provider}`;
 }
 // What a model asks: the model the panel chose for a tool that has a choice (with the version it last turned out to be), or
 // the configuration's own.
@@ -15911,10 +15911,10 @@ function assistantModelLine(configuration, provider) {
     const models = assistantProviderModels(configuration);
     if (models) {
         const chosen = models.find((item) => item.id === assistantChosenModel(configuration));
-        return chosen ? `model chosen in the panel: ${assistantModelOptionLabel(configuration, chosen)}` : '';
+        return chosen ? t('settings.assistant.modelChosenInPanel', { model: assistantModelOptionLabel(configuration, chosen) }) : '';
     }
-    if (provider?.vendorTool && configuration.model === 'default') return 'its default model';
-    return configuration.model || 'no model chosen';
+    if (provider?.vendorTool && configuration.model === 'default') return t('settings.assistant.defaultModel');
+    return configuration.model || t('settings.assistant.noModelChosen');
 }
 
 function renderAssistantConfigurationList() {
@@ -15933,7 +15933,7 @@ function renderAssistantConfigurationList() {
         button.type = 'button';
         button.className = 'settingsItem settingsItemLink';
         button.dataset.configurationUuid = configuration.uuid;
-        button.title = 'Change its settings';
+        button.title = t('settings.assistant.changeSettings');
         const text = document.createElement('span');
         text.className = 'settingsItemText';
         const title = document.createElement('strong');
@@ -15941,19 +15941,19 @@ function renderAssistantConfigurationList() {
         title.textContent = configuration.name;
         const details = document.createElement('small');
         details.className = 'settingsItemHint';
-        const line = [assistantRouteTag(configuration, provider), assistantModelLine(configuration, provider)].filter(Boolean).join(' · ') + (configuration.think === true ? ' · reasons first, slow' : '');
+        const line = [assistantRouteTag(configuration, provider), assistantModelLine(configuration, provider)].filter(Boolean).join(' · ') + (configuration.think === true ? ` · ${t('settings.assistant.reasonsFirst')}` : '');
         details.textContent = line;
         text.append(title, details);
         const control = document.createElement('span');
         control.className = 'settingsItemControl';
-        if (inUse) control.append(Object.assign(document.createElement('i'), { className: 'settingsBadge', textContent: 'In use' }));
+        if (inUse) control.append(Object.assign(document.createElement('i'), { className: 'settingsBadge', textContent: t('settings.inUse') }));
         control.append(Object.assign(document.createElement('span'), { className: 'settingsChevron', ariaHidden: 'true', textContent: '›' }));
         button.append(text, control);
         // Use, for one not in use.
         const actions = document.createElement('div');
         actions.className = 'assistantModelCardActions';
         if (!inUse) {
-            const use = Object.assign(document.createElement('button'), { type: 'button', className: 'settingsButton', textContent: 'Use' });
+            const use = Object.assign(document.createElement('button'), { type: 'button', className: 'settingsButton', textContent: t('settings.use') });
             use.dataset.useConfiguration = configuration.uuid;
             use.addEventListener('click', () => useAssistantConfiguration(configuration.uuid).catch((error) => renderAssistantGenerationError(error)));
             actions.append(use);
@@ -15982,10 +15982,10 @@ function renderAssistantConfigurationList() {
         text.className = 'settingsItemText';
         const provider = assistantConfigurationCatalog.providers.find((item) => item.id === tool.provider);
         text.append(Object.assign(document.createElement('strong'), { className: 'settingsItemLabel', textContent: tool.name }),
-            Object.assign(document.createElement('small'), { className: 'settingsItemHint', textContent: `${provider?.vendorTool ? `Signed in · ${(/\((through [^)]*)\)/.exec(tool.name)?.[1]) ?? tool.name}` : 'Signed in'} · not used yet` }));
+            Object.assign(document.createElement('small'), { className: 'settingsItemHint', textContent: `${t('settings.signIn.signedIn')}${provider?.vendorTool ? ` · ${(/\((through [^)]*)\)/.exec(tool.name)?.[1]) ?? tool.name}` : ''} · ${t('settings.assistant.notUsedYet')}` }));
         const control = document.createElement('span');
         control.className = 'settingsItemControl';
-        const use = Object.assign(document.createElement('button'), { type: 'button', className: 'settingsButton primary', textContent: 'Use it' });
+        const use = Object.assign(document.createElement('button'), { type: 'button', className: 'settingsButton primary', textContent: t('settings.useIt') });
         use.dataset.toolUseCard = tool.provider;
         use.addEventListener('click', () => { use.disabled = true; assistantToolsSection.useProvider(tool.provider); });
         control.append(use);
@@ -15999,9 +15999,9 @@ function renderAssistantConfigurationList() {
     if (!configurations.length && !unused.length) {
         const empty = document.createElement('div');
         empty.className = 'settingsCard assistantYourModelsEmpty';
-        empty.append(Object.assign(document.createElement('p'), { className: 'settingsItemHint', textContent: 'No models yet. Choose a way to add one:' }));
+        empty.append(Object.assign(document.createElement('p'), { className: 'settingsItemHint', textContent: t('settings.assistant.noModels') }));
         const ways = document.createElement('div');
-        for (const [tab, label] of [['signIn', 'Sign in'], ['keys', 'Use an API key'], ['local', 'Run one on this computer']]) {
+        for (const [tab, label] of [['signIn', t('settings.assistant.assistantTabSignIn')], ['keys', t('settings.assistant.assistantKeyTitle')], ['local', t('settings.assistant.runLocally')]]) {
             const way = Object.assign(document.createElement('button'), { type: 'button', className: 'settingsButton', textContent: label });
             way.dataset.assistantTabLink = tab;
             ways.append(way);
@@ -16045,8 +16045,8 @@ function assistantRouteModelRow(configuration, describe = null) {
         Object.assign(document.createElement('small'), { className: 'settingsItemHint', textContent: describe ? describe() : [provider?.name, configuration.model].filter(Boolean).join(' · ') }));
     const control = document.createElement('div');
     control.className = 'settingsItemControl';
-    if (configuration.uuid === activeAssistantConfigurationUuid) control.append(Object.assign(document.createElement('i'), { className: 'settingsBadge', textContent: 'In use' }));
-    const manage = Object.assign(document.createElement('button'), { type: 'button', className: 'settingsButton', textContent: 'Manage ›' });
+    if (configuration.uuid === activeAssistantConfigurationUuid) control.append(Object.assign(document.createElement('i'), { className: 'settingsBadge', textContent: t('settings.inUse') }));
+    const manage = Object.assign(document.createElement('button'), { type: 'button', className: 'settingsButton', textContent: t('settings.tools.manage') });
     manage.dataset.manageConfiguration = configuration.uuid;
     manage.addEventListener('click', () => manageAssistantModel({ uuid: configuration.uuid }));
     control.append(manage);
@@ -16098,7 +16098,7 @@ function syncAssistantProviderFields({ replaceEndpoint = false } = {}) {
 function syncAssistantThinkNote() {
     const note = $('#assistantThinkNote');
     note.hidden = $('#assistantThinkField').hidden || $('#assistantConfigurationThink').value !== 'on';
-    note.textContent = reasoningCostNote;
+    note.textContent = t('settings.assistant.reasoningCost');
 }
 
 // `forKey`: a new configuration for an API key (Use an API key), starting on the first provider that takes one, named after it.
@@ -16111,7 +16111,7 @@ function populateAssistantConfiguration(configuration = null, { forKey = false, 
         .map((provider) => new Option(provider.name, provider.id)));
     const initialProvider = configuration?.provider ?? (forKey ? assistantKeyProviders()[0]?.id : null)
         ?? providers.find((provider) => provider.id === 'ollama')?.id ?? providers[0]?.id ?? '';
-    const initialName = configuration?.name ?? (forKey ? providers.find((provider) => provider.id === initialProvider)?.name : null) ?? (onNetwork ? 'Ollama on another computer' : 'My local model');
+    const initialName = configuration?.name ?? (forKey ? providers.find((provider) => provider.id === initialProvider)?.name : null) ?? (onNetwork ? t('settings.assistant.ollamaElsewhere') : t('settings.assistant.myLocalModel'));
     assistantConfigurationAutoName = configuration ? null : initialName;
     $('#assistantConfigurationUuid').value = configuration?.uuid ?? '';
     $('#assistantConfigurationName').value = initialName;
@@ -16122,13 +16122,13 @@ function populateAssistantConfiguration(configuration = null, { forKey = false, 
     $('#assistantConfigurationTimeout').value = configuration?.timeoutSeconds ?? initialDescriptor?.defaultTimeoutSeconds ?? 60;
     $('#assistantConfigurationCredential').value = '';
     $('#assistantConfigurationThink').value = configuration?.think === true ? 'on' : configuration?.think === false ? 'off' : (configuration ? '' : 'off');
-    $('#assistantConfigurationDialogTitle').textContent = configuration?.name ?? (forKey ? 'Add an API key' : onNetwork ? 'Ollama on another computer' : 'New configuration');
-    $('#assistantCredentialHint').textContent = configuration?.credentialSource === 'signIn' ? 'From signing in. Leave empty to keep it'
-        : configuration?.credentialConfigured ? 'Leave empty to keep the saved key' : 'Kept, encrypted, when you save';
+    $('#assistantConfigurationDialogTitle').textContent = configuration?.name ?? (forKey ? t('settings.assistant.addKey') : onNetwork ? t('settings.assistant.ollamaElsewhere') : t('settings.assistant.assistantConfigurationDialogTitle'));
+    $('#assistantCredentialHint').textContent = configuration?.credentialSource === 'signIn' ? t('settings.assistant.credentialFromSignIn')
+        : configuration?.credentialConfigured ? t('settings.assistant.credentialKeep') : t('settings.assistant.credentialNew');
     $('#deleteAssistantConfiguration').hidden = !configuration;
     setAssistantConfigurationStatus(
         assistantConfigurationCatalog.credentialStorage?.plainText
-            ? 'Secure persistent credentials are unavailable with the current operating-system backend.' : '',
+            ? t('settings.assistant.noSecureStorage') : '',
         assistantConfigurationCatalog.credentialStorage?.plainText ? 'error' : 'neutral'
     );
     syncAssistantProviderFields();

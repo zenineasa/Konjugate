@@ -5,8 +5,9 @@
 // send from a script: the simulated rig to try it, then JSON (nothing to install), protobuf and gRPC under their own headings.
 // Desktop only: a web page cannot listen on a port.
 
+import { formatDate, formatNumber, formatTime, t } from '../i18n.mjs';
+
 const escapeHtml = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 // The examples a person copies, for these addresses, key and signal: [{ id, title, code }]. `encrypted`: the service listens on the
 // network, so each example uses https (or TLS for gRPC) and trusts `certificateFile`, the certificate saved from the panel, as a
@@ -20,7 +21,7 @@ export function pushExamples({ host = '127.0.0.1', port = 8737, grpcPort = port 
     const pythonOpen = encrypted ? 'urllib.request.urlopen(request, context=context)' : 'urllib.request.urlopen(request)';
     return [
         {
-            id: 'rig', title: 'The simulated rig, sending a heated tank\'s readings',
+            id: 'rig', title: t('settings.push.example.rig'),
             code: `# Save the demo scripts (the button above) to a folder and run this there, or run it from
 # examples/dataSources in the Konjugate repository. In Konjugate, open the Live twin on the
 # simulated rig's model, choose "A script sending readings", give heaterPower the role Input and
@@ -32,7 +33,7 @@ python3 pushTankRig.py ${base} \\
     --speed 600`
         },
         {
-            id: 'python', title: 'Python, as JSON (nothing to install)',
+            id: 'python', title: t('settings.push.example.python'),
             code: `import json, ${encrypted ? 'ssl, ' : ''}time, urllib.request
 
 KEY = "${key}"
@@ -49,7 +50,7 @@ def send(readings):
 print(send([{"signal": "${signal}", "value": 341.2, "time": time.time()}]))`
         },
         {
-            id: 'javascript', title: 'JavaScript, as JSON',
+            id: 'javascript', title: t('settings.push.example.javascript'),
             code: `${encrypted ? `// Run with NODE_EXTRA_CA_CERTS=${certificateFile} node send.mjs, so Node trusts the service's certificate.\n` : ''}const key = '${key}';
 const response = await fetch('${url}', {
     method: 'POST',
@@ -59,12 +60,12 @@ const response = await fetch('${url}', {
 console.log(await response.json());`
         },
         {
-            id: 'curl', title: 'curl, to try it',
+            id: 'curl', title: t('settings.push.example.curl'),
             code: `curl -X POST ${url}${encrypted ? ` --cacert ${certificateFile}` : ''} -H "Content-Type: application/json" -H "Authorization: Bearer ${key}" \\
      -d '{"readings": [{"signal": "${signal}", "value": 341.2}]}'`
         },
         {
-            id: 'protobuf', title: 'Python, as protobuf',
+            id: 'protobuf', title: t('settings.push.example.protobuf'),
             code: `# Save pushReadings.proto (below) beside the script, then:
 #   pip install protobuf grpcio-tools
 #   python -m grpc_tools.protoc -I. --python_out=. pushReadings.proto
@@ -81,7 +82,7 @@ with ${pythonOpen} as response:
     print(answer.status, answer.taken, answer.reason)`
         },
         {
-            id: 'grpcPython', title: `Python, streaming over gRPC${encrypted ? ' with TLS' : ''}`,
+            id: 'grpcPython', title: t(encrypted ? 'settings.push.example.grpcPythonTls' : 'settings.push.example.grpcPython'),
             code: `# Save pushReadings.proto (below) beside the script, then:
 #   pip install grpcio grpcio-tools
 #   python -m grpc_tools.protoc -I. --python_out=. --grpc_python_out=. pushReadings.proto
@@ -111,7 +112,7 @@ with ${encrypted ? `grpc.secure_channel("${target}", credentials)` : `grpc.insec
             print("refused:", answer.reason)`
         },
         {
-            id: 'grpcCpp', title: `C++, streaming over gRPC${encrypted ? ' with TLS' : ''}`,
+            id: 'grpcCpp', title: t(encrypted ? 'settings.push.example.grpcCppTls' : 'settings.push.example.grpcCpp'),
             code: `// protoc -I. --cpp_out=. --grpc_out=. --plugin=protoc-gen-grpc=$(which grpc_cpp_plugin) pushReadings.proto
 #include <iostream>
 ${encrypted ? '#include <fstream>\n#include <sstream>\n' : ''}#include <grpcpp/grpcpp.h>
@@ -119,7 +120,6 @@ ${encrypted ? '#include <fstream>\n#include <sstream>\n' : ''}#include <grpcpp/g
 #include "pushReadings.grpc.pb.h"
 
 using namespace konjugate::push::v1;
-import { formatDate, formatTime, t } from '../i18n.mjs';
 
 int main() {
 ${encrypted ? `    // Trust exactly the certificate saved from Konjugate's Settings › Push service.
@@ -150,15 +150,16 @@ ${encrypted ? `    // Trust exactly the certificate saved from Konjugate's Setti
 
 // A sentence for the service's state, as the panel and the card show it.
 export function pushServiceSentence(state) {
-    if (!state?.listening) return state?.failure ? `Stopped: ${state.failure}` : 'Not listening. Nothing can send readings until it is started.';
-    const rate = state.readingsPerSecond ? `, ${state.readingsPerSecond.toFixed(1)} readings a second` : '';
-    const unclaimed = state.unclaimed ? ` ${plural(state.unclaimed, 'reading')} came for signals no live twin was following.` : '';
+    if (!state?.listening) return state?.failure ? t('settings.push.stoppedBecause', { failure: state.failure }) : t('settings.push.notListening');
+    const rate = state.readingsPerSecond ? `, ${t('settings.push.rate', { rate: formatNumber(state.readingsPerSecond, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) })}` : '';
+    const unclaimed = state.unclaimed ? ` ${t('settings.push.unclaimed', { count: state.unclaimed })}` : '';
+    const clients = t('settings.push.clients', { count: state.clients ?? 0 });
     if (state.encrypted) {
         const where = (state.addresses ?? []).filter((address) => !address.includes(':'));
-        const at = where.length ? ` at ${where.join(', ')}` : '';
-        return `Listening on the network, encrypted${at}: port ${state.port} for HTTPS and secure WebSockets, ${state.grpcPort} for gRPC over TLS. ${plural(state.clients ?? 0, 'client')}${rate}.${unclaimed}`;
+        const ports = { port: String(state.port), grpcPort: String(state.grpcPort) };
+        return `${where.length ? t('settings.push.listeningNetworkAt', { ...ports, addresses: where.join(', ') }) : t('settings.push.listeningNetwork', ports)} ${clients}${rate}.${unclaimed}`;
     }
-    return `Listening on ${state.host}:${state.port} (HTTP and WebSocket) and ${state.host}:${state.grpcPort} (gRPC): ${plural(state.clients ?? 0, 'client')}${rate}.${unclaimed}`;
+    return `${t('settings.push.listeningHere', { host: state.host, port: String(state.port), grpcPort: String(state.grpcPort) })} ${clients}${rate}.${unclaimed}`;
 }
 
 export class ConnectionsPanel {
@@ -193,14 +194,14 @@ export class ConnectionsPanel {
         this.parts.saveDemo.addEventListener('click', async () => {
             try {
                 const folder = await this.#api.saveDemoScripts();
-                if (folder) this.parts.saveDemoStatus.textContent = `Saved pushTankRig.py and simulatedTankRig.py in ${folder}. Run the command under Try it from there.`;
+                if (folder) this.parts.saveDemoStatus.textContent = t('settings.push.demoSaved', { folder });
             } catch (error) {
                 this.parts.saveDemoStatus.textContent = String(error.message).replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
             }
         });
-        certificateSave.addEventListener('click', () => this.#certificateAction(() => this.#api.saveCertificate(), (path) => (path ? `Saved to ${path}. Give that file to the scripts that will send readings.` : '')));
-        certificateChoose.addEventListener('click', () => this.#certificateAction(() => this.#api.chooseCertificate(), (info) => (info ? 'Your own certificate is used from the next start.' : ''), true));
-        certificateKonjugate.addEventListener('click', () => this.#certificateAction(() => this.#api.useKonjugateCertificate(), () => 'Konjugate\'s own certificate is used from the next start.', true));
+        certificateSave.addEventListener('click', () => this.#certificateAction(() => this.#api.saveCertificate(), (path) => (path ? t('settings.push.certificateSaved', { path }) : '')));
+        certificateChoose.addEventListener('click', () => this.#certificateAction(() => this.#api.chooseCertificate(), (info) => (info ? t('settings.push.ownCertificateNext') : ''), true));
+        certificateKonjugate.addEventListener('click', () => this.#certificateAction(() => this.#api.useKonjugateCertificate(), () => t('settings.push.konjugateCertificateNext'), true));
         port.addEventListener('input', () => { this.#renderPorts(); this.#renderExamples(); });
         toggle.addEventListener('click', () => this.#toggle());
         keyAdd.addEventListener('click', () => this.#addKey());
@@ -275,7 +276,7 @@ export class ConnectionsPanel {
         // Each name or address once, without this computer's own loopback ones (in any of the forms they are written in).
         const loopback = (name) => name === 'localhost' || /^127\./.test(name) || /^(0+:){7}0*1$|^::1$/i.test(name);
         const names = [...new Set(info.names.filter((name) => !loopback(name)))].join(', ');
-        certificateText.textContent = `${info.own ? 'Your own certificate' : 'Konjugate\'s own certificate'}${names ? `, for ${names}` : ''}, until ${formatDate(info.notAfter)}. SHA-256 fingerprint: ${info.fingerprint}`;
+        certificateText.textContent = t(info.own ? (names ? 'settings.push.ownCertificateFor' : 'settings.push.ownCertificate') : (names ? 'settings.push.konjugateCertificateFor' : 'settings.push.konjugateCertificate'), { names, until: formatDate(info.notAfter), fingerprint: info.fingerprint });
         certificateKonjugate.hidden = !info.own;
     }
 
@@ -300,7 +301,7 @@ export class ConnectionsPanel {
     #renderPorts() {
         const port = this.#state.listening ? this.#state.port : this.#chosenPort();
         const encrypted = this.#state.listening ? this.#state.encrypted : this.parts.network.checked;
-        this.parts.grpcPort.textContent = port ? `${encrypted ? 'HTTPS here, gRPC over TLS' : 'gRPC'} on ${this.#state.listening ? this.#state.grpcPort : port + 1}` : 'A port is a whole number from 1 to 65534.';
+        this.parts.grpcPort.textContent = port ? t(encrypted ? 'settings.push.grpcPortTls' : 'settings.push.grpcPort', { port: String(this.#state.listening ? this.#state.grpcPort : port + 1) }) : t('settings.push.badPort');
     }
 
     async #toggle() {
@@ -308,20 +309,20 @@ export class ConnectionsPanel {
         toggle.disabled = true;
         try {
             if (this.#state.listening) {
-                if (this.#state.followers && !this.#confirm(`${plural(this.#state.followers, 'live twin')} ${this.#state.followers === 1 ? 'is' : 'are'} following the readings scripts send. Stopping the push service stops ${this.#state.followers === 1 ? 'it' : 'them'} too. Stop listening?`)) return;
+                if (this.#state.followers && !this.#confirm(t('settings.push.stopFollowers', { count: this.#state.followers }))) return;
                 this.render(await this.#api.stop());
             } else {
                 const port = this.#chosenPort();
                 if (!port) {
-                    line.textContent = 'A port is a whole number from 1 to 65534.';
+                    line.textContent = t('settings.push.badPort');
                     return;
                 }
                 const network = this.parts.network.checked;
-                if (network && !this.#confirm('Listen on the network? Any computer that can reach this one can then connect to the push service. Only a script with a key can send readings, only the signals its key allows, and everything is encrypted. Stop it when you are done.')) return;
+                if (network && !this.#confirm(t('settings.push.confirmNetwork'))) return;
                 this.render(await this.#api.start(port, network));
             }
         } catch (error) {
-            line.textContent = `Could not ${this.#state.listening ? 'stop' : 'start'}: ${String(error.message).replace(/^Error invoking remote method '[^']*': (Error: )?/, '')}`;
+            line.textContent = `${t(this.#state.listening ? 'settings.push.couldNotStop' : 'settings.push.couldNotStart')} ${String(error.message).replace(/^Error invoking remote method '[^']*': (Error: )?/, '')}`;
             line.classList.add('warning');
         } finally {
             toggle.disabled = false;
@@ -340,17 +341,17 @@ export class ConnectionsPanel {
             const row = document.createElement('div');
             row.className = `settingsItem connectionsKey${key.revoked ? ' revoked' : ''}`;
             row.dataset.key = key.name;
-            const used = lastUsed[key.name] ? `last used ${formatTime(lastUsed[key.name])}` : 'not used since the service started';
-            row.innerHTML = `<span class="settingsItemText"><strong class="settingsItemLabel">${escapeHtml(key.name)}</strong><small class="settingsItemHint">${escapeHtml(key.signals.join(', '))}</small><small class="settingsItemHint">${key.revoked ? 'Revoked' : escapeHtml(used[0].toUpperCase() + used.slice(1))}</small></span>`
-                + (key.revoked ? '' : '<span class="settingsItemControl"><button class="settingsButton danger" type="button" data-revoke>Revoke</button></span>');
+            const used = lastUsed[key.name] ? t('settings.push.lastUsed', { time: formatTime(lastUsed[key.name]) }) : t('settings.push.notUsed');
+            row.innerHTML = `<span class="settingsItemText"><strong class="settingsItemLabel">${escapeHtml(key.name)}</strong><small class="settingsItemHint">${escapeHtml(key.signals.join(', '))}</small><small class="settingsItemHint">${escapeHtml(key.revoked ? t('settings.push.revoked') : used)}</small></span>`
+                + (key.revoked ? '' : `<span class="settingsItemControl"><button class="settingsButton danger" type="button" data-revoke>${escapeHtml(t('settings.push.revoke'))}</button></span>`);
             row.querySelector('[data-revoke]')?.addEventListener('click', async () => {
-                if (!this.#confirm(`Revoke the key "${key.name}"? A script using it is refused from its next message.`)) return;
+                if (!this.#confirm(t('settings.push.confirmRevoke', { name: key.name }))) return;
                 await this.#api.keys.revoke(key.name);
                 await this.#refreshKeys();
             });
             return row;
         }));
-        if (!this.#keys.length) this.parts.keys.innerHTML = '<div class="settingsItem settingsEmpty">No keys yet. Make one below for each rig or script.</div>';
+        if (!this.#keys.length) this.parts.keys.innerHTML = `<div class="settingsItem settingsEmpty">${escapeHtml(t('settings.push.noKeys'))}</div>`;
     }
 
     async #addKey() {
@@ -364,7 +365,7 @@ export class ConnectionsPanel {
             made.hidden = false;
             keyName.value = '';
             keySignals.value = '';
-            keyStatus.textContent = `Made "${record.name}", which may send ${record.signals.join(', ')}. The examples below use it.`;
+            keyStatus.textContent = t('settings.push.keyMade', { name: record.name, signals: record.signals.join(', ') });
             await this.#refreshKeys();
         } catch (error) {
             keyStatus.textContent = String(error.message).replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
@@ -389,7 +390,7 @@ export class ConnectionsPanel {
         const groups = ['Try', 'JSON', 'Protobuf', 'gRPC'];
         const sections = [
             ...examples.map((example) => ({ ...example, group: example.id === 'rig' ? 'Try' : ['python', 'javascript', 'curl'].includes(example.id) ? 'JSON' : example.id === 'protobuf' ? 'Protobuf' : 'gRPC' })),
-            { id: 'proto', title: 'pushReadings.proto', code: this.#proto || 'The message definition could not be read.', group: 'Protobuf' }
+            { id: 'proto', title: 'pushReadings.proto', code: this.#proto || t('settings.push.protoUnread'), group: 'Protobuf' }
         ].map((section, index) => ({ section, index }))
             .sort((a, b) => groups.indexOf(a.section.group) - groups.indexOf(b.section.group) || a.index - b.index)
             .map(({ section }) => section);
@@ -399,14 +400,14 @@ export class ConnectionsPanel {
             if (section.group !== lastGroup) {
                 lastGroup = section.group;
                 const heading = document.createElement('h4');
-                heading.textContent = { Try: 'Try it', JSON: 'As JSON', Protobuf: 'As protobuf (generate the code from the .proto)', gRPC: 'Over gRPC (a stream, for heavy feeds or other languages)' }[section.group];
+                heading.textContent = t({ Try: 'settings.push.group.try', JSON: 'settings.push.group.json', Protobuf: 'settings.push.group.protobuf', gRPC: 'settings.push.group.grpc' }[section.group]);
                 parts.push(heading);
             }
             const details = document.createElement('details');
             details.className = 'connectionsExample';
             details.dataset.example = section.id;
             details.open = open.has(section.id) || (open.size === 0 && section.id === 'python');
-            details.innerHTML = `<summary>${escapeHtml(section.title)}<button class="settingsButton" type="button" data-copy>Copy</button></summary><pre><code>${escapeHtml(section.code)}</code></pre>`;
+            details.innerHTML = `<summary>${escapeHtml(section.title)}<button class="settingsButton" type="button" data-copy>${escapeHtml(t('common.copy'))}</button></summary><pre><code>${escapeHtml(section.code)}</code></pre>`;
             parts.push(details);
             return parts;
         }));

@@ -34,12 +34,15 @@ export function setLanguage(code, messages = null) {
 }
 
 export const currentLanguage = () => current.code;
+// The locale Intl writes the current language's numbers, dates, lists and plurals in: its own code, or for a pseudo-language
+// that is no locale (x-dot) the one it names.
+const intlLocale = () => languageEntry(current.code)?.intl ?? current.code;
 
 // The message for `key` in the current language, else in English, formatted with `values`. A key in no catalog gives the
 // key itself, so a gap is visible in development and never blank.
 export function t(key, values = {}) {
     const own = current.messages[key];
-    if (typeof own === 'string') return formatParsed(parsedFor(current.code, key, own), values, current.code);
+    if (typeof own === 'string') return formatParsed(parsedFor(current.code, key, own), values, intlLocale());
     const source = english[key];
     if (typeof source === 'string') return formatParsed(parsedFor(sourceLanguage, key, source), values, sourceLanguage);
     return key;
@@ -183,7 +186,7 @@ function languageForTag(tag) {
 // Words listed with "and" in the current language: "A, B and C", „A, B und C“. English as Konjugate has always written it,
 // without a comma before "and".
 export function formatList(items) {
-    const locale = current.code === sourceLanguage || current.code === 'en-XA' ? 'en-GB' : current.code === 'ja-XA' ? 'ja' : current.code;
+    const locale = current.code === sourceLanguage || current.code === 'en-XA' ? 'en-GB' : current.code === 'ja-XA' ? 'ja' : intlLocale();
     return new Intl.ListFormat(locale, { type: 'conjunction' }).format(items.map(String));
 }
 
@@ -195,7 +198,7 @@ export const joinList = (items) => items.join(t('common.listSeparator'));
 // A number in a sentence or a read-only display, in the current language's way (1.234,5 in German). Fields, equations,
 // code, files and exports keep the dot and never come through here.
 export function formatNumber(value, options = {}) {
-    return new Intl.NumberFormat(current.code, options).format(value);
+    return new Intl.NumberFormat(intlLocale(), options).format(value);
 }
 
 // A date and time, a date, or a time shown to the person, in the current language's way. With no options, as
@@ -203,7 +206,7 @@ export function formatNumber(value, options = {}) {
 const dateParts = { year: 'numeric', month: 'numeric', day: 'numeric' };
 const timeParts = { hour: 'numeric', minute: 'numeric', second: 'numeric' };
 export function formatDateTime(value, options = { ...dateParts, ...timeParts }) {
-    return new Intl.DateTimeFormat(current.code, options).format(value instanceof Date ? value : new Date(value));
+    return new Intl.DateTimeFormat(intlLocale(), options).format(value instanceof Date ? value : new Date(value));
 }
 export const formatDate = (value, options = dateParts) => formatDateTime(value, options);
 export const formatTime = (value, options = timeParts) => formatDateTime(value, options);

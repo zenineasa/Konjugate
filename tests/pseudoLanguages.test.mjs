@@ -6,11 +6,11 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { formatMessage, languageEntry, loadCatalog, messageArguments, parseMessage, setLanguage, t, useLanguage } from '../src/i18n.mjs';
+import { formatList, formatNumber, formatMessage, languageEntry, loadCatalog, messageArguments, parseMessage, setLanguage, t, useLanguage } from '../src/i18n.mjs';
 import { languageArgument, pickerLanguages, resolveLanguage } from '../src/languageChoice.mjs';
 import { pseudoMessage } from '../src/pseudoLanguages.mjs';
 import english from '../src/locales/en.json' with { type: 'json' };
-import { softAssert } from './interactionLanguage.mjs';
+import { pseudoSummary, softAssert } from './interactionLanguage.mjs';
 
 const argumentsOf = (message) => [...messageArguments(parseMessage(message)).entries()].sort(([a], [b]) => a.localeCompare(b));
 
@@ -46,6 +46,37 @@ test('a pseudo-language is opened by --lang or ?lang only, never by the picker o
     } finally {
         setLanguage('en');
     }
+});
+
+test('x-dot makes every message one character, places a message\'s elements with it, and writes numbers as English does', async () => {
+    assert.equal(pseudoMessage('x-dot', 'Settings'), '·');
+    assert.equal(pseudoMessage('x-dot', '{count, plural, one {# state} other {# states}} in {name}'), '·');
+    assert.equal(pseudoMessage('x-dot', 'Run with <0>Adaptive</0> (<1>Run settings ›</1>), and so is every trial.'), '·<0>·</0><1>·</1>');
+    for (const [key, message] of Object.entries(english)) assert.doesNotThrow(() => parseMessage(pseudoMessage('x-dot', message)), key);
+    assert.equal(languageArgument(['app', '--lang=x-dot']), 'x-dot');
+    assert.equal(resolveLanguage({ preferred: ['x-dot'] }).code, 'en');
+    try {
+        await useLanguage('x-dot', { unreviewed: true });
+        assert.equal(t('common.save'), '·');
+        assert.equal(t('twin.follow.allFollowed', { count: 3 }), '·');
+        // x-dot is no locale Intl knows: its numbers and lists are English's.
+        assert.equal(formatNumber(1234.5), '1,234.5');
+        assert.equal(formatList(['a', 'b', 'c']), 'a, b and c');
+    } finally {
+        setLanguage('en');
+    }
+});
+
+test('the pseudo-languages\' runs are put side by side, a column per language', () => {
+    const scenario = (name, status, counts) => ({ name, status, checks: [], audit: counts ? { counts } : undefined });
+    const summary = pseudoSummary([
+        { language: 'en-XA', scenarios: [scenario('opens', 'passed', { untranslated: 2, clipped: 0, overlapping: 0 }), scenario('runs', 'failed', { untranslated: 0, clipped: 1, overlapping: 0 })] },
+        { language: 'x-dot', scenarios: [scenario('opens', 'passed', { untranslated: 0, clipped: 0, overlapping: 0 })] }
+    ]);
+    assert.match(summary, /^\| Scenario \| en-XA \| x-dot \|$/m);
+    assert.match(summary, /^\| opens \| 2 English \| clean \|$/m);
+    assert.match(summary, /^\| runs \| 1 cut off \(failed\) \| — \|$/m);
+    assert.match(summary, /^\| \*\*All\*\* \| 2 English, 1 cut off, 0 overlapping \| 0 English, 0 cut off, 0 overlapping \|$/m);
 });
 
 test('a soft assert records what does not hold and goes on; other errors still stop', async () => {

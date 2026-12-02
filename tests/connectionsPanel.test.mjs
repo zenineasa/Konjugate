@@ -18,6 +18,7 @@ test('the examples use the addresses, the key and a signal the key may send, JSO
     for (const id of ['python', 'javascript', 'curl', 'protobuf']) assert.match(examples.find((example) => example.id === id).code, /http:\/\/127\.0\.0\.1:9000\/v1\/readings/, id);
     for (const id of ['grpcPython', 'grpcCpp']) assert.match(examples.find((example) => example.id === id).code, /127\.0\.0\.1:9001/, id);
     assert.doesNotMatch(examples[1].code, /^import (?!json, time, urllib\.request)/m, 'The first script example needs nothing installed.');
+    for (const example of examples) assert.doesNotMatch(example.code, /i18n\.mjs/, `${example.id}: the panel's own code is not in an example.`);
     assert.match(examples[0].code, /pushTankRig\.py http:\/\/127\.0\.0\.1:9000 \\\n    --key kjp_abc \\\n    --speed 600$/, 'The demonstration is one command, filled in.');
     assert.match(pushExamples().find((example) => example.id === 'grpcPython').code, /127\.0\.0\.1:8738/, 'gRPC is on the next port by default.');
 });

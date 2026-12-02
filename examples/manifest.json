@@ -16,6 +16,7 @@
         { "id": "twoRoomBuilding", "domains": ["thermal"], "topics": [] },
         { "id": "thermalEquilibrium", "domains": ["thermal"], "topics": ["firstSteps"] },
         { "id": "excavator", "domains": ["mechanical", "robotics", "control"], "topics": ["driveItLive"] },
-        { "id": "papers/phantomTrafficJam", "domains": ["transport"], "topics": ["papers", "driveItLive"] }
+        { "id": "papers/phantomTrafficJam", "domains": ["transport"], "topics": ["papers", "driveItLive"] },
+        { "id": "papers/climateTippingCascade", "domains": ["climate"], "topics": ["papers", "driveItLive"] }
     ]
 }

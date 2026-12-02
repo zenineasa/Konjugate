@@ -12,7 +12,7 @@
 // examples.topic.<id>, its description examples.topic.<id>.description. No DOM and no Node: every window, the web
 // edition and the tests load it.
 
-export const exampleDomains = Object.freeze(['mechanical', 'thermal', 'electrical', 'robotics', 'control', 'fluid', 'transport']);
+export const exampleDomains = Object.freeze(['mechanical', 'thermal', 'electrical', 'robotics', 'control', 'fluid', 'transport', 'climate']);
 export const exampleTopics = Object.freeze(['firstSteps', 'builtFromComponents', 'driveItLive', 'dataCalibration', 'digitalTwin', 'programs', 'fmi', 'papers']);
 
 export const exampleFacets = Object.freeze(['domains', 'topics']);

@@ -55,6 +55,7 @@
     "library.bundle.selectFirst": "{count, plural, one {Select # node first ({labels}), then click “{name}” again.} other {Select # nodes first ({labels}), then click “{name}” again.}}",
     "library.bundle.unresolved": "“{name}” could not build its relationship “{relationship}”: its equation did not resolve.",
     "library.deleteNamed": "Delete {name}",
+    "library.domain.climate": "Climate",
     "library.domain.control": "Control",
     "library.domain.custom": "Custom",
     "library.domain.electrical": "Electrical",

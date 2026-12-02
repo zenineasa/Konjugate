@@ -4,6 +4,7 @@
     "examples.back": "Zurück",
     "examples.breadcrumb": "Wo Sie in den Beispielen sind",
     "examples.count": "{count, plural, one {# Beispiel} other {# Beispiele}}",
+    "examples.domain.climate.description": "Eisschilde, Meeresströmungen und Wälder unter globaler Erwärmung.",
     "examples.domain.control.description": "Regler, die ein Modell lesen und es in einem Regelkreis antreiben.",
     "examples.domain.electrical.description": "Motoren, Batterien, Versorgungen und elektrische Verluste.",
     "examples.domain.fluid.description": "Strömung, Druck und Pumpen in Rohren und Tanks.",

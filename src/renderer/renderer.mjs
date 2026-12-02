@@ -6306,7 +6306,7 @@ let shapeLibraryTarget = null;
 let shapeLibraryDomain = 'all';
 
 // A domain's name as shown: Konjugate's own domains translated, a plugin's own written as it names it.
-const knownDomains = new Set(['mechanical', 'electrical', 'robotics', 'thermal', 'fluid', 'structural', 'control', 'transport', 'examples', 'custom', 'userUploaded']);
+const knownDomains = new Set(['mechanical', 'electrical', 'robotics', 'thermal', 'fluid', 'structural', 'control', 'transport', 'climate', 'examples', 'custom', 'userUploaded']);
 function domainLabel(domain) {
     if (knownDomains.has(domain)) return t(`library.domain.${domain}`);
     return `${domain.charAt(0).toUpperCase()}${domain.slice(1)}`;

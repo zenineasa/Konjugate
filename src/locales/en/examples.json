@@ -4,6 +4,7 @@
     "examples.back": "Back",
     "examples.breadcrumb": "Where you are in the examples",
     "examples.count": "{count, plural, one {# example} other {# examples}}",
+    "examples.domain.climate.description": "Ice sheets, ocean currents and forests under global warming.",
     "examples.domain.control.description": "Controllers that read a model and drive it in a loop.",
     "examples.domain.electrical.description": "Motors, batteries, supplies and electrical losses.",
     "examples.domain.fluid.description": "Flow, pressure and pumps in pipes and tanks.",

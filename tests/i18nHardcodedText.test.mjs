@@ -33,6 +33,8 @@ test('what the count takes as English on screen', () => {
     assert.equal(countHtml('<button title="Close it" aria-label="Close it" data-i18n-attr="title:window.close">×</button>'), 1);
     assert.equal(countHtml('<script>const a = "Not counted";</script><style>.a{}</style><!-- A comment --><b>12</b>'), 0);
     assert.equal(countHtml('<label data-i18n="field.name">Name<input placeholder="Your name"></label>'), 1);
+    assert.equal(countHtml('<!doctype html><title translate="no">Konjugate</title><button data-i18n="common.cancel">Cancel <kbd translate="no">Esc</kbd></button>'), 0);
+    assert.equal(countHtml('<p translate="no"><b>Konjugate</b> Words</p><p>Words</p>'), 1);
 });
 
 test('what the count takes as a sentence a shared module puts together', () => {

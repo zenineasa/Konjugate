@@ -5,7 +5,8 @@
 // template with words given to textContent, innerText, innerHTML, title, placeholder, ariaLabel, alt or dataset.tooltip, set as one of
 // those attributes, shown by alert, confirm or prompt, given to a small helper that puts it in an element (text('p', '…'), a status setter; found in
 // each file by what it does with its parameter, see textHelpers), or a tutorial step's title, text or button; and in HTML, text and
-// those attributes on an element without data-i18n or data-i18n-attr. In the modules the windows and the main process share
+// those attributes on an element without data-i18n or data-i18n-attr, or inside one marked translate="no" (the name Konjugate, a key
+// cap, code). In the modules the windows and the main process share
 // (src/*.mjs), a sentence put together for a window to show: pushed onto a list of problems or notes, given as a reason, why or
 // error, thrown, or returned. A line saying `i18n-ignore` is not counted (for text that is not for a person to read, with why).
 //
@@ -342,7 +343,7 @@ export function countScript(source, { tutorial = false, shared = false, both = f
 // its element (for text, the element it is directly in) carries data-i18n, or data-i18n-attr naming that attribute. An element
 // whose message places it (<0>…</0>, src/i18n.mjs) is in that message.
 export function countHtml(source) {
-    const body = source.replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style)\b[\s\S]*?<\/\1>/g, '');
+    const body = source.replace(/<!--[\s\S]*?-->/g, '').replace(/<!doctype[^>]*>/gi, '').replace(/<(script|style)\b[\s\S]*?<\/\1>/g, '');
     let count = 0;
     const stack = [];
     const tagPattern = /<(\/?)([a-zA-Z][\w-]*)([^>]*)>|([^<]+)/g;
@@ -360,12 +361,12 @@ export function countHtml(source) {
         }
         const key = /\bdata-i18n="([^"]*)"/.exec(attributes)?.[1];
         const placed = stack.at(-1)?.places ?? false;
-        const translated = Boolean(key) || placed;
+        const translated = Boolean(key) || placed || /\btranslate="no"/.test(attributes) || Boolean(stack.at(-1)?.untranslatable);
         const translatedAttributes = new Set((/\bdata-i18n-attr="([^"]*)"/.exec(attributes)?.[1] ?? '').split(';').map((pair) => pair.split(':')[0].trim()));
         for (const attribute of attributes.matchAll(/(?:^|\s)(title|placeholder|aria-label|alt|data-tooltip)="([^"]*)"/g)) {
             if (hasWords(attribute[2]) && !translatedAttributes.has(attribute[1])) count++;
         }
-        if (!voidElements.has(name.toLowerCase()) && !attributes.trim().endsWith('/')) stack.push({ name: name.toLowerCase(), translated, places: placed || /<\d+>/.test(english[key] ?? '') });
+        if (!voidElements.has(name.toLowerCase()) && !attributes.trim().endsWith('/')) stack.push({ name: name.toLowerCase(), translated, untranslatable: /\btranslate="no"/.test(attributes) || Boolean(stack.at(-1)?.untranslatable), places: placed || /<\d+>/.test(english[key] ?? '') });
     }
     return count;
 }

@@ -683,6 +683,9 @@ function updateEncryptionControls() {
 }
 
 updateDocumentTitle();
+// The two equation fields of the page, with their hint in the person's language (a node's own part's fields are made with theirs).
+$('#termMathField').setAttribute('placeholder', `\\text{${t('cards.ownPart.placeholder')}}`); // i18n-ignore: LaTeX around a message from t()
+$('#editEdgeMathField').setAttribute('placeholder', `\\text{${t('cards.edge.termPlaceholder')}}`); // i18n-ignore: LaTeX around a message from t()
 updateEncryptionControls();
 
 const nodeObjects = new Map();

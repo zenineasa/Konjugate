@@ -140,6 +140,7 @@
     "canvas.nodeMenu.nodeContextDeleteLabel": "Knoten löschen",
     "canvas.nodeMenu.nodeContextOfferPortHint": "Ein, aus oder ein und aus: einer der Anschlüsse dieses Modells",
     "canvas.nodeMenu.nodeContextToggleLabel": "Knoten deaktivieren",
+    "canvas.nodeMenu.offerAs": "<0></0> anbieten als",
     "canvas.nodeMenu.offerOutsideAsA": "Nach außen als Anschluss anbieten",
     "canvas.nodeMenu.offerWhichState": "Wählen Sie in der Anschlussliste, welcher seiner Zustände",
     "canvas.nodeMenu.oneRelationshipMeshedAcross": "Eine Beziehung, vermascht über die Auswahl",

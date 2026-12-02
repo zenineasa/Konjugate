@@ -270,5 +270,9 @@
     "programPortUnits.cannotBind": "In the list of what a program's input can be bound to, beside one that cannot: {reason} says why (units.cannotConvert).",
     "ratesAndUpdates.cannotDrop.once": "Why a model cannot be written without its kinds of state (for a file an older Konjugate reads): {reason} of ratesAndUpdates.cannotDrop.",
     "ratesAndUpdates.cannotDrop.readsItself": "Why a model cannot be written without its kinds of state (for a file an older Konjugate reads): {reason} of ratesAndUpdates.cannotDrop.",
-    "ratesAndUpdates.cannotDrop.single": "Why a model cannot be written without its kinds of state (for a file an older Konjugate reads): {reason} of ratesAndUpdates.cannotDrop."
+    "ratesAndUpdates.cannotDrop.single": "Why a model cannot be written without its kinds of state (for a file an older Konjugate reads): {reason} of ratesAndUpdates.cannotDrop.",
+    "cards.node.methodNote": "On a node's card, under its integration, when the whole model is run by one method. <0> is the method's name (cards.node.nodeMethodName), <1> a link to the run settings (cards.node.nodeMethodRunSettings); both are filled in by themselves.",
+    "cards.node.toleranceNote": "On a node's card, above the states' tolerances. <0> is a heading (cards.node.absoluteTolerance), <1> the run's method, <2> the run's own absolute tolerance; all filled in by themselves.",
+    "cards.parts.hint": "On a node's card, above its parts. <0> to <6> are state names as written; keep them as they are.",
+    "cards.edge.termPlaceholder": "In a relationship's empty equation field, as a hint."
 }

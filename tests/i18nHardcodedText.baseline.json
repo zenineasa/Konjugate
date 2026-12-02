@@ -1,10 +1,3 @@
 {
-    "src/exampleGuide/index.html": 3,
-    "src/latexReader.mjs": 3,
-    "src/providerEditor/index.html": 2,
-    "src/renderer/addonFrame.html": 1,
-    "src/renderer/fetchFrame.html": 1,
-    "src/renderer/importerFrame.html": 1,
-    "src/renderer/index.html": 24,
-    "src/twinWindow/index.html": 1
+    "src/latexReader.mjs": 3
 }

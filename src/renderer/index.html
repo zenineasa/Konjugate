@@ -11,7 +11,7 @@
          Without both, STEP import fails outright with a CSP violation -- there is no narrower
          grant that satisfies this specific (upstream, prebuilt) library. -->
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' 'sha256-IwmIp3J6ml9TVrsUHr5Z1p6wiBifhHlZqIFPhblWPHI='; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; media-src 'self'">
-    <title>Konjugate</title>
+    <title translate="no">Konjugate</title>
     <link rel="stylesheet" href="../../node_modules/mathlive/mathlive-fonts.css">
     <link rel="stylesheet" href="../../node_modules/mathlive/mathlive-static.css">
     <link rel="stylesheet" href="../interface.css">
@@ -36,11 +36,11 @@
     <header id="titleBar">
         <div class="windowTitle">
             <img src="../../assets/icon.svg" alt="">
-            <button id="welcomeButton" class="welcomeButton" type="button" data-tooltip="Konjugate · version" data-i18n-attr="data-tooltip:frame.welcomeButtonTooltip">Konjugate<span id="appUpdateBadge" class="appUpdateBadge" aria-hidden="true" hidden></span></button>
+            <button id="welcomeButton" class="welcomeButton" type="button" data-tooltip="Konjugate · version" data-i18n-attr="data-tooltip:frame.welcomeButtonTooltip" translate="no">Konjugate<span id="appUpdateBadge" class="appUpdateBadge" aria-hidden="true" hidden></span></button>
             <span id="encryptionStatus" class="encryptionStatus" role="img" aria-label="Encrypted project · AES-256-GCM" data-tooltip="Encrypted project · AES-256-GCM" tabindex="0" hidden data-i18n-attr="aria-label:frame.encryptionStatus;data-tooltip:frame.encryptionStatus">
                 <img src="../../assets/encryptionStatus.svg" alt="">
             </span>
-            <button class="documentTitle" type="button" data-tooltip="Rename project" data-i18n-attr="data-tooltip:frame.renameProject">Untitled</button>
+            <button class="documentTitle" type="button" data-tooltip="Rename project" data-i18n-attr="data-tooltip:frame.renameProject"></button>
             <input class="documentTitleInput" aria-label="Project filename" autocomplete="off" hidden data-i18n-attr="aria-label:frame.projectFilename">
             <i aria-label="Unsaved changes" data-tooltip="Unsaved changes" data-i18n-attr="aria-label:frame.unsavedChanges;data-tooltip:frame.unsavedChanges"></i>
             <div class="documentActions" aria-label="Project file actions" data-i18n-attr="aria-label:frame.projectFileActions">
@@ -991,14 +991,14 @@
         <!-- Choosing what the twin follows on the canvas (renderer.mjs, startTwinPick): a node clicked offers its states. -->
         <div id="twinPickBanner" class="endpointPickBanner twinPickBanner" role="status" aria-live="polite" hidden>
             <span><strong id="twinPickTitle" data-i18n="twinPick.title">Choosing what the twin follows</strong><small data-i18n="twinPick.hint">Click a node to choose its states. The model cannot be changed meanwhile.</small></span>
-            <button id="twinPickCancel" type="button" data-i18n="common.cancel">Cancel <kbd>Esc</kbd></button>
+            <button id="twinPickCancel" type="button" data-i18n="common.cancel">Cancel <kbd translate="no">Esc</kbd></button>
             <button id="twinPickBack" type="button" class="primary" data-i18n="twinPick.back">Back to the twin</button>
         </div>
         <div id="twinPickMenu" class="twinPickMenu" role="dialog" aria-label="The node's states" data-i18n-attr="aria-label:twinPick.menuLabel" hidden></div>
         <div id="endpointPickBanner" class="endpointPickBanner" role="status" aria-live="polite" hidden>
             <span><strong id="endpointPickTitle" data-i18n="canvas.endpointPick.endpointPickTitle">Choose a node</strong><small id="endpointPickHint" data-i18n="canvas.endpointPick.endpointPickHint">Select a highlighted node on the canvas</small></span>
             <select id="endpointPickList" aria-label="Choose the node from a list" data-i18n-attr="aria-label:canvas.endpointPick.endpointPickList"></select>
-            <button id="cancelEndpointPick" type="button" data-i18n="common.cancel">Cancel <kbd>Esc</kbd></button>
+            <button id="cancelEndpointPick" type="button" data-i18n="common.cancel">Cancel <kbd translate="no">Esc</kbd></button>
         </div>
         <aside id="componentLibraryPanel" class="componentLibraryPanel" aria-label="Component library" hidden data-i18n-attr="aria-label:cards.library.componentLibraryPanel">
             <header><div><span class="contextKicker" data-i18n="cards.library.reusableComponents">Reusable components</span><strong data-i18n="cards.library.componentLibrary">Component library</strong></div><button id="closeComponentLibraryPanel" type="button" aria-label="Close component library" data-i18n-attr="aria-label:cards.library.closeComponentLibraryPanelLabel">×</button></header>
@@ -1215,7 +1215,7 @@
             <div data-editor-panel="numerics" hidden>
                 <section>
                     <!-- Under a whole-model method (docs/proposals/integrators.md) a node's substeps and integration are not used, unless it is stepped on its own. -->
-                    <p id="nodeMethodNote" class="builderHint" hidden>This model is run with <span id="nodeMethodName" data-i18n="cards.node.nodeMethodName">Runge–Kutta 4</span> (<button id="nodeMethodRunSettings" class="helpFeedbackLink" type="button" data-i18n="cards.node.nodeMethodRunSettings">Run settings ›</button>); substeps and the node's integration don't apply, unless it is a program of its own, which is stepped on its own.</p>
+                    <p id="nodeMethodNote" class="builderHint" data-i18n="cards.node.methodNote" hidden>This model is run with <span id="nodeMethodName" data-i18n="cards.node.nodeMethodName">Runge–Kutta 4</span> (<button id="nodeMethodRunSettings" class="helpFeedbackLink" type="button" data-i18n="cards.node.nodeMethodRunSettings">Run settings ›</button>); substeps and the node's integration don't apply, unless it is a program of its own, which is stepped on its own.</p>
                     <label class="editorField"><span data-i18n="cards.node.substepsPerGlobalStep">Substeps per global step</span><input id="editNodeSubsteps" type="number" min="1" max="10000" step="1"></label>
                     <label class="editorField"><span data-i18n="cards.node.integration">Integration <button id="nodeIntegrationHelp" class="helpButton inlineHelpButton" type="button" aria-label="Choosing a method" data-tooltip="Choosing a method" data-i18n-attr="aria-label:cards.node.nodeIntegrationHelpLabel;data-tooltip:cards.node.nodeIntegrationHelpLabel">?</button></span><select id="editNodeIntegration">
                         <option value="explicit" data-i18n="cards.node.explicitEuler">Explicit Euler</option>
@@ -1229,7 +1229,7 @@
                 </section>
                 <!-- Under Adaptive or Stiff (docs/proposals/integrators.md) each state may set its own absolute tolerance, in its own unit. -->
                 <section id="nodeToleranceSection" hidden>
-                    <p class="builderHint"><b data-i18n="cards.node.absoluteTolerance">Absolute tolerance.</b> <span id="nodeToleranceMethodName" data-i18n="cards.node.nodeToleranceMethodName">Adaptive</span> keeps each state's error within its absolute tolerance, in the state's own unit, plus the run's relative tolerance of its size. Leave a state empty to use the run's (<span id="nodeRunAbsoluteTolerance">1e-9</span>).</p>
+                    <p class="builderHint" data-i18n="cards.node.toleranceNote"><b data-i18n="cards.node.absoluteTolerance">Absolute tolerance.</b> <span id="nodeToleranceMethodName" data-i18n="cards.node.nodeToleranceMethodName">Adaptive</span> keeps each state's error within its absolute tolerance, in the state's own unit, plus the run's relative tolerance of its size. Leave a state empty to use the run's (<span id="nodeRunAbsoluteTolerance">1e-9</span>).</p>
                     <div id="nodeStateTolerances"></div>
                 </section>
                 <section id="nodeUpdatesSection">
@@ -1277,7 +1277,7 @@
                 </section>
                 <section>
                     <h3 data-i18n="cards.node.bodyParts">Body parts <label class="geometrySourceButton partAddButton" title="Add a part from an STL or STEP file" data-i18n-attr="title:cards.node.addAPartFrom"><input id="editAddNodePart" type="file" accept=".stl,.step,.stp">＋</label></h3>
-                    <p class="builderHint">Shapes for result visualizers such as Pose Visualizer, each drawn where the node's states put its body: the states named by its prefix (<code>armX</code>, <code>armY</code>, <code>armZ</code> and a turn for the prefix <code>arm</code>; <code>x</code>, <code>y</code>, <code>z</code> for none), with its mesh in metres in the body's own frame. The canvas draws the node's own shape above.</p>
+                    <p class="builderHint" data-i18n="cards.parts.hint">Shapes for result visualizers such as Pose Visualizer, each drawn where the node's states put its body: the states named by its prefix (<code>armX</code>, <code>armY</code>, <code>armZ</code> and a turn for the prefix <code>arm</code>; <code>x</code>, <code>y</code>, <code>z</code> for none), with its mesh in metres in the body's own frame. The canvas draws the node's own shape above.</p>
                     <label class="editorField"><span data-i18n="cards.node.aFileSLengths">A file's lengths are in</span><select id="editNodePartUnit"><option value="0.001" data-i18n="cards.node.millimetres">Millimetres</option><option value="1" data-i18n="cards.node.metres">Metres</option></select></label>
                     <div id="nodeParts"></div>
                 </section>
@@ -1301,7 +1301,7 @@
                 <div id="termLanding" class="termLanding">
                     <div class="landingHead"><div id="termEquationHeading" class="equationHeading"><div class="equationModes"><button class="active" data-term-equation-mode="visual" type="button" data-i18n="cards.sourceTerm.visual">Visual</button><button data-term-equation-mode="latex" type="button" data-i18n="cards.sourceTerm.latex">LaTeX</button></div></div></div>
                     <div class="landingState"><label class="equationFor" for="termOutputState" data-i18n="cards.sourceTerm.equationFor">Equation for</label><select id="termOutputState"></select><button class="landingOpen" data-landing-open data-navigation type="button" title="Open the node at its equations" data-i18n="cards.sourceTerm.open" data-i18n-attr="title:cards.sourceTerm.openTheNodeAt">Open ↗</button></div>
-                    <div class="equationLine"><span class="equationLhs" data-landing-lhs></span><math-field id="termMathField" class="equationMathField" placeholder="\text{type this node's own term}" aria-label="This node's own part" data-i18n-attr="aria-label:cards.sourceTerm.termMathFieldLabel"></math-field><textarea id="termEquation" class="equationSource" rows="3" placeholder="LaTeX expression" hidden data-i18n-attr="placeholder:cards.sourceTerm.termEquation"></textarea><span class="equationRhs" data-landing-rhs></span></div>
+                    <div class="equationLine"><span class="equationLhs" data-landing-lhs></span><math-field id="termMathField" class="equationMathField" placeholder="" aria-label="This node's own part" data-i18n-attr="aria-label:cards.sourceTerm.termMathFieldLabel"></math-field><textarea id="termEquation" class="equationSource" rows="3" placeholder="LaTeX expression" hidden data-i18n-attr="placeholder:cards.sourceTerm.termEquation"></textarea><span class="equationRhs" data-landing-rhs></span></div>
                 </div>
                 <div id="termEquationDiagnostics" class="equationDiagnostics" role="status"></div>
                 <details id="termFunctions" class="equationFunctions"><summary data-i18n="cards.sourceTerm.functions">Functions</summary><p class="builderHint" data-i18n="cards.sourceTerm.functionsSinCosTan">Functions: \sin, \cos, \tan, \sec, \csc, \cot, \arcsin, \arccos, \arctan, atan2(y, x), \sinh, \cosh, \tanh, arsinh, arcosh, artanh, \exp, \ln, \log (the natural logarithm, or \log_2 to a base), \sqrt, |x|, \lfloor x\rfloor, \lceil x\rceil, sgn, erf, \min and \max (of two or more), and cases for a piecewise value.</p></details>
@@ -1330,7 +1330,7 @@
                 <div id="edgeLanding" class="termLanding">
                     <div class="landingHead"><div id="editEdgeDirection" class="equationModes directionSwitch" role="radiogroup" aria-label="Direction" data-i18n-attr="aria-label:cards.edge.editEdgeDirection"><button data-direction="directed" role="radio" type="button" title="One way: it changes only the node it runs to" data-i18n="cards.edge.oneWay" data-i18n-attr="title:cards.edge.oneWayItChanges">One way</button><button data-direction="bidirectional" role="radio" type="button" title="Both ways: the other end gets the same term, negated" data-i18n="cards.edge.bothWays" data-i18n-attr="title:cards.edge.bothWaysTheOther">Both ways</button></div><div id="editEdgeWrittenAs" class="equationModes writtenAsSwitch" role="radiogroup" aria-label="Equation or program" data-i18n-attr="aria-label:cards.edge.editEdgeWrittenAs"><button data-written-as="equation" role="radio" type="button" title="One equation: this relationship's part of the state's equation" data-i18n="cards.edge.equation" data-i18n-attr="title:cards.edge.oneEquationThisRelationship">Equation</button><button data-written-as="equations" role="radio" type="button" title="Several equations, each setting a state of either end" data-i18n="cards.edge.equations2" data-i18n-attr="title:cards.edge.severalEquationsEachSetting">Equations</button><button data-written-as="program" role="radio" type="button" title="A program works out this relationship's part" data-i18n="cards.edge.program" data-i18n-attr="title:cards.edge.aProgramWorksOut">{ } Program</button></div><select id="editEdgeProgramLanguage" class="programLanguage" aria-label="Program language" hidden data-i18n-attr="aria-label:cards.edge.editEdgeProgramLanguage"><option value="cpp">C++</option><option value="python" data-i18n="cards.edge.python">Python</option><option value="plugin" data-i18n="cards.edge.installedPlugin">Installed plugin</option></select><div id="editEdgeEquationHeading" class="equationHeading"><div class="equationModes"><button class="active" data-equation-mode="visual" type="button" data-i18n="cards.edge.visual">Visual</button><button data-equation-mode="latex" type="button" data-i18n="cards.edge.latex">LaTeX</button></div></div></div>
                     <div class="landingState"><label class="equationFor" for="editEquationOutput" data-i18n="cards.edge.equationFor">Equation for</label><select id="editEquationOutput"></select><button class="landingOpen" data-landing-open data-navigation type="button" title="Open the node at its equations" data-i18n="cards.edge.open" data-i18n-attr="title:cards.edge.openTheNodeAt">Open ↗</button></div>
-                    <div class="equationLine"><span class="equationLhs" data-landing-lhs></span><math-field id="editEdgeMathField" class="equationMathField" placeholder="\text{type this relationship's term}" aria-label="Equation expression" data-i18n-attr="aria-label:cards.edge.editEdgeMathFieldLabel"></math-field><textarea id="editEdgeEquation" class="equationSource" rows="3" placeholder="LaTeX expression" hidden data-i18n-attr="placeholder:cards.edge.editEdgeEquation"></textarea><span class="equationRhs" data-landing-rhs></span></div>
+                    <div class="equationLine"><span class="equationLhs" data-landing-lhs></span><math-field id="editEdgeMathField" class="equationMathField" placeholder="" aria-label="Equation expression" data-i18n-attr="aria-label:cards.edge.editEdgeMathFieldLabel"></math-field><textarea id="editEdgeEquation" class="equationSource" rows="3" placeholder="LaTeX expression" hidden data-i18n-attr="placeholder:cards.edge.editEdgeEquation"></textarea><span class="equationRhs" data-landing-rhs></span></div>
                 </div>
                 <div id="editEdgeEquationsList" hidden></div>
                 <div id="equationDiagnostics" class="equationDiagnostics" role="status"></div>
@@ -1696,7 +1696,7 @@
             <div id="addFmuRecent" class="addFmuRecent" hidden></div>
             <hr>
             <span class="contextKicker" data-i18n="canvas.add.selection">Selection</span>
-            <button data-action="select-all" type="button"><i class="primitiveIcon">▦</i><span><strong data-i18n="canvas.add.selectAll">Select all</strong><small data-i18n="canvas.add.selectEveryNodeIn">Select every node in the model</small></span><kbd id="selectAllShortcutHint">Ctrl+A</kbd></button>
+            <button data-action="select-all" type="button"><i class="primitiveIcon">▦</i><span><strong data-i18n="canvas.add.selectAll">Select all</strong><small data-i18n="canvas.add.selectEveryNodeIn">Select every node in the model</small></span><kbd id="selectAllShortcutHint" translate="no">Ctrl+A</kbd></button>
         </div>
 
         <div id="nodeContextMenu" class="contextCard addPalette hidden">
@@ -1706,7 +1706,7 @@
             <button id="nodeContextAddToGroup" type="button" hidden><i class="primitiveIcon edgeIcon">⬡</i><span><strong data-i18n="canvas.nodeMenu.addToRelationshipGroup">Add to relationship group</strong><small data-i18n="canvas.nodeMenu.joinTheGroupCurrently">Join the group currently open for editing</small></span><b>›</b></button>
             <button id="nodeContextDetachFromGroup" type="button" hidden><i class="primitiveIcon edgeIcon">⬡</i><span><strong data-i18n="canvas.nodeMenu.detachFromRelationshipGroup">Detach from relationship group</strong><small data-i18n="canvas.nodeMenu.itsRelationshipsToThe">Its relationships to the group stay, as ordinary ones</small></span><b>›</b></button>
             <button id="nodeContextOfferPort" type="button" hidden><i class="primitiveIcon">◆</i><span><strong data-i18n="canvas.nodeMenu.offerOutsideAsA">Offer outside as a port</strong><small id="nodeContextOfferPortHint" data-i18n="canvas.nodeMenu.nodeContextOfferPortHint">In, out, or in and out: one of this model's ports</small></span><b>›</b></button>
-            <div id="nodeContextPortDirections" class="contextChoiceRow" hidden><span>Offer <b id="nodeContextPortState"></b> as</span><button type="button" data-offer-direction="in" data-i18n="canvas.nodeMenu.in">In</button><button type="button" data-offer-direction="out" data-i18n="canvas.nodeMenu.out">Out</button><button type="button" data-offer-direction="both" data-i18n="canvas.nodeMenu.inAndOut">In and out</button></div>
+            <div id="nodeContextPortDirections" class="contextChoiceRow" hidden><span data-i18n="canvas.nodeMenu.offerAs">Offer <b id="nodeContextPortState"></b> as</span><button type="button" data-offer-direction="in" data-i18n="canvas.nodeMenu.in">In</button><button type="button" data-offer-direction="out" data-i18n="canvas.nodeMenu.out">Out</button><button type="button" data-offer-direction="both" data-i18n="canvas.nodeMenu.inAndOut">In and out</button></div>
             <button id="nodeContextSaveTemplate" type="button"><i class="primitiveIcon">⊞</i><span><strong data-i18n="canvas.component.componentProjectLibrary">Save to my library</strong><small data-i18n="canvas.nodeMenu.keepTheSelectionAs">Keep the selection as a reusable component</small></span><b>›</b></button>
             <button id="nodeContextDisableAll" type="button" hidden><i class="primitiveIcon">⏻</i><span><strong data-i18n="canvas.nodeMenu.disableAll">Disable all</strong><small data-i18n="canvas.nodeMenu.disableEverySelectedNode">Disable every selected node</small></span><b>›</b></button>
             <button id="nodeContextEnableAll" type="button" hidden><i class="primitiveIcon">⏻</i><span><strong data-i18n="canvas.nodeMenu.enableAll">Enable all</strong><small data-i18n="canvas.nodeMenu.enableEverySelectedNode">Enable every selected node</small></span><b>›</b></button>
@@ -1915,7 +1915,7 @@
                 <button data-nav-action="zoomIn" type="button" aria-label="Zoom camera in" data-tooltip="Zoom camera in" data-i18n-attr="aria-label:canvas.viewCube.zoomCameraIn;data-tooltip:canvas.viewCube.zoomCameraIn">＋</button>
             </div>
         </div>
-        <div class="modelStatus"><i></i><span>0 nodes</span><span>0 relationships</span><span>SI units</span></div>
+        <div class="modelStatus"><i></i><span></span><span></span><span></span></div>
     </main>
 </body>
 </html>

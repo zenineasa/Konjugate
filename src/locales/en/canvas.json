@@ -140,6 +140,7 @@
     "canvas.nodeMenu.nodeContextDeleteLabel": "Delete node",
     "canvas.nodeMenu.nodeContextOfferPortHint": "In, out, or in and out: one of this model's ports",
     "canvas.nodeMenu.nodeContextToggleLabel": "Disable node",
+    "canvas.nodeMenu.offerAs": "Offer <0></0> as",
     "canvas.nodeMenu.offerOutsideAsA": "Offer outside as a port",
     "canvas.nodeMenu.offerWhichState": "Choose which of its states in the Ports list",
     "canvas.nodeMenu.oneRelationshipMeshedAcross": "One relationship, meshed across the selection",

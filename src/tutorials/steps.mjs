@@ -51,6 +51,14 @@ export function brokenStepBefore(facts, index, steps, skipped = new Set()) {
     return null;
 }
 
+// ---- Names a step asks the person to type
+
+// A name a tutorial asks for is asked in the person's language, and its check takes that or the English (docs/proposals/i18n.md, open
+// question 7): the English is what the tutorial asked before it was translated, and what someone reading along in English types.
+export const acceptedNames = (translated, english) => [...new Set([translated, english])];
+// Whether `name`, as typed (its case and the spaces around it aside), is one of `names`.
+export const isAcceptedName = (name, names) => names.some((candidate) => candidate.toLowerCase() === String(name ?? '').trim().toLowerCase());
+
 // ---- Helpers for checks that ask a project about its parameters
 
 // The value a relationship's parameter has, by the relationship's name and the parameter's symbol, following a link to a shared

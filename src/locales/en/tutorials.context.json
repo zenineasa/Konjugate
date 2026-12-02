@@ -1,3 +1,12 @@
 {
-    "tutorials.left": "\"Tutorials\" is the menu the tutorials are in."
+    "tutorials.firstModel.value.block": "The name the first tutorial asks the person to type for the node it warms. Keep its first letter B: the relationship's card shortens it to B (temperature_B). The check also takes the English name.",
+    "tutorials.firstModel.value.heater": "The name the first tutorial asks the person to type for the hot node. Keep its first letter H: the relationship's card shortens it to H, which the equation the tutorial asks for (temperature_H) uses. The check also takes the English name.",
+    "tutorials.firstModel.value.heaterInSentence": "The same heater inside a sentence (\"Define the heater\"): lower case in English, as a noun is written in your language.",
+    "tutorials.firstModel.value.temperature": "The name the first tutorial asks the person to give the nodes' state. Its symbol, temperature, stays as it is.",
+    "tutorials.firstModel.value.temperatureInSentence": "The same state inside a sentence (\"how its temperature changed\"): lower case in English, as a noun is written in your language.",
+    "tutorials.left": "\"Tutorials\" is the menu the tutorials are in.",
+    "tutorials.optimiseObjective.addLimit.text": "\"max\" is a summary button's short name, kept as it is in every language.",
+    "tutorials.optimiseObjective.writeObjective.text": "\"final\" is a summary button's short name, kept as it is in every language; {state} is the name the objective editor gives the state.",
+    "tutorials.start.example": "{example} is the example's name as the Examples dialog shows it, which is not translated.",
+    "tutorials.start.model": "{model} is the name of a model beside the examples, which is not translated."
 }

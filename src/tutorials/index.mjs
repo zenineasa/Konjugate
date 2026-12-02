@@ -4,6 +4,7 @@
 // list is searched and grouped. Shared by the desktop and web editions' renderer and by the main process (which checks the ids a window
 // reports and the data files it asks for against this list).
 
+import { t } from '../i18n.mjs';
 import { askAssistant } from './askAssistant.mjs';
 import { buildFromComponents } from './buildFromComponents.mjs';
 import { controllerFromAnotherTool } from './controllerFromAnotherTool.mjs';
@@ -35,14 +36,9 @@ import { whatIfBranches } from './whatIfBranches.mjs';
 export const tutorials = Object.freeze([firstModel, buildFromComponents, organiseModel, reuseComponent, equationsThatDoMore, programRelationship, askAssistant, parametersAndRuns, layoutModel, fixInstability, calibrateTank, optimiseObjective, tuneController, steerByHand, driveWithJoysticks, controllerFromAnotherTool, scheduleChanges, whatIfBranches, keepAndShare, exportModel, fmuRoundTrip, extendKonjugate, discoverEquations, replayLog, liveTwin, matchSignals, refitTwin]);
 
 // The groups of the list, in order, with the heading each shows. A tutorial's `area` is one of these ids.
-export const tutorialAreas = Object.freeze([
-    { id: 'start', title: 'Start here' },
-    { id: 'modelling', title: 'Modelling' },
-    { id: 'results', title: 'Results' },
-    { id: 'tuning', title: 'Tuning and calibration' },
-    { id: 'control', title: 'Control' },
-    { id: 'data', title: 'Data and twins' }
-]);
+// Each heading is looked up when shown, in the language then in use.
+const area = (id) => Object.freeze({ id, get title() { return t(`tutorials.area.${id}`); } });
+export const tutorialAreas = Object.freeze(['start', 'modelling', 'results', 'tuning', 'control', 'data'].map(area));
 
 export const tutorialById = (id) => tutorials.find((tutorial) => tutorial.id === id) ?? null;
 
@@ -67,8 +63,8 @@ export const exampleTitle = (fileName) => {
 // How a tutorial says where it starts, in the list: an example by the name the Examples dialog gives it; a model beside the examples
 // (dataSources/labVessel.kjt), which that dialog does not list, as a model.
 export const tutorialStartLabel = (tutorial, exampleLabel = exampleTitle) => {
-    if (tutorial.start.from !== 'example') return 'From an empty canvas';
-    return tutorial.start.example.includes('/') ? `Starts from the ${exampleTitle(tutorial.start.example)} model` : `Starts from the ${exampleLabel(tutorial.start.example)} example`;
+    if (tutorial.start.from !== 'example') return t('tutorials.start.emptyCanvas');
+    return tutorial.start.example.includes('/') ? t('tutorials.start.model', { model: exampleTitle(tutorial.start.example) }) : t('tutorials.start.example', { example: exampleLabel(tutorial.start.example) });
 };
 
 const normalize = (text) => String(text ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '');

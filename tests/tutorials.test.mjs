@@ -8,7 +8,9 @@ import { join } from 'node:path';
 import { exampleLabel } from '../src/exampleCatalog.mjs';
 import { decodeProjectBundle } from '../src/projectFile.mjs';
 import { calibrateTank, calibrateTankValues } from '../src/tutorials/calibrateTank.mjs';
-import { firstModel, firstModelValues as tourModel } from '../src/tutorials/firstModel.mjs';
+import { firstModel, firstModelNames, firstModelValues as tourModel } from '../src/tutorials/firstModel.mjs';
+import { useLanguage } from '../src/i18n.mjs';
+import { guideTutorialSection } from '../src/exampleGuide/markdownHtml.mjs';
 import { exampleTitle, groupTutorials, tutorialModelFiles, searchTutorials, tutorialAreas, tutorialById, tutorialDataFiles, tutorials, tutorialsForExample, tutorialStartLabel } from '../src/tutorials/index.mjs';
 import { brokenStepBefore as brokenStep, currentStepIndex as currentStep, edgeParameterChanged, edgeParameterValue, offersNext, onlineRunTarget, stepLabel as labelOf, stepText } from '../src/tutorials/steps.mjs';
 import { tuneController, tuneControllerValues } from '../src/tutorials/tuneController.mjs';
@@ -566,4 +568,60 @@ test('the FMUs a tutorial puts in the library are shipped beside the examples, w
     const round = tutorialById('fmuRoundTrip');
     assert.deepEqual(round.editions, ['desktop'], 'The web edition runs no FMU.');
     assert.deepEqual(round.steps.map((step) => step.id), ['welcome', 'run', 'keep', 'export', 'try', 'compare', 'library', 'connect', 'runConnected', 'finish']);
+});
+
+// docs/proposals/i18n.md, stage 4: a tutorial's words are catalog messages, looked up when shown, so a step reads in the person's language.
+// The tutorials whose words are in the catalog so far (stage 4 moves them in parts).
+const inTheCatalog = ['firstModel', 'calibrateTank', 'optimiseObjective'];
+const shownFields = ['title', 'text', 'nextLabel', 'fillLabel', 'desktopText', 'webText'];
+
+test('a tutorial in the catalog says every word through it, looked up when shown', () => {
+    for (const id of inTheCatalog) {
+        const tutorial = tutorialById(id);
+        for (const field of ['title', 'summary']) assert.equal(typeof Object.getOwnPropertyDescriptor(tutorial, field).get, 'function', `${id}'s ${field} is looked up when shown`);
+        for (const candidate of tutorial.steps) {
+            for (const field of shownFields.filter((name) => name in candidate)) assert.equal(typeof Object.getOwnPropertyDescriptor(candidate, field).get, 'function', `${id}/${candidate.id}'s ${field} is looked up when shown`);
+            if (candidate.link) assert.equal(typeof Object.getOwnPropertyDescriptor(candidate.link, 'label').get, 'function', `${id}/${candidate.id}'s link is looked up when shown`);
+        }
+    }
+});
+
+test('in German, a tutorial in the catalog, the list and an example guide\'s cards say it in German', async (context) => {
+    context.after(() => useLanguage('en'));
+    const english = Object.fromEntries(inTheCatalog.map((id) => [id, tutorialById(id).steps.map((candidate) => shownFields.map((field) => candidate[field]))]));
+    await useLanguage('de', { unreviewed: true });
+    for (const id of inTheCatalog) {
+        const tutorial = tutorialById(id);
+        tutorial.steps.forEach((candidate, index) => shownFields.forEach((field, at) => {
+            // A step's own welcome, Start and the like may read the same in both; its text never does.
+            if (field === 'text' && candidate.id !== 'welcome') assert.notEqual(candidate.text, english[id][index][at], `${id}/${candidate.id} reads in German`);
+        }));
+    }
+    assert.equal(groupTutorials()[0].title, 'Erste Schritte');
+    assert.equal(tutorialStartLabel(firstModel), 'Auf einer leeren Arbeitsfläche');
+    assert.equal(tutorialStartLabel(calibrateTank), 'Beginnt mit dem Beispiel Tank Calibration', 'The example keeps its name.');
+    assert.match(guideTutorialSection([calibrateTank]), /<h2>Tutorials zu diesem Beispiel<\/h2>.*Ein Modell an Messdaten kalibrieren.*Tutorial starten/);
+});
+
+test('in German, the first tutorial asks for German names and takes the German or the English', async (context) => {
+    context.after(() => useLanguage('en'));
+    await useLanguage('de', { unreviewed: true });
+    assert.deepEqual(firstModelNames(tourModel.source), ['Heizer', 'Heater']);
+    assert.match(step('firstNode').text, /„Heizer“.*Temperatur, mit dem Symbol temperature/);
+    // The card shortens each end's name to its initial, which the equation the tour asks for uses: the German keeps them.
+    assert.equal(tourModel.source.name[0], 'H');
+    assert.equal(tourModel.target.name[0], 'B');
+    const german = { nodes: [node(1, 'Heizer'), node(10, 'Block')], edges: [] };
+    const english = { nodes: [node(1, 'heater '), node(10, 'Block')], edges: [] };
+    for (const document of [german, english]) {
+        assert.equal(step('firstNode').done({ document, ui: ui() }), true);
+        assert.equal(step('secondNode').done({ document, ui: ui() }), true);
+    }
+    assert.equal(step('firstNode').done({ document: { nodes: [node(1, 'Heizung')], edges: [] }, ui: ui() }), false, 'Another name is not the one asked for.');
+    // The plot step finds and checks the block by either name.
+    assert.deepEqual(step('plotBlock').nodeNames, ['Block']);
+    const labels = ui({ labelOf: (name) => (name === 'Heater' ? '#heaterLabel' : null), endpointPick: 'source' });
+    assert.equal(step('addEdge').target(labels), '#heaterLabel', 'A node named in English is found by that name.');
+    assert.equal(step('secondNode').target(ui({ nodeEditorFor: 'Heater' })), '#addButton', 'The heater\'s card open, under its English name, is not the second node\'s.');
+    assert.equal(step('plotBlock').done({ ui: ui({ plotsSeen: ['Block'] }) }), true);
 });

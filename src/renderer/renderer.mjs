@@ -40,7 +40,7 @@ import { assistantFailureActions, plainAssistantError } from '../assistantFailur
 import { modelDisplayName } from '../assistantModelNames.mjs';
 import { planUsageMeters } from './assistantPlanUsage.mjs';
 import { constraintRows, measuredDataObjectiveLatex, objectivePayload, objectiveVocabulary, reportedNames, runSettingsError } from './tuningObjective.mjs';
-import { firstModelValues } from '../tutorials/firstModel.mjs';
+import { firstModelNames, firstModelValues } from '../tutorials/firstModel.mjs';
 import { fmuRoundTripValues } from '../tutorials/fmuRoundTrip.mjs';
 import { controllerFromAnotherToolValues } from '../tutorials/controllerFromAnotherTool.mjs';
 import { groupTutorials, searchTutorials, tutorialById, tutorialStartLabel } from '../tutorials/index.mjs';
@@ -19044,9 +19044,11 @@ const chooseFromAddMenu = (kind) => {
 };
 // A tour's node defined as a person defines it in its card: the one of that name, else the one just made, else a new one;
 // named on Details, then its first state's fields on Equations, each committed as typed.
-async function defineTourNode({ name, temperature }, { state }) {
+async function defineTourNode(asked, { state }) {
+    const { name, temperature } = asked;
+    const names = firstModelNames(asked);
     const live = () => model.nodes.filter((node) => !node.deleted);
-    let definition = live().find((node) => node.title === name)
+    let definition = live().find((node) => names.includes(node.title))
         ?? (!$('#nodeEditor').classList.contains('hidden') && selectedNode?.userData.definition.title === 'New node' ? selectedNode.userData.definition : null);
     const made = !definition;
     if (made) {
@@ -19061,7 +19063,7 @@ async function defineTourNode({ name, temperature }, { state }) {
         selectNode(node);
         openNodeEditor(definition);
     }
-    if (definition.title !== name) {
+    if (!names.includes(definition.title)) {
         $('#nodeEditor [data-editor-tab="details"]').click();
         setField('#editNodeName', name, 'change');
     }
@@ -19112,6 +19114,8 @@ async function moveTourNodeApart(node) {
         moveTourNode(node, new THREE.Vector3(pixelsPerUnit > 4 ? Math.min(pixels / pixelsPerUnit, 10) : 2, 0, 0));
     }
 }
+// The name a first-model node asked for has on the canvas: the English one, if that is what was typed, else the person's language's.
+const tourNodeNamed = (asked) => firstModelNames(asked).findLast((name) => model.nodes.some((node) => !node.deleted && node.title === name)) ?? asked.name;
 // A node's object by its name, as the canvas shows it.
 const tourNodeObject = (name) => [...nodeObjects.values()].find((object) => object.visible && !object.userData.definition.deleted && object.userData.definition.title === name) ?? null;
 // A relationship made as a person makes one: New relationship from the Add menu, then its two ends by their labels (the second moved
@@ -19411,13 +19415,14 @@ const tour = createTour({
         newNode: async () => { if (!model.nodes.some((node) => !node.deleted && node.title === 'New node')) chooseFromAddMenu('node'); },
         sourceNode: async () => defineTourNode(firstModelValues.source, firstModelValues),
         targetNode: async () => defineTourNode(firstModelValues.target, firstModelValues),
-        connectNodes: async () => connectTourNodes(firstModelValues.source.name, firstModelValues.target.name),
-        edgeEquation: async () => writeTourRelationshipPart(firstModelValues.source.name, firstModelValues.target.name, firstModelValues.typedEquation),
+        // The nodes by the name they were given: in the person's language, or the English one they may have typed instead.
+        connectNodes: async () => connectTourNodes(tourNodeNamed(firstModelValues.source), tourNodeNamed(firstModelValues.target)),
+        edgeEquation: async () => writeTourRelationshipPart(tourNodeNamed(firstModelValues.source), tourNodeNamed(firstModelValues.target), firstModelValues.typedEquation),
         runTime: async (step) => fillRunDialog(step.runSeconds),
         runModel: async (step) => runTutorialModel(step),
         plotNode: async (step) => {
             await waitUntil(() => activeResult && !simulationRunning, 120000);
-            tourNodeLabel(step.node)?.click();
+            (step.nodeNames ?? [step.node]).map(tourNodeLabel).find(Boolean)?.click();
         },
         moveTimeline: async () => {
             const slider = $('#resultTimeline');

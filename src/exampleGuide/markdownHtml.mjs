@@ -5,6 +5,7 @@
 // reaches mathlive by its own path: the guide window through node_modules, the web shell through its import map.
 
 import { prepareGuideMarkdown } from './markdown.mjs';
+import { t } from '../i18n.mjs';
 
 export const escapeHtml = (value) => value.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
 
@@ -46,12 +47,12 @@ export function renderGuideMarkdown(markdown, convertLatexToMarkup) {
 // The cards an example's guide opens with, one for each tutorial on that example (docs/proposals/tutorials.md), so someone who opened
 // the example learns there are walkthroughs of it. A card's button carries data-start-tutorial, its tutorial's id, for the page to start.
 export function guideTutorialCards(tutorials) {
-    return tutorials.map((tutorial) => `<section class="tourCard"><div><strong>${escapeHtml(tutorial.title)}</strong><p>${escapeHtml(tutorial.summary)} A ${escapeHtml(String(tutorial.minutes))}-minute tutorial on this example, step by step, right in the app.</p></div><button type="button" data-start-tutorial="${escapeHtml(tutorial.id)}">Take the tutorial</button></section>`).join('');
+    return tutorials.map((tutorial) => `<section class="tourCard"><div><strong>${escapeHtml(tutorial.title)}</strong><p>${escapeHtml(tutorial.summary)} ${escapeHtml(t('tutorials.guide.cardMinutes', { minutes: tutorial.minutes }))}</p></div><button type="button" data-start-tutorial="${escapeHtml(tutorial.id)}">${escapeHtml(t('tutorials.guide.take'))}</button></section>`).join('');
 }
 
 // An example's tutorials, placed after its guide under a heading of their own (nothing when it has none), so the guide is
 // what opens and someone who reads to the end learns there are walkthroughs of it.
 export function guideTutorialSection(tutorials) {
     const cards = guideTutorialCards(tutorials);
-    return cards ? `<h2>Tutorials on this example</h2>${cards}` : '';
+    return cards ? `<h2>${escapeHtml(t('tutorials.guide.heading'))}</h2>${cards}` : '';
 }

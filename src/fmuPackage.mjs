@@ -16,10 +16,12 @@ import { strFromU8, unzipSync, zipSync } from 'fflate';
 import { parseModelDescription } from './fmiModelDescription.mjs';
 import { fmuBuildInformation } from './fmuBuildInformation.mjs';
 import { removeBuilds } from './fmuBuilds.mjs';
+import { LocalizedError, messagePart } from './i18n.mjs';
 
-export class FmuPackageError extends Error {
-    constructor(message, code) {
-        super(message);
+// Said in the person's language wherever it is shown (src/i18n.mjs LocalizedError), with a code naming the kind of problem.
+export class FmuPackageError extends LocalizedError {
+    constructor(key, values, code) {
+        super(key, values);
         this.name = 'FmuPackageError';
         this.code = code;
     }
@@ -34,15 +36,17 @@ const maximumExpandedBytes = 256 * 1024 * 1024;
 // rejecting anything else with a clear error is safer than silently reshaping an identifier that
 // is supposed to be exact.
 const guidPattern = /^[A-Za-z0-9._{}-]{1,200}$/;
+// Why something it called failed, as a part of its own sentence: a LocalizedError's own words, else the message as it is.
+const reasonOf = (error) => (error?.key ? messagePart(error.key, error.values ?? {}) : String(error?.message ?? error));
 const versionPattern = /^[0-9A-Za-z][0-9A-Za-z.+-]*$/;
 
 function safeArchivePath(name) {
     if (!name || name.includes('\\') || name.startsWith('/') || name.includes('\0')) {
-        throw new FmuPackageError(`Unsafe FMU entry path: ${name || '<empty>'}.`, 'UNSAFE_PATH');
+        throw new FmuPackageError('fmuPackage.unsafeEntry', { name: name || '<empty>' }, 'UNSAFE_PATH');
     }
     const segments = name.split('/');
     if (segments.some((segment) => segment === '..' || segment === '.')) {
-        throw new FmuPackageError(`Unsafe FMU entry path: ${name}.`, 'UNSAFE_PATH');
+        throw new FmuPackageError('fmuPackage.unsafeEntry', { name }, 'UNSAFE_PATH');
     }
     return name;
 }
@@ -50,7 +54,7 @@ function safeArchivePath(name) {
 function safeInstallPath(root, guid, version) {
     const target = resolve(root, 'fmus', guid, version);
     const expectedPrefix = `${resolve(root, 'fmus')}${sep}`;
-    if (!target.startsWith(expectedPrefix)) throw new FmuPackageError('The FMU install path is unsafe.', 'UNSAFE_PATH');
+    if (!target.startsWith(expectedPrefix)) throw new FmuPackageError('fmuPackage.unsafeInstall', {}, 'UNSAFE_PATH');
     return target;
 }
 
@@ -58,10 +62,10 @@ function safeInstallPath(root, guid, version) {
 // a "preview before installing" step the UI can call.
 export function inspectFmuArchive(archive) {
     if (!Buffer.isBuffer(archive) && !(archive instanceof Uint8Array)) {
-        throw new FmuPackageError('The FMU file must be binary data.', 'INVALID_ARCHIVE');
+        throw new FmuPackageError('fmuPackage.notBinary', {}, 'INVALID_ARCHIVE');
     }
     if (archive.length === 0 || archive.length > maximumArchiveBytes) {
-        throw new FmuPackageError('The FMU file size is not allowed.', 'ARCHIVE_LIMIT');
+        throw new FmuPackageError('fmuPackage.fileSize', {}, 'ARCHIVE_LIMIT');
     }
     let files;
     // Each entry says its unpacked size before it is unpacked, so the limits hold as the entries come, before any over them is inflated.
@@ -72,29 +76,29 @@ export function inspectFmuArchive(archive) {
             filter(file) {
                 safeArchivePath(file.name);
                 if (file.name.endsWith('/')) return false;
-                if (file.originalSize > maximumFileBytes) throw new FmuPackageError('A file inside the FMU exceeds the per-file size limit.', 'ARCHIVE_LIMIT');
+                if (file.originalSize > maximumFileBytes) throw new FmuPackageError('fmuPackage.entrySize', {}, 'ARCHIVE_LIMIT');
                 declaredFiles += 1;
                 declaredBytes += file.originalSize;
-                if (declaredFiles > maximumFileCount) throw new FmuPackageError('The FMU file count is not allowed.', 'ARCHIVE_LIMIT');
-                if (declaredBytes > maximumExpandedBytes) throw new FmuPackageError('The expanded FMU size is not allowed.', 'ARCHIVE_LIMIT');
+                if (declaredFiles > maximumFileCount) throw new FmuPackageError('fmuPackage.fileCount', {}, 'ARCHIVE_LIMIT');
+                if (declaredBytes > maximumExpandedBytes) throw new FmuPackageError('fmuPackage.expandedSize', {}, 'ARCHIVE_LIMIT');
                 return true;
             }
         });
     } catch (error) {
         if (error instanceof FmuPackageError) throw error;
-        throw new FmuPackageError(`The FMU is not a valid zip archive: ${error.message}`, 'INVALID_ARCHIVE');
+        throw new FmuPackageError('fmuPackage.notZip', { reason: error.message }, 'INVALID_ARCHIVE');
     }
     const names = Object.keys(files);
-    if (names.length === 0 || names.length > maximumFileCount) throw new FmuPackageError('The FMU file count is not allowed.', 'ARCHIVE_LIMIT');
+    if (names.length === 0 || names.length > maximumFileCount) throw new FmuPackageError('fmuPackage.fileCount', {}, 'ARCHIVE_LIMIT');
     const expandedBytes = names.reduce((total, name) => total + files[name].length, 0);
-    if (expandedBytes > maximumExpandedBytes) throw new FmuPackageError('The expanded FMU size is not allowed.', 'ARCHIVE_LIMIT');
+    if (expandedBytes > maximumExpandedBytes) throw new FmuPackageError('fmuPackage.expandedSize', {}, 'ARCHIVE_LIMIT');
 
     if (!files['modelDescription.xml']) {
-        throw new FmuPackageError("The file has no modelDescription.xml -- it doesn't look like an FMU.", 'NOT_AN_FMU');
+        throw new FmuPackageError('fmuPackage.noModelDescription', {}, 'NOT_AN_FMU');
     }
     const description = parseModelDescription(strFromU8(files['modelDescription.xml']));
     if (!guidPattern.test(description.guid)) {
-        throw new FmuPackageError(`This FMU's guid ('${description.guid}') is not in a form Konjugate can use as an identifier.`, 'FMU_IDENTITY_UNSAFE');
+        throw new FmuPackageError('fmuPackage.guidUnsafe', { guid: description.guid }, 'FMU_IDENTITY_UNSAFE');
     }
     const platforms = [...new Set(
         names.filter((name) => name.startsWith('binaries/')).map((name) => name.split('/')[1]).filter(Boolean)
@@ -104,7 +108,7 @@ export function inspectFmuArchive(archive) {
     const buildDescription = files['sources/buildDescription.xml'];
     const cmakeLists = files['sources/CMakeLists.txt'];
     const build = fmuBuildInformation({ description, names, buildDescriptionXml: buildDescription ? strFromU8(buildDescription) : null, cmakeListsText: cmakeLists ? strFromU8(cmakeLists) : null });
-    if (!platforms.length && !build) throw new FmuPackageError('The FMU has no binaries/<platform>/ directory -- there is nothing to load.', 'NOT_AN_FMU');
+    if (!platforms.length && !build) throw new FmuPackageError('fmuPackage.noBinaries', {}, 'NOT_AN_FMU');
 
     return { description, files, platforms, build };
 }
@@ -114,7 +118,7 @@ export function inspectFmuArchive(archive) {
 // version defaults to "1.0.0" when not given. Returns
 // { description, platforms, guid, version, displayName, installPath }.
 export async function installFmuArchive(archive, { directory, displayName, version, sourceFileName, overwrite = false } = {}) {
-    if (!directory) throw new FmuPackageError('An FMU installation directory is required.', 'INVALID_DESTINATION');
+    if (!directory) throw new FmuPackageError('fmuPackage.directoryRequired', {}, 'INVALID_DESTINATION');
     const inspected = inspectFmuArchive(archive);
     const { description, files, platforms } = inspected;
     const guid = description.guid;
@@ -124,7 +128,7 @@ export async function installFmuArchive(archive, { directory, displayName, versi
     if (!overwrite) {
         try {
             await readFile(join(target, 'fmuMeta.json'));
-            throw new FmuPackageError('That FMU version is already installed.', 'ALREADY_INSTALLED');
+            throw new FmuPackageError('fmuPackage.alreadyInstalled', {}, 'ALREADY_INSTALLED');
         } catch (error) {
             if (error instanceof FmuPackageError) throw error;
             if (error.code !== 'ENOENT') throw error;
@@ -150,7 +154,7 @@ export async function installFmuArchive(archive, { directory, displayName, versi
         await mkdir(temporary, { recursive: true });
         for (const [name, bytes] of Object.entries(files)) {
             const output = resolve(temporary, name);
-            if (!output.startsWith(`${temporary}${sep}`)) throw new FmuPackageError('An FMU entry path is unsafe.', 'UNSAFE_PATH');
+            if (!output.startsWith(`${temporary}${sep}`)) throw new FmuPackageError('fmuPackage.entryUnsafe', {}, 'UNSAFE_PATH');
             await mkdir(dirname(output), { recursive: true });
             await writeFile(output, bytes);
         }
@@ -162,7 +166,7 @@ export async function installFmuArchive(archive, { directory, displayName, versi
     } catch (error) {
         await rm(temporary, { recursive: true, force: true });
         if (error instanceof FmuPackageError) throw error;
-        throw new FmuPackageError(`The FMU could not be installed: ${error.message}`, 'INSTALL_FAILED');
+        throw new FmuPackageError('fmuPackage.installFailed', { reason: reasonOf(error) }, 'INSTALL_FAILED');
     }
 
     return { description, platforms, guid, version: fmuVersion, displayName: meta.displayName, installPath: target };
@@ -229,7 +233,7 @@ export async function installProjectAttachments(directory, content, attachments)
         const taken = installedList.some((entry) => entry.packageId === fmuId && entry.version === fmuVersion);
         const version = taken ? `${fmuVersion}+${attachment.sha256.slice(0, 8)}` : fmuVersion;
         const result = await installFmuArchive(attachment.buffer, { directory, version, sourceFileName: attachment.name, overwrite: taken && installedList.some((entry) => entry.packageId === fmuId && entry.version === version) });
-        if (result.guid !== fmuId) throw new FmuPackageError(`The project's FMU ${attachment.name} is not the FMU its node names.`, 'FMU_ATTACHMENT_MISMATCH');
+        if (result.guid !== fmuId) throw new FmuPackageError('fmuPackage.attachmentMismatch', { name: attachment.name }, 'FMU_ATTACHMENT_MISMATCH');
         if (version !== fmuVersion) { users.forEach((node) => { node.implementation.fmuVersion = version; }); changed = true; }
         installedList.push({ packageId: fmuId, version, manifest: { archiveSha256: attachment.sha256 } });
         installed.push(result.displayName);
@@ -285,7 +289,7 @@ export async function uninstallFmu({ directory, guid, version }) {
     try {
         meta = JSON.parse(await readFile(join(target, 'fmuMeta.json'), 'utf8'));
     } catch (error) {
-        if (error.code === 'ENOENT') throw new FmuPackageError('That FMU version is not installed.', 'NOT_INSTALLED');
+        if (error.code === 'ENOENT') throw new FmuPackageError('fmuPackage.notInstalled', {}, 'NOT_INSTALLED');
         throw error;
     }
     await rm(target, { recursive: true, force: true });

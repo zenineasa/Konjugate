@@ -91,7 +91,7 @@ import { controllerFocus } from './inputFocus.mjs';
 import { publicNoticeOf, stampProjectContent } from './ownership.mjs';
 import { keepAddonData, requestAddonData } from './projectAddonData.mjs';
 import { normalizeShapeLibraryEntry, uploadedShapeEntry, uploadedShapeFileName, uploadedShapeFormat } from './shapeLibraryCatalog.mjs';
-import { errorForWindow, formatDateTime, languageEntry, LocalizedError, t, useLanguage } from './i18n.mjs';
+import { errorForWindow, formatDateTime, languageEntry, LocalizedError, localizedMessage, t, useLanguage } from './i18n.mjs';
 import { languageArgument, resolveLanguage, withoutLanguageArgument } from './languageChoice.mjs';
 
 // A handler's LocalizedError reaches its window with its key and values, for the window to show it in the person's language
@@ -438,7 +438,7 @@ function openOrFocusProjectFile(path) {
         existing.focus();
         return;
     }
-    createProjectWindow(readProjectFilePayload(path).catch((error) => ({ error: error.message })));
+    createProjectWindow(readProjectFilePayload(path).catch((error) => ({ error: errorForWindow(error).message })));
 }
 
 // What the app knows about updates, and when to ask GitHub again -- see src/updateCoordinator.mjs and
@@ -2301,7 +2301,7 @@ ipcMain.handle('packageAddFmu', async (event, { path = null } = {}) => {
         }
         return { guid: installed.guid, version: installed.version, name: installed.displayName, reused: installed.reused, besideVersion: installed.besideVersion, builtFromSources: fromSources };
     } catch (error) {
-        return { error: `${basename(chosenPath)} could not be added: ${error.message}` };
+        return { error: t('fmuPackage.couldNotBeAdded', { file: basename(chosenPath), reason: localizedMessage(error) }) };
     }
 });
 
@@ -4796,7 +4796,7 @@ app.whenReady().then(async () => {
         driverModule.installWindowDisplay();
     }
     const firstWindow = initialPath
-        ? createProjectWindow(readProjectFilePayload(initialPath).catch((error) => ({ error: error.message })))
+        ? createProjectWindow(readProjectFilePayload(initialPath).catch((error) => ({ error: errorForWindow(error).message })))
         : createProjectWindow();
     for (const queuedPath of openFileQueue.splice(0)) openOrFocusProjectFile(queuedPath);
 

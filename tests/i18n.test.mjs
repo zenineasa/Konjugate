@@ -230,3 +230,25 @@ test('why an FMU\'s binaries cannot run here is said in the person\'s language, 
         setLanguage('en');
     }
 });
+
+test('why an FMU file cannot be added is said in the person\'s language, with what it wraps', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const { strToU8, zipSync } = await import('fflate');
+    const { FmuPackageError, inspectFmuArchive } = await import('../src/fmuPackage.mjs');
+    const german = JSON.parse(await readFile(new URL('../src/locales/de.json', import.meta.url), 'utf8'));
+    const modelExchangeOnly = zipSync({ 'modelDescription.xml': strToU8('<fmiModelDescription fmiVersion="2.0" guid="g" modelName="M"><ModelExchange modelIdentifier="M"/></fmiModelDescription>') });
+    let refused;
+    try { inspectFmuArchive(modelExchangeOnly); } catch (error) { refused = error; }
+    assert.equal(refused.key, 'fmiModelDescription.modelExchangeOnly');
+    assert.match(refused.message, /^This FMU offers only Model Exchange\./);
+    const wrapped = new FmuPackageError('fmuPackage.installFailed', { reason: messagePart('fmuPackage.alreadyInstalled') }, 'INSTALL_FAILED');
+    assert.equal(wrapped.code, 'INSTALL_FAILED');
+    assert.equal(wrapped.message, 'The FMU could not be installed: That FMU version is already installed.');
+    try {
+        setLanguage('de', german);
+        assert.match(localizedMessage(new Error(`Error invoking remote method 'fmuAdd': Error: ${errorForWindow(refused).message}`)), /^Diese FMU bietet nur Model Exchange\./);
+        assert.equal(localizedMessage(errorForWindow(wrapped).message), 'Die FMU konnte nicht installiert werden: Diese Version der FMU ist bereits installiert.');
+    } finally {
+        setLanguage('en');
+    }
+});

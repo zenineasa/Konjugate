@@ -20532,7 +20532,7 @@ async function checkPendingProjectOpen() {
         return;
     }
     if (pending.error) {
-        $('#statusText').textContent = t('dialogs.load.failed', { error: pending.error });
+        $('#statusText').textContent = t('dialogs.load.failed', { error: localizedMessage(pending.error) });
         return;
     }
     try {

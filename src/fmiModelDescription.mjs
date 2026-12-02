@@ -8,6 +8,7 @@
 // output. See docs/projectSchema.md's "kind: fmi" paragraph.
 
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
+import { LocalizedError } from './i18n.mjs';
 
 // A variable's start value as a number, as Konjugate passes it: a Boolean's "true" or "false" (or "1" or "0", as XML writes a
 // boolean) as 1 or 0, any other type's text as written; undefined when there is none or it is not a single number (an array's).
@@ -19,9 +20,10 @@ function startValue(text, type) {
     return Number(trimmed);
 }
 
-export class FmiModelDescriptionError extends Error {
-    constructor(message) {
-        super(message);
+// Said in the person's language wherever it is shown (src/i18n.mjs LocalizedError).
+export class FmiModelDescriptionError extends LocalizedError {
+    constructor(key, values = {}) {
+        super(key, values);
         this.name = 'FmiModelDescriptionError';
     }
 }
@@ -61,10 +63,11 @@ function scalarVariableType(rawVariable) {
 const numericFmi2Types = new Set(['Real', 'Integer', 'Boolean', 'Enumeration']);
 const numericFmi3Types = new Set(['Float32', 'Float64', 'Int8', 'UInt8', 'Int16', 'UInt16', 'Int32', 'UInt32', 'Int64', 'UInt64', 'Boolean', 'Enumeration']);
 
+// The catalog key saying why an FMU without Co-Simulation cannot run: Model Exchange only, or neither.
 function modelExchangeOnly(root) {
     return root.ModelExchange !== undefined
-        ? 'This FMU offers only Model Exchange. Konjugate runs FMUs in Co-Simulation, where the FMU integrates its own equations, so it cannot run this one.'
-        : 'This FMU declares no Co-Simulation, which is how Konjugate runs FMUs.';
+        ? 'fmiModelDescription.modelExchangeOnly'
+        : 'fmiModelDescription.noCoSimulation';
 }
 
 // ---- What the node's card says of an FMU (docs/proposals/fmuImportWorkflow.md, stage 3) ----------------------------------
@@ -130,9 +133,9 @@ function parseFmi2(root) {
         throw new FmiModelDescriptionError(modelExchangeOnly(root));
     }
     const guid = root['@_guid'];
-    if (!guid) throw new FmiModelDescriptionError('modelDescription.xml has no guid.');
+    if (!guid) throw new FmiModelDescriptionError('fmiModelDescription.noGuid');
     const modelIdentifier = root.CoSimulation['@_modelIdentifier'];
-    if (!modelIdentifier) throw new FmiModelDescriptionError('modelDescription.xml\'s <CoSimulation> element has no modelIdentifier.');
+    if (!modelIdentifier) throw new FmiModelDescriptionError('fmiModelDescription.noModelIdentifier');
 
     const rawVariables = root.ModelVariables?.ScalarVariable ?? [];
     const unitsByType = new Map(asArray(root.TypeDefinitions?.SimpleType)
@@ -143,12 +146,12 @@ function parseFmi2(root) {
         const causality = rawVariable['@_causality'] || 'local';
         if (!bindableCausalities.has(causality)) continue;
         const name = rawVariable['@_name'];
-        if (!name) throw new FmiModelDescriptionError('A <ScalarVariable> is missing its name.');
+        if (!name) throw new FmiModelDescriptionError('fmiModelDescription.scalarVariableNoName');
         const valueReferenceText = rawVariable['@_valueReference'];
-        if (valueReferenceText === undefined) throw new FmiModelDescriptionError(`Variable '${name}' is missing its valueReference.`);
+        if (valueReferenceText === undefined) throw new FmiModelDescriptionError('fmiModelDescription.noValueReference', { name });
         const valueReference = Number.parseInt(valueReferenceText, 10);
         if (!Number.isInteger(valueReference) || valueReference < 0) {
-            throw new FmiModelDescriptionError(`Variable '${name}' has an invalid valueReference.`);
+            throw new FmiModelDescriptionError('fmiModelDescription.invalidValueReference', { name });
         }
         const type = scalarVariableType(rawVariable);
         if (!numericFmi2Types.has(type)) {
@@ -202,9 +205,9 @@ function parseFmi3(root) {
         throw new FmiModelDescriptionError(modelExchangeOnly(root));
     }
     const instantiationToken = root['@_instantiationToken'];
-    if (!instantiationToken) throw new FmiModelDescriptionError('modelDescription.xml has no instantiationToken.');
+    if (!instantiationToken) throw new FmiModelDescriptionError('fmiModelDescription.noInstantiationToken');
     const modelIdentifier = root.CoSimulation['@_modelIdentifier'];
-    if (!modelIdentifier) throw new FmiModelDescriptionError('modelDescription.xml\'s <CoSimulation> element has no modelIdentifier.');
+    if (!modelIdentifier) throw new FmiModelDescriptionError('fmiModelDescription.noModelIdentifier');
 
     const modelVariables = root.ModelVariables ?? {};
     const unitsByType = new Map(Object.entries(root.TypeDefinitions ?? {})
@@ -218,16 +221,16 @@ function parseFmi3(root) {
             const causality = rawVariable['@_causality'] || 'local';
             if (!bindableCausalities.has(causality)) continue;
             const name = rawVariable['@_name'];
-            if (!name) throw new FmiModelDescriptionError('A model variable is missing its name.');
+            if (!name) throw new FmiModelDescriptionError('fmiModelDescription.variableNoName');
             if (rawVariable.Dimension !== undefined || !numericFmi3Types.has(typeName)) {
                 notExposed.push({ name, causality, type: rawVariable.Dimension !== undefined ? `${typeName} array` : typeName });
                 continue;
             }
             const valueReferenceText = rawVariable['@_valueReference'];
-            if (valueReferenceText === undefined) throw new FmiModelDescriptionError(`Variable '${name}' is missing its valueReference.`);
+            if (valueReferenceText === undefined) throw new FmiModelDescriptionError('fmiModelDescription.noValueReference', { name });
             const valueReference = Number.parseInt(valueReferenceText, 10);
             if (!Number.isInteger(valueReference) || valueReference < 0) {
-                throw new FmiModelDescriptionError(`Variable '${name}' has an invalid valueReference.`);
+                throw new FmiModelDescriptionError('fmiModelDescription.invalidValueReference', { name });
             }
             const startText = rawVariable['@_start'];
             variables.push({
@@ -275,14 +278,14 @@ function parseFmi3(root) {
 export function parseModelDescription(xmlText) {
     const validation = XMLValidator.validate(xmlText);
     if (validation !== true) {
-        throw new FmiModelDescriptionError(`modelDescription.xml is not valid XML: ${validation.err.msg}`);
+        throw new FmiModelDescriptionError('fmiModelDescription.notXml', { reason: validation.err.msg });
     }
     const document = parser.parse(xmlText);
     const root = document.fmiModelDescription;
-    if (!root) throw new FmiModelDescriptionError('modelDescription.xml has no <fmiModelDescription> root element.');
+    if (!root) throw new FmiModelDescriptionError('fmiModelDescription.noRoot');
 
     const fmiVersion = root['@_fmiVersion'] || '';
     if (fmiVersion.startsWith('2.')) return parseFmi2(root);
     if (fmiVersion.startsWith('3.')) return parseFmi3(root);
-    throw new FmiModelDescriptionError(`Unsupported fmiVersion '${fmiVersion || '(missing)'}' -- Konjugate import supports FMI 2.0 and 3.0.`);
+    throw new FmiModelDescriptionError(fmiVersion ? 'fmiModelDescription.unsupportedVersion' : 'fmiModelDescription.versionMissing', { version: fmiVersion });
 }

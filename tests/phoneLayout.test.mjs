@@ -21,9 +21,17 @@ test('the phone media query names the same sizes as the style sheet\'s phone blo
     assert.match(css, new RegExp(`@media \\(pointer: coarse\\) and \\(min-width: ${phoneMaxWidth + 1}px\\) and \\(min-height: ${phoneMaxHeight + 1}px\\)`));
 });
 
-test('a plot is narrow below 460 pixels, and its layout then drops the legend, the toolbar and the extra axes\' labels', () => {
-    assert.equal(isNarrowPlot({ clientWidth: 300 }), true);
-    assert.equal(isNarrowPlot({ clientWidth: 700 }), false);
+test('a plot is narrow on a phone only, and its layout then drops the legend, the toolbar and the extra axes\' labels', () => {
+    const previousWindow = globalThis.window;
+    try {
+        globalThis.window = { matchMedia: (query) => ({ matches: query === phoneMediaQuery }) };
+        assert.equal(isNarrowPlot(), true);
+        // A desktop's node card is 440 px wide: its plot is not a phone's, and keeps its legend and every unit's axis.
+        globalThis.window = { matchMedia: () => ({ matches: false }) };
+        assert.equal(isNarrowPlot({ clientWidth: 400 }), false);
+    } finally {
+        globalThis.window = previousWindow;
+    }
     const layout = { margin: { l: 48, r: 90, t: 42, b: 38 }, showlegend: true, yaxis: { title: 'm' }, yaxis2: { title: 'rad' }, yaxis3: { title: 'm/s' } };
     const config = { displayModeBar: true };
     fitPlotToNarrowScreen(layout, config);

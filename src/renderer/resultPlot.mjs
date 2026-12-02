@@ -69,17 +69,39 @@ import { t } from '../i18n.mjs';
 import { plotColors } from '../plotColors.mjs';
 import { isPhoneLayout } from './phoneLayout.mjs';
 
-// A plot narrower than this is a phone's: a legend of a node's nine states, laid out as it is for a desktop, fills the whole plot, and the
-// toolbar's buttons are bigger than the curves they sit on.
-const narrowPlotWidth = 460;
-
-
-// Whether a plot in `element` is a phone's. A plot is drawn while its panel may still be hidden, when it measures no width at all, so the
-// phone layout stands in for the width it cannot read.
-export function isNarrowPlot(element) {
-    const width = element.clientWidth;
-    return width ? width < narrowPlotWidth : isPhoneLayout();
+// Whether a plot is a phone's: on a phone a legend of a node's nine states, laid out as it is for a desktop, fills the whole plot, and the
+// toolbar's buttons are bigger than the curves they sit on. Asked of the layout, not of the plot's width: a desktop's node card is
+// 440 px wide, and a plot narrower than some width taken for a phone's lost its legend and its extra axes' scales on every desktop (a
+// car's speed, its axis unlabelled, read as drawn against the position's).
+export function isNarrowPlot() {
+    return isPhoneLayout();
 }
+
+const axisKey = (id) => (id === 'y' ? 'yaxis' : `yaxis${id.slice(1)}`);
+
+// One y axis per unit, so a curve is only ever read against its own unit's scale. The first unit's axis is `base` (the plot's own,
+// on the left); each further unit's overlays it on the right, the next ones a little further in, numbered from `firstExtra`. `axis` is
+// what every one of them has, `ranges` (unit → [low, high]) a range for a unit's axis, `titled` whether each says its unit.
+// Returns each unit's axis id (for a trace's `yaxis`) and the layout's entries for them.
+export function unitAxes(units, { base = 'y', firstExtra = 2, axis = {}, ranges, titled = true } = {}) {
+    const ids = new Map();
+    const layout = {};
+    units.forEach((unit, index) => {
+        const id = index ? `y${firstExtra + index - 1}` : base;
+        ids.set(unit, id);
+        layout[axisKey(id)] = {
+            ...axis,
+            ...(titled && unit ? { title: { text: unit, standoff: 4 } } : {}),
+            ...(ranges?.get(unit) ? { range: ranges.get(unit) } : {}),
+            // tickmode 'auto': each unit's axis picks its own round ticks (plotly 4 otherwise syncs an overlaying axis to the first one's grid).
+            ...(index ? { overlaying: base, side: 'right', anchor: 'free', position: Math.max(.74, 1 - (index - 1) * .08), tickmode: 'auto', gridcolor: 'rgba(0,0,0,0)' } : {})
+        };
+    });
+    return { ids, layout };
+}
+
+// The right margin for `count` units' axes: room for the outermost extra axis's ticks and title, and more for each one further in.
+const unitAxesRightMargin = (count) => (count > 1 ? 56 + 42 * (count - 2) : 18);
 
 // Lays `layout` and `config` out for a phone: the legend is left to chips under the plot (a legend of a node's nine states, laid out by
 // Plotly in a plot this narrow, is a column that fills it); dragging pans (a finger is not a mouse's box-select); the toolbar is left off;
@@ -137,7 +159,12 @@ export class ResultPlot {
 
     async render(series, currentTime = 0, { branchColors } = {}) {
         if (!globalThis.Plotly) throw new Error('Plotly.js is unavailable.');
-        const units = [...new Set(series.map((item) => item.unit || t('results.plot.value')))];
+        const unitOf = (item) => item.unit || t('results.plot.value');
+        const units = [...new Set(series.map(unitOf))];
+        const ranges = new Map(units.map((unit) => [unit, paddedRange(series
+            .filter((item) => unitOf(item) === unit)
+            .flatMap((item) => item.samples.map((sample) => sample.value)))]));
+        const axes = unitAxes(units, { axis: { gridcolor: plotColors.grid, zerolinecolor: plotColors.zeroLine }, ranges });
         const times = series.flatMap((item) => item.samples.map((sample) => sample.time));
         const branchLabels = new Set(series.map((item) => item.branchLabel).filter(Boolean));
         const colorByBranch = branchLabels.size > 1 ? branchColors : null;
@@ -147,13 +174,13 @@ export class ResultPlot {
             name: colorByBranch ? `${item.symbol} (${item.branchLabel})` : item.symbol,
             x: item.samples.map((sample) => sample.time),
             y: item.samples.map((sample) => sample.value),
-            yaxis: units.indexOf(item.unit || t('results.plot.value')) ? `y${units.indexOf(item.unit || t('results.plot.value')) + 1}` : 'y',
+            yaxis: axes.ids.get(unitOf(item)),
             line: { width: 2, ...(colorByBranch ? { color: colorByBranch.get(item.branchLabel) } : {}) },
             hovertemplate: `${item.name}${colorByBranch ? ` (${item.branchLabel})` : ''}<br>%{y:.6g} ${item.unit}<br>t = %{x:.6g} s<extra></extra>`
         }));
         const layout = {
             autosize: true,
-            margin: { l: 48, r: Math.max(18, 42 * (units.length - 1)), t: 42, b: 38 },
+            margin: { l: 48, r: unitAxesRightMargin(units.length), t: 42, b: 38 },
             paper_bgcolor: 'rgba(0,0,0,0)',
             plot_bgcolor: plotColors.plotBackground,
             font: { color: plotColors.label, family: 'system-ui, sans-serif', size: 9 },
@@ -165,30 +192,18 @@ export class ResultPlot {
                 itemclick: 'toggle',
                 itemdoubleclick: 'toggleothers'
             },
-            xaxis: { title: t('results.plot.time'), range: paddedRange(times, 0.04), gridcolor: plotColors.grid, zerolinecolor: plotColors.zeroLine },
+            xaxis: { title: { text: t('results.plot.time') }, range: paddedRange(times, 0.04), gridcolor: plotColors.grid, zerolinecolor: plotColors.zeroLine },
+            ...axes.layout,
             shapes: [this.cursorShape(currentTime)]
         };
-        units.forEach((unit, index) => {
-            const key = index ? `yaxis${index + 1}` : 'yaxis';
-            layout[key] = {
-                title: unit,
-                range: paddedRange(series
-                    .filter((item) => (item.unit || t('results.plot.value')) === unit)
-                    .flatMap((item) => item.samples.map((sample) => sample.value))),
-                gridcolor: index ? 'rgba(0,0,0,0)' : plotColors.grid,
-                zerolinecolor: plotColors.zeroLine,
-                // tickmode 'auto': each unit's axis picks its own round ticks (plotly 4 otherwise syncs an overlaying axis to the first one's grid).
-                ...(index ? { overlaying: 'y', side: 'right', anchor: 'free', position: Math.max(.74, 1 - (index - 1) * .08), tickmode: 'auto' } : {})
-            };
-        });
         const config = { responsive: true, displaylogo: false, scrollZoom: true, modeBarButtonsToRemove: ['lasso2d', 'select2d'] };
-        if (isNarrowPlot(this.element)) {
+        if (isNarrowPlot()) {
             // With the axes' labels gone, the unit is what says which axis a curve is read against.
-            if (units.length > 1) traces.forEach((trace, index) => { trace.name = `${trace.name} (${series[index].unit || t('results.plot.value')})`; });
+            if (units.length > 1) traces.forEach((trace, index) => { trace.name = `${trace.name} (${unitOf(series[index])})`; });
             fitPlotToNarrowScreen(layout, config);
         }
         await globalThis.Plotly.react(this.element, traces, layout, config);
-        this.drawChipLegend(isNarrowPlot(this.element) ? traces : []);
+        this.drawChipLegend(isNarrowPlot() ? traces : []);
         this.element.removeAllListeners?.('plotly_click');
         this.element.on?.('plotly_click', (event) => {
             const time = Number(event.points?.[0]?.x);
@@ -227,11 +242,11 @@ const measuredColor = plotColors.measured;
 // A one-shot, static comparison for the digital-twin tuning review step: measured versus
 // simulated (with the just-fitted parameter values applied) for each mapped signal, plus a
 // residual (simulated - measured) sub-trace on its own subplot underneath. Deliberately a plain
-// function rather than a ResultPlot method -- ResultPlot's seek/cursor interaction and its
-// unit-grouped secondary-axis stacking exist for the main live-run view, neither of which this
-// static, review-only comparison needs; every mapped signal shares one axis per subplot here
-// instead, which keeps this simple for the common case of a handful of mapped signals rather than
-// risking an under-tested multi-axis layout for a first version.
+// function rather than a ResultPlot method -- ResultPlot's
+// seek/cursor interaction exists for the main live-run view, which this static, review-only
+// comparison does not need. Its axes are the same as the live view's, though: each unit its own
+// (unitAxes), in the plot and in the residual, so mapped signals of different units are never
+// read against one scale.
 //
 // Color now carries *measured vs. simulated* (fixed blue/orange, consistent across every entry),
 // not which signal -- reinforcing the dotted/solid distinction rather than a separate per-signal
@@ -249,12 +264,18 @@ const measuredColor = plotColors.measured;
 export async function renderMeasuredVsSimulatedComparison(element, entries, { simulatedLabel = 'Simulated' } = {}) {
     if (!globalThis.Plotly) throw new Error('Plotly.js is unavailable.');
     const labelFor = (entry, kind) => (entries.length > 1 ? `${entry.name}: ${kind}` : kind);
+    const units = [...new Set(entries.map((entry) => entry.unit ?? ''))];
+    const axis = { gridcolor: plotColors.grid, zerolinecolor: plotColors.zeroLine, automargin: true };
+    const plotAxes = unitAxes(units, { base: 'y', firstExtra: 3, axis: { ...axis, domain: [0.32, 1] } });
+    const residualAxes = unitAxes(units, { base: 'y2', firstExtra: 2 + units.length, axis: { ...axis, domain: [0, 0.2] }, titled: false });
     const traces = entries.flatMap((entry) => {
         const unitSuffix = entry.unit ? ` ${entry.unit}` : '';
+        const plotAxis = plotAxes.ids.get(entry.unit ?? '');
+        const residualAxis = residualAxes.ids.get(entry.unit ?? '');
         const span = entry.times.length ? [entry.times[0], entry.times.at(-1)] : [];
         const band = entry.tolerance > 0 ? [entry.tolerance, -entry.tolerance].map((level) => ({
             type: 'scatter', mode: 'lines', name: `${entry.name} tolerance`, showlegend: false, hoverinfo: 'skip',
-            x: span, y: span.map(() => level), xaxis: 'x2', yaxis: 'y2',
+            x: span, y: span.map(() => level), xaxis: 'x2', yaxis: residualAxis,
             line: { width: 1, dash: 'dash', color: measuredColor }
         })) : [];
         return [
@@ -266,20 +287,20 @@ export async function renderMeasuredVsSimulatedComparison(element, entries, { si
             // Measured-then-Simulated (ground truth first) independent of this draw order.
             {
                 type: 'scatter', mode: 'lines', name: labelFor(entry, simulatedLabel), legendrank: 2,
-                x: entry.times, y: entry.simulated,
+                x: entry.times, y: entry.simulated, yaxis: plotAxis,
                 line: { width: 2, color: simulatedColor },
                 hovertemplate: `${entry.name} ${simulatedLabel.toLowerCase()}<br>%{y:.6g}${unitSuffix}<br>t = %{x:.6g} s<extra></extra>`
             },
             {
                 type: 'scatter', mode: 'lines', name: labelFor(entry, 'Measured'), legendrank: 1,
-                x: entry.times, y: entry.measured,
+                x: entry.times, y: entry.measured, yaxis: plotAxis,
                 line: { width: 2, dash: 'dot', color: measuredColor },
                 hovertemplate: `${entry.name} measured<br>%{y:.6g}${unitSuffix}<br>t = %{x:.6g} s<extra></extra>`
             },
             {
                 type: 'scatter', mode: 'lines', name: `${entry.name} residual`, showlegend: false,
                 x: entry.times, y: entry.times.map((_, sampleIndex) => entry.simulated[sampleIndex] - entry.measured[sampleIndex]),
-                xaxis: 'x2', yaxis: 'y2',
+                xaxis: 'x2', yaxis: residualAxis,
                 line: { width: 2, color: simulatedColor },
                 hovertemplate: `${entry.name} residual<br>%{y:.6g}${unitSuffix}<br>t = %{x:.6g} s<extra></extra>`
             }
@@ -288,7 +309,7 @@ export async function renderMeasuredVsSimulatedComparison(element, entries, { si
     const allTimes = entries.flatMap((entry) => entry.times);
     const layout = {
         autosize: true,
-        margin: { l: 48, r: 18, t: 34, b: 34 },
+        margin: { l: 48, r: unitAxesRightMargin(units.length), t: 34, b: 34 },
         paper_bgcolor: 'rgba(0,0,0,0)',
         plot_bgcolor: plotColors.plotBackground,
         font: { color: plotColors.label, family: 'system-ui, sans-serif', size: 9 },
@@ -297,8 +318,8 @@ export async function renderMeasuredVsSimulatedComparison(element, entries, { si
         legend: { orientation: 'h', x: 0, y: 1.14, yanchor: 'bottom', tracegroupgap: 12 },
         xaxis: { range: paddedRange(allTimes, 0.04), gridcolor: plotColors.grid, zerolinecolor: plotColors.zeroLine, anchor: 'y', automargin: true },
         xaxis2: { matches: 'x', gridcolor: plotColors.grid, zerolinecolor: plotColors.zeroLine, anchor: 'y2', automargin: true },
-        yaxis: { domain: [0.32, 1], gridcolor: plotColors.grid, zerolinecolor: plotColors.zeroLine, automargin: true },
-        yaxis2: { domain: [0, 0.2], gridcolor: plotColors.grid, zerolinecolor: plotColors.zeroLine, automargin: true },
+        ...plotAxes.layout,
+        ...residualAxes.layout,
         // A horizontal paper-referenced annotation instead of a rotated yaxis2.title: a rotated
         // title needs vertical room along its own axis span to draw, and this subplot's domain
         // (20% of a container that's already only ~250px of actual plotting area) isn't tall
@@ -323,17 +344,20 @@ export async function renderMeasuredVsSimulatedComparison(element, entries, { si
 export async function renderBeforeAfterComparison(element, entries) {
     if (!globalThis.Plotly) throw new Error('Plotly.js is unavailable.');
     const labelFor = (entry, kind) => (entries.length > 1 ? `${entry.name}: ${kind}` : kind);
+    const units = [...new Set(entries.map((entry) => entry.unit ?? ''))];
+    const axis = { gridcolor: plotColors.grid, zerolinecolor: plotColors.zeroLine, automargin: true };
+    const axes = unitAxes(units, { axis });
     const traces = entries.flatMap((entry) => {
         const unitSuffix = entry.unit ? ` ${entry.unit}` : '';
+        const yaxis = axes.ids.get(entry.unit ?? '');
         return [
-            { type: 'scatter', mode: 'lines', name: labelFor(entry, 'Before tuning'), legendrank: 1, x: entry.times, y: entry.before, line: { width: 2, dash: 'dot', color: measuredColor }, hovertemplate: `${entry.name} before<br>%{y:.6g}${unitSuffix}<br>t = %{x:.6g} s<extra></extra>` },
-            { type: 'scatter', mode: 'lines', name: labelFor(entry, 'After tuning'), legendrank: 2, x: entry.times, y: entry.after, line: { width: 2, color: simulatedColor }, hovertemplate: `${entry.name} after<br>%{y:.6g}${unitSuffix}<br>t = %{x:.6g} s<extra></extra>` }
+            { type: 'scatter', mode: 'lines', name: labelFor(entry, 'Before tuning'), legendrank: 1, x: entry.times, y: entry.before, yaxis, line: { width: 2, dash: 'dot', color: measuredColor }, hovertemplate: `${entry.name} before<br>%{y:.6g}${unitSuffix}<br>t = %{x:.6g} s<extra></extra>` },
+            { type: 'scatter', mode: 'lines', name: labelFor(entry, 'After tuning'), legendrank: 2, x: entry.times, y: entry.after, yaxis, line: { width: 2, color: simulatedColor }, hovertemplate: `${entry.name} after<br>%{y:.6g}${unitSuffix}<br>t = %{x:.6g} s<extra></extra>` }
         ];
     });
-    const axis = { gridcolor: plotColors.grid, zerolinecolor: plotColors.zeroLine, automargin: true };
     await globalThis.Plotly.newPlot(element, traces, {
-        autosize: true, margin: { l: 48, r: 18, t: 34, b: 34 }, paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: plotColors.plotBackground,
+        autosize: true, margin: { l: 48, r: unitAxesRightMargin(units.length), t: 34, b: 34 }, paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: plotColors.plotBackground,
         font: { color: plotColors.label, family: 'system-ui, sans-serif', size: 9 }, hovermode: 'x unified', showlegend: true,
-        legend: { orientation: 'h', x: 0, y: 1.14, yanchor: 'bottom' }, xaxis: { ...axis, title: { text: t('results.plot.time'), standoff: 4 } }, yaxis: axis
+        legend: { orientation: 'h', x: 0, y: 1.14, yanchor: 'bottom' }, xaxis: { ...axis, title: { text: t('results.plot.time'), standoff: 4 } }, ...axes.layout
     }, { responsive: true, displaylogo: false, scrollZoom: true, modeBarButtonsToRemove: ['lasso2d', 'select2d'] });
 }

@@ -13284,6 +13284,51 @@ class Heater(Node):
         assert.deepEqual(await evaluate(window, `document.querySelector('#edgeResultPlot').data.map((trace) => [...trace.y])`), stored.map(({ samples }) => samples.map(({ value }) => value)), 'Read from the record.');
     });
 
+    await run('a node\'s Results tab reads each unit against its own axis: a velocity in m/s is not drawn on the displacement\'s axis in m', async () => {
+        await freshExample('springMassDamper');
+        await waitFor(window, `!document.querySelector('#runButton').disabled`, 'Run was not available.', 15000);
+        await openRunDialog(window);
+        await evaluate(window, `(() => {
+            const online = document.querySelector('#runOnlineMode');
+            if (online.checked) { online.checked = false; online.dispatchEvent(new Event('change', { bubbles: true })); }
+            document.querySelector('#runTargetTime').value = '10';
+            document.querySelector('#startRun').click();
+        })()`);
+        await waitFor(window, `window.__debugResults.completedTo() === 10`, 'The run did not complete.', 60000);
+        await openNode('Suspended mass');
+        await evaluate(window, `document.querySelector('#nodeEditor [data-editor-tab="results"]').click()`);
+        await waitFor(window, `document.querySelector('#nodeResultPlot')._fullData?.length === 2`, 'The node\'s two states were not plotted.', 10000);
+        const plot = JSON.parse(await evaluate(window, `(() => {
+            const plot = document.querySelector('#nodeResultPlot');
+            const axis = (key) => { const a = plot._fullLayout[key]; return a && { title: a.title?.text ?? '', range: a.range, ticks: a.showticklabels, overlaying: a.overlaying }; };
+            const tickLabels = (id) => [...plot.querySelectorAll('.' + id + 'tick text')].map((text) => text.textContent).filter(Boolean).length;
+            return JSON.stringify({
+                width: plot.clientWidth,
+                traces: plot._fullData.map((trace) => ({ name: trace.name, yaxis: trace.yaxis, low: Math.min(...trace.y), high: Math.max(...trace.y) })),
+                y: axis('yaxis'), y2: axis('yaxis2'), yTicks: tickLabels('y'), y2Ticks: tickLabels('y2'),
+                titles: [...plot.querySelectorAll('.ytitle, .y2title')].map((title) => title.textContent),
+                legend: plot._fullLayout.showlegend, chips: Boolean(plot.parentNode.querySelector('.plotChips'))
+            });
+        })()`));
+        // The desktop card's plot, not a phone's.
+        assert.ok(plot.width > 0 && plot.width < 460, `The card's plot is as wide as a desktop card's (${plot.width} px).`);
+        const [displacement, velocity] = plot.traces;
+        assert.notEqual(displacement.yaxis, velocity.yaxis, 'Displacement and velocity are drawn against different axes.');
+        assert.deepEqual(plot.traces.map(({ yaxis }) => yaxis), ['y', 'y2']);
+        assert.equal(plot.y.title, 'm');
+        assert.equal(plot.y2.title, 'm/s');
+        assert.equal(plot.y2.overlaying, 'y');
+        assert.deepEqual(plot.titles, ['m', 'm/s'], 'Each axis says its unit.');
+        // Each axis spans its own state, and shows its scale.
+        assert.ok(plot.y.range[0] <= displacement.low && plot.y.range[1] >= displacement.high);
+        assert.ok(plot.y2.range[0] <= velocity.low && plot.y2.range[1] >= velocity.high);
+        assert.equal(plot.y2.ticks, true, 'The velocity\'s axis shows its tick labels.');
+        assert.ok(plot.yTicks > 1 && plot.y2Ticks > 1, `Both axes have tick labels drawn (${plot.yTicks}, ${plot.y2Ticks}).`);
+        assert.equal(plot.legend, true, 'A desktop plot keeps its legend.');
+        assert.equal(plot.chips, false, 'A desktop plot has no phone chips.');
+        await evaluate(window, `document.querySelector('#nodeEditor [data-close-card]').click()`);
+    });
+
     await run('a run records each part: a relationship\'s Results tab plots what it adds, and chips give each part\'s value at the timeline\'s point', async () => {
         await freshExample();
         await waitFor(window, `!document.querySelector('#runButton').disabled`, 'Run was not available.', 15000);

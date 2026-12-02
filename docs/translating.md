@@ -63,6 +63,20 @@ node scripts/checkTranslations.mjs --keys    # also the keys missing and stale, 
 
 Errors stop the tests (`npm test` runs the same check): a message that does not parse, a translation that drops or adds a `{value}`, a plural without your language's cases, a key English does not have, a glossary word not kept, a key in a file other than its area's or in two files. The table counts, for each language, the messages reviewed, not yet reviewed (drafted), stale (reviewed against an English that has since changed) and missing (shown in English).
 
+## Translating with an agent
+
+The drafts are an agent's, made message by message with what it needs to translate each in context, then checked; people read the result in the app. `scripts/translateLocale.mjs` gathers the work, checks it and puts it in:
+
+```sh
+node scripts/translateLocale.mjs prepare fr   # the drafts, out/translation/fr/<area>.json, and README.md, the procedure
+node scripts/translateLocale.mjs check fr     # what is wrong in them, and what is left
+node scripts/translateLocale.mjs apply fr     # into src/locales/fr/, once the check has no errors
+```
+
+`prepare` lists each message missing in the language, or drafted or reviewed against an English that has since changed (with the translation it had), area by area. Each comes with its English, its note from `en/<area>.context.json`, the room it has (a limit its note gives, or a short label's usual room), the plural cases the language needs, the glossary's word for each term it names (decided in `glossary.json`, else your choice or the recommendation in your language's questionnaire), and where the code uses it, to read what is around it on screen. The agent fills in each translation and its back translation (the translation put back into English without looking at the English), and runs `check` until it has no errors: every `{value}`, plural and select kept, every plural case there, a decided glossary word used, a limit kept; a recommended word not used, a label longer than usual or a missing back translation is a warning. `apply` refuses while there are errors; otherwise it writes each translation into its area's file, the English each was drafted from into `fr.drafted.json` (so a change to that English is found the next time), and `out/translation/fr/backTranslation.md`, the messages most worth comparing with their back translation: those with a plural or a select, those naming a glossary term, the longest and a sample of the rest.
+
+Then the screens: `node scripts/runPseudoInteractionTests.mjs fr x-dot` runs the interaction scenarios in French and in x-dot (every message one "·", so any words left there are not translatable yet), keeps a screenshot of every window, and writes `out/interaction-skim-fr.md`, every scenario's screenshots in both side by side with what was found cut off or overlapping. The agent fixes what it shows, and that report is where you start skimming.
+
 ## Skimming and signing off
 
 Use the app in your language for a while: the main window, Settings, the Welcome window, a model's cards, a run. Note anything wrong, unclear, cut off or out of place, with where you saw it; the agent fixes it and you look again. When you are content:

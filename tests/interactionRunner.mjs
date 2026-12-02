@@ -1,7 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 import strictAssert from 'node:assert/strict';
-import { auditPage, inAnotherLanguage, interactionLanguage, languageReport, softAssert } from './interactionLanguage.mjs';
+import { auditPage, inAnotherLanguage, interactionLanguage, languageReport, screenshotPrefix, softAssert } from './interactionLanguage.mjs';
 import { join } from 'node:path';
 import { mulberry32, gaussianFrom, buildThermalSystemCsv } from './fixtures/thermalSystemCsv.mjs';
 import { unzipSync, zipSync } from 'fflate';
@@ -436,7 +436,7 @@ export async function runInteractionTests(driver) {
         } catch (error) {
             scenario.auditError = String(error?.message ?? error).split('\n')[0];
         }
-        const prefix = `${String(languageScenarios.length + 1).padStart(3, '0')}-${name.replaceAll(/[^\w-]+/g, '-').slice(0, 60)}`;
+        const prefix = screenshotPrefix(languageScenarios.length, name);
         await driver.captureWindows?.(join(languageDirectory, 'screenshots'), prefix).catch(() => []);
         languageScenarios.push(scenario);
         const counts = scenario.audit?.counts;

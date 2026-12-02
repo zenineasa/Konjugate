@@ -160,6 +160,55 @@ export function languageReport(language, scenarios) {
     return `${lines.join('\n')}\n`;
 }
 
+// The name each scenario's screenshots begin with in a run's screenshots/ (the index-th scenario looked over, from 0).
+export const screenshotPrefix = (index, name) => `${String(index + 1).padStart(3, '0')}-${name.replaceAll(/[^\w-]+/g, '-').slice(0, 60)}`;
+
+// A language's run beside x-dot's, as markdown, for its reviewer to skim (docs/translating.md, "Looking at the screens"): per
+// scenario, what was found cut off or overlapping in the language and in x-dot (every message one "·", so whatever still has
+// words there is not translatable), and links to both runs' screenshots. `language` and `dot`: their report.json
+// ({ language, scenarios }, `dot` may be null); `screenshots`: { [code]: the files in its screenshots/ }; `directories`: { [code]:
+// its run's directory, relative to where the report is written }.
+export function skimReport(language, dot, screenshots, directories) {
+    const runs = [language, dot].filter(Boolean);
+    const shots = (report, name) => {
+        const index = report.scenarios.findIndex((scenario) => scenario.name === name);
+        if (index < 0) return [];
+        const prefix = screenshotPrefix(index, name);
+        return (screenshots[report.language] ?? []).filter((file) => file.startsWith(prefix)).sort()
+            .map((file) => `[${file.slice(prefix.length).replace(/^-/, '').replace(/\.png$/, '') || 'window'}](${directories[report.language]}/screenshots/${encodeURIComponent(file)})`);
+    };
+    const findings = (report, name) => {
+        const scenario = report.scenarios.find((candidate) => candidate.name === name);
+        if (!scenario) return ['not run'];
+        const lines = [];
+        if (scenario.status !== 'passed') lines.push(`${scenario.status}${scenario.message ? `: ${scenario.message.split('\n')[0]}` : ''}`);
+        for (const [kind, title] of [['clipped', 'cut off'], ['overlapping', 'overlapping'], ['untranslated', 'still in English']]) {
+            for (const item of scenario.audit?.[kind] ?? []) lines.push(`${title}: \`${item.where}\` ${item.text.replaceAll('\n', ' ')}${item.by ? ` (${item.by})` : ''}`);
+        }
+        if (!scenario.audit) lines.push('not looked over');
+        return lines;
+    };
+    const total = (report, kind) => report.scenarios.reduce((sum, scenario) => sum + (scenario.audit?.counts?.[kind] ?? 0), 0);
+    const lines = [
+        `# ${language.language} on screen${dot ? `, beside ${dot.language}` : ''}`,
+        '',
+        `Every scenario's windows in ${language.language}${dot ? ` and in ${dot.language}` : ''}, to look over: a word that does not fit or reads oddly where it stands, text cut off or overlapping (found ${runs.map((report) => `in ${report.language}: ${total(report, 'clipped')} cut off, ${total(report, 'overlapping')} overlapping`).join('; ')}).${dot ? ` In ${dot.language} every message is one "·": text with words there is not translatable yet.` : ''}`,
+        ''
+    ];
+    const names = [...new Set(runs.flatMap((report) => report.scenarios.map((scenario) => scenario.name)))];
+    for (const name of names) {
+        lines.push(`## ${name}`, '');
+        for (const report of runs) {
+            const found = findings(report, name);
+            const links = shots(report, name);
+            lines.push(`**${report.language}**: ${links.length ? links.join(', ') : 'no screenshot'}${found.length ? '' : '; nothing found'}`, '');
+            for (const item of found) lines.push(`- ${item}`);
+            if (found.length) lines.push('');
+        }
+    }
+    return `${lines.join('\n')}\n`;
+}
+
 // The pseudo-languages' runs side by side, as markdown: a row per scenario and a column per language, each cell what was
 // found there ("3 English, 1 cut off", or "clean"), a scenario that did not finish marked so. `reports`: each language's
 // report.json ({ language, scenarios }), in the order run.

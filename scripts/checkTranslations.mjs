@@ -22,6 +22,8 @@
 // Reported, not failing: per language, the keys missing (shown in English), unreviewed (drafted, not yet read by its
 // reviewer), stale (reviewed against an English since changed) and reviewed. A key is reviewed when <code>.sources.json
 // holds the MD5 of the English it was reviewed against (`--sign-off <code>` writes it for every key the language has).
+// <code>.drafted.json holds the MD5 of the English each message was drafted from (scripts/translateLocale.mjs apply), so a
+// draft from an English since changed is found to translate again.
 //
 // node scripts/checkTranslations.mjs                 the report, and errors if any
 // node scripts/checkTranslations.mjs --sign-off de   record every German message as reviewed against today's English
@@ -162,8 +164,39 @@ function pluralCases(parts, found = []) {
 
 const sameKinds = (a, b) => a.size === b.size && [...a].every((kind) => b.has(kind));
 
+// What is wrong with one translation against its English, as sentences naming the key: the arguments it leaves out, adds or
+// uses as another kind, the elements it places (<0>…</0>, src/i18n.mjs), and the plural cases `code` needs that it lacks.
+// `parts` and `source`: the translation and the English parsed (parseMessage); `where` says which file.
+export function messageProblems(code, key, { text, parts, englishText, source, where = `${code}/` }) {
+    const problems = [];
+    if (code !== 'en' && source) {
+        const own = messageArguments(parts);
+        const expected = messageArguments(source);
+        for (const [name, kinds] of expected) {
+            if (!own.has(name)) problems.push(`${where}: ${key} leaves out {${name}}.`);
+            else if (!sameKinds(own.get(name), kinds)) problems.push(`${where}: ${key} uses {${name}} as ${[...own.get(name)].join(', ')}, the English as ${[...kinds].join(', ')}.`);
+        }
+        for (const name of own.keys()) {
+            if (!expected.has(name)) problems.push(`${where}: ${key} has {${name}}, which the English does not.`);
+        }
+        const placed = (message) => [...message.matchAll(/<(\d+)>[\s\S]*?<\/\1>/g)].map((match) => match[1]).sort().join(', ');
+        if (placed(text) !== placed(englishText)) problems.push(`${where}: ${key} places <${placed(text) || 'none'}>, the English <${placed(englishText) || 'none'}>.`);
+    }
+    const categories = new Intl.PluralRules(code).resolvedOptions().pluralCategories;
+    const ordinalCategories = new Intl.PluralRules(code, { type: 'ordinal' }).resolvedOptions().pluralCategories;
+    for (const plural of pluralCases(parts)) {
+        const needed = plural.kind === 'plural' ? categories : ordinalCategories;
+        const lacking = needed.filter((category) => !Object.hasOwn(plural.options, category));
+        if (lacking.length) problems.push(`${where}: ${key}'s {${plural.name}, ${plural.kind}} has no ${lacking.join(', ')} case.`);
+    }
+    return problems;
+}
+
+// Whether an English message names a glossary term (as a word, in any case).
+export const namesTerm = (englishText, term) => new RegExp(`\\b${term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i').test(englishText);
+
 // The glossary's decided word for `term` in `code`, as the text a translation must contain, or null.
-function glossaryWord(entry, code) {
+export function glossaryWord(entry, code) {
     const decided = entry[code];
     if (decided === null || decided === undefined) return null;
     return decided === 'keep' ? entry.term : decided;
@@ -230,37 +263,15 @@ export async function checkTranslations({ localesDirectory = join(rootDirectory,
     }
 
     for (const [code, catalog] of catalogs) {
-        const categories = new Intl.PluralRules(code).resolvedOptions().pluralCategories;
-        const ordinalCategories = new Intl.PluralRules(code, { type: 'ordinal' }).resolvedOptions().pluralCategories;
         for (const [key, text] of Object.entries(catalog)) {
             const parts = parsed.get(`${code}\u0000${key}`);
             if (!parts) continue;
-            const source = parsed.get(`en\u0000${key}`);
-            if (code !== 'en' && source) {
-                const own = messageArguments(parts);
-                const expected = messageArguments(source);
-                for (const [name, kinds] of expected) {
-                    if (!own.has(name)) errors.push(`${where(code, key)}: ${key} leaves out {${name}}.`);
-                    else if (!sameKinds(own.get(name), kinds)) errors.push(`${where(code, key)}: ${key} uses {${name}} as ${[...own.get(name)].join(', ')}, the English as ${[...kinds].join(', ')}.`);
-                }
-                for (const name of own.keys()) {
-                    if (!expected.has(name)) errors.push(`${where(code, key)}: ${key} has {${name}}, which the English does not.`);
-                }
-                // The elements a message places (<0>…</0>, src/i18n.mjs): each the English places, once.
-                const placed = (message) => [...message.matchAll(/<(\d+)>[\s\S]*?<\/\1>/g)].map((match) => match[1]).sort().join(', ');
-                if (placed(text) !== placed(english[key])) errors.push(`${where(code, key)}: ${key} places <${placed(text) || 'none'}>, the English <${placed(english[key]) || 'none'}>.`);
-            }
-            for (const plural of pluralCases(parts)) {
-                const needed = plural.kind === 'plural' ? categories : ordinalCategories;
-                const lacking = needed.filter((category) => !Object.hasOwn(plural.options, category));
-                if (lacking.length) errors.push(`${where(code, key)}: ${key}'s {${plural.name}, ${plural.kind}} has no ${lacking.join(', ')} case.`);
-            }
+            errors.push(...messageProblems(code, key, { text, parts, englishText: english[key], source: parsed.get(`en\u0000${key}`), where: where(code, key) }));
             if (code !== 'en' && typeof english[key] === 'string') {
                 for (const entry of glossary.terms ?? []) {
                     const word = glossaryWord(entry, code);
                     if (!word) continue;
-                    const inEnglish = new RegExp(`\\b${entry.term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i').test(english[key]);
-                    if (inEnglish && !text.toLocaleLowerCase(code).includes(word.toLocaleLowerCase(code))) {
+                    if (namesTerm(english[key], entry.term) && !text.toLocaleLowerCase(code).includes(word.toLocaleLowerCase(code))) {
                         errors.push(`${where(code, key)}: ${key} translates "${entry.term}" without the glossary's "${word}".`);
                     }
                 }
@@ -284,8 +295,12 @@ export async function checkTranslations({ localesDirectory = join(rootDirectory,
             else if (sources[key] !== englishHash(english[key])) row.stale.push(key);
             else row.reviewed.push(key);
         }
-        for (const key of Object.keys(sources)) {
-            if (typeof catalog[key] !== 'string') errors.push(`${language.code}.sources.json: ${key} is not in ${language.code}/.`);
+        // The English each message was drafted from (scripts/translateLocale.mjs apply): only for messages the language has.
+        const drafted = await readJson(join(localesDirectory, `${language.code}.drafted.json`), {});
+        for (const [file, hashes] of [['sources', sources], ['drafted', drafted]]) {
+            for (const key of Object.keys(hashes)) {
+                if (typeof catalog[key] !== 'string') errors.push(`${language.code}.${file}.json: ${key} is not in ${language.code}/.`);
+            }
         }
         report.push(row);
     }

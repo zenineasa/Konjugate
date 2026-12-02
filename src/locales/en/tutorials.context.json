@@ -1,5 +1,10 @@
 {
     "tutorials.askAssistant.value.request": "The request the tutorial asks the person to send the model assistant, as one would say it; the tutorial's skip types it in. Keep 298 K and 15 W/K, and the battery as the example's battery node.",
+    "tutorials.driveWithJoysticks.bind.status.progress": "Shown before the listening or next line once some commands are bound; keep the trailing space. {name} in those lines is the command's name in the model, which stays in English.",
+    "tutorials.driveWithJoysticks.value.move.boomCommand": "As tutorials.driveWithJoysticks.value.move.swingCommand.",
+    "tutorials.driveWithJoysticks.value.move.bucketCommand": "As tutorials.driveWithJoysticks.value.move.swingCommand.",
+    "tutorials.driveWithJoysticks.value.move.stickCommand": "As tutorials.driveWithJoysticks.value.move.swingCommand.",
+    "tutorials.driveWithJoysticks.value.move.swingCommand": "Which control the person moves for this command; put into the bind step's status lines ('Next: {name}, with {move}.' and 'Listening for {name}: move {move}.'), so write it to fit both of your translations of those.",
     "tutorials.equationsThatDoMore.value.celsius": "The name the tutorial asks the person to give the new state in degrees Celsius. Keep (°C).",
     "tutorials.exportModel.program.text": "Followed straight on by the desktop's or the web edition's ending (….desktop, ….web), each of which starts with a space.",
     "tutorials.exportModel.welcome.text": "The start of a sentence: the desktop's or the web edition's ending (….desktop, ….web) is joined straight on, with no space; the desktop ending goes on with a comma, the web one starts a new sentence.",
@@ -20,6 +25,7 @@
     "tutorials.reuseComponent.value.link": "The name of the relationship between the two copies, when the tutorial's skip makes it.",
     "tutorials.reuseComponent.value.port": "The name the tutorial asks the person to give the component's port. The check also takes the English name.",
     "tutorials.reuseComponent.value.subsystem": "The name the tutorial asks the person to give the subsystem made of the two bodies; its second copy is shown as this name followed by 2. The check also takes the English name.",
+    "tutorials.scheduleChanges.wave.text": "Sine, Amplitude and Frequency are the live controls' own words: use their translations.",
     "tutorials.start.example": "{example} is the example's name as the Examples dialog shows it, which is not translated.",
     "tutorials.start.model": "{model} is the name of a model beside the examples, which is not translated."
 }

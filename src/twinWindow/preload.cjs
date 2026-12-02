@@ -4,6 +4,12 @@
 
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
+// The app's language, chosen by the main process before this window opened (src/renderer/startLanguage.mjs).
+const languageAtStart = ipcRenderer.sendSync('languageAtStart');
+contextBridge.exposeInMainWorld('i18n', Object.freeze({
+    atStart: () => languageAtStart
+}));
+
 contextBridge.exposeInMainWorld('windowControls', Object.freeze({
     minimize: () => ipcRenderer.send('windowMinimize'),
     toggleMaximize: () => ipcRenderer.send('windowMaximizeToggle'),

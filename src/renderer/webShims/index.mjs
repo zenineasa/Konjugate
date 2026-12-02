@@ -15,7 +15,7 @@ import { installOffline } from './offline.mjs';
 import { version } from './buildInfo.mjs';
 import {
     addons, aiProviders, launcherHost, applicationInfo, componentLibrary, diagnostics, extensions,
-    firstSteps, helpFeedback, inputBindings, modelClipboard, ownershipDefaults, providerToolchains, shapeLibrary, tour, tutorials, uiZoom, windowControls
+    firstSteps, helpFeedback, i18n, inputBindings, modelClipboard, ownershipDefaults, providerToolchains, shapeLibrary, tour, tutorials, uiZoom, windowControls
 } from './misc.mjs';
 
 window.engine = engine;
@@ -37,6 +37,7 @@ window.modelClipboard = modelClipboard;
 window.aiProviders = aiProviders;
 window.addons = addons;
 window.launcherHost = launcherHost;
+window.i18n = i18n;
 window.tour = tour;
 window.tutorials = tutorials;
 window.firstSteps = firstSteps;

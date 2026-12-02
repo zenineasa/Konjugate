@@ -2,7 +2,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 // Counts, per UI file, the English put on screen without src/i18n.mjs (docs/proposals/i18n.md, "Tests"): a string or
-// template with words given to textContent, innerText, innerHTML, title, placeholder, ariaLabel or alt, set as one of
+// template with words given to textContent, innerText, innerHTML, title, placeholder, ariaLabel, alt or dataset.tooltip, set as one of
 // those attributes, shown by alert, confirm or prompt, or a tutorial step's title, text or button; and in HTML, text and
 // those attributes on an element without data-i18n or data-i18n-attr. A line saying `i18n-ignore` is not counted (for
 // text that is not for a person to read, with why).
@@ -27,13 +27,13 @@ const uiFiles = ['src/main.mjs'];
 const hasWords = (text) => /[A-Za-z]{2,}/.test(String(text).replace(/\$\{[^}]*\}/g, ' ').replace(/<[^>]*>/g, ' ').replace(/&[a-z]+;/g, ' '));
 
 const literal = String.raw`(?:'((?:\\.|[^'\\\n])*)'|"((?:\\.|[^"\\\n])*)"|` + '`((?:\\\\.|[^`\\\\])*)`)';
-const shownProperties = 'textContent|innerText|innerHTML|title|placeholder|ariaLabel|alt';
+const shownProperties = 'textContent|innerText|innerHTML|title|placeholder|ariaLabel|alt|dataset\\.tooltip';
 // Each pattern ends where the shown value starts; what follows is read as one literal, or, when it is an expression
 // (cond ? 'A' : 'B', plural(n, 'state')), as the rest of its line, counted once if any literal there has words.
 const scriptPatterns = [
     new RegExp(String.raw`\.(?:${shownProperties})\s*\+?=\s*`, 'g'),
     new RegExp(String.raw`\b(?:${shownProperties}|message|detail|checkboxLabel|buttons)\s*:\s*`, 'g'),
-    /setAttribute\(\s*['"](?:title|aria-label|placeholder|alt)['"]\s*,\s*/g,
+    /setAttribute\(\s*['"](?:title|aria-label|placeholder|alt|data-tooltip)['"]\s*,\s*/g,
     /\b(?:alert|confirm|prompt)\(\s*/g
 ];
 const literalAtStart = new RegExp(`^${literal}`);
@@ -75,7 +75,7 @@ export function countScript(source, { tutorial = false } = {}) {
     return count;
 }
 
-// HTML outside <script> and <style>: each text run and each title, placeholder, aria-label or alt with words, unless
+// HTML outside <script> and <style>: each text run and each title, placeholder, aria-label, alt or data-tooltip with words, unless
 // its element (for text, the element it is directly in) carries data-i18n, or data-i18n-attr naming that attribute.
 export function countHtml(source) {
     const body = source.replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style)\b[\s\S]*?<\/\1>/g, '');
@@ -96,7 +96,7 @@ export function countHtml(source) {
         }
         const translated = /\bdata-i18n="/.test(attributes);
         const translatedAttributes = new Set((/\bdata-i18n-attr="([^"]*)"/.exec(attributes)?.[1] ?? '').split(';').map((pair) => pair.split(':')[0].trim()));
-        for (const attribute of attributes.matchAll(/\b(title|placeholder|aria-label|alt)="([^"]*)"/g)) {
+        for (const attribute of attributes.matchAll(/(?:^|\s)(title|placeholder|aria-label|alt|data-tooltip)="([^"]*)"/g)) {
             if (hasWords(attribute[2]) && !translatedAttributes.has(attribute[1])) count++;
         }
         if (!voidElements.has(name.toLowerCase()) && !attributes.trim().endsWith('/')) stack.push({ name: name.toLowerCase(), translated });

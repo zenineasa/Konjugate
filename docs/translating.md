@@ -1,7 +1,7 @@
 ---
 type: Guide
 title: Translating Konjugate
-description: For a reviewer or translator of one of Konjugate's languages - the files, how a message is written, the glossary, the check that keeps the catalogs in order, signing a language off so the picker offers it, and keeping it in step with the English.
+description: For a reviewer or translator of one of Konjugate's languages - the files, how a message is written, the glossary, the check that keeps the catalogs in order, signing a language off so it is no longer marked unreviewed, and keeping it in step with the English.
 tags: [i18n, localization, translation, contributing]
 status: stable
 ---
@@ -10,7 +10,7 @@ status: stable
 
 # Translating Konjugate
 
-Konjugate's own words are kept in one catalog per language in `src/locales/`, English being the source ([Konjugate in nine languages](proposals/i18n.md)). This guide is for the person who reviews a language: a native speaker who knows the engineering, reading a machine draft and making it right.
+Konjugate's own words are kept in one catalog per language in `src/locales/`, English being the source ([Konjugate in nine languages](proposals/i18n.md)). Each language is first translated by an agent working in context: it reads where each message appears and its note, keeps every `{value}` and plural, uses the agreed glossary, translates back to catch drift, and looks at the screens for text cut off or badly wrapped. This guide is for the person who then reviews it: a native speaker who knows the engineering, first choosing the core terms in the glossary questionnaire, then skimming the app in the language and saying what is wrong.
 
 ## The files
 
@@ -20,8 +20,18 @@ Konjugate's own words are kept in one catalog per language in `src/locales/`, En
 | `src/locales/en.context.json` | A note for a key whose English alone is unclear: where it appears, what must stay as it is. |
 | `src/locales/<code>.json` | The same keys in one language (`de.json` is German). A key it does not have is shown in English. |
 | `src/locales/<code>.sources.json` | What has been reviewed: for each key, a fingerprint of the English it was reviewed against. Written by the sign-off below, never by hand. |
-| `src/locales/languages.json` | Each language's code, its name in itself, its name in English, and `reviewed`, which puts it in the language picker. |
+| `src/locales/languages.json` | Each language's code, its name in itself, its name in English, and `reviewed`, which is false until a person has signed the language off; until then the picker marks it unreviewed. |
 | `src/locales/glossary.json` | Konjugate's own terms (node, relationship, state, Rate, Update, settle, …), what each means, and the word each language uses. |
+
+## Seeing your language in the app
+
+Every language is in the language picker, named in English and in itself, for example German (Deutsch). One not yet signed off has a small <sub>unreviewed</sub> beside its name: translated by an agent, not yet checked by a person. A computer or browser set to a language the app has starts in it, reviewed or not. While a language is unreviewed, every drafted message is shown; once it is signed off, only the messages reviewed against today's English are.
+
+- **Pick it:** open Settings (⌘, on a Mac, Ctrl+, elsewhere), General › Language, pick your language and press **Restart now**. The Welcome window and the web edition's first card have the same picker.
+- **Desktop, for one launch:** start Konjugate with `--lang=de`, for example `open -a Konjugate --args --lang=de` on a Mac, `Konjugate.exe --lang=de` on Windows, `konjugate --lang=de` on Linux, or `npm start -- --lang=de` from a checkout. The next plain launch is back in the language picked.
+- **Web edition, for one visit:** add `?lang=de` to the address.
+
+The app's words are set when a window opens, so a change applies from the restart (on the web, the reload). Your language shows only where its words have been moved into the catalog; the rest of the app is still in English, and the check's table says how much that is.
 
 ## Writing a message
 
@@ -37,7 +47,7 @@ Keep numbers in examples as the English has them where the note says so (fields 
 
 ## The glossary
 
-Before reviewing, decide your language's word for each term in `glossary.json`: a word, or `"keep"` to keep the English (as `FMU` is kept). Once decided, the check reports any message using the English term whose translation does not use your word, so the app says one thing one way throughout.
+Before anything is translated, your language's word for each core term is decided. The terms come as a questionnaire, one per language ([German](translationGlossary/de.md)): each term's meaning and where it appears, two or three candidate words with sources showing how comparable engineering software and standards say it, a recommendation, and a field for your choice. Your answers go into `glossary.json`: a word, or `"keep"` to keep the English (as `FMU` is kept). Once decided, the check reports any message using the English term whose translation does not use your word, so the app says one thing one way throughout.
 
 ## Checking
 
@@ -48,15 +58,15 @@ node scripts/checkTranslations.mjs --keys    # also the keys missing and stale, 
 
 Errors stop the tests (`npm test` runs the same check): a message that does not parse, a translation that drops or adds a `{value}`, a plural without your language's cases, a key English does not have, a glossary word not kept. The table counts, for each language, the messages reviewed, not yet reviewed (drafted), stale (reviewed against an English that has since changed) and missing (shown in English).
 
-## Signing off
+## Skimming and signing off
 
-When you have read every message in place and are content with them:
+Use the app in your language for a while: the main window, Settings, the Welcome window, a model's cards, a run. Note anything wrong, unclear, cut off or out of place, with where you saw it; the agent fixes it and you look again. When you are content:
 
 ```sh
 node scripts/checkTranslations.mjs --sign-off de
 ```
 
-records each German message as reviewed against today's English. Then set `"reviewed": true` for the language in `languages.json`; from that release the language picker offers it. A message added or changed in English later shows in English until it is reviewed and signed off again; the table counts them, so nothing goes stale unseen.
+records each German message as reviewed against today's English. Then set `"reviewed": true` for the language in `languages.json`; from that release the picker no longer marks it unreviewed. A message added or changed in English later shows in English until it is reviewed and signed off again; the table counts them, so nothing goes stale unseen.
 
 ## Keeping in step
 

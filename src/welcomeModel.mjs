@@ -2,6 +2,7 @@
 
 // What the Welcome window is made of, and in what order, as plain data (docs/proposals/welcomeWindow.md).
 // Imports only the Node-free version comparison, because the Welcome window is a web page.
+import { t } from './i18n.mjs';
 import { isNewerVersion } from './versionCompare.mjs';
 
 // How many videos the Watch section shows before a "Show all", and how many tutorials Learn by doing suggests.
@@ -62,10 +63,10 @@ export function watchLibrary({ videos: feedVideos = [], onRamp = null, highlight
 // The small label on the highlight. Anything paid must say so. A video taking its turn may be any age, so it is
 // not called new; a pinned one is there because it is.
 export function highlightLabel(kind, { playlist = false, rotated = false } = {}) {
-    if (kind === 'sponsored') return 'Sponsored';
-    if (kind === 'video' && rotated) return 'From the channel';
-    if (kind === 'video') return playlist ? 'New playlist on the channel' : 'New on the channel';
-    return 'Announcement';
+    if (kind === 'sponsored') return t('welcome.highlight.sponsored');
+    if (kind === 'video' && rotated) return t('welcome.highlight.fromTheChannel');
+    if (kind === 'video') return playlist ? t('welcome.highlight.newPlaylist') : t('welcome.highlight.newVideo');
+    return t('welcome.highlight.announcement');
 }
 
 // The "What's new" block, once per version: only after an update (a stored last-seen version that is

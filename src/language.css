@@ -1,0 +1,35 @@
+/* Copyright © 2026 Zenin Easa Panthakkalakath */
+
+/* What every window needs for the app's language (docs/proposals/i18n.md), read after the window's own sheet: a script's fonts, chosen
+   by <html lang> (src/renderer/startLanguage.mjs), and the language picker. */
+
+/* Fonts for scripts Inter does not draw: the system's own for each, so nothing is shipped. Code and numbers keep their monospace. */
+:root:lang(zh-Hans) { font-family: Inter, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", sans-serif; }
+:root:lang(ja) { font-family: Inter, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", Meiryo, "Noto Sans CJK JP", "Noto Sans JP", sans-serif; }
+:root:lang(ko) { font-family: Inter, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", "Noto Sans KR", sans-serif; }
+
+/* The picker: a button naming the language, its list, Restart now once a change waits, and a line saying when it applies. A language no
+   person has yet checked has a small "unreviewed" set low beside its name. */
+.languagePicker { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; -webkit-app-region: no-drag; }
+.languagePicker .languageList { position: relative; display: inline-flex; }
+.languagePicker .languageButton { display: inline-flex; align-items: baseline; gap: 4px; min-width: 150px; padding: 4px 22px 4px 8px; color: #dbe7ec; background: #0c1821 no-repeat right 7px center / 8px 5px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 5'%3E%3Cpath d='M0 0h8L4 5z' fill='%238ea2ad'/%3E%3C/svg%3E"); border: 1px solid #2b3d48; border-radius: 5px; font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.languagePicker .languageButton:focus-visible { outline: 2px solid #42c9bc; outline-offset: 1px; }
+.languagePicker.compact .languageButton { min-width: 0; font-size: 11px; }
+.languagePicker .languageOptions { position: absolute; z-index: 1000; top: calc(100% + 3px); left: 0; min-width: 100%; max-height: 280px; overflow-y: auto; margin: 0; padding: 4px; list-style: none; color: #dbe7ec; background: #0c1821; border: 1px solid #2b3d48; border-radius: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, .45); font-size: 12px; white-space: nowrap; }
+.languagePicker .languageOptions:focus { outline: none; }
+/* At a row's right edge (Settings), the list opens leftward so it stays inside the card. */
+.settingsItemControl .languagePicker .languageOptions { left: auto; right: 0; }
+.languagePicker .languageOptions [role="option"] { display: flex; align-items: baseline; gap: 4px; padding: 5px 8px; border-radius: 4px; cursor: pointer; }
+.languagePicker .languageOptions [role="option"].active { background: #18303b; }
+.languagePicker .languageOptions [role="option"][aria-selected="true"] { color: #42c9bc; }
+.languagePicker .languageUnreviewed { color: #ed9f52; font-size: .75em; }
+.languagePicker .languageRestart { padding: 4px 9px; color: #06231f; background: #42c9bc; border: 0; border-radius: 5px; font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }
+.languagePicker .languageRestart:disabled { opacity: .6; cursor: default; }
+.languagePicker .languagePickerNote { flex-basis: 100%; color: #8ea2ad; font-size: 11px; }
+.languagePicker [hidden] { display: none; }
+
+/* Where the picker sits: the Welcome window's heading, the tour's first card and the web's first-steps card. */
+.welcomeHeading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; }
+.tourExtra { margin: 2px 0 8px; }
+.tourExtra[hidden] { display: none; }
+.emptyCanvasLanguage { margin-top: 10px; }

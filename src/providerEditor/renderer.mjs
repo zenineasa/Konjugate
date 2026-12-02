@@ -2,6 +2,8 @@
 
 // The desktop host of the code editor (docs/proposals/codeEditor.md): its own window, around the shared editor in editorCore.mjs.
 
+// First, so the window's language is set before anything below builds text (docs/proposals/i18n.md).
+import '../renderer/startLanguage.mjs';
 import { createProgramEditor } from './editorCore.mjs';
 import { installNumberFields } from '../renderer/numberFields.mjs';
 

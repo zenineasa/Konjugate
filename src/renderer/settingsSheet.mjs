@@ -6,7 +6,7 @@
 // (a model configuration with changes not saved asks the person), and `beforeClose()` is awaited before the sheet closes (a change
 // still being kept is finished).
 
-import { availableSettingsPages, defaultSettingsPage, matchingSettingsPages, settingsPage } from './settingsPages.mjs';
+import { availableSettingsPages, defaultSettingsPage, matchingSettingsPages, settingsPage, settingsPageTitle } from './settingsPages.mjs';
 import { isPhoneLayout } from './phoneLayout.mjs';
 
 // `has(requirement)`: whether this window has what a page requires (src/renderer/settingsPages.mjs). `left[id]()` is told when the page
@@ -44,7 +44,7 @@ export function createSettingsSheet({ dialog, opened = {}, left = {}, has = () =
             svg.append(path);
             icon.append(svg);
             const title = document.createElement('span');
-            title.textContent = page.title;
+            title.textContent = settingsPageTitle(page);
             item.append(icon, title);
             item.addEventListener('click', () => show(page.id));
             return item;
@@ -60,7 +60,7 @@ export function createSettingsSheet({ dialog, opened = {}, left = {}, has = () =
         current = page.id;
         last = page.id;
         for (const section of dialog.querySelectorAll('[data-settings-page]')) section.hidden = section.dataset.settingsPage !== page.id;
-        find('#settingsPageTitle').textContent = page.title;
+        find('#settingsPageTitle').textContent = settingsPageTitle(page);
         dialog.dataset.view = 'page';
         renderSidebar();
         await opened[page.id]?.();

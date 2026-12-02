@@ -6,6 +6,8 @@
 // and the events. The setup is handed back to the project window to be kept with the project; matches confirmed
 // are remembered across projects.
 
+// First, so the window's language is set before anything below builds text (docs/proposals/i18n.md).
+import '../renderer/startLanguage.mjs';
 import { readDataLog } from '../dataLog.mjs';
 import { defaultTolerance, latestReadingsBySignal, replayTimeStep } from '../dataLogReplay.mjs';
 import { suggestSymbol } from '../csvImport.mjs';

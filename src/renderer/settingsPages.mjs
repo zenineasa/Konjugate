@@ -7,8 +7,10 @@
 // `icon` is a line drawing's SVG path (24 by 24, drawn with a 1.8 stroke) for the sidebar. `keywords` are the words a search finds a page by besides its title and what the page says; `requires` names what the window must
 // have for the page to be shown at all (the push service listens on a port, which a web page cannot). No DOM.
 
+import { t } from '../i18n.mjs';
+
 export const settingsPages = Object.freeze([
-    { id: 'general', title: 'General', icon: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4', keywords: ['interface', 'size', 'zoom', 'larger', 'smaller', 'welcome', 'tour', 'version', 'about'] },
+    { id: 'general', title: 'General', icon: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4', keywords: ['interface', 'size', 'zoom', 'larger', 'smaller', 'welcome', 'tour', 'version', 'about', 'language', 'translation'] },
     { id: 'assistant', title: 'Model assistant', icon: 'M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9-1.9 5.1-1.9-5.1L5 10.5l5.1-1.9zM18.5 16l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z', keywords: ['ai', 'model', 'provider', 'ollama', 'openai', 'gemini', 'nvidia', 'hugging face', 'openrouter', 'anthropic', 'claude', 'chatgpt', 'plus', 'pro', 'subscription', 'plan', 'sign in', 'log in', 'login', 'account', 'api key', 'endpoint', 'configuration'] },
     { id: 'providers', title: 'Providers', icon: 'M8.5 7.5L4 12l4.5 4.5M15.5 7.5L20 12l-4.5 4.5M13.5 5.5l-3 13', keywords: ['compiler', 'c++', 'clang', 'python', 'interpreter', 'toolchain', 'execution mode', 'in-process', 'shared memory'] },
     { id: 'controllers', title: 'Controllers', icon: 'M7.5 8.5h9a4.5 4.5 0 0 1 4.4 5.4l-.4 2a2.6 2.6 0 0 1-4.6 1L14.5 15h-5l-1.4 1.9a2.6 2.6 0 0 1-4.6-1l-.4-2a4.5 4.5 0 0 1 4.4-5.4zM8 10.8v3M6.5 12.3h3M15.8 11.5h.01M17.6 13.3h.01', keywords: ['gamepad', 'joystick', 'midi', 'knob', 'fader', 'keyboard', 'keys', 'binding', 'bind', 'threshold', 'steer', 'controller', 'bluetooth', 'pair', 'connect', 'playstation', 'xbox', 'dualshock', 'dualsense'] },
@@ -17,6 +19,9 @@ export const settingsPages = Object.freeze([
 ].map((page) => Object.freeze(page)));
 
 export const defaultSettingsPage = 'general';
+
+// A page's title in the language in use (src/locales, settings.page.<id>); `title` stays the English.
+export const settingsPageTitle = (page) => t(`settings.page.${page.id}`);
 
 export const settingsPage = (id) => settingsPages.find((page) => page.id === id) ?? null;
 
@@ -31,7 +36,7 @@ export function matchingSettingsPages(query, textOf = () => '', pages = settings
     const words = folded(query).split(' ').filter(Boolean);
     if (!words.length) return [...pages];
     return pages.filter((page) => {
-        const haystack = folded([page.title, ...page.keywords, textOf(page.id)].join(' '));
+        const haystack = folded([page.title, settingsPageTitle(page), ...page.keywords, textOf(page.id)].join(' '));
         return words.every((word) => haystack.includes(word));
     });
 }

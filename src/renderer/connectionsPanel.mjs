@@ -119,7 +119,7 @@ ${encrypted ? '#include <fstream>\n#include <sstream>\n' : ''}#include <grpcpp/g
 #include "pushReadings.grpc.pb.h"
 
 using namespace konjugate::push::v1;
-import { formatDate, formatTime } from '../i18n.mjs';
+import { formatDate, formatTime, t } from '../i18n.mjs';
 
 int main() {
 ${encrypted ? `    // Trust exactly the certificate saved from Konjugate's Settings › Push service.
@@ -237,7 +237,7 @@ export class ConnectionsPanel {
         this.parts.network.disabled = state.listening;
         if (state.listening) this.parts.network.checked = Boolean(state.encrypted);
         if (state.certificate) this.#certificate = state.certificate;
-        toggle.textContent = state.listening ? 'Stop' : 'Start';
+        toggle.textContent = state.listening ? t('settings.pushService.stop') : t('settings.pushService.pushServiceToggle');
         toggle.classList.toggle('doneButton', !state.listening);
         line.textContent = pushServiceSentence(state);
         line.classList.toggle('warning', !state.listening && Boolean(state.failure));

@@ -49,7 +49,7 @@ import { bugReportUrl, formatBugReportEmail } from './bugReport.mjs';
 import { createLatestThrottle, createRequestWatchdog, maximumRequestSeconds } from './aiRequestTiming.mjs';
 import { fetchWelcomeFeed, highlightById, parseWelcomeFeed, selectHighlight, welcomeFeedUrl, welcomeImageUrl } from './welcomeFeed.mjs';
 import { suggestedTutorials, welcomeLinks, whatsNewFor } from './welcomeModel.mjs';
-import { createWelcomeStateStore, withAssistantOpensOnLaunch, withEpisodeOpened, withHighlightShown, withLastSeenVersion, withTourCompleted, withTourOffered, withTutorialCompleted } from './welcomeStateStore.mjs';
+import { createWelcomeStateStore, withAssistantOpensOnLaunch, withEpisodeOpened, withHighlightShown, withLanguage, withLastSeenVersion, withTourCompleted, withTourOffered, withTutorialCompleted } from './welcomeStateStore.mjs';
 import { groupTutorials, tutorialById, tutorialDataFiles, tutorialFmuFiles, tutorialModelFiles, tutorialsForExample } from './tutorials/index.mjs';
 import { fetchRecentBlogPosts } from './welcomeContent.mjs';
 import { launchGreeting } from './firstLaunchTour.mjs';
@@ -89,7 +89,8 @@ import { controllerFocus } from './inputFocus.mjs';
 import { publicNoticeOf, stampProjectContent } from './ownership.mjs';
 import { keepAddonData, requestAddonData } from './projectAddonData.mjs';
 import { normalizeShapeLibraryEntry, uploadedShapeEntry, uploadedShapeFileName, uploadedShapeFormat } from './shapeLibraryCatalog.mjs';
-import { formatDateTime } from './i18n.mjs';
+import { formatDateTime, languageEntry, t, useLanguage } from './i18n.mjs';
+import { languageArgument, resolveLanguage, withoutLanguageArgument } from './languageChoice.mjs';
 
 // A test's own profile folder, so a test run never reads or writes the person's own (tests/cliMode.e2e.mjs runs --cli with it too).
 if (['--interaction-test', '--generate-example-thumbnails', '--cli'].some((flag) => process.argv.includes(flag)) && process.env.KONJUGATE_INTERACTION_USER_DATA) {
@@ -183,7 +184,7 @@ if (softwareRendering) {
 // number fields read and show numbers by it, and fields keep the dot in every language (src/renderer/numberFields.mjs
 // takes a comma too). The app's own words follow the chosen language through src/i18n.mjs, and the system's languages are
 // read with app.getPreferredSystemLanguages(), which this does not change. Set last, so a --lang on the command line
-// (Konjugate's own reviewer option) does not reach Chromium.
+// (Konjugate's own, for opening a language for a launch) does not reach Chromium.
 app.commandLine.appendSwitch('lang', 'en-US');
 if (process.platform === 'linux' && !softwareRendering && !isCliMode) {
     const gpuCrashes = createGpuCrashWatch();
@@ -567,6 +568,52 @@ async function welcomeWhatsNewHighlights(version) {
 
 let welcomeStateStoreInstance = null;
 const welcomeState = () => (welcomeStateStoreInstance ??= createWelcomeStateStore({ directory: app.getPath('userData') }));
+
+// The app's language (docs/proposals/i18n.md): chosen once at start from --lang, the language picked or the system's, its
+// catalog loaded here and handed to each window as it opens (the preload's window.i18n.atStart()), so a window is in its
+// language before it draws. A change applies on restart.
+let languageAtStart = { code: 'en', unreviewed: false, how: 'system', chosen: null, systemCode: 'en', messages: null };
+async function startLanguage() {
+    const stored = await welcomeState().get();
+    const state = resolveLanguage({
+        forced: languageArgument(process.argv), chosen: stored.language, preferred: app.getPreferredSystemLanguages()
+    });
+    try {
+        const messages = await useLanguage(state.code, { unreviewed: state.unreviewed });
+        languageAtStart = { ...state, messages: state.code === 'en' ? null : messages };
+    } catch (error) {
+        console.error(`The ${state.code} catalog could not be loaded, so Konjugate is in English:`, error);
+        await useLanguage('en');
+        languageAtStart = { ...state, code: 'en', unreviewed: false, messages: null };
+    }
+}
+ipcMain.on('languageAtStart', (event) => {
+    event.returnValue = languageAtStart;
+});
+ipcMain.handle('languageChoose', async (_event, code) => {
+    if (code !== null && !languageEntry(code)) throw new Error(`Konjugate has no language '${code}'.`);
+    await welcomeState().update((state) => withLanguage(state, code));
+    return true;
+});
+// Restart now: each project window is asked first, as its own close asks (unsaved changes, a code editor's changes); one that
+// says no stops the restart. The restart drops a --lang, so the language picked is the one it starts in.
+const languageRestartAnswers = new Map();
+ipcMain.on('languageRestartAnswer', (_event, { requestId, ok }) => languageRestartAnswers.get(requestId)?.(ok === true));
+ipcMain.handle('languageRestart', async () => {
+    for (const projectWindow of [...projectWindows]) {
+        if (projectWindow.isDestroyed()) continue;
+        const requestId = randomUUID();
+        const ok = await new Promise((resolve) => {
+            languageRestartAnswers.set(requestId, resolve);
+            projectWindow.webContents.send('languageRestartAsk', requestId);
+        });
+        languageRestartAnswers.delete(requestId);
+        if (!ok) return false;
+    }
+    app.relaunch({ args: withoutLanguageArgument(process.argv.slice(1)) });
+    app.quit();
+    return true;
+});
 
 // A one-time starter-pack offer (see the Recommended add-ons section of docs/extensionsExplorer.md):
 // shown once ever, regardless of what the person does with it -- declining is as final as
@@ -1623,7 +1670,7 @@ ipcMain.handle('visualizerExportCsv', async (event, { suggestedFilename, csv }) 
         throw new Error('The visualizer does not have permission to export results.');
     }
     const result = await dialog.showSaveDialog(state.analysisWindow, {
-        title: 'Export data as CSV',
+        title: t('dialog.exportDataCsv'),
         defaultPath: suggestedFilename || 'results.csv',
         filters: [{ name: 'CSV', extensions: ['csv'] }]
     });
@@ -2011,10 +2058,10 @@ ipcMain.handle('shapeLibraryLoad', async (_event, id) => {
 ipcMain.handle('projectOpen', async (event) => {
     const targetWindow = getWindowFromEvent(event);
     const result = await dialog.showOpenDialog(targetWindow, {
-        title: 'Open Konjugate project',
+        title: t('dialog.openProject'),
         properties: ['openFile'],
         filters: [
-            { name: 'Konjugate project', extensions: ['kjt'] }
+            { name: t('dialog.filter.project'), extensions: ['kjt'] }
         ]
     });
     if (result.canceled) return null;
@@ -2026,9 +2073,9 @@ ipcMain.handle('projectOpen', async (event) => {
 ipcMain.handle('packageInstall', async (event) => {
     const targetWindow = getWindowFromEvent(event);
     const result = await dialog.showOpenDialog(targetWindow, {
-        title: 'Install Konjugate package',
+        title: t('dialog.installPackage'),
         properties: ['openFile'],
-        filters: [{ name: 'Konjugate add-ons and plugins', extensions: ['kja', 'kjp'] }]
+        filters: [{ name: t('dialog.filter.packages'), extensions: ['kja', 'kjp'] }]
     });
     if (result.canceled) return null;
     const [path] = result.filePaths;
@@ -2046,17 +2093,17 @@ ipcMain.handle('packageInstall', async (event) => {
     const permissions = inspected.contributionManifest.permissions ?? [];
     const detail = [
         `${inspected.packageManifest.name} ${inspected.packageManifest.version}`,
-        `Publisher package: ${inspected.packageManifest.packageId}`,
-        `Type: ${inspected.packageManifest.packageType}`,
-        permissions.length ? `Permissions: ${permissions.join(', ')}` : 'Permissions: none'
+        t('dialog.package.publisher', { packageId: inspected.packageManifest.packageId }),
+        t('dialog.package.type', { type: inspected.packageManifest.packageType }),
+        permissions.length ? t('dialog.package.permissions', { permissions: permissions.join(', ') }) : t('dialog.package.noPermissions')
     ].join('\n');
     const confirmation = await dialog.showMessageBox(targetWindow, {
         type: 'question',
-        buttons: ['Cancel', 'Install'],
+        buttons: [t('common.cancel'), t('dialog.install')],
         defaultId: 1,
         cancelId: 0,
-        title: 'Review package installation',
-        message: `Install ${inspected.packageManifest.name}?`,
+        title: t('dialog.package.reviewTitle'),
+        message: t('dialog.installNamed', { name: inspected.packageManifest.name }),
         detail
     });
     if (confirmation.response !== 1) return null;
@@ -2090,30 +2137,37 @@ ipcMain.handle('packageFmuPorts', async (_event, { guid, version }) => {
 const fmuBuildControllers = new Map();
 
 async function confirmFmuBuild(window, summary) {
-    const files = `${summary.sourceFileCount} ${summary.language === 'C and C++' ? 'source' : summary.language} file${summary.sourceFileCount === 1 ? '' : 's'}`;
+    const files = summary.language === 'C and C++'
+        ? t('dialog.fmuBuild.sourceFiles', { count: summary.sourceFileCount })
+        : t('dialog.fmuBuild.languageFiles', { count: summary.sourceFileCount, language: summary.language });
     const detail = [
         summary.hasOwnBinary
-            ? `It has a binary of its own for this computer. Konjugate can compile its ${files} with ${summary.banner} and run that build in its place here, until you choose Use its own binary.`
-            : `It has no binary for this computer (${summary.tuple}). Konjugate can compile its ${files} with ${summary.banner} and then run it, as it runs any FMU.`,
-        'Only build FMUs from people you trust: the code will run with your permissions, as a downloaded program would. Konjugate runs the compiler only, not the FMU\'s own build scripts, and uses no network.',
+            ? t('dialog.fmuBuild.hasOwnBinary', { files, compiler: summary.banner })
+            : t('dialog.fmuBuild.noBinary', { tuple: summary.tuple, files, compiler: summary.banner }),
+        t('dialog.fmuBuild.trust'),
         ...summary.notes
     ].join('\n\n');
     for (;;) {
         const answer = await dialog.showMessageBox(window, {
-            type: 'warning', buttons: ['Build', 'Cancel', 'Details'], defaultId: 0, cancelId: 1, noLink: true,
-            title: 'Build an FMU from its sources', message: `Build ${summary.name} from its sources?`, detail
+            type: 'warning', buttons: [t('dialog.fmuBuild.build'), t('common.cancel'), t('dialog.fmuBuild.details')], defaultId: 0, cancelId: 1, noLink: true,
+            title: t('dialog.fmuBuild.title'), message: t('dialog.fmuBuild.message', { name: summary.name }), detail
         });
         if (answer.response !== 2) return answer.response === 0;
-        const shown = summary.files.length > 40 ? [...summary.files.slice(0, 40), `… and ${summary.files.length - 40} more`] : summary.files;
+        const shown = summary.files.length > 40 ? [...summary.files.slice(0, 40), t('dialog.fmuBuild.moreFiles', { count: summary.files.length - 40 })] : summary.files;
         await dialog.showMessageBox(window, {
-            type: 'info', buttons: ['Back'], defaultId: 0, cancelId: 0, title: 'What building it does', message: `Building ${summary.name} (${summary.modelIdentifier}, FMI ${summary.fmiVersion})`,
+            type: 'info', buttons: [t('common.back')], defaultId: 0, cancelId: 0, title: t('dialog.fmuBuild.detailsTitle'),
+            message: t('dialog.fmuBuild.building', { name: summary.name, identifier: summary.modelIdentifier, fmiVersion: summary.fmiVersion }),
             detail: [
-                `Compiler: ${summary.banner} (${summary.compiler}).`,
-                `Built from ${summary.from === 'buildDescription' ? 'its buildDescription.xml' : 'its <SourceFiles>'}${summary.exporter ? `, exported by ${summary.exporter.name} ${summary.exporter.version}` : ''}${summary.recipe ? `, with Konjugate's ${summary.recipe} recipe` : ''}.`,
-                `Definitions: ${summary.definitions.join(', ') || 'none'}.`,
-                `Files: ${shown.join(', ')}.`,
-                'Guaranteed: only the compiler and linker run, with arguments Konjugate builds, never through a shell; nothing in its sources runs while it is built; the build opens no network connection; its files are copied to a folder of their own, and their paths are checked as archive paths are.',
-                'Not guaranteed: a source file may #include an absolute path, which the compiler will read; the compiler is not sandboxed; the library built is loaded into the engine as any FMU\'s binary is, with no further isolation.'
+                t('dialog.fmuBuild.compiler', { banner: summary.banner, compiler: summary.compiler }),
+                [
+                    t(summary.from === 'buildDescription' ? 'dialog.fmuBuild.fromBuildDescription' : 'dialog.fmuBuild.fromSourceFiles'),
+                    summary.exporter ? t('dialog.fmuBuild.exportedBy', { name: summary.exporter.name, version: summary.exporter.version }) : '',
+                    summary.recipe ? t('dialog.fmuBuild.withRecipe', { recipe: summary.recipe }) : ''
+                ].join('') + '.',
+                summary.definitions.length ? t('dialog.fmuBuild.definitions', { definitions: summary.definitions.join(', ') }) : t('dialog.fmuBuild.noDefinitions'),
+                t('dialog.fmuBuild.files', { files: shown.join(', ') }),
+                t('dialog.fmuBuild.guaranteed'),
+                t('dialog.fmuBuild.notGuaranteed')
             ].join('\n\n')
         });
     }
@@ -2150,7 +2204,7 @@ ipcMain.handle('packageSaveFmuWithBinary', async (event, { guid, version }) => {
     const saved = await fmuWithThisComputersBinary(join(app.getPath('userData'), 'packages'), guid, version);
     if (!saved) return { error: 'It has no build from its sources on this computer to save.' };
     const result = await dialog.showSaveDialog(getWindowFromEvent(event), {
-        title: 'Save FMU with this computer\'s binary', defaultPath: saved.fileName, filters: [{ name: 'FMU', extensions: ['fmu'] }]
+        title: t('dialog.saveFmuWithBinary'), defaultPath: saved.fileName, filters: [{ name: 'FMU', extensions: ['fmu'] }]
     });
     if (result.canceled || !result.filePath) return null;
     const path = result.filePath.toLowerCase().endsWith('.fmu') ? result.filePath : `${result.filePath}.fmu`;
@@ -2173,7 +2227,7 @@ ipcMain.handle('packageAddFmu', async (event, { path = null } = {}) => {
     let chosenPath = path;
     if (!chosenPath) {
         const result = await dialog.showOpenDialog(getWindowFromEvent(event), {
-            title: 'Add an FMU', properties: ['openFile'], filters: [{ name: 'FMU', extensions: ['fmu'] }]
+            title: t('dialog.addFmu'), properties: ['openFile'], filters: [{ name: 'FMU', extensions: ['fmu'] }]
         });
         if (result.canceled || !result.filePaths.length) return null;
         [chosenPath] = result.filePaths;
@@ -2312,12 +2366,12 @@ ipcMain.handle('packageOpenRegistryLink', async (event, url) => {
     if (typeof url !== 'string' || !url.startsWith('https://')) return false;
     const confirmation = await dialog.showMessageBox(getWindowFromEvent(event), {
         type: 'question',
-        buttons: ['Cancel', 'Open'],
+        buttons: [t('common.cancel'), t('dialog.open')],
         defaultId: 1,
         cancelId: 0,
-        title: 'Open external link',
-        message: 'Open this link in your browser?',
-        detail: `${url}\n\nThis comes from a third-party registry listing, not from Konjugate itself.`
+        title: t('dialog.externalLink.title'),
+        message: t('dialog.externalLink.message'),
+        detail: `${url}\n\n${t('dialog.externalLink.detail')}`
     });
     if (confirmation.response !== 1) return false;
     shell.openExternal(url);
@@ -2613,9 +2667,9 @@ ipcMain.handle('projectSave', async (event, { path: existingPath, content, sugge
     if (!path) {
         const defaultName = suggestedFilename || 'untitled.kjt';
         const result = await dialog.showSaveDialog(targetWindow, {
-            title: 'Save Konjugate project',
+            title: t('dialog.saveProject'),
             defaultPath: defaultName,
-            filters: [{ name: password ? 'Encrypted Konjugate project' : 'Konjugate project', extensions: ['kjt'] }]
+            filters: [{ name: t(password ? 'dialog.filter.encryptedProject' : 'dialog.filter.project'), extensions: ['kjt'] }]
         });
         if (result.canceled) return null;
         path = result.filePath;
@@ -2699,9 +2753,9 @@ async function readComponentFile(path, { password = null } = {}) {
 
 ipcMain.handle('componentOpen', async (event) => {
     const result = await dialog.showOpenDialog(getWindowFromEvent(event), {
-        title: 'Place component from file',
+        title: t('dialog.placeComponent'),
         properties: ['openFile'],
-        filters: [{ name: 'Konjugate project or component', extensions: ['kjt'] }]
+        filters: [{ name: t('dialog.filter.projectOrComponent'), extensions: ['kjt'] }]
     });
     if (result.canceled) return null;
     return readComponentFile(result.filePaths[0]);
@@ -2736,11 +2790,11 @@ ipcMain.handle('componentSave', async (event, { suggestedFilename, content, path
     let path = existingPath;
     if (!path) {
         const result = await dialog.showSaveDialog(getWindowFromEvent(event), {
-            title: 'Save component file',
+            title: t('dialog.saveComponent'),
             // Shown by macOS in the dialog itself: saving links the subsystem to the file (docs/subsystems.md#component-files).
-            message: 'The subsystem will be linked to this file: change it afterwards with Open in new window, or Detach to keep it separate.',
+            message: t('dialog.saveComponentMessage'),
             defaultPath: suggestedFilename || 'Component.kjt',
-            filters: [{ name: 'Konjugate component', extensions: ['kjt'] }]
+            filters: [{ name: t('dialog.filter.component'), extensions: ['kjt'] }]
         });
         if (result.canceled) return null;
         path = result.filePath;
@@ -2817,7 +2871,7 @@ ipcMain.handle('componentEditInWindow', async (_event, { path }) => {
 ipcMain.handle('projectExportResultsCsv', async (event, { suggestedFilename, csv }) => {
     const targetWindow = getWindowFromEvent(event);
     const result = await dialog.showSaveDialog(targetWindow, {
-        title: 'Export results as CSV',
+        title: t('dialog.exportResultsCsv'),
         defaultPath: suggestedFilename || 'results.csv',
         filters: [{ name: 'CSV', extensions: ['csv'] }]
     });
@@ -2832,7 +2886,7 @@ ipcMain.handle('projectExportGeneratedProgram', async (event, { suggestedFilenam
     const targetWindow = getWindowFromEvent(event);
     const extension = kind === 'cpp' ? 'cpp' : 'py';
     const result = await dialog.showSaveDialog(targetWindow, {
-        title: kind === 'cpp' ? 'Export as C++ program' : 'Export as Python program',
+        title: t(kind === 'cpp' ? 'dialog.exportCpp' : 'dialog.exportPython'),
         defaultPath: suggestedFilename || `results.${extension}`,
         filters: [{ name: kind === 'cpp' ? 'C++' : 'Python', extensions: [extension] }]
     });
@@ -2850,7 +2904,7 @@ ipcMain.handle('projectExportFmu', async (event, { suggestedFilename, document, 
         engineOptions: { applicationPath: app.getAppPath(), resourcesPath: process.resourcesPath, packaged: app.isPackaged }
     });
     const result = await dialog.showSaveDialog(targetWindow, {
-        title: `Export as FMU (FMI ${fmiVersion})`,
+        title: t('dialog.exportFmu', { fmiVersion }),
         defaultPath: suggestedFilename || 'model.fmu',
         filters: [{ name: 'FMU', extensions: ['fmu'] }]
     });
@@ -2874,7 +2928,7 @@ ipcMain.handle('fmuTryAsNode', async (event, { path, original = null }) => {
 ipcMain.handle('projectMergeFmus', async (event) => {
     const targetWindow = getWindowFromEvent(event);
     const picked = await dialog.showOpenDialog(targetWindow, {
-        title: 'Select FMUs to merge (one export per target platform)',
+        title: t('dialog.mergeFmusSelect'),
         filters: [{ name: 'FMU', extensions: ['fmu'] }],
         properties: ['openFile', 'multiSelections']
     });
@@ -2884,7 +2938,7 @@ ipcMain.handle('projectMergeFmus', async (event) => {
     const buffer = mergeFmuPackages(files);
 
     const saved = await dialog.showSaveDialog(targetWindow, {
-        title: 'Save merged FMU',
+        title: t('dialog.saveMergedFmu'),
         defaultPath: 'model.fmu',
         filters: [{ name: 'FMU', extensions: ['fmu'] }]
     });
@@ -2906,10 +2960,10 @@ ipcMain.handle('projectConfirmDiscard', async (event) => {
     }
     const result = await dialog.showMessageBox(asking, {
         type: 'warning',
-        title: 'Unsaved changes',
-        message: 'Discard unsaved changes?',
-        detail: 'Unsaved model changes or simulation results cannot be recovered after closing or opening another project.',
-        buttons: ['Cancel', 'Discard changes'],
+        title: t('dialog.discard.title'),
+        message: t('dialog.discard.message'),
+        detail: t('dialog.discard.detail'),
+        buttons: [t('common.cancel'), t('dialog.discard.button')],
         defaultId: 0,
         cancelId: 0
     });
@@ -3476,9 +3530,9 @@ ipcMain.handle('providerToolchainTest', async (event, { kind, path }) => {
 ipcMain.handle('providerToolchainBrowse', async (event, kind) => {
     requireToolchainWindow(event);
     const result = await dialog.showOpenDialog(getWindowFromEvent(event), {
-        title: kind === 'python' ? 'Select a Python interpreter' : 'Select a C++ compiler',
+        title: t(kind === 'python' ? 'dialog.selectPython' : 'dialog.selectCompiler'),
         properties: ['openFile'],
-        ...(process.platform === 'win32' ? { filters: [{ name: 'Executable', extensions: ['exe'] }] } : {})
+        ...(process.platform === 'win32' ? { filters: [{ name: t('dialog.filter.executable'), extensions: ['exe'] }] } : {})
     });
     if (result.canceled || !result.filePaths.length) return null;
     return result.filePaths[0];
@@ -3678,7 +3732,7 @@ ipcMain.handle('assistantHistoryExport', async (event, id) => {
     const conversation = await assistantHistory.get(id);
     const safeName = conversation.title.replace(/[\\/:*?"<>|\n]+/g, ' ').trim().slice(0, 80) || 'Conversation';
     const result = await dialog.showSaveDialog(getWindowFromEvent(event), {
-        title: 'Export conversation as Markdown', defaultPath: `${safeName}.md`, filters: [{ name: 'Markdown', extensions: ['md'] }]
+        title: t('dialog.exportConversation'), defaultPath: `${safeName}.md`, filters: [{ name: 'Markdown', extensions: ['md'] }]
     });
     if (result.canceled) return null;
     let path = result.filePath;
@@ -3745,8 +3799,8 @@ ipcMain.handle('aiInstallTool', async (event, provider) => {
     const installer = aiProviderRegistry.toolInstaller(provider);
     if (!installer) return { ok: false, error: { message: 'Konjugate cannot install that tool on this computer.', code: 'installUnavailable' } };
     const { response } = await dialog.showMessageBox(BrowserWindow.fromWebContents(event.sender), {
-        type: 'question', buttons: ['Cancel', 'Install'], defaultId: 1, cancelId: 0,
-        message: `Install ${installer.name}?`, detail: `${installer.notice}\n\nInstaller: ${installer.source}`
+        type: 'question', buttons: [t('common.cancel'), t('dialog.install')], defaultId: 1, cancelId: 0,
+        message: t('dialog.installNamed', { name: installer.name }), detail: `${installer.notice}\n\n${t('dialog.installer', { source: installer.source })}`
     });
     if (response !== 1) return { ok: false, error: { message: '', code: 'installCancelled' } };
     return runAIToolTask(event, provider, ({ signal, onOutput }) => aiProviderRegistry.installTool({ provider, signal, onOutput }));
@@ -4340,7 +4394,7 @@ ipcMain.handle('liveTwinShowRecording', async (_event, path) => { shell.showItem
 // command runs for someone with the installed app as well as from the repository.
 ipcMain.handle('pushServiceSaveDemoScripts', async (event) => {
     const { canceled, filePaths } = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), {
-        title: 'Choose a folder for the demonstration scripts', properties: ['openDirectory', 'createDirectory'], buttonLabel: 'Save here'
+        title: t('dialog.demoScriptsFolder'), properties: ['openDirectory', 'createDirectory'], buttonLabel: t('dialog.saveHere')
     });
     if (canceled || !filePaths[0]) return null;
     for (const name of ['pushTankRig.py', 'simulatedTankRig.py']) {
@@ -4401,7 +4455,7 @@ ipcMain.handle('pushServiceCertificate', async () => pushServiceHost().certifica
 ipcMain.handle('pushServiceSaveCertificate', async (event) => {
     const { certificate } = await pushServiceHost().certificateInfo();
     const { canceled, filePath } = await dialog.showSaveDialog(BrowserWindow.fromWebContents(event.sender), {
-        title: 'Save the push service\'s certificate', defaultPath: 'konjugate-push.pem', filters: [{ name: 'Certificate', extensions: ['pem', 'crt'] }]
+        title: t('dialog.saveCertificate'), defaultPath: 'konjugate-push.pem', filters: [{ name: t('dialog.filter.certificate'), extensions: ['pem', 'crt'] }]
     });
     if (canceled || !filePath) return null;
     await writeFile(filePath, certificate);
@@ -4410,12 +4464,12 @@ ipcMain.handle('pushServiceSaveCertificate', async (event) => {
 ipcMain.handle('pushServiceChooseCertificate', async (event) => {
     const owner = BrowserWindow.fromWebContents(event.sender);
     const pick = async (title, name) => {
-        const { canceled, filePaths } = await dialog.showOpenDialog(owner, { title, properties: ['openFile'], filters: [{ name, extensions: ['pem', 'crt', 'key'] }, { name: 'All files', extensions: ['*'] }] });
+        const { canceled, filePaths } = await dialog.showOpenDialog(owner, { title, properties: ['openFile'], filters: [{ name, extensions: ['pem', 'crt', 'key'] }, { name: t('dialog.filter.allFiles'), extensions: ['*'] }] });
         return canceled ? null : filePaths[0];
     };
-    const certificate = await pick('Choose the certificate (PEM) for the push service', 'Certificate');
+    const certificate = await pick(t('dialog.chooseCertificate'), t('dialog.filter.certificate'));
     if (!certificate) return null;
-    const key = await pick('Choose that certificate\'s private key (PEM)', 'Private key');
+    const key = await pick(t('dialog.choosePrivateKey'), t('dialog.filter.privateKey'));
     if (!key) return null;
     return pushServiceHost().useOwnCertificate(certificate, key);
 });
@@ -4662,6 +4716,7 @@ app.whenReady().then(async () => {
     installMidiPermission();
     installControllerListing();
     installControllerFocus();
+    await startLanguage();
 
     // A file passed on the initial launch (Windows/Linux double-click, or a path Electron
     // handed us via process.argv) opens directly into the first window rather than opening

@@ -16,6 +16,7 @@
     <link rel="stylesheet" href="../../node_modules/mathlive/mathlive-static.css">
     <link rel="stylesheet" href="../interface.css">
     <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="../language.css">
     <script type="importmap">
         {
             "imports": {
@@ -35,61 +36,61 @@
     <header id="titleBar">
         <div class="windowTitle">
             <img src="../../assets/icon.svg" alt="">
-            <button id="welcomeButton" class="welcomeButton" type="button" data-tooltip="Konjugate · version">Konjugate<span id="appUpdateBadge" class="appUpdateBadge" aria-hidden="true" hidden></span></button>
-            <span id="encryptionStatus" class="encryptionStatus" role="img" aria-label="Encrypted project · AES-256-GCM" data-tooltip="Encrypted project · AES-256-GCM" tabindex="0" hidden>
+            <button id="welcomeButton" class="welcomeButton" type="button" data-tooltip="Konjugate · version" data-i18n-attr="data-tooltip:frame.welcomeButtonTooltip">Konjugate<span id="appUpdateBadge" class="appUpdateBadge" aria-hidden="true" hidden></span></button>
+            <span id="encryptionStatus" class="encryptionStatus" role="img" aria-label="Encrypted project · AES-256-GCM" data-tooltip="Encrypted project · AES-256-GCM" tabindex="0" hidden data-i18n-attr="aria-label:frame.encryptionStatus;data-tooltip:frame.encryptionStatus">
                 <img src="../../assets/encryptionStatus.svg" alt="">
             </span>
-            <button class="documentTitle" type="button" data-tooltip="Rename project">Untitled</button>
-            <input class="documentTitleInput" aria-label="Project filename" autocomplete="off" hidden>
-            <i aria-label="Unsaved changes" data-tooltip="Unsaved changes"></i>
-            <div class="documentActions" aria-label="Project file actions">
-                <button id="newWindowButton" type="button" aria-label="New window" data-tooltip="New window">
+            <button class="documentTitle" type="button" data-tooltip="Rename project" data-i18n-attr="data-tooltip:frame.renameProject">Untitled</button>
+            <input class="documentTitleInput" aria-label="Project filename" autocomplete="off" hidden data-i18n-attr="aria-label:frame.projectFilename">
+            <i aria-label="Unsaved changes" data-tooltip="Unsaved changes" data-i18n-attr="aria-label:frame.unsavedChanges;data-tooltip:frame.unsavedChanges"></i>
+            <div class="documentActions" aria-label="Project file actions" data-i18n-attr="aria-label:frame.projectFileActions">
+                <button id="newWindowButton" type="button" aria-label="New window" data-tooltip="New window" data-i18n-attr="aria-label:frame.newWindowButton;data-tooltip:frame.newWindowButton">
                     <img class="documentActionIcon" src="../../assets/newProject.svg" alt="">
                 </button>
-                <button id="loadButton" type="button" aria-label="Open project" data-tooltip="Open project">
+                <button id="loadButton" type="button" aria-label="Open project" data-tooltip="Open project" data-i18n-attr="aria-label:frame.loadButton;data-tooltip:frame.loadButton">
                     <img class="documentActionIcon" src="../../assets/openProject.svg" alt="">
                 </button>
-                <button id="saveButton" type="button" aria-label="Save project" data-tooltip="Save project">
+                <button id="saveButton" type="button" aria-label="Save project" data-tooltip="Save project" data-i18n-attr="aria-label:frame.saveButton;data-tooltip:frame.saveButton">
                     <img class="documentActionIcon" src="../../assets/saveProject.svg" alt="">
                 </button>
-                <button id="saveEncryptedButton" type="button" aria-label="Save encrypted project" data-tooltip="Save encrypted…">
+                <button id="saveEncryptedButton" type="button" aria-label="Save encrypted project" data-tooltip="Save encrypted…" data-i18n-attr="aria-label:frame.saveEncryptedButton;data-tooltip:frame.saveEncryptedButtonTooltip">
                     <img class="documentActionIcon" src="../../assets/saveEncrypted.svg" alt="">
                 </button>
-                <button id="exportCsvButton" type="button" aria-label="Export results as CSV" data-tooltip="Export results as CSV" disabled>
+                <button id="exportCsvButton" type="button" aria-label="Export results as CSV" data-tooltip="Export results as CSV" disabled data-i18n-attr="aria-label:frame.exportCsvButton;data-tooltip:frame.exportCsvButton">
                     <img class="documentActionIcon" src="../../assets/exportCsv.svg" alt="">
                 </button>
-                <button id="ownershipButton" type="button" aria-label="Project properties" data-tooltip="Project properties: owner, copyright and license" aria-haspopup="dialog">
+                <button id="ownershipButton" type="button" aria-label="Project properties" data-tooltip="Project properties: owner, copyright and license" aria-haspopup="dialog" data-i18n-attr="aria-label:frame.ownershipButton;data-tooltip:frame.ownershipButtonTooltip">
                     <svg class="documentActionIcon" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M8 7.2v3.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" fill="none"/><circle cx="8" cy="5.2" r=".8" fill="currentColor"/></svg>
                 </button>
-                <button id="exportCodeButton" type="button" aria-label="Export simulation code" data-tooltip="Export simulation code" aria-haspopup="dialog">
+                <button id="exportCodeButton" type="button" aria-label="Export simulation code" data-tooltip="Export simulation code" aria-haspopup="dialog" data-i18n-attr="aria-label:frame.exportCodeButton;data-tooltip:frame.exportCodeButton">
                     <img class="documentActionIcon" src="../../assets/exportCode.svg" alt="">
                 </button>
-                <button id="exampleButton" class="exampleButton" type="button" aria-haspopup="dialog" data-tooltip="Examples">
+                <button id="exampleButton" class="exampleButton" type="button" aria-haspopup="dialog" data-tooltip="Examples" data-i18n-attr="data-tooltip:frame.examples">
                     <svg class="exampleButtonIcon" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M2.5 3.5h4a2 2 0 0 1 2 2v7.5a1.5 1.5 0 0 0-2-1.5h-4zM13.5 3.5h-4a2 2 0 0 0-2 2v7.5a1.5 1.5 0 0 1 2-1.5h4z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
-                    <span>Examples</span><i aria-hidden="true"></i>
+                    <span data-i18n="frame.examples">Examples</span><i aria-hidden="true"></i>
                 </button>
-                <button id="exampleGuideButton" class="exampleGuideButton" type="button" aria-label="About this example" data-tooltip="About this example" hidden>?</button>
+                <button id="exampleGuideButton" class="exampleGuideButton" type="button" aria-label="About this example" data-tooltip="About this example" hidden data-i18n-attr="aria-label:frame.exampleGuideButtonLabel;data-tooltip:frame.exampleGuideButtonLabel">?</button>
             </div>
         </div>
         <div class="windowControls">
-            <button id="phoneMenuButton" class="phoneMenuButton" type="button" aria-label="Menu" aria-haspopup="menu" aria-expanded="false">⋯</button>
-            <button id="zoomOutButton" class="uiZoomButton" type="button" aria-label="Zoom interface out" data-tooltip="Zoom interface out">A−</button>
-            <button id="zoomInButton" class="uiZoomButton" type="button" aria-label="Zoom interface in" data-tooltip="Zoom interface in">A+</button>
+            <button id="phoneMenuButton" class="phoneMenuButton" type="button" aria-label="Menu" aria-haspopup="menu" aria-expanded="false" data-i18n-attr="aria-label:frame.phoneMenuButtonLabel">⋯</button>
+            <button id="zoomOutButton" class="uiZoomButton" type="button" aria-label="Zoom interface out" data-tooltip="Zoom interface out" data-i18n-attr="aria-label:frame.zoomOutButtonLabel;data-tooltip:frame.zoomOutButtonLabel">A−</button>
+            <button id="zoomInButton" class="uiZoomButton" type="button" aria-label="Zoom interface in" data-tooltip="Zoom interface in" data-i18n-attr="aria-label:frame.zoomInButtonLabel;data-tooltip:frame.zoomInButtonLabel">A+</button>
             <span class="windowControlDivider" aria-hidden="true"></span>
-            <button id="assistantButton" class="titleAssistantControl" type="button" aria-label="Model assistant" data-tooltip="Model assistant" aria-expanded="false" aria-controls="assistantPanel">✦</button>
-            <button id="extensionsTitleButton" class="titleAssistantControl titleExtensionsButton" type="button" aria-label="Extensions" data-tooltip="Extensions" aria-haspopup="dialog"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 1.6 14 5 8 8.4 2 5zM2 8l6 3.4L14 8M2 11l6 3.4L14 11" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.25"/></svg><span id="extensionsTitleBadge" class="diagnosticsBadge extensionsUpdateBadge" hidden></span><span id="extensionsTitleRestartBadge" class="diagnosticsBadge extensionsTitleRestartBadge" hidden></span></button>
-            <button id="settingsButton" class="titleAssistantControl" type="button" aria-label="Settings" data-tooltip="Settings (⌘,)" aria-haspopup="dialog">⚙</button>
-            <button id="diagnosticsButton" class="titleAssistantControl" type="button" aria-label="Diagnostics log" data-tooltip="Diagnostics log" aria-haspopup="dialog">⚠<span id="diagnosticsBadge" class="diagnosticsBadge" hidden></span></button>
+            <button id="assistantButton" class="titleAssistantControl" type="button" aria-label="Model assistant" data-tooltip="Model assistant" aria-expanded="false" aria-controls="assistantPanel" data-i18n-attr="aria-label:frame.assistantButtonLabel;data-tooltip:frame.assistantButtonLabel">✦</button>
+            <button id="extensionsTitleButton" class="titleAssistantControl titleExtensionsButton" type="button" aria-label="Extensions" data-tooltip="Extensions" aria-haspopup="dialog" data-i18n-attr="aria-label:frame.extensionsTitleButton;data-tooltip:frame.extensionsTitleButton"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 1.6 14 5 8 8.4 2 5zM2 8l6 3.4L14 8M2 11l6 3.4L14 11" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.25"/></svg><span id="extensionsTitleBadge" class="diagnosticsBadge extensionsUpdateBadge" hidden></span><span id="extensionsTitleRestartBadge" class="diagnosticsBadge extensionsTitleRestartBadge" hidden></span></button>
+            <button id="settingsButton" class="titleAssistantControl" type="button" aria-label="Settings" data-tooltip="Settings (⌘,)" aria-haspopup="dialog" data-i18n-attr="aria-label:common.settings;data-tooltip:frame.settingsButtonTooltip">⚙</button>
+            <button id="diagnosticsButton" class="titleAssistantControl" type="button" aria-label="Diagnostics log" data-tooltip="Diagnostics log" aria-haspopup="dialog" data-i18n-attr="aria-label:frame.diagnosticsButtonLabel;data-tooltip:frame.diagnosticsButtonLabel">⚠<span id="diagnosticsBadge" class="diagnosticsBadge" hidden></span></button>
             <span class="windowControlDivider" aria-hidden="true"></span>
-            <button id="minimizeButton" type="button" aria-label="Minimize" data-tooltip="Minimize">−</button>
-            <button id="maximizeButton" type="button" aria-label="Maximize" data-tooltip="Maximize"><span id="maximizeIcon">□</span></button>
-            <button id="closeButton" class="closeButton" type="button" aria-label="Close" data-tooltip="Close">×</button>
+            <button id="minimizeButton" type="button" aria-label="Minimize" data-tooltip="Minimize" data-i18n-attr="aria-label:frame.minimizeButtonLabel;data-tooltip:frame.minimizeButtonLabel">−</button>
+            <button id="maximizeButton" type="button" aria-label="Maximize" data-tooltip="Maximize" data-i18n-attr="aria-label:frame.maximizeButton;data-tooltip:frame.maximizeButton"><span id="maximizeIcon">□</span></button>
+            <button id="closeButton" class="closeButton" type="button" aria-label="Close" data-tooltip="Close" data-i18n-attr="aria-label:common.close;data-tooltip:common.close">×</button>
         </div>
     </header>
 
     <div id="encryptionMenu" class="contextCard encryptionMenu hidden" role="menu">
-        <button id="changePasswordButton" type="button" role="menuitem"><strong>Change password…</strong><span>Re-encrypt this file with a new password</span></button>
-        <button id="removeEncryptionButton" type="button" role="menuitem"><strong>Remove encryption…</strong><span>Keep compression but remove password protection</span></button>
+        <button id="changePasswordButton" type="button" role="menuitem"><strong data-i18n="frame.changePassword">Change password…</strong><span data-i18n="frame.reEncryptThisFile">Re-encrypt this file with a new password</span></button>
+        <button id="removeEncryptionButton" type="button" role="menuitem"><strong data-i18n="frame.removeEncryption">Remove encryption…</strong><span data-i18n="frame.keepCompressionButRemove">Keep compression but remove password protection</span></button>
     </div>
 
     <dialog id="exportCodeDialog" class="passwordDialog">
@@ -483,250 +484,257 @@
          configuration's, whose key is kept only when Save is pressed. -->
     <dialog id="settingsDialog" class="passwordDialog settingsSheet" aria-labelledby="settingsTitle" data-view="list">
         <div class="settingsFrame">
-            <nav class="settingsSidebar" aria-label="Settings pages">
-                <strong id="settingsTitle">Settings</strong>
-                <input id="settingsSearch" type="search" placeholder="Search settings" aria-label="Search settings" autocomplete="off" spellcheck="false">
+            <nav class="settingsSidebar" aria-label="Settings pages" data-i18n-attr="aria-label:settings.settingsPages">
+                <strong id="settingsTitle" data-i18n="common.settings">Settings</strong>
+                <input id="settingsSearch" type="search" placeholder="Search settings" aria-label="Search settings" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:settings.search;aria-label:settings.search">
                 <div id="settingsSidebarList" class="settingsSidebarList" role="tablist" aria-orientation="vertical"></div>
-                <p id="settingsSearchEmpty" class="settingsSearchEmpty" hidden>Nothing matches.</p>
+                <p id="settingsSearchEmpty" class="settingsSearchEmpty" hidden data-i18n="settings.searchEmpty">Nothing matches.</p>
             </nav>
             <div class="settingsContent">
                 <header class="settingsContentHeader">
-                    <button id="settingsBack" class="settingsBack" type="button" aria-label="All settings">‹ Settings</button>
+                    <button id="settingsBack" class="settingsBack" type="button" aria-label="All settings" data-i18n="settings.back" data-i18n-attr="aria-label:settings.backLabel">‹ Settings</button>
                     <strong id="settingsPageTitle"></strong>
-                    <button id="settingsClose" class="settingsClose" type="button" aria-label="Close settings">×</button>
+                    <button id="settingsClose" class="settingsClose" type="button" aria-label="Close settings" data-i18n-attr="aria-label:settings.closeLabel">×</button>
                 </header>
                 <div class="settingsPages">
                     <!-- Every page is built the same way (styles.css, "Settings pages"): an optional line saying what the page is for
                          (.settingsLead), then titled sections (.settingsSection) of rows in a card (.settingsCard › .settingsItem), each a name
                          and a hint on the left and its control on the right, and a note under a card where more needs saying (.settingsNote). -->
                     <section class="settingsPage" data-settings-page="general" role="tabpanel" aria-labelledby="settingsPageTitle" hidden>
+                        <!-- The app's language (docs/proposals/i18n.md). -->
                         <section class="settingsSection">
-                            <h3 class="settingsSectionTitle">About</h3>
+                            <h3 class="settingsSectionTitle" data-i18n="settings.language.title">Language</h3>
                             <div class="settingsCard">
-                                <div class="settingsItem"><div class="settingsItemText"><span class="settingsItemLabel">Version</span></div><div class="settingsItemControl"><span id="settingsVersion" class="settingsItemValue"></span></div></div>
-                                <div class="settingsItem"><div class="settingsItemText"><span class="settingsItemLabel">Welcome window</span><small class="settingsItemHint">Examples, tutorials and what is new</small></div><div class="settingsItemControl"><button id="settingsOpenWelcome" class="settingsButton" type="button">Open</button></div></div>
-                                <div class="settingsItem"><div class="settingsItemText"><span class="settingsItemLabel">Guided tour</span><small class="settingsItemHint">A first model, step by step</small></div><div class="settingsItemControl"><button id="settingsStartTour" class="settingsButton" type="button">Start</button></div></div>
-                                <label class="settingsItem"><span class="settingsItemText"><span class="settingsItemLabel">Open the model assistant at start</span><small class="settingsItemHint">When Konjugate starts with no project, the assistant opens beside the canvas, to describe a model in words</small></span><input id="settingsAssistantOnLaunch" class="settingsSwitch" type="checkbox" role="switch"></label>
+                                <div class="settingsItem"><div class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.language.label">Language</span><small class="settingsItemHint" data-i18n="settings.language.hint">Konjugate's own words, from the next start</small></div><div id="settingsLanguageControl" class="settingsItemControl"></div></div>
                             </div>
                         </section>
                         <section class="settingsSection">
-                            <h3 class="settingsSectionTitle">Appearance</h3>
+                            <h3 class="settingsSectionTitle" data-i18n="settings.general.about">About</h3>
                             <div class="settingsCard">
-                                <div class="settingsItem"><div class="settingsItemText"><span class="settingsItemLabel">Interface size</span><small class="settingsItemHint">In this window, as A− and A+ in the titlebar set it</small></div><div class="settingsItemControl settingsZoomRow"><button id="settingsZoomOut" class="settingsButton" type="button" aria-label="Smaller interface">A−</button><output id="settingsZoomValue" aria-live="polite"></output><button id="settingsZoomIn" class="settingsButton" type="button" aria-label="Larger interface">A+</button><button id="settingsZoomReset" class="settingsButton" type="button">Actual size</button></div></div>
+                                <div class="settingsItem"><div class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.general.version">Version</span></div><div class="settingsItemControl"><span id="settingsVersion" class="settingsItemValue"></span></div></div>
+                                <div class="settingsItem"><div class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.general.welcomeWindow">Welcome window</span><small class="settingsItemHint" data-i18n="settings.general.examplesTutorialsAndWhat">Examples, tutorials and what is new</small></div><div class="settingsItemControl"><button id="settingsOpenWelcome" class="settingsButton" type="button" data-i18n="settings.general.openWelcome">Open</button></div></div>
+                                <div class="settingsItem"><div class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.general.guidedTour">Guided tour</span><small class="settingsItemHint" data-i18n="settings.general.aFirstModelStep">A first model, step by step</small></div><div class="settingsItemControl"><button id="settingsStartTour" class="settingsButton" type="button" data-i18n="settings.general.startTour">Start</button></div></div>
+                                <label class="settingsItem"><span class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.general.openTheModelAssistant">Open the model assistant at start</span><small class="settingsItemHint" data-i18n="settings.general.whenKonjugateStartsWith">When Konjugate starts with no project, the assistant opens beside the canvas, to describe a model in words</small></span><input id="settingsAssistantOnLaunch" class="settingsSwitch" type="checkbox" role="switch"></label>
+                            </div>
+                        </section>
+                        <section class="settingsSection">
+                            <h3 class="settingsSectionTitle" data-i18n="settings.general.appearance">Appearance</h3>
+                            <div class="settingsCard">
+                                <div class="settingsItem"><div class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.general.interfaceSize">Interface size</span><small class="settingsItemHint" data-i18n="settings.general.inThisWindowAs">In this window, as A− and A+ in the titlebar set it</small></div><div class="settingsItemControl settingsZoomRow"><button id="settingsZoomOut" class="settingsButton" type="button" aria-label="Smaller interface" data-i18n-attr="aria-label:settings.general.zoomOutLabel">A−</button><output id="settingsZoomValue" aria-live="polite"></output><button id="settingsZoomIn" class="settingsButton" type="button" aria-label="Larger interface" data-i18n-attr="aria-label:settings.general.zoomInLabel">A+</button><button id="settingsZoomReset" class="settingsButton" type="button" data-i18n="settings.general.zoomReset">Actual size</button></div></div>
                             </div>
                         </section>
                     </section>
                     <section class="settingsPage" data-settings-page="assistant" data-assistant-view="list" role="tabpanel" aria-labelledby="settingsPageTitle" hidden>
                         <div class="assistantListView">
-                            <div class="assistantTabs" role="tablist" aria-label="Model assistant">
-                                <button id="assistantTabYour" class="assistantTab" type="button" role="tab" data-assistant-tab-target="your" aria-selected="true">Your models <span class="assistantTabCount" data-assistant-tab-count="your"></span></button>
-                                <button id="assistantTabSignIn" class="assistantTab" type="button" role="tab" data-assistant-tab-target="signIn" aria-selected="false">Sign in <span class="assistantTabCount" data-assistant-tab-count="signIn"></span></button>
-                                <button id="assistantTabKeys" class="assistantTab" type="button" role="tab" data-assistant-tab-target="keys" aria-selected="false">API keys <span class="assistantTabCount" data-assistant-tab-count="keys"></span></button>
-                                <button id="assistantTabLocal" class="assistantTab" type="button" role="tab" data-assistant-tab-target="local" aria-selected="false" title="Run a model on this computer, or on another on your network, through Ollama">Local <span class="assistantTabCount" data-assistant-tab-count="local"></span></button>
-                                <button id="assistantTabHistory" class="assistantTab" type="button" role="tab" data-assistant-tab-target="history" aria-selected="false">History</button>
+                            <div class="assistantTabs" role="tablist" aria-label="Model assistant" data-i18n-attr="aria-label:settings.assistant.modelAssistant">
+                                <button id="assistantTabYour" class="assistantTab" type="button" role="tab" data-assistant-tab-target="your" aria-selected="true" data-i18n="settings.assistant.assistantTabYour">Your models <span class="assistantTabCount" data-assistant-tab-count="your"></span></button>
+                                <button id="assistantTabSignIn" class="assistantTab" type="button" role="tab" data-assistant-tab-target="signIn" aria-selected="false" data-i18n="settings.assistant.assistantTabSignIn">Sign in <span class="assistantTabCount" data-assistant-tab-count="signIn"></span></button>
+                                <button id="assistantTabKeys" class="assistantTab" type="button" role="tab" data-assistant-tab-target="keys" aria-selected="false" data-i18n="settings.assistant.assistantTabKeys">API keys <span class="assistantTabCount" data-assistant-tab-count="keys"></span></button>
+                                <button id="assistantTabLocal" class="assistantTab" type="button" role="tab" data-assistant-tab-target="local" aria-selected="false" title="Run a model on this computer, or on another on your network, through Ollama" data-i18n="settings.assistant.assistantTabLocal" data-i18n-attr="title:settings.assistant.assistantTabLocalTitle">Local <span class="assistantTabCount" data-assistant-tab-count="local"></span></button>
+                                <button id="assistantTabHistory" class="assistantTab" type="button" role="tab" data-assistant-tab-target="history" aria-selected="false" data-i18n="settings.assistant.assistantTabHistory">History</button>
                             </div>
                             <section class="settingsSection assistantYourModels" data-assistant-tab="your" role="tabpanel" aria-labelledby="assistantTabYour">
-                                <h3 id="assistantYourModelsTitle" class="settingsSectionTitle visuallyHidden">Your models</h3>
-                                <div id="assistantConfigurationList" class="assistantConfigurationList" role="list" aria-label="Your models"></div>
+                                <h3 id="assistantYourModelsTitle" class="settingsSectionTitle visuallyHidden" data-i18n="settings.assistant.assistantYourModelsTitle">Your models</h3>
+                                <div id="assistantConfigurationList" class="assistantConfigurationList" role="list" aria-label="Your models" data-i18n-attr="aria-label:settings.assistant.assistantConfigurationList"></div>
                                 <p id="assistantYourModelsStatus" class="settingsNote assistantConfigurationStatus" role="status" hidden></p>
-                                <p class="settingsNote">The assistant asks the one marked In use; another can be chosen in the assistant's panel. To add one, choose a way in the tabs above.</p>
+                                <p class="settingsNote" data-i18n="settings.assistant.theAssistantAsksThe">The assistant asks the one marked In use; another can be chosen in the assistant's panel. To add one, choose a way in the tabs above.</p>
                             </section>
                             <section id="assistantToolsSection" class="settingsSection assistantToolsSection" data-assistant-tab="signIn" role="tabpanel" aria-labelledby="assistantToolsTitle" hidden>
-                                <h3 id="assistantToolsTitle" class="settingsSectionTitle">Use a model you have</h3>
-                                <div id="assistantToolList" class="settingsCard" role="list" aria-label="Model tools found on this computer"></div>
+                                <h3 id="assistantToolsTitle" class="settingsSectionTitle" data-i18n="settings.assistant.assistantToolsTitle">Use a model you have</h3>
+                                <div id="assistantToolList" class="settingsCard" role="list" aria-label="Model tools found on this computer" data-i18n-attr="aria-label:settings.assistant.assistantToolList"></div>
                                 <p id="assistantToolStatus" class="settingsNote assistantConfigurationStatus" role="status" hidden></p>
-                                <p class="settingsNote">For a subscription you already have. Konjugate runs the vendor's own tool as it is, signed in as you, within your subscription's limits.</p>
+                                <p class="settingsNote" data-i18n="settings.assistant.forASubscriptionYou">For a subscription you already have. Konjugate runs the vendor's own tool as it is, signed in as you, within your subscription's limits.</p>
                             </section>
                             <section id="assistantSignInSection" data-assistant-tab="signIn" role="tabpanel" class="settingsSection assistantSignInSection" aria-labelledby="assistantSignInTitle" hidden>
-                                <h3 id="assistantSignInTitle" class="settingsSectionTitle">Sign in to a provider</h3>
-                                <div id="assistantSignInList" class="settingsCard" role="list" aria-label="Providers you can sign in to"></div>
+                                <h3 id="assistantSignInTitle" class="settingsSectionTitle" data-i18n="settings.assistant.assistantSignInTitle">Sign in to a provider</h3>
+                                <div id="assistantSignInList" class="settingsCard" role="list" aria-label="Providers you can sign in to" data-i18n-attr="aria-label:settings.assistant.assistantSignInList"></div>
                                 <p id="assistantSignInStatus" class="settingsNote assistantConfigurationStatus" role="status" hidden></p>
-                                <p class="settingsNote">Your browser opens on the provider's own page, so Konjugate never sees your password. The key it gives Konjugate is kept encrypted on this computer. Prefer free and private? <button class="settingsInlineLink" type="button" data-assistant-tab-link="local">Run a model on this computer</button>.</p>
+                                <p class="settingsNote">Your browser opens on the provider's own page, so Konjugate never sees your password. The key it gives Konjugate is kept encrypted on this computer. Prefer free and private? <button class="settingsInlineLink" type="button" data-assistant-tab-link="local" data-i18n="settings.assistant.runAModelOn">Run a model on this computer</button>.</p>
                             </section>
                             <section id="assistantKeySection" data-assistant-tab="keys" role="tabpanel" class="settingsSection assistantKeySection" aria-labelledby="assistantKeyTitle" hidden>
-                                <h3 id="assistantKeyTitle" class="settingsSectionTitle">Use an API key</h3>
-                                <div id="assistantKeyModels" class="settingsCard assistantRouteModels" role="list" aria-label="Your models with an API key" hidden></div>
-                                <div class="settingsCard"><div class="settingsItem"><div class="settingsItemText"><span class="settingsItemLabel">Have an API key?</span><small id="assistantKeyProviders" class="settingsItemHint"></small></div><div class="settingsItemControl"><button id="addAssistantApiKey" class="settingsButton primary" type="button">Add API key…</button></div></div></div>
-                                <div class="settingsSectionActions"><button id="newAssistantConfiguration" class="settingsButton" type="button" title="Another configuration, of any provider: another model, endpoint or timeout">Another provider or endpoint…</button></div>
-                                <p class="settingsNote">You pay the provider for what you use. The key is kept encrypted on this computer. No key? You can <button class="settingsInlineLink" type="button" data-assistant-tab-link="signIn">sign in instead</button>.</p>
+                                <h3 id="assistantKeyTitle" class="settingsSectionTitle" data-i18n="settings.assistant.assistantKeyTitle">Use an API key</h3>
+                                <div id="assistantKeyModels" class="settingsCard assistantRouteModels" role="list" aria-label="Your models with an API key" hidden data-i18n-attr="aria-label:settings.assistant.assistantKeyModels"></div>
+                                <div class="settingsCard"><div class="settingsItem"><div class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.assistant.haveAnApiKey">Have an API key?</span><small id="assistantKeyProviders" class="settingsItemHint"></small></div><div class="settingsItemControl"><button id="addAssistantApiKey" class="settingsButton primary" type="button" data-i18n="settings.assistant.addAssistantApiKey">Add API key…</button></div></div></div>
+                                <div class="settingsSectionActions"><button id="newAssistantConfiguration" class="settingsButton" type="button" title="Another configuration, of any provider: another model, endpoint or timeout" data-i18n="settings.assistant.newAssistantConfiguration" data-i18n-attr="title:settings.assistant.newAssistantConfigurationTitle">Another provider or endpoint…</button></div>
+                                <p class="settingsNote">You pay the provider for what you use. The key is kept encrypted on this computer. No key? You can <button class="settingsInlineLink" type="button" data-assistant-tab-link="signIn" data-i18n="settings.assistant.signInInstead">sign in instead</button>.</p>
                             </section>
                             <section id="localModelsSection" data-assistant-tab="local" role="tabpanel" class="settingsSection localModelsSection" aria-labelledby="localModelsTitle">
-                                <div class="settingsSectionHeader"><h3 id="localModelsTitle" class="settingsSectionTitle">Run a model on this computer</h3><span id="localModelsState" class="localModelsState" role="status"></span></div>
-                                <p id="localModelsDesktopOnly" class="settingsNote" hidden>Running a model on this computer needs the desktop app. Here, use an API key above.</p>
+                                <div class="settingsSectionHeader"><h3 id="localModelsTitle" class="settingsSectionTitle" data-i18n="settings.assistant.localModelsTitle">Run a model on this computer</h3><span id="localModelsState" class="localModelsState" role="status"></span></div>
+                                <p id="localModelsDesktopOnly" class="settingsNote" hidden data-i18n="settings.assistant.localModelsDesktopOnly">Running a model on this computer needs the desktop app. Here, use an API key above.</p>
                                 <div id="localModelsMissing" class="settingsCard" hidden>
-                                    <div class="settingsItem"><div class="settingsItemText"><span class="settingsItemLabel">Free, and private: your model never leaves this computer</span><small class="settingsItemHint">Konjugate runs models through Ollama, a free app made by others. Install it from its website, open it, then check again.</small><small id="localModelsLinuxNote" class="settingsItemHint" hidden>On Linux, Ollama's website gives a one-line command to install it.</small></div><div class="settingsItemControl"><button id="openOllamaPage" class="settingsButton primary" type="button">Open the Ollama website</button><button id="checkOllamaAgain" class="settingsButton" type="button">Check again</button></div></div>
+                                    <div class="settingsItem"><div class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.assistant.freeAndPrivateYour">Free, and private: your model never leaves this computer</span><small class="settingsItemHint" data-i18n="settings.assistant.konjugateRunsModelsThrough">Konjugate runs models through Ollama, a free app made by others. Install it from its website, open it, then check again.</small><small id="localModelsLinuxNote" class="settingsItemHint" hidden data-i18n="settings.assistant.localModelsLinuxNote">On Linux, Ollama's website gives a one-line command to install it.</small></div><div class="settingsItemControl"><button id="openOllamaPage" class="settingsButton primary" type="button" data-i18n="settings.assistant.openOllamaPage">Open the Ollama website</button><button id="checkOllamaAgain" class="settingsButton" type="button" data-i18n="settings.assistant.checkOllamaAgain">Check again</button></div></div>
                                 </div>
                                 <div id="localModelsCards" class="localModelsCards" hidden></div>
                                 <details id="huggingFaceBrowser" class="settingsDisclosure huggingFaceBrowser" hidden>
-                                    <summary>Browse Hugging Face…</summary>
+                                    <summary data-i18n="settings.assistant.browseHuggingFace">Browse Hugging Face…</summary>
                                     <div class="settingsDisclosureBody">
-                                        <p class="settingsNote warning">These models have not been tried with Konjugate. Some will not follow the assistant's format, and their proposals may be wrong more often. Every proposal is still reviewed before it changes your model.</p>
-                                        <div class="huggingFaceSearchRow"><input id="huggingFaceSearch" type="search" placeholder="Search models published as GGUF files" aria-label="Search Hugging Face models"><button id="huggingFaceSearchButton" class="settingsButton" type="button">Search</button></div>
+                                        <p class="settingsNote warning" data-i18n="settings.assistant.theseModelsHaveNot">These models have not been tried with Konjugate. Some will not follow the assistant's format, and their proposals may be wrong more often. Every proposal is still reviewed before it changes your model.</p>
+                                        <div class="huggingFaceSearchRow"><input id="huggingFaceSearch" type="search" placeholder="Search models published as GGUF files" aria-label="Search Hugging Face models" data-i18n-attr="placeholder:settings.assistant.huggingFaceSearch;aria-label:settings.assistant.huggingFaceSearchLabel"><button id="huggingFaceSearchButton" class="settingsButton" type="button" data-i18n="settings.assistant.huggingFaceSearchButton">Search</button></div>
                                         <p id="huggingFaceStatus" class="settingsNote" role="status"></p>
                                         <div id="huggingFaceResults" class="huggingFaceResults"></div>
                                     </div>
                                 </details>
                             </section>
                             <section id="networkModelsSection" data-assistant-tab="local" role="tabpanel" class="settingsSection" aria-labelledby="networkModelsTitle">
-                                <h3 id="networkModelsTitle" class="settingsSectionTitle">On another computer on your network</h3>
-                                <div id="assistantNetworkModels" class="settingsCard assistantRouteModels" role="list" aria-label="Your models on another computer" hidden></div>
-                                <div class="settingsCard"><div class="settingsItem"><div class="settingsItemText"><span class="settingsItemLabel">Ollama on another computer</span><small class="settingsItemHint">A computer on your network that runs Ollama, such as a workstation with a stronger graphics card. Your requests stay on your network.</small></div><div class="settingsItemControl"><button id="addNetworkOllama" class="settingsButton" type="button">Add…</button></div></div></div>
-                                <p class="settingsNote">On that computer, Ollama must accept connections from the network: start it with OLLAMA_HOST=0.0.0.0. Requests to it are not encrypted, so use this on a network you trust.</p>
+                                <h3 id="networkModelsTitle" class="settingsSectionTitle" data-i18n="settings.assistant.networkModelsTitle">On another computer on your network</h3>
+                                <div id="assistantNetworkModels" class="settingsCard assistantRouteModels" role="list" aria-label="Your models on another computer" hidden data-i18n-attr="aria-label:settings.assistant.assistantNetworkModels"></div>
+                                <div class="settingsCard"><div class="settingsItem"><div class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.assistant.ollamaOnAnotherComputer">Ollama on another computer</span><small class="settingsItemHint" data-i18n="settings.assistant.aComputerOnYour">A computer on your network that runs Ollama, such as a workstation with a stronger graphics card. Your requests stay on your network.</small></div><div class="settingsItemControl"><button id="addNetworkOllama" class="settingsButton" type="button" data-i18n="settings.assistant.addNetworkOllama">Add…</button></div></div></div>
+                                <p class="settingsNote" data-i18n="settings.assistant.onThatComputerOllama">On that computer, Ollama must accept connections from the network: start it with OLLAMA_HOST=0.0.0.0. Requests to it are not encrypted, so use this on a network you trust.</p>
                             </section>
                             <section id="assistantHistorySettings" data-assistant-tab="history" role="tabpanel" class="settingsSection" aria-labelledby="assistantHistorySettingsTitle" hidden>
-                                <h3 id="assistantHistorySettingsTitle" class="settingsSectionTitle visuallyHidden">History</h3>
-                                <div class="settingsCard"><div class="settingsItem"><div class="settingsItemText"><span class="settingsItemLabel">Conversations kept on this computer</span><small id="assistantHistoryUsage" class="settingsItemHint"></small></div><div class="settingsItemControl"><button id="clearAssistantHistory" class="settingsButton danger" type="button">Clear history…</button></div></div></div>
-                                <p class="settingsNote">Every conversation with the assistant is kept for you, whichever project it was about, with the proposals it made. Open one from History in the assistant's panel. Deleting removes it from Konjugate's history.</p>
+                                <h3 id="assistantHistorySettingsTitle" class="settingsSectionTitle visuallyHidden" data-i18n="settings.assistant.assistantHistorySettingsTitle">History</h3>
+                                <div class="settingsCard"><div class="settingsItem"><div class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.assistant.conversationsKeptOnThis">Conversations kept on this computer</span><small id="assistantHistoryUsage" class="settingsItemHint"></small></div><div class="settingsItemControl"><button id="clearAssistantHistory" class="settingsButton danger" type="button" data-i18n="settings.assistant.clearAssistantHistory">Clear history…</button></div></div></div>
+                                <p class="settingsNote" data-i18n="settings.assistant.everyConversationWithThe">Every conversation with the assistant is kept for you, whichever project it was about, with the proposals it made. Open one from History in the assistant's panel. Deleting removes it from Konjugate's history.</p>
                             </section>
                         </div>
                         <form id="assistantConfigurationForm" class="assistantConfigurationForm assistantDetailView" method="dialog">
-                            <button id="assistantConfigurationBack" class="settingsPageBack" type="button">‹ Model assistant</button>
-                            <h3 id="assistantConfigurationDialogTitle" class="settingsDetailTitle">New configuration</h3>
+                            <button id="assistantConfigurationBack" class="settingsPageBack" type="button" data-i18n="settings.assistant.assistantConfigurationBack">‹ Model assistant</button>
+                            <h3 id="assistantConfigurationDialogTitle" class="settingsDetailTitle" data-i18n="settings.assistant.assistantConfigurationDialogTitle">New configuration</h3>
                             <fieldset id="assistantConfigurationFields" class="settingsCard">
                                 <input id="assistantConfigurationUuid" type="hidden">
-                                <label class="settingsItem"><span class="settingsItemText"><span class="settingsItemLabel">Name</span></span><input id="assistantConfigurationName" autocomplete="off" required></label>
-                                <label class="settingsItem"><span class="settingsItemText"><span class="settingsItemLabel">Provider</span></span><select id="assistantConfigurationProvider"></select></label>
-                                <label class="settingsItem"><span class="settingsItemText"><span class="settingsItemLabel">Endpoint</span></span><input id="assistantConfigurationEndpoint" type="url" autocomplete="off" required></label>
-                                <label class="settingsItem"><span class="settingsItemText"><span class="settingsItemLabel">Model</span></span><span class="configurationModelControl"><span class="configurationModelField"><select id="assistantConfigurationModel"><option value="">Discover available models</option><option value="__custom__">Custom model ID…</option></select><button id="discoverAssistantModels" type="button">Discover</button></span><input id="assistantCustomModel" autocomplete="off" placeholder="Enter a model ID" hidden></span></label>
-                                <div id="assistantCredentialField" class="settingsItem"><span class="settingsItemText"><label class="settingsItemLabel" for="assistantConfigurationCredential">API key</label><small id="assistantCredentialHint" class="settingsItemHint">Kept, encrypted, when you save</small><button id="assistantKeyPage" class="helpFeedbackLink assistantKeyPage" type="button" hidden></button></span><input id="assistantConfigurationCredential" type="password" autocomplete="new-password"></div>
-                                <label class="settingsItem"><span class="settingsItemText"><span class="settingsItemLabel">Timeout</span><small class="settingsItemHint">Seconds of silence from the model before it is stopped</small></span><input id="assistantConfigurationTimeout" type="number" min="1" max="600" value="60" required></label>
-                                <label id="assistantThinkField" class="settingsItem" hidden><span class="settingsItemText"><span class="settingsItemLabel">Reasoning</span><small class="settingsItemHint">Whether the model reasons before it answers</small></span><select id="assistantConfigurationThink"><option value="">The model's own default</option><option value="off">Off: answers quickly</option><option value="on">Reason before answering: slow</option></select></label>
+                                <label class="settingsItem"><span class="settingsItemText"><span class="settingsItemLabel" data-i18n="common.name">Name</span></span><input id="assistantConfigurationName" autocomplete="off" required></label>
+                                <label class="settingsItem"><span class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.assistant.provider">Provider</span></span><select id="assistantConfigurationProvider"></select></label>
+                                <label class="settingsItem"><span class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.assistant.endpoint">Endpoint</span></span><input id="assistantConfigurationEndpoint" type="url" autocomplete="off" required></label>
+                                <label class="settingsItem"><span class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.assistant.model">Model</span></span><span class="configurationModelControl"><span class="configurationModelField"><select id="assistantConfigurationModel"><option value="" data-i18n="settings.assistant.discoverAvailableModels">Discover available models</option><option value="__custom__" data-i18n="settings.assistant.customModelId">Custom model ID…</option></select><button id="discoverAssistantModels" type="button" data-i18n="settings.assistant.discoverAssistantModels">Discover</button></span><input id="assistantCustomModel" autocomplete="off" placeholder="Enter a model ID" hidden data-i18n-attr="placeholder:settings.assistant.assistantCustomModel"></span></label>
+                                <div id="assistantCredentialField" class="settingsItem"><span class="settingsItemText"><label class="settingsItemLabel" for="assistantConfigurationCredential" data-i18n="settings.assistant.apiKey">API key</label><small id="assistantCredentialHint" class="settingsItemHint" data-i18n="settings.assistant.assistantCredentialHint">Kept, encrypted, when you save</small><button id="assistantKeyPage" class="helpFeedbackLink assistantKeyPage" type="button" hidden></button></span><input id="assistantConfigurationCredential" type="password" autocomplete="new-password"></div>
+                                <label class="settingsItem"><span class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.assistant.timeout">Timeout</span><small class="settingsItemHint" data-i18n="settings.assistant.secondsOfSilenceFrom">Seconds of silence from the model before it is stopped</small></span><input id="assistantConfigurationTimeout" type="number" min="1" max="600" value="60" required></label>
+                                <label id="assistantThinkField" class="settingsItem" hidden><span class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.assistant.reasoning">Reasoning</span><small class="settingsItemHint" data-i18n="settings.assistant.whetherTheModelReasons">Whether the model reasons before it answers</small></span><select id="assistantConfigurationThink"><option value="" data-i18n="settings.assistant.theModelSOwn">The model's own default</option><option value="off" data-i18n="settings.assistant.offAnswersQuickly">Off: answers quickly</option><option value="on" data-i18n="settings.assistant.reasonBeforeAnsweringSlow">Reason before answering: slow</option></select></label>
                             </fieldset>
                             <p id="assistantThinkNote" class="settingsNote warning" hidden></p>
-                            <p class="settingsNote">A configuration is kept when you press Save, with its API key encrypted by the operating system.</p>
+                            <p class="settingsNote" data-i18n="settings.assistant.aConfigurationIsKept">A configuration is kept when you press Save, with its API key encrypted by the operating system.</p>
                             <div class="assistantConfigurationStatus" id="assistantConfigurationStatus" role="status"></div>
-                            <footer class="settingsDetailFooter"><button id="deleteAssistantConfiguration" class="settingsButton danger" type="button" hidden>Delete</button><span></span><button id="testAssistantConfiguration" class="settingsButton" type="button">Test connection</button><button id="saveAssistantConfiguration" class="settingsButton primary" type="submit">Save</button></footer>
+                            <footer class="settingsDetailFooter"><button id="deleteAssistantConfiguration" class="settingsButton danger" type="button" hidden data-i18n="common.delete">Delete</button><span></span><button id="testAssistantConfiguration" class="settingsButton" type="button" data-i18n="settings.assistant.testAssistantConfiguration">Test connection</button><button id="saveAssistantConfiguration" class="settingsButton primary" type="submit" data-i18n="common.save">Save</button></footer>
                         </form>
                     </section>
                     <section class="settingsPage" data-settings-page="providers" role="tabpanel" aria-labelledby="settingsPageTitle" hidden>
-                        <p class="settingsLead">The C++ compiler and Python interpreter that build and run the code in relationships. Konjugate finds them itself; choose one only if it finds the wrong one.</p>
+                        <p class="settingsLead" data-i18n="settings.providers.theCCompilerAnd">The C++ compiler and Python interpreter that build and run the code in relationships. Konjugate finds them itself; choose one only if it finds the wrong one.</p>
                         <section class="settingsSection">
-                            <h3 class="settingsSectionTitle">C++ compiler</h3>
+                            <h3 class="settingsSectionTitle" data-i18n="settings.providers.cCompiler">C++ compiler</h3>
                             <div class="settingsCard">
-                                <div class="settingsItem settingsItemWide"><div class="settingsItemText"><span class="settingsItemLabel">Compiler</span><small id="toolchainCppDetected" class="settingsItemHint toolchainDetected"></small></div><div class="settingsItemControl toolchainPathRow"><input id="toolchainCppPath" autocomplete="off" spellcheck="false" placeholder="Automatic" aria-label="C++ compiler"><button id="toolchainCppBrowse" class="settingsButton" type="button">Browse…</button><button id="toolchainCppTest" class="settingsButton" type="button">Test</button></div></div>
+                                <div class="settingsItem settingsItemWide"><div class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.providers.compiler">Compiler</span><small id="toolchainCppDetected" class="settingsItemHint toolchainDetected"></small></div><div class="settingsItemControl toolchainPathRow"><input id="toolchainCppPath" autocomplete="off" spellcheck="false" placeholder="Automatic" aria-label="C++ compiler" data-i18n-attr="placeholder:settings.providers.toolchainCppPath;aria-label:settings.providers.toolchainCppPathLabel"><button id="toolchainCppBrowse" class="settingsButton" type="button" data-i18n="common.browseEllipsis">Browse…</button><button id="toolchainCppTest" class="settingsButton" type="button" data-i18n="settings.providers.toolchainCppTest">Test</button></div></div>
                             </div>
                             <p id="toolchainCppStatus" class="settingsNote assistantConfigurationStatus"></p>
                         </section>
                         <section class="settingsSection">
-                            <h3 class="settingsSectionTitle">Python interpreter</h3>
+                            <h3 class="settingsSectionTitle" data-i18n="settings.providers.pythonInterpreter">Python interpreter</h3>
                             <div class="settingsCard">
-                                <div class="settingsItem settingsItemWide"><div class="settingsItemText"><span class="settingsItemLabel">Interpreter</span><small id="toolchainPythonDetected" class="settingsItemHint toolchainDetected"></small></div><div class="settingsItemControl toolchainPathRow"><input id="toolchainPythonPath" autocomplete="off" spellcheck="false" placeholder="Automatic" aria-label="Python interpreter"><button id="toolchainPythonBrowse" class="settingsButton" type="button">Browse…</button><button id="toolchainPythonTest" class="settingsButton" type="button">Test</button></div></div>
+                                <div class="settingsItem settingsItemWide"><div class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.providers.interpreter">Interpreter</span><small id="toolchainPythonDetected" class="settingsItemHint toolchainDetected"></small></div><div class="settingsItemControl toolchainPathRow"><input id="toolchainPythonPath" autocomplete="off" spellcheck="false" placeholder="Automatic" aria-label="Python interpreter" data-i18n-attr="placeholder:settings.providers.toolchainPythonPath;aria-label:settings.providers.toolchainPythonPathLabel"><button id="toolchainPythonBrowse" class="settingsButton" type="button" data-i18n="common.browseEllipsis">Browse…</button><button id="toolchainPythonTest" class="settingsButton" type="button" data-i18n="settings.providers.toolchainPythonTest">Test</button></div></div>
                             </div>
                             <p id="toolchainPythonStatus" class="settingsNote assistantConfigurationStatus"></p>
                         </section>
                         <section class="settingsSection">
-                            <h3 class="settingsSectionTitle">FMUs built from their sources</h3>
+                            <h3 class="settingsSectionTitle" data-i18n="settings.providers.fmusBuiltFromTheir">FMUs built from their sources</h3>
                             <div class="settingsCard">
-                                <div class="settingsItem"><div class="settingsItemText"><span class="settingsItemLabel">Builds kept on this computer</span><small id="fmuBuildsKept" class="settingsItemHint">None</small></div><div class="settingsItemControl"><button id="clearFmuBuilds" class="settingsButton" type="button">Clear FMU builds</button></div></div>
+                                <div class="settingsItem"><div class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.providers.buildsKeptOnThis">Builds kept on this computer</span><small id="fmuBuildsKept" class="settingsItemHint" data-i18n="settings.providers.fmuBuildsKept">None</small></div><div class="settingsItemControl"><button id="clearFmuBuilds" class="settingsButton" type="button" data-i18n="settings.providers.clearFmuBuilds">Clear FMU builds</button></div></div>
                             </div>
-                            <p class="settingsNote">An FMU that carries its C sources is built with the C compiler beside the C++ one above. Cleared, each is built again (asking first) when it is next used.</p>
+                            <p class="settingsNote" data-i18n="settings.providers.anFmuThatCarries">An FMU that carries its C sources is built with the C compiler beside the C++ one above. Cleared, each is built again (asking first) when it is next used.</p>
                         </section>
                         <section class="settingsSection" id="fmuLibrarySection">
-                            <h3 class="settingsSectionTitle">FMUs in your library</h3>
+                            <h3 class="settingsSectionTitle" data-i18n="settings.providers.fmusInYourLibrary">FMUs in your library</h3>
                             <div class="settingsCard" id="fmuLibraryList"></div>
-                            <p class="settingsNote" id="fmuLibraryNote">An FMU comes into this library when it is added to a model with Add › FMU…. One no open model uses can be removed; a project that keeps it in its file installs it again when opened.</p>
+                            <p class="settingsNote" id="fmuLibraryNote" data-i18n="settings.providers.fmuLibraryNote">An FMU comes into this library when it is added to a model with Add › FMU…. One no open model uses can be removed; a project that keeps it in its file installs it again when opened.</p>
                         </section>
                         <section class="settingsSection">
-                            <h3 class="settingsSectionTitle">Advanced</h3>
+                            <h3 class="settingsSectionTitle" data-i18n="settings.providers.advanced">Advanced</h3>
                             <div class="settingsCard">
-                                <label class="settingsItem"><span class="settingsItemText"><span class="settingsItemLabel">How C++ code runs</span><small class="settingsItemHint">Isolated is safest; in-process is fastest</small></span>
+                                <label class="settingsItem"><span class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.providers.howCCodeRuns">How C++ code runs</span><small class="settingsItemHint" data-i18n="settings.providers.isolatedIsSafestIn">Isolated is safest; in-process is fastest</small></span>
                                     <select id="providerExecutionMode">
-                                        <option value="">Automatic (recommended)</option>
-                                        <option value="pipeWorker">Isolated process (safest, slowest)</option>
-                                        <option value="sharedMemoryWorker">Shared memory (fast, still isolated)</option>
-                                        <option value="inProcess">In-process (fastest, experimental)</option>
+                                        <option value="" data-i18n="settings.providers.automaticRecommended">Automatic (recommended)</option>
+                                        <option value="pipeWorker" data-i18n="settings.providers.isolatedProcessSafestSlowest">Isolated process (safest, slowest)</option>
+                                        <option value="sharedMemoryWorker" data-i18n="settings.providers.sharedMemoryFastStill">Shared memory (fast, still isolated)</option>
+                                        <option value="inProcess" data-i18n="settings.providers.inProcessFastestExperimental">In-process (fastest, experimental)</option>
                                     </select>
                                 </label>
                             </div>
-                            <p id="providerExecutionModeWarning" class="settingsNote warning" role="alert" hidden>In-process runs a relationship's code inside Konjugate itself, with no isolation: a bug or crash in that code crashes Konjugate, not just the simulation. Choose it only for code you trust.</p>
+                            <p id="providerExecutionModeWarning" class="settingsNote warning" role="alert" hidden data-i18n="settings.providers.providerExecutionModeWarning">In-process runs a relationship's code inside Konjugate itself, with no isolation: a bug or crash in that code crashes Konjugate, not just the simulation. Choose it only for code you trust.</p>
                         </section>
                     </section>
                     <section class="settingsPage" data-settings-page="controllers" role="tabpanel" aria-labelledby="settingsPageTitle" hidden>
-                        <p class="settingsLead">Gamepads, joysticks, MIDI controllers and keys that steer live parameters while a run goes. A binding follows a parameter's symbol, so it works in every model that has it.</p>
+                        <p class="settingsLead" data-i18n="settings.controllers.gamepadsJoysticksMidiControllers">Gamepads, joysticks, MIDI controllers and keys that steer live parameters while a run goes. A binding follows a parameter's symbol, so it works in every model that has it.</p>
                         <!-- The open model's live parameters, each with the controls bound to it: Bind, then move a control; each binding changed in place. -->
                         <section class="settingsSection">
-                            <h3 class="settingsSectionTitle">Bindings</h3>
-                            <div id="controllerParameters" class="settingsCard controllerParameters" aria-label="Live parameters and the controls bound to them"></div>
+                            <h3 class="settingsSectionTitle" data-i18n="settings.controllers.bindings">Bindings</h3>
+                            <div id="controllerParameters" class="settingsCard controllerParameters" aria-label="Live parameters and the controls bound to them" data-i18n-attr="aria-label:settings.controllers.controllerParameters"></div>
                             <p id="controllerBindStatus" class="settingsNote controllerBindStatus" role="status" hidden></p>
                             <details id="controllerOtherBindings" class="settingsDisclosure controllerOtherBindings" hidden>
-                                <summary id="controllerOtherBindingsTitle">Bindings for other models</summary>
-                                <div id="controllerBindingList" class="controllerBindingList" aria-label="Bindings for parameters this model does not have"></div>
+                                <summary id="controllerOtherBindingsTitle" data-i18n="settings.controllers.controllerOtherBindingsTitle">Bindings for other models</summary>
+                                <div id="controllerBindingList" class="controllerBindingList" aria-label="Bindings for parameters this model does not have" data-i18n-attr="aria-label:settings.controllers.controllerBindingList"></div>
                             </details>
                         </section>
                         <!-- What Konjugate sees now: each gamepad or joystick with its axes and buttons moving live, the keyboard, and MIDI. -->
                         <section class="settingsSection">
-                            <h3 class="settingsSectionTitle">Connected controllers</h3>
-                            <div id="controllerDevices" class="settingsCard controllerDevices" aria-label="Connected controllers" aria-live="polite"></div>
+                            <h3 class="settingsSectionTitle" data-i18n="settings.controllers.connectedControllers">Connected controllers</h3>
+                            <div id="controllerDevices" class="settingsCard controllerDevices" aria-label="Connected controllers" aria-live="polite" data-i18n-attr="aria-label:settings.controllers.controllerDevices"></div>
                             <p id="controllersMidiNote" class="settingsNote" hidden></p>
                             <!-- How to get a controller onto the computer and then into Konjugate, for when the list above stays empty. -->
                             <details id="controllerHelp" class="settingsDisclosure controllerHelp">
-                                <summary>Not seeing your controller?</summary>
+                                <summary data-i18n="settings.controllers.notSeeingYourController">Not seeing your controller?</summary>
                                 <div class="settingsDisclosureBody">
                                     <ol class="controllerHelpSteps">
-                                        <li><strong>Connect it to this computer.</strong> Over Bluetooth, put the controller in pairing mode, then choose it in the computer's Bluetooth settings:
+                                        <li><strong data-i18n="settings.controllers.connectItToThis">Connect it to this computer.</strong> Over Bluetooth, put the controller in pairing mode, then choose it in the computer's Bluetooth settings:
                                             <ul>
-                                                <li>PlayStation 4 controller: hold PS and Share until the light bar flashes in quick double blinks.</li>
-                                                <li>PlayStation 5 controller: hold PS and Create until the light around the touchpad flashes.</li>
-                                                <li>Xbox Wireless Controller: turn it on with the Xbox button, then hold the pair button on its top edge until the Xbox button flashes quickly.</li>
-                                                <li>Nintendo Switch Pro Controller: hold the sync button on its top edge until the player lights run back and forth.</li>
+                                                <li data-i18n="settings.controllers.playstation4ControllerHold">PlayStation 4 controller: hold PS and Share until the light bar flashes in quick double blinks.</li>
+                                                <li data-i18n="settings.controllers.playstation5ControllerHold">PlayStation 5 controller: hold PS and Create until the light around the touchpad flashes.</li>
+                                                <li data-i18n="settings.controllers.xboxWirelessControllerTurn">Xbox Wireless Controller: turn it on with the Xbox button, then hold the pair button on its top edge until the Xbox button flashes quickly.</li>
+                                                <li data-i18n="settings.controllers.nintendoSwitchProController">Nintendo Switch Pro Controller: hold the sync button on its top edge until the player lights run back and forth.</li>
                                             </ul>
                                             By cable, many cables only charge: if the computer does not see the controller, try a cable that carries data. A controller paired with a console goes back to it whenever the console is on nearby: turn the console off, or pair the controller again.</li>
-                                        <li><strong>Show it to Konjugate.</strong> Press any of its buttons while this window is in front. As in a browser, Konjugate is shown a controller only once it has been used in its window, so one connected while Konjugate was behind another window waits for a press.</li>
-                                        <li><strong>Still not there?</strong> Turn the controller off and on again, or disconnect it and connect it again. An app that takes over controllers (Steam, or a remapping tool) can keep one from Konjugate: quit it and try again.</li>
+                                        <li data-i18n="settings.controllers.pressAnyOfIts"><strong data-i18n="settings.controllers.showItToKonjugate">Show it to Konjugate.</strong> Press any of its buttons while this window is in front. As in a browser, Konjugate is shown a controller only once it has been used in its window, so one connected while Konjugate was behind another window waits for a press.</li>
+                                        <li data-i18n="settings.controllers.turnTheControllerOff"><strong data-i18n="settings.controllers.stillNotThere">Still not there?</strong> Turn the controller off and on again, or disconnect it and connect it again. An app that takes over controllers (Steam, or a remapping tool) can keep one from Konjugate: quit it and try again.</li>
                                     </ol>
-                                    <div class="settingsItemControl"><button id="controllerOpenBluetooth" class="settingsButton" type="button" hidden>Open Bluetooth settings</button></div>
+                                    <div class="settingsItemControl"><button id="controllerOpenBluetooth" class="settingsButton" type="button" hidden data-i18n="settings.controllers.controllerOpenBluetooth">Open Bluetooth settings</button></div>
                                 </div>
                             </details>
                         </section>
                         <section class="settingsSection">
-                            <h3 class="settingsSectionTitle">Recording</h3>
+                            <h3 class="settingsSectionTitle" data-i18n="settings.controllers.recording">Recording</h3>
                             <div class="settingsCard">
-                                <label class="settingsItem controllerThreshold"><span class="settingsItemText"><span class="settingsItemLabel">Smallest change recorded</span><small class="settingsItemHint">As a share of the parameter's live range</small></span><span class="settingsItemControl"><input id="controllerThreshold" type="number" min="0.01" max="50" step="0.01" aria-label="Smallest change recorded, as a percentage of the live range"><span class="settingsUnit">%</span></span></label>
+                                <label class="settingsItem controllerThreshold"><span class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.controllers.smallestChangeRecorded">Smallest change recorded</span><small class="settingsItemHint" data-i18n="settings.controllers.asAShareOf">As a share of the parameter's live range</small></span><span class="settingsItemControl"><input id="controllerThreshold" type="number" min="0.01" max="50" step="0.01" aria-label="Smallest change recorded, as a percentage of the live range" data-i18n-attr="aria-label:settings.controllers.controllerThreshold"><span class="settingsUnit">%</span></span></label>
                             </div>
-                            <p class="settingsNote">A moving control is recorded when it has moved this much since the value last recorded (or by one step, if that is more), and once more where it comes to rest. Bindings are kept as you make them.</p>
+                            <p class="settingsNote" data-i18n="settings.controllers.aMovingControlIs">A moving control is recorded when it has moved this much since the value last recorded (or by one step, if that is more), and once more where it comes to rest. Bindings are kept as you make them.</p>
                         </section>
                     </section>
                     <section class="settingsPage connectionsPage" data-settings-page="pushService" role="tabpanel" aria-labelledby="settingsPageTitle" hidden>
-                        <p class="settingsLead">Lets a script that reads an instrument send its readings here, for a live twin to follow. Konjugate listens only while it is on. A script that writes a file or publishes to a broker does not need it.</p>
+                        <p class="settingsLead" data-i18n="settings.pushService.letsAScriptThat">Lets a script that reads an instrument send its readings here, for a live twin to follow. Konjugate listens only while it is on. A script that writes a file or publishes to a broker does not need it.</p>
                         <section class="settingsSection">
-                            <h3 class="settingsSectionTitle">Listening</h3>
+                            <h3 class="settingsSectionTitle" data-i18n="settings.pushService.listening">Listening</h3>
                             <div class="settingsCard">
-                                <div class="settingsItem"><div class="settingsItemText"><span class="settingsItemLabel">Push service</span><small id="pushServiceState" class="settingsItemHint" role="status"></small></div><div class="settingsItemControl"><button id="pushServiceToggle" type="button" class="settingsButton primary">Start</button></div></div>
-                                <label class="settingsItem connectionsPort"><span class="settingsItemText"><span class="settingsItemLabel">Port</span><small id="pushServiceGrpcPort" class="settingsItemHint"></small></span><input id="pushServicePort" type="number" min="1" max="65534" step="1" inputmode="numeric"></label>
-                                <label class="settingsItem connectionsNetwork"><span class="settingsItemText"><span class="settingsItemLabel">On the network</span><small class="settingsItemHint">So a script on another computer can send readings, encrypted: HTTPS, secure WebSockets and gRPC over TLS</small></span><input id="pushServiceNetwork" class="settingsSwitch" type="checkbox" role="switch"></label>
+                                <div class="settingsItem"><div class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.pushService.pushService">Push service</span><small id="pushServiceState" class="settingsItemHint" role="status"></small></div><div class="settingsItemControl"><button id="pushServiceToggle" type="button" class="settingsButton primary" data-i18n="settings.pushService.pushServiceToggle">Start</button></div></div>
+                                <label class="settingsItem connectionsPort"><span class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.pushService.port">Port</span><small id="pushServiceGrpcPort" class="settingsItemHint"></small></span><input id="pushServicePort" type="number" min="1" max="65534" step="1" inputmode="numeric"></label>
+                                <label class="settingsItem connectionsNetwork"><span class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.pushService.onTheNetwork">On the network</span><small class="settingsItemHint" data-i18n="settings.pushService.soAScriptOn">So a script on another computer can send readings, encrypted: HTTPS, secure WebSockets and gRPC over TLS</small></span><input id="pushServiceNetwork" class="settingsSwitch" type="checkbox" role="switch"></label>
                                 <div id="pushCertificate" class="settingsItem settingsItemWide connectionsCertificate" hidden>
-                                    <div class="settingsItemText"><span class="settingsItemLabel">Certificate</span><small id="pushCertificateText" class="settingsItemHint"></small></div>
-                                    <div class="settingsItemControl"><button id="pushCertificateSave" class="settingsButton" type="button">Save certificate…</button><button id="pushCertificateChoose" class="settingsButton" type="button">Use my own…</button><button id="pushCertificateKonjugate" class="settingsButton" type="button" hidden>Use Konjugate's own</button></div>
+                                    <div class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.pushService.certificate">Certificate</span><small id="pushCertificateText" class="settingsItemHint"></small></div>
+                                    <div class="settingsItemControl"><button id="pushCertificateSave" class="settingsButton" type="button" data-i18n="settings.pushService.pushCertificateSave">Save certificate…</button><button id="pushCertificateChoose" class="settingsButton" type="button" data-i18n="settings.pushService.pushCertificateChoose">Use my own…</button><button id="pushCertificateKonjugate" class="settingsButton" type="button" hidden data-i18n="settings.pushService.pushCertificateKonjugate">Use Konjugate's own</button></div>
                                 </div>
                             </div>
                             <p id="pushCertificateStatus" class="settingsNote assistantConfigurationStatus" role="status"></p>
-                            <p class="settingsNote">On the network, give each script the certificate to trust, so it knows it is talking to this Konjugate. Nothing is sent in the clear.</p>
+                            <p class="settingsNote" data-i18n="settings.pushService.onTheNetworkGive">On the network, give each script the certificate to trust, so it knows it is talking to this Konjugate. Nothing is sent in the clear.</p>
                             <ul id="pushServiceLog" class="connectionsLog"></ul>
                         </section>
                         <section class="settingsSection">
-                            <h3 class="settingsSectionTitle">Keys</h3>
+                            <h3 class="settingsSectionTitle" data-i18n="settings.pushService.keys">Keys</h3>
                             <div class="settingsCard">
                                 <div id="pushKeys" class="connectionsKeys"></div>
-                                <div class="settingsItem settingsItemWide connectionsAddKey"><div class="settingsItemText"><span class="settingsItemLabel">New key</span><small class="settingsItemHint">One for each rig or script, allowed to send only the signals you name</small></div><div class="settingsItemControl"><input id="pushKeyName" placeholder="Name, e.g. vessel rig" autocomplete="off" aria-label="Name of the new key"><input id="pushKeySignals" placeholder="Signals, e.g. vesselTemperature, heaterPower" autocomplete="off" spellcheck="false" aria-label="Signals the new key may send"><button id="pushKeyAdd" class="settingsButton" type="button">Make key</button></div></div>
+                                <div class="settingsItem settingsItemWide connectionsAddKey"><div class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.pushService.newKey">New key</span><small class="settingsItemHint" data-i18n="settings.pushService.oneForEachRig">One for each rig or script, allowed to send only the signals you name</small></div><div class="settingsItemControl"><input id="pushKeyName" placeholder="Name, e.g. vessel rig" autocomplete="off" aria-label="Name of the new key" data-i18n-attr="placeholder:settings.pushService.pushKeyName;aria-label:settings.pushService.pushKeyNameLabel"><input id="pushKeySignals" placeholder="Signals, e.g. vesselTemperature, heaterPower" autocomplete="off" spellcheck="false" aria-label="Signals the new key may send" data-i18n-attr="placeholder:settings.pushService.pushKeySignals;aria-label:settings.pushService.pushKeySignalsLabel"><button id="pushKeyAdd" class="settingsButton" type="button" data-i18n="settings.pushService.pushKeyAdd">Make key</button></div></div>
                             </div>
-                            <div id="pushKeyMade" class="connectionsKeyMade" hidden><span>Copy it into the script now: it is not shown again.</span><code id="pushKeyMadeValue"></code><button id="pushKeyCopy" class="settingsButton" type="button">Copy</button></div>
+                            <div id="pushKeyMade" class="connectionsKeyMade" hidden><span data-i18n="settings.pushService.copyItIntoThe">Copy it into the script now: it is not shown again.</span><code id="pushKeyMadeValue"></code><button id="pushKeyCopy" class="settingsButton" type="button" data-i18n="common.copy">Copy</button></div>
                             <p id="pushKeyStatus" class="settingsNote assistantConfigurationStatus" role="status"></p>
-                            <p class="settingsNote">A key is shown once, when it is made, and kept only as a hash. Each is revoked on its own.</p>
+                            <p class="settingsNote" data-i18n="settings.pushService.aKeyIsShown">A key is shown once, when it is made, and kept only as a hash. Each is revoked on its own.</p>
                         </section>
                         <section class="settingsSection">
                             <details id="pushExamplesSection" class="settingsDisclosure">
-                                <summary>Example scripts</summary>
+                                <summary data-i18n="settings.pushService.exampleScripts">Example scripts</summary>
                                 <div class="settingsDisclosureBody">
-                                    <div class="settingsItemControl connectionsDemo"><button id="pushSaveDemoScripts" class="settingsButton" type="button">Save the demo scripts…</button><small id="pushSaveDemoStatus" class="settingsItemHint">A simulated rig, to try the service without equipment: run it with the command under Try it.</small></div>
+                                    <div class="settingsItemControl connectionsDemo"><button id="pushSaveDemoScripts" class="settingsButton" type="button" data-i18n="settings.pushService.pushSaveDemoScripts">Save the demo scripts…</button><small id="pushSaveDemoStatus" class="settingsItemHint" data-i18n="settings.pushService.pushSaveDemoStatus">A simulated rig, to try the service without equipment: run it with the command under Try it.</small></div>
                                     <div id="pushExamples" class="connectionsExamples"></div>
                                 </div>
                             </details>
                         </section>
                     </section>
                     <section class="settingsPage" data-settings-page="newProjects" role="tabpanel" aria-labelledby="settingsPageTitle" hidden>
-                        <p class="settingsLead">New projects start with these details. Projects already saved are not changed, and nothing is filled in from your account or computer.</p>
+                        <p class="settingsLead" data-i18n="settings.newProjects.newProjectsStartWith">New projects start with these details. Projects already saved are not changed, and nothing is filled in from your account or computer.</p>
                         <section class="settingsSection">
-                            <h3 class="settingsSectionTitle">Owner and license</h3>
+                            <h3 class="settingsSectionTitle" data-i18n="settings.newProjects.ownerAndLicense">Owner and license</h3>
                             <div id="ownershipDefaultsFieldsHost" class="settingsCard settingsFieldRows"></div>
                             <p id="ownershipDefaultsStatus" class="settingsNote assistantConfigurationStatus" role="status"></p>
                         </section>
@@ -860,7 +868,7 @@
         </form>
     </dialog>
 
-    <nav class="toolstrip" aria-label="Model tools">
+    <nav class="toolstrip" aria-label="Model tools" data-i18n-attr="aria-label:toolstrip.modelTools">
         <!-- Below --tools-compact-width (see .toolButtonLabel in styles.css), these drop their text
              and shrink to icon-only, like .squareTool already is: the core toolstrip's own natural
              width (before a single add-on tool is even installed) otherwise exceeds the app's
@@ -869,70 +877,70 @@
             <!-- In the order a model is worked on: built by hand or from data, then its nodes chosen and placed, edited and organised.
                  What works on the whole model against measurements (its parameters, tuning, a live twin) is at the other end, by Run
                  and the chips that say they are running. -->
-            <div class="toolGroup createToolGroup" role="group" aria-label="Build">
-                <button id="addButton" class="squareTool primaryTool" type="button" aria-label="Add node" data-tooltip="Add node">
+            <div class="toolGroup createToolGroup" role="group" aria-label="Build" data-i18n-attr="aria-label:toolstrip.build">
+                <button id="addButton" class="squareTool primaryTool" type="button" aria-label="Add node" data-tooltip="Add node" data-i18n-attr="aria-label:toolstrip.addButton;data-tooltip:toolstrip.addButton">
                     <svg class="toolSvg" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
                 </button>
-                <button id="componentLibraryButton" class="squareTool" type="button" aria-expanded="false" aria-controls="componentLibraryPanel" aria-label="Component library" data-tooltip="Component library">
+                <button id="componentLibraryButton" class="squareTool" type="button" aria-expanded="false" aria-controls="componentLibraryPanel" aria-label="Component library" data-tooltip="Component library" data-i18n-attr="aria-label:toolstrip.componentLibraryButton;data-tooltip:toolstrip.componentLibraryButton">
                     <svg class="toolSvg" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="9" y="9" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>
                 </button>
             </div>
-            <div class="toolGroup fromDataToolGroup" role="group" aria-label="Build from data">
-                <button id="causalInferenceButton" class="squareTool" type="button" aria-controls="causalInference" aria-label="Causal inference" data-tooltip="Causal inference">
+            <div class="toolGroup fromDataToolGroup" role="group" aria-label="Build from data" data-i18n-attr="aria-label:toolstrip.buildFromData">
+                <button id="causalInferenceButton" class="squareTool" type="button" aria-controls="causalInference" aria-label="Causal inference" data-tooltip="Causal inference" data-i18n-attr="aria-label:toolstrip.causalInferenceButton;data-tooltip:toolstrip.causalInferenceButton">
                     <svg class="toolSvg" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="4" cy="11.5" r="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="12" cy="4.5" r="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5.6 10l4.8-4.2M7.2 5.6l3.3.2-.3 3.3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 </button>
             </div>
-            <div class="toolGroup" role="group" aria-label="History">
-                <button id="undoButton" class="squareTool historyTool" type="button" aria-label="Undo" data-tooltip="Undo" disabled>↶</button>
-                <button id="redoButton" class="squareTool historyTool" type="button" aria-label="Redo" data-tooltip="Redo" disabled>↷</button>
+            <div class="toolGroup" role="group" aria-label="History" data-i18n-attr="aria-label:toolstrip.history">
+                <button id="undoButton" class="squareTool historyTool" type="button" aria-label="Undo" data-tooltip="Undo" disabled data-i18n-attr="aria-label:toolstrip.undoButtonLabel;data-tooltip:toolstrip.undoButtonLabel">↶</button>
+                <button id="redoButton" class="squareTool historyTool" type="button" aria-label="Redo" data-tooltip="Redo" disabled data-i18n-attr="aria-label:toolstrip.redoButtonLabel;data-tooltip:toolstrip.redoButtonLabel">↷</button>
             </div>
-            <div class="toolGroup" role="group" aria-label="Select">
-                <button class="squareTool active" data-tool="select" type="button" aria-label="Select and freely drag" data-tooltip="Select · Free drag">↖</button>
-                <button class="squareTool rectangleSelectTool" data-tool="rectangleSelect" type="button" aria-label="Select nodes in a rectangle" data-tooltip="Rectangle select">▱</button>
-                <button id="multiSelectButton" class="squareTool multiSelectTool" type="button" aria-pressed="false" aria-label="Select several nodes: tap nodes to add or remove them" data-tooltip="Multi-select · Tap to add or remove">
+            <div class="toolGroup" role="group" aria-label="Select" data-i18n-attr="aria-label:toolstrip.select">
+                <button class="squareTool active" data-tool="select" type="button" aria-label="Select and freely drag" data-tooltip="Select · Free drag" data-i18n-attr="aria-label:toolstrip.selectAndFreelyDrag;data-tooltip:toolstrip.selectFreeDrag">↖</button>
+                <button class="squareTool rectangleSelectTool" data-tool="rectangleSelect" type="button" aria-label="Select nodes in a rectangle" data-tooltip="Rectangle select" data-i18n-attr="aria-label:toolstrip.selectNodesInA;data-tooltip:toolstrip.rectangleSelect">▱</button>
+                <button id="multiSelectButton" class="squareTool multiSelectTool" type="button" aria-pressed="false" aria-label="Select several nodes: tap nodes to add or remove them" data-tooltip="Multi-select · Tap to add or remove" data-i18n-attr="aria-label:toolstrip.multiSelectButton;data-tooltip:toolstrip.multiSelectButtonTooltip">
                     <svg class="toolSvg" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="2" y="2" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="6" y="6" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>
                 </button>
             </div>
-            <div class="toolGroup" role="group" aria-label="Transform">
-                <button class="squareTool" data-tool="move" type="button" aria-label="Move along a precise axis" data-tooltip="Move · Precise axis">☩</button>
-                <button class="squareTool" data-tool="rotate" type="button" aria-label="Rotate around a precise axis" data-tooltip="Rotate · Precise axis">⟳</button>
-                <button class="squareTool" data-tool="scale" type="button" aria-label="Scale along a precise axis, or hold Shift to scale all axes together" data-tooltip="Scale · Precise axis · Shift for uniform">⤢</button>
+            <div class="toolGroup" role="group" aria-label="Transform" data-i18n-attr="aria-label:toolstrip.transform">
+                <button class="squareTool" data-tool="move" type="button" aria-label="Move along a precise axis" data-tooltip="Move · Precise axis" data-i18n-attr="aria-label:toolstrip.moveAlongAPrecise;data-tooltip:toolstrip.movePreciseAxis">☩</button>
+                <button class="squareTool" data-tool="rotate" type="button" aria-label="Rotate around a precise axis" data-tooltip="Rotate · Precise axis" data-i18n-attr="aria-label:toolstrip.rotateAroundAPrecise;data-tooltip:toolstrip.rotatePreciseAxis">⟳</button>
+                <button class="squareTool" data-tool="scale" type="button" aria-label="Scale along a precise axis, or hold Shift to scale all axes together" data-tooltip="Scale · Precise axis · Shift for uniform" data-i18n-attr="aria-label:toolstrip.scaleAlongAPrecise;data-tooltip:toolstrip.scalePreciseAxisShift">⤢</button>
             </div>
             <!-- One group on a phone, floating over the canvas while there is something to act on; two on a wider screen. -->
-            <div class="selectionActions" role="group" aria-label="Selection actions">
-                <div class="toolGroup" role="group" aria-label="Edit">
-                    <button id="copySelection" class="squareTool clipboardTool" type="button" aria-label="Copy selected nodes" data-tooltip="Copy selected" disabled>⧉</button>
-                    <button id="pasteSelection" class="squareTool clipboardTool" type="button" aria-label="Paste copied nodes" data-tooltip="Paste" disabled>▣</button>
-                    <button class="squareTool" data-action="delete" type="button" aria-label="Delete selected" data-tooltip="Delete selected" disabled>⌫</button>
+            <div class="selectionActions" role="group" aria-label="Selection actions" data-i18n-attr="aria-label:toolstrip.selectionActions">
+                <div class="toolGroup" role="group" aria-label="Edit" data-i18n-attr="aria-label:common.edit">
+                    <button id="copySelection" class="squareTool clipboardTool" type="button" aria-label="Copy selected nodes" data-tooltip="Copy selected" disabled data-i18n-attr="aria-label:toolstrip.copySelectionLabel;data-tooltip:toolstrip.copySelectionTooltip">⧉</button>
+                    <button id="pasteSelection" class="squareTool clipboardTool" type="button" aria-label="Paste copied nodes" data-tooltip="Paste" disabled data-i18n-attr="aria-label:toolstrip.pasteSelectionLabel;data-tooltip:toolstrip.pasteSelectionTooltip">▣</button>
+                    <button class="squareTool" data-action="delete" type="button" aria-label="Delete selected" data-tooltip="Delete selected" disabled data-i18n-attr="aria-label:toolstrip.deleteSelected;data-tooltip:toolstrip.deleteSelected">⌫</button>
                 </div>
-                <div class="toolGroup" role="group" aria-label="Organise">
-                    <button id="createSubsystem" class="squareTool" type="button" aria-label="Create subsystem from selected nodes" data-tooltip="Create subsystem" disabled>▤</button>
-                    <button id="createEdgeGroup" class="squareTool" type="button" aria-label="Create a relationship group from the selected nodes" data-tooltip="Create relationship group" disabled>⬡</button>
-                    <button id="saveTemplateButton" class="squareTool" type="button" aria-label="Save selected nodes to my component library" data-tooltip="Save to my library" disabled>⊞</button>
+                <div class="toolGroup" role="group" aria-label="Organise" data-i18n-attr="aria-label:toolstrip.organise">
+                    <button id="createSubsystem" class="squareTool" type="button" aria-label="Create subsystem from selected nodes" data-tooltip="Create subsystem" disabled data-i18n-attr="aria-label:toolstrip.createSubsystemLabel;data-tooltip:toolstrip.createSubsystemTooltip">▤</button>
+                    <button id="createEdgeGroup" class="squareTool" type="button" aria-label="Create a relationship group from the selected nodes" data-tooltip="Create relationship group" disabled data-i18n-attr="aria-label:toolstrip.createEdgeGroupLabel;data-tooltip:toolstrip.createEdgeGroupTooltip">⬡</button>
+                    <button id="saveTemplateButton" class="squareTool" type="button" aria-label="Save selected nodes to my component library" data-tooltip="Save to my library" disabled data-i18n-attr="aria-label:toolstrip.saveTemplateButtonLabel;data-tooltip:toolstrip.saveTemplateButtonTooltip">⊞</button>
                 </div>
             </div>
         </div>
         <div class="toolSpacer"></div>
-        <div class="toolGroup modelToolGroup" role="group" aria-label="Model and data">
-            <button id="parametersButton" class="squareTool" type="button" aria-label="Parameters table" data-tooltip="Parameters" aria-expanded="false" aria-controls="parametersPanel"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><rect x="2.2" y="3" width="11.6" height="10" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M2.2 6.3h11.6M2.2 9.6h11.6M6.4 3v10" fill="none" stroke="currentColor" stroke-width="1.1"/></svg></button>
-            <button id="portsButton" class="squareTool" type="button" aria-label="Ports" data-tooltip="Ports" aria-expanded="false" aria-controls="portsPanel"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><rect x="4.6" y="3.2" width="6.8" height="9.6" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M1.2 6h3.4M11.4 10h3.4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><path d="M3.4 4.8 4.6 6 3.4 7.2M13.6 8.8l1.2 1.2-1.2 1.2" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-            <button id="parameterTuningButton" class="squareTool" type="button" aria-controls="parameterTuning" aria-label="Parameter tuning" data-tooltip="Parameter tuning">
+        <div class="toolGroup modelToolGroup" role="group" aria-label="Model and data" data-i18n-attr="aria-label:toolstrip.modelAndData">
+            <button id="parametersButton" class="squareTool" type="button" aria-label="Parameters table" data-tooltip="Parameters" aria-expanded="false" aria-controls="parametersPanel" data-i18n-attr="aria-label:toolstrip.parametersButton;data-tooltip:toolstrip.parametersButtonTooltip"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><rect x="2.2" y="3" width="11.6" height="10" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M2.2 6.3h11.6M2.2 9.6h11.6M6.4 3v10" fill="none" stroke="currentColor" stroke-width="1.1"/></svg></button>
+            <button id="portsButton" class="squareTool" type="button" aria-label="Ports" data-tooltip="Ports" aria-expanded="false" aria-controls="portsPanel" data-i18n-attr="aria-label:toolstrip.portsButton;data-tooltip:toolstrip.portsButton"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><rect x="4.6" y="3.2" width="6.8" height="9.6" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M1.2 6h3.4M11.4 10h3.4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><path d="M3.4 4.8 4.6 6 3.4 7.2M13.6 8.8l1.2 1.2-1.2 1.2" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            <button id="parameterTuningButton" class="squareTool" type="button" aria-controls="parameterTuning" aria-label="Parameter tuning" data-tooltip="Parameter tuning" data-i18n-attr="aria-label:toolstrip.parameterTuningButton;data-tooltip:toolstrip.parameterTuningButton">
                 <svg class="toolSvg" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 5h3m3 0h5M2.5 11h6m3 0h2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><circle cx="7" cy="5" r="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="10" cy="11" r="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>
             </button>
-            <button id="liveTwinButton" class="squareTool" type="button" aria-label="Live twin: keep this model in step with a real system's readings" data-tooltip="Live twin" hidden>
+            <button id="liveTwinButton" class="squareTool" type="button" aria-label="Live twin: keep this model in step with a real system's readings" data-tooltip="Live twin" hidden data-i18n-attr="aria-label:toolstrip.liveTwinButton;data-tooltip:toolstrip.liveTwinButtonTooltip">
                 <svg class="toolSvg" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 8.5h3l1.5-4 2.5 8 2-6 1 2h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
         </div>
-        <button id="liveTwinChip" class="simulationReadout tuningChip liveTwinChip" type="button" hidden title="A live twin is running: open it"><i></i><span id="liveTwinChipText">Live twin</span></button>
-        <button id="pushServiceChip" class="simulationReadout tuningChip pushServiceChip" type="button" hidden title="The push service is listening: open Settings › Push service"><i></i><span id="pushServiceChipText">Listening</span></button>
-        <button id="parameterTuningChip" class="simulationReadout tuningChip" type="button" hidden title="Parameter tuning is running: open it"><i></i><span id="parameterTuningChipText">Tuning</span></button>
-        <button id="validationSummary" class="simulationReadout" type="button" aria-expanded="false" aria-controls="validationPanel"><i></i><span id="statusText">Model ready</span></button>
-        <div class="labelControls" aria-label="Label detail">
-            <span>Details</span>
-            <button id="nodeLabelsButton" data-detail="nodes" type="button" title="Node labels: compact">Nodes<i class="detailMode" aria-hidden="true"></i></button>
-            <button id="edgeLabelsButton" data-detail="edges" type="button" title="Relationship labels: compact">Relationships<i class="detailMode" aria-hidden="true"></i></button>
+        <button id="liveTwinChip" class="simulationReadout tuningChip liveTwinChip" type="button" hidden title="A live twin is running: open it" data-i18n-attr="title:toolstrip.liveTwinChip"><i></i><span id="liveTwinChipText" data-i18n="toolstrip.liveTwinChipText">Live twin</span></button>
+        <button id="pushServiceChip" class="simulationReadout tuningChip pushServiceChip" type="button" hidden title="The push service is listening: open Settings › Push service" data-i18n-attr="title:toolstrip.pushServiceChip"><i></i><span id="pushServiceChipText" data-i18n="toolstrip.pushServiceChipText">Listening</span></button>
+        <button id="parameterTuningChip" class="simulationReadout tuningChip" type="button" hidden title="Parameter tuning is running: open it" data-i18n-attr="title:toolstrip.parameterTuningChip"><i></i><span id="parameterTuningChipText" data-i18n="toolstrip.parameterTuningChipText">Tuning</span></button>
+        <button id="validationSummary" class="simulationReadout" type="button" aria-expanded="false" aria-controls="validationPanel"><i></i><span id="statusText" data-i18n="toolstrip.statusText">Model ready</span></button>
+        <div class="labelControls" aria-label="Label detail" data-i18n-attr="aria-label:toolstrip.labelDetail">
+            <span data-i18n="toolstrip.details">Details</span>
+            <button id="nodeLabelsButton" data-detail="nodes" type="button" title="Node labels: compact" data-i18n="toolstrip.nodeLabelsButton" data-i18n-attr="title:toolstrip.nodeLabelsButtonTitle">Nodes<i class="detailMode" aria-hidden="true"></i></button>
+            <button id="edgeLabelsButton" data-detail="edges" type="button" title="Relationship labels: compact" data-i18n="toolstrip.edgeLabelsButton" data-i18n-attr="title:toolstrip.edgeLabelsButtonTitle">Relationships<i class="detailMode" aria-hidden="true"></i></button>
         </div>
-        <button id="runButton" class="runButton" type="button" title="A simulation engine is not configured" disabled><span>▶</span> Run</button>
+        <button id="runButton" class="runButton" type="button" title="A simulation engine is not configured" disabled data-i18n="toolstrip.runButton" data-i18n-attr="title:toolstrip.runButtonTitle"><span>▶</span> Run</button>
     </nav>
 
     <!-- A rail down the left edge for what is installed beside the core tools: the Extensions button
@@ -1853,11 +1861,12 @@
 
         <div id="emptyCanvasState" class="emptyCanvasState" hidden>
             <section aria-labelledby="emptyCanvasTitle">
-                <button id="emptyCanvasClose" class="emptyCanvasClose" type="button" aria-label="Remind me later" title="Remind me later">×</button>
-                <strong id="emptyCanvasTitle">Nothing here yet</strong>
-                <p>Build your first model step by step, or open a finished one and run it.</p>
-                <div><button id="emptyCanvasTutorial" class="primary" type="button">Start the 3-minute tutorial</button><button id="emptyCanvasExample" type="button">Open an example</button></div>
-                <div class="emptyCanvasLater"><button id="emptyCanvasLater" type="button" title="Hide it until Konjugate is next opened">Remind me later</button><button id="emptyCanvasDismiss" type="button" title="Never show this again in this browser">Dismiss</button></div>
+                <button id="emptyCanvasClose" class="emptyCanvasClose" type="button" aria-label="Remind me later" title="Remind me later" data-i18n-attr="aria-label:firstSteps.emptyCanvasLater;title:firstSteps.emptyCanvasLater">×</button>
+                <strong id="emptyCanvasTitle" data-i18n="firstSteps.emptyCanvasTitle">Nothing here yet</strong>
+                <p data-i18n="firstSteps.buildYourFirstModel">Build your first model step by step, or open a finished one and run it.</p>
+                <div><button id="emptyCanvasTutorial" class="primary" type="button" data-i18n="firstSteps.emptyCanvasTutorial">Start the 3-minute tutorial</button><button id="emptyCanvasExample" type="button" data-i18n="firstSteps.emptyCanvasExample">Open an example</button></div>
+                <div id="emptyCanvasLanguage" class="emptyCanvasLanguage"></div>
+                <div class="emptyCanvasLater"><button id="emptyCanvasLater" type="button" title="Hide it until Konjugate is next opened" data-i18n="firstSteps.emptyCanvasLater" data-i18n-attr="title:firstSteps.emptyCanvasLaterTitle">Remind me later</button><button id="emptyCanvasDismiss" type="button" title="Never show this again in this browser" data-i18n="firstSteps.emptyCanvasDismiss" data-i18n-attr="title:firstSteps.emptyCanvasDismissTitle">Dismiss</button></div>
             </section>
         </div>
         <div id="restoredNotice" class="restoredNotice" role="status" hidden>

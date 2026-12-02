@@ -1,5 +1,8 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
+// First, so the window's language is set before anything below builds text (docs/proposals/i18n.md).
+import { createLanguagePicker } from '../renderer/startLanguage.mjs';
+import { t } from '../i18n.mjs';
 import { convertLatexToMarkup } from '../../node_modules/mathlive/mathlive.min.mjs';
 import { guideKindSuffix } from './guideKind.mjs';
 import { describeCheckedAt, describeUpdateStatus } from '../updatePanel.mjs';
@@ -19,7 +22,7 @@ function renderCard(card, { opened = false } = {}) {
         : '<div class="cardThumbPlaceholder"></div>';
     const linkAttribute = card.videoId ? `data-episode-link data-video-id="${escapeHtml(card.videoId)}"` : 'data-external-link';
     return `<a class="card${opened ? ' cardOpened' : ''}" href="${escapeHtml(card.url)}" ${linkAttribute}>
-        <div class="cardThumb">${thumbnail}${opened ? '<span class="cardOpenedMark">Opened</span>' : ''}</div>
+        <div class="cardThumb">${thumbnail}${opened ? `<span class="cardOpenedMark">${escapeHtml(t('welcome.opened'))}</span>` : ''}</div>
         <div class="cardTitle">${escapeHtml(card.title)}</div>
     </a>`;
 }
@@ -33,16 +36,18 @@ function renderCard(card, { opened = false } = {}) {
 // Every change re-renders the whole page in the order welcomeSectionOrder gives, and the page keeps its
 // scroll position, so nothing that arrives late can jump the page or undo what the person just did.
 let welcome = null;
+// The language picker in the heading: one, kept across re-renders so a choice and its Restart now stay.
+const welcomeLanguagePicker = createLanguagePicker(document, { id: 'welcomeLanguagePicker', compact: true });
 
 function renderRecommendedAddons(entries, status) {
     const items = entries.map((entry) => `<li><strong>${escapeHtml(entry.title || entry.prefix)}</strong><span>${escapeHtml(entry.description || '')}</span></li>`).join('');
     const installed = status.phase === 'installed';
     return `<div class="recommendedAddons">
-        <h2>Recommended for you</h2>
-        <p>These aren't installed yet, and add real functionality most projects end up wanting.</p>
+        <h2>${escapeHtml(t('welcome.recommended.title'))}</h2>
+        <p>${escapeHtml(t('welcome.recommended.text'))}</p>
         <ul class="recommendedAddonsList">${items}</ul>
-        ${installed ? '' : `<button id="installRecommendedAddons" type="button" ${status.phase === 'installing' ? 'disabled' : ''}>${status.phase === 'installing' ? 'Installing…' : 'Install recommended'}</button>`}
-        <p id="recommendedAddonsStatus" class="recommendedAddonsStatus" ${status.phase === 'idle' || status.phase === 'installing' ? 'hidden' : ''}>${escapeHtml(status.text ?? '')}${installed ? ' <button type="button" id="restartKonjugate">Restart Konjugate</button>' : ''}</p>
+        ${installed ? '' : `<button id="installRecommendedAddons" type="button" ${status.phase === 'installing' ? 'disabled' : ''}>${escapeHtml(status.phase === 'installing' ? t('welcome.recommended.installing') : t('welcome.recommended.install'))}</button>`}
+        <p id="recommendedAddonsStatus" class="recommendedAddonsStatus" ${status.phase === 'idle' || status.phase === 'installing' ? 'hidden' : ''}>${escapeHtml(status.text ?? '')}${installed ? ` <button type="button" id="restartKonjugate">${escapeHtml(t('welcome.recommended.restart'))}</button>` : ''}</p>
     </div>`;
 }
 
@@ -51,19 +56,19 @@ function renderRecommendedAddons(entries, status) {
 function renderWhatsNew(whatsNew) {
     if (!whatsNew.highlights.length) {
         return `<section class="whatsNew whatsNewCompact">
-            <span><strong>What's new in ${escapeHtml(whatsNew.version)}</strong> · updated from ${escapeHtml(whatsNew.previous)}</span>
-            <a href="${escapeHtml(whatsNew.url)}" data-external-link>Read the release notes</a>
+            <span><strong>${escapeHtml(t('welcome.whatsNew.title', { version: whatsNew.version }))}</strong> · ${escapeHtml(t('welcome.whatsNew.updatedFromShort', { previous: whatsNew.previous }))}</span>
+            <a href="${escapeHtml(whatsNew.url)}" data-external-link>${escapeHtml(t('welcome.whatsNew.readNotes'))}</a>
         </section>`;
     }
     return `<section class="whatsNew">
-        <h2>What's new in ${escapeHtml(whatsNew.version)}</h2>
-        <p class="whatsNewFrom">Updated from ${escapeHtml(whatsNew.previous)}.</p>
+        <h2>${escapeHtml(t('welcome.whatsNew.title', { version: whatsNew.version }))}</h2>
+        <p class="whatsNewFrom">${escapeHtml(t('welcome.whatsNew.updatedFrom', { previous: whatsNew.previous }))}</p>
         <ul>${whatsNew.highlights.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul>
-        <p><a href="${escapeHtml(whatsNew.url)}" data-external-link>Read the full release notes</a></p>
+        <p><a href="${escapeHtml(whatsNew.url)}" data-external-link>${escapeHtml(t('welcome.whatsNew.readFullNotes'))}</a></p>
     </section>`;
 }
 
-const highlightActionLabel = { video: 'Watch', sponsored: 'Learn more', announcement: 'Read more' };
+const highlightActionKey = { video: 'welcome.highlight.watch', sponsored: 'welcome.highlight.learnMore', announcement: 'welcome.highlight.readMore' };
 
 // The picture and the title both open the item, like the button, so the whole card reads as one link; the picture
 // is the item's own image if it has one, else (for a video) the video's thumbnail.
@@ -71,7 +76,7 @@ function renderHighlight(item) {
     const source = item.imageUrl ?? item.thumbnailUrl;
     const open = `data-highlight-open="${escapeHtml(item.id)}"`;
     const image = source ? `<button type="button" class="highlightMedia" ${open} tabindex="-1" aria-hidden="true"><img class="highlightImage" src="${escapeHtml(source)}" alt=""></button>` : '';
-    const action = item.kind === 'video' && item.playlist ? 'Watch playlist' : (highlightActionLabel[item.kind] ?? 'Learn more');
+    const action = t(item.kind === 'video' && item.playlist ? 'welcome.highlight.watchPlaylist' : (highlightActionKey[item.kind] ?? 'welcome.highlight.learnMore'));
     return `<section class="highlight highlight-${escapeHtml(item.kind)}${source ? ' highlightWithImage' : ''}">
         ${image}
         <div class="highlightBody">
@@ -88,16 +93,16 @@ function renderHighlight(item) {
 function renderLearn() {
     const { suggested, total, completed } = welcome.learn;
     const cards = suggested.map((tutorial) => `<div class="tutorialCard">
-            <div class="tutorialCardArea">${escapeHtml(tutorial.areaTitle)} · ${escapeHtml(String(tutorial.minutes))} min</div>
+            <div class="tutorialCardArea">${escapeHtml(tutorial.areaTitle)} · ${escapeHtml(t('welcome.learn.minutes', { minutes: tutorial.minutes }))}</div>
             <strong>${escapeHtml(tutorial.title)}</strong>
             <p>${escapeHtml(tutorial.summary)}</p>
-            <button type="button" data-start-tutorial="${escapeHtml(tutorial.id)}">Start</button>
+            <button type="button" data-start-tutorial="${escapeHtml(tutorial.id)}">${escapeHtml(t('welcome.learn.start'))}</button>
         </div>`).join('');
-    const progress = completed ? `${completed} of ${total} done · ` : '';
-    return `<h2>Learn by doing</h2>
-        <p class="sectionIntro">Short tutorials that run inside Konjugate: you build the model yourself, step by step, and can skip any step.</p>
-        ${cards ? `<div class="tutorialCards">${cards}</div>` : '<p class="sectionIntro">You have done every tutorial. They are all still there to take again.</p>'}
-        <p class="onRampMore">${progress}<button type="button" class="linkButton" data-open-tutorials>See all ${escapeHtml(String(total))} tutorials</button></p>`;
+    const progress = completed ? `${escapeHtml(t('welcome.learn.progress', { completed, total }))} · ` : '';
+    return `<h2>${escapeHtml(t('welcome.learn.title'))}</h2>
+        <p class="sectionIntro">${escapeHtml(t('welcome.learn.intro'))}</p>
+        ${cards ? `<div class="tutorialCards">${cards}</div>` : `<p class="sectionIntro">${escapeHtml(t('welcome.learn.allDone'))}</p>`}
+        <p class="onRampMore">${progress}<button type="button" class="linkButton" data-open-tutorials>${escapeHtml(t('welcome.learn.seeAll', { total }))}</button></p>`;
 }
 
 // Watch: every video, newest first, the highlighted one aside; the On-Ramp series is one card for its playlist.
@@ -106,33 +111,33 @@ function renderWatch() {
     const opened = new Set(welcome.openedEpisodes);
     const cards = shown.map((video) => (video.playlist ? renderCard({ ...video, videoId: undefined }) : renderCard(video, { opened: opened.has(video.videoId) }))).join('');
     const extras = [
-        hidden ? `<button type="button" class="linkButton" data-show-all>Show all (${hidden} more)</button>` : '',
-        `<a href="${escapeHtml(welcomeLinks.youtubeChannel)}" data-external-link>More on YouTube</a>`
+        hidden ? `<button type="button" class="linkButton" data-show-all>${escapeHtml(t('welcome.watch.showAll', { hidden }))}</button>` : '',
+        `<a href="${escapeHtml(welcomeLinks.youtubeChannel)}" data-external-link>${escapeHtml(t('welcome.watch.moreOnYouTube'))}</a>`
     ].filter(Boolean).join(' · ');
-    return `<h2>Watch</h2>
+    return `<h2>${escapeHtml(t('welcome.watch.title'))}</h2>
         <div class="cardGrid">${cards}</div>
         <p class="onRampMore">${extras}</p>`;
 }
 
 function renderCommunity() {
-    return `<h2>Community &amp; help</h2>
+    return `<h2>${escapeHtml(t('welcome.community.title'))}</h2>
         <div class="communityRow">
-            <a class="communityLink communityWhatsapp" href="${welcomeLinks.whatsapp}" data-external-link><svg aria-hidden="true" class="communityIcon" focusable="false" viewBox="0 0 24 24"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z" fill="currentColor"></path></svg>Join us on WhatsApp</a>
-            <a class="communityLink" href="${welcomeLinks.documentation}" data-external-link>Documentation</a>
-            <button type="button" class="communityLink" data-help-feedback>Help &amp; feedback</button>
+            <a class="communityLink communityWhatsapp" href="${welcomeLinks.whatsapp}" data-external-link><svg aria-hidden="true" class="communityIcon" focusable="false" viewBox="0 0 24 24"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z" fill="currentColor"></path></svg>${escapeHtml(t('welcome.community.whatsapp'))}</a>
+            <a class="communityLink" href="${welcomeLinks.documentation}" data-external-link>${escapeHtml(t('welcome.community.documentation'))}</a>
+            <button type="button" class="communityLink" data-help-feedback>${escapeHtml(t('welcome.community.helpFeedback'))}</button>
         </div>
-        <p class="communityNote">Report a problem on GitHub or by email, with your Konjugate version and system already filled in. Nothing is sent until you send it yourself.</p>`;
+        <p class="communityNote">${escapeHtml(t('welcome.community.note'))}</p>`;
 }
 
 const sectionRenderers = {
-    heading: () => `<h1>Welcome to Konjugate v${escapeHtml(welcome.version)}</h1>`,
+    heading: () => `<div class="welcomeHeading"><h1>${escapeHtml(t('welcome.heading', { version: welcome.version }))}</h1><span id="welcomeLanguage"></span></div>`,
     status: () => '<section id="updatesSection" class="updatesSection" aria-live="polite" hidden></section>',
     recommended: () => renderRecommendedAddons(welcome.recommendedAddons, welcome.recommendedStatus),
     whatsNew: () => renderWhatsNew(welcome.whatsNew),
     highlight: () => renderHighlight(welcome.highlight),
     learn: renderLearn,
     watch: renderWatch,
-    blog: () => `<h2>Recent from the blog</h2><div class="cardGrid">${welcome.posts.map((post) => renderCard(post)).join('')}</div>`,
+    blog: () => `<h2>${escapeHtml(t('welcome.blog.title'))}</h2><div class="cardGrid">${welcome.posts.map((post) => renderCard(post)).join('')}</div>`,
     community: renderCommunity,
     footer: () => `<footer class="welcomeFooter">${renderMarkdown(welcome.markdown)}</footer>`
 };
@@ -146,6 +151,7 @@ function renderWelcome({ resetScroll = false } = {}) {
     });
     content.innerHTML = order.map((section) => sectionRenderers[section]()).join('');
     content.scrollTop = resetScroll ? 0 : scroll;
+    content.querySelector('#welcomeLanguage')?.replaceWith(welcomeLanguagePicker.element);
     wireWelcome();
     renderUpdatesSection();
 }
@@ -179,9 +185,9 @@ function wireWelcome() {
         renderWelcome();
         try {
             const results = await window.exampleGuide.installRecommendedAddons(welcome.recommendedAddons);
-            welcome.recommendedStatus = { phase: 'installed', text: `Installed ${results.map((result) => `${result.packageId} ${result.version}`).join(', ')}.` };
+            welcome.recommendedStatus = { phase: 'installed', text: t('welcome.recommended.installed', { packages: results.map((result) => `${result.packageId} ${result.version}`).join(', ') }) };
         } catch (error) {
-            welcome.recommendedStatus = { phase: 'failed', text: `Installation failed: ${error.message}` };
+            welcome.recommendedStatus = { phase: 'failed', text: t('welcome.recommended.failed', { message: error.message }) };
         }
         renderWelcome();
     });
@@ -208,7 +214,7 @@ function renderUpdatesSection() {
     container.classList.toggle('updatesCompact', model.compact);
     const checked = describeCheckedAt(updateStatus.checkedAt, Date.now());
     const checkButton = model.canCheck
-        ? `<button type="button" class="updatesSecondary" data-check ${checkingForUpdate ? 'disabled' : ''}>${checkingForUpdate ? 'Checking…' : 'Check for updates'}</button>` : '';
+        ? `<button type="button" class="updatesSecondary" data-check ${checkingForUpdate ? 'disabled' : ''}>${escapeHtml(checkingForUpdate ? t('welcome.updates.checking') : t('welcome.updates.check'))}</button>` : '';
     const links = model.links.map((link) => `<a href="${escapeHtml(link.url)}" data-update-link>${escapeHtml(link.label)}</a>`).join(' · ');
     if (model.compact) {
         container.innerHTML = `<div class="updatesLine"><span>${escapeHtml(model.headline)}</span>${checkButton}<span class="updatesMeta">${links}${checked ? ` · ${escapeHtml(checked)}` : ''}</span></div>`;
@@ -228,7 +234,7 @@ function renderUpdatesSection() {
         if (action.kind === 'link') {
             window.exampleGuide.openExternal(action.url);
         } else if (action.kind === 'copy') {
-            button.textContent = await window.appUpdate.copyCommand() ? 'Copied' : 'Copy failed';
+            button.textContent = await window.appUpdate.copyCommand() ? t('welcome.updates.copied') : t('welcome.updates.copyFailed');
             setTimeout(renderUpdatesSection, 1500);
         } else if (action.kind === 'skip') {
             updateStatus = (await window.appUpdate.skip(action.version)) ?? updateStatus;

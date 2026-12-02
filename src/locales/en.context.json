@@ -1,4 +1,14 @@
 {
     "numberField.notANumber": "Shown beside a number field when what was typed or pasted cannot be read as a number. Keep both examples, 1.5 and 1,5, exactly: fields accept a dot or a comma in every language.",
-    "numberField.secondSeparator": "Shown when a comma is typed into a number that already has a decimal point (or the reverse). Keep both examples exactly."
+    "numberField.secondSeparator": "Shown when a comma is typed into a number that already has a decimal point (or the reverse). Keep both examples exactly.",
+    "settings.assistant.signInInstead": "A link inside the sentence: \"No key? You can [sign in instead].\" The sentence around it is translated in stage 2.",
+    "language.system": "The picker's first choice: follow the computer's language. {language} is that language as the picker names it, such as German (Deutsch).",
+    "language.browser": "The web edition's form of language.system: follow the browser's language.",
+    "frame.settingsButtonTooltip": "⌘, is the keyboard shortcut; keep it as it is.",
+    "dialog.fmuBuild.exportedBy": "Joined to dialog.fmuBuild.fromBuildDescription or fromSourceFiles, then withRecipe, then a full stop.",
+    "dialog.fmuBuild.withRecipe": "Joined after dialog.fmuBuild.exportedBy; {recipe} is a recipe's name such as cmake.",
+    "toolstrip.runButtonTitle": "Tooltip of the Run button while no engine is found.",
+    "welcome.learn.minutes": "How long a tutorial takes, in minutes, on its card.",
+    "language.unreviewed": "A small label set low beside a language in the picker whose translation no person has yet checked. Lower case; keep it to one short word.",
+    "language.current": "The picker button's name for a screen reader. {language} is the picker's name for the language, such as German (Deutsch)."
 }

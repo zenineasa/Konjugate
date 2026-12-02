@@ -15,6 +15,8 @@
 // done, its card offers Next and stays until Next is pressed, even when the steps after it are done already. Its skip does it and moves
 // on, as any skip does.
 
+import { t } from '../i18n.mjs';
+
 const counted = (step) => step.id !== 'welcome' && step.id !== 'finish';
 
 // What the card says above a step's title: nothing on the welcome or the closing card (unless the closing card is a bonus step, as the
@@ -22,9 +24,9 @@ const counted = (step) => step.id !== 'welcome' && step.id !== 'finish';
 export function stepLabel(index, steps) {
     const step = steps[index];
     if (!step || step.id === 'welcome') return '';
-    if (step.bonus) return 'Bonus step';
+    if (step.bonus) return t('tour.bonusStep');
     if (step.id === 'finish') return '';
-    return `Step ${index} of ${steps.filter(counted).length}`;
+    return t('tour.stepOf', { index, total: steps.filter(counted).length });
 }
 
 // The text a step shows in an edition (a closing card may end with a sentence about the desktop app's extras).

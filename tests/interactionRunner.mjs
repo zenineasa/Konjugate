@@ -868,9 +868,11 @@ export async function runInteractionTests(driver) {
             suggested: [...document.querySelectorAll('[data-start-tutorial]')].map((button) => button.dataset.startTutorial),
             dismiss: document.querySelectorAll('[data-highlight-dismiss], .highlightDismiss').length,
             tour: document.querySelectorAll('[data-start-tour]').length,
+            languages: [...(document.querySelector('.welcomeHeading #welcomeLanguagePicker')?.closest('.languagePicker').querySelectorAll('[role="option"]') ?? [])].map((option) => option.dataset.code),
             onRampCard: [...document.querySelectorAll('.cardTitle')].some((title) => /^Konjugate On-Ramp: the \\d+-episode video series$/.test(title.textContent))
         })`);
         assert.ok(page.headings.includes('Learn by doing') && page.headings.includes('Watch'), `The sections are there: ${page.headings.join(', ')}.`);
+        assert.deepEqual(page.languages, ['', 'en', 'de'], 'The heading did not offer every language.');
         assert.ok(!page.headings.some((heading) => /On-Ramp/.test(heading)), 'The On-Ramp is no longer a section of its own.');
         assert.equal(page.onRampCard, true, 'The On-Ramp is one card under Watch.');
         assert.equal(page.dismiss, 0, 'Nothing on the page can be dismissed.');
@@ -2218,6 +2220,47 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('#extensionsTitleButton').click()`);
         await waitFor(window, `document.querySelector('#extensionsDialog').open && !document.querySelector('#settingsDialog').open`, 'The titlebar\'s Extensions button did not open the Explorer.');
         await evaluate(window, `document.querySelector('#extensionsDialog').close()`);
+    });
+
+    // docs/proposals/i18n.md, "Reviewed and unreviewed languages": Settings › General picks the app's language, from the next start,
+    // among every language, each named in English and in itself, one no person has yet checked marked unreviewed. Nothing here
+    // restarts the app: a pick is undone before the test ends.
+    await run('Settings › General picks the language from every language, marking one not yet checked by a person as unreviewed', async () => {
+        const picker = `document.querySelector('#settingsLanguageControl .languagePicker')`;
+        const options = () => evaluate(window, `[...${picker}.querySelectorAll('[role="option"]')].map((option) => [option.dataset.code, option.querySelector('.languageName').textContent, option.querySelector('.languageUnreviewed')?.textContent ?? null])`);
+        const pick = async (code) => {
+            await evaluate(window, `document.querySelector('#settingsLanguage').click()`);
+            await waitFor(window, `!${picker}.querySelector('[role="listbox"]').hidden`, 'The language list did not open.');
+            await evaluate(window, `${picker}.querySelector('[role="option"][data-code=${JSON.stringify(code)}]').click()`);
+            await waitFor(window, `${picker}.querySelector('[role="listbox"]').hidden`, 'The language list did not close on a pick.');
+        };
+        await evaluate(window, `document.querySelector('#settingsButton').click()`);
+        await waitFor(window, `document.querySelector('#settingsDialog').open`, 'Settings did not open.');
+        await evaluate(window, `document.querySelector('[data-settings-target="general"]').click()`);
+        await waitFor(window, `!document.querySelector('[data-settings-page="general"]').hidden`, 'General did not open.');
+        assert.equal(await isRenderedVisible(window, '#settingsLanguage'), true, 'General did not show the language.');
+        assert.equal(await evaluate(window, `document.querySelector('#settingsLanguage').textContent`), `${driver.kind === 'electron' ? 'System' : 'Browser'} language (English)`);
+        assert.deepEqual(await options(), [['', `${driver.kind === 'electron' ? 'System' : 'Browser'} language (English)`, null], ['en', 'English', null], ['de', 'German (Deutsch)', 'unreviewed']]);
+        assert.equal(await evaluate(window, `${picker}.querySelector('[data-code="de"] sub.languageUnreviewed') !== null`), true, 'German\'s mark was not set low beside it.');
+
+        // A pick waits for a restart, and says so; picking the language in use again takes the offer back.
+        await pick('de');
+        await waitFor(window, `!document.querySelector('#settingsLanguageControl .languageRestart').hidden`, 'Picking German did not offer Restart now.');
+        assert.equal(await evaluate(window, `document.querySelector('#settingsLanguageControl .languagePickerNote').textContent`), 'German (Deutsch) once Konjugate restarts.');
+        assert.equal(await evaluate(window, `document.querySelector('#settingsLanguage .languageUnreviewed')?.textContent`), 'unreviewed', 'The button did not carry German\'s mark.');
+        assert.equal(await evaluate(window, `document.querySelector('#settingsLanguage').getAttribute('aria-label')`), 'Language: German (Deutsch), unreviewed');
+
+        // By keyboard: the list opens on Down, Escape closes it without leaving Settings, Enter picks.
+        await evaluate(window, `(() => { const button = document.querySelector('#settingsLanguage'); button.focus(); button.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); })()`);
+        await waitFor(window, `!${picker}.querySelector('[role="listbox"]').hidden && document.activeElement === ${picker}.querySelector('[role="listbox"]')`, 'Down did not open the list.');
+        await evaluate(window, `${picker}.querySelector('[role="listbox"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+        await waitFor(window, `${picker}.querySelector('[role="listbox"]').hidden && document.querySelector('#settingsDialog').open`, 'Escape did not close only the list.');
+        await evaluate(window, `document.querySelector('#settingsLanguage').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))`);
+        await evaluate(window, `(() => { const list = ${picker}.querySelector('[role="listbox"]'); for (const key of ['Home', 'Enter']) list.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })); })()`);
+        await waitFor(window, `document.querySelector('#settingsLanguageControl .languageRestart').hidden`, 'Going back to the language in use still offered a restart.');
+        assert.equal(await evaluate(window, `${picker}.querySelector('[aria-selected="true"]').dataset.code`), '');
+        await evaluate(window, `document.querySelector('#settingsClose').click()`);
+        await waitFor(window, `!document.querySelector('#settingsDialog').open`, 'Settings did not close.');
     });
 
     await run('an update to an installed extension is shown on both Extensions buttons, the rail\'s and the titlebar\'s, and goes when there is none', async () => {
@@ -14464,8 +14507,11 @@ class Heater(Node):
 
         // The whole way, by the Add menu and the "Fill this in for me" buttons.
         await start();
+        // The first card is where a first launch meets the app's words, so it offers the language (docs/proposals/i18n.md); only it does.
+        assert.equal(await isRenderedVisible(window, '.tourFloating .tourExtra .languagePicker .languageButton'), true, 'The first card did not offer the language.');
         await press('.tourFloating .tourPrimary');
         await waitForStep('addNode');
+        assert.equal(await isRenderedVisible(window, '.tourFloating .tourExtra'), false, 'A later card offered the language.');
         await press('#addButton');
         await press('[data-add-kind="node"]');
         await waitForStep('firstNode');

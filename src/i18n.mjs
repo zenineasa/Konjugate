@@ -13,9 +13,10 @@
 
 import english from './locales/en.json' with { type: 'json' };
 import languageList from './locales/languages.json' with { type: 'json' };
+import { createMd5 } from './md5.mjs';
 
 // The languages the app has, in the order the picker lists them: { code, name (in itself), englishName, reviewed }. A
-// language not yet reviewed ships but is not offered by the picker; a reviewer reaches it on purpose (docs/translating.md).
+// language not yet reviewed (translated by an agent, not yet checked by a person) is offered too, labelled unreviewed.
 export const languages = Object.freeze(languageList.languages.map((language) => Object.freeze({ ...language })));
 export const sourceLanguage = 'en';
 
@@ -40,6 +41,57 @@ export function t(key, values = {}) {
     const source = english[key];
     if (typeof source === 'string') return formatParsed(parsedFor(sourceLanguage, key, source), values, sourceLanguage);
     return key;
+}
+
+// A language's catalog, and what of it its reviewer has signed off (<code>.sources.json: for each key, the fingerprint of the
+// English it was reviewed against). The same dynamic import serves Node, Electron's windows and the web edition.
+export async function loadCatalog(code) {
+    if (code === sourceLanguage) return { messages: english, sources: {} };
+    if (!languageEntry(code)) throw new Error(`Konjugate has no language '${code}'.`);
+    const [messages, sources] = await Promise.all([
+        import(`./locales/${code}.json`, { with: { type: 'json' } }).then((module) => module.default),
+        import(`./locales/${code}.sources.json`, { with: { type: 'json' } }).then((module) => module.default).catch(() => ({}))
+    ]);
+    return { messages, sources };
+}
+
+export const englishHash = (text) => createMd5().update(new TextEncoder().encode(text)).digest();
+
+// The messages to show: in a reviewed language, only those reviewed against today's English, so a message added or changed
+// since the sign-off shows its English until it is reviewed; in a language not yet reviewed (labelled so in the picker),
+// every message it has.
+export function shownMessages(code, { messages, sources }, { unreviewed = false } = {}) {
+    if (code === sourceLanguage || unreviewed) return messages;
+    return Object.fromEntries(Object.entries(messages).filter(([key]) => typeof english[key] === 'string' && sources[key] === englishHash(english[key])));
+}
+
+// Loads `code`'s catalog and uses it from now on; the messages used, for handing to a window.
+export async function useLanguage(code, { unreviewed = false } = {}) {
+    const messages = shownMessages(code, await loadCatalog(code), { unreviewed });
+    setLanguage(code, messages);
+    return messages;
+}
+
+// The words of a page's HTML in the current language: an element with data-i18n naming a key gets the message as its text (its
+// one run of text, when it also holds elements such as an icon), and data-i18n-attr (title:key;aria-label:key) sets those
+// attributes. The HTML keeps its English, so a key with no message changes nothing. `root` is a document or an element.
+export function translateTree(root) {
+    for (const element of root.querySelectorAll('[data-i18n]')) setOwnText(element, t(element.getAttribute('data-i18n')));
+    for (const element of root.querySelectorAll('[data-i18n-attr]')) {
+        for (const pair of element.getAttribute('data-i18n-attr').split(';')) {
+            const [name, key] = pair.split(':').map((part) => part.trim());
+            if (name && key) element.setAttribute(name, t(key));
+        }
+    }
+}
+
+function setOwnText(element, text) {
+    if (!element.children.length) {
+        element.textContent = text;
+        return;
+    }
+    const run = [...element.childNodes].find((node) => node.nodeType === 3 && node.data.trim());
+    if (run) run.data = `${/^\s*/.exec(run.data)[0]}${text}${/\s*$/.exec(run.data)[0]}`;
 }
 
 // The English of `key`, whatever language is in use: for what Konjugate writes for itself (logs, bug reports) and for an

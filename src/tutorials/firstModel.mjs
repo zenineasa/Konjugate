@@ -4,6 +4,8 @@
 // canvas to a first run. Its checks ask whether things exist, since the model it starts from is empty and only grows over the tour.
 // The rules every tutorial's steps follow are in ./steps.mjs.
 
+import { t } from '../i18n.mjs';
+
 export const firstModelValues = Object.freeze({
     source: { name: 'Heater', temperature: 350 },
     target: { name: 'Block', temperature: 300 },
@@ -54,10 +56,12 @@ const movesHeatAsAsked = (mathJson) => [[1, 350, 300], [2, 300, 350]].every(([k,
 // the action the "Fill this in for me" button performs, which the renderer supplies.
 const steps = Object.freeze([
     {
+        // Looked up when shown, not here: on the web this module can run before the page's language is set (src/renderer/startLanguage.mjs).
         id: 'welcome',
-        title: 'Build and run your first model',
-        text: 'In about three minutes you will make two blocks, connect them with an equation that moves heat from one to the other, run it and watch the result. Everything you build here is a normal model you can keep.',
-        advance: 'next', nextLabel: 'Start', done: () => true
+        get title() { return t('tour.welcome.title'); },
+        get text() { return t('tour.welcome.text'); },
+        get nextLabel() { return t('tour.welcome.start'); },
+        advance: 'next', done: () => true
     },
     {
         id: 'addNode',

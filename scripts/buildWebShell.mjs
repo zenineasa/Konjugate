@@ -92,6 +92,10 @@ await cp(join(srcDirectory, 'renderer', 'webShims'), join(outputDirectory, 'rend
 await cp(join(srcDirectory, 'renderer', 'styles.css'), join(outputDirectory, 'renderer', 'styles.css'));
 // What every window shares (src/interface.css), which the page reads before styles.css.
 await cp(join(srcDirectory, 'interface.css'), join(outputDirectory, 'interface.css'));
+// The catalogs (docs/proposals/i18n.md): src/i18n.mjs loads a language's by a name made at run time, which the walk above cannot follow,
+// and the language's fonts, picker and Not yet reviewed mark (src/language.css).
+await cp(join(srcDirectory, 'locales'), join(outputDirectory, 'locales'), { recursive: true });
+await cp(join(srcDirectory, 'language.css'), join(outputDirectory, 'language.css'));
 // The guide's own stylesheet, shared with the desktop's guide window, which webShims/guidePanel.mjs loads.
 await cp(join(srcDirectory, 'exampleGuide', 'guideContent.css'), join(outputDirectory, 'exampleGuide', 'guideContent.css'));
 // The code editor's own stylesheet, shared with the desktop's editor window, which webShims/providerEditor.mjs loads.

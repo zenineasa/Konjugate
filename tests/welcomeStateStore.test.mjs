@@ -36,7 +36,7 @@ test('each change does what it says', () => {
     state = withHighlightShown(withHighlightShown(withHighlightShown(state, 'a'), 'a'), 'b');
     assert.deepEqual(state.highlightShown, { a: 2, b: 1 });
     assert.equal(withLastSeenVersion(state, '1.3.0').lastSeenVersion, '1.3.0');
-    assert.deepEqual(emptyWelcomeState(), { version: 1, highlightShown: {}, openedEpisodes: [], lastSeenVersion: null, tourOffered: false, tourCompleted: false, tutorialsCompleted: [], assistantOpensOnLaunch: true }, 'the original is untouched');
+    assert.deepEqual(emptyWelcomeState(), { version: 1, highlightShown: {}, openedEpisodes: [], lastSeenVersion: null, tourOffered: false, tourCompleted: false, tutorialsCompleted: [], assistantOpensOnLaunch: true, language: null }, 'the original is untouched');
 });
 
 test('a damaged or wrong-version file means an empty state, never an error', async () => {
@@ -135,4 +135,18 @@ test('the model assistant opens by itself at start unless turned off, and a file
     assert.equal(withAssistantOpensOnLaunch(emptyWelcomeState(), false).assistantOpensOnLaunch, false);
     assert.equal(normalizeWelcomeState({ version: 1, tourOffered: true }).assistantOpensOnLaunch, true, 'A file from before the setting did not open it.');
     assert.equal(normalizeWelcomeState({ version: 1, assistantOpensOnLaunch: false }).assistantOpensOnLaunch, false);
+});
+
+test('the language picked is kept, or null to follow the system', async () => {
+    const { normalizeWelcomeState, withLanguage } = await import('../src/welcomeStateStore.mjs');
+    let state = emptyWelcomeState();
+    assert.equal(state.language, null);
+    state = withLanguage(state, 'de');
+    assert.equal(state.language, 'de');
+    assert.equal(normalizeWelcomeState(state).language, 'de');
+    assert.equal(withLanguage(state, null).language, null);
+    for (const language of ['', 'German', '../de', 42, 'de DE']) {
+        assert.equal(normalizeWelcomeState({ ...state, language }).language, null, JSON.stringify(language));
+    }
+    assert.equal(normalizeWelcomeState({ ...state, language: 'zh-Hans' }).language, 'zh-Hans');
 });

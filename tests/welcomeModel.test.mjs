@@ -99,10 +99,12 @@ test('the fixed links point at Konjugate\'s own places', () => {
     assert.equal(welcomeLinks.youtubeChannel, 'https://www.youtube.com/@Konjugate');
 });
 
-test('the page model imports nothing but the Node-free version comparison', async () => {
+test('the page model imports nothing but the Node-free version comparison and the catalogs', async () => {
     const source = await readFile(new URL('../src/welcomeModel.mjs', import.meta.url), 'utf8');
     const imports = [...source.matchAll(/^import .* from '(.+)';$/gm)].map((match) => match[1]);
-    assert.deepEqual(imports, ['./versionCompare.mjs']);
+    assert.deepEqual(imports, ['./i18n.mjs', './versionCompare.mjs']);
+    const catalogs = await readFile(new URL('../src/i18n.mjs', import.meta.url), 'utf8');
+    assert.ok(!/from\s+'node:/.test(catalogs), 'i18n.mjs must import nothing from Node');
     const compare = await readFile(new URL('../src/versionCompare.mjs', import.meta.url), 'utf8');
     assert.ok(!/^\s*import\s/m.test(compare), 'versionCompare.mjs must import nothing');
 });

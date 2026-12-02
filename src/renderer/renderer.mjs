@@ -1,5 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
+// First, so the window's language is set before anything below builds text (docs/proposals/i18n.md).
+import { createLanguagePicker } from './startLanguage.mjs';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { plotColors, resultPalette } from '../plotColors.mjs';
@@ -157,7 +159,7 @@ import {
     CSS2DRenderer
 } from 'three/addons/renderers/CSS2DRenderer.js';
 import { installNumberFields } from './numberFields.mjs';
-import { formatDate, formatDateTime, formatNumber as localizedNumber, formatTime } from '../i18n.mjs';
+import { formatDate, formatDateTime, formatNumber as localizedNumber, formatTime, t } from '../i18n.mjs';
 
 // A comma typed in a number field is a decimal point, in every language (numberFields.mjs).
 installNumberFields(window);
@@ -957,31 +959,37 @@ function updateUiZoomControls(factor = window.uiZoom.get()) {
     $('#settingsZoomValue').textContent = `${percent}%`;
 }
 
+// Whether the window may go: the code editor asks first whether to apply its unsaved changes, then unsaved work is
+// offered to be kept. The close button asks, and so does a restart for a new language (src/main.mjs, languageRestart).
+async function mayLeaveWindow() {
+    if (window.providerEditor.confirmClose && !await window.providerEditor.confirmClose()) return false;
+    if ((documentController.dirty || (activeResult && !activeResultPersistedInProject) || addonDataUnsaved) &&
+        !await window.projectFiles.confirmDiscard()) return false;
+    return true;
+}
+
 function initializeWindowControls() {
     $('#zoomOutButton').addEventListener('click', () => updateUiZoomControls(window.uiZoom.decrease()));
     $('#zoomInButton').addEventListener('click', () => updateUiZoomControls(window.uiZoom.increase()));
     updateUiZoomControls();
     $('#minimizeButton').addEventListener('click', () => window.windowControls.minimize());
-    $('#maximizeButton').ariaLabel = isMac ? 'Enter full screen' : 'Maximize';
-    $('#maximizeButton').dataset.tooltip = isMac ? 'Enter full screen' : 'Maximize';
+    $('#maximizeButton').ariaLabel = isMac ? t('frame.enterFullScreen') : t('frame.maximizeButton');
+    $('#maximizeButton').dataset.tooltip = $('#maximizeButton').ariaLabel;
     $('#maximizeButton').addEventListener('click', () => window.windowControls.toggleMaximize());
     $('#closeButton').addEventListener('click', async () => {
-        // The code editor asks first whether to apply its unsaved changes.
-        if (window.providerEditor.confirmClose && !await window.providerEditor.confirmClose()) return;
-        if ((documentController.dirty || (activeResult && !activeResultPersistedInProject) || addonDataUnsaved) &&
-            !await window.projectFiles.confirmDiscard()) return;
-        window.windowControls.close();
+        if (await mayLeaveWindow()) window.windowControls.close();
     });
     window.windowControls.onMaximizedChange((maximized) => {
         $('#maximizeIcon').textContent = maximized ? '❐' : '□';
         $('#maximizeButton').ariaLabel = isMac
-            ? `${maximized ? 'Exit' : 'Enter'} full screen`
-            : `${maximized ? 'Restore' : 'Maximize'} window`;
+            ? t(maximized ? 'frame.exitFullScreen' : 'frame.enterFullScreen')
+            : t(maximized ? 'frame.restoreWindow' : 'frame.maximizeWindow');
         $('#maximizeButton').dataset.tooltip = $('#maximizeButton').ariaLabel;
     });
 }
 
 initializeWindowControls();
+window.i18n?.onRestartAsk?.(mayLeaveWindow);
 
 // The Konjugate button shows the version, and a quiet dot when an update is available (see
 // src/updateCoordinator.mjs and docs/updates.md). Absent in the web edition, which has no app to update.
@@ -7138,6 +7146,9 @@ function startEndpointPick(endpoint) {
 
 // An empty canvas says what to do first to a first-time visitor on the web: take the first-model tutorial or open an example. Not while a
 // tutorial runs (its card says what to do), nor inside a subsystem.
+// The web's first-steps card offers the language too (docs/proposals/i18n.md): a first visit is where its words are first read.
+$('#emptyCanvasLanguage').append(createLanguagePicker(document, { compact: true }).element);
+
 function updateEmptyCanvasState() {
     // Never offered while the page sets itself up (the tutorial state is not there yet): only once the browser's project has been looked for.
     if (!firstStepsOffered) {
@@ -10688,7 +10699,7 @@ $('#runPartitionAlgorithm').addEventListener('change', updateExecutionConfigurat
 
 // Settings › Providers: the FMUs built from their sources kept on this computer, and Clear FMU builds (docs/proposals/sourceFmuImport.md).
 function showFmuBuildsKept({ count, bytes }) {
-    $('#fmuBuildsKept').textContent = count ? `${count} build${count === 1 ? '' : 's'}${fmuSizeText(bytes) ? `, ${fmuSizeText(bytes)}` : ''}` : 'None';
+    $('#fmuBuildsKept').textContent = !count ? t('settings.providers.fmuBuildsKept') : fmuSizeText(bytes) ? t('settings.providers.fmuBuildsCountSize', { count, size: fmuSizeText(bytes) }) : t('settings.providers.fmuBuildsCount', { count });
     $('#clearFmuBuilds').disabled = !count;
 }
 async function refreshFmuBuildsKept() {
@@ -10776,8 +10787,8 @@ async function refreshToolchainField(kind) {
     const { path, detected, status } = toolchainFields(kind);
     const { overridePath, detectedPath } = await window.providerToolchains.get(kind);
     path.value = overridePath ?? '';
-    path.placeholder = 'Automatic';
-    detected.textContent = detectedPath ? `Automatic: ${detectedPath}` : 'None found on this computer: choose one.';
+    path.placeholder = t(kind === 'python' ? 'settings.providers.toolchainPythonPath' : 'settings.providers.toolchainCppPath');
+    detected.textContent = detectedPath ? t('settings.providers.toolchainAutomaticPath', { path: detectedPath }) : t('settings.providers.toolchainNoneFound');
     status.textContent = '';
     status.className = 'assistantConfigurationStatus';
 }
@@ -10863,9 +10874,11 @@ async function refreshGeneralSettings() {
         const { version } = await window.applicationInfo.get();
         $('#settingsVersion').textContent = version;
     } catch {
-        $('#settingsVersion').textContent = 'Unknown';
+        $('#settingsVersion').textContent = t('settings.general.versionUnknown');
     }
 }
+// Settings › General › Language (docs/proposals/i18n.md): the picker.
+$('#settingsLanguageControl').append(createLanguagePicker(document, { id: 'settingsLanguage' }).element);
 $('#settingsAssistantOnLaunch').addEventListener('change', () => {
     window.assistantLaunch?.set($('#settingsAssistantOnLaunch').checked).catch(() => {});
 });
@@ -19162,6 +19175,8 @@ function openTutorialRelationship(name) {
 
 const tour = createTour({
     edition: tutorialEdition,
+    // The first-launch card is where a person first meets the app's words, so the language can be changed there (docs/proposals/i18n.md).
+    firstCardExtra: createLanguagePicker(document, { compact: true }).element,
     getFacts: () => {
         const plotRect = $('#nodeResultPlot').getBoundingClientRect();
         const nodePlotVisible = Boolean(activeResult) && plotRect.width > 0 && plotRect.height > 0;

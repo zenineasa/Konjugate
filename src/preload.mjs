@@ -13,6 +13,26 @@ function setUiZoom(factor) {
 }
 
 // Whether the model assistant opens by itself when Konjugate starts with no project: { opens, greets }; and turning that on or off.
+// The app's language (docs/proposals/i18n.md): chosen by the main process before this window opened, with its catalog, so the page is
+// in it before it draws (src/renderer/startLanguage.mjs). Picking another applies on restart, which asks
+// each project window first, as closing it does (onRestartAsk).
+const languageAtStart = ipcRenderer.sendSync('languageAtStart');
+contextBridge.exposeInMainWorld('i18n', {
+    atStart: () => languageAtStart,
+    choose: (code) => ipcRenderer.invoke('languageChoose', code),
+    restart: () => ipcRenderer.invoke('languageRestart'),
+    onRestartAsk: (mayRestart) => {
+        ipcRenderer.on('languageRestartAsk', async (_event, requestId) => {
+            let ok = false;
+            try {
+                ok = await mayRestart();
+            } finally {
+                ipcRenderer.send('languageRestartAnswer', { requestId, ok: ok === true });
+            }
+        });
+    }
+});
+
 contextBridge.exposeInMainWorld('assistantLaunch', {
     get: () => ipcRenderer.invoke('assistantLaunchGet'),
     set: (on) => ipcRenderer.invoke('assistantLaunchSet', Boolean(on))

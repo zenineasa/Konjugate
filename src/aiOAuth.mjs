@@ -9,6 +9,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { AssistantProviderError } from './assistantProviders.mjs';
+import { currentLanguage, t } from './i18n.mjs';
 
 const base64Url = (bytes) => Buffer.from(bytes).toString('base64url');
 
@@ -18,9 +19,13 @@ export function pkcePair() {
     return { verifier, challenge: base64Url(createHash('sha256').update(verifier).digest()) };
 }
 
-const page = (title, text) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><style>body{font:16px/1.5 system-ui,sans-serif;margin:0;display:grid;place-items:center;min-height:100vh;background:#f6f6f4;color:#222}main{max-width:28rem;padding:2rem;text-align:center}@media (prefers-color-scheme:dark){body{background:#1d1d1f;color:#eee}}</style></head><body><main><h1>${title}</h1><p>${text}</p></main></body></html>`;
-const signedInPage = page('Signed in', 'You can close this tab and return to Konjugate.');
-const refusedPage = page('Not signed in', 'Konjugate was not given access. You can close this tab and try again from Konjugate.');
+// The page the browser is left on, in the app's language (src/locales, signIn.*): built when it is sent, since the
+// language is set after this module loads.
+const escapeHtml = (text) => String(text).replace(/[&<>"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[character]);
+const page = (titleKey, textKey) => {
+    const title = escapeHtml(t(titleKey));
+    return `<!doctype html><html lang="${escapeHtml(currentLanguage())}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><style>body{font:16px/1.5 system-ui,sans-serif;margin:0;display:grid;place-items:center;min-height:100vh;background:#f6f6f4;color:#222}main{max-width:28rem;padding:2rem;text-align:center}@media (prefers-color-scheme:dark){body{background:#1d1d1f;color:#eee}}</style></head><body><main><h1>${title}</h1><p>${escapeHtml(t(textKey))}</p></main></body></html>`;
+};
 
 const defaultTimeoutMilliseconds = 5 * 60_000;
 
@@ -51,12 +56,12 @@ export async function loopbackAuthorization({
             response.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'close' });
             response.end(body);
         };
-        if (request.method !== 'GET' || url.pathname !== path) return answer(404, page('Not found', 'This address is only used while signing in.'));
+        if (request.method !== 'GET' || url.pathname !== path) return answer(404, page('signIn.notFound', 'signIn.notFoundText'));
         const returnedState = url.searchParams.get('state');
-        if (returnedState !== null ? returnedState !== state : requireState) return answer(400, page('Not signed in', 'This sign-in link is not the one Konjugate started.'));
+        if (returnedState !== null ? returnedState !== state : requireState) return answer(400, page('signIn.notSignedIn', 'signIn.wrongLink'));
         const error = url.searchParams.get('error');
         if (error) {
-            answer(200, refusedPage);
+            answer(200, page('signIn.notSignedIn', 'signIn.refused'));
             const description = (url.searchParams.get('error_description') ?? '').slice(0, 300);
             settle.reject(new AssistantProviderError(
                 error === 'access_denied' ? 'Signing in was declined in the browser.' : `The provider did not sign you in: ${description || error.slice(0, 100)}`,
@@ -64,8 +69,8 @@ export async function loopbackAuthorization({
             return undefined;
         }
         const code = url.searchParams.get('code');
-        if (!code) return answer(400, page('Not signed in', 'The provider sent no sign-in code.'));
-        answer(200, signedInPage);
+        if (!code) return answer(400, page('signIn.notSignedIn', 'signIn.noCode'));
+        answer(200, page('signIn.signedIn', 'signIn.signedInText'));
         settle.resolve({ code, params: Object.fromEntries(url.searchParams) });
         return undefined;
     };

@@ -7,6 +7,7 @@
 // to fill a step in.
 
 import { draggableCard } from '../dragCard.mjs';
+import { t } from '../i18n.mjs';
 import { brokenStepBefore, currentStepIndex, offersNext, stepLabel, stepText } from '../tutorials/steps.mjs';
 
 const element = (tag, className, text) => {
@@ -23,7 +24,8 @@ const element = (tag, className, text) => {
 // start(tutorial, { start }) plays a tutorial; `start` is the project as the tutorial found it, handed to every check.
 // onStep(step | null, label, status) is told whenever the step on screen changes, or what its card says of it now (its status), and null
 // when the tutorial ends: for a step whose work is in another window, which shows it there.
-export function createTour({ getFacts, actions: pageActions = {}, edition, onFinish = () => {}, onStep = () => {}, pollMilliseconds = 300 }) {
+// firstCardExtra: an element shown on a tutorial's opening card only (the language picker, on the first-model tour's first card).
+export function createTour({ getFacts, actions: pageActions = {}, edition, onFinish = () => {}, onStep = () => {}, pollMilliseconds = 300, firstCardExtra = null }) {
     let tutorial = null;
     let steps = [];
     let startDocument = null;
@@ -46,7 +48,7 @@ export function createTour({ getFacts, actions: pageActions = {}, edition, onFin
     ring.setAttribute('aria-hidden', 'true');
     const card = element('section', 'tourFloating');
     card.setAttribute('role', 'dialog');
-    card.setAttribute('aria-label', 'Tutorial');
+    card.setAttribute('aria-label', t('tour.label'));
     card.hidden = true;
     const progress = element('span', 'tourProgress');
     const title = element('strong', 'tourTitle');
@@ -61,17 +63,19 @@ export function createTour({ getFacts, actions: pageActions = {}, edition, onFin
     const notice = element('p', 'tourNotice');
     const back = element('button', 'tourLink', '');
     back.type = 'button';
-    const fillButton = element('button', 'tourSecondary', 'Fill this in for me');
+    const fillButton = element('button', 'tourSecondary', t('tour.fill'));
     fillButton.type = 'button';
-    const next = element('button', 'tourPrimary', 'Next');
+    const next = element('button', 'tourPrimary', t('tour.next'));
     next.type = 'button';
-    const skip = element('button', 'tourLink', 'Leave tutorial');
+    const skip = element('button', 'tourLink', t('tour.leave'));
     skip.type = 'button';
-    const skipStep = element('button', 'tourLink tourSkipStep', 'Skip this step');
+    const skipStep = element('button', 'tourLink tourSkipStep', t('tour.skipStep'));
     skipStep.type = 'button';
     const actions = element('div', 'tourActions');
     actions.append(skip, skipStep, fillButton, next);
-    card.append(progress, title, text, status, link, linkNote, notice, back, actions);
+    const extra = element('div', 'tourExtra');
+    if (firstCardExtra) extra.append(firstCardExtra);
+    card.append(progress, title, text, extra, status, link, linkNote, notice, back, actions);
     document.body.append(ring, card);
 
     const targetOf = (step, facts) => (typeof step.target === 'function' ? step.target(facts.ui) : step.target);
@@ -214,6 +218,7 @@ export function createTour({ getFacts, actions: pageActions = {}, edition, onFin
         progress.textContent = stepLabel(reached, steps);
         title.textContent = step.title;
         text.textContent = stepText(step, edition);
+        extra.hidden = !firstCardExtra || step.id !== 'welcome';
         const said = step.status ? step.status(facts.ui) : '';
         if (status.textContent !== said) status.textContent = said;
         status.hidden = !said;
@@ -225,9 +230,9 @@ export function createTour({ getFacts, actions: pageActions = {}, edition, onFin
         // A step that waits for Next once it is done (a plot to read) offers it then, in place of its skip.
         const nextOffered = offersNext(step, facts);
         next.hidden = !nextOffered;
-        next.textContent = step.nextLabel ?? 'Next';
+        next.textContent = step.nextLabel ?? t('tour.next');
         fillButton.hidden = !step.fill || !pageActions[step.fill];
-        fillButton.textContent = step.fillLabel ?? 'Fill this in for me';
+        fillButton.textContent = step.fillLabel ?? t('tour.fill');
         fillButton.disabled = filling;
         skip.hidden = step.id === 'finish';
         skipStep.hidden = nextOffered || !pageActions[step.skip];
@@ -235,10 +240,10 @@ export function createTour({ getFacts, actions: pageActions = {}, edition, onFin
         if (skipFailed !== reached) skipFailed = null;
         back.hidden = broken === null;
         notice.hidden = broken === null && skipFailed === null;
-        if (skipFailed !== null && broken === null) notice.textContent = 'This step could not be done for you. Try it by hand, or skip it again.';
+        if (skipFailed !== null && broken === null) notice.textContent = t('tour.skipFailed');
         if (broken !== null) {
-            notice.textContent = `Something from step ${broken} is no longer there.`;
-            back.textContent = `Go back to step ${broken}`;
+            notice.textContent = t('tour.broken', { step: broken });
+            back.textContent = t('tour.goBack', { step: broken });
             back.onclick = () => { reached = broken; render(); };
         }
         if (shownStep !== step) scrolledTo = null;

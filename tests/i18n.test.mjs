@@ -93,7 +93,7 @@ test('dates and numbers on screen read as toLocaleString() wrote them in English
     assert.equal(formatNumber(1234567.891), (1234567.891).toLocaleString('en'));
 });
 
-test('the language list: English reviewed, German shipped but not yet in the picker', () => {
+test('the language list: English reviewed, German shipped, unreviewed', () => {
     assert.deepEqual(languages.map((language) => language.code), ['en', 'de']);
     assert.equal(languageEntry('en').reviewed, true);
     assert.deepEqual({ ...languageEntry('de') }, { code: 'de', name: 'Deutsch', englishName: 'German', reviewed: false });

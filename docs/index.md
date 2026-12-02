@@ -35,7 +35,7 @@ okf_version: "0.2"
 * [Package Development](packageDevelopment.md) - Building and distributing portable .kja and .kjp packages
 * [Package Registry](registry.md) - Publisher key registration, namespace prefixes, and cryptographic archive signing
 * [Package Manager Distribution](packageManagerDistribution.md) - Packaging and automated distribution for Homebrew, Flathub, and Windows stores
-* [Translating Konjugate](translating.md) - For a language's reviewer: the catalogs in src/locales/, how a message is written, the glossary, the check, signing a language off so the picker offers it, and keeping it in step with the English
+* [Translating Konjugate](translating.md) - For a language's reviewer: the catalogs in src/locales/, how a message is written, the glossary questionnaire, the check, skimming and signing a language off so it is no longer marked unreviewed, and keeping it in step with the English
 * [Phone Test Checklist](phoneTestChecklist.md) - What only a real phone can confirm about the web edition's phone layout, offline copy and install
 * [Release Packaging](releasePackaging.md) - Platform packaging and release pipeline for desktop DMGs, EXEs, and AppImages
 * [How Konjugate Gets Updated](updates.md) - Who updates each install channel, what the in-app update notice does, and the Store and AppImage decisions

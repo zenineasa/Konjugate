@@ -22,12 +22,9 @@
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createMd5 } from '../src/md5.mjs';
-import { messageArguments, parseMessage } from '../src/i18n.mjs';
+import { englishHash, messageArguments, parseMessage } from '../src/i18n.mjs';
 
 const rootDirectory = join(dirname(fileURLToPath(import.meta.url)), '..');
-
-export const englishHash = (text) => createMd5().update(new TextEncoder().encode(text)).digest();
 
 const readJson = async (path, fallback = undefined) => {
     try {
@@ -201,7 +198,7 @@ export async function signOff(code, { localesDirectory = join(rootDirectory, 'sr
 export function reportTable(report) {
     const lines = ['| Language | Messages | Reviewed | Unreviewed | Stale | Missing (shown in English) |', '| --- | ---: | ---: | ---: | ---: | ---: |'];
     for (const row of report) {
-        lines.push(`| ${row.code}${row.reviewedLanguage ? '' : ' (not yet in the picker)'} | ${row.total} | ${row.reviewed.length} | ${row.unreviewed.length} | ${row.stale.length} | ${row.missing.length} |`);
+        lines.push(`| ${row.code}${row.reviewedLanguage ? '' : ' (unreviewed)'} | ${row.total} | ${row.reviewed.length} | ${row.unreviewed.length} | ${row.stale.length} | ${row.missing.length} |`);
     }
     return lines.join('\n');
 }
@@ -214,7 +211,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
             console.error('Name the language to sign off, such as --sign-off de.');
             process.exit(2);
         }
-        console.log(`Recorded ${await signOff(code)} ${code} messages as reviewed against today's English. Set "reviewed": true for ${code} in src/locales/languages.json to offer it in the picker.`);
+        console.log(`Recorded ${await signOff(code)} ${code} messages as reviewed against today's English. Set "reviewed": true for ${code} in src/locales/languages.json so the picker no longer marks it unreviewed.`);
     }
     const { errors, report } = await checkTranslations();
     console.log(reportTable(report));

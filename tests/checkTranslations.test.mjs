@@ -7,7 +7,8 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { checkTranslations, englishHash, reportTable, signOff } from '../scripts/checkTranslations.mjs';
+import { checkTranslations, reportTable, signOff } from '../scripts/checkTranslations.mjs';
+import { englishHash } from '../src/i18n.mjs';
 
 test('the catalogs in src/locales/ have no errors', async () => {
     const { errors, report } = await checkTranslations();
@@ -81,7 +82,7 @@ test('a sign-off records the English each message was reviewed against, and a ch
         await writeFile(join(locales, 'en.json'), JSON.stringify({ a: 'Run', b: 'Stop now', c: 'Pause' }));
         ({ report } = await checkTranslations({ localesDirectory: locales, sourceDirectory: join(directory, 'src') }));
         assert.deepEqual([report[0].reviewed, report[0].stale, report[0].missing], [['a'], ['b'], ['c']]);
-        assert.match(reportTable(report), /\| de \(not yet in the picker\) \| 3 \| 1 \| 0 \| 1 \| 1 \|/);
+        assert.match(reportTable(report), /\| de \(unreviewed\) \| 3 \| 1 \| 0 \| 1 \| 1 \|/);
     } finally {
         await rm(directory, { recursive: true, force: true });
     }

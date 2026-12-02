@@ -23,6 +23,7 @@ import { bugReportUrl, formatBugReportEmail } from '../../bugReport.mjs';
 import { welcomeLinks } from '../../welcomeModel.mjs';
 import { normalizeOwnershipDefaults } from '../../ownership.mjs';
 import { normalizeInputBindings } from '../../inputBindings.mjs';
+import { resolveLanguage } from '../../languageChoice.mjs';
 
 const minimumUiZoom = 0.75;
 const maximumUiZoom = 1.5;
@@ -71,6 +72,31 @@ export const windowControls = {
 // window on the desktop). It never starts by itself.
 const tourStarters = [];
 const storage = (action) => { try { return action(window.localStorage); } catch { return null; } };
+// The app's language (docs/proposals/i18n.md): ?lang=de in the address for this visit (a reviewer's way in, docs/translating.md), else
+// the language picked in this browser, else the browser's own languages, else English. A pick applies when the page reloads, which
+// Restart now does once the page agrees (as leaving it would ask), without the ?lang.
+const languageKey = 'konjugate.language';
+let languageAtStart = null;
+let mayRestart = null;
+export const i18n = {
+    // The picker's first choice is the browser's language, not the system's.
+    followsBrowser: true,
+    atStart: () => (languageAtStart ??= resolveLanguage({
+        forced: new URLSearchParams(location.search).get('lang'),
+        chosen: storage((store) => store.getItem(languageKey)),
+        preferred: navigator.languages ?? [navigator.language]
+    })),
+    choose: async (code) => { storage((store) => (code ? store.setItem(languageKey, code) : store.removeItem(languageKey))); return true; },
+    restart: async () => {
+        if (mayRestart && !await mayRestart()) return false;
+        const address = new URL(location.href);
+        address.searchParams.delete('lang');
+        location.replace(address.href);
+        return true;
+    },
+    onRestartAsk: (callback) => { mayRestart = callback; }
+};
+
 export const tour = {
     onStart: (callback) => { tourStarters.push(callback); },
     recordCompleted: async () => true

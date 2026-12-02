@@ -681,7 +681,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         $('#programEditorFormat').textContent = context.objective ? `${formatLabel(kind, 2, false)} · ${t('codeEditor.objective')}` : formatLabel(kind, version, context.program);
         $('#programEditorConvert').hidden = !older;
         $('#programEditorFormatNotice').hidden = !older;
-        $('#programEditorFormatNoticeText').textContent = older ? olderFormatNotice : '';
+        $('#programEditorFormatNoticeText').textContent = older ? olderFormatNotice() : '';
         const testable = context.objective ? Boolean(host.testObjective) : context.program && !older && Boolean(host.test);
         for (const part of root.querySelectorAll('[data-test-part="program"]')) part.hidden = Boolean(context.objective);
         $('#programEditorObjectiveTest').hidden = !context.objective;
@@ -727,12 +727,19 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
 
     // ---- Template ▾: a blank template from the program's bindings, or a worked example (docs/proposals/codeEditor.md, "Starting a
     // program") ------------------------------------------------------------------------------------------------------------------------
+    // A worked example's name and description in the reader's language (the catalog's English is the generated file's, held so by
+    // tests/i18nSharedText.test.mjs), or as generated for one the catalog does not have yet.
+    const exampleText = (example, field) => {
+        const key = `codeEditor.example.${example.id}.${field}`;
+        const text = t(key);
+        return text === key ? example[field] : text;
+    };
     function templateChoices() {
         const language = kind === 'python' ? 'python' : 'cpp';
         return [
             ...blankTemplates.map((template) => ({ ...template, group: 'Blank' })),
             ...programExamples.filter((example) => example.kind === programKind && example.sources[language])
-                .map((example) => ({ id: example.id, label: example.label, description: example.description, source: example.sources[language], group: 'Examples' }))
+                .map((example) => ({ id: example.id, label: exampleText(example, 'label'), description: exampleText(example, 'description'), source: example.sources[language], group: 'Examples' }))
         ];
     }
     function renderTemplateMenu() {

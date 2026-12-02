@@ -3519,8 +3519,8 @@ function partChip(entry, node, equations, names, { reader = node.userData.id, st
     }
     if (entry.off) chip.classList.add('off');
     chip.dataset.sign = sign;
-    chip.innerHTML = `<small>${escapeHtml(label)}${entry.off ? ' · off' : ''} ›</small><span class="partChipBody">${body}</span>`;
-    chip.title = `${label}: opens it`;
+    chip.innerHTML = `<small>${escapeHtml(label)}${entry.off ? ` · ${escapeHtml(t('cards.node.term.off'))}` : ''} ›</small><span class="partChipBody">${body}</span>`;
+    chip.title = t('cards.node.part.opensIt', { label });
     chip.addEventListener('click', open);
     return chip;
 }

@@ -12,6 +12,7 @@
 //   the total over time    \int_{0}^{T}x\,dt        (T is the end of the run)
 
 import { latexForBinding, validateEquationLatex } from './equationModel.mjs';
+import { formatNumber, t } from './i18n.mjs';
 
 export const objectiveSummaries = Object.freeze([
     { id: 'final', label: 'final', title: 'The value at the end of the run', template: '\\lim_{t\\to T}\\left(#@\\right)', text: 'final' },
@@ -28,14 +29,14 @@ class ObjectiveTextError extends Error {}
 
 function write(expression, names) {
     if (typeof expression === 'number') {
-        if (!Number.isFinite(expression)) throw new ObjectiveTextError('A number in the objective is not finite.');
+        if (!Number.isFinite(expression)) throw new ObjectiveTextError(t('objective.error.notFinite'));
         return expression < 0 ? `(${expression})` : String(expression);
     }
     if (typeof expression === 'string') {
-        if (!names.has(expression)) throw new ObjectiveTextError(`${expression} means the end of the run, and only belongs in an integral.`);
+        if (!names.has(expression)) throw new ObjectiveTextError(t('objective.error.endOnlyInIntegral', { name: expression }));
         return expression;
     }
-    if (!Array.isArray(expression)) throw new ObjectiveTextError('The objective is not a formula.');
+    if (!Array.isArray(expression)) throw new ObjectiveTextError(t('objective.error.notFormula'));
     const [operator, ...operands] = expression;
     const each = () => operands.map((operand) => write(operand, names));
     if (binaryOperators[operator]) return `(${each().join(` ${binaryOperators[operator]} `)})`;
@@ -46,13 +47,13 @@ function write(expression, names) {
     case 'Power': return `(${write(operands[0], names)} ^ ${write(operands[1], names)})`;
     case 'Max':
     case 'Min':
-        if (operands.length !== 1) throw new ObjectiveTextError(`${operator === 'Max' ? 'max' : 'min'} over a run takes one expression: the highest or lowest value of it reached.`);
+        if (operands.length !== 1) throw new ObjectiveTextError(t(operator === 'Max' ? 'objective.error.maxOneExpression' : 'objective.error.minOneExpression'));
         return `${operator === 'Max' ? 'max' : 'min'}(${write(operands[0], names)})`;
     case 'Mean': return `mean(${write(operands[0], names)})`;
     // The reader gives a limit as t reaches T as Final, and an integral from 0 to T as Integrate, and refuses any other.
     case 'Final': return `final(${write(operands[0], names)})`;
     case 'Integrate': return `integral(${write(operands[0], names)})`;
-    default: throw new ObjectiveTextError(`${operator} cannot be used in an objective.`);
+    default: throw new ObjectiveTextError(t('objective.error.cannotUse', { operator }));
     }
 }
 
@@ -62,13 +63,13 @@ function write(expression, names) {
 // call it. Sums read left to right as the reader orders them, and an argument that is itself a sum is put in brackets, so "the total
 // over the run of (a plus b)" and "the total over the run of a, plus b" cannot be confused.
 const superscripts = { 2: '²', 3: '³' };
-const numberWords = (value) => (Number.isInteger(value) ? String(value) : String(Number(value.toPrecision(6))));
+const numberWords = (value) => formatNumber(value, { maximumSignificantDigits: 6, useGrouping: false });
 const isNegative = (expression) => (typeof expression === 'number' && expression < 0) || (Array.isArray(expression) && expression[0] === 'Negate');
 const positive = (expression) => (typeof expression === 'number' ? -expression : expression[1]);
 const isSimple = (expression) => typeof expression === 'number' || typeof expression === 'string';
 
 function describe(expression, labels) {
-    if (typeof expression === 'number') return expression < 0 ? `minus ${numberWords(-expression)}` : numberWords(expression);
+    if (typeof expression === 'number') return expression < 0 ? t('objective.words.minusValue', { value: numberWords(-expression) }) : numberWords(expression);
     if (typeof expression === 'string') return labels.get(expression) ?? expression;
     const [operator, ...operands] = expression;
     // An argument: a sum or a difference in brackets, anything else as it reads.
@@ -82,39 +83,39 @@ function describe(expression, labels) {
         const ordered = first > 0 ? [operands[first], ...operands.filter((_, index) => index !== first)] : operands;
         return ordered.map((operand, index) => {
             if (index === 0) return describe(operand, labels);
-            const sign = isNegative(operand) ? 'minus' : 'plus';
-            return `${compound ? ', ' : ' '}${sign} ${argument(isNegative(operand) ? positive(operand) : operand)}`;
+            const term = argument(isNegative(operand) ? positive(operand) : operand);
+            return `${compound ? ', ' : ' '}${t(isNegative(operand) ? 'objective.words.minusTerm' : 'objective.words.plusTerm', { term })}`;
         }).join('');
     }
     case 'Multiply': return operands.map(argument).join(' × ');
     case 'Divide': return isSimple(operands[0]) && isSimple(operands[1]) && typeof operands[0] === 'number' && typeof operands[1] === 'number'
         ? `${numberWords(operands[0])}/${numberWords(operands[1])}`
-        : `${argument(operands[0])} divided by ${argument(operands[1])}`;
-    case 'Negate': return `minus ${argument(operands[0])}`;
+        : t('objective.words.dividedBy', { a: argument(operands[0]), b: argument(operands[1]) });
+    case 'Negate': return t('objective.words.minusTerm', { term: argument(operands[0]) });
     case 'Power': {
         const [base, exponent] = operands;
         // (a − b)², whichever order they were written in.
         if (exponent === 2 && Array.isArray(base) && base[0] === 'Add' && base.length === 3 && isNegative(base[1]) !== isNegative(base[2])) {
             const [added, taken] = isNegative(base[2]) ? [base[1], base[2]] : [base[2], base[1]];
-            return `the squared difference between ${argument(added)} and ${argument(positive(taken))}`;
+            return t('objective.words.squaredDifference', { a: argument(added), b: argument(positive(taken)) });
         }
         // k², but not "Heater · gain²", where the square would seem to belong to the last word only.
         if (superscripts[exponent] && isSimple(base) && !(typeof base === 'number' && base < 0) && !describe(base, labels).includes(' ')) return `${describe(base, labels)}${superscripts[exponent]}`;
-        if (exponent === 2) return `the square of ${argument(base)}`;
-        if (exponent === 3) return `the cube of ${argument(base)}`;
-        if (exponent === 0.5) return `the square root of ${argument(base)}`;
-        return `${argument(base)} to the power ${argument(exponent)}`;
+        if (exponent === 2) return t('objective.words.square', { a: argument(base) });
+        if (exponent === 3) return t('objective.words.cube', { a: argument(base) });
+        if (exponent === 0.5) return t('objective.words.squareRoot', { a: argument(base) });
+        return t('objective.words.power', { a: argument(base), b: argument(exponent) });
     }
-    case 'Sqrt': return `the square root of ${argument(operands[0])}`;
-    case 'Abs': return `the size of ${argument(operands[0])}`;
-    case 'Exp': return `e to the power ${argument(operands[0])}`;
-    case 'Ln': return `the natural logarithm of ${argument(operands[0])}`;
-    case 'Sin': case 'Cos': case 'Tan': return `the ${operator.toLowerCase()} of ${argument(operands[0])}`;
-    case 'Max': return `the highest ${argument(operands[0])} reached in the run`;
-    case 'Min': return `the lowest ${argument(operands[0])} reached in the run`;
-    case 'Mean': return `the average of ${argument(operands[0])} over the run`;
-    case 'Final': return `${argument(operands[0])} at the end of the run`;
-    case 'Integrate': return `the total over the run of ${argument(operands[0])}`;
+    case 'Sqrt': return t('objective.words.squareRoot', { a: argument(operands[0]) });
+    case 'Abs': return t('objective.words.size', { a: argument(operands[0]) });
+    case 'Exp': return t('objective.words.exp', { a: argument(operands[0]) });
+    case 'Ln': return t('objective.words.ln', { a: argument(operands[0]) });
+    case 'Sin': case 'Cos': case 'Tan': return t(`objective.words.${operator.toLowerCase()}`, { a: argument(operands[0]) });
+    case 'Max': return t('objective.words.highest', { a: argument(operands[0]) });
+    case 'Min': return t('objective.words.lowest', { a: argument(operands[0]) });
+    case 'Mean': return t('objective.words.average', { a: argument(operands[0]) });
+    case 'Final': return t('objective.words.atEnd', { a: argument(operands[0]) });
+    case 'Integrate': return t('objective.words.total', { a: argument(operands[0]) });
     default: return operator;
     }
 }

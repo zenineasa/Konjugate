@@ -6,6 +6,8 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
+import { programExamples } from '../src/programExamples.mjs';
+import { programSdkNames } from '../src/programSdkNames.mjs';
 import { reasoningCostNote } from '../src/suggestedLocalModels.mjs';
 
 const english = JSON.parse(await readFile(new URL('../src/locales/en.json', import.meta.url), 'utf8'));
@@ -38,4 +40,19 @@ test('the code editor\'s markup says in English what its keys say', async () => 
         }
     }
     assert.ok(checked > 30, 'The markup is marked for translation.');
+});
+
+test('each worked example\'s name and description in the catalog is the generated file\'s', () => {
+    for (const example of programExamples) {
+        assert.equal(english[`codeEditor.example.${example.id}.label`], example.label, `${example.id}'s name in the catalog is not src/programExamples.mjs's.`);
+        assert.equal(english[`codeEditor.example.${example.id}.description`], example.description, `${example.id}'s description in the catalog is not src/programExamples.mjs's.`);
+    }
+});
+
+test('each program SDK name\'s description in the catalog is the generated file\'s', () => {
+    for (const [language, names] of Object.entries(programSdkNames)) {
+        for (const entry of names.filter((candidate) => candidate.doc)) {
+            assert.equal(english[`codeEditor.sdk.${language}.${entry.name}`], entry.doc, `${language} ${entry.name}'s description in the catalog is not src/programSdkNames.mjs's.`);
+        }
+    }
 });

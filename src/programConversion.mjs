@@ -13,6 +13,7 @@
 // commented, below it.
 
 import { cppMember, pythonAttribute } from './providerTemplate.mjs';
+import { t } from './i18n.mjs';
 
 const identifier = /^[a-z][A-Za-z0-9]*$/;
 
@@ -256,7 +257,7 @@ function convertCpp(source) {
     const checkpoint = cppMethod(source, 'checkpoint');
     if (inClass(checkpoint) && !/^\s*return\s*\{\s*\}\s*;\s*$/.test(checkpoint.body)) {
         impure = true;
-        notes.push('Its checkpoint() saved state by hand: declare what it saved as memory, which the engine saves and restores itself.');
+        notes.push(t('programConversion.checkpoint'));
     }
     const restore = cppMethod(source, 'restore');
     const removed = [describe, checkpoint, restore].filter(inClass);
@@ -267,9 +268,9 @@ function convertCpp(source) {
     }
     if (rest.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, '').replace(/\b(public|private|protected)\s*:/g, '').trim()) {
         impure = true;
-        notes.push('Its class has members of its own: a value it changes is memory (k::Memory); a fixed table can stay a member, set in initialize().');
+        notes.push(t('programConversion.cppMembers'));
     }
-    if (impure) notes.unshift('It is converted as far as its ports: each place that needs a decision is marked in the code.');
+    if (impure) notes.unshift(t('programConversion.asFarAsPorts'));
     const declarations = [
         ...inputs.map((port) => `    k::Input ${cppMember(port.key)}{this, "${port.key}"${port.unit ? `, "${port.unit}"` : ''}};`),
         ...outputs.map((port) => `    k::Output ${cppMember(port.key)}{this, "${port.key}"${port.unit ? `, "${port.unit}"` : ''}};`)
@@ -364,13 +365,13 @@ function convertPython(source) {
     const checkpoint = pythonMethod(source, 'checkpoint');
     if (checkpoint && !checkpoint.body.every((line) => !line.trim() || /^\s*(return\s+(b""|b''|bytes\(\))|#.*|pass)\s*$/.test(line))) {
         impure = true;
-        notes.push('Its checkpoint() saved state by hand: declare what it saved as memory, which the engine saves and restores itself.');
+        notes.push(t('programConversion.checkpoint'));
     }
     if (pythonMethod(source, '__init__')) {
         impure = true;
-        notes.push('Its __init__() sets attributes of its own: a value it changes is memory (Memory); a fixed table can be set in initialize().');
+        notes.push(t('programConversion.pythonAttributes'));
     }
-    if (impure) notes.unshift('It is converted as far as its ports: each place that needs a decision is marked in the code.');
+    if (impure) notes.unshift(t('programConversion.asFarAsPorts'));
     const restore = pythonMethod(source, 'restore');
     const sourceLines = source.split('\n');
     const methodIndent = ' '.repeat(evaluate.indent);
@@ -445,7 +446,7 @@ ${keys.slice(0, -1).map((port) => `    ${pythonAttribute(port.key)} = Input(${po
         source: `${template}\n${comment} The older program, to bring into the program above:\n${source.split('\n').map((line) => `${comment} ${line}`.trimEnd()).join('\n')}\n`,
         complete: false,
         kind: 'relationship',
-        notes: ['This program is not of a shape the converter knows: its ports are declared above, and the older program is kept, commented, below them.']
+        notes: [t('programConversion.unknownShape')]
     };
 }
 
@@ -462,7 +463,7 @@ export function convertProgramToVersion2(kind, source) {
 
 // What the code editor says of a program's format, plainly (docs/proposals/programSdkV2.md, decision 9: the person mostly does not see
 // "version 2").
-export const olderFormatNotice = 'Older program format: held under Runge–Kutta 4 and the adaptive methods.';
+export const olderFormatNotice = () => t('programConversion.olderFormat');
 
 // The values a program's inputs have in the model now, by key, for Check program: a bound state's start value, a parameter's value (a
 // linked or node-bound shared parameter's), and 0 for the time. `parameters` are the owner's own (a relationship's or a node's own

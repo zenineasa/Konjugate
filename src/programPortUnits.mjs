@@ -13,6 +13,7 @@
 // Each answer without an error also has `text`, the words the Ports panel shows ("°C → K at the port"), or null when nothing is converted.
 // An empty unit on either side means the port is not checked and nothing is converted, as the engine does.
 
+import { t } from './i18n.mjs';
 import { parseUnit } from './units.mjs';
 
 const angle = 7;
@@ -25,13 +26,13 @@ const tidy = (value) => (Math.abs(value - Math.round(value)) < 1e-12 * Math.max(
 export function portUnitConversion(from, to, { rate = false } = {}) {
     const source = parseUnit(from);
     const target = parseUnit(to);
-    if (!source) return { error: `"${from}" is not a unit Konjugate knows` };
-    if (!target) return { error: `"${to}" is not a unit Konjugate knows` };
+    if (!source) return { error: t('programPortUnits.unknownUnit', { unit: from }) };
+    if (!target) return { error: t('programPortUnits.unknownUnit', { unit: to }) };
     // An angular speed and a frequency, or an angle and a pure number, differ only by an angle.
     const onlyAngle = Math.abs(Math.abs(source.dimensions[angle] - target.dimensions[angle]) - 1) < 1e-12
         && source.dimensions.every((value, index) => index === angle || value === target.dimensions[index]);
     const same = source.dimensions.every((value, index) => value === target.dimensions[index]);
-    if (!same && !onlyAngle) return { error: `${from === '' ? 'a pure number' : from} and ${to === '' ? 'a pure number' : to} measure different kinds of quantity` };
+    if (!same && !onlyAngle) return { error: t('programPortUnits.differentKinds', { from: from === '' ? t('programPortUnits.pureNumber') : from, to: to === '' ? t('programPortUnits.pureNumber') : to }) };
     const asCycles = onlyAngle && source.dimensions[time] < 0;
     const cycle = asCycles ? (source.dimensions[angle] > target.dimensions[angle] ? 1 / (2 * Math.PI) : 2 * Math.PI) : 1;
     const scale = tidy(source.scale * cycle / target.scale);
@@ -45,7 +46,7 @@ export function perSecond(unit) {
     return `(${unit})/s`;
 }
 
-const described = (conversion, from, to) => (conversion.error ? conversion : { ...conversion, text: conversion.identity ? null : `${from} → ${to} at the port` });
+const described = (conversion, from, to) => (conversion.error ? conversion : { ...conversion, text: conversion.identity ? null : t('programPortUnits.atThePort', { from, to }) });
 
 // An input: the bound value's unit onto the port's. Unchecked (identity) when either has no unit.
 export function inputPortConversion(boundUnit, portUnit) {

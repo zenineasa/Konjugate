@@ -241,10 +241,11 @@ export class EquationEditor {
         return validation;
     }
 
-    // Draws one button per reference; each inserts that reference's LaTeX.
+    // Draws one button per reference; each inserts that reference's LaTeX. The time's label, as timeBinding writes it (and as a
+    // model keeps it), is shown in the reader's language.
     renderReferences(bindings) {
         this.chips?.render(bindings.map((binding) => ({
-            label: binding.label, title: bindingInsertTitle(binding), onClick: () => this.insertBinding(binding)
+            label: binding.kind === 'time' && binding.label === `${binding.symbol} (time)` ? t('cards.equation.timeChip', { symbol: binding.symbol }) : binding.label, title: bindingInsertTitle(binding), onClick: () => this.insertBinding(binding)
         })));
     }
 }

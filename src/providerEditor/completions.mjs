@@ -8,6 +8,14 @@
 import { programSdkNames } from '../programSdkNames.mjs';
 import { t } from '../i18n.mjs';
 
+// An SDK name's description in the reader's language (the catalog's English is the generated file's, held so by
+// tests/i18nSharedText.test.mjs), or as generated for one the catalog does not have yet.
+function sdkDoc(language, entry) {
+    const key = `codeEditor.sdk.${language}.${entry.name}`;
+    const text = t(key);
+    return text === key ? entry.doc : text;
+}
+
 export const programDocsUrl = 'https://github.com/zenineasa/Konjugate/blob/master/docs/programs.md';
 
 // Snippets, never inserted on their own: ${name} fields the person tabs through (CodeMirror's snippet syntax).
@@ -60,8 +68,9 @@ export function programCompletions({ kind, before, declared = {}, bindings = {},
         label, type: port.group === 'memory' ? 'variable' : 'property', detail: portDetail(port, bindings[port.key]),
         info: port.group === 'memory' ? `Memory ${port.key}` : `${port.group === 'output' ? 'Output' : port.group[0].toUpperCase() + port.group.slice(1)} ${port.key}`
     });
-    const sdk = (programSdkNames[kind === 'python' ? 'python' : 'cpp'] ?? []).map((entry) => ({
-        label: entry.name, type: entry.kind === 'function' ? 'function' : 'class', detail: t('codeEditor.programSdk'), info: entry.doc
+    const sdkLanguage = kind === 'python' ? 'python' : 'cpp';
+    const sdk = (programSdkNames[sdkLanguage] ?? []).map((entry) => ({
+        label: entry.name, type: entry.kind === 'function' ? 'function' : 'class', detail: t('codeEditor.programSdk'), info: sdkDoc(sdkLanguage, entry)
     }));
     let options;
     switch (context.what) {
@@ -92,7 +101,8 @@ export function programHover({ kind, name, before = '', declared = {}, bindings 
     const throughSdk = language === 'cpp' ? /\bk::$/.test(before) : true;
     const entry = throughSdk ? programSdkNames[language].find((candidate) => candidate.name === name) : null;
     if (entry && (!port || language === 'cpp')) {
-        return { title: language === 'cpp' ? `k::${entry.name}` : entry.name, text: entry.doc, link: `${programDocsUrl}${entry.section ? `#${entry.section}` : ''}`,
+        const description = sdkDoc(language, entry);
+        return { title: language === 'cpp' ? `k::${entry.name}` : entry.name, text: description, link: `${programDocsUrl}${entry.section ? `#${entry.section}` : ''}`,
             linkText: t('codeEditor.writingAProgram') };
     }
     if (port) {

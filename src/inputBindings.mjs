@@ -1,5 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
+import { t } from './i18n.mjs';
+
 // Steering a model by hand (docs/proposals/humanInputBinding.md): the rules a binding of a gamepad's, a MIDI controller's or the
 // keyboard's control to a live parameter follows, shared by the project window, the twin's window and the web edition. What a
 // binding is and how it is cleaned when read back; which parameter of the open model it drives (by symbol, not id, so one binding
@@ -78,41 +80,45 @@ export function readingMatches(binding, reading) {
     return bound.type === read.type && bound.index === read.index && bound.channel === read.channel && bound.number === read.number && bound.code === read.code;
 }
 
-const standardAxes = ['Left stick ↔', 'Left stick ↕', 'Right stick ↔', 'Right stick ↕'];
-const standardButtons = ['A', 'B', 'X', 'Y', 'Left bumper', 'Right bumper', 'Left trigger', 'Right trigger', 'Back', 'Start',
-    'Left stick press', 'Right stick press', 'D-pad ↑', 'D-pad ↓', 'D-pad ←', 'D-pad →', 'Home'];
+// Names in the reader's language, looked up when shown (A, B, X and Y are printed on the buttons and stay).
+const standardAxes = ['leftStickX', 'leftStickY', 'rightStickX', 'rightStickY'];
+const standardButtons = ['A', 'B', 'X', 'Y', 'leftBumper', 'rightBumper', 'leftTrigger', 'rightTrigger', 'back', 'start',
+    'leftStickPress', 'rightStickPress', 'dpadUp', 'dpadDown', 'dpadLeft', 'dpadRight', 'home'];
+const gamepadName = (name) => (name.length === 1 ? name : t(`controls.gamepad.${name}`));
 const noteNames = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
-const keyNames = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Space: 'Space', Enter: 'Enter', ShiftLeft: 'Left Shift',
-    ShiftRight: 'Right Shift', ControlLeft: 'Left Ctrl', ControlRight: 'Right Ctrl', AltLeft: 'Left Alt', AltRight: 'Right Alt', Tab: 'Tab',
-    PageUp: 'Page Up', PageDown: 'Page Down', Minus: '−', Equal: '=', BracketLeft: '[', BracketRight: ']', Comma: ',', Period: '.', Slash: '/' };
+const keySymbols = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Minus: '−', Equal: '=', BracketLeft: '[', BracketRight: ']', Comma: ',',
+    Period: '.', Slash: '/' };
+// Keys named in words, in the reader's language.
+const namedKeys = { Space: 'space', Enter: 'enter', ShiftLeft: 'leftShift', ShiftRight: 'rightShift', ControlLeft: 'leftCtrl', ControlRight: 'rightCtrl',
+    AltLeft: 'leftAlt', AltRight: 'rightAlt', Tab: 'tab', PageUp: 'pageUp', PageDown: 'pageDown' };
 
 export function keyName(code) {
-    if (keyNames[code]) return keyNames[code];
+    if (keySymbols[code]) return keySymbols[code];
+    if (namedKeys[code]) return t(`controls.key.${namedKeys[code]}`);
     const letter = /^Key([A-Z])$/.exec(code);
     if (letter) return letter[1];
     const digit = /^(?:Digit|Numpad)([0-9])$/.exec(code);
-    if (digit) return code.startsWith('Numpad') ? `Numpad ${digit[1]}` : digit[1];
+    if (digit) return code.startsWith('Numpad') ? t('controls.key.numpad', { digit: digit[1] }) : digit[1];
     return code;
 }
 
 // A joystick's own axes (one the browser does not lay out as its standard gamepad): a stick's two, then the rest by number.
-const joystickAxes = ['Stick ↔', 'Stick ↕'];
+const joystickAxes = ['stickX', 'stickY'];
 
 // What a control is called on its chip: "🎮 Left stick ↕", "🎛 Control 3", "⌨ W / S". A gamepad's controls are named as the standard
 // gamepad's, unless its device says it is laid out otherwise (`layout: 'other'`, a joystick), whose are named by what they are.
 export function controlLabel(device, control) {
     if (device.kind === 'gamepad') {
         const other = device.layout === 'other';
-        const name = control.type === 'axis'
-            ? ((other ? joystickAxes : standardAxes)[control.index] ?? `Axis ${control.index + 1}`)
-            : ((other ? [] : standardButtons)[control.index] ?? `Button ${control.index + 1}`);
+        const named = control.type === 'axis' ? (other ? joystickAxes : standardAxes)[control.index] : (other ? [] : standardButtons)[control.index];
+        const name = named ? gamepadName(named) : t(control.type === 'axis' ? 'controls.gamepad.axis' : 'controls.gamepad.button', { number: String(control.index + 1) });
         return `🎮 ${name}`;
     }
     if (device.kind === 'midi') {
-        const channel = control.channel === 1 ? '' : ` (channel ${control.channel})`;
-        if (control.type === 'pitch') return `🎛 Pitch wheel${channel}`;
-        if (control.type === 'note') return `🎛 Pad ${noteNames[control.number % 12]}${Math.floor(control.number / 12) - 1}${channel}`;
-        return `🎛 Control ${control.number}${channel}`;
+        const channel = control.channel === 1 ? '' : ` ${t('controls.midi.channel', { channel: String(control.channel) })}`;
+        if (control.type === 'pitch') return `🎛 ${t('controls.midi.pitchWheel')}${channel}`;
+        if (control.type === 'note') return `🎛 ${t('controls.midi.pad', { note: `${noteNames[control.number % 12]}${Math.floor(control.number / 12) - 1}` })}${channel}`;
+        return `🎛 ${t('controls.midi.control', { number: String(control.number) })}${channel}`;
     }
     if (control.type === 'keys') return `⌨ ${keyName(control.up)} / ${keyName(control.down)}`;
     return `⌨ ${keyName(control.code)}`;

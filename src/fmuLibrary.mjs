@@ -1,5 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
+import { formatNumber, t } from './i18n.mjs';
+
 // Settings › Providers › FMUs in your library (the single FMU workflow, stage 4): what the library holds, which open model uses each FMU,
 // and whether one can be removed. Pure, so the main process, the window and the tests share it. Only the models open now can be asked,
 // so "no model uses it" means no open window's model does: a project that keeps the FMU in its file installs it again when opened, and
@@ -44,9 +46,10 @@ export function fmuUsage(project, document, historyReferences = []) {
 export function fmuSizeText(bytes) {
     if (!Number.isFinite(bytes) || bytes <= 0) return null;
     const kilobytes = Math.max(1, Math.round(bytes / 1024));
-    if (kilobytes < 1024) return `${kilobytes} KB`;
+    if (kilobytes < 1024) return t('fmuLibrary.kilobytes', { size: String(kilobytes) });
     const megabytes = bytes / (1024 * 1024);
-    return `${megabytes.toFixed(megabytes < 9.95 ? 1 : 0)} MB`;
+    const digits = megabytes < 9.95 ? 1 : 0;
+    return t('fmuLibrary.megabytes', { size: formatNumber(megabytes, { minimumFractionDigits: digits, maximumFractionDigits: digits }) });
 }
 
 // `installed`: the library's FMUs (listInstalledFmus). `usages`: one entry per open project window, { project, fmus: [{ guid, version }],
@@ -79,9 +82,9 @@ export function fmuLibraryRows(installed, usages) {
 // Why a row cannot be removed, as one line: in Settings' list under the FMU, and as the answer to a removal refused.
 export function fmuInUseText({ usedBy = [], heldForUndoBy = [], unanswered = 0 }) {
     const parts = [];
-    if (usedBy.length) parts.push(`Used by ${usedBy.join(', ')}`);
-    if (heldForUndoBy.length) parts.push(`Undo in ${heldForUndoBy.join(', ')} can bring back a node that uses it`);
-    if (!parts.length && unanswered) parts.push('An open window did not say whether its model uses it');
+    if (usedBy.length) parts.push(t('fmuLibrary.usedBy', { projects: usedBy.join(', ') }));
+    if (heldForUndoBy.length) parts.push(t('fmuLibrary.heldForUndo', { projects: heldForUndoBy.join(', ') }));
+    if (!parts.length && unanswered) parts.push(t('fmuLibrary.unanswered'));
     return parts.join('; ');
 }
 
@@ -89,17 +92,17 @@ export function fmuInUseText({ usedBy = [], heldForUndoBy = [], unanswered = 0 }
 export function fmuRemovalRefusal(row) {
     if (row.usedBy.length || row.heldForUndoBy?.length) {
         // Removing its nodes is not enough: Undo could bring them back without it.
-        return `${row.name}: ${fmuInUseText(row)}. Close those projects first.`;
+        return t('fmuLibrary.refusal', { name: row.name, reason: fmuInUseText(row) });
     }
-    return 'An open window did not say which FMUs its model uses, so nothing was removed. Try again in a moment.';
+    return t('fmuLibrary.refusalUnanswered');
 }
 
 // What Remove asks first.
 export function fmuRemovalQuestion({ name, version }) {
     return [
-        `Remove ${name} (version ${version}) from your library?`,
-        'No model open now uses it.',
-        'A project that keeps this FMU in its file installs it again when it is opened.',
-        'A project not open now that links this FMU, rather than keeping it in its file, will need it added again with Add › FMU….'
+        t('fmuLibrary.removeQuestion', { name, version }),
+        t('fmuLibrary.removeNoModel'),
+        t('fmuLibrary.removeKeptInFile'),
+        t('fmuLibrary.removeLinked')
     ].join(' ');
 }

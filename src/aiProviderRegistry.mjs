@@ -2,6 +2,7 @@
 
 import { generateAssistantProposal } from './assistantProviders.mjs';
 import { addUsage } from './assistantUsage.mjs';
+import { LocalizedError, localizedMessage } from './i18n.mjs';
 import { AssistantProposalError, validateAssistantClarification, validateAssistantProposal } from './assistantOperations.mjs';
 
 const maximumRepairAttempts = 2;
@@ -10,9 +11,9 @@ const outputTailCharacters = 2000;
 const repairReasonCharacters = 300;
 const tail = (text, limit) => (text.length > limit ? text.slice(text.length - limit) : text);
 
-export class AIProviderRegistryError extends Error {
-    constructor(message, code = 'providerError') {
-        super(message);
+export class AIProviderRegistryError extends LocalizedError {
+    constructor(key, values = {}, code = 'providerError') {
+        super(key, values);
         this.name = 'AIProviderRegistryError';
         this.code = code;
     }
@@ -47,9 +48,9 @@ export function createAIProviderRegistry(providers = []) {
         // `registeredClientId` is a client the provider issued to this computer before, and `onClientIssued(id)` keeps a new one.
         async signIn({ provider: id, openExternal, signal, hostId, previous, registeredClientId, onClientIssued }) {
             const provider = registry.get(id);
-            if (typeof provider?.signIn !== 'function') throw new AIProviderRegistryError(`Signing in to “${id}” is not available.`, 'signInUnavailable');
+            if (typeof provider?.signIn !== 'function') throw new AIProviderRegistryError('assistant.provider.signInUnavailable', { provider: id }, 'signInUnavailable');
             const result = await provider.signIn({ openExternal, signal, hostId, previous, registeredClientId, onClientIssued });
-            if (typeof result?.credential !== 'string' || !result.credential) throw new AIProviderRegistryError('The provider did not return a credential.', 'invalidProviderResponse');
+            if (typeof result?.credential !== 'string' || !result.credential) throw new AIProviderRegistryError('assistant.provider.noCredential', {}, 'invalidProviderResponse');
             return result;
         },
         // The model a configuration starts with when the person has not chosen one: the provider's pick from `models`, or the first.
@@ -74,25 +75,25 @@ export function createAIProviderRegistry(providers = []) {
         // Runs a vendor tool's own installer, or its own sign-in; `onOutput(line)` hears what it prints.
         async installTool({ provider: id, signal, onOutput }) {
             const provider = registry.get(id);
-            if (typeof provider?.install !== 'function') throw new AIProviderRegistryError('That tool cannot be installed from Konjugate.', 'installUnavailable');
+            if (typeof provider?.install !== 'function') throw new AIProviderRegistryError('assistant.provider.toolNotInstallable', {}, 'installUnavailable');
             return provider.install({ signal, onOutput });
         },
         // `account`: which of a tool's accounts kept in Konjugate (Claude's), the first when not given.
         async signInWithTool({ provider: id, signal, onOutput, account }) {
             const provider = registry.get(id);
-            if (typeof provider?.signInWithTool !== 'function') throw new AIProviderRegistryError('That tool cannot be signed in to from Konjugate.', 'signInUnavailable');
+            if (typeof provider?.signInWithTool !== 'function') throw new AIProviderRegistryError('assistant.provider.toolNoSignIn', {}, 'signInUnavailable');
             return provider.signInWithTool({ signal, onOutput, account });
         },
         // Signs a vendor tool out (Konjugate's own sign-in of it), for signing out or switching account.
         async signOutOfTool({ provider: id, signal, account }) {
             const provider = registry.get(id);
-            if (typeof provider?.signOutOfTool !== 'function') throw new AIProviderRegistryError('That tool cannot be signed out of from Konjugate.', 'signOutUnavailable');
+            if (typeof provider?.signOutOfTool !== 'function') throw new AIProviderRegistryError('assistant.provider.toolNoSignOut', {}, 'signOutUnavailable');
             return provider.signOutOfTool({ signal, account });
         },
         // Forgets one of a tool's accounts (Claude's), signed out first.
         async removeToolAccount({ provider: id, account, signal }) {
             const provider = registry.get(id);
-            if (typeof provider?.removeAccount !== 'function') throw new AIProviderRegistryError('That tool keeps one account in Konjugate.', 'accountsUnavailable');
+            if (typeof provider?.removeAccount !== 'function') throw new AIProviderRegistryError('assistant.provider.toolOneAccount', {}, 'accountsUnavailable');
             return provider.removeAccount({ account, signal });
         },
         // What each of a vendor tool's model names stands for now (Claude's "fable" → "claude-fable-5-2"); null where it cannot say.
@@ -120,14 +121,14 @@ export function createAIProviderRegistry(providers = []) {
         // `onCredential(value)`, where given, saves a credential the provider renewed on the way (a refreshed sign-in).
         async testConnection({ configuration, credential, onCredential, signal }) {
             const provider = registry.get(configuration.provider);
-            if (!provider) throw new AIProviderRegistryError(`Provider “${configuration.provider}” is unavailable.`, 'providerUnavailable');
+            if (!provider) throw new AIProviderRegistryError('assistant.provider.unavailable', { provider: configuration.provider }, 'providerUnavailable');
             if (signal?.aborted) throw new DOMException('The request was cancelled.', 'AbortError');
             if (provider.testConnection) return provider.testConnection({ configuration, credential, onCredential, signal });
             return { connected: true, provider: provider.id };
         },
         async listModels({ configuration, credential, onCredential, signal }) {
             const provider = registry.get(configuration.provider);
-            if (!provider) throw new AIProviderRegistryError(`Provider “${configuration.provider}” is unavailable.`, 'providerUnavailable');
+            if (!provider) throw new AIProviderRegistryError('assistant.provider.unavailable', { provider: configuration.provider }, 'providerUnavailable');
             if (!provider.listModels) return [];
             return provider.listModels({ configuration, credential, onCredential, signal });
         },
@@ -136,7 +137,7 @@ export function createAIProviderRegistry(providers = []) {
         // `vary`: another answer to a request already answered, for a provider that would otherwise repeat itself (Ollama at temperature 0).
         async generate({ configuration, credential, onCredential, context, request, history, initialRepair = null, signal, onProgress, onUsage, vary = false }) {
             const provider = registry.get(configuration.provider);
-            if (!provider) throw new AIProviderRegistryError(`Provider “${configuration.provider}” is unavailable.`, 'providerUnavailable');
+            if (!provider) throw new AIProviderRegistryError('assistant.provider.unavailable', { provider: configuration.provider }, 'providerUnavailable');
             // What the panel shows while this runs: which attempt, what stage, and the latest of what the
             // model is saying. Every publish also tells the caller the request is alive.
             const progress = { attempt: 0, attempts: maximumRepairAttempts + 1, phase: 'sending', outputCharacters: 0, thinking: '', output: '', repairReason: '', fixingProblems: Boolean(initialRepair), attemptStartedAt: Date.now() };
@@ -177,11 +178,11 @@ export function createAIProviderRegistry(providers = []) {
                         const recoverableOutputError = ['invalidProposalJson', 'emptyProviderOutput'].includes(error.code);
                         if (!recoverableOutputError || attempt === maximumRepairAttempts) throw error;
                         repair = { error: error.message, proposal: null };
-                        progress.repairReason = redact(error.message).slice(0, repairReasonCharacters);
+                        progress.repairReason = redact(localizedMessage(error)).slice(0, repairReasonCharacters);
                         continue;
                     }
                     if (JSON.stringify(response).length > 1_000_000) {
-                        throw new AIProviderRegistryError('The provider response is too large.', 'responseTooLarge');
+                        throw new AIProviderRegistryError('assistant.provider.responseTooLarge', {}, 'responseTooLarge');
                     }
                     // A clarification isn't something to repair against the operations schema --
                     // it never reaches applyAssistantProposal/native validation either -- so it
@@ -199,14 +200,14 @@ export function createAIProviderRegistry(providers = []) {
                     } catch (error) {
                         if (!(error instanceof AssistantProposalError) || attempt === maximumRepairAttempts) throw error;
                         repair = { error: error.message, proposal: response };
-                        progress.repairReason = redact(error.message).slice(0, repairReasonCharacters);
+                        progress.repairReason = redact(localizedMessage(error)).slice(0, repairReasonCharacters);
                     }
                 }
             } catch (error) {
                 if (error.name === 'AbortError') throw error;
                 const message = credential ? error.message.replaceAll(credential, '[redacted]') : error.message;
                 if (message === error.message) throw error;
-                throw new AIProviderRegistryError(message, error.code);
+                throw new AIProviderRegistryError('assistant.provider.failedRedacted', { reason: message }, error.code);
             } finally {
                 onUsage?.(used, { answeredBy });
             }

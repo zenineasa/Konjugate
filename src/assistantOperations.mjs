@@ -1,6 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 import { reconcileEquationBindings, timeBinding, validateEquationLatex } from './equationModel.mjs';
+import { LocalizedError, messagePart } from './i18n.mjs';
 import { programSourceVersion } from './providerTemplate.mjs';
 
 export const assistantProposalVersion = 1;
@@ -11,22 +12,24 @@ const operationKinds = new Set([
     'updateNode', 'updateState', 'updateEdge', 'updateParameter', 'removeEntity'
 ]);
 
-export class AssistantProposalError extends Error {
-    constructor(message, operationIndex = null) {
-        super(operationIndex === null ? message : `Operation ${operationIndex + 1}: ${message}`);
+// Its message is the English, which is what the model is sent back to fix; the person reads it in their language
+// (localizedMessage). In an operation, "Operation 2: …", counted from 1.
+export class AssistantProposalError extends LocalizedError {
+    constructor(key, values = {}, operationIndex = null) {
+        super(...(operationIndex === null ? [key, values] : ['assistant.proposal.inOperation', { operation: operationIndex + 1, problem: messagePart(key, values) }]));
         this.name = 'AssistantProposalError';
         this.operationIndex = operationIndex;
     }
 }
 
 function requireText(value, field, operationIndex) {
-    if (typeof value !== 'string' || !value.trim()) throw new AssistantProposalError(`${field} is required.`, operationIndex);
+    if (typeof value !== 'string' || !value.trim()) throw new AssistantProposalError('assistant.proposal.required', { field }, operationIndex);
     return value.trim();
 }
 
 function requireNumber(value, field, operationIndex) {
     if (typeof value !== 'number' || !Number.isFinite(value)) {
-        throw new AssistantProposalError(`${field} must be a finite number.`, operationIndex);
+        throw new AssistantProposalError('assistant.proposal.notFinite', { field }, operationIndex);
     }
     return value;
 }
@@ -34,7 +37,7 @@ function requireNumber(value, field, operationIndex) {
 function requireSymbol(value, field, operationIndex) {
     const symbol = requireText(value, field, operationIndex);
     if (!symbolPattern.test(symbol)) {
-        throw new AssistantProposalError(`${field} must be a lower camel case identifier.`, operationIndex);
+        throw new AssistantProposalError('assistant.proposal.notIdentifier', { field }, operationIndex);
     }
     return symbol;
 }
@@ -192,7 +195,7 @@ export function focusAssistantSummary(summary, { request = '', selectedIds = [],
         };
         const omitted = edges.length - shownEdges.length;
         result.abridged = {
-            note: `This model is large, so only part of it is described in full${inFull.size ? ': the nodes and relationships the request names or the user selected, and those next to them' : ''}. `
+            note: `This model is large, so only part of it is described in full${inFull.size ? ': the nodes and relationships the request names or the user selected, and those next to them' : ''}. ` // i18n-ignore: told to the model, which reads English
                 + `Other nodes are listed by id and name${briefNodeTypes ? ' and type' : ''}, without their states; other relationships ${briefEdges ? 'by id and endpoints only' : 'are left out'}. `
                 + 'If the request concerns a node or relationship not described in full, ask a clarification naming it rather than guessing its states.',
             nodesInFull: inFull.size, nodes: nodes.length, relationshipsInFull: fullEdges.size, relationships: edges.length, ...(omitted ? { relationshipsLeftOut: omitted } : {})
@@ -218,23 +221,23 @@ export function focusAssistantSummary(summary, { request = '', selectedIds = [],
 
 export function validateAssistantProposal(proposal) {
     if (!proposal || typeof proposal !== 'object' || Array.isArray(proposal)) {
-        throw new AssistantProposalError('A proposal must be an object.');
+        throw new AssistantProposalError('assistant.proposal.notObject');
     }
     if (proposal.proposalVersion !== assistantProposalVersion) {
-        throw new AssistantProposalError(`proposalVersion must be ${assistantProposalVersion}.`);
+        throw new AssistantProposalError('assistant.proposal.wrongVersion', { field: 'proposalVersion', version: assistantProposalVersion });
     }
     if (!Array.isArray(proposal.operations) || !proposal.operations.length) {
-        throw new AssistantProposalError('A proposal requires at least one operation.');
+        throw new AssistantProposalError('assistant.proposal.noOperations');
     }
     proposal.operations.forEach((operation, index) => {
         if (!operation || typeof operation !== 'object' || Array.isArray(operation)) {
-            throw new AssistantProposalError('The operation must be an object.', index);
+            throw new AssistantProposalError('assistant.proposal.operationNotObject', {}, index);
         }
         if (!operationKinds.has(operation.kind)) {
-            throw new AssistantProposalError(`Unsupported operation kind “${operation.kind ?? ''}”.`, index);
+            throw new AssistantProposalError('assistant.proposal.unsupportedKind', { kind: operation.kind ?? '' }, index);
         }
         if (operation.ref !== undefined && !referencePattern.test(operation.ref)) {
-            throw new AssistantProposalError('ref must be a lower camel case temporary reference.', index);
+            throw new AssistantProposalError('assistant.proposal.notReference', { field: 'ref' }, index);
         }
     });
     return true;
@@ -244,15 +247,15 @@ export function validateAssistantProposal(proposal) {
 // -- so it deliberately doesn't share validateAssistantProposal's operation-schema checks.
 export function validateAssistantClarification(clarification) {
     if (!clarification || typeof clarification !== 'object' || Array.isArray(clarification)) {
-        throw new AssistantProposalError('A clarification must be an object.');
+        throw new AssistantProposalError('assistant.proposal.clarificationNotObject');
     }
     if (typeof clarification.question !== 'string' || !clarification.question.trim()) {
-        throw new AssistantProposalError('A clarification requires a question.');
+        throw new AssistantProposalError('assistant.proposal.clarificationNoQuestion');
     }
     if (clarification.suggestions !== undefined) {
         const validSuggestions = Array.isArray(clarification.suggestions) &&
             clarification.suggestions.every((suggestion) => typeof suggestion === 'string' && suggestion.trim());
-        if (!validSuggestions) throw new AssistantProposalError('suggestions must be an array of non-empty strings.');
+        if (!validSuggestions) throw new AssistantProposalError('assistant.proposal.notSuggestions', { field: 'suggestions' });
     }
     return true;
 }
@@ -261,7 +264,7 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
     validateAssistantProposal(proposal);
     if (projectDocument?.format !== 'konjugate' || projectDocument.version !== 1 ||
         !Array.isArray(projectDocument.nodes) || !Array.isArray(projectDocument.edges)) {
-        throw new AssistantProposalError('The active project is not a supported Konjugate document.');
+        throw new AssistantProposalError('assistant.proposal.unsupportedProject');
     }
 
     const document = structuredClone(projectDocument);
@@ -274,12 +277,12 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
     const allocate = (operation, kind, value, parent, operationIndex) => {
         const id = idFactory();
         if (!Number.isSafeInteger(id) || id <= 0) {
-            throw new AssistantProposalError('The id factory must produce a positive safe integer.', operationIndex);
+            throw new AssistantProposalError('assistant.proposal.idNotInteger', {}, operationIndex);
         }
-        if (entities.has(id)) throw new AssistantProposalError('The id factory produced a duplicate identifier.', operationIndex);
+        if (entities.has(id)) throw new AssistantProposalError('assistant.proposal.idDuplicate', {}, operationIndex);
         if (operation.ref) {
             if (temporaryReferences.has(operation.ref)) {
-                throw new AssistantProposalError(`Temporary reference “${operation.ref}” is already defined.`, operationIndex);
+                throw new AssistantProposalError('assistant.proposal.referenceTaken', { reference: operation.ref }, operationIndex);
             }
             temporaryReferences.set(operation.ref, id);
         }
@@ -290,15 +293,15 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
     const resolve = (reference, expectedKind, operationIndex) => {
         const key = temporaryReferences.get(reference) ?? reference;
         const entity = entities.get(key);
-        if (!entity) throw new AssistantProposalError(`Reference “${reference ?? ''}” does not exist or has not been created yet.`, operationIndex);
+        if (!entity) throw new AssistantProposalError('assistant.proposal.noReference', { reference: reference ?? '' }, operationIndex);
         if (entity.kind !== expectedKind) {
-            throw new AssistantProposalError(`Reference “${reference}” identifies a ${entity.kind}, not a ${expectedKind}.`, operationIndex);
+            throw new AssistantProposalError('assistant.proposal.wrongKind', { reference, kind: entity.kind, expected: expectedKind }, operationIndex);
         }
         return entity;
     };
     const ensureUniqueSymbol = (items, symbol, entityName, operationIndex) => {
         if (items.some((item) => item.symbol === symbol)) {
-            throw new AssistantProposalError(`${entityName} already contains the symbol “${symbol}”.`, operationIndex);
+            throw new AssistantProposalError('assistant.proposal.symbolTaken', { name: entityName, symbol }, operationIndex);
         }
     };
     const clearEdgeEquation = (edge) => {
@@ -315,13 +318,13 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
             const name = requireText(operation.name, 'name', operationIndex);
             const position = operation.position ?? defaultPosition(document.nodes.length);
             if (!Array.isArray(position) || position.length !== 3 || position.some((item) => !Number.isFinite(item))) {
-                throw new AssistantProposalError('position must contain three finite numbers.', operationIndex);
+                throw new AssistantProposalError('assistant.proposal.notPosition', { field: 'position' }, operationIndex);
             }
             const allowedShapes = new Set(['box', 'cylinder', 'sphere']);
             const shape = operation.shape ?? 'box';
-            if (!allowedShapes.has(shape)) throw new AssistantProposalError('shape must be box, cylinder or sphere.', operationIndex);
+            if (!allowedShapes.has(shape)) throw new AssistantProposalError('assistant.proposal.notShape', { field: 'shape' }, operationIndex);
             const color = operation.color ?? '#34727a';
-            if (!/^#[0-9a-f]{6}$/i.test(color)) throw new AssistantProposalError('color must be a six-digit hexadecimal color.', operationIndex);
+            if (!/^#[0-9a-f]{6}$/i.test(color)) throw new AssistantProposalError('assistant.proposal.notHexColor', { field: 'color' }, operationIndex);
             const node = {
                 name,
                 type: typeof operation.type === 'string' && operation.type.trim() ? operation.type.trim() : 'Custom node',
@@ -354,7 +357,7 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
         case 'addSourceTerm': {
             const node = resolve(operation.nodeRef, 'node', operationIndex).value;
             const output = resolve(operation.outputStateRef, 'state', operationIndex);
-            if (output.parent !== node) throw new AssistantProposalError('The output state does not belong to the source-term node.', operationIndex);
+            if (output.parent !== node) throw new AssistantProposalError('assistant.proposal.outputNotOfNode', {}, operationIndex);
             let term;
             if (operation.implementation) {
                 // A programmable source term (in place of an equation) -- see docs/projectSchema.md:
@@ -364,7 +367,7 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
                 // which needs no bound state -- only context.simulationTime -- so bindings stays [].
                 const kind = operation.implementation.kind;
                 if (kind !== 'cpp' && kind !== 'python') {
-                    throw new AssistantProposalError('implementation.kind must be cpp or python.', operationIndex);
+                    throw new AssistantProposalError('assistant.proposal.notImplementationKind', { field: 'implementation.kind' }, operationIndex);
                 }
                 const source = requireText(operation.implementation.source, 'implementation.source', operationIndex);
                 term = {
@@ -386,7 +389,7 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
                 }));
                 const bindings = [...stateBindings, timeBinding(new Set(stateBindings.map((binding) => binding.symbol)))];
                 const validation = validateEquationLatex(latex, bindings);
-                if (!validation.valid) throw new AssistantProposalError(validation.errors.join(' '), operationIndex);
+                if (!validation.valid) throw new AssistantProposalError('assistant.proposal.equationInvalid', { problems: validation.errors.join(' ') }, operationIndex);
                 term = {
                     state: output.value.symbol,
                     expression: latex,
@@ -411,10 +414,10 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
         case 'addEdge': {
             const source = resolve(operation.sourceNodeRef, 'node', operationIndex).value;
             const target = resolve(operation.targetNodeRef, 'node', operationIndex).value;
-            if (source === target) throw new AssistantProposalError('An edge must connect two different nodes.', operationIndex);
+            if (source === target) throw new AssistantProposalError('assistant.proposal.edgeSameNode', {}, operationIndex);
             const directionality = operation.directionality ?? 'directed';
             if (!['directed', 'bidirectional'].includes(directionality)) {
-                throw new AssistantProposalError('directionality must be directed or bidirectional.', operationIndex);
+                throw new AssistantProposalError('assistant.proposal.notDirectionality', { field: 'directionality' }, operationIndex);
             }
             const edge = {
                 name: requireText(operation.name, 'name', operationIndex),
@@ -436,7 +439,7 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
             const symbol = requireSymbol(operation.symbol, 'symbol', operationIndex);
             ensureUniqueSymbol(edge.parameters, symbol, `Relationship “${edge.name}”`, operationIndex);
             const mode = operation.mode ?? 'constant';
-            if (!['constant', 'live'].includes(mode)) throw new AssistantProposalError('mode must be constant or live.', operationIndex);
+            if (!['constant', 'live'].includes(mode)) throw new AssistantProposalError('assistant.proposal.notMode', { field: 'mode' }, operationIndex);
             const parameter = {
                 name: requireText(operation.name, 'name', operationIndex),
                 symbol,
@@ -456,23 +459,23 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
             if (operation.type !== undefined) node.type = requireText(operation.type, 'type', operationIndex);
             if (operation.substepsPerGlobalStep !== undefined) {
                 const substeps = requireNumber(operation.substepsPerGlobalStep, 'substepsPerGlobalStep', operationIndex);
-                if (!Number.isInteger(substeps) || substeps < 1) throw new AssistantProposalError('substepsPerGlobalStep must be a positive integer.', operationIndex);
+                if (!Number.isInteger(substeps) || substeps < 1) throw new AssistantProposalError('assistant.proposal.notPositiveInteger', { field: 'substepsPerGlobalStep' }, operationIndex);
                 node.numerics = { ...node.numerics, substepsPerGlobalStep: substeps };
             }
             if (operation.shape !== undefined) {
-                if (!['box', 'cylinder', 'sphere'].includes(operation.shape)) throw new AssistantProposalError('shape must be box, cylinder or sphere.', operationIndex);
+                if (!['box', 'cylinder', 'sphere'].includes(operation.shape)) throw new AssistantProposalError('assistant.proposal.notShape', { field: 'shape' }, operationIndex);
                 node.appearance = { type: 'primitive', shape: operation.shape, color: node.appearance?.color ?? '#34727a' };
             }
             if (operation.color !== undefined) {
-                if (!/^#[0-9a-f]{6}$/i.test(operation.color)) throw new AssistantProposalError('color must be a six-digit hexadecimal color.', operationIndex);
+                if (!/^#[0-9a-f]{6}$/i.test(operation.color)) throw new AssistantProposalError('assistant.proposal.notHexColor', { field: 'color' }, operationIndex);
                 node.appearance = { ...node.appearance, color: operation.color };
             }
             if (operation.enabled !== undefined) {
-                if (typeof operation.enabled !== 'boolean') throw new AssistantProposalError('enabled must be a boolean.', operationIndex);
+                if (typeof operation.enabled !== 'boolean') throw new AssistantProposalError('assistant.proposal.notBoolean', { field: 'enabled' }, operationIndex);
                 node.enabled = operation.enabled;
             }
             const fields = changedFields(before, node);
-            if (!fields.length) throw new AssistantProposalError('updateNode must change at least one field.', operationIndex);
+            if (!fields.length) throw new AssistantProposalError('assistant.proposal.changesNothing', { operation: 'updateNode' }, operationIndex);
             changes.push({ kind: operation.kind, action: 'update', entityId: node.id, focusEntityId: node.id, label: `Update node “${before.name}”`, fields });
             break;
         }
@@ -484,7 +487,7 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
             if (operation.initialValue !== undefined) state.initialValue = requireNumber(operation.initialValue, 'initialValue', operationIndex);
             if (operation.unit !== undefined) state.unit = String(operation.unit).trim();
             const fields = changedFields(before, state);
-            if (!fields.length) throw new AssistantProposalError('updateState must change at least one field.', operationIndex);
+            if (!fields.length) throw new AssistantProposalError('assistant.proposal.changesNothing', { operation: 'updateState' }, operationIndex);
             changes.push({ kind: operation.kind, action: 'update', entityId: state.id, focusEntityId: entity.parent.id, label: `Update state ${state.symbol} on “${entity.parent.name}”`, fields });
             break;
         }
@@ -493,7 +496,7 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
             const before = structuredClone(edge);
             if (operation.name !== undefined) edge.name = requireText(operation.name, 'name', operationIndex);
             if (operation.directionality !== undefined) {
-                if (!['directed', 'bidirectional'].includes(operation.directionality)) throw new AssistantProposalError('directionality must be directed or bidirectional.', operationIndex);
+                if (!['directed', 'bidirectional'].includes(operation.directionality)) throw new AssistantProposalError('assistant.proposal.notDirectionality', { field: 'directionality' }, operationIndex);
                 edge.directionality = operation.directionality;
             }
             let endpointChanged = false;
@@ -507,14 +510,14 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
                 endpointChanged ||= target.id !== edge.target.nodeId;
                 edge.target = { nodeId: target.id, stateId: target.states[0]?.id ?? '' };
             }
-            if (edge.source.nodeId === edge.target.nodeId) throw new AssistantProposalError('An edge must connect two different nodes.', operationIndex);
+            if (edge.source.nodeId === edge.target.nodeId) throw new AssistantProposalError('assistant.proposal.edgeSameNode', {}, operationIndex);
             if (endpointChanged) clearEdgeEquation(edge);
             if (operation.enabled !== undefined) {
-                if (typeof operation.enabled !== 'boolean') throw new AssistantProposalError('enabled must be a boolean.', operationIndex);
+                if (typeof operation.enabled !== 'boolean') throw new AssistantProposalError('assistant.proposal.notBoolean', { field: 'enabled' }, operationIndex);
                 edge.enabled = operation.enabled;
             }
             const fields = changedFields(before, edge);
-            if (!fields.length) throw new AssistantProposalError('updateEdge must change at least one field.', operationIndex);
+            if (!fields.length) throw new AssistantProposalError('assistant.proposal.changesNothing', { operation: 'updateEdge' }, operationIndex);
             changes.push({ kind: operation.kind, action: 'update', entityId: edge.id, focusEntityId: edge.id, label: `Update relationship “${before.name}”`, fields });
             break;
         }
@@ -526,11 +529,11 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
             if (operation.value !== undefined) parameter.value = requireNumber(operation.value, 'value', operationIndex);
             if (operation.unit !== undefined) parameter.unit = String(operation.unit).trim();
             if (operation.mode !== undefined) {
-                if (!['constant', 'live'].includes(operation.mode)) throw new AssistantProposalError('mode must be constant or live.', operationIndex);
+                if (!['constant', 'live'].includes(operation.mode)) throw new AssistantProposalError('assistant.proposal.notMode', { field: 'mode' }, operationIndex);
                 parameter.mode = operation.mode;
             }
             const fields = changedFields(before, parameter);
-            if (!fields.length) throw new AssistantProposalError('updateParameter must change at least one field.', operationIndex);
+            if (!fields.length) throw new AssistantProposalError('assistant.proposal.changesNothing', { operation: 'updateParameter' }, operationIndex);
             const owner = entity.owner ?? entity.parent;
             changes.push({ kind: operation.kind, action: 'update', entityId: parameter.id, focusEntityId: owner.id, label: `Update parameter ${parameter.symbol} on “${owner.name}”`, fields });
             break;
@@ -538,7 +541,7 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
         case 'removeEntity': {
             const key = temporaryReferences.get(operation.entityRef) ?? operation.entityRef;
             const entity = entities.get(key);
-            if (!entity) throw new AssistantProposalError(`Reference “${operation.entityRef ?? ''}” does not exist or has not been created yet.`, operationIndex);
+            if (!entity) throw new AssistantProposalError('assistant.proposal.noReference', { reference: operation.entityRef ?? '' }, operationIndex);
             let label;
             let focusEntityId = null;
             if (entity.kind === 'node') {
@@ -593,11 +596,11 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
             const targetNode = resolve(edge.target.nodeId, 'node', operationIndex).value;
             const output = resolve(operation.outputStateRef, 'state', operationIndex);
             const outputRole = output.parent === sourceNode ? 'source' : output.parent === targetNode ? 'target' : null;
-            if (!outputRole) throw new AssistantProposalError('The equation output state must belong to an edge endpoint.', operationIndex);
+            if (!outputRole) throw new AssistantProposalError('assistant.proposal.equationOutputNotEndpoint', {}, operationIndex);
             const latex = requireText(operation.latex, 'latex', operationIndex);
             const bindings = reconcileEquationBindings([], sourceNode, targetNode, edge.parameters);
             const validation = validateEquationLatex(latex, bindings);
-            if (!validation.valid) throw new AssistantProposalError(validation.errors.join(' '), operationIndex);
+            if (!validation.valid) throw new AssistantProposalError('assistant.proposal.equationInvalid', { problems: validation.errors.join(' ') }, operationIndex);
             edge.source.stateId ??= sourceNode.states[0]?.id ?? '';
             edge.target.stateId ??= targetNode.states[0]?.id ?? '';
             edge.equation = latex;

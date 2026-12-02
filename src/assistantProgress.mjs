@@ -4,6 +4,8 @@
 // registry publishes. Plain data in, plain strings out; nothing here is HTML, because the text can
 // include what the model wrote.
 
+import { t } from './i18n.mjs';
+
 const slowStartSeconds = 15;
 
 // `attemptElapsedSeconds` is how long the current attempt has been going; the wait for a first reply is
@@ -17,19 +19,19 @@ export function formatElapsed(seconds) {
 // `fixingProblems`: the request is the model fixing the problems the engine found in its last proposal (repairReason says which).
 export function describeAssistantProgress(progress, elapsedSeconds, attemptElapsedSeconds = elapsedSeconds) {
     const { attempt = 1, attempts = 1, phase = 'sending', outputCharacters = 0, thinking = '', repairReason = '', fixingProblems = false } = progress ?? {};
-    const retry = attempt > 1 ? `Attempt ${attempt} of ${attempts}: ` : '';
+    const retry = attempt > 1 ? t('assistant.progress.attempt', { attempt, attempts }) : '';
     let headline;
-    if (phase === 'validating') headline = 'Checking the proposal…';
-    else if (outputCharacters > 0) headline = fixingProblems ? 'The model is fixing the proposal…' : 'The model is writing the proposal…';
-    else if (thinking) headline = 'The model is thinking…';
-    else headline = 'Waiting for the model…';
+    if (phase === 'validating') headline = t('assistant.progress.checking');
+    else if (outputCharacters > 0) headline = fixingProblems ? t('assistant.progress.fixing') : t('assistant.progress.writing');
+    else if (thinking) headline = t('assistant.progress.thinking');
+    else headline = t('assistant.progress.waiting');
     const lines = [];
-    if (fixingProblems && repairReason) lines.push(`The engine found problems in the last proposal, so the model was asked to fix them: ${repairReason}`);
-    else if (attempt > 1 && repairReason) lines.push(`The previous proposal was rejected, so the model was asked again: ${repairReason}`);
+    if (fixingProblems && repairReason) lines.push(t('assistant.progress.fixingProblems', { reason: repairReason }));
+    else if (attempt > 1 && repairReason) lines.push(t('assistant.progress.askedAgain', { reason: repairReason }));
     // A hosted model can queue a request for a while before it sends its first word; without a word on that,
     // a long silence looks like a hang.
     if (phase !== 'validating' && !outputCharacters && !thinking && attemptElapsedSeconds >= slowStartSeconds) {
-        lines.push('Still waiting for the first reply. Hosted models can take a while to start, especially when busy. The request is stopped only if nothing arrives for the timeout set in this model\'s configuration.');
+        lines.push(t('assistant.progress.slowStart'));
     }
     return { headline: `${retry}${headline} · ${formatElapsed(elapsedSeconds)}`, notes: lines };
 }

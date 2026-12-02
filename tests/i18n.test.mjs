@@ -343,3 +343,23 @@ test('the web edition\'s offline button, its errors and a list joined with "or" 
         setLanguage('en');
     }
 });
+
+test('a refused assistant proposal is sent back to the model in English and shown to the person in their language', async () => {
+    const { AssistantProposalError, validateAssistantProposal } = await import('../src/assistantOperations.mjs');
+    const { describeAssistantProgress } = await import('../src/assistantProgress.mjs');
+    const { messages: german } = await loadCatalog('de');
+    let refused;
+    try { validateAssistantProposal({ proposalVersion: 1, operations: [{ kind: 'addNode', ref: 'tank' }, { kind: 'deleteEverything' }] }); } catch (error) { refused = error; }
+    assert.ok(refused instanceof AssistantProposalError);
+    assert.equal(refused.message, 'Operation 2: Unsupported operation kind “deleteEverything”.');
+    try {
+        setLanguage('de', german);
+        assert.equal(refused.message, 'Operation 2: Unsupported operation kind “deleteEverything”.', 'The model reads English, whatever the person reads.');
+        assert.equal(localizedMessage(refused), 'Operation 2: Nicht unterstützte Art von Operation „deleteEverything“.');
+        const { headline, notes } = describeAssistantProgress({ attempt: 2, attempts: 3, phase: 'receiving', outputCharacters: 5, fixingProblems: true, repairReason: localizedMessage(refused) }, 8);
+        assert.equal(headline, 'Versuch 2 von 3: Das Modell korrigiert den Vorschlag… · 8 s');
+        assert.deepEqual(notes, ['Die Engine hat Probleme im letzten Vorschlag gefunden, daher wurde das Modell gebeten, sie zu beheben: Operation 2: Nicht unterstützte Art von Operation „deleteEverything“.']);
+    } finally {
+        setLanguage('en');
+    }
+});

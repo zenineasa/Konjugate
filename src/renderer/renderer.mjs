@@ -159,7 +159,7 @@ import {
     CSS2DRenderer
 } from 'three/addons/renderers/CSS2DRenderer.js';
 import { installNumberFields } from './numberFields.mjs';
-import { formatDate, formatDateTime, formatList, formatNumber as localizedNumber, formatTime, joinList, t, translateTree } from '../i18n.mjs';
+import { formatDate, formatDateTime, formatList, formatNumber as localizedNumber, formatTime, joinList, LocalizedError, localizedMessage, t, translateTree } from '../i18n.mjs';
 
 // A comma typed in a number field is a decimal point, in every language (numberFields.mjs).
 installNumberFields(window);
@@ -11841,7 +11841,7 @@ function setAssistantCollapsed(collapsed) {
     const panel = $('#assistantPanel');
     panel.classList.toggle('collapsed', collapsed);
     $('#collapseAssistantPanel').textContent = collapsed ? '□' : '−';
-    $('#collapseAssistantPanel').ariaLabel = collapsed ? 'Expand model assistant' : 'Collapse model assistant';
+    $('#collapseAssistantPanel').ariaLabel = collapsed ? t('assistant.expandLabel') : t('assistant.collapseAssistantPanelLabel');
     $('#collapseAssistantPanel').ariaExpanded = String(!collapsed);
     requestAnimationFrame(clampAssistantPanel);
 }
@@ -11882,16 +11882,12 @@ function syncAssistantEmpty() {
 
 // On an empty canvas, with a model to ask, a few requests to start from: describing a model in words is the quickest start there.
 // Each fills the prompt, to send as it is or change first; nothing is sent by choosing one.
-const assistantStarterRequests = [
-    'Build a battery pack that warms as it discharges and loses heat to the surrounding air.',
-    'Model a room heated by a radiator, with a thermostat that switches it on below 20 °C.',
-    'Make a tank that fills from an inlet and drains through an outlet at the bottom.'
-];
+const assistantStarterRequests = ['battery', 'room', 'tank'].map((name) => t(`assistant.starter.${name}`));
 function renderAssistantStarters() {
     const empty = !model.nodes.some((node) => !node.deleted);
     const box = $('#assistantStarters');
     box.hidden = !empty || !assistantConfigurationCatalog.configurations?.length;
-    $('#assistantEmptyTitle').textContent = empty ? 'Describe a model to build' : 'Describe what to change';
+    $('#assistantEmptyTitle').textContent = empty ? t('assistant.describeModel') : t('assistant.assistantEmptyTitle');
     if (box.hidden || box.childElementCount) return;
     box.replaceChildren(...assistantStarterRequests.map((text) => {
         const button = Object.assign(document.createElement('button'), { type: 'button', textContent: text });
@@ -11935,7 +11931,7 @@ function showWhereTheAssistantWent() {
     button.classList.add('showingWhere');
     setTimeout(() => button.classList.remove('showingWhere'), 1600);
     const hint = Object.assign(document.createElement('div'), { className: 'assistantWhereHint', role: 'status' });
-    hint.textContent = 'The model assistant is here whenever you need it. It opens by itself on a new project; Settings › General turns that off.';
+    hint.textContent = t('assistant.whereHint');
     const rect = button.getBoundingClientRect();
     hint.style.top = `${rect.bottom + 8}px`;
     hint.style.right = `${Math.max(8, window.innerWidth - rect.right - 40)}px`;
@@ -11976,7 +11972,7 @@ function renderAssistantProposal(proposal, prepared) {
     $('#assistantProposal').hidden = false;
     syncAssistantEmpty();
     scrollAssistantToEnd();
-    $('#assistantProposalSummary').textContent = proposal.summary?.trim() || 'Proposed model changes';
+    $('#assistantProposalSummary').textContent = proposal.summary?.trim() || t('assistant.assistantProposalSummary');
     const assumptions = Array.isArray(proposal.assumptions) ? proposal.assumptions.filter((item) => typeof item === 'string' && item.trim()) : [];
     $('#assistantAssumptionsSection').hidden = !assumptions.length;
     $('#assistantAssumptions').replaceChildren(...assumptions.map((assumption) => {
@@ -11993,11 +11989,11 @@ function renderAssistantProposal(proposal, prepared) {
         if (change.focusEntityId) {
             content.type = 'button';
             content.dataset.focusEntity = change.focusEntityId;
-            content.setAttribute('aria-label', `${change.label}. Inspect this object in the current model.`);
+            content.setAttribute('aria-label', t('assistant.inspectChange', { change: change.label }));
         }
         const heading = document.createElement('span');
         const badge = document.createElement('b');
-        badge.textContent = change.action === 'remove' ? 'Remove' : change.action === 'add' ? 'Add' : 'Update';
+        badge.textContent = change.action === 'remove' ? t('assistant.change.remove') : change.action === 'add' ? t('assistant.change.add') : t('assistant.change.update');
         const label = document.createElement('strong');
         label.textContent = change.label;
         heading.append(badge, label);
@@ -12032,7 +12028,7 @@ function renderAssistantProposal(proposal, prepared) {
         title.textContent = group.title;
         const count = document.createElement('span');
         count.className = 'assistantChangeGroupCount';
-        count.textContent = `${group.changes.length} ${group.changes.length === 1 ? 'change' : 'changes'}`;
+        count.textContent = t('assistant.changeCount', { count: group.changes.length });
         summary.append(title, count);
         const list = document.createElement('ol');
         list.replaceChildren(...group.changes.map(changeItem));
@@ -12043,7 +12039,7 @@ function renderAssistantProposal(proposal, prepared) {
     $('#assistantError').hidden = true;
     setAssistantCardMode('proposal');
     $('#assistantProposalStatus').className = 'pending';
-    $('#assistantProposalStatus').textContent = 'Checking that the model still runs…';
+    $('#assistantProposalStatus').textContent = t('assistant.checkingRuns');
     $('#applyAssistantProposal').disabled = true;
 }
 
@@ -12053,7 +12049,7 @@ function setAssistantCardMode(mode) {
     const failure = mode === 'failure';
     $('#assistantChangesSection').hidden = failure;
     $('#applyAssistantProposal').hidden = failure;
-    $('#discardAssistantProposal').textContent = failure ? 'Dismiss' : 'Discard proposal';
+    $('#discardAssistantProposal').textContent = failure ? t('assistant.dismissAssistantClarification') : t('assistant.discardAssistantProposal');
     if (failure) $('#regenerateAssistantProposal').hidden = true;
 }
 
@@ -12130,7 +12126,7 @@ function assistantTurnReply(turn) {
     details.className = 'assistantTurnReply';
     const summary = document.createElement('summary');
     const count = Array.isArray(reply.operations) ? reply.operations.length : 0;
-    summary.textContent = `Proposal · ${count} ${count === 1 ? 'operation' : 'operations'}`;
+    summary.textContent = t('assistant.turnProposal', { count });
     details.append(summary);
     if (reply.summary) details.append(Object.assign(document.createElement('p'), { textContent: reply.summary }));
     const assumptions = (Array.isArray(reply.assumptions) ? reply.assumptions : []).filter((item) => typeof item === 'string' && item.trim());
@@ -12156,19 +12152,19 @@ function assistantTurnCheckpoints(turn, index) {
     actions.className = 'assistantTurnActions';
     // Most used first: what an applied change did, then reuse, then checkpoints and forks.
     const offered = [
-        ...(applied ? [['changes', turn.diffLines ? 'Hide what changed' : 'Show what changed', 'List what this changed, and select it on the canvas']] : []),
+        ...(applied ? [['changes', turn.diffLines ? t('assistant.turn.hideChanges') : t('assistant.turn.showChanges'), t('assistant.turn.changesTitle')]] : []),
         ...(proposal ? [
-            ['applyAgain', 'Apply again', 'Prepare this proposal again against the model open now, to review and apply'],
-            ['askAbout', 'Ask about this', 'Refer the next request to this proposal, so the model adapts it to the model open now'],
-            ...(forkable && !/^Apply again: /.test(turn.request) ? [['regenerate', 'Regenerate…', 'Ask for another answer to this request, as a fork from the turn before it; this answer stays a version you can go back to']] : [])
+            ['applyAgain', t('assistant.turn.applyAgain'), t('assistant.turn.applyAgainTitle')],
+            ['askAbout', t('assistant.turn.askAbout'), t('assistant.turn.askAboutTitle')],
+            ...(forkable && !/^Apply again: /.test(turn.request) ? [['regenerate', t('assistant.regenerateAssistantProposal'), t('assistant.turn.regenerateTitle')]] : [])
         ] : []),
         ...(applied ? [
-            ['restoreBefore', 'Restore before', 'Put the model back as it was before this change (undoable)'],
-            ['restoreAfter', 'Restore after', 'Put the model back as it was right after this change (undoable)']
+            ['restoreBefore', t('assistant.turn.restoreBefore'), t('assistant.turn.restoreBeforeTitle')],
+            ['restoreAfter', t('assistant.turn.restoreAfter'), t('assistant.turn.restoreAfterTitle')]
         ] : []),
         ...(forkable ? [
-            ['forkHere', 'Fork from here', 'Continue from this turn as a conversation of its own, here or in a new window'],
-            ['editResend', 'Edit and resend', 'Change this request and send it again, as a fork from the turn before it']
+            ['forkHere', t('assistant.turn.forkHere'), t('assistant.turn.forkHereTitle')],
+            ['editResend', t('assistant.turn.editResend'), t('assistant.turn.editResendTitle')]
         ] : [])
     ];
     // The first two in sight; the rest under More, so a turn stays one short row however much can be done with it.
@@ -12182,8 +12178,8 @@ function assistantTurnCheckpoints(turn, index) {
     if (offered.length > shown.length) {
         const more = document.createElement('details');
         more.className = 'assistantTurnMore';
-        const summary = Object.assign(document.createElement('summary'), { textContent: 'More' });
-        summary.title = 'More for this turn';
+        const summary = Object.assign(document.createElement('summary'), { textContent: t('assistant.turn.more') });
+        summary.title = t('assistant.turn.moreTitle');
         const menu = document.createElement('div');
         menu.className = 'assistantTurnMoreMenu';
         menu.append(...offered.slice(shown.length).map(button));
@@ -12194,11 +12190,11 @@ function assistantTurnCheckpoints(turn, index) {
     if (assistantForkChoice?.index === index) {
         const choice = document.createElement('div');
         choice.className = 'assistantForkChoice';
-        choice.append(Object.assign(document.createElement('span'), { textContent: assistantForkChoice.regenerate ? 'Regenerate, as a fork:' : assistantForkChoice.including ? 'Fork from here:' : 'Edit and resend, as a fork:' }));
+        choice.append(Object.assign(document.createElement('span'), { textContent: assistantForkChoice.regenerate ? t('assistant.turn.regenerateFork') : assistantForkChoice.including ? t('assistant.turn.forkFromHere') : t('assistant.turn.editResendFork') }));
         if (assistantForkChoice.regenerate) {
-            const note = Object.assign(document.createElement('input'), { type: 'text', maxLength: 1000, placeholder: 'What should be different? (optional)' });
+            const note = Object.assign(document.createElement('input'), { type: 'text', maxLength: 1000, placeholder: t('assistant.assistantRegenerateNote') });
             note.className = 'assistantForkNote';
-            note.ariaLabel = 'What should be different in another proposal (optional)';
+            note.ariaLabel = t('assistant.assistantRegenerateNoteLabel');
             note.dataset.forkNote = '';
             note.value = assistantForkChoice.note ?? '';
             note.addEventListener('input', () => { if (assistantForkChoice) assistantForkChoice.note = note.value; });
@@ -12211,7 +12207,7 @@ function assistantTurnCheckpoints(turn, index) {
             });
             choice.append(note);
         }
-        for (const [where, text, primary] of [['here', 'In this window', true], ['window', 'In a new window', false], ['cancel', 'Cancel', false]]) {
+        for (const [where, text, primary] of [['here', t('assistant.turn.inThisWindow'), true], ['window', t('assistant.turn.inNewWindow'), false], ['cancel', t('common.cancel'), false]]) {
             const button = Object.assign(document.createElement('button'), { type: 'button', textContent: text, className: primary ? 'primary' : '' });
             button.dataset.forkWhere = where;
             choice.append(button);
@@ -12221,7 +12217,7 @@ function assistantTurnCheckpoints(turn, index) {
     if (turn.diffLines) {
         const list = document.createElement('ul');
         list.className = 'assistantTurnDiff';
-        list.replaceChildren(...(turn.diffLines.length ? turn.diffLines : ['Nothing changed.']).map((line) => Object.assign(document.createElement('li'), { textContent: line })));
+        list.replaceChildren(...(turn.diffLines.length ? turn.diffLines : [t('assistant.turn.nothingChanged')]).map((line) => Object.assign(document.createElement('li'), { textContent: line })));
         box.append(list);
     }
     return box;
@@ -12232,13 +12228,15 @@ function assistantTurnCheckpoints(turn, index) {
 function assistantReusedCaption(turn, index) {
     const caption = document.createElement('p');
     caption.className = 'assistantTranscriptUsage assistantTranscriptReused';
-    const when = turn.reusedFrom.createdAt ? formatDateTime(turn.reusedFrom.createdAt, { dateStyle: 'medium', timeStyle: 'short' }) : 'earlier';
-    caption.textContent = assistantAskedInstead(turn) ? `The answer from ${when} was set aside, to ask the model instead` : `Your answer from ${when}, for this same request to this model · nothing sent`;
+    const when = turn.reusedFrom.createdAt ? formatDateTime(turn.reusedFrom.createdAt, { dateStyle: 'medium', timeStyle: 'short' }) : null;
+    caption.textContent = assistantAskedInstead(turn)
+        ? (when ? t('assistant.reused.setAside', { when }) : t('assistant.reused.setAsideEarlier'))
+        : (when ? t('assistant.reused.yours', { when }) : t('assistant.reused.yoursEarlier'));
     const underReview = index === assistantTurnHistory.length - 1 && turn === pendingAssistantTurnRecord && !assistantGenerationController;
     if (underReview && !assistantAskedInstead(turn)) {
-        const ask = Object.assign(document.createElement('button'), { type: 'button', className: 'assistantTurnAction', textContent: 'Ask the model instead' });
+        const ask = Object.assign(document.createElement('button'), { type: 'button', className: 'assistantTurnAction', textContent: t('assistant.reused.askModel') });
         ask.dataset.turnAction = 'askModel';
-        ask.title = 'Send this request to the model, as a new answer';
+        ask.title = t('assistant.reused.askModelTitle');
         caption.append(' ', ask);
     }
     return caption;
@@ -12253,13 +12251,13 @@ function renderAssistantTranscript() {
         const item = document.createElement('li');
         item.className = 'assistantTranscriptTurn';
         item.dataset.turnIndex = String(index);
-        if (turn.reference?.summary) item.append(Object.assign(document.createElement('p'), { className: 'assistantTranscriptReference', textContent: `About: ${turn.reference.summary}` }));
+        if (turn.reference?.summary) item.append(Object.assign(document.createElement('p'), { className: 'assistantTranscriptReference', textContent: t('assistant.aboutReference', { summary: turn.reference.summary }) }));
         const you = document.createElement('p');
         you.className = 'assistantTranscriptYou';
-        you.textContent = turn.request;
+        you.textContent = assistantRequestText(turn.request);
         const outcome = document.createElement('p');
         outcome.className = 'assistantTranscriptOutcome';
-        outcome.textContent = turn.outcome;
+        outcome.textContent = assistantOutcomeText(turn.outcome);
         if (historyStore && !/^Apply again: /.test(turn.request)) {
             // A request can be saved, to run again later; ★ when it is saved.
             const row = document.createElement('div');
@@ -12267,8 +12265,8 @@ function renderAssistantTranscript() {
             const saved = assistantSavedPrompts.some((prompt) => prompt.text === turn.request.trim());
             const star = Object.assign(document.createElement('button'), { type: 'button', className: 'assistantSavePrompt', textContent: saved ? '★' : '☆' });
             star.setAttribute('aria-pressed', String(saved));
-            star.ariaLabel = saved ? 'Remove from saved prompts' : 'Save this request, to run it again later';
-            star.title = saved ? 'Saved prompt (click to remove)' : 'Save this request';
+            star.ariaLabel = saved ? t('assistant.saved.remove') : t('assistant.saved.saveLabel');
+            star.title = saved ? t('assistant.saved.savedTitle') : t('assistant.saved.saveTitle');
             star.dataset.savePrompt = String(index);
             row.append(star, you);
             item.append(row, outcome);
@@ -12276,9 +12274,9 @@ function renderAssistantTranscript() {
             item.append(you, outcome);
         }
         const versionModel = turn.versions?.length > 1 && assistantVersionsMixModels(turn) ? assistantVersionModelLabel(turn.versions[turn.version ?? 0]) : '';
-        const versionText = turn.versions?.length > 1 ? `version ${(turn.version ?? 0) + 1} of ${turn.versions.length}${versionModel ? `, from ${versionModel}` : ''}` : '';
+        const versionText = turn.versions?.length > 1 ? t(versionModel ? 'assistant.version.fromModel' : 'assistant.version.of', { version: (turn.version ?? 0) + 1, count: turn.versions.length, model: versionModel }) : '';
         // A large model described in part says so, and how to have more of it described in full.
-        const describedText = turn.described ? `${turn.described.nodesInFull} of ${turn.described.nodes} nodes described in full` : '';
+        const describedText = turn.described ? t('assistant.describedInFull', { inFull: turn.described.nodesInFull, nodes: turn.described.nodes }) : '';
         // Which model answered, when the conversation's turns came from more than one (the version says it, when versions did);
         // otherwise which account, for a tool with several.
         const modelled = assistantTurnHistory.filter((item) => item.model);
@@ -12286,11 +12284,12 @@ function renderAssistantTranscript() {
         const mixed = new Set(modelled.map((item) => assistantVersionModelLabel({ model: item.model }, { withAccount: mixedAccounts }))).size > 1;
         // The exact model that answered, when an alias or a default stood for it, is worth saying under every turn.
         const exactly = turn.model?.answeredBy && turn.model.answeredBy !== turn.model.model;
-        const accountText = versionModel ? '' : (mixed || exactly) && turn.model ? `${mixed ? 'from ' : ''}${assistantVersionModelLabel({ model: turn.model }, { withAccount: mixedAccounts })}` : turn.model?.account && mixedAccounts ? `as ${turn.model.account}` : '';
+        const answeredBy = turn.model ? assistantVersionModelLabel({ model: turn.model }, { withAccount: mixedAccounts }) : '';
+        const accountText = versionModel ? '' : (mixed || exactly) && turn.model ? (mixed ? t('assistant.fromModel', { model: answeredBy }) : answeredBy) : turn.model?.account && mixedAccounts ? t('assistant.asAccount', { account: turn.model.account }) : '';
         if (turn.reusedFrom) item.append(assistantReusedCaption(turn, index));
         else if (turn.usage || versionText || describedText || accountText) {
             const caption = Object.assign(document.createElement('p'), { className: 'assistantTranscriptUsage', textContent: [versionText, accountText, describedText, describeUsage(turn.usage, turn.provider)].filter(Boolean).join(' · ') });
-            if (describedText) caption.title = 'This model is large, so the assistant was told in full only about the nodes this request names or that are selected on the canvas, and those next to them; the rest by name. Name or select what a request is about to have it described in full.';
+            if (describedText) caption.title = t('assistant.describedTitle');
             item.append(caption);
         }
         const reply = assistantTurnReply(turn);
@@ -12302,7 +12301,8 @@ function renderAssistantTranscript() {
     if (openMore !== undefined) transcript.querySelector(`[data-turn-index="${openMore}"] .assistantTurnMore`)?.setAttribute('open', '');
     // The header names the conversation, by its first request, once it has one.
     const first = assistantTurnHistory[0]?.request?.replace(/\s+/g, ' ').trim();
-    $('#assistantPanelTitle').textContent = first ? (first.length > 70 ? `${first.slice(0, 69)}…` : first) : 'Describe a model change';
+    const shownFirst = first ? assistantRequestText(first) : '';
+    $('#assistantPanelTitle').textContent = shownFirst ? (shownFirst.length > 70 ? `${shownFirst.slice(0, 69)}…` : shownFirst) : t('assistant.assistantPanelTitle');
     $('#assistantPanelTitle').title = first ?? '';
     syncAssistantEmpty();
     syncAssistantVersions();
@@ -12318,6 +12318,19 @@ let assistantConversationStarting = null;
 // Each turn's write to the store, in order, kept apart from the turns themselves so they stay plain data.
 const assistantTurnWrites = new WeakMap();
 
+// A turn's outcome and request as they are shown. Both are kept in English, as they are written into the history and sent to the
+// model with the turns after them (and the outcome's first word says what kind it is), so they are put in the reader's language here.
+const assistantOutcomeFallbacks = {
+    'model changes': 'assistant.outcome.modelChanges', 'the proposed changes': 'assistant.outcome.theProposedChanges',
+    'a proposed change': 'assistant.outcome.aProposedChange', 'an earlier answer, to ask the model instead': 'assistant.outcome.earlierAnswer'
+};
+function assistantOutcomeText(outcome) {
+    const match = /^(Proposed|Applied|Discarded|Rejected|Asked|Error): ([\s\S]*)$/.exec(outcome ?? '');
+    if (!match) return outcome === 'You did not answer.' ? t('assistant.outcome.unanswered') : outcome ?? '';
+    const text = assistantOutcomeFallbacks[match[2]] ? t(assistantOutcomeFallbacks[match[2]]) : match[2];
+    return t(`assistant.outcome.${match[1].toLowerCase()}`, { text });
+}
+const assistantRequestText = (request) => (/^Apply again: /.test(request ?? '') ? t('assistant.outcome.applyAgain', { request: request.slice('Apply again: '.length) }) : request ?? '');
 const assistantOutcomeKind = (outcome) => {
     const prefix = /^(Proposed|Applied|Discarded|Rejected|Asked|Error):/.exec(outcome ?? '')?.[1];
     return { Proposed: 'proposed', Applied: 'applied', Discarded: 'discarded', Rejected: 'rejected', Asked: 'asked', Error: 'error' }[prefix]
@@ -12436,21 +12449,20 @@ async function toggleAssistantTurnChanges(turn) {
     if (nodes.length && !activeResult) {
         clearSelection();
         nodes.forEach((node) => selectNode(node, { additive: true }));
-        $('#statusText').textContent = `${nodes.length} ${nodes.length === 1 ? 'node' : 'nodes'} this change touched`;
+        $('#statusText').textContent = t('assistant.touched', { count: nodes.length });
     }
     renderAssistantTranscript();
 }
 
 // Puts the model open now back as it was before or after an applied turn, as one undoable step, after asking.
 async function restoreAssistantCheckpoint(turn, which) {
-    if (activeResult) { renderAssistantGenerationError('Close simulation results before restoring the model.'); return false; }
-    const when = which === 'before' ? 'before' : 'right after';
-    if (!window.confirm(`Replace the model open now with the model as it was ${when} this change? You can undo this.`)) return false;
+    if (activeResult) { renderAssistantGenerationError(new LocalizedError('assistant.closeBeforeRestore')); return false; }
+    if (!window.confirm(t(which === 'before' ? 'assistant.restore.confirmBefore' : 'assistant.restore.confirmAfter'))) return false;
     const snapshot = await historyStore.getSnapshot(assistantConversationId, which === 'before' ? turn.before : turn.after);
     const current = serializeProjectDocument();
     replaceModelContents(structuredClone(snapshot));
     recordHistory({ undo: () => replaceModelContents(current), redo: () => replaceModelContents(structuredClone(snapshot)) });
-    $('#statusText').textContent = `Model restored to ${when} “${turn.request.slice(0, 60)}”`;
+    $('#statusText').textContent = t(which === 'before' ? 'assistant.restore.before' : 'assistant.restore.after', { request: turn.request.slice(0, 60) });
     return true;
 }
 
@@ -12462,7 +12474,7 @@ async function reapplyAssistantProposal(turn) {
     const here = assistantTurnContext().project;
     const elsewhere = turn.project && (turn.project.path || turn.project.title) && (turn.project.path ? turn.project.path !== here.path : turn.project.title !== here.title);
     assistantProposalNote = elsewhere
-        ? `This proposal was made for “${turn.project.title || 'another project'}”. It names that model's nodes and relationships by their ids, which may be other things here: check every change, or use Ask about this so the model adapts it to this model.`
+        ? (turn.project.title ? t('assistant.otherProject', { project: turn.project.title }) : t('assistant.otherProjectUnnamed'))
         : '';
     pendingAssistantTurnRecord = pushAssistantTurn(`Apply again: ${turn.request}`, `Proposed: ${turn.reply.summary?.trim() || 'model changes'}`, turn.reply);
     return previewAssistantProposal(structuredClone(turn.reply));
@@ -12493,13 +12505,13 @@ function renderAssistantSavedPrompts() {
     $('#assistantSavedPromptsButton').hidden = !historyStore;
     $('#assistantSavedPromptsList').replaceChildren(...assistantSavedPrompts.map((prompt) => {
         const item = document.createElement('li');
-        const use = Object.assign(document.createElement('button'), { type: 'button', className: 'assistantSavedPromptText', textContent: prompt.text, title: 'Put this request in the prompt' });
+        const use = Object.assign(document.createElement('button'), { type: 'button', className: 'assistantSavedPromptText', textContent: prompt.text, title: t('assistant.saved.useTitle') });
         use.dataset.promptUse = prompt.id;
-        const run = Object.assign(document.createElement('button'), { type: 'button', className: 'assistantSavedPromptRun', textContent: 'Run', title: 'Send this request now, about the model open now' });
+        const run = Object.assign(document.createElement('button'), { type: 'button', className: 'assistantSavedPromptRun', textContent: t('assistant.saved.run'), title: t('assistant.saved.runTitle') });
         run.dataset.promptRun = prompt.id;
-        const remove = Object.assign(document.createElement('button'), { type: 'button', className: 'assistantSavedPromptRemove', textContent: '×', title: 'Remove from saved prompts' });
+        const remove = Object.assign(document.createElement('button'), { type: 'button', className: 'assistantSavedPromptRemove', textContent: '×', title: t('assistant.saved.remove') });
         remove.dataset.promptRemove = prompt.id;
-        remove.ariaLabel = `Remove “${prompt.text.slice(0, 60)}” from saved prompts`;
+        remove.ariaLabel = t('assistant.saved.removeNamed', { prompt: prompt.text.slice(0, 60) });
         item.append(use, run, remove);
         return item;
     }));
@@ -12536,7 +12548,7 @@ function assistantForkSnapshot(turns, count) {
 async function forkAssistantConversation(index, including, where, { regenerate = null } = {}) {
     const turn = assistantTurnHistory[index];
     await assistantTurnWrites.get(turn);
-    if (!turn?.turnId || !assistantConversationId) throw new Error('This turn is not kept in the history yet.');
+    if (!turn?.turnId || !assistantConversationId) throw new LocalizedError('assistant.fork.notKept');
     const snapshot = assistantForkSnapshot(assistantTurnHistory, including ? index + 1 : index);
     const prompt = including || regenerate ? '' : turn.request;
     const source = { conversationId: assistantConversationId, turnId: turn.turnId };
@@ -12552,8 +12564,8 @@ async function forkAssistantConversation(index, including, where, { regenerate =
         const model = await historyStore.getSnapshot(assistantConversationId, snapshot);
         const current = serializeProjectDocument();
         if (JSON.stringify(current) !== JSON.stringify(model)) {
-            if (activeResult) throw new Error('Close simulation results before forking with the model as it was.');
-            if (!window.confirm('Forking here puts the model open now back as it was at that turn. You can undo this. Fork?')) { renderAssistantTranscript(); return null; }
+            if (activeResult) throw new LocalizedError('assistant.fork.closeResults');
+            if (!window.confirm(t('assistant.fork.confirm'))) { renderAssistantTranscript(); return null; }
             replaceModelContents(structuredClone(model));
             recordHistory({ undo: () => replaceModelContents(current), redo: () => replaceModelContents(structuredClone(model)) });
         }
@@ -12576,8 +12588,8 @@ async function forkAssistantConversation(index, including, where, { regenerate =
 // answer asked for, as Regenerate does for the last turn. A cancel or a failure leaves the earlier answer under review.
 async function regenerateAssistantTurnInFork(source, note = '') {
     const versions = assistantVersions(source).filter((version) => version.reply?.responseKind === 'proposal');
-    if (!versions.length) throw new Error('That turn has no proposal to regenerate.');
-    if (activeResult) throw new Error('Close simulation results before regenerating.');
+    if (!versions.length) throw new LocalizedError('assistant.fork.noProposal');
+    if (activeResult) throw new LocalizedError('assistant.fork.closeBeforeRegenerate');
     const index = Math.min(Math.max(source.version ?? versions.length - 1, 0), versions.length - 1);
     const reply = versions[index].reply;
     const outcome = `Proposed: ${reply.summary?.trim() || 'model changes'}`;
@@ -12596,7 +12608,7 @@ async function openAssistantForkWindow({ conversationId, snapshot, prompt, regen
     await openAssistantConversation(conversationId);
     if (regenerate) {
         const kept = (await historyStore.get(regenerate.conversationId)).turns.find((turn) => turn.id === regenerate.turnId);
-        if (!kept) throw new Error('The turn to regenerate is no longer kept.');
+        if (!kept) throw new LocalizedError('assistant.fork.gone');
         await regenerateAssistantTurnInFork({ request: kept.request, reply: kept.reply, versions: kept.versions ?? null, version: kept.version ?? 0, model: kept.model ?? null, usage: kept.usage ?? null, createdAt: kept.createdAt }, regenerate.note);
         return;
     }
@@ -12610,7 +12622,7 @@ async function openAssistantForkWindow({ conversationId, snapshot, prompt, regen
 function renderAssistantForkNote(forkedFrom) {
     $('#assistantForkNote').hidden = !forkedFrom;
     if (!forkedFrom) return;
-    $('#assistantForkNoteText').textContent = `Forked from “${forkedFrom.title}”.`;
+    $('#assistantForkNoteText').textContent = t('assistant.fork.from', { conversation: forkedFrom.title });
     $('#openForkSource').dataset.conversation = forkedFrom.conversationId;
     $('#openForkSource').hidden = true;
     historyStore.get(forkedFrom.conversationId).then(() => { $('#openForkSource').hidden = false; }).catch(() => {});
@@ -12669,7 +12681,7 @@ async function renderAssistantHistoryList() {
         open.className = 'assistantHistoryOpen';
         open.dataset.historyOpen = conversation.id;
         const title = Object.assign(document.createElement('strong'), { textContent: conversation.title });
-        const turns = `${conversation.turnCount} ${conversation.turnCount === 1 ? 'turn' : 'turns'}`;
+        const turns = t('assistant.history.turns', { count: conversation.turnCount });
         const meta = Object.assign(document.createElement('small'), {
             textContent: [conversation.project, conversation.model, formatHistoryTime(conversation.updatedAt), turns, shortUsage(conversation.usage)].filter(Boolean).join(' · ')
         });
@@ -12678,21 +12690,21 @@ async function renderAssistantHistoryList() {
         remove.type = 'button';
         remove.className = 'assistantHistoryDelete';
         remove.dataset.historyDelete = conversation.id;
-        remove.ariaLabel = `Delete the conversation “${conversation.title}”`;
-        remove.title = 'Delete';
+        remove.ariaLabel = t('assistant.history.deleteLabel', { conversation: conversation.title });
+        remove.title = t('assistant.history.delete');
         remove.textContent = '×';
         const exportButton = document.createElement('button');
         exportButton.type = 'button';
         exportButton.className = 'assistantHistoryDelete assistantHistoryExport';
         exportButton.dataset.historyExport = conversation.id;
-        exportButton.ariaLabel = `Export the conversation “${conversation.title}” as Markdown`;
-        exportButton.title = 'Export as Markdown';
+        exportButton.ariaLabel = t('assistant.history.exportLabel', { conversation: conversation.title });
+        exportButton.title = t('assistant.history.export');
         exportButton.textContent = '⤓';
         item.append(open, exportButton, remove);
         return item;
     }));
     $('#assistantHistoryEmpty').hidden = conversations.length > 0;
-    $('#assistantHistoryEmpty').textContent = query ? 'No conversation matches that.' : 'No conversations yet. Each one you have with the assistant is kept here.';
+    $('#assistantHistoryEmpty').textContent = query ? t('assistant.history.noMatch') : t('assistant.history.none');
 }
 
 function showAssistantHistory(show) {
@@ -12708,8 +12720,7 @@ function showAssistantHistory(show) {
 
 async function deleteAssistantConversation(id) {
     const conversation = await historyStore.get(id).catch(() => null);
-    const name = conversation?.title ?? 'this conversation';
-    if (!window.confirm(`Delete “${name}” and everything it kept? Conversations forked from it keep their own copies.`)) return false;
+    if (!window.confirm(conversation?.title ? t('assistant.history.confirmDelete', { conversation: conversation.title }) : t('assistant.history.confirmDeleteThis'))) return false;
     await historyStore.remove(id);
     if (id === assistantConversationId) {
         assistantGenerationController?.abort();
@@ -12750,7 +12761,7 @@ function renderAssistantClarification(response) {
         button.dataset.suggestion = suggestion;
         return button;
     }));
-    updateAssistantCollapsedStatus('Needs clarification');
+    updateAssistantCollapsedStatus(t('assistant.status.needsClarification'));
 }
 
 function dismissAssistantClarification() {
@@ -12758,8 +12769,8 @@ function dismissAssistantClarification() {
     pendingAssistantTurnRecord = null;
     $('#assistantClarification').hidden = true;
     syncAssistantEmpty();
-    $('#generateAssistantProposal').textContent = 'Generate proposal';
-    updateAssistantCollapsedStatus('Your model remains unchanged');
+    $('#generateAssistantProposal').textContent = t('assistant.generateAssistantProposal');
+    updateAssistantCollapsedStatus(t('assistant.assistantCollapsedStatus'));
 }
 
 function inspectAssistantEntity(entityId) {
@@ -12781,7 +12792,7 @@ function inspectAssistantEntity(entityId) {
 // model to fix it first. A rejection the model could fix (the host's or the engine's checks, not an engine that is not
 // there) says so with `repairable`.
 async function previewAssistantProposal(proposal, { recordOutcome = true } = {}) {
-    if (activeResult) throw new Error('Close simulation results before preparing model changes.');
+    if (activeResult) throw new LocalizedError('assistant.closeBeforePreparing');
     let repairable = false;
     let problems = [];
     const revision = ++assistantPreviewRevision;
@@ -12794,14 +12805,12 @@ async function previewAssistantProposal(proposal, { recordOutcome = true } = {})
         repairable = false;
         const validation = await window.engine.validate(JSON.stringify(prepared.document));
         if (validation.cancelled || revision !== assistantPreviewRevision) return { valid: false, superseded: true };
-        if (!validation.available) throw new Error('The native validation engine is unavailable.');
+        if (!validation.available) throw new LocalizedError('assistant.validatorUnavailable');
         if (!validation.report.valid) {
             repairable = true;
             problems = showAssistantProblems(validation.report.issues, prepared.document);
-            const message = problems.length
-                ? `${problems.length === 1 ? 'A problem needs' : `${problems.length} problems need`} fixing before this can be applied: ${problems.join(' ')}`
-                : 'The native validator rejected this proposal.';
-            throw new Error(message);
+            // In English for the model, which is asked to fix them, and for the conversation's record; shown in the reader's language.
+            throw problems.length ? new LocalizedError('assistant.problemsNeedFixing', { count: problems.length, problems: problems.join(' ') }) : new LocalizedError('assistant.validatorRejected');
         }
         pendingAssistantProposal = {
             proposal: structuredClone(proposal),
@@ -12810,10 +12819,10 @@ async function previewAssistantProposal(proposal, { recordOutcome = true } = {})
             changes: prepared.changes
         };
         $('#assistantProposalStatus').className = 'valid';
-        $('#assistantProposalStatus').textContent = `Checked: the model still runs · ${prepared.changes.length} ${prepared.changes.length === 1 ? 'change' : 'changes'}`;
+        $('#assistantProposalStatus').textContent = t('assistant.checked', { count: prepared.changes.length });
         $('#applyAssistantProposal').disabled = false;
-        $('#generateAssistantProposal').textContent = 'Revise proposal';
-        updateAssistantCollapsedStatus('Proposal ready to review');
+        $('#generateAssistantProposal').textContent = t('assistant.revise');
+        updateAssistantCollapsedStatus(t('assistant.status.ready'));
         return { valid: true, changes: structuredClone(prepared.changes) };
     } catch (error) {
         if (revision !== assistantPreviewRevision) return { valid: false, superseded: true };
@@ -12823,8 +12832,8 @@ async function previewAssistantProposal(proposal, { recordOutcome = true } = {})
         syncAssistantEmpty();
         scrollAssistantToEnd();
         $('#assistantProposalStatus').className = '';
-        $('#assistantProposalStatus').textContent = 'Proposal rejected';
-        $('#assistantError').textContent = error.message;
+        $('#assistantProposalStatus').textContent = t('assistant.rejected');
+        $('#assistantError').textContent = localizedMessage(error);
         $('#assistantError').hidden = false;
         $('#applyAssistantProposal').disabled = true;
         if (recordOutcome) {
@@ -12851,8 +12860,8 @@ function discardAssistantProposal() {
     $('#assistantClarification').hidden = true;
     $('#assistantRegenerateForm').hidden = true;
     syncAssistantEmpty();
-    $('#generateAssistantProposal').textContent = 'Generate proposal';
-    updateAssistantCollapsedStatus('Your model remains unchanged');
+    $('#generateAssistantProposal').textContent = t('assistant.generateAssistantProposal');
+    updateAssistantCollapsedStatus(t('assistant.assistantCollapsedStatus'));
     // The turn that was under review is an earlier turn now, with what can be done with one (Apply again and so on).
     renderAssistantTranscript();
 }
@@ -12861,7 +12870,7 @@ function commitAssistantProposal() {
     if (!pendingAssistantProposal || activeResult) return false;
     const currentDocument = serializeProjectDocument();
     if (JSON.stringify(currentDocument) !== pendingAssistantProposal.baseDocument) {
-        $('#assistantError').textContent = 'The model changed after this proposal was prepared. Preview it again against the current model.';
+        $('#assistantError').textContent = t('assistant.modelChanged');
         $('#assistantError').hidden = false;
         $('#applyAssistantProposal').disabled = true;
         pendingAssistantProposal = null;
@@ -15550,7 +15559,7 @@ async function refreshAssistantConfigurations() {
         }));
         activeAssistantConfigurationUuid = result.configurations.some((item) => item.uuid === previous)
             ? previous : result.activeConfigurationUuid;
-        if (!result.configurations.length) select.replaceChildren(new Option('No model set up', ''));
+        if (!result.configurations.length) select.replaceChildren(new Option(t('assistant.noModel'), ''));
         select.value = activeAssistantConfigurationUuid ?? '';
         select.disabled = !result.configurations.length;
         renderAssistantSetup();
@@ -15558,9 +15567,9 @@ async function refreshAssistantConfigurations() {
         renderAssistantStarters();
         refreshAssistantPlanUsage();
     } catch (error) {
-        select.replaceChildren(new Option('Configurations unavailable', ''));
+        select.replaceChildren(new Option(t('assistant.configurationsUnavailable'), ''));
         select.disabled = true;
-        renderAssistantGenerationError(error.message);
+        renderAssistantGenerationError(error);
     }
 }
 
@@ -15598,7 +15607,7 @@ async function refreshAssistantPlanUsage({ force = false } = {}) {
     assistantPlanUsageRead = { key, at: Date.now(), pending: false };
     if (activeConfigurationRecord()?.uuid !== configuration.uuid || (assistantChosenAccount(configuration)?.id ?? undefined) !== account) return;
     const meters = $('#assistantPlanMeters');
-    meters.replaceChildren(...(value ? [Object.assign(document.createElement('span'), { className: 'assistantPlanUsageTitle', textContent: 'Your plan' }), planUsageMeters(value, { compact: true })] : []));
+    meters.replaceChildren(...(value ? [Object.assign(document.createElement('span'), { className: 'assistantPlanUsageTitle', textContent: t('assistant.yourPlan') }), planUsageMeters(value, { compact: true })] : []));
     box.hidden = !value && $('#assistantAccountChoice').hidden && $('#assistantModelChoice').hidden;
 }
 
@@ -15650,7 +15659,7 @@ function renderAssistantAccountChoice() {
     select.disabled = Boolean(assistantGenerationController);
     const byRule = assistantAccountByConfidentialRule(configuration, chosen);
     $('#assistantAccountNote').hidden = !byRule;
-    $('#assistantAccountNote').textContent = byRule ? 'for confidential projects' : '';
+    $('#assistantAccountNote').textContent = byRule ? t('assistant.forConfidential') : '';
     $('#assistantPlanUsage').hidden = false;
 }
 // What each of a provider's short model names (Claude's "fable", "default") stands for, for the account asked with (plans differ):
@@ -15693,7 +15702,7 @@ function assistantModelOptionLabel(configuration, item) {
     const resolved = assistantResolvedModelsFor(configuration)[item.id];
     if (!resolved) return short;
     const exact = modelDisplayName(resolved).replace(/^Claude /, '');
-    return item.id === 'default' ? `Default · ${exact}` : exact.toLowerCase().startsWith(short.toLowerCase()) ? exact : `${short} · ${exact}`;
+    return item.id === 'default' ? t('assistant.defaultModel', { model: exact }) : exact.toLowerCase().startsWith(short.toLowerCase()) ? exact : `${short} · ${exact}`;
 }
 
 // ---- Which of a vendor tool's models asks (Claude's Fable, Opus, Sonnet…): chosen on the same line as the account, kept by the
@@ -15714,7 +15723,7 @@ function renderAssistantModelChoice() {
     const select = $('#assistantModel');
     select.replaceChildren(...models.map((item) => new Option(assistantModelOptionLabel(configuration, item), item.id)));
     select.value = assistantChosenModel(configuration);
-    select.title = 'Each name runs the newest model of its kind your plan offers; the version shown is the one that answered last.';
+    select.title = t('assistant.modelChoiceTitle');
     $('#assistantPlanUsage').hidden = false;
 }
 $('#assistantModel').addEventListener('change', async () => {
@@ -15744,9 +15753,13 @@ const assistantVendorToolProviders = new Set(['claudeCode']);
 // `short`: for the panel's menu, without a name's "(through …)" and with "reasons first" for a model that does.
 function assistantConfigurationLabel(configuration, { short = false } = {}) {
     const provider = assistantConfigurationCatalog.providers.find((item) => item.id === configuration.provider);
-    const locality = provider?.locality === 'local' ? 'Local' : 'Online';
-    const name = short ? configuration.name.replace(/\s*\(through [^)]*\)\s*/i, ' ').replace(/\s+/g, ' ').trim() : configuration.name;
-    return `${name} · ${locality}${configuration.think === true ? (short ? ' · reasons first' : ' · Reasons before answering: slow') : ''}`;
+    const locality = provider?.locality === 'local' ? t('assistant.local') : t('assistant.online');
+    const name = short ? assistantShortName(configuration) : configuration.name;
+    return `${name} · ${locality}${configuration.think === true ? ` · ${short ? t('assistant.reasonsFirst') : t('assistant.reasonsSlow')}` : ''}`;
+}
+// A configuration's name without how it is reached ("Claude", not "Claude (through Claude Code)").
+function assistantShortName(configuration) {
+    return configuration.name.replace(/\s*\(through [^)]*\)\s*/i, ' ').replace(/\s+/g, ' ').trim();
 }
 
 // With no model set up, the panel says so and offers Settings › Model assistant, and nothing can be asked.
@@ -15949,7 +15962,7 @@ function renderAssistantConfigurationList() {
         if (!inUse) {
             const use = Object.assign(document.createElement('button'), { type: 'button', className: 'settingsButton', textContent: 'Use' });
             use.dataset.useConfiguration = configuration.uuid;
-            use.addEventListener('click', () => useAssistantConfiguration(configuration.uuid).catch((error) => renderAssistantGenerationError(error.message)));
+            use.addEventListener('click', () => useAssistantConfiguration(configuration.uuid).catch((error) => renderAssistantGenerationError(error)));
             actions.append(use);
         }
         // A vendor tool's accounts, limits and Remove, and which account confidential projects use.
@@ -16299,7 +16312,11 @@ async function discoverAssistantModels() {
 }
 
 // `failure` ({ code, request, configurationUuid, account }), for a request that failed: what can be done about it, under the error.
-function renderAssistantGenerationError(message, failure = null) {
+// `problem` is an Error or its message: an error made here (a LocalizedError) is shown in the reader's language; the conversation
+// keeps its English, as it keeps every outcome.
+function renderAssistantGenerationError(problem, failure = null) {
+    const message = typeof problem === 'string' ? problem : String(problem?.message ?? problem ?? '');
+    const localized = typeof problem === 'object' && problem?.key ? localizedMessage(problem) : null;
     console.warn(`[assistant] ${message}`);
     assistantFailure = failure;
     renderAssistantFailureActions(message);
@@ -16312,9 +16329,10 @@ function renderAssistantGenerationError(message, failure = null) {
     syncAssistantEmpty();
     scrollAssistantToEnd();
     const asked = failure && assistantConfigurationCatalog.configurations.find((item) => item.uuid === failure.configurationUuid);
-    $('#assistantProposalSummary').textContent = failure ? 'The request did not go through' : 'No proposal';
+    $('#assistantProposalSummary').textContent = failure ? t('assistant.failure.didNotGo') : t('assistant.failure.noProposal');
     $('#assistantProposalStatus').className = '';
-    $('#assistantProposalStatus').textContent = asked ? `Asked ${asked.name}${failure.account ? ` as ${assistantAccountsOf(asked).find((item) => item.id === failure.account)?.account ?? ''}`.replace(/ as $/, '') : ''}` : 'The request needs attention';
+    const askedAs = failure?.account ? assistantAccountsOf(asked).find((item) => item.id === failure.account)?.account ?? '' : '';
+    $('#assistantProposalStatus').textContent = asked ? (askedAs ? t('assistant.failure.askedAs', { model: asked.name, account: askedAs }) : t('assistant.failure.asked', { model: asked.name })) : t('assistant.failure.needsAttention');
     $('#assistantAssumptionsSection').hidden = true;
     $('#assistantProblemsSection').hidden = true;
     $('#assistantProposalVersions').hidden = true;
@@ -16322,17 +16340,17 @@ function renderAssistantGenerationError(message, failure = null) {
     $('#assistantChanges').replaceChildren();
     // What happened, plainly; the provider's own words folded under it, when they say more.
     const error = $('#assistantError');
-    error.replaceChildren(document.createTextNode(plain.headline));
+    error.replaceChildren(document.createTextNode(localized ?? plain.headline));
     if (plain.detail) {
         const more = document.createElement('details');
         more.className = 'assistantErrorDetail';
-        more.append(Object.assign(document.createElement('summary'), { textContent: 'What the provider said' }), Object.assign(document.createElement('p'), { textContent: plain.detail }));
+        more.append(Object.assign(document.createElement('summary'), { textContent: t('assistant.failure.providerSaid') }), Object.assign(document.createElement('p'), { textContent: plain.detail }));
         error.append(more);
     }
     error.hidden = false;
     setAssistantCardMode('failure');
     $('#applyAssistantProposal').disabled = true;
-    updateAssistantCollapsedStatus('Request needs attention');
+    updateAssistantCollapsedStatus(t('assistant.status.needsAttention'));
 }
 
 // ---- When a request fails (docs/aiAssistantGuide.md, "When a request fails"): Try again with the same model and account; Sign
@@ -16349,13 +16367,13 @@ function renderAssistantFailureActions(message = '') {
     const configuration = assistantConfigurationCatalog.configurations.find((item) => item.uuid === assistantFailure.configurationUuid);
     const retry = $('#retryAssistantRequest');
     retry.disabled = !actions.retry;
-    retry.title = actions.retry ? 'Send the same request again, to the same model' : actions.retryReason;
+    retry.title = actions.retry ? t('assistant.retryAssistantRequestTitle') : actions.retryReason;
     retry.classList.toggle('primary', !actions.signIn);
     $('#signInAgainAssistant').hidden = !actions.signIn;
-    $('#signInAgainAssistant').title = assistantAccountsOf(configuration).length ? 'Sign this account in again, in your browser' : 'Open Settings › Model assistant to sign in again';
+    $('#signInAgainAssistant').title = assistantAccountsOf(configuration).length ? t('assistant.failure.signInBrowser') : t('assistant.failure.signInSettings');
     $('#askAnotherAssistantModel').hidden = !actions.anotherModel || !assistantAnotherModelChoices().length;
     $('#assistantFailureNote').hidden = actions.kind !== 'limit';
-    $('#assistantFailureNote').textContent = actions.kind === 'limit' ? `${actions.retryReason}. Meanwhile you can ask with another of your models${assistantAccountsOf(configuration).length > 1 ? ' or accounts' : ''}.` : '';
+    $('#assistantFailureNote').textContent = actions.kind === 'limit' ? t(assistantAccountsOf(configuration).length > 1 ? 'assistant.failure.limitOrAccounts' : 'assistant.failure.limit', { reason: actions.retryReason }) : '';
 }
 
 // What Ask with another model offers: the failed model's other accounts signed in, then the person's other models.
@@ -16366,7 +16384,7 @@ function assistantAnotherModelChoices() {
     const accounts = assistantAccountsOf(configuration);
     return [
         ...accounts.filter((item) => item.signedIn === true && item.id !== assistantFailure.account)
-            .map((item) => ({ value: `account:${item.id}`, account: item.id, label: `${configuration ? assistantConfigurationLabel(configuration, { short: true }).replace(/ · (Online|Local).*$/, '') : tool?.name ?? ''} as ${toolAccountName(tool, item, accounts).replace(/^[^(]*\((.*)\)$/, '$1')}` })),
+            .map((item) => ({ value: `account:${item.id}`, account: item.id, label: t('assistant.failure.modelAs', { model: configuration ? assistantShortName(configuration) : tool?.name ?? '', account: toolAccountName(tool, item, accounts).replace(/^[^(]*\((.*)\)$/, '$1') }) })),
         ...assistantConfigurationCatalog.configurations.filter((item) => item.uuid !== assistantFailure.configurationUuid)
             .map((item) => ({ value: `model:${item.uuid}`, configurationUuid: item.uuid, label: assistantConfigurationLabel(item, { short: true }) }))
     ];
@@ -16416,7 +16434,7 @@ $('#signInAgainAssistant').addEventListener('click', async () => {
     const button = $('#signInAgainAssistant');
     button.disabled = true;
     $('#assistantFailureNote').hidden = false;
-    $('#assistantFailureNote').textContent = 'Waiting for your browser…';
+    $('#assistantFailureNote').textContent = t('assistant.failure.waitingBrowser');
     const result = await window.aiProviders.signInWithTool(configuration.provider, assistantFailure.account ? { account: assistantFailure.account } : {}).catch((error) => ({ ok: false, error }));
     button.disabled = false;
     assistantTools.at = 0;
@@ -16428,9 +16446,9 @@ $('#signInAgainAssistant').addEventListener('click', async () => {
         $('#signInAgainAssistant').hidden = true;
         $('#retryAssistantRequest').disabled = false;
         $('#retryAssistantRequest').classList.add('primary');
-        $('#assistantFailureNote').textContent = 'Signed in again. Try again to send the request.';
+        $('#assistantFailureNote').textContent = t('assistant.failure.signedInAgain');
     } else {
-        $('#assistantFailureNote').textContent = result?.error?.code === 'taskCancelled' ? '' : `Signing in did not finish${result?.error?.message ? `: ${result.error.message}` : '.'}`;
+        $('#assistantFailureNote').textContent = result?.error?.code === 'taskCancelled' ? '' : result?.error?.message ? t('assistant.failure.signInUnfinishedWhy', { reason: result.error.message }) : t('assistant.failure.signInUnfinished');
         $('#assistantFailureNote').hidden = !$('#assistantFailureNote').textContent;
     }
 });
@@ -16505,7 +16523,7 @@ function confirmConfidentialHostedAssistant(configuration = activeConfigurationR
     if (projectOwnership?.confidential !== true || confidentialHostedAssistantConfirmed) return true;
     const provider = assistantConfigurationCatalog.providers.find((item) => item.id === configuration?.provider);
     if (!provider || provider.locality === 'local') return true;
-    const confirmed = window.confirm(`This project is marked confidential. Your request and a description of the model (its names, parameters and equations) will be sent to ${provider.name}, an online provider that handles it under its own terms.\n\nSend it anyway?`);
+    const confirmed = window.confirm(t('assistant.confidentialConfirm', { provider: provider.name }));
     if (confirmed) confidentialHostedAssistantConfirmed = true;
     return confirmed;
 }
@@ -16528,8 +16546,8 @@ async function requestAssistantProposal({ configurationUuid = $('#assistantConfi
     const request = $('#assistantPrompt').value.trim();
     const button = $('#generateAssistantProposal');
     button.disabled = true;
-    button.textContent = 'Preparing…';
-    updateAssistantCollapsedStatus('Preparing proposal…');
+    button.textContent = t('assistant.preparing');
+    updateAssistantCollapsedStatus(t('assistant.status.preparing'));
     $('#assistantProposal').hidden = true;
     $('#assistantClarification').hidden = true;
     $('#assistantRegenerateForm').hidden = true;
@@ -16602,12 +16620,12 @@ async function requestAssistantProposal({ configurationUuid = $('#assistantConfi
         return { ...(await previewAssistantProposal(fixed)), repaired: true };
     } catch (error) {
         if (controller.signal.aborted || error.name === 'AbortError') {
-            if (assistantGenerationController === controller) updateAssistantCollapsedStatus('Request cancelled');
+            if (assistantGenerationController === controller) updateAssistantCollapsedStatus(t('assistant.status.cancelled'));
             return { valid: false, cancelled: true };
         }
         // A request that failed before any answer is kept in the conversation too, so it says it was tried, and with which model.
         if (!pendingAssistantTurnRecord) pendingAssistantTurnRecord = pushAssistantTurn(request, `Error: ${plainAssistantError(error.message).headline}`, null, reference, requestUsage, { context });
-        renderAssistantGenerationError(error.message, { code: failedWith?.code ?? error.code ?? '', request, configurationUuid: configuration?.uuid ?? configurationUuid, account: askAs });
+        renderAssistantGenerationError(error, { code: failedWith?.code ?? error.code ?? '', request, configurationUuid: configuration?.uuid ?? configurationUuid, account: askAs });
         return { valid: false, error: error.message };
     } finally {
         if (assistantGenerationController === controller) {
@@ -16617,9 +16635,9 @@ async function requestAssistantProposal({ configurationUuid = $('#assistantConfi
             syncAssistantVersions();
             refreshAssistantPlanUsage({ force: true });
             button.disabled = false;
-            button.textContent = pendingAssistantProposal ? 'Revise proposal'
-                : !$('#assistantClarification').hidden ? 'Answer'
-                    : 'Generate proposal';
+            button.textContent = pendingAssistantProposal ? t('assistant.revise')
+                : !$('#assistantClarification').hidden ? t('assistant.answer')
+                    : t('assistant.generateAssistantProposal');
         }
     }
 }
@@ -16647,9 +16665,9 @@ function syncAssistantVersions() {
     if (count < 2) $('#assistantProposalVersionModel').hidden = true;
     if (count > 1) {
         const model = assistantVersionsMixModels(turn) ? assistantVersionModelLabel(turn.versions[turn.version]) : '';
-        $('#assistantProposalVersionText').textContent = `${turn.version + 1} of ${count}`;
-        $('#assistantProposalVersionText').title = model ? `Version ${turn.version + 1} of ${count}, from ${model}` : '';
-        $('#assistantProposalVersionModel').textContent = model ? `From ${model}` : '';
+        $('#assistantProposalVersionText').textContent = t('assistant.version.short', { version: turn.version + 1, count });
+        $('#assistantProposalVersionText').title = model ? t('assistant.version.title', { version: turn.version + 1, count, model }) : '';
+        $('#assistantProposalVersionModel').textContent = model ? t('assistant.version.from', { model }) : '';
         $('#assistantProposalVersionModel').hidden = !model;
         $('#previousAssistantVersion').disabled = turn.version === 0 || Boolean(assistantGenerationController);
         $('#nextAssistantVersion').disabled = turn.version === count - 1 || Boolean(assistantGenerationController);
@@ -16722,7 +16740,7 @@ async function regenerateAssistantProposal(note = '', configurationUuid = $('#as
     button.disabled = true;
     $('#assistantRegenerateForm').hidden = true;
     $('#assistantProposal').hidden = true;
-    updateAssistantCollapsedStatus('Preparing another proposal…');
+    updateAssistantCollapsedStatus(t('assistant.status.preparingAnother'));
     startAssistantProgress(requestUuid, turn.request);
     let used = null;
     const onUsage = (value) => { used = addUsage(used, value); };
@@ -16739,7 +16757,7 @@ async function regenerateAssistantProposal(note = '', configurationUuid = $('#as
         pendingAssistantTurnRecord = turn;
         await previewAssistantProposal(turn.reply);
         if (message) {
-            $('#assistantError').textContent = `Another proposal could not be prepared: ${message}`;
+            $('#assistantError').textContent = t('assistant.anotherFailed', { reason: message });
             $('#assistantError').hidden = false;
         }
     };
@@ -16748,7 +16766,7 @@ async function regenerateAssistantProposal(note = '', configurationUuid = $('#as
         let reply = await ask(requestUuid);
         if (controller.signal.aborted) return { valid: false, cancelled: true };
         if (reply.responseKind === 'clarification') {
-            throw new Error(`the model asked a question instead: ${reply.question} Answer it in “What should be different?” and regenerate, or write a new request.`);
+            throw new LocalizedError('assistant.askedInstead', { question: reply.question });
         }
         pendingAssistantTurnRecord = turn;
         const preview = await previewAssistantProposal(reply, { recordOutcome: false });
@@ -16769,7 +16787,7 @@ async function regenerateAssistantProposal(note = '', configurationUuid = $('#as
         console.warn(`[assistant] regenerating: ${error.message}`);
         finished = true;
         if (assistantGenerationController === controller) { assistantGenerationController = null; stopAssistantProgress(); }
-        await restore(error.message);
+        await restore(localizedMessage(error));
         return { valid: false, error: error.message };
     } finally {
         if (assistantGenerationController === controller) {
@@ -16788,7 +16806,7 @@ $('#cancelAssistantRegenerate').addEventListener('click', () => showAssistantReg
 $('#assistantRegenerateNote').addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.stopPropagation(); showAssistantRegenerate(false); } });
 $('#assistantRegenerateForm').addEventListener('submit', (event) => {
     event.preventDefault();
-    regenerateAssistantProposal($('#assistantRegenerateNote').value, $('#assistantRegenerateModel').value).catch((error) => renderAssistantGenerationError(error.message));
+    regenerateAssistantProposal($('#assistantRegenerateNote').value, $('#assistantRegenerateModel').value).catch((error) => renderAssistantGenerationError(error));
 });
 $('#previousAssistantVersion').addEventListener('click', () => showAssistantTurnVersion(-1));
 $('#nextAssistantVersion').addEventListener('click', () => showAssistantTurnVersion(1));
@@ -16838,10 +16856,10 @@ $('#assistantTranscript').addEventListener('click', (event) => {
     if (where === 'cancel') { assistantForkChoice = null; renderAssistantTranscript(); return; }
     const { index, including, regenerate } = assistantForkChoice;
     const note = event.target.closest('.assistantForkChoice')?.querySelector('[data-fork-note]')?.value ?? assistantForkChoice.note ?? '';
-    forkAssistantConversation(index, including, where, { regenerate: regenerate ? { note } : null }).catch((error) => renderAssistantGenerationError(error.message));
+    forkAssistantConversation(index, including, where, { regenerate: regenerate ? { note } : null }).catch((error) => renderAssistantGenerationError(error));
 });
 $('#openForkSource').addEventListener('click', () => {
-    openAssistantConversation($('#openForkSource').dataset.conversation).catch((error) => renderAssistantGenerationError(error.message));
+    openAssistantConversation($('#openForkSource').dataset.conversation).catch((error) => renderAssistantGenerationError(error));
 });
 $('#assistantTranscript').addEventListener('click', (event) => {
     const button = event.target.closest('[data-turn-action]');
@@ -16863,7 +16881,7 @@ $('#assistantTranscript').addEventListener('click', (event) => {
         : action === 'changes' ? toggleAssistantTurnChanges(turn)
         : action === 'restoreBefore' ? restoreAssistantCheckpoint(turn, 'before')
             : action === 'restoreAfter' ? restoreAssistantCheckpoint(turn, 'after') : null;
-    done?.catch((error) => renderAssistantGenerationError(error.message));
+    done?.catch((error) => renderAssistantGenerationError(error));
 });
 $('#assistantHistoryButton').addEventListener('click', () => showAssistantHistory(!$('#assistantPanel').classList.contains('showingHistory')));
 $('#assistantHistoryBack').addEventListener('click', () => showAssistantHistory(false));
@@ -16874,11 +16892,11 @@ $('#assistantHistorySearch').addEventListener('input', () => {
 });
 $('#assistantHistoryList').addEventListener('click', (event) => {
     const open = event.target.closest('[data-history-open]');
-    if (open) { openAssistantConversation(open.dataset.historyOpen).catch((error) => renderAssistantGenerationError(error.message)); return; }
+    if (open) { openAssistantConversation(open.dataset.historyOpen).catch((error) => renderAssistantGenerationError(error)); return; }
     const exportButton = event.target.closest('[data-history-export]');
     if (exportButton) {
         historyStore.exportMarkdown(exportButton.dataset.historyExport)
-            .then((saved) => { if (saved) $('#statusText').textContent = `Conversation exported · ${saved.fileName}`; })
+            .then((saved) => { if (saved) $('#statusText').textContent = t('assistant.history.exported', { file: saved.fileName }); })
             .catch((error) => console.warn('[assistant] exporting a conversation:', error));
         return;
     }
@@ -16886,11 +16904,11 @@ $('#assistantHistoryList').addEventListener('click', (event) => {
     if (remove) deleteAssistantConversation(remove.dataset.historyDelete).catch((error) => console.warn('[assistant] deleting a conversation:', error));
 });
 $('#clearAssistantHistory').addEventListener('click', async () => {
-    if (!window.confirm('Delete every conversation kept in the assistant\'s history, with the proposals and checkpoints they kept? This cannot be undone.')) return;
+    if (!window.confirm(t('assistant.history.confirmClear'))) return;
     await historyStore.clear();
     // Saved prompts are the person's own and stay, unless they say otherwise.
     const prompts = await historyStore.listPrompts().catch(() => []);
-    if (prompts.length && window.confirm(`Also delete your ${prompts.length} saved ${prompts.length === 1 ? 'prompt' : 'prompts'}?`)) await historyStore.clearPrompts();
+    if (prompts.length && window.confirm(t('assistant.history.confirmClearPrompts', { count: prompts.length }))) await historyStore.clearPrompts();
     refreshAssistantSavedPrompts();
     assistantGenerationController?.abort();
     discardAssistantProposal();
@@ -16931,7 +16949,7 @@ $('#assistantClarificationOptions').addEventListener('click', (event) => {
 });
 $('#newAssistantConversation').addEventListener('click', () => {
     const hasSomethingToLose = assistantTurnHistory.length > 0 || Boolean(pendingAssistantProposal) || !$('#assistantClarification').hidden;
-    if (hasSomethingToLose && !window.confirm('Start a new conversation? This clears the assistant’s memory of this exchange and cannot be undone.')) return;
+    if (hasSomethingToLose && !window.confirm(t('assistant.confirmNew'))) return;
     assistantGenerationController?.abort();
     discardAssistantProposal();
     resetAssistantConversation();
@@ -16952,7 +16970,7 @@ $('#assistantConfiguration').addEventListener('change', async () => {
     activeAssistantConfigurationUuid = $('#assistantConfiguration').value;
     refreshAssistantPlanUsage();
     assistantGenerationController?.abort();
-    await window.aiProviders.setActiveConfiguration(activeAssistantConfigurationUuid).catch((error) => renderAssistantGenerationError(error.message));
+    await window.aiProviders.setActiveConfiguration(activeAssistantConfigurationUuid).catch((error) => renderAssistantGenerationError(error));
 });
 $('#manageAssistantConfigurations').addEventListener('click', () => openAssistantSettings('your'));
 $('#assistantKeyPage').addEventListener('click', () => { window.aiProviders.openKeyPage($('#assistantConfigurationProvider').value).catch(() => {}); });

@@ -1014,85 +1014,85 @@
 
         <aside id="assistantPanel" class="assistantPanel" aria-labelledby="assistantPanelTitle" hidden>
             <header id="assistantPanelHeader">
-                <div><span class="contextKicker">Model assistant</span><strong id="assistantPanelTitle">Describe a model change</strong><small id="assistantCollapsedStatus">Your model remains unchanged</small></div>
+                <div><span class="contextKicker" data-i18n="assistant.modelAssistant">Model assistant</span><strong id="assistantPanelTitle" data-i18n="assistant.assistantPanelTitle">Describe a model change</strong><small id="assistantCollapsedStatus" data-i18n="assistant.assistantCollapsedStatus">Your model remains unchanged</small></div>
                 <span class="assistantWindowActions">
-                    <button id="assistantHistoryButton" type="button" aria-label="Conversation history" title="Conversations kept in the history" aria-expanded="false" class="assistantTextAction" hidden>History</button>
-                    <button id="newAssistantConversation" type="button" aria-label="Start a new conversation and clear its memory of this exchange" title="New conversation (clears memory)" class="assistantTextAction">New</button>
-                    <button id="dockAssistantPanel" type="button" aria-label="Dock the model assistant to the side" title="Dock to the side">⇥</button>
-                    <button id="collapseAssistantPanel" type="button" aria-label="Collapse model assistant" aria-expanded="true">−</button>
-                    <button id="closeAssistantPanel" type="button" aria-label="Close model assistant">×</button>
+                    <button id="assistantHistoryButton" type="button" aria-label="Conversation history" title="Conversations kept in the history" aria-expanded="false" class="assistantTextAction" hidden data-i18n="assistant.assistantHistoryButton" data-i18n-attr="aria-label:assistant.assistantHistoryButtonLabel;title:assistant.assistantHistoryButtonTitle">History</button>
+                    <button id="newAssistantConversation" type="button" aria-label="Start a new conversation and clear its memory of this exchange" title="New conversation (clears memory)" class="assistantTextAction" data-i18n="assistant.newAssistantConversation" data-i18n-attr="aria-label:assistant.newAssistantConversationLabel;title:assistant.newAssistantConversationTitle">New</button>
+                    <button id="dockAssistantPanel" type="button" aria-label="Dock the model assistant to the side" title="Dock to the side" data-i18n-attr="aria-label:assistant.dockAssistantPanelLabel;title:assistant.dockAssistantPanelTitle">⇥</button>
+                    <button id="collapseAssistantPanel" type="button" aria-label="Collapse model assistant" aria-expanded="true" data-i18n-attr="aria-label:assistant.collapseAssistantPanelLabel">−</button>
+                    <button id="closeAssistantPanel" type="button" aria-label="Close model assistant" data-i18n-attr="aria-label:assistant.closeAssistantPanelLabel">×</button>
                 </span>
             </header>
             <!-- The conversation, in order: earlier turns, the reply to the latest request (a question or a proposal), and a request
                  under way; it scrolls, and the prompt stays below it. -->
             <div id="assistantBody" class="assistantBody">
-                <p id="assistantForkNote" class="assistantForkNote" hidden><span id="assistantForkNoteText"></span> <button id="openForkSource" type="button" hidden>Open it</button></p>
+                <p id="assistantForkNote" class="assistantForkNote" hidden><span id="assistantForkNoteText"></span> <button id="openForkSource" type="button" hidden data-i18n="assistant.openForkSource">Open it</button></p>
                 <ol id="assistantTranscript" class="assistantTranscript" hidden></ol>
                 <div id="assistantClarification" hidden>
-                    <section class="assistantSummary"><strong>The assistant needs more detail</strong><p id="assistantClarificationQuestion"></p></section>
+                    <section class="assistantSummary"><strong data-i18n="assistant.theAssistantNeedsMore">The assistant needs more detail</strong><p id="assistantClarificationQuestion"></p></section>
                     <div id="assistantClarificationOptions" class="assistantClarificationOptions" hidden></div>
-                    <footer><button id="dismissAssistantClarification" type="button">Dismiss</button></footer>
+                    <footer><button id="dismissAssistantClarification" type="button" data-i18n="assistant.dismissAssistantClarification">Dismiss</button></footer>
                 </div>
                 <div id="assistantProposal" hidden>
-                    <section class="assistantSummary"><div class="assistantSummaryHeading"><strong id="assistantProposalSummary">Proposed model changes</strong><span id="assistantProposalVersions" class="assistantVersions" hidden><button id="previousAssistantVersion" type="button" aria-label="Previous version" title="Previous version">‹</button><span id="assistantProposalVersionText"></span><button id="nextAssistantVersion" type="button" aria-label="Next version" title="Next version">›</button></span></div><p id="assistantProposalVersionModel" class="assistantVersionModel" hidden></p><p id="assistantProposalStatus">Checking the proposal…</p></section>
+                    <section class="assistantSummary"><div class="assistantSummaryHeading"><strong id="assistantProposalSummary" data-i18n="assistant.assistantProposalSummary">Proposed model changes</strong><span id="assistantProposalVersions" class="assistantVersions" hidden><button id="previousAssistantVersion" type="button" aria-label="Previous version" title="Previous version" data-i18n-attr="aria-label:assistant.previousAssistantVersionLabel;title:assistant.previousAssistantVersionLabel">‹</button><span id="assistantProposalVersionText"></span><button id="nextAssistantVersion" type="button" aria-label="Next version" title="Next version" data-i18n-attr="aria-label:assistant.nextAssistantVersionLabel;title:assistant.nextAssistantVersionLabel">›</button></span></div><p id="assistantProposalVersionModel" class="assistantVersionModel" hidden></p><p id="assistantProposalStatus" data-i18n="assistant.assistantProposalStatus">Checking the proposal…</p></section>
                     <p id="assistantProposalNote" class="assistantProposalNote" hidden></p>
-                    <section id="assistantProblemsSection" class="assistantProblems" hidden><h3>Problems to fix</h3><ul id="assistantProblems"></ul></section>
-                    <section id="assistantAssumptionsSection" hidden><h3>Assumptions</h3><ul id="assistantAssumptions"></ul></section>
-                    <section id="assistantChangesSection"><h3>Changes</h3><ol id="assistantChanges"></ol></section>
+                    <section id="assistantProblemsSection" class="assistantProblems" hidden><h3 data-i18n="assistant.problemsToFix">Problems to fix</h3><ul id="assistantProblems"></ul></section>
+                    <section id="assistantAssumptionsSection" hidden><h3 data-i18n="assistant.assumptions">Assumptions</h3><ul id="assistantAssumptions"></ul></section>
+                    <section id="assistantChangesSection"><h3 data-i18n="assistant.changes">Changes</h3><ol id="assistantChanges"></ol></section>
                     <div id="assistantError" class="assistantError" role="alert" hidden></div>
                     <div id="assistantFailureActions" class="assistantFailureActions" hidden>
-                        <div class="assistantFailureButtons"><button id="retryAssistantRequest" class="primary" type="button" title="Send the same request again, to the same model">Try again</button><button id="signInAgainAssistant" class="primary" type="button" hidden>Sign in again</button><button id="askAnotherAssistantModel" type="button" title="Send this request to another of your models, or another of its accounts">Ask with another model…</button></div>
+                        <div class="assistantFailureButtons"><button id="retryAssistantRequest" class="primary" type="button" title="Send the same request again, to the same model" data-i18n="assistant.retryAssistantRequest" data-i18n-attr="title:assistant.retryAssistantRequestTitle">Try again</button><button id="signInAgainAssistant" class="primary" type="button" hidden data-i18n="assistant.signInAgainAssistant">Sign in again</button><button id="askAnotherAssistantModel" type="button" title="Send this request to another of your models, or another of its accounts" data-i18n="assistant.askAnotherAssistantModel" data-i18n-attr="title:assistant.askAnotherAssistantModelTitle">Ask with another model…</button></div>
                         <p id="assistantFailureNote" class="assistantFailureNote" hidden></p>
                         <form id="assistantAnotherModelForm" class="assistantRegenerate" hidden>
-                            <label class="assistantRegenerateModel">Ask <select id="assistantAnotherModel" aria-label="Model or account to ask instead"></select></label>
-                            <span class="assistantRegenerateButtons"><button id="confirmAssistantAnotherModel" class="primary" type="submit">Ask</button><button id="cancelAssistantAnotherModel" type="button">Cancel</button></span>
+                            <label class="assistantRegenerateModel" data-i18n="assistant.ask">Ask <select id="assistantAnotherModel" aria-label="Model or account to ask instead" data-i18n-attr="aria-label:assistant.assistantAnotherModel"></select></label>
+                            <span class="assistantRegenerateButtons"><button id="confirmAssistantAnotherModel" class="primary" type="submit" data-i18n="assistant.confirmAssistantAnotherModel">Ask</button><button id="cancelAssistantAnotherModel" type="button" data-i18n="common.cancel">Cancel</button></span>
                         </form>
                     </div>
                     <form id="assistantRegenerateForm" class="assistantRegenerate" hidden>
-                        <input id="assistantRegenerateNote" type="text" maxlength="1000" placeholder="What should be different? (optional)" aria-label="What should be different in another proposal (optional)">
-                        <label id="assistantRegenerateModelRow" class="assistantRegenerateModel">Try with <select id="assistantRegenerateModel" aria-label="Model to ask for another proposal"></select></label>
-                        <span class="assistantRegenerateButtons"><button id="confirmAssistantRegenerate" class="primary" type="submit">Regenerate</button>
-                        <button id="cancelAssistantRegenerate" type="button">Cancel</button></span>
+                        <input id="assistantRegenerateNote" type="text" maxlength="1000" placeholder="What should be different? (optional)" aria-label="What should be different in another proposal (optional)" data-i18n-attr="placeholder:assistant.assistantRegenerateNote;aria-label:assistant.assistantRegenerateNoteLabel">
+                        <label id="assistantRegenerateModelRow" class="assistantRegenerateModel" data-i18n="assistant.assistantRegenerateModelRow">Try with <select id="assistantRegenerateModel" aria-label="Model to ask for another proposal" data-i18n-attr="aria-label:assistant.assistantRegenerateModel"></select></label>
+                        <span class="assistantRegenerateButtons"><button id="confirmAssistantRegenerate" class="primary" type="submit" data-i18n="assistant.confirmAssistantRegenerate">Regenerate</button>
+                        <button id="cancelAssistantRegenerate" type="button" data-i18n="common.cancel">Cancel</button></span>
                     </form>
-                    <footer><button id="discardAssistantProposal" type="button">Discard proposal</button><button id="regenerateAssistantProposal" type="button" title="Ask the model for a different proposal for this same request, kept as another version" hidden>Regenerate…</button><button id="applyAssistantProposal" class="doneButton" type="button" disabled>Apply proposal</button></footer>
+                    <footer><button id="discardAssistantProposal" type="button" data-i18n="assistant.discardAssistantProposal">Discard proposal</button><button id="regenerateAssistantProposal" type="button" title="Ask the model for a different proposal for this same request, kept as another version" hidden data-i18n="assistant.regenerateAssistantProposal" data-i18n-attr="title:assistant.regenerateAssistantProposalTitle">Regenerate…</button><button id="applyAssistantProposal" class="doneButton" type="button" disabled data-i18n="assistant.applyAssistantProposal">Apply proposal</button></footer>
                 </div>
                 <section id="assistantProgress" class="assistantProgress" aria-live="polite" hidden>
                     <p id="assistantProgressRequest" class="assistantTranscriptYou assistantPendingRequest" hidden></p>
-                    <div class="assistantProgressHeader"><strong id="assistantProgressHeadline"></strong><button id="cancelAssistantRequest" type="button">Cancel</button></div>
+                    <div class="assistantProgressHeader"><strong id="assistantProgressHeadline"></strong><button id="cancelAssistantRequest" type="button" data-i18n="common.cancel">Cancel</button></div>
                     <p id="assistantProgressNote" class="assistantProgressNote" hidden></p>
                     <details id="assistantProgressDetails">
-                        <summary>What the model is doing</summary>
-                        <section id="assistantProgressThinkingSection" hidden><h3>Thinking</h3><pre id="assistantProgressThinking"></pre></section>
-                        <section id="assistantProgressOutputSection" hidden><h3>Output so far</h3><pre id="assistantProgressOutput"></pre></section>
-                        <p id="assistantProgressQuiet" class="assistantProgressNote">Nothing has arrived from the model yet.</p>
+                        <summary data-i18n="assistant.whatTheModelIs">What the model is doing</summary>
+                        <section id="assistantProgressThinkingSection" hidden><h3 data-i18n="assistant.thinking">Thinking</h3><pre id="assistantProgressThinking"></pre></section>
+                        <section id="assistantProgressOutputSection" hidden><h3 data-i18n="assistant.outputSoFar">Output so far</h3><pre id="assistantProgressOutput"></pre></section>
+                        <p id="assistantProgressQuiet" class="assistantProgressNote" data-i18n="assistant.assistantProgressQuiet">Nothing has arrived from the model yet.</p>
                     </details>
                 </section>
                 <div id="assistantSetup" class="assistantEmpty" hidden>
                     <span aria-hidden="true">✦</span>
-                    <strong>Choose a model for the assistant</strong>
-                    <p>Run one on this computer for free, or use an account with an online provider.</p>
-                    <button id="assistantSetUpModel" class="doneButton" type="button">Set up a model…</button>
+                    <strong data-i18n="assistant.chooseAModelFor">Choose a model for the assistant</strong>
+                    <p data-i18n="assistant.runOneOnThis">Run one on this computer for free, or use an account with an online provider.</p>
+                    <button id="assistantSetUpModel" class="doneButton" type="button" data-i18n="assistant.assistantSetUpModel">Set up a model…</button>
                 </div>
                 <div id="assistantEmpty" class="assistantEmpty">
                     <span aria-hidden="true">✦</span>
-                    <strong id="assistantEmptyTitle">Describe what to change</strong>
-                    <p id="assistantEmptyText">The assistant prepares a proposal, says what it assumed and checks that the model still runs. Nothing changes until you apply it.</p>
+                    <strong id="assistantEmptyTitle" data-i18n="assistant.assistantEmptyTitle">Describe what to change</strong>
+                    <p id="assistantEmptyText" data-i18n="assistant.assistantEmptyText">The assistant prepares a proposal, says what it assumed and checks that the model still runs. Nothing changes until you apply it.</p>
                     <div id="assistantStarters" class="assistantStarters" hidden></div>
                 </div>
             </div>
             <!-- Every kept conversation, newest first, to open (and continue) or delete. In place of the conversation while shown. -->
-            <section id="assistantHistoryView" class="assistantHistoryView" aria-label="Conversation history" hidden>
-                <div class="assistantHistoryBar"><button id="assistantHistoryBack" type="button">‹ Conversation</button><input id="assistantHistorySearch" type="search" placeholder="Search conversations" aria-label="Search conversations"></div>
+            <section id="assistantHistoryView" class="assistantHistoryView" aria-label="Conversation history" hidden data-i18n-attr="aria-label:assistant.assistantHistoryView">
+                <div class="assistantHistoryBar"><button id="assistantHistoryBack" type="button" data-i18n="assistant.assistantHistoryBack">‹ Conversation</button><input id="assistantHistorySearch" type="search" placeholder="Search conversations" aria-label="Search conversations" data-i18n-attr="placeholder:assistant.assistantHistorySearch;aria-label:assistant.assistantHistorySearch"></div>
                 <ol id="assistantHistoryList" class="assistantHistoryList"></ol>
                 <p id="assistantHistoryEmpty" class="assistantHistoryEmpty" hidden></p>
             </section>
             <form id="assistantPromptForm" class="assistantPromptForm">
-                <div class="assistantPromptHeading"><label for="assistantPrompt">What should change?</label><small id="assistantSendShortcut" class="assistantSendShortcut">⌘↩ to send</small></div>
-                <p id="assistantReference" class="assistantReference" hidden><span>About <b id="assistantReferenceSummary"></b></span><button id="clearAssistantReference" type="button" aria-label="Stop referring to that proposal">×</button></p>
-                <textarea id="assistantPrompt" rows="2" placeholder="Add an ambient boundary at 293.15 K and connect it to the battery with a conductance of 10 W/K."></textarea>
-                <div id="assistantSavedPromptsMenu" class="assistantSavedPromptsMenu" role="dialog" aria-label="Saved prompts" hidden><ol id="assistantSavedPromptsList"></ol><p id="assistantSavedPromptsEmpty" hidden>No saved prompts yet. Save a request with ☆ beside it in the conversation.</p></div>
-                <div><select id="assistantConfiguration" aria-label="Assistant model configuration"></select><button id="assistantSavedPromptsButton" class="assistantManageConfigurations" type="button" aria-label="Saved prompts" aria-expanded="false" title="Saved prompts" hidden>★</button><button id="manageAssistantConfigurations" class="assistantManageConfigurations" type="button" aria-label="Manage model configurations">⚙</button><button id="generateAssistantProposal" class="doneButton" type="submit">Generate proposal</button></div>
-                <div id="assistantPlanUsage" class="assistantPlanUsage" hidden><label id="assistantModelChoice" class="assistantAccountChoice" hidden>Model <select id="assistantModel" aria-label="Model the assistant asks"></select></label><label id="assistantAccountChoice" class="assistantAccountChoice" hidden>As <select id="assistantAccount" aria-label="Account the assistant asks with"></select></label><span id="assistantAccountNote" class="assistantAccountNote" hidden></span><span id="assistantPlanMeters" class="assistantPlanMeters" aria-label="Your plan's limits"></span></div>
+                <div class="assistantPromptHeading"><label for="assistantPrompt" data-i18n="assistant.whatShouldChange">What should change?</label><small id="assistantSendShortcut" class="assistantSendShortcut" data-i18n="assistant.assistantSendShortcut">⌘↩ to send</small></div>
+                <p id="assistantReference" class="assistantReference" hidden><span data-i18n="assistant.about">About <b id="assistantReferenceSummary"></b></span><button id="clearAssistantReference" type="button" aria-label="Stop referring to that proposal" data-i18n-attr="aria-label:assistant.clearAssistantReferenceLabel">×</button></p>
+                <textarea id="assistantPrompt" rows="2" placeholder="Add an ambient boundary at 293.15 K and connect it to the battery with a conductance of 10 W/K." data-i18n-attr="placeholder:assistant.assistantPrompt"></textarea>
+                <div id="assistantSavedPromptsMenu" class="assistantSavedPromptsMenu" role="dialog" aria-label="Saved prompts" hidden data-i18n-attr="aria-label:assistant.assistantSavedPromptsMenu"><ol id="assistantSavedPromptsList"></ol><p id="assistantSavedPromptsEmpty" hidden data-i18n="assistant.assistantSavedPromptsEmpty">No saved prompts yet. Save a request with ☆ beside it in the conversation.</p></div>
+                <div><select id="assistantConfiguration" aria-label="Assistant model configuration" data-i18n-attr="aria-label:assistant.assistantConfiguration"></select><button id="assistantSavedPromptsButton" class="assistantManageConfigurations" type="button" aria-label="Saved prompts" aria-expanded="false" title="Saved prompts" hidden data-i18n-attr="aria-label:assistant.assistantSavedPromptsButtonLabel;title:assistant.assistantSavedPromptsButtonLabel">★</button><button id="manageAssistantConfigurations" class="assistantManageConfigurations" type="button" aria-label="Manage model configurations" data-i18n-attr="aria-label:assistant.manageAssistantConfigurationsLabel">⚙</button><button id="generateAssistantProposal" class="doneButton" type="submit" data-i18n="assistant.generateAssistantProposal">Generate proposal</button></div>
+                <div id="assistantPlanUsage" class="assistantPlanUsage" hidden><label id="assistantModelChoice" class="assistantAccountChoice" hidden data-i18n="assistant.assistantModelChoice">Model <select id="assistantModel" aria-label="Model the assistant asks" data-i18n-attr="aria-label:assistant.assistantModel"></select></label><label id="assistantAccountChoice" class="assistantAccountChoice" hidden data-i18n="assistant.assistantAccountChoice">As <select id="assistantAccount" aria-label="Account the assistant asks with" data-i18n-attr="aria-label:assistant.assistantAccount"></select></label><span id="assistantAccountNote" class="assistantAccountNote" hidden></span><span id="assistantPlanMeters" class="assistantPlanMeters" aria-label="Your plan's limits" data-i18n-attr="aria-label:assistant.assistantPlanMeters"></span></div>
             </form>
         </aside>
         <aside id="validationPanel" class="validationPanel" aria-label="Model issues" hidden data-i18n-attr="aria-label:canvas.validation.validationPanel">

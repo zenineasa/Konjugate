@@ -695,7 +695,8 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `(() => { const search = document.querySelector('#examplesExplorerSearch'); search.value = 'excavator'; search.dispatchEvent(new Event('input')); })()`);
         await waitFor(window, `[...document.querySelectorAll('.examplesExplorerItem b')].map((title) => title.textContent).join() === 'Excavator'`, 'Search did not look across every category.');
         await evaluate(window, `(() => { const search = document.querySelector('#examplesExplorerSearch'); search.value = ''; search.dispatchEvent(new Event('input')); })()`);
-        await waitFor(window, `!document.querySelector('#examplesExplorerNav').hidden && [...document.querySelectorAll('.examplesExplorerItem b')].map((title) => title.textContent).join() === 'Pump Suction Hydraulics'`, 'Clearing the search did not return to the category.');
+        // Back in Fluid, whatever else joins it: its own example is there, and one from another domain is not.
+        await waitFor(window, `(() => { const titles = [...document.querySelectorAll('.examplesExplorerItem b')].map((title) => title.textContent); return !document.querySelector('#examplesExplorerNav').hidden && titles.includes('Pump Suction Hydraulics') && !titles.includes('Excavator'); })()`, 'Clearing the search did not return to the category.');
         // Chips filter across everything as well: a domain and a topic together mean both.
         await evaluate(window, `document.querySelector('#examplesExplorerDomains [data-facet="domains"][data-value="thermal"]').click()`);
         await evaluate(window, `document.querySelector('#examplesExplorerDomains [data-facet="topics"][data-value="dataCalibration"]').click()`);

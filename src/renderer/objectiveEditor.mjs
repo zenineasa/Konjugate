@@ -29,9 +29,9 @@ export class ObjectiveEditor extends EquationEditor {
         this.valid = false;
     }
 
-    showVerdict(valid, message) {
+    showVerdict(valid, message, options) {
         this.valid = valid;
-        super.showVerdict(valid, message);
+        super.showVerdict(valid, message, options);
         this.onVerdict?.(this);
     }
 

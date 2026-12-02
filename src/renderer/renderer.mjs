@@ -8783,6 +8783,7 @@ function parameterRowCells(entry, { locked, indent = false }) {
         const link = document.createElement('button');
         link.type = 'button';
         link.className = 'ownerLink';
+        link.dataset.ownerKind = entry.kind; // what owns it, for code that must not read the label, which is in the person's language
         link.textContent = entry.ownerLabel;
         link.addEventListener('click', () => jumpToParameterOwner(entry));
         cell(link);
@@ -8944,6 +8945,7 @@ function parameterRowCells(entry, { locked, indent = false }) {
         const link = document.createElement('button');
         link.type = 'button';
         link.className = 'ownerLink';
+        link.dataset.ownerKind = entry.kind; // what owns it, for code that must not read the label, which is in the person's language
         link.textContent = entry.ownerLabel;
         link.addEventListener('click', () => jumpToParameterOwner(entry));
         owner.appendChild(link);
@@ -19253,7 +19255,8 @@ const tour = createTour({
                 tuningFitted: parameterTuningGoal === 'data' && Boolean(parameterTuningState?.report),
                 tuningGoal: parameterTuningGoal,
                 objectiveLatex: parameterTuningObjective.latex,
-                objectiveValid: $('#parameterTuningObjectiveDiagnostics').textContent.startsWith('Valid objective: '),
+                // Whether the objective reads, from the editor itself: the line under it is in the person's language.
+                objectiveValid: parameterTuningObjective.valid,
                 objectiveDirection: $('#parameterTuningDirection').value,
                 objectiveRunTime: Number($('#parameterTuningRunTime').value),
                 objectiveTimeStep: Number($('#parameterTuningTimeStep').value),
@@ -19479,7 +19482,7 @@ const tour = createTour({
             parameterTuningObjective.mathField.focus();
             [...document.querySelectorAll('#parameterTuningSummaryButtons button')].find((button) => button.textContent === 'final')?.click();
             [...document.querySelectorAll('#parameterTuningStateChips button')].find((button) => button.textContent.includes(step.state))?.click();
-            await waitUntil(() => $('#parameterTuningObjectiveDiagnostics').textContent.startsWith('Valid objective: '), 10000);
+            await waitUntil(() => parameterTuningObjective.valid, 10000);
         },
         setObjectiveGoal: async (step) => {
             setField('#parameterTuningDirection', step.direction, 'change');
@@ -19576,7 +19579,7 @@ const tour = createTour({
                 await waitUntil(() => !$('#forkParameterPanel').hidden, 5000);
             }
             if (!$('#forkParameterPanel').hidden) {
-                const input = [...document.querySelectorAll('#forkParameterRows input[type="number"]')].find((candidate) => candidate.getAttribute('aria-label') === `${step.parameterName} value`);
+                const input = [...document.querySelectorAll('#forkParameterRows input[type="number"]')].find((candidate) => candidate.getAttribute('aria-label') === t('results.parameters.valueOf', { parameter: step.parameterName }));
                 if (input) {
                     input.value = String(step.value);
                     input.dispatchEvent(new Event('change', { bubbles: true }));
@@ -20166,7 +20169,7 @@ const tour = createTour({
         setSharedValue: async (step) => {
             if ($('#parametersPanel').hidden) setParametersPanelOpen(true);
             const shared = model.sharedParameters.find((candidate) => candidate.symbol === step.symbol);
-            const input = shared && [...document.querySelectorAll('#parametersBody tr.sharedRow input[data-field="value"]')].find((candidate) => candidate.getAttribute('aria-label') === `${shared.name} value`);
+            const input = shared && [...document.querySelectorAll('#parametersBody tr.sharedRow input[data-field="value"]')].find((candidate) => candidate.getAttribute('aria-label') === t('results.parameters.valueOf', { parameter: shared.name }));
             if (!input) return;
             input.value = String(step.value);
             input.dispatchEvent(new Event('change', { bubbles: true }));

@@ -222,6 +222,8 @@ export class EquationEditor {
         if (!this.diagnostics) return;
         this.diagnostics.classList.toggle('valid', valid);
         this.diagnostics.classList.toggle('hint', hint);
+        // The verdict as data, for code and tests that must not read the message, which is in the person's language.
+        this.diagnostics.dataset.verdict = hint ? 'hint' : valid ? 'valid' : 'invalid';
         this.diagnostics.textContent = message;
     }
 

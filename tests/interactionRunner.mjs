@@ -6977,7 +6977,7 @@ export async function runInteractionTests(driver) {
         // Matching the data, written as an objective to change: the mean squared difference between the state and its column.
         await waitFor(window, `!document.querySelector('#parameterTuningEditAsObjective').hidden`, 'Matching measured data was not offered as an objective.', 5000);
         await evaluate(window, `document.querySelector('#parameterTuningEditAsObjective').click()`);
-        await waitFor(window, `document.querySelector('#parameterTuningGoalObjective').getAttribute('aria-pressed') === 'true' && document.querySelector('#parameterTuningObjectiveDiagnostics').textContent.startsWith('Valid objective: ')`, 'The fit was not written as an objective.', 10000);
+        await waitFor(window, `document.querySelector('#parameterTuningGoalObjective').getAttribute('aria-pressed') === 'true' && document.querySelector('#parameterTuningObjectiveDiagnostics').dataset.verdict === 'valid'`, 'The fit was not written as an objective.', 10000);
         assert.match(await evaluate(window, `document.querySelector('#parameterTuningObjectiveDiagnostics').textContent`), new RegExp(`^Valid objective: the average of the squared difference between .*${targetState.name} and measured ${targetState.symbol} over the run$`));
         assert.equal(await evaluate(window, `document.querySelector('#parameterTuningDirection').value`), 'minimise');
         await evaluate(window, `document.querySelector('#cancelParameterTuning').click()`);
@@ -7009,7 +7009,7 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `[...document.querySelectorAll('#parameterTuningStateChips button')].find((button) => button.textContent.includes(${JSON.stringify(targetState.name)})).click()`);
         const objectiveLatex = await evaluate(window, `document.querySelector('#parameterTuningMathField').value`);
         assert.ok(objectiveLatex.includes('lim') && objectiveLatex.includes(stateName), `The buttons should have written a final value of the state: ${objectiveLatex}`);
-        await waitFor(window, `document.querySelector('#parameterTuningObjectiveDiagnostics').textContent.startsWith('Valid objective: ')`, 'A final value of a state should read as a valid objective.', 10000);
+        await waitFor(window, `document.querySelector('#parameterTuningObjectiveDiagnostics').dataset.verdict === 'valid'`, 'A final value of a state should read as a valid objective.', 10000);
         assert.match(await evaluate(window, `document.querySelector('#parameterTuningObjectiveDiagnostics').textContent`), new RegExp(`^Valid objective: .*${targetState.name}.* at the end of the run$`), 'The line says what the objective computes, with the state called as its chip is.');
 
         // A name that stands for something that changes over the run is refused as it is written, with the engine's reason, and Run stays
@@ -9652,7 +9652,10 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(opened, `document.querySelector('#edgeEditorParameters [data-shared-select]').value`), '100');
 
         // A source-term parameter links the same way: its row shows the shared value and can unlink.
-        await evaluate(opened, `[...document.querySelectorAll('#parametersBody tr.sharedUserRow .ownerLink')].find((link) => link.textContent.includes('own part')).click()`);
+        // Found by what owns it, not by its label, which is in the app's language.
+        const sourceTermOwner = `document.querySelector('#parametersBody tr.sharedUserRow .ownerLink[data-owner-kind="sourceTerm"]')`;
+        await waitFor(opened, `Boolean(${sourceTermOwner})`, 'The shared parameter did not list its source-term use.');
+        await evaluate(opened, `${sourceTermOwner}.click()`);
         await waitFor(opened, `!document.querySelector('#nodeEditor').classList.contains('hidden') && document.querySelector('#nodeEditor [data-editor-tab].active').dataset.editorTab === 'parameters'`, 'Clicking the source-term owner did not open its node\'s Parameters tab.');
         const termRow = `document.querySelector('#nodeEditorParameters .editorParameterRow')`;
         assert.equal(await evaluate(opened, `${termRow}.querySelector('[data-shared-select]').value`), '100');
@@ -14844,7 +14847,8 @@ class Heater(Node):
             if (await evaluate(window, `window.__debugTour.active()`)) await evaluate(window, `window.__debugTour.stop()`);
             const emptyDocument = { format: 'konjugate', version: 1, metadata: { units: 'SI' }, runConfigurations: [], sharedParameters: [], nodes: [], edges: [], subsystems: [], edgeGroups: [] };
             await evaluate(window, `window.__debugProject.load(${JSON.stringify(emptyDocument)}, 'tutorial.kjt')`);
-            await waitFor(window, `document.querySelector('.modelStatus')?.textContent.includes('0 nodes') && !window.__debugTour.blockers().hasResult && !window.__debugTour.blockers().dirty`, 'The empty project did not load.');
+            // Empty by the model itself, not by the status line, which is in the app's language.
+            await waitFor(window, `window.__debugCausalInference.document().nodes.length === 0 && !window.__debugTour.blockers().hasResult && !window.__debugTour.blockers().dirty`, 'The empty project did not load.');
         };
         // A step with something to read once it is done (a plot, the record of a run) waits for Next, as a person reads it and goes on.
         const readAndGoOn = async (id, timeout = 30000) => {

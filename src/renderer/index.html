@@ -109,10 +109,10 @@
         </form>
     </dialog>
 
-    <div id="diagnosticsPanel" class="contextCard diagnosticsPanel hidden" role="dialog" aria-label="Diagnostics log">
+    <div id="diagnosticsPanel" class="contextCard diagnosticsPanel hidden" role="dialog" aria-label="Diagnostics log" data-i18n-attr="aria-label:results.diagnostics.diagnosticsPanel">
         <header>
-            <strong>Diagnostics</strong>
-            <button id="diagnosticsClearButton" type="button">Clear</button>
+            <strong data-i18n="results.diagnostics.diagnostics">Diagnostics</strong>
+            <button id="diagnosticsClearButton" type="button" data-i18n="common.clear">Clear</button>
         </header>
         <div id="diagnosticsList" class="diagnosticsList"></div>
     </div>
@@ -1005,11 +1005,11 @@
             <p id="componentLibraryHint" class="componentLibraryHint" hidden></p>
         </aside>
 
-        <aside id="controlHistoryPanel" class="componentLibraryPanel controlHistoryPanel" aria-label="How the controls were changed" hidden>
-            <header><div><span class="contextKicker">Parameters changed during the run</span><strong>Control changes</strong></div><button id="closeControlHistoryPanel" type="button" aria-label="Close control changes">×</button></header>
+        <aside id="controlHistoryPanel" class="componentLibraryPanel controlHistoryPanel" aria-label="How the controls were changed" hidden data-i18n-attr="aria-label:results.controlHistory.controlHistoryPanel">
+            <header><div><span class="contextKicker" data-i18n="results.controlHistory.parametersChangedDuringThe">Parameters changed during the run</span><strong data-i18n="results.controlHistory.controlChanges">Control changes</strong></div><button id="closeControlHistoryPanel" type="button" aria-label="Close control changes" data-i18n-attr="aria-label:results.controlHistory.closeControlHistoryPanelLabel">×</button></header>
             <div id="controlHistoryList" class="controlHistoryList"></div>
-            <p id="controlHistoryEmpty" class="emptyEditorState" hidden>No control was changed during this run.</p>
-            <footer class="controlHistoryFooter"><button id="repeatFromRecord" type="button" hidden title="A new branch from the start of this run, with every change it recorded made again at the step it was made at: a run steered by hand repeats to the bit">Repeat from the record</button></footer>
+            <p id="controlHistoryEmpty" class="emptyEditorState" hidden data-i18n="results.controlHistory.controlHistoryEmpty">No control was changed during this run.</p>
+            <footer class="controlHistoryFooter"><button id="repeatFromRecord" type="button" hidden title="A new branch from the start of this run, with every change it recorded made again at the step it was made at: a run steered by hand repeats to the bit" data-i18n="results.controlHistory.repeatFromRecord" data-i18n-attr="title:results.controlHistory.repeatFromRecordTitle">Repeat from the record</button></footer>
         </aside>
 
         <aside id="assistantPanel" class="assistantPanel" aria-labelledby="assistantPanelTitle" hidden>
@@ -1121,16 +1121,16 @@
             <div class="runFailureActions"><button id="exportFmuTry" type="button" data-i18n="notices.exportFmu.exportFmuTry">Try it as a node</button></div>
         </aside>
         <!-- An FMU's run against the run of the model it was exported from (stage 7). -->
-        <aside id="compareOriginalPanel" class="validationPanel compareOriginalPanel" role="status" aria-label="Compared with the original" hidden>
-            <header><div><span class="contextKicker">Compare with original</span><strong id="compareOriginalTitle"></strong></div><button id="closeCompareOriginal" type="button" aria-label="Close">×</button></header>
+        <aside id="compareOriginalPanel" class="validationPanel compareOriginalPanel" role="status" aria-label="Compared with the original" hidden data-i18n-attr="aria-label:results.compareOriginal.compareOriginalPanel">
+            <header><div><span class="contextKicker" data-i18n="results.compareOriginal.compareWithOriginal">Compare with original</span><strong id="compareOriginalTitle"></strong></div><button id="closeCompareOriginal" type="button" aria-label="Close" data-i18n-attr="aria-label:common.close">×</button></header>
             <ul id="compareOriginalLines" class="runFailureLines"></ul>
         </aside>
         <!-- Why the last run stopped, in words (src/runFailure.mjs): shown when a run fails, until it is closed or the next run starts. -->
-        <aside id="runFailurePanel" class="validationPanel runFailurePanel" role="alert" aria-label="Why the run stopped" hidden>
-            <header><div><span class="contextKicker">Run stopped</span><strong id="runFailureTitle"></strong></div><button id="closeRunFailurePanel" type="button" aria-label="Close">×</button></header>
+        <aside id="runFailurePanel" class="validationPanel runFailurePanel" role="alert" aria-label="Why the run stopped" hidden data-i18n-attr="aria-label:results.runFailure.runFailurePanel">
+            <header><div><span class="contextKicker" data-i18n="results.runFailure.runStopped">Run stopped</span><strong id="runFailureTitle"></strong></div><button id="closeRunFailurePanel" type="button" aria-label="Close" data-i18n-attr="aria-label:common.close">×</button></header>
             <ul id="runFailureLines" class="runFailureLines"></ul>
-            <div class="runFailureActions"><button id="runFailureOpenNode" type="button" hidden>Open the node</button><button id="runFailureOpenResult" type="button" hidden></button></div>
-            <details class="runFailureMessage"><summary>The engine's message</summary><code id="runFailureMessage"></code></details>
+            <div class="runFailureActions"><button id="runFailureOpenNode" type="button" hidden data-i18n="results.runFailure.runFailureOpenNode">Open the node</button><button id="runFailureOpenResult" type="button" hidden></button></div>
+            <details class="runFailureMessage"><summary data-i18n="results.runFailure.theEngineSMessage">The engine's message</summary><code id="runFailureMessage"></code></details>
         </aside>
 
         <template id="relationshipBundleTemplate">
@@ -1743,43 +1743,43 @@
             <button id="waypointContextRemove" type="button"><i class="primitiveIcon dangerIcon">✕</i><span><strong data-i18n="canvas.waypointMenu.removeWaypoint">Remove waypoint</strong></span><b>›</b></button>
         </div>
 
-        <section id="liveParameterPanel" class="liveParameterPanel" aria-label="Live simulation parameters" hidden>
-            <header><div><strong>Live controls</strong><small>Applied at the next synchronization step</small></div><button id="closeLiveParameterPanel" type="button" aria-label="Close live controls">×</button></header>
+        <section id="liveParameterPanel" class="liveParameterPanel" aria-label="Live simulation parameters" hidden data-i18n-attr="aria-label:results.live.liveParameterPanel">
+            <header><div><strong data-i18n="results.live.liveControls">Live controls</strong><small data-i18n="results.live.appliedAtTheNext">Applied at the next synchronization step</small></div><button id="closeLiveParameterPanel" type="button" aria-label="Close live controls" data-i18n-attr="aria-label:results.live.closeLiveParameterPanelLabel">×</button></header>
             <div id="liveParameterRows"></div>
         </section>
-        <section id="forkParameterPanel" class="liveParameterPanel" aria-label="Fork parameter overrides" hidden>
-            <header><div><strong>Fork here</strong><small id="forkParameterDescription">Optionally change a parameter for the new branch</small></div><button id="closeForkParameterPanel" type="button" aria-label="Cancel fork">×</button></header>
+        <section id="forkParameterPanel" class="liveParameterPanel" aria-label="Fork parameter overrides" hidden data-i18n-attr="aria-label:results.fork.forkParameterPanel">
+            <header><div><strong data-i18n="results.fork.forkHere">Fork here</strong><small id="forkParameterDescription" data-i18n="results.fork.forkParameterDescription">Optionally change a parameter for the new branch</small></div><button id="closeForkParameterPanel" type="button" aria-label="Cancel fork" data-i18n-attr="aria-label:results.fork.closeForkParameterPanelLabel">×</button></header>
             <div id="forkParameterRows"></div>
-            <footer><button id="confirmForkParameters" class="doneButton" type="button">Continue</button></footer>
+            <footer><button id="confirmForkParameters" class="doneButton" type="button" data-i18n="results.fork.confirmForkParameters">Continue</button></footer>
         </section>
-        <section id="branchesPanel" class="liveParameterPanel branchesPanel" aria-label="Branches" hidden>
-            <header><div><strong>Branches</strong><small id="branchesPanelHint">Click a branch to view it · check others to compare</small></div><button id="closeBranchesPanel" type="button" aria-label="Close branches">×</button></header>
-            <button id="forkHereButton" class="branchForkAction" type="button" aria-label="Fork a new branch from the current time"><span aria-hidden="true">⑂</span> <span id="forkHereLabel">Fork here</span></button>
+        <section id="branchesPanel" class="liveParameterPanel branchesPanel" aria-label="Branches" hidden data-i18n-attr="aria-label:results.branches.branchesPanel">
+            <header><div><strong data-i18n="results.branches.branches">Branches</strong><small id="branchesPanelHint" data-i18n="results.branches.branchesPanelHint">Click a branch to view it · check others to compare</small></div><button id="closeBranchesPanel" type="button" aria-label="Close branches" data-i18n-attr="aria-label:results.branches.closeBranchesPanelLabel">×</button></header>
+            <button id="forkHereButton" class="branchForkAction" type="button" aria-label="Fork a new branch from the current time" data-i18n-attr="aria-label:results.branches.forkHereButton"><span aria-hidden="true">⑂</span> <span id="forkHereLabel" data-i18n="results.branches.forkHereLabel">Fork here</span></button>
             <div id="branchTree"></div>
         </section>
-        <section id="parametersPanel" class="liveParameterPanel parametersPanel" aria-label="Model parameters" hidden>
+        <section id="parametersPanel" class="liveParameterPanel parametersPanel" aria-label="Model parameters" hidden data-i18n-attr="aria-label:results.parameters.parametersPanel">
             <header>
-                <div><strong>Parameters</strong><small id="parametersSummary"></small></div>
+                <div><strong data-i18n="results.parameters.parameters">Parameters</strong><small id="parametersSummary"></small></div>
                 <div class="parametersControls">
-                    <input id="parametersSearch" type="search" placeholder="Search…" aria-label="Search parameters">
-                    <select id="parametersFilter" aria-label="Filter parameters">
-                        <option value="all">All</option>
-                        <option value="shared">Shared</option>
-                        <option value="live">Live</option>
-                        <option value="constant">Constant</option>
-                        <option value="tunable">Tunable</option>
+                    <input id="parametersSearch" type="search" placeholder="Search…" aria-label="Search parameters" data-i18n-attr="placeholder:results.parameters.parametersSearch;aria-label:results.parameters.parametersSearchLabel">
+                    <select id="parametersFilter" aria-label="Filter parameters" data-i18n-attr="aria-label:results.parameters.parametersFilter">
+                        <option value="all" data-i18n="results.parameters.all">All</option>
+                        <option value="shared" data-i18n="results.parameters.shared">Shared</option>
+                        <option value="live" data-i18n="results.parameters.live">Live</option>
+                        <option value="constant" data-i18n="results.parameters.constant">Constant</option>
+                        <option value="tunable" data-i18n="results.parameters.tunable">Tunable</option>
                     </select>
                 </div>
-                <button id="closeParametersPanel" type="button" aria-label="Close parameters">×</button>
+                <button id="closeParametersPanel" type="button" aria-label="Close parameters" data-i18n-attr="aria-label:results.parameters.closeParametersPanelLabel">×</button>
             </header>
-            <p id="parametersReadOnly" class="parametersNotice" hidden>Results mode · model locked. Close results to edit parameters.</p>
+            <p id="parametersReadOnly" class="parametersNotice" hidden data-i18n="results.parameters.parametersReadOnly">Results mode · model locked. Close results to edit parameters.</p>
             <div class="parametersTableWrap">
                 <table id="parametersTable">
-                    <thead><tr><th>Name</th><th>Symbol</th><th>Value</th><th>Unit</th><th>Mode</th><th>Fit</th><th>Belongs to</th></tr></thead>
+                    <thead><tr><th data-i18n="common.name">Name</th><th data-i18n="results.parameters.symbol">Symbol</th><th data-i18n="results.parameters.value">Value</th><th data-i18n="results.parameters.unit">Unit</th><th data-i18n="results.parameters.mode">Mode</th><th data-i18n="results.parameters.fit">Fit</th><th data-i18n="results.parameters.belongsTo">Belongs to</th></tr></thead>
                     <tbody id="parametersBody"></tbody>
                 </table>
             </div>
-            <p id="parametersEmpty" class="parametersNotice" hidden>No parameters match.</p>
+            <p id="parametersEmpty" class="parametersNotice" hidden data-i18n="results.parameters.parametersEmpty">No parameters match.</p>
         </section>
         <!-- The model's own ports (docs/proposals/rootPorts.md): what it offers outside, as a component placed elsewhere or an FMU. -->
         <section id="portsPanel" class="liveParameterPanel portsPanel" aria-label="Model ports" hidden data-i18n-attr="aria-label:cards.ports.portsPanel">
@@ -1800,61 +1800,61 @@
                 <label><span data-i18n="cards.ports.makeAStateA">Make a state a port</span><select id="portsMakeState" aria-label="Make a state of the model a port" data-i18n-attr="aria-label:cards.ports.portsMakeState"></select></label>
             </div>
         </section>
-        <section id="resultTransport" class="resultTransport" aria-label="Simulation status and results" hidden>
-            <button id="transportToggle" class="transportToggle" type="button" aria-expanded="true" aria-controls="resultTransport" aria-label="Show fewer result controls"></button>
+        <section id="resultTransport" class="resultTransport" aria-label="Simulation status and results" hidden data-i18n-attr="aria-label:results.resultTransport">
+            <button id="transportToggle" class="transportToggle" type="button" aria-expanded="true" aria-controls="resultTransport" aria-label="Show fewer result controls" data-i18n-attr="aria-label:results.transportToggle"></button>
             <!-- Tier 1: Full-width Scrubber Timeline -->
             <div class="transportTimelineTrack">
                 <output id="simulationProgress" class="liveControl" hidden>0 / 0 s</output>
                 <output id="resultCurrentTime" class="reviewControl">0 s</output>
-                <input id="resultTimeline" class="reviewControl" type="range" min="0" max="0" value="0" step="any" aria-label="Simulation time">
-                <output id="resultExtent" class="reviewControl" aria-label="Available and target simulation time">available 0 · target 0 s</output>
+                <input id="resultTimeline" class="reviewControl" type="range" min="0" max="0" value="0" step="any" aria-label="Simulation time" data-i18n-attr="aria-label:results.resultTimeline">
+                <output id="resultExtent" class="reviewControl" aria-label="Available and target simulation time" data-i18n="results.resultExtent" data-i18n-attr="aria-label:results.resultExtentLabel">available 0 · target 0 s</output>
             </div>
             <!-- Tier 2: Streamlined Status, Transport, and Action Controls -->
             <div class="transportControlBar">
                 <div class="transportStatusGroup">
-                    <span class="resultMode transportBadge"><b>Results</b><small>Model locked</small></span>
-                    <button id="stabilitySummaryButton" class="executionButton stabilitySummaryButton" type="button" aria-label="Show numerical stability findings" aria-expanded="false" hidden><i></i> Stability <small id="stabilityFindingsCount"></small></button>
-                    <button id="executionSummaryButton" class="executionButton" type="button" aria-label="Show execution summary" aria-expanded="false" hidden><span aria-hidden="true">⌁</span> <span id="executionSummaryBackend">Execution</span></button>
+                    <span class="resultMode transportBadge"><b data-i18n="results.results">Results</b><small data-i18n="results.modelLocked">Model locked</small></span>
+                    <button id="stabilitySummaryButton" class="executionButton stabilitySummaryButton" type="button" aria-label="Show numerical stability findings" aria-expanded="false" hidden data-i18n="results.stabilitySummaryButton" data-i18n-attr="aria-label:results.stabilitySummaryButtonLabel"><i></i> Stability <small id="stabilityFindingsCount"></small></button>
+                    <button id="executionSummaryButton" class="executionButton" type="button" aria-label="Show execution summary" aria-expanded="false" hidden data-i18n-attr="aria-label:results.executionSummaryButton"><span aria-hidden="true">⌁</span> <span id="executionSummaryBackend" data-i18n="results.executionSummaryBackend">Execution</span></button>
                 </div>
                 <div class="transportPlaybackGroup">
                     <div id="simulationExecutionControls" class="transportGroup" hidden>
-                        <button id="simulationPauseResume" class="executionButton" type="button" aria-label="Pause simulation"><span aria-hidden="true">❚❚</span> Pause</button>
-                        <button id="simulationStop" class="executionButton" type="button" aria-label="Stop simulation"><span aria-hidden="true">■</span> Stop</button>
+                        <button id="simulationPauseResume" class="executionButton" type="button" aria-label="Pause simulation" data-i18n="results.simulationPauseResume" data-i18n-attr="aria-label:results.simulationPauseResumeLabel"><span aria-hidden="true">❚❚</span> Pause</button>
+                        <button id="simulationStop" class="executionButton" type="button" aria-label="Stop simulation" data-i18n="results.simulationStop" data-i18n-attr="aria-label:results.simulationStopLabel"><span aria-hidden="true">■</span> Stop</button>
                     </div>
                     <div id="resultPlaybackControls" class="playbackGroup transportButtons">
-                        <button id="resultStart" class="transportButton" type="button" aria-label="First result sample">|◀</button>
+                        <button id="resultStart" class="transportButton" type="button" aria-label="First result sample" data-i18n-attr="aria-label:results.resultStartLabel">|◀</button>
                         <!-- Previous/Next use chevrons, not triangles, so they can't be mistaken for the
                              Play/Pause button beside them (both used to render as a plain ▶, indistinguishable
                              at a glance from #resultPlayPause's own ▶). -->
-                        <button id="resultPrevious" class="transportButton" type="button" aria-label="Previous result sample">❮</button>
-                        <button id="resultPlayPause" class="resultPlayPause transportButton" type="button" aria-label="Play results">▶</button>
-                        <button id="resultNext" class="transportButton" type="button" aria-label="Next result sample">❯</button>
-                        <button id="resultEnd" class="transportButton" type="button" aria-label="Last result sample">▶|</button>
+                        <button id="resultPrevious" class="transportButton" type="button" aria-label="Previous result sample" data-i18n-attr="aria-label:results.resultPreviousLabel">❮</button>
+                        <button id="resultPlayPause" class="resultPlayPause transportButton" type="button" aria-label="Play results" data-i18n-attr="aria-label:results.resultPlayPauseLabel">▶</button>
+                        <button id="resultNext" class="transportButton" type="button" aria-label="Next result sample" data-i18n-attr="aria-label:results.resultNextLabel">❯</button>
+                        <button id="resultEnd" class="transportButton" type="button" aria-label="Last result sample" data-i18n-attr="aria-label:results.resultEndLabel">▶|</button>
                     </div>
-                    <select id="resultPlaybackRate" aria-label="Result playback rate"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option></select>
-                    <button id="continueRun" class="executionButton continueRunButton" type="button" hidden>Continue</button>
-                    <select id="simulationPacing" aria-label="Live simulation pacing" hidden><option value="limitedRatio:0.5">0.5× real time</option><option value="realTime">Real time</option><option value="limitedRatio:2">2× real time</option><option value="limitedRatio:10">10× real time</option></select>
+                    <select id="resultPlaybackRate" aria-label="Result playback rate" data-i18n-attr="aria-label:results.resultPlaybackRate"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option></select>
+                    <button id="continueRun" class="executionButton continueRunButton" type="button" hidden data-i18n="results.continueRun">Continue</button>
+                    <select id="simulationPacing" aria-label="Live simulation pacing" hidden data-i18n-attr="aria-label:results.simulationPacing"><option value="limitedRatio:0.5" data-i18n="results.05RealTime">0.5× real time</option><option value="realTime" data-i18n="results.realTime">Real time</option><option value="limitedRatio:2" data-i18n="results.2RealTime">2× real time</option><option value="limitedRatio:10" data-i18n="results.10RealTime">10× real time</option></select>
                 </div>
                 <div class="transportActionsGroup">
-                    <button id="branchesButton" class="executionButton branchesButton" type="button" aria-label="Branches and forking" aria-haspopup="true" aria-expanded="false" data-tooltip="Branches · fork" hidden><i></i><span id="branchesButtonLabel">Baseline</span><small id="branchesButtonCount"></small><b aria-hidden="true">▾</b></button>
-                    <button id="liveParameterButton" class="executionButton liveControl" type="button" aria-label="Open live parameter controls" aria-expanded="false" hidden><span aria-hidden="true">◉</span> Controls <small id="liveParameterCount"></small></button>
-                    <button id="controlHistoryButton" class="executionButton" type="button" aria-label="Show how the controls were changed" aria-expanded="false" aria-controls="controlHistoryPanel" data-tooltip="How the controls were changed" hidden><span aria-hidden="true">∿</span> Changes <small id="controlHistoryCount"></small></button>
-                    <button id="closeResults" class="closeResults reviewControl" type="button" aria-label="Close and remove results" data-tooltip="Close and edit"><span aria-hidden="true">×</span>Close and edit</button>
+                    <button id="branchesButton" class="executionButton branchesButton" type="button" aria-label="Branches and forking" aria-haspopup="true" aria-expanded="false" data-tooltip="Branches · fork" hidden data-i18n-attr="aria-label:results.branchesButton;data-tooltip:results.branchesButtonTooltip"><i></i><span id="branchesButtonLabel" data-i18n="results.branchesButtonLabel">Baseline</span><small id="branchesButtonCount"></small><b aria-hidden="true">▾</b></button>
+                    <button id="liveParameterButton" class="executionButton liveControl" type="button" aria-label="Open live parameter controls" aria-expanded="false" hidden data-i18n="results.liveParameterButton" data-i18n-attr="aria-label:results.liveParameterButtonLabel"><span aria-hidden="true">◉</span> Controls <small id="liveParameterCount"></small></button>
+                    <button id="controlHistoryButton" class="executionButton" type="button" aria-label="Show how the controls were changed" aria-expanded="false" aria-controls="controlHistoryPanel" data-tooltip="How the controls were changed" hidden data-i18n="results.controlHistoryButton" data-i18n-attr="aria-label:results.controlHistoryButtonLabel;data-tooltip:results.controlHistoryButtonTooltip"><span aria-hidden="true">∿</span> Changes <small id="controlHistoryCount"></small></button>
+                    <button id="closeResults" class="closeResults reviewControl" type="button" aria-label="Close and remove results" data-tooltip="Close and edit" data-i18n="results.closeResults" data-i18n-attr="aria-label:results.closeResultsLabel;data-tooltip:results.closeResults"><span aria-hidden="true">×</span>Close and edit</button>
                 </div>
             </div>
         </section>
-        <section id="executionSummaryCard" class="contextCard executionSummaryCard hidden" aria-label="Execution summary">
-            <header><span><small>Execution summary</small><strong id="executionSummaryTitle">Automatic</strong></span><button id="closeExecutionSummary" type="button" aria-label="Close execution summary">×</button></header>
+        <section id="executionSummaryCard" class="contextCard executionSummaryCard hidden" aria-label="Execution summary" data-i18n-attr="aria-label:results.execution.executionSummaryCard">
+            <header><span><small data-i18n="results.execution.executionSummary">Execution summary</small><strong id="executionSummaryTitle" data-i18n="results.execution.executionSummaryTitle">Automatic</strong></span><button id="closeExecutionSummary" type="button" aria-label="Close execution summary" data-i18n-attr="aria-label:results.execution.closeExecutionSummaryLabel">×</button></header>
             <p id="executionSummaryReason"></p>
             <p id="executionSummaryMethod"></p>
             <dl id="executionSummaryMetrics"></dl>
         </section>
-        <section id="stabilityFindingsCard" class="contextCard stabilityFindingsCard hidden" aria-label="Numerical stability findings">
-            <header><span><small>Numerical stability</small><strong id="stabilityFindingsTitle">No findings</strong></span><button id="closeStabilityFindings" type="button" aria-label="Close stability findings">×</button></header>
-            <p class="stabilityFindingsHint">Cumulative for this result -- click a finding to jump to that time and node. A hollow dot is an early check, which ordinary behaviour can also raise; an orange dot is a confirmed problem.</p>
+        <section id="stabilityFindingsCard" class="contextCard stabilityFindingsCard hidden" aria-label="Numerical stability findings" data-i18n-attr="aria-label:results.stability.stabilityFindingsCard">
+            <header><span><small data-i18n="results.stability.numericalStability">Numerical stability</small><strong id="stabilityFindingsTitle" data-i18n="results.stability.stabilityFindingsTitle">No findings</strong></span><button id="closeStabilityFindings" type="button" aria-label="Close stability findings" data-i18n-attr="aria-label:results.stability.closeStabilityFindingsLabel">×</button></header>
+            <p class="stabilityFindingsHint" data-i18n="results.stability.cumulativeForThisResult">Cumulative for this result -- click a finding to jump to that time and node. A hollow dot is an early check, which ordinary behaviour can also raise; an orange dot is a confirmed problem.</p>
             <div id="stabilityFindingsList"></div>
             <div id="stabilityConvergenceSection" class="stabilityConvergenceSection" hidden>
-                <p class="stabilityConvergenceHint">Check whether a flagged node's result actually converged, not just avoided diverging -- this re-runs the model at higher substep counts, so it costs real extra time.</p>
+                <p class="stabilityConvergenceHint" data-i18n="results.stability.checkWhetherAFlagged">Check whether a flagged node's result actually converged, not just avoided diverging -- this re-runs the model at higher substep counts, so it costs real extra time.</p>
                 <div id="stabilityConvergenceRows"></div>
             </div>
         </section>

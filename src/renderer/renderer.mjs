@@ -304,7 +304,7 @@ function renderDiagnosticsList() {
     if (!diagnosticsEntries.length) {
         const empty = document.createElement('p');
         empty.className = 'diagnosticsEmpty';
-        empty.textContent = 'No issues logged.';
+        empty.textContent = t('results.diagnostics.empty');
         container.appendChild(empty);
         return;
     }
@@ -5064,12 +5064,12 @@ async function renderNodeResults(node) {
     if (activeBranchRecord) { activeBranchRecord.result = activeResult; activeBranchRecord.jobId = activeEngineJobId; }
     const otherBranchUuids = [...comparisonBranchUuids].filter((uuid) => uuid !== activeBranchUuid && branches.has(uuid));
     const comparing = otherBranchUuids.length > 0;
-    const activeLabel = activeBranchRecord?.label ?? t('cards.node.results.active');
+    const activeLabel = activeBranchRecord ? branchLabel(activeBranchRecord) : t('cards.node.results.active');
     // An FMU tried as a node: the original model's run of its outputs beside this run's (stage 7).
     const original = comparing ? [] : originalSeriesFor(node.userData.definition);
     let series = await branchNodeSeries({ result: activeResult, jobId: activeEngineJobId }, node, comparing ? activeLabel : original.length ? t('cards.node.results.thisRun') : undefined);
     for (const uuid of otherBranchUuids) {
-        series = series.concat(await branchNodeSeries(branches.get(uuid), node, branches.get(uuid).label));
+        series = series.concat(await branchNodeSeries(branches.get(uuid), node, branchLabel(branches.get(uuid))));
     }
     if (original.length && series.length) series = series.concat(original);
     panel.classList.toggle('hasResults', Boolean(series.length));
@@ -5079,7 +5079,7 @@ async function renderNodeResults(node) {
     }
     const branchColorMap = comparing ? new Map([
         [activeLabel, activeBranchRecord?.color ?? branchColors[0]],
-        ...otherBranchUuids.map((uuid) => [branches.get(uuid).label, branches.get(uuid).color])
+        ...otherBranchUuids.map((uuid) => [branchLabel(branches.get(uuid)), branches.get(uuid).color])
     ]) : original.length ? new Map([[t('cards.node.results.thisRun'), branchColors[0]], [t('cards.node.results.original'), branchColors[1]]]) : undefined;
     await nodeResultPlot.render(series, activeResult.samples[activeResultSampleIndex]?.time ?? 0, { branchColors: branchColorMap });
 }
@@ -7547,7 +7547,7 @@ async function useSemiImplicit(nodeId) {
     // Cancelled: the result stays and the model is not touched.
     if (activeResult || !node || node.userData.definition.integration === 'semiImplicit') return;
     changeNodeModel(node, (snapshot) => { snapshot.integration = 'semiImplicit'; });
-    $('#statusText').textContent = `${closedResults ? 'Results closed · ' : ''}${node.userData.definition.title} now uses semi-implicit Euler · Undo to go back`;
+    $('#statusText').textContent = t(closedResults ? 'results.semiImplicitClosed' : 'results.semiImplicit', { node: node.userData.definition.title });
 }
 
 function formatResultTime(time) {
@@ -7561,7 +7561,7 @@ function updateResultExtent() {
     const extent = Math.max(targetTime, availableTime, activeResult.samples.at(-1)?.time ?? 0, Number.EPSILON);
     $('#resultTimeline').max = String(extent);
     $('#resultTimeline').style.setProperty('--available-progress', `${100 * Math.min(availableTime, extent) / extent}%`);
-    $('#resultExtent').value = `available ${formatResultTime(availableTime)} · target ${formatResultTime(targetTime)}`;
+    $('#resultExtent').value = t('results.extent', { available: formatResultTime(availableTime), target: formatResultTime(targetTime) });
     $('#simulationProgress').value = `${formatResultTime(availableTime)} / ${formatResultTime(targetTime)}`;
 }
 
@@ -7590,7 +7590,7 @@ function projectResultSampleValue(sample) {
     sample.states.forEach((state) => updateDisplayedState(state.stateId, state.value));
     $('#resultTimeline').value = String(sample.time);
     $('#resultCurrentTime').value = formatResultTime(sample.time);
-    $('#statusText').textContent = `Result · ${formatResultTime(sample.time)}`;
+    $('#statusText').textContent = t('results.at', { time: formatResultTime(sample.time) });
     nodeResultPlot.setCursor(sample.time);
     edgeResultPlot.setCursor(sample.time);
     showPartValues();
@@ -7603,7 +7603,7 @@ function stopResultPlayback() {
     resultPlaybackTimer = null;
     resultPlaying = false;
     $('#resultPlayPause').textContent = '▶';
-    $('#resultPlayPause').ariaLabel = 'Play results';
+    $('#resultPlayPause').ariaLabel = t('results.resultPlayPauseLabel');
 }
 
 function scheduleResultPlayback() {
@@ -7664,7 +7664,7 @@ function showPartValues(root = document) {
         if (!badge) return;
         badge.hidden = !known;
         badge.textContent = known ? `= ${formatPartValue(total)}` : '';
-        badge.title = known ? 'Its value at this point of the results' : '';
+        badge.title = known ? t('results.partValueTitle') : '';
     });
 }
 
@@ -7770,7 +7770,11 @@ function componentVersionsOf(document) {
 }
 
 function componentVersionsText(versions) {
-    return (versions ?? []).map((version) => `${version.name} ${version.sha256.slice(0, 8)}${version.link ? ` (from ${version.link.kind === 'library' ? 'my library' : version.link.fileName})` : ''}`).join(', ');
+    return joinList((versions ?? []).map((version) => {
+        const named = `${version.name} ${version.sha256.slice(0, 8)}`;
+        if (!version.link) return named;
+        return version.link.kind === 'library' ? t('results.branches.fromLibrary', { component: named }) : t('results.branches.fromFile', { component: named, file: version.link.fileName });
+    }));
 }
 
 function registerActiveBranch({ parentBranchUuid = null, forkTime = null } = {}) {
@@ -7789,7 +7793,7 @@ function registerActiveBranch({ parentBranchUuid = null, forkTime = null } = {})
         jobId: activeEngineJobId,
         result: activeResult,
         sampleIndex: activeResult.samples.length - 1,
-        label: parentBranchUuid ? `Fork at ${formatResultTime(forkTime)}` : 'Baseline',
+        label: parentBranchUuid ? `Fork at ${Number(Number(forkTime).toPrecision(6))} s` : 'Baseline',
         color: branchColors[branches.size % branchColors.length]
     });
     renderBranchSwitcher();
@@ -7818,9 +7822,19 @@ function canForkActiveResult() {
     return !simulationRunning && ['stopped', 'completed'].includes(activeResult?.lifecycle) && Boolean(activeResult?.checkpoints?.length);
 }
 
+// A branch's name as it is shown. Its label is written into the project in English, so the names Konjugate gives a branch
+// (Baseline, Fork at a time) are said in the reader's language; any other label is shown as it is.
+function branchLabel(branch) {
+    if (!branch) return t('results.branches.baseline');
+    if (!branch.label || branch.label === 'Baseline' || (branch.parentBranchUuid && /^Fork at /.test(branch.label))) {
+        return branch.parentBranchUuid ? t('results.branches.forkAt', { time: formatResultTime(branch.forkTime) }) : t('results.branches.baseline');
+    }
+    return branch.label;
+}
+
 function updateForkHereLabel() {
     const time = Number(activeResult?.samples[activeResultSampleIndex]?.time ?? 0);
-    $('#forkHereLabel').textContent = `Fork at ${formatResultTime(time)}`;
+    $('#forkHereLabel').textContent = t('results.branches.forkAt', { time: formatResultTime(time) });
 }
 
 // Anchors a branch-related panel just above #branchesButton, right edges aligned, so it opens
@@ -7859,11 +7873,11 @@ function renderBranchSwitcher() {
     if (button.hidden) setBranchesPanelOpen(false);
     const active = branches.get(activeBranchUuid);
     button.style.setProperty('--branch-color', active?.color ?? '#758a95');
-    $('#branchesButtonLabel').textContent = active?.parentBranchUuid ? `Fork · ${formatResultTime(active.forkTime)}` : active?.label ?? 'Baseline';
+    $('#branchesButtonLabel').textContent = active?.parentBranchUuid ? t('results.branches.forkShort', { time: formatResultTime(active.forkTime) }) : branchLabel(active);
     $('#branchesButtonCount').textContent = hasMultiple ? String(branches.size) : '';
     $('#forkHereButton').hidden = !canFork;
     updateForkHereLabel();
-    $('#branchesPanelHint').textContent = hasMultiple ? 'Click a branch to view it · check others to compare' : 'Fork to try a what-if from the current time';
+    $('#branchesPanelHint').textContent = hasMultiple ? t('results.branches.branchesPanelHint') : t('results.branches.forkHint');
 
     const container = $('#branchTree');
     container.replaceChildren();
@@ -7887,7 +7901,7 @@ function renderBranchSwitcher() {
             compareCheckbox.className = 'branchCompareToggle';
             compareCheckbox.checked = isActive || comparisonBranchUuids.has(branch.branchUuid);
             compareCheckbox.disabled = isActive;
-            compareCheckbox.title = isActive ? 'The active branch is always shown' : `Compare ${branch.label}`;
+            compareCheckbox.title = isActive ? t('results.branches.activeShown') : t('results.branches.compare', { branch: branchLabel(branch) });
             compareCheckbox.setAttribute('aria-label', compareCheckbox.title);
             compareCheckbox.addEventListener('change', () => toggleComparisonBranch(branch.branchUuid, compareCheckbox.checked));
             const button = document.createElement('button');
@@ -7896,8 +7910,8 @@ function renderBranchSwitcher() {
             button.classList.toggle('active', isActive);
             button.disabled = simulationRunning && !isActive;
             button.style.setProperty('--branch-color', branch.color);
-            button.title = branch.components?.length ? `${branch.label} · ran with ${componentVersionsText(branch.components)}` : branch.label;
-            button.textContent = branch.label;
+            button.title = branch.components?.length ? t('results.branches.ranWith', { branch: branchLabel(branch), components: componentVersionsText(branch.components) }) : branchLabel(branch);
+            button.textContent = branchLabel(branch);
             button.addEventListener('click', () => activateBranch(branch.branchUuid));
             item.append(compareCheckbox, button);
             level.appendChild(item);
@@ -7972,8 +7986,9 @@ function formatExecutionDuration(nanoseconds) {
 function formatExecutionBytes(bytes) {
     const value = Number(bytes || 0);
     if (value < 1024) return `${value} B`;
-    if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KiB`;
-    return `${(value / (1024 * 1024)).toFixed(1)} MiB`;
+    const oneDecimal = (number) => localizedNumber(number, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    if (value < 1024 * 1024) return `${oneDecimal(value / 1024)} KiB`;
+    return `${oneDecimal(value / (1024 * 1024))} MiB`;
 }
 
 function renderExecutionSummary() {
@@ -7986,101 +8001,93 @@ function renderExecutionSummary() {
         $('#executionSummaryButton').ariaExpanded = 'false';
         return;
     }
-    const backendNames = { serial: 'Serial', threadPool: 'Thread pool', partitioned: 'Partitioned' };
-    const reasonDescriptions = {
-        explicitSelection: 'This backend was selected explicitly in the run configuration.',
-        singleNode: 'Serial execution was selected because the model has only one node.',
-        belowParallelWorkThreshold: 'Serial execution was selected because the estimated work is below the parallel threshold.',
-        stateHandoverOutweighsWork: 'Serial execution was selected because handing the states to workers each step would take longer than the work it spreads.',
-        independentParallelWork: 'Partitioned execution was selected because the heavy node workloads are independent.',
-        partitionCutWithinLimit: 'Partitioned execution was selected because the communication cut remains within the configured limit.',
-        partitionCommunicationCutTooHigh: 'The shared thread pool was selected to avoid an expensive partition communication cut.'
-    };
+    const backendNames = { serial: t('run.serial'), threadPool: t('run.threadPool'), partitioned: t('run.partitioned') };
+    const reasons = ['explicitSelection', 'singleNode', 'belowParallelWorkThreshold', 'stateHandoverOutweighsWork', 'independentParallelWork', 'partitionCutWithinLimit', 'partitionCommunicationCutTooHigh'];
     const backendName = backendNames[execution.backend] ?? execution.backend;
     $('#executionSummaryBackend').textContent = backendName;
-    $('#executionSummaryTitle').textContent = `${backendName} · ${execution.workerThreads} worker${execution.workerThreads === 1 ? '' : 's'}`;
-    $('#executionSummaryReason').textContent = reasonDescriptions[execution.selectionReason] ?? 'The engine selected this execution strategy for the current model.';
+    $('#executionSummaryTitle').textContent = t('results.execution.title', { backend: backendName, workers: execution.workerThreads });
+    $('#executionSummaryReason').textContent = reasons.includes(execution.selectionReason) ? t(`results.execution.reason.${execution.selectionReason}`) : t('results.execution.reason.other');
     // The method the run integrated with, and what it stepped on its own or held (a result without one ran Euler, node by node).
     const integration = activeResult.integration;
-    const methodLines = [`Method: ${integrationMethod(integration?.method)?.summaryName ?? integration?.method ?? 'Euler, node by node'}${
-        integration?.stepsPerGlobalStep > 1 ? `, ${integration.stepsPerGlobalStep} steps per global step` : ''}${
-        integration?.tolerance ? `, relative tolerance ${integration.tolerance.relative}, absolute ${integration.tolerance.absolute}` : ''}.`];
+    const methodId = integration?.method ?? 'nodeByNode';
+    const methodLines = [t('results.execution.method', {
+        method: integrationMethod(methodId) ? t(`results.execution.methods.${methodId}`) : methodId,
+        stepsShown: integration?.stepsPerGlobalStep > 1 ? 'yes' : 'no', steps: integration?.stepsPerGlobalStep,
+        toleranceShown: integration?.tolerance ? 'yes' : 'no', relative: String(integration?.tolerance?.relative), absolute: String(integration?.tolerance?.absolute)
+    })];
     // Adaptive's work: the steps it took and rejected, its evaluations of the model, and the range of its steps.
     if (integration?.steps !== undefined) {
-        const plural = (count, word) => `${localizedNumber(count)} ${word}${count === 1 ? '' : 's'}`;
-        methodLines.push(`${plural(integration.steps, 'step')} taken, ${plural(integration.rejectedSteps ?? 0, 'step')} rejected, ${
-            plural(integration.evaluations ?? 0, 'evaluation')} of the model${integration.smallestStep !== undefined
-            ? `; steps from ${formatResultTime(integration.smallestStep)} to ${formatResultTime(integration.largestStep)}` : ''}.`);
+        methodLines.push(t('results.execution.adaptiveWork', {
+            steps: integration.steps, rejected: integration.rejectedSteps ?? 0, evaluations: integration.evaluations ?? 0,
+            range: integration.smallestStep !== undefined ? 'yes' : 'no',
+            smallest: formatResultTime(integration.smallestStep), largest: formatResultTime(integration.largestStep)
+        }));
     }
     // Stiff's linear algebra: its Jacobians and factorisations, and how its Jacobian was worked out -- exactly from the equations, or by
     // small changes to the states (each a model evaluation per colour of the model's structure), or both -- and under "check" how far
     // the two were apart.
     if (integration?.jacobians !== undefined) {
-        const plural = (count, word) => `${localizedNumber(count)} ${word}${count === 1 ? '' : 's'}`;
         const size = integration.linearSystemSize ?? 0;
         const exact = integration.exactColumns ?? 0;
-        const differenced = `by small changes (${plural(integration.jacobianColours ?? 0, 'evaluation')} each)`;
-        const how = exact >= size && size ? 'exact, from the equations'
-            : exact ? `exact for ${localizedNumber(exact)} of its ${localizedNumber(size)} columns, the rest ${differenced}` : differenced;
-        methodLines.push(`${plural(integration.jacobians, 'Jacobian')}, ${how}; ${plural(integration.factorisations ?? 0, 'factorisation')} of ${
-            plural(size, 'equation')}${integration.sparse ? ', sparse' : ''}.`);
+        const differenced = t('results.execution.jacobian.differenced', { evaluations: integration.jacobianColours ?? 0 });
+        const how = exact >= size && size ? t('results.execution.jacobian.exact')
+            : exact ? t('results.execution.jacobian.partly', { exact: localizedNumber(exact), size: localizedNumber(size), rest: differenced }) : differenced;
+        methodLines.push(t('results.execution.jacobian.line', { jacobians: integration.jacobians, how, factorisations: integration.factorisations ?? 0, equations: size, sparse: integration.sparse ? 'yes' : 'no' }));
         const check = integration.jacobianCheck;
         if (check) {
             const stateName = (stateId) => {
                 const node = model.nodes.find((candidate) => candidate.states?.some((state) => state.id === stateId));
                 const state = node?.states.find((candidate) => candidate.id === stateId);
-                return node && state ? `${node.name}.${state.name}` : `state ${stateId}`;
+                return node && state ? `${node.name}.${state.name}` : t('results.execution.check.state', { id: stateId });
             };
-            methodLines.push(`Checked against small changes at ${plural(check.checks ?? 0, 'Jacobian')}: ${check.largestDifference > 0
-                ? `they differ by at most ${check.largestDifference.toExponential(1)} of the largest entry (as the tolerances weigh them), in the rate of ${
-                    stateName(check.rowStateId)} by ${stateName(check.columnStateId)} at ${formatResultTime(check.time)}`
-                : 'they agree'}. Small changes are good to about 1e-8, so more than about 1e-6 points at an equation worth a look.`);
+            methodLines.push(check.largestDifference > 0
+                ? t('results.execution.check.differ', { checks: check.checks ?? 0, difference: check.largestDifference.toExponential(1), row: stateName(check.rowStateId), column: stateName(check.columnStateId), time: formatResultTime(check.time) })
+                : t('results.execution.check.agree', { checks: check.checks ?? 0 }));
         }
     }
     // BDF: the highest order it reached, and how often its history started again at order 1 (at a jump in the model's inputs).
     if (integration?.highestOrder !== undefined) {
-        methodLines.push(`Order up to ${integration.highestOrder}; ${localizedNumber(integration.newtonIterations ?? 0)} Newton iterations; history started again ${
-            integration.restarts === 1 ? 'once' : `${localizedNumber(integration.restarts ?? 0)} times`}.`);
+        methodLines.push(t('results.execution.bdf', { order: integration.highestOrder, iterations: integration.newtonIterations ?? 0, restarts: integration.restarts ?? 0 }));
     }
-    const nodeName = (nodeId) => model.nodes.find((node) => node.id === nodeId)?.name ?? `Node ${nodeId}`;
+    const nodeName = (nodeId) => model.nodes.find((node) => node.id === nodeId)?.name ?? t('results.execution.node', { id: nodeId });
     if (integration?.steppedNodeIds?.length) {
-        methodLines.push(`${integration.steppedNodeIds.length === 1 ? '1 node' : `${integration.steppedNodeIds.length} nodes`} stepped on their own, coupled to the rest at first order: ${nameList(integration.steppedNodeIds.map(nodeName))}.`);
+        methodLines.push(t('results.execution.stepped', { count: integration.steppedNodeIds.length, names: shownNames(integration.steppedNodeIds.map(nodeName)) }));
     }
     if (integration?.heldTerms?.length) {
         const termName = ({ sourceId }) => model.relationships.find((edge) => edge.id === sourceId)?.name
-            ?? model.nodes.find((node) => node.sourceTerms?.some((term) => term.id === sourceId))?.name ?? `Term ${sourceId}`;
-        methodLines.push(`${integration.heldTerms.length === 1 ? '1 program' : `${integration.heldTerms.length} programs`} in the older program format evaluated once a step and held, coupled at first order: ${nameList(integration.heldTerms.map(termName))}. Converting a program to version 2, from its code editor, lets it take every stage.`);
+            ?? model.nodes.find((node) => node.sourceTerms?.some((term) => term.id === sourceId))?.name ?? t('results.execution.term', { id: sourceId });
+        methodLines.push(t('results.execution.held', { count: integration.heldTerms.length, names: shownNames(integration.heldTerms.map(termName)) }));
     }
     // Event location (docs/proposals/integrators.md): the switches located and stepped to, or, under Euler, the conditions it did not locate.
     const conditionName = ({ sourceId }) => model.relationships.find((edge) => edge.id === sourceId)?.name
-        ?? model.nodes.find((node) => node.sourceTerms?.some((term) => term.id === sourceId))?.name ?? `Term ${sourceId}`;
+        ?? model.nodes.find((node) => node.sourceTerms?.some((term) => term.id === sourceId))?.name ?? t('results.execution.term', { id: sourceId });
     if (integration?.switchingConditions) {
-        methodLines.push(`${integration.events === 1 ? '1 switch' : `${localizedNumber(integration.events ?? 0)} switches`} located and stepped to exactly, from ${integration.switchingConditions === 1 ? '1 condition' : `${integration.switchingConditions} conditions`} in the equations.`);
+        methodLines.push(t('results.execution.switches', { events: integration.events ?? 0, conditions: integration.switchingConditions }));
     }
     const unlocated = activeResult.unlocatedConditions ?? [];
     if (unlocated.length) {
-        methodLines.push(`Euler, node by node, does not locate switches: ${nameList([...new Set(unlocated.map(conditionName))])} ${unlocated.length === 1 ? 'switches' : 'switch'} at the first substep after the instant. Runge–Kutta 4, Adaptive and Stiff step to each switch exactly.`);
+        methodLines.push(t('results.execution.unlocated', { count: unlocated.length, names: shownNames([...new Set(unlocated.map(conditionName))]) }));
     }
     $('#executionSummaryMethod').textContent = methodLines.join(' ');
     const communication = execution.partitionCommunication ?? {};
     const selected = partitionPlan.selected ?? partitionPlan.greedy ?? {};
-    const algorithmNames = { metisKway: 'METIS k-way', communicationAwareGreedy: 'Built-in greedy' };
-    const fallbackNames = { metisUnavailable: 'METIS unavailable', metisPartitioningFailed: 'METIS planning failed' };
+    const algorithmNames = { metisKway: t('run.metisKWay'), communicationAwareGreedy: t('run.builtInGreedy') };
+    const fallbackNames = { metisUnavailable: t('results.execution.metisUnavailable'), metisPartitioningFailed: t('results.execution.metisFailed') };
     const roundRobin = partitionPlan.roundRobin ?? {};
     const nodeComputeNanoseconds = (execution.nodeMetrics ?? []).reduce((total, item) => total + Number(item.computeNanoseconds || 0), 0);
     const metrics = [
-        ['Planning', formatExecutionDuration(execution.planningNanoseconds)],
-        ['Node computation', formatExecutionDuration(nodeComputeNanoseconds)],
-        ['Synchronization', formatExecutionDuration(execution.synchronizationComputeNanoseconds)],
-        ['Partitioner', `${algorithmNames[partitionPlan.algorithm] ?? partitionPlan.algorithm}${partitionPlan.fallbackReason
+        [t('results.execution.planning'), formatExecutionDuration(execution.planningNanoseconds)],
+        [t('results.execution.nodeComputation'), formatExecutionDuration(nodeComputeNanoseconds)],
+        [t('results.execution.synchronization'), formatExecutionDuration(execution.synchronizationComputeNanoseconds)],
+        [t('run.partitioner'), `${algorithmNames[partitionPlan.algorithm] ?? partitionPlan.algorithm}${partitionPlan.fallbackReason
             ? ` · ${fallbackNames[partitionPlan.fallbackReason] ?? partitionPlan.fallbackReason}` : ''}`],
-        ['Compute imbalance', `${Number(selected.computeImbalance || 1).toFixed(2)}×`],
-        ['Communication cut', `${selected.communicationCutWeight ?? 0} · round robin ${roundRobin.communicationCutWeight ?? 0}`],
-        ['Boundary messages', localizedNumber(Number(communication.boundaryMessages || 0))],
-        ['Boundary payload', formatExecutionBytes(communication.boundaryPayloadBytes)],
-        ['Message preparation', formatExecutionDuration(communication.messagePreparationNanoseconds)],
-        ['Transport publishing', formatExecutionDuration(communication.transportPublishNanoseconds)],
-        ['Partition waiting', formatExecutionDuration(communication.boundaryWaitNanoseconds)]
+        [t('results.execution.computeImbalance'), `${localizedNumber(Number(selected.computeImbalance || 1), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}×`],
+        [t('results.execution.communicationCut'), t('results.execution.cutValue', { selected: selected.communicationCutWeight ?? 0, roundRobin: roundRobin.communicationCutWeight ?? 0 })],
+        [t('results.execution.boundaryMessages'), localizedNumber(Number(communication.boundaryMessages || 0))],
+        [t('results.execution.boundaryPayload'), formatExecutionBytes(communication.boundaryPayloadBytes)],
+        [t('results.execution.messagePreparation'), formatExecutionDuration(communication.messagePreparationNanoseconds)],
+        [t('results.execution.transportPublishing'), formatExecutionDuration(communication.transportPublishNanoseconds)],
+        [t('results.execution.partitionWaiting'), formatExecutionDuration(communication.boundaryWaitNanoseconds)]
     ];
     const list = $('#executionSummaryMetrics');
     list.replaceChildren();
@@ -8139,7 +8146,7 @@ function describeStabilityFinding(finding) {
     const nodeTitle = nodeObjects.get(finding.nodeId)?.userData?.definition?.title;
     const state = finding.stateId ? node?.states.find((candidate) => candidate.id === finding.stateId) : null;
     // A finding about the whole model (Adaptive's stiffness test) names no node.
-    const subject = state ? `${nodeTitle ?? 'Node'} · ${state.symbol}` : finding.nodeId ? (nodeTitle ?? `Node ${finding.nodeId}`) : 'The model';
+    const subject = state ? `${nodeTitle ?? t('results.stability.node')} · ${state.symbol}` : finding.nodeId ? (nodeTitle ?? t('results.execution.node', { id: finding.nodeId })) : t('results.stability.theModel');
     const when = stabilityGroupWhen({ count: finding.count ?? 1, firstTime: finding.firstTime ?? finding.globalTime, lastTime: finding.lastTime ?? finding.globalTime }, formatResultTime);
     return { subject, when };
 }
@@ -8163,7 +8170,7 @@ function renderStabilityFindings() {
     if (!findings.length) {
         const empty = document.createElement('p');
         empty.className = 'stabilityFindingsEmpty';
-        empty.textContent = 'No numerical stability findings for this result.';
+        empty.textContent = t('results.stability.none');
         list.appendChild(empty);
     }
     findings.forEach((finding) => {
@@ -8174,7 +8181,7 @@ function renderStabilityFindings() {
         // An early check is drawn as a hollow dot: it is not a confirmed problem, and an ordinary transient raises it.
         if (isEarlyStabilityFinding(finding)) {
             button.classList.add('early');
-            button.title = 'An early check: this state\'s change grew for several steps in a row. Ordinary behaviour does that too, so it is not a confirmed problem.';
+            button.title = t('results.stability.earlyTitle');
         }
         button.dataset.nodeId = String(finding.nodeId);
         button.innerHTML = `<i></i><span><strong>${escapeHtml(subject)}</strong><small>${escapeHtml(finding.message)} · ${escapeHtml(when)}</small></span>`;
@@ -8217,7 +8224,7 @@ function renderStabilityConvergenceSection(nodeIdsWithFindings) {
     const rows = $('#stabilityConvergenceRows');
     rows.replaceChildren();
     [...nodeIdsWithFindings].forEach((nodeId) => {
-        const nodeTitle = nodeObjects.get(nodeId)?.userData?.definition?.title ?? `Node ${nodeId}`;
+        const nodeTitle = nodeObjects.get(nodeId)?.userData?.definition?.title ?? t('results.execution.node', { id: nodeId });
         const state = convergenceCheckState.get(nodeId) ?? { status: 'idle' };
         const row = document.createElement('div');
         row.className = 'stabilityConvergenceRow';
@@ -8228,7 +8235,7 @@ function renderStabilityConvergenceSection(nodeIdsWithFindings) {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'stabilityCheckConvergence';
-        button.textContent = state.status === 'checking' ? 'Checking…' : state.status === 'idle' ? 'Check convergence' : 'Re-check';
+        button.textContent = state.status === 'checking' ? t('welcome.updates.checking') : state.status === 'idle' ? t('results.stability.checkConvergence') : t('results.stability.recheck');
         button.disabled = state.status === 'checking';
         button.addEventListener('click', () => checkNodeConvergence(nodeId));
         row.appendChild(button);
@@ -8241,19 +8248,19 @@ function renderStabilityConvergenceSection(nodeIdsWithFindings) {
             } else if (state.finding.converged) {
                 result.classList.add('converged');
                 result.textContent = state.finding.recommendedSubsteps === state.finding.baseSubsteps
-                    ? `Converged already, at the current ${state.finding.baseSubsteps} substep${state.finding.baseSubsteps === 1 ? '' : 's'}.`
-                    : `Converged at ${state.finding.recommendedSubsteps} substeps (currently ${state.finding.baseSubsteps}).`;
+                    ? t('results.stability.convergedAlready', { substeps: state.finding.baseSubsteps })
+                    : t('results.stability.convergedAt', { substeps: state.finding.recommendedSubsteps, current: state.finding.baseSubsteps });
                 if (state.finding.recommendedSubsteps !== state.finding.baseSubsteps) {
                     const apply = document.createElement('button');
                     apply.type = 'button';
                     apply.className = 'stabilityApplyConvergenceFix';
-                    apply.textContent = `Apply: ${state.finding.recommendedSubsteps} substeps`;
+                    apply.textContent = t('results.stability.apply', { substeps: state.finding.recommendedSubsteps });
                     apply.addEventListener('click', () => applyConvergenceFix(nodeId, state.finding.recommendedSubsteps));
                     row.appendChild(apply);
                 }
             } else {
                 result.classList.add('notConverged');
-                result.textContent = `Did not converge within the search bound (tried up to ${state.finding.multiplierReached * state.finding.baseSubsteps} substeps).`;
+                result.textContent = t('results.stability.notConverged', { substeps: state.finding.multiplierReached * state.finding.baseSubsteps });
             }
             row.appendChild(result);
         }
@@ -8272,9 +8279,9 @@ async function checkNodeConvergence(nodeId) {
     };
     try {
         const response = await window.engine.checkSubstepConvergence(JSON.stringify(document_), runConfiguration, [nodeId]);
-        if (!response.available) throw new Error('The numerical engine is unavailable.');
+        if (!response.available) throw new Error(t('results.stability.engineUnavailable'));
         const finding = response.findings.find((candidate) => candidate.nodeId === nodeId);
-        if (!finding) throw new Error('The engine did not return a result for this node.');
+        if (!finding) throw new Error(t('results.stability.noResult'));
         convergenceCheckState.set(nodeId, { status: 'done', finding });
     } catch (error) {
         convergenceCheckState.set(nodeId, { status: 'error', error: error.message });
@@ -8350,16 +8357,16 @@ function updateLiveResultControls() {
     const paused = lifecycle === 'paused';
     $('#resultTransport').classList.toggle('liveMode', live);
     $('#simulationProgress').hidden = !live;
-    $('.resultMode b').textContent = live ? 'Simulation' : 'Results';
-    $('.resultMode small').textContent = live ? `${paused ? 'Paused' : 'Running'} · model locked` : `${lifecycle === 'stopped' ? 'Stopped · ' : ''}Model locked`;
+    $('.resultMode b').textContent = live ? t('run.simulation') : t('results.results');
+    $('.resultMode small').textContent = live ? t(paused ? 'results.pausedLocked' : 'results.runningLocked') : lifecycle === 'stopped' ? t('results.stoppedLocked') : t('results.modelLocked');
     $('#simulationExecutionControls').hidden = !live;
     $('#resultPlaybackControls').hidden = live;
-    $('#simulationPauseResume').innerHTML = paused ? '<span aria-hidden="true">▶</span> Resume' : '<span aria-hidden="true">❚❚</span> Pause';
-    $('#simulationPauseResume').ariaLabel = paused ? 'Resume simulation' : 'Pause simulation';
+    $('#simulationPauseResume').innerHTML = `<span aria-hidden="true">${paused ? '▶' : '❚❚'}</span> ${escapeHtml(paused ? t('results.resume') : t('results.simulationPauseResume'))}`;
+    $('#simulationPauseResume').ariaLabel = paused ? t('results.resumeLabel') : t('results.simulationPauseResumeLabel');
     const canContinue = ['stopped', 'completed'].includes(lifecycle) && !live && Boolean(activeResult?.checkpoints?.length);
     $('#continueRun').hidden = !canContinue;
-    $('#continueRun').textContent = lifecycle === 'completed' ? 'Extend simulation' : 'Continue';
-    $('#continueRun').ariaLabel = lifecycle === 'completed' ? 'Extend simulation from the final checkpoint' : 'Continue simulation from the latest checkpoint';
+    $('#continueRun').textContent = lifecycle === 'completed' ? t('results.extend') : t('results.continueRun');
+    $('#continueRun').ariaLabel = lifecycle === 'completed' ? t('results.extendLabel') : t('results.continueLabel');
     renderBranchSwitcher();
     $$('.reviewControl').forEach((control) => { control.hidden = live; });
     $('#resultPlaybackRate').hidden = live;
@@ -8385,7 +8392,7 @@ function updateLiveResultControls() {
         $('#liveParameterPanel').hidden = true;
         $('#liveParameterButton').ariaExpanded = 'false';
     }
-    $('#closeResults').lastChild.textContent = 'Close and edit';
+    $('#closeResults').lastChild.textContent = t('results.closeResults');
     if (activeResult?.pacing) {
         const { mode, simulationSecondsPerWallSecond: ratio } = activeResult.pacing;
         const value = mode === 'limitedRatio' ? `limitedRatio:${ratio}` : mode;
@@ -8507,9 +8514,9 @@ function parameterOwnersInModel() {
         ...model.relationships.filter((relationship) => !relationship.deleted).flatMap((relationship) => (relationship.parameters ?? [])
             .map((parameter) => ({ parameter, ownerLabel: relationship.title }))),
         ...model.nodes.filter((node) => !node.deleted).flatMap((node) => (node.sourceTerms ?? []).flatMap((term) => (term.parameters ?? [])
-            .map((parameter) => ({ parameter, ownerLabel: `${node.title} · own part` })))),
+            .map((parameter) => ({ parameter, ownerLabel: t('cards.sourceTerm.title', { node: node.title }) })))),
         ...model.nodes.filter((node) => !node.deleted).flatMap((node) => nodeProviderParameterBindings(node)
-            .map((binding) => ({ parameter: binding, ownerLabel: `${node.title} · provider` })))
+            .map((binding) => ({ parameter: binding, ownerLabel: t('results.parameters.provider', { node: node.title }) })))
     ];
     const users = new Map();
     own.filter(({ parameter }) => parameter.sharedParameterId !== undefined).forEach(({ parameter }) => {
@@ -8519,7 +8526,7 @@ function parameterOwnersInModel() {
         ...own.filter(({ parameter }) => parameter.sharedParameterId === undefined),
         ...model.sharedParameters.filter((shared) => users.has(shared.id)).map((shared) => ({
             parameter: shared,
-            ownerLabel: `Shared · ${users.get(shared.id)} ${users.get(shared.id) === 1 ? 'use' : 'uses'}`
+            ownerLabel: t('results.parameters.sharedUses', { count: users.get(shared.id) })
         }))
     ];
 }
@@ -8556,12 +8563,12 @@ function collectParameterRows() {
     });
     model.nodes.filter((node) => !node.deleted).forEach((node) => {
         (node.sourceTerms ?? []).forEach((term) => (term.parameters ?? []).forEach((parameter) => place({
-            kind: 'sourceTerm', parameter, node, term, ownerLabel: `${node.title} · own part`
+            kind: 'sourceTerm', parameter, node, term, ownerLabel: t('cards.sourceTerm.title', { node: node.title })
         })));
         // Shown under the shared parameter it reads, by the provider's input key; edited there.
         nodeProviderParameterBindings(node).forEach((binding) => place({
             kind: 'nodeProvider', parameter: { name: binding.key, symbol: binding.key, sharedParameterId: binding.sharedParameterId }, node,
-            ownerLabel: `${node.title} · provider`
+            ownerLabel: t('results.parameters.provider', { node: node.title })
         }));
     });
     const shared = model.sharedParameters.filter((definition) => usersByShared.has(definition.id)).map((definition) => ({
@@ -8573,18 +8580,18 @@ function collectParameterRows() {
 // Validates and applies a value/unit/mode edit; returns an error string when the edit is refused.
 // `patch.tuning` is a { minimum, maximum } to mark the parameter as a fitting target, or null to clear it.
 function editParameterRow(entry, patch) {
-    if (activeResult) return 'Close results to edit parameters.';
+    if (activeResult) return t('results.parameters.closeToEdit');
     const current = entry.parameter;
     const { tuning: tuningPatch, ...fields } = patch;
     const next = { ...current, ...fields };
-    if (fields.value !== undefined && !Number.isFinite(fields.value)) return 'Enter a number.';
+    if (fields.value !== undefined && !Number.isFinite(fields.value)) return t('results.parameters.enterNumber');
     const control = next.mode === 'live' ? normalizedParameterControl({ ...next, control: current.control }) : null;
     // Live and tunable are exclusive: a live parameter is adjusted during a run, not fitted beforehand.
     const tuning = tuningPatch === undefined ? current.tuning : tuningPatch;
     if (control) {
         const error = parameterControlError(next.value, control);
         if (error) return error;
-        if (tuningPatch) return 'A live parameter cannot be a fitting target.';
+        if (tuningPatch) return t('results.parameters.liveNotFitted');
     } else if (tuning) {
         const error = parameterTuningError(next.value, tuning);
         if (error) return error;
@@ -8794,17 +8801,20 @@ function parameterRowCells(entry, { locked, indent = false }) {
         label.className = 'scheduleOpen';
         label.disabled = locked;
         label.addEventListener('click', () => openScheduleDialog(parameter.id));
-        label.textContent = `Schedule · ${samples.length} sample${samples.length === 1 ? '' : 's'}`;
+        label.textContent = t('results.parameters.schedule', { count: samples.length });
         label.title = samples.length
-            ? `${parameter.schedule.interpolation === 'hold' ? 'Each value held until the next sample' : 'Linearly interpolated'}, from t = ${formatFittedNumber(samples[0][0])} to ${formatFittedNumber(samples.at(-1)[0])}, values ${formatFittedNumber(Math.min(...values))} to ${formatFittedNumber(Math.max(...values))}. Removing the schedule makes ${formatFittedNumber(parameter.value)} the constant value.`
-            : 'An empty schedule.';
-        label.title += ' Click to edit it.';
+            ? t('results.parameters.scheduleTitle', {
+                interpolation: parameter.schedule.interpolation === 'hold' ? t('dialogs.schedule.eachValueHeldUntil') : t('dialogs.schedule.linearlyInterpolated'),
+                from: formatFittedNumber(samples[0][0]), to: formatFittedNumber(samples.at(-1)[0]),
+                low: formatFittedNumber(Math.min(...values)), high: formatFittedNumber(Math.max(...values)), constant: formatFittedNumber(parameter.value)
+            })
+            : t('results.parameters.emptySchedule');
         const remove = document.createElement('button');
         remove.type = 'button';
         remove.className = 'scheduleRemove';
         remove.textContent = '×';
-        remove.title = 'Remove the schedule';
-        remove.setAttribute('aria-label', `Remove the schedule of ${parameter.name}`);
+        remove.title = t('dialogs.schedule.scheduleRemove');
+        remove.setAttribute('aria-label', t('results.parameters.removeScheduleOf', { parameter: parameter.name }));
         remove.disabled = locked;
         remove.addEventListener('click', () => changeSharedParameter(parameter.id, (target) => { delete target.schedule; }));
         summary.append(label, remove);
@@ -8815,7 +8825,7 @@ function parameterRowCells(entry, { locked, indent = false }) {
         value.step = 'any';
         value.value = parameter.value;
         value.dataset.field = 'value';
-        value.setAttribute('aria-label', `${parameter.name} value`);
+        value.setAttribute('aria-label', t('results.parameters.valueOf', { parameter: parameter.name }));
         value.disabled = locked;
         value.addEventListener('change', () => {
             const error = editParameterRow(entry, { value: value.value.trim() === '' ? NaN : Number(value.value) });
@@ -8830,8 +8840,8 @@ function parameterRowCells(entry, { locked, indent = false }) {
             schedule.type = 'button';
             schedule.className = 'scheduleAdd';
             schedule.textContent = '⏱';
-            schedule.title = 'Follow a schedule over time instead of this constant…';
-            schedule.setAttribute('aria-label', `Give ${parameter.name} a schedule`);
+            schedule.title = t('results.parameters.addScheduleTitle');
+            schedule.setAttribute('aria-label', t('results.parameters.addSchedule', { parameter: parameter.name }));
             schedule.disabled = locked;
             schedule.addEventListener('click', () => openScheduleDialog(parameter.id));
             wrapper.append(value, schedule);
@@ -8842,15 +8852,15 @@ function parameterRowCells(entry, { locked, indent = false }) {
     const unit = document.createElement('input');
     unit.value = parameter.unit ?? '';
     unit.dataset.field = 'unit';
-    unit.setAttribute('aria-label', `${parameter.name} unit`);
+    unit.setAttribute('aria-label', t('results.parameters.unitOf', { parameter: parameter.name }));
     unit.disabled = locked;
     unit.addEventListener('change', () => showError(unit, editParameterRow(entry, { unit: unit.value.trim() })));
     cell(unit);
 
     const mode = document.createElement('select');
     mode.dataset.field = 'mode';
-    mode.setAttribute('aria-label', `${parameter.name} mode`);
-    mode.append(new Option('Constant', 'constant'), new Option('Live', 'live'));
+    mode.setAttribute('aria-label', t('results.parameters.modeOf', { parameter: parameter.name }));
+    mode.append(new Option(t('cards.parameter.constant'), 'constant'), new Option(t('cards.parameter.live'), 'live'));
     mode.value = parameter.mode ?? 'constant';
     mode.disabled = locked;
     mode.addEventListener('change', () => {
@@ -8869,10 +8879,10 @@ function parameterRowCells(entry, { locked, indent = false }) {
     tunable.type = 'checkbox';
     tunable.dataset.field = 'tunable';
     tunable.checked = Boolean(parameter.tuning);
-    tunable.setAttribute('aria-label', `${parameter.name} is a fitting target`);
+    tunable.setAttribute('aria-label', t('results.parameters.isFitted', { parameter: parameter.name }));
     tunable.disabled = locked || parameter.mode === 'live' || Boolean(parameter.schedule);
-    tunable.title = parameter.schedule ? 'A parameter that follows a schedule is not fitted.'
-        : parameter.mode === 'live' ? 'A live parameter is adjusted during a run, not fitted.' : 'Mark as a fitting target for digital-twin tuning';
+    tunable.title = parameter.schedule ? t('results.parameters.scheduleNotFitted')
+        : parameter.mode === 'live' ? t('results.parameters.liveAdjusted') : t('results.parameters.markFitted');
     const bound = (field) => {
         const input = document.createElement('input');
         input.type = 'number';
@@ -8881,7 +8891,7 @@ function parameterRowCells(entry, { locked, indent = false }) {
         input.value = parameter.tuning?.[field] ?? '';
         input.hidden = !parameter.tuning;
         input.disabled = locked;
-        input.setAttribute('aria-label', `${parameter.name} fitting ${field}`);
+        input.setAttribute('aria-label', t(field === 'minimum' ? 'results.parameters.fitMinimum' : 'results.parameters.fitMaximum', { parameter: parameter.name }));
         return input;
     };
     const minimumInput = bound('minimum');
@@ -8910,13 +8920,13 @@ function parameterRowCells(entry, { locked, indent = false }) {
     if (entry.kind === 'shared') {
         const badge = document.createElement('span');
         badge.className = 'sharedBadge';
-        badge.textContent = 'Shared';
+        badge.textContent = t('results.parameters.shared');
         const toggle = document.createElement('button');
         toggle.type = 'button';
         toggle.className = 'ownerLink';
         toggle.dataset.toggleShared = String(parameter.id);
         const expanded = expandedSharedParameters.has(parameter.id);
-        toggle.textContent = `${expanded ? '▾' : '▸'} ${entry.users.length} ${entry.users.length === 1 ? 'use' : 'uses'}`;
+        toggle.textContent = `${expanded ? '▾' : '▸'} ${t('results.parameters.uses', { count: entry.users.length })}`;
         toggle.addEventListener('click', () => {
             if (expandedSharedParameters.has(parameter.id)) expandedSharedParameters.delete(parameter.id);
             else expandedSharedParameters.add(parameter.id);
@@ -9039,22 +9049,21 @@ function controlHistoryCard(entry) {
     const x = (time) => left + (time / span) * (width - left - right);
     const y = (value) => top + (1 - (value - low) / (high - low)) * (height - top - bottom);
     const points = times.map((time, index) => `${x(time).toFixed(1)},${y(values[index]).toFixed(1)}`).join(' ');
-    const unit = entry.unit ? ` ${escapeHtml(entry.unit)}` : '';
     const marks = entry.changes.filter((change) => change.kind !== 'restart').map((change) => (
         `<circle class="controlHistoryMark" cx="${x(change.time).toFixed(1)}" cy="${height - bottom + 7}" r="2.6"><title>${escapeHtml(`${shownNumber(change.time)} s · ${describeIntervention(change, entry.unit)}`)}</title></circle>`)).join('');
     const restarts = entry.changes.filter((change) => change.kind === 'restart').map((change) => (
         `<line class="controlHistoryRestart" x1="${x(change.time).toFixed(1)}" x2="${x(change.time).toFixed(1)}" y1="${top}" y2="${height - bottom}"><title>${escapeHtml(describeIntervention(change))}</title></line>`)).join('');
     const listed = entry.changes.filter((change) => change.kind !== 'restart');
     const items = listed.slice(0, 6).map((change) => `<li><time>${shownNumber(change.time)} s</time>${escapeHtml(describeIntervention(change, entry.unit))}</li>`).join('')
-        + (listed.length > 6 ? `<li>and ${listed.length - 6} more</li>` : '');
+        + (listed.length > 6 ? `<li>${escapeHtml(t('results.controlHistory.more', { count: listed.length - 6 }))}</li>` : '');
     const card = document.createElement('section');
     card.className = 'controlHistoryCard';
     card.dataset.parameterId = String(entry.parameterId);
     card.dataset.axisEnd = String(entry.axisEnd);
     card.innerHTML = `
         <header><strong>${escapeHtml(entry.name)}</strong><small>${escapeHtml(entry.ownerLabel)}${entry.unit ? ` · ${escapeHtml(entry.unit)}` : ''}</small></header>
-        <svg class="controlHistoryPlot" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(entry.name)} over the run">
-            <line class="controlHistoryOwn" x1="${left}" x2="${width - right}" y1="${y(entry.ownValue).toFixed(1)}" y2="${y(entry.ownValue).toFixed(1)}"><title>${escapeHtml(`The model's own value, ${shownNumber(entry.ownValue)}${entry.unit ? ` ${entry.unit}` : ''}`)}</title></line>
+        <svg class="controlHistoryPlot" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(t('results.controlHistory.overRun', { parameter: entry.name }))}">
+            <line class="controlHistoryOwn" x1="${left}" x2="${width - right}" y1="${y(entry.ownValue).toFixed(1)}" y2="${y(entry.ownValue).toFixed(1)}"><title>${escapeHtml(t('results.controlHistory.ownValue', { value: `${shownNumber(entry.ownValue)}${entry.unit ? ` ${entry.unit}` : ''}` }))}</title></line>
             ${restarts}
             <polyline class="controlHistoryLine" points="${points}"></polyline>
             <circle class="controlHistoryNow" cx="${x(times.at(-1)).toFixed(1)}" cy="${y(values.at(-1)).toFixed(1)}" r="2.4"><title>${escapeHtml(`${shownNumber(times.at(-1))} s: ${shownNumber(values.at(-1))}${entry.unit ? ` ${entry.unit}` : ''}`)}</title></circle>
@@ -9065,7 +9074,7 @@ function controlHistoryCard(entry) {
             <text class="controlHistoryAxis" x="${left}" y="${height - 1}">0 s</text>
             <text class="controlHistoryAxis" x="${width - right}" y="${height - 1}" text-anchor="end">${shownNumber(entry.axisEnd)} s</text>
         </svg>
-        <p class="controlHistoryCaption">${listed.length} change${listed.length === 1 ? '' : 's'} · from ${shownNumber(reached.low)} to ${shownNumber(reached.high)}${unit}</p>
+        <p class="controlHistoryCaption">${escapeHtml(t('results.controlHistory.caption', { count: listed.length, low: shownNumber(reached.low), high: `${shownNumber(reached.high)}${entry.unit ? ` ${entry.unit}` : ''}` }))}</p>
         <ul class="controlHistoryChanges">${items}</ul>`;
     return card;
 }
@@ -9090,9 +9099,7 @@ function drawControlHistory() {
     controlHistoryDrawnAt = performance.now();
     const entries = controlHistoryEntries();
     $('#controlHistoryList').replaceChildren(...entries.map(controlHistoryCard));
-    $('#controlHistoryEmpty').textContent = liveControlsOffered()
-        ? 'No control has been changed yet. What you change with the live controls is plotted here as you make it.'
-        : 'No control was changed during this run.';
+    $('#controlHistoryEmpty').textContent = liveControlsOffered() ? t('results.controlHistory.noneYet') : t('results.controlHistory.controlHistoryEmpty');
     $('#controlHistoryEmpty').hidden = entries.length > 0;
     updateControlHistoryCursor();
 }
@@ -9156,7 +9163,7 @@ $('#repeatFromRecord').addEventListener('click', async () => {
         console.error('The checkpoint could not be read.', error);
     }
     if (!checkpoint || Number(checkpoint.time) !== 0) {
-        $('#statusText').textContent = 'This run kept no checkpoint at its start, so it cannot be repeated from its record.';
+        $('#statusText').textContent = t('results.controlHistory.noStartCheckpoint');
         return;
     }
     const targetTime = Number(activeResult.targetTime) || runUntil();
@@ -9189,33 +9196,33 @@ function buildParameterRow(parameter, ownerLabel, value, onChange, { allowSchedu
     row.className = 'liveParameterRow';
     row.innerHTML = `
         <div class="liveParameterLabel"><strong>${escapeHtml(parameter.name)}</strong><small>${escapeHtml(ownerLabel)}${parameter.unit ? ` · ${escapeHtml(parameter.unit)}` : ''}</small></div>
-        <button data-adjust="-1" type="button" aria-label="Decrease ${escapeHtml(parameter.name)}">−</button>
+        <button data-adjust="-1" type="button" aria-label="${escapeHtml(t('results.live.decrease', { parameter: parameter.name }))}">−</button>
         <input type="range" min="${minimum}" max="${maximum}" step="${step}" value="${normalizedValue}" aria-label="${escapeHtml(parameter.name)}">
-        ${allowSchedule ? `<svg class="waveformPreview" viewBox="0 0 240 56" role="img" aria-label="Preview of the waveform around ${escapeHtml(parameter.name)}" hidden>
+        ${allowSchedule ? `<svg class="waveformPreview" viewBox="0 0 240 56" role="img" aria-label="${escapeHtml(t('results.live.preview', { parameter: parameter.name }))}" hidden>
             <line class="waveformCentre" x1="0" x2="240"></line>
             <polyline class="waveformLine" points=""></polyline>
             <line class="waveformCursor" y1="0" y2="56" hidden></line>
             <circle class="waveformDot" r="3" hidden></circle>
         </svg>` : ''}
-        <button data-adjust="1" type="button" aria-label="Increase ${escapeHtml(parameter.name)}">+</button>
-        <input type="number" step="${step}" value="${normalizedValue}" aria-label="${escapeHtml(parameter.name)} value">
+        <button data-adjust="1" type="button" aria-label="${escapeHtml(t('results.live.increase', { parameter: parameter.name }))}">+</button>
+        <input type="number" step="${step}" value="${normalizedValue}" aria-label="${escapeHtml(t('results.parameters.valueOf', { parameter: parameter.name }))}">
         ${allowSchedule ? `
         <div class="parameterScheduleRow">
-            <select data-schedule-mode aria-label="Transition mode for ${escapeHtml(parameter.name)}">
-                <option value="step">Step</option>
-                <option value="ramp">Ramp</option>
-                <option value="pulse">Pulse</option>
-                ${availableScheduleModes.includes('waveform') ? `<optgroup label="Waveform">${Object.entries(waveformShapes)
-                    .map(([shape, { label }]) => `<option value="waveform:${shape}">${label}</option>`).join('')}</optgroup>` : ''}
+            <select data-schedule-mode aria-label="${escapeHtml(t('results.live.transitionMode', { parameter: parameter.name }))}">
+                <option value="step">${escapeHtml(t('results.live.step'))}</option>
+                <option value="ramp">${escapeHtml(t('results.live.ramp'))}</option>
+                <option value="pulse">${escapeHtml(t('results.live.pulse'))}</option>
+                ${availableScheduleModes.includes('waveform') ? `<optgroup label="${escapeHtml(t('results.live.waveform'))}">${Object.keys(waveformShapes)
+                    .map((shape) => `<option value="waveform:${shape}">${escapeHtml(t(`results.live.shape.${shape}`))}</option>`).join('')}</optgroup>` : ''}
             </select>
-            <label class="scheduleField" data-duration-field hidden><span>Duration (s)</span><input type="number" data-schedule-duration min="0" step="any" placeholder="Duration (s)" aria-label="Duration for ${escapeHtml(parameter.name)}"></label>
+            <label class="scheduleField" data-duration-field hidden><span>${escapeHtml(t('results.live.duration'))}</span><input type="number" data-schedule-duration min="0" step="any" placeholder="${escapeHtml(t('results.live.duration'))}" aria-label="${escapeHtml(t('results.live.durationFor', { parameter: parameter.name }))}"></label>
             <span class="parameterWaveformFields" hidden>
-                <label class="scheduleField" title="How far it swings either side of the value"><span>Amplitude${parameter.unit ? ` (${escapeHtml(parameter.unit)})` : ''}</span><input type="number" data-wave="amplitude" min="0" step="any" value="${Number(((maximum - minimum) / 10).toPrecision(3))}" aria-label="Amplitude for ${escapeHtml(parameter.name)}"></label>
-                <label class="scheduleField" title="Cycles per second (noise: new values per second)"><span>Frequency (Hz)</span><input type="number" data-wave="frequency" min="0" step="any" value="1" aria-label="Frequency for ${escapeHtml(parameter.name)}"></label>
-                <label class="scheduleField" title="Where in its cycle it starts, in degrees"><span>Phase (°)</span><input type="number" data-wave="phaseDegrees" step="any" value="0" aria-label="Phase for ${escapeHtml(parameter.name)}"></label>
-                <label class="scheduleField" title="The fraction of each cycle spent high" hidden><span>Duty cycle</span><input type="number" data-wave="dutyCycle" min="0" max="0.99" step="0.05" value="0.5" aria-label="Duty cycle for ${escapeHtml(parameter.name)}"></label>
-                <label class="scheduleField" title="The same seed gives the same noise every run" hidden><span>Seed</span><input type="number" data-wave="seed" min="0" step="1" value="1" aria-label="Seed for ${escapeHtml(parameter.name)}"></label>
-                <button type="button" data-schedule-start title="Start it around the value above">Start</button>
+                <label class="scheduleField" title="${escapeHtml(t('results.live.amplitudeTitle'))}"><span>${escapeHtml(t('results.live.amplitude'))}${parameter.unit ? ` (${escapeHtml(parameter.unit)})` : ''}</span><input type="number" data-wave="amplitude" min="0" step="any" value="${Number(((maximum - minimum) / 10).toPrecision(3))}" aria-label="${escapeHtml(t('results.live.amplitudeFor', { parameter: parameter.name }))}"></label>
+                <label class="scheduleField" title="${escapeHtml(t('results.live.frequencyTitle'))}"><span>${escapeHtml(t('results.live.frequency'))}</span><input type="number" data-wave="frequency" min="0" step="any" value="1" aria-label="${escapeHtml(t('results.live.frequencyFor', { parameter: parameter.name }))}"></label>
+                <label class="scheduleField" title="${escapeHtml(t('results.live.phaseTitle'))}"><span>${escapeHtml(t('results.live.phase'))}</span><input type="number" data-wave="phaseDegrees" step="any" value="0" aria-label="${escapeHtml(t('results.live.phaseFor', { parameter: parameter.name }))}"></label>
+                <label class="scheduleField" title="${escapeHtml(t('results.live.dutyTitle'))}" hidden><span>${escapeHtml(t('results.live.duty'))}</span><input type="number" data-wave="dutyCycle" min="0" max="0.99" step="0.05" value="0.5" aria-label="${escapeHtml(t('results.live.dutyFor', { parameter: parameter.name }))}"></label>
+                <label class="scheduleField" title="${escapeHtml(t('results.live.seedTitle'))}" hidden><span>${escapeHtml(t('results.live.seed'))}</span><input type="number" data-wave="seed" min="0" step="1" value="1" aria-label="${escapeHtml(t('results.live.seedFor', { parameter: parameter.name }))}"></label>
+                <button type="button" data-schedule-start title="${escapeHtml(t('results.live.startTitle'))}">${escapeHtml(t('run.startRun2'))}</button>
                 <small class="waveformCaption"></small>
             </span>
         </div>` : ''}
@@ -9269,7 +9276,7 @@ function buildParameterRow(parameter, ownerLabel, value, onChange, { allowSchedu
         const value = waveformValue({ ...run.waveform, duration: run.duration }, run.centre, elapsed);
         cursorAt(((elapsed % view.window) / view.window) * 240, view.y(value));
         const readout = now ?? caption.appendChild(Object.assign(document.createElement('span'), { className: 'waveformNow' }));
-        readout.textContent = ` · now ${shown(value)}`;
+        readout.textContent = ` · ${t('ports.panel.now', { value: shown(value) })}`;
     };
     row.updateWaveformCursor = (time) => { lastTime = time; if (view) updateCursor(); };
     const redrawPreview = () => {
@@ -9298,8 +9305,8 @@ function buildParameterRow(parameter, ownerLabel, value, onChange, { allowSchedu
         $('.waveformCentre', plot).setAttribute('y2', y(centre).toFixed(1));
         slider.hidden = true;
         view = { waveform, centre, duration, window: drawing.window, y };
-        caption.textContent = `Around ${shown(centre)}: ${shown(drawing.low)} to ${shown(drawing.high)}, ${shown(drawing.window)} s shown${
-            drawing.low < minimum || drawing.high > maximum ? ' · goes beyond the live range' : ''}`;
+        caption.textContent = t('results.live.waveCaption', { centre: shown(centre), low: shown(drawing.low), high: shown(drawing.high), window: shown(drawing.window),
+            beyond: drawing.low < minimum || drawing.high > maximum ? 'yes' : 'no' });
         updateCursor();
     };
     if (modeSelect) {
@@ -9307,7 +9314,7 @@ function buildParameterRow(parameter, ownerLabel, value, onChange, { allowSchedu
             const shape = waveformShape();
             durationField.hidden = modeSelect.value === 'step';
             // A waveform lasts until the run ends unless given a duration; the others need one.
-            durationInput.placeholder = shape ? 'until the run ends' : 'seconds';
+            durationInput.placeholder = shape ? t('results.live.untilEnd') : t('results.live.seconds');
             waveformFields.hidden = !shape;
             $('[data-wave="dutyCycle"]', row).closest('label').hidden = shape !== 'square';
             $('[data-wave="seed"]', row).closest('label').hidden = shape !== 'noise';
@@ -9320,7 +9327,7 @@ function buildParameterRow(parameter, ownerLabel, value, onChange, { allowSchedu
         const normalized = Math.min(maximum, Math.max(minimum, Number(nextValue)));
         // The live range is a limit, not a suggestion: say so when what was typed is outside it, instead of changing it silently.
         if (Number.isFinite(Number(nextValue)) && normalized !== Number(nextValue)) {
-            $('#statusText').textContent = `${parameter.name} is limited to its live range, ${minimum} to ${maximum}; change the range in the parameter's editor.`;
+            $('#statusText').textContent = t('results.live.limited', { parameter: parameter.name, minimum, maximum });
         }
         slider.value = normalized;
         numberInput.value = normalized;
@@ -9638,7 +9645,7 @@ $('#resultPlayPause').addEventListener('click', () => {
     resultPlaybackStartedAt = performance.now();
     resultPlaybackStartedFrom = Number(activeResult.samples[activeResultSampleIndex].time);
     $('#resultPlayPause').textContent = '❚❚';
-    $('#resultPlayPause').ariaLabel = 'Pause results';
+    $('#resultPlayPause').ariaLabel = t('results.pauseResults');
     scheduleResultPlayback();
 });
 $('#resultPlaybackRate').addEventListener('change', () => {
@@ -9713,11 +9720,11 @@ $('#forkHereButton').addEventListener('click', async () => {
         console.error('The checkpoint could not be read.', error);
     }
     if (!checkpoint) {
-        $('#statusText').textContent = 'No checkpoint is available at this time.';
+        $('#statusText').textContent = t('results.fork.noCheckpoint');
         return;
     }
     pendingFork = { parentBranchUuid: activeBranchUuid, forkTime: checkpoint.time, checkpoint, overrides: [] };
-    $('#forkParameterDescription').textContent = `Fork from ${formatResultTime(checkpoint.time)}`;
+    $('#forkParameterDescription').textContent = t('results.fork.from', { time: formatResultTime(checkpoint.time) });
     renderForkParameterControls();
     if ($('#forkParameterRows').children.length > 0) {
         $('#forkParameterPanel').hidden = false;
@@ -9922,7 +9929,7 @@ function originalSeriesFor(definition) {
         if (!values || !state) return null;
         return {
             nodeId: definition.id, stateId: state.id, name: state.label, symbol: state.symbol, unit: state.unit ?? '',
-            samples: values.map((value, index) => ({ time: Number(originalComparison.times[index]), value })), branchLabel: 'Original'
+            samples: values.map((value, index) => ({ time: Number(originalComparison.times[index]), value })), branchLabel: t('cards.node.results.original')
         };
     }).filter(Boolean);
 }
@@ -10612,7 +10619,7 @@ function offerFailedRun(offered) {
     if (open.offered) window.engine.releaseResult(open.offered.jobId).catch(() => {});
     open.offered = offered;
     open.hidden = !offered;
-    if (offered) open.textContent = `Open what there is, up to ${Number(offered.result.availableResultTime.toPrecision(6))} s`;
+    if (offered) open.textContent = t('results.runFailure.openPartial', { time: formatResultTime(offered.result.availableResultTime) });
 }
 $('#closeRunFailurePanel').addEventListener('click', hideRunFailure);
 $('#runFailureOpenNode').addEventListener('click', (event) => {

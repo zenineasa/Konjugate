@@ -176,6 +176,8 @@ test('the Run dialog shows the methods, solvers, Jacobians and guide by id, and 
             says(`run.${group}.${item.id}.description`, item.description);
         }
     }
+    // The result's execution summary names every method, offered or not, by its summary name.
+    for (const method of integrationMethods) says(`results.execution.methods.${method.id}`, method.summaryName);
     says('run.methodGuide.title', methodGuide.title);
     says('run.methodGuide.lead', methodGuide.lead);
     assert.equal(new Set(methodGuide.signs.map((item) => item.id)).size, methodGuide.signs.length, 'Each sign has its own id.');

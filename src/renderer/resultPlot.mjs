@@ -65,6 +65,7 @@ export function paddedRange(values, paddingRatio = 0.08) {
 }
 
 
+import { t } from '../i18n.mjs';
 import { plotColors } from '../plotColors.mjs';
 import { isPhoneLayout } from './phoneLayout.mjs';
 
@@ -136,7 +137,7 @@ export class ResultPlot {
 
     async render(series, currentTime = 0, { branchColors } = {}) {
         if (!globalThis.Plotly) throw new Error('Plotly.js is unavailable.');
-        const units = [...new Set(series.map((item) => item.unit || 'Value'))];
+        const units = [...new Set(series.map((item) => item.unit || t('results.plot.value')))];
         const times = series.flatMap((item) => item.samples.map((sample) => sample.time));
         const branchLabels = new Set(series.map((item) => item.branchLabel).filter(Boolean));
         const colorByBranch = branchLabels.size > 1 ? branchColors : null;
@@ -146,7 +147,7 @@ export class ResultPlot {
             name: colorByBranch ? `${item.symbol} (${item.branchLabel})` : item.symbol,
             x: item.samples.map((sample) => sample.time),
             y: item.samples.map((sample) => sample.value),
-            yaxis: units.indexOf(item.unit || 'Value') ? `y${units.indexOf(item.unit || 'Value') + 1}` : 'y',
+            yaxis: units.indexOf(item.unit || t('results.plot.value')) ? `y${units.indexOf(item.unit || t('results.plot.value')) + 1}` : 'y',
             line: { width: 2, ...(colorByBranch ? { color: colorByBranch.get(item.branchLabel) } : {}) },
             hovertemplate: `${item.name}${colorByBranch ? ` (${item.branchLabel})` : ''}<br>%{y:.6g} ${item.unit}<br>t = %{x:.6g} s<extra></extra>`
         }));
@@ -164,7 +165,7 @@ export class ResultPlot {
                 itemclick: 'toggle',
                 itemdoubleclick: 'toggleothers'
             },
-            xaxis: { title: 'Time (s)', range: paddedRange(times, 0.04), gridcolor: plotColors.grid, zerolinecolor: plotColors.zeroLine },
+            xaxis: { title: t('results.plot.time'), range: paddedRange(times, 0.04), gridcolor: plotColors.grid, zerolinecolor: plotColors.zeroLine },
             shapes: [this.cursorShape(currentTime)]
         };
         units.forEach((unit, index) => {
@@ -172,7 +173,7 @@ export class ResultPlot {
             layout[key] = {
                 title: unit,
                 range: paddedRange(series
-                    .filter((item) => (item.unit || 'Value') === unit)
+                    .filter((item) => (item.unit || t('results.plot.value')) === unit)
                     .flatMap((item) => item.samples.map((sample) => sample.value))),
                 gridcolor: index ? 'rgba(0,0,0,0)' : plotColors.grid,
                 zerolinecolor: plotColors.zeroLine,
@@ -183,7 +184,7 @@ export class ResultPlot {
         const config = { responsive: true, displaylogo: false, scrollZoom: true, modeBarButtonsToRemove: ['lasso2d', 'select2d'] };
         if (isNarrowPlot(this.element)) {
             // With the axes' labels gone, the unit is what says which axis a curve is read against.
-            if (units.length > 1) traces.forEach((trace, index) => { trace.name = `${trace.name} (${series[index].unit || 'Value'})`; });
+            if (units.length > 1) traces.forEach((trace, index) => { trace.name = `${trace.name} (${series[index].unit || t('results.plot.value')})`; });
             fitPlotToNarrowScreen(layout, config);
         }
         await globalThis.Plotly.react(this.element, traces, layout, config);
@@ -333,6 +334,6 @@ export async function renderBeforeAfterComparison(element, entries) {
     await globalThis.Plotly.newPlot(element, traces, {
         autosize: true, margin: { l: 48, r: 18, t: 34, b: 34 }, paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: plotColors.plotBackground,
         font: { color: plotColors.label, family: 'system-ui, sans-serif', size: 9 }, hovermode: 'x unified', showlegend: true,
-        legend: { orientation: 'h', x: 0, y: 1.14, yanchor: 'bottom' }, xaxis: { ...axis, title: { text: 'Time (s)', standoff: 4 } }, yaxis: axis
+        legend: { orientation: 'h', x: 0, y: 1.14, yanchor: 'bottom' }, xaxis: { ...axis, title: { text: t('results.plot.time'), standoff: 4 } }, yaxis: axis
     }, { responsive: true, displaylogo: false, scrollZoom: true, modeBarButtonsToRemove: ['lasso2d', 'select2d'] });
 }

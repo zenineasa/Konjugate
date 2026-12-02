@@ -272,5 +272,17 @@
     "run.methodGuide.benchmarks.robertson": "A benchmark's name; its page on GitHub stays in English.",
     "run.methodGuide.benchmarks.vanDerPol": "A benchmark's name; its page on GitHub stays in English.",
     "run.methodGuide.benchmarks.protheroRobinson": "A benchmark's name; its page on GitHub stays in English.",
-    "run.methodGuide.benchmarks.stiffNetwork": "A benchmark's name; its page on GitHub stays in English."
+    "run.methodGuide.benchmarks.stiffNetwork": "A benchmark's name; its page on GitHub stays in English.",
+    "results.extent": "Each value is a simulation time with its unit, such as 2 s.",
+    "results.branches.fromLibrary": "{component} is a component's name and the start of its fingerprint.",
+    "results.branches.baseline": "The first run, which forks branch off from.",
+    "results.execution.method": "{method} is the method's full name; {relative} and {absolute} are tolerances such as 1e-8.",
+    "results.execution.jacobian.partly": "{rest} is how the other columns were worked out, such as \"by small changes (3 evaluations each)\".",
+    "results.execution.jacobian.line": "{how} says how the Jacobian was worked out, such as \"exact, from the equations\".",
+    "results.execution.check.differ": "{row} and {column} are states, as node.state; {difference} is a number such as 2.0e-7.",
+    "results.execution.unlocated": "{names} is a list of relationship or node names.",
+    "results.execution.cutValue": "Round robin: the partitions dealt out in turn, the plan this one is compared with.",
+    "results.parameters.scheduleTitle": "{interpolation} is how values between samples are found, such as \"Linearly interpolated\".",
+    "results.resultExtent": "A placeholder, replaced at once by the times of the run.",
+    "results.plot.value": "A plot axis for values that have no unit."
 }

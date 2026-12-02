@@ -129,5 +129,9 @@
     "projectFile.fmusAdded": "In the status bar, once a project file is open. FMUs the project kept, put in this computer's library; {fmus} are their names.",
     "projectFile.restored": "In the status bar when the app opens with the model from the last time.",
     "tour.inTutorials": "In the status bar after an example was opened in place of the first-model tour.",
-    "notices.fmu.fmiAndVersion": "Replace with an FMU: under an FMU's name in the list, its FMI version and its own version."
+    "notices.fmu.fmiAndVersion": "Replace with an FMU: under an FMU's name in the list, its FMI version and its own version.",
+    "main.assistant.idleTimeout": "Under the assistant, after a request did not get an answer.",
+    "main.assistant.maximumTime": "Under the assistant, after a request did not get an answer.",
+    "main.assistant.cancelled": "Under the assistant, after a request did not get an answer.",
+    "main.assistant.noProposal": "Under the assistant, after a request did not get an answer."
 }

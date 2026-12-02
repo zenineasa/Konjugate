@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { englishText, messagePart } from './i18n.mjs';
 import { renameRetrying } from './renameRetrying.mjs';
 
 // Version 2: no built-in configuration. Version 1 began with a built-in "Local demonstration", which is gone
@@ -15,8 +16,14 @@ const toolAccountPattern = /^(default|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export class AIConfigurationError extends Error {
+    // `message`: the words, or messagePart(key, values), which .message holds in English and localizedMessage shows translated.
     constructor(message, code = 'configurationError') {
-        super(message);
+        const part = typeof message === 'object' && typeof message?.messageKey === 'string';
+        super(part ? englishText(message.messageKey, message.values) : message);
+        if (part) {
+            this.key = message.messageKey;
+            this.values = message.values ?? {};
+        }
         this.name = 'AIConfigurationError';
         this.code = code;
     }
@@ -31,11 +38,11 @@ function normalizeConfiguration(input, existing, uuidFactory) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new AIConfigurationError('A model configuration is required.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
     const name = typeof input.name === 'string' ? input.name.trim() : '';
     const provider = typeof input.provider === 'string' ? input.provider.trim() : '';
-    if (!name) throw new AIConfigurationError('Configuration name is required.');
+    if (!name) throw new AIConfigurationError(messagePart('assistant.configuration.nameRequired'));
     if (!providerPattern.test(provider)) throw new AIConfigurationError('Provider must be a lower camel case identifier.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
     const timeoutSeconds = input.timeoutSeconds ?? existing?.timeoutSeconds ?? 60;
     if (!Number.isFinite(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 600) {
-        throw new AIConfigurationError('Timeout must be between 1 and 600 seconds.');
+        throw new AIConfigurationError(messagePart('assistant.configuration.timeoutRange'));
     }
     const endpoint = typeof input.endpoint === 'string' ? input.endpoint.trim() : '';
     const model = typeof input.model === 'string' ? input.model.trim() : '';
@@ -96,14 +103,14 @@ function migrated(loaded) {
 
 // What a person is told when a saved key cannot be read: the operating system's key store would not unlock it (on macOS the
 // Keychain request was denied, on Linux the keyring is locked), and how to get it back.
-export function unreadableCredentialMessage(platform = process.platform) {
-    const how = platform === 'darwin'
-        ? 'macOS\'s Keychain did not allow it. Quit and reopen Konjugate, and choose Allow when macOS asks (or allow Konjugate in Keychain Access, under “konjugate Safe Storage”).'
-        : platform === 'linux'
-            ? 'the system keyring did not unlock. Unlock your keyring (or sign in to your desktop session again), then quit and reopen Konjugate.'
-            : 'the system would not decrypt it. Quit and reopen Konjugate.';
-    return `Konjugate could not read this configuration's API key: ${how} Or enter the key again and save the configuration.`;
+export function unreadableCredentialPart(platform = process.platform) {
+    const how = platform === 'darwin' ? 'assistant.configuration.unreadableMac' : platform === 'linux' ? 'assistant.configuration.unreadableLinux' : 'assistant.configuration.unreadableOther';
+    return messagePart('assistant.configuration.unreadable', { how: messagePart(how) });
 }
+export const unreadableCredentialMessage = (platform = process.platform) => {
+    const part = unreadableCredentialPart(platform);
+    return englishText(part.messageKey, part.values);
+};
 
 export function createAIConfigurationStore({ directory, credentialVault, uuidFactory = randomUUID, platform = process.platform } = {}) {
     if (!directory || !credentialVault) throw new AIConfigurationError('Configuration storage requires a directory and credential vault.'); // i18n-ignore: a store made without its folder: a bug
@@ -128,7 +135,7 @@ export function createAIConfigurationStore({ directory, credentialVault, uuidFac
         try {
             const loaded = JSON.parse(await readFile(configurationPath, 'utf8'));
             if (![1, aiConfigurationStoreVersion].includes(loaded.version) || !Array.isArray(loaded.configurations)) {
-                throw new AIConfigurationError('The AI configuration file uses an unsupported format.', 'unsupportedConfigurationFormat');
+                throw new AIConfigurationError(messagePart('assistant.configuration.unsupportedFormat'), 'unsupportedConfigurationFormat');
             }
             if (loaded.version === aiConfigurationStoreVersion) state = loaded;
             else {
@@ -153,7 +160,7 @@ export function createAIConfigurationStore({ directory, credentialVault, uuidFac
         try {
             return await credentialVault.decrypt(encrypted);
         } catch {
-            throw new AIConfigurationError(unreadableCredentialMessage(platform), 'credentialUnreadable');
+            throw new AIConfigurationError(unreadableCredentialPart(platform), 'credentialUnreadable');
         }
     };
 
@@ -198,13 +205,13 @@ export function createAIConfigurationStore({ directory, credentialVault, uuidFac
         async save(input, credential) {
             await initialize();
             const existing = input.uuid ? find(input.uuid) : null;
-            if (input.uuid && !existing) throw new AIConfigurationError('That model configuration does not exist.', 'configurationNotFound');
+            if (input.uuid && !existing) throw new AIConfigurationError(messagePart('assistant.configuration.notFound'), 'configurationNotFound');
             const configuration = normalizeConfiguration(input, existing, uuidFactory);
             if (credential !== undefined) {
-                if (typeof credential !== 'string' || !credential.trim()) throw new AIConfigurationError('The API key cannot be empty.', 'emptyCredential');
+                if (typeof credential !== 'string' || !credential.trim()) throw new AIConfigurationError(messagePart('assistant.configuration.emptyKey'), 'emptyCredential');
                 const status = await credentialVault.status();
                 if (!status.available || status.plainText) {
-                    throw new AIConfigurationError('Secure credential storage is unavailable. The API key was not saved.', 'secureStorageUnavailable');
+                    throw new AIConfigurationError(messagePart('assistant.configuration.noSecureStorage'), 'secureStorageUnavailable');
                 }
                 configuration.credentialSource = input.credentialSource === 'signIn' ? 'signIn' : null;
                 configuration.account = configuration.credentialSource === 'signIn' && typeof input.account === 'string' ? input.account.trim().slice(0, 200) : '';
@@ -265,7 +272,7 @@ export function createAIConfigurationStore({ directory, credentialVault, uuidFac
         },
         async setActive(uuid) {
             await initialize();
-            if (!find(uuid)) throw new AIConfigurationError('That model configuration does not exist.', 'configurationNotFound');
+            if (!find(uuid)) throw new AIConfigurationError(messagePart('assistant.configuration.notFound'), 'configurationNotFound');
             state.activeConfigurationUuid = uuid;
             await persist();
             return uuid;
@@ -275,10 +282,10 @@ export function createAIConfigurationStore({ directory, credentialVault, uuidFac
         async resolve(uuid, { useCredential = true } = {}) {
             await initialize();
             if (!uuid && !state.activeConfigurationUuid) {
-                throw new AIConfigurationError('No model is set up for the assistant yet. Set one up in Settings › Model assistant.', 'noConfiguration');
+                throw new AIConfigurationError(messagePart('assistant.configuration.noneSetUp'), 'noConfiguration');
             }
             const configuration = find(uuid || state.activeConfigurationUuid);
-            if (!configuration) throw new AIConfigurationError('That model configuration does not exist.', 'configurationNotFound');
+            if (!configuration) throw new AIConfigurationError(messagePart('assistant.configuration.notFound'), 'configurationNotFound');
             const credential = useCredential ? await storedCredential(configuration) : null;
             return { configuration: structuredClone(configuration), credential };
         },

@@ -5,11 +5,18 @@
 // that Ollama can pull. Konjugate never downloads or installs Ollama, and stores no model itself: a model is Ollama's.
 // Only what was typed in the search is sent to Hugging Face. No Electron here; `fetchImpl` is given.
 
+import { englishText, messagePart } from './i18n.mjs';
 import { ollamaDefaultEndpoint } from './suggestedLocalModels.mjs';
 
 export class LocalModelsError extends Error {
+    // `message`: the words, or messagePart(key, values), which .message holds in English and localizedMessage shows translated.
     constructor(message, code = 'localModelsError') {
-        super(message);
+        const part = typeof message === 'object' && typeof message?.messageKey === 'string';
+        super(part ? englishText(message.messageKey, message.values) : message);
+        if (part) {
+            this.key = message.messageKey;
+            this.values = message.values ?? {};
+        }
         this.name = 'LocalModelsError';
         this.code = code;
     }
@@ -25,10 +32,10 @@ const repositoryPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,95}\/[A-Za-z0-9][A-Za-z0
 // API has no authentication.
 export function ollamaEndpoint(value) {
     let url;
-    try { url = new URL(value || ollamaDefaultEndpoint); } catch { throw new LocalModelsError('The Ollama endpoint is not a valid URL.', 'invalidEndpoint'); }
+    try { url = new URL(value || ollamaDefaultEndpoint); } catch { throw new LocalModelsError(messagePart('localModels.invalidEndpoint'), 'invalidEndpoint'); }
     const local = ['localhost', '127.0.0.1', '[::1]', '::1'].includes(url.hostname);
     if (!local || !['http:', 'https:'].includes(url.protocol)) {
-        throw new LocalModelsError('Models are run through Ollama on this computer only: the endpoint must be localhost.', 'invalidEndpoint');
+        throw new LocalModelsError(messagePart('localModels.notLocal'), 'invalidEndpoint');
     }
     return url.href.replace(/\/$/, '');
 }
@@ -42,9 +49,9 @@ async function readJson(response, what) {
     if (!response.ok) {
         let detail = '';
         try { detail = JSON.parse(await response.text()).error ?? ''; } catch { /* no detail */ }
-        throw new LocalModelsError(`${what} answered HTTP ${response.status}${detail ? `: ${String(detail).slice(0, 300)}` : '.'}`, 'httpError');
+        throw new LocalModelsError(detail ? messagePart('localModels.httpSaid', { service: what, status: response.status, detail: String(detail).slice(0, 300) }) : messagePart('localModels.http', { service: what, status: response.status }), 'httpError');
     }
-    try { return await response.json(); } catch { throw new LocalModelsError(`${what} did not answer with JSON.`, 'invalidResponse'); }
+    try { return await response.json(); } catch { throw new LocalModelsError(messagePart('localModels.notJson', { service: what }), 'invalidResponse'); }
 }
 
 // Each line of a newline-delimited JSON body, as it arrives.
@@ -88,7 +95,7 @@ export function createLocalModels({ fetchImpl = globalThis.fetch, totalMemory = 
     // Asks Ollama to pull `model`, telling `onProgress({ model, status, completed, total })` as it goes. One pull per model
     // at a time: asking again while one runs returns the same one.
     function pull(endpoint, model, onProgress = () => {}) {
-        if (typeof model !== 'string' || !modelNamePattern.test(model)) throw new LocalModelsError('That is not a model name Ollama can pull.', 'invalidModel');
+        if (typeof model !== 'string' || !modelNamePattern.test(model)) throw new LocalModelsError(messagePart('localModels.badModelName'), 'invalidModel');
         const base = ollamaEndpoint(endpoint);
         if (pulls.has(model)) return pulls.get(model).done;
         const controller = new AbortController();
@@ -102,18 +109,18 @@ export function createLocalModels({ fetchImpl = globalThis.fetch, totalMemory = 
                 });
                 if (!response.ok) await readJson(response, 'Ollama');
                 for await (const line of jsonLines(response.body)) {
-                    if (line.error) throw new LocalModelsError(`Ollama could not download ${model}: ${String(line.error).slice(0, 300)}`, 'pullFailed');
+                    if (line.error) throw new LocalModelsError(messagePart('localModels.ollamaCouldNotDownload', { model, reason: String(line.error).slice(0, 300) }), 'pullFailed');
                     if (line.digest && Number.isFinite(line.total)) layers.set(line.digest, { total: line.total, completed: line.completed ?? 0 });
                     const total = [...layers.values()].reduce((sum, layer) => sum + layer.total, 0);
                     const completed = [...layers.values()].reduce((sum, layer) => sum + layer.completed, 0);
                     onProgress({ model, status: line.status ?? '', completed, total });
                     if (line.status === 'success') return { model, pulled: true };
                 }
-                throw new LocalModelsError(`Ollama stopped before ${model} was downloaded.`, 'pullIncomplete');
+                throw new LocalModelsError(messagePart('localModels.ollamaStopped', { model }), 'pullIncomplete');
             } catch (error) {
                 if (controller.signal.aborted) return { model, pulled: false, cancelled: true };
                 if (error instanceof LocalModelsError) throw error;
-                throw new LocalModelsError(`Could not download ${model} through Ollama: ${error.message}`, 'pullFailed');
+                throw new LocalModelsError(messagePart('localModels.couldNotDownload', { model, reason: error.message }), 'pullFailed');
             } finally {
                 pulls.delete(model);
             }
@@ -148,7 +155,7 @@ export function createLocalModels({ fetchImpl = globalThis.fetch, totalMemory = 
             results = await readJson(await fetchImpl(url, { signal: withTimeout(signal, searchTimeoutMilliseconds) }), 'Hugging Face');
         } catch (error) {
             if (error instanceof LocalModelsError) throw error;
-            throw new LocalModelsError(`Could not reach Hugging Face: ${error.message}`, 'connectionFailed');
+            throw new LocalModelsError(messagePart('localModels.huggingFaceUnreachable', { reason: error.message }), 'connectionFailed');
         }
         return (Array.isArray(results) ? results : [])
             .filter((entry) => typeof entry.id === 'string' && repositoryPattern.test(entry.id) && !entry.gated && !entry.private)
@@ -162,13 +169,13 @@ export function createLocalModels({ fetchImpl = globalThis.fetch, totalMemory = 
     // A repository's GGUF files that Ollama can pull by quantization, smallest first. Split files and vision projectors
     // are left out.
     async function huggingFaceFiles(repository, { signal } = {}) {
-        if (typeof repository !== 'string' || !repositoryPattern.test(repository)) throw new LocalModelsError('That is not a Hugging Face repository.', 'invalidRepository');
+        if (typeof repository !== 'string' || !repositoryPattern.test(repository)) throw new LocalModelsError(messagePart('localModels.notRepository'), 'invalidRepository');
         let entries;
         try {
             entries = await readJson(await fetchImpl(new URL(`/api/models/${repository}/tree/main`, huggingFace), { signal: withTimeout(signal, searchTimeoutMilliseconds) }), 'Hugging Face');
         } catch (error) {
             if (error instanceof LocalModelsError) throw error;
-            throw new LocalModelsError(`Could not reach Hugging Face: ${error.message}`, 'connectionFailed');
+            throw new LocalModelsError(messagePart('localModels.huggingFaceUnreachable', { reason: error.message }), 'connectionFailed');
         }
         const seen = new Set();
         return (Array.isArray(entries) ? entries : [])

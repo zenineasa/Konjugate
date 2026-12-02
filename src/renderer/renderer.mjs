@@ -36,7 +36,7 @@ import { createAssistantToolsSection, toolAccountName } from './assistantToolsSe
 import { createAssistantPanelLayout } from './assistantPanelLayout.mjs';
 import { describeModelDiff, diffModels } from '../modelDiff.mjs';
 import { addUsage, describeUsage, shortUsage } from '../assistantUsage.mjs';
-import { assistantFailureActions, plainAssistantError } from '../assistantFailure.mjs';
+import { assistantFailureActions, localizedHeadline, plainAssistantError } from '../assistantFailure.mjs';
 import { modelDisplayName } from '../assistantModelNames.mjs';
 import { planUsageMeters } from './assistantPlanUsage.mjs';
 import { constraintRows, measuredDataObjectiveLatex, objectivePayload, objectiveVocabulary, reportedNames, runSettingsError } from './tuningObjective.mjs';
@@ -16351,7 +16351,7 @@ function renderAssistantGenerationError(problem, failure = null) {
     $('#assistantChanges').replaceChildren();
     // What happened, plainly; the provider's own words folded under it, when they say more.
     const error = $('#assistantError');
-    error.replaceChildren(document.createTextNode(localized ?? plain.headline));
+    error.replaceChildren(document.createTextNode(localized ?? localizedHeadline(plain)));
     if (plain.detail) {
         const more = document.createElement('details');
         more.className = 'assistantErrorDetail';

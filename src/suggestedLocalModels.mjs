@@ -8,6 +8,8 @@
 const gigabyte = 1e9;
 
 export const ollamaDownloadPage = 'https://ollama.com/download';
+import { t } from './i18n.mjs';
+
 export const ollamaDefaultEndpoint = 'http://127.0.0.1:11434';
 
 export const suggestedLocalModels = Object.freeze([
@@ -41,7 +43,7 @@ export const huggingFaceOllamaName = (repository, quantization) => `hf.co/${repo
 export function memoryFit(memoryBytes, totalBytes) {
     if (!Number.isFinite(memoryBytes) || !Number.isFinite(totalBytes) || totalBytes <= 0) return { fits: true, note: '' };
     if (memoryBytes <= totalBytes) return { fits: true, note: '' };
-    return { fits: false, note: `This computer has ${Math.round(totalBytes / 2 ** 30)} GB: it may be very slow or fail to load.` };
+    return { fits: false, note: t('localModels.memoryNote', { gigabytes: Math.round(totalBytes / 2 ** 30) }) };
 }
 
 // The memory a GGUF file of `bytes` needs to run: the weights, plus room for the context and the runtime.

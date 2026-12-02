@@ -41,7 +41,12 @@ test('Claude Code\'s words for a limit reached give when it resets', () => {
 });
 
 test('a provider\'s failure is said plainly, with its own words kept apart', async () => {
-    const { plainAssistantError } = await import('../src/assistantFailure.mjs');
+    const { plainAssistantError: plainly } = await import('../src/assistantFailure.mjs');
+    // What is said; the key it is said by is checked with the translations (tests/i18n.test.mjs).
+    const plainAssistantError = (message) => {
+        const { headline, detail } = plainly(message);
+        return { headline, detail };
+    };
     assert.deepEqual(plainAssistantError('The AI provider returned HTTP 529: Overloaded'), { headline: 'The provider is busy just now.', detail: 'HTTP 529: Overloaded' });
     assert.deepEqual(plainAssistantError('The AI provider returned HTTP 500: {"error":"No model loaded. Try again."}'), { headline: 'The provider had a problem answering.', detail: 'HTTP 500: No model loaded. Try again.' });
     assert.deepEqual(plainAssistantError('The AI provider returned HTTP 401: {"error":{"message":"bad key"}} Check the key in Settings.'),

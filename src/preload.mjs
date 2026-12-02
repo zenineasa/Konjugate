@@ -460,8 +460,13 @@ contextBridge.exposeInMainWorld('aiProviders', {
         // What went wrong, as data: an error's own fields do not cross into the page, only its message.
         options?.onFailure?.({ code: result.error?.code ?? '', message: result.error?.message ?? '' });
         if (result.error?.code === 'requestCancelled') throw new DOMException(result.error.message, 'AbortError');
-        const error = new Error(result.error?.message ?? 'The model provider could not generate a proposal.');
+        const error = new Error(result.error?.message ?? 'The model provider could not generate a proposal.'); // i18n-ignore: the English the conversation keeps; the page shows it by its key
         error.code = result.error?.code;
+        const key = result.error?.key ?? (result.error?.message ? '' : 'main.assistant.noProposal');
+        if (key) {
+            error.key = key;
+            error.values = result.error?.values ?? {};
+        }
         throw error;
     },
     cancelRequest: (requestUuid) => invokePlainly('aiCancelRequest', requestUuid),

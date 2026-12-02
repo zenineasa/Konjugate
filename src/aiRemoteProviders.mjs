@@ -1,7 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 import { AssistantProviderError } from './assistantProviders.mjs';
-import { messagePart } from './i18n.mjs';
+import { englishText, messagePart } from './i18n.mjs';
 import { isStreamingResponse, newlineDelimitedJson, serverSentEvents, streamLines } from './aiStreaming.mjs';
 import { loopbackAuthorization } from './aiOAuth.mjs';
 import Anthropic from '@anthropic-ai/sdk';
@@ -44,7 +44,7 @@ async function responseOk(fetchImpl, url, options = {}, { unauthorizedHint = '' 
             detail = String(body.error?.message ?? body.message ?? body.detail ?? detail).slice(0, 500);
             providerCode = typeof body.error?.code === 'string' ? body.error.code : null;
         } catch { /* use bounded text */ }
-        const hint = response.status === 401 && unauthorizedHint ? ` ${unauthorizedHint}` : '';
+        const hint = response.status === 401 && unauthorizedHint ? ` ${englishText(unauthorizedHint)}` : '';
         const failure = new AssistantProviderError(`The AI provider returned HTTP ${response.status}${detail ? `: ${detail}` : '.'}${hint}`, 'providerHttpError');
         failure.status = response.status;
         // The provider's own name for what went wrong (OpenAI's `error.code`), for an adapter that explains some of them.
@@ -65,7 +65,8 @@ async function responseJson(fetchImpl, url, options = {}, hints = {}) {
 // Google is retiring standard API keys for the Gemini API: unrestricted ones are already refused, and the
 // refusal reads like an OAuth problem, which sends people looking in the wrong place. New keys made in
 // Google AI Studio are the kind it accepts.
-const geminiUnauthorizedHint = 'If the key was made some time ago, Google may no longer accept it: it is phasing out standard API keys for the Gemini API (unrestricted ones are already refused). Create a new key in Google AI Studio and enter it in this configuration.';
+// A key: the message is added in English after the provider's answer and shown translated (assistantFailure.mjs).
+const geminiUnauthorizedHint = 'assistant.remote.geminiOldKey';
 
 const maximumOutputCharacters = 2_000_000;
 

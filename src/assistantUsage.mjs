@@ -5,6 +5,8 @@
 // so, the cost in dollars or the premium requests a plan counted. No price tables: prices change, so a cost is shown only when
 // the provider reports one. Plain data in, plain data and text out.
 
+import { t } from './i18n.mjs';
+
 const fields = ['inputTokens', 'cachedInputTokens', 'outputTokens', 'costUsd', 'premiumRequests'];
 const count = (value) => (Number.isFinite(value) && value >= 0 ? value : 0);
 
@@ -23,7 +25,7 @@ export function addUsage(a, b) {
 
 const compact = (value) => (value >= 10_000 ? `${Math.round(value / 1000)}k` : value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(Math.round(value)));
 // Providers that bill a subscription rather than the tokens: their tokens are counted against the plan's limits.
-const planProviders = { claudeCode: 'your Claude plan', chatGpt: 'your ChatGPT plan', copilotCli: 'your Copilot plan', antigravityCli: 'your Antigravity quota' };
+const planProviders = { claudeCode: 'assistant.usage.fromClaudePlan', chatGpt: 'assistant.usage.fromChatGptPlan', copilotCli: 'assistant.usage.fromCopilotPlan', antigravityCli: 'assistant.usage.fromAntigravityQuota' };
 
 // One line a person reads: "1.2k tokens in (900 cached) · 310 out · $0.004", with the plan it counts against where there is one.
 // Claude Code's cost is its own estimate at API prices, which a subscription does not pay, so it is said as an estimate.
@@ -31,15 +33,15 @@ export function describeUsage(value, provider = '') {
     if (!value) return '';
     const parts = [];
     if (value.inputTokens || value.outputTokens) {
-        parts.push(`${compact(value.inputTokens)} tokens in${value.cachedInputTokens ? ` (${compact(value.cachedInputTokens)} cached)` : ''}`);
-        parts.push(`${compact(value.outputTokens)} out`);
+        parts.push(value.cachedInputTokens ? t('assistant.usage.tokensInCached', { tokens: compact(value.inputTokens), cached: compact(value.cachedInputTokens) }) : t('assistant.usage.tokensIn', { tokens: compact(value.inputTokens) }));
+        parts.push(t('assistant.usage.tokensOut', { tokens: compact(value.outputTokens) }));
     }
-    if (value.premiumRequests) parts.push(`${value.premiumRequests} premium ${value.premiumRequests === 1 ? 'request' : 'requests'}`);
+    if (value.premiumRequests) parts.push(t('assistant.usage.premiumRequests', { count: value.premiumRequests }));
     if (value.costUsd) {
         const dollars = value.costUsd < 0.01 ? value.costUsd.toFixed(4) : value.costUsd.toFixed(2);
-        parts.push(provider === 'claudeCode' ? `≈ $${dollars} at API prices` : `$${dollars}`);
+        parts.push(provider === 'claudeCode' ? t('assistant.usage.atApiPrices', { dollars }) : `$${dollars}`);
     }
-    if (planProviders[provider]) parts.push(`from ${planProviders[provider]}`);
+    if (planProviders[provider]) parts.push(t(planProviders[provider]));
     return parts.join(' · ');
 }
 
@@ -47,8 +49,8 @@ export function describeUsage(value, provider = '') {
 export function shortUsage(value) {
     if (!value) return '';
     const tokens = count(value.inputTokens) + count(value.outputTokens);
-    if (tokens) return `${compact(tokens)} tokens`;
-    if (value.premiumRequests) return `${value.premiumRequests} premium ${value.premiumRequests === 1 ? 'request' : 'requests'}`;
+    if (tokens) return t('assistant.usage.tokens', { tokens: compact(tokens) });
+    if (value.premiumRequests) return t('assistant.usage.premiumRequests', { count: value.premiumRequests });
     return value.costUsd ? `$${value.costUsd.toFixed(2)}` : '';
 }
 

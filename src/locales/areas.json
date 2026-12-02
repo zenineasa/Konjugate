@@ -89,6 +89,8 @@
                 "twinPick",
                 "liveTwin",
                 "dataLogReplay",
+                "dataLog",
+                "loggerCsv",
                 "inputForecast",
                 "csvImport"
             ]
@@ -99,6 +101,7 @@
             "prefixes": [
                 "assistant",
                 "signIn",
+                "localModels",
                 "vendorTools"
             ]
         },

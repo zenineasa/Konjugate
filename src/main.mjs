@@ -91,7 +91,7 @@ import { controllerFocus } from './inputFocus.mjs';
 import { publicNoticeOf, stampProjectContent } from './ownership.mjs';
 import { keepAddonData, requestAddonData } from './projectAddonData.mjs';
 import { normalizeShapeLibraryEntry, uploadedShapeEntry, uploadedShapeFileName, uploadedShapeFormat } from './shapeLibraryCatalog.mjs';
-import { currentLanguage, errorForWindow, formatDateTime, languageEntry, LocalizedError, localizedMessage, t, useLanguage } from './i18n.mjs';
+import { currentLanguage, englishText, errorForWindow, formatDateTime, languageEntry, LocalizedError, localizedMessage, messagePart, t, useLanguage } from './i18n.mjs';
 import { languageArgument, resolveLanguage, withoutLanguageArgument } from './languageChoice.mjs';
 
 // A handler's LocalizedError reaches its window with its key and values, for the window to show it in the person's language
@@ -3745,7 +3745,7 @@ ipcMain.handle('aiSignIn', async (event, provider) => {
         logAIIssue(`signing in to ${provider}`, error);
         // A client the provider no longer accepts is forgotten, so the next sign-in registers Konjugate again.
         if (error.providerCode === 'invalid_client') await aiConfigurationStore.rememberRegisteredClient(provider, null).catch((cause) => logAIIssue('forgetting a refused client', cause));
-        return { ok: false, error: { message: cancelled ? t('main.signIn.cancelled') : error.message, code: cancelled ? 'signInCancelled' : error.code ?? 'signInFailed' } };
+        return { ok: false, error: { message: cancelled ? t('main.signIn.cancelled') : localizedMessage(error), code: cancelled ? 'signInCancelled' : error.code ?? 'signInFailed' } };
     } finally {
         event.sender.removeListener('destroyed', abort);
         if (activeAISignIn === signIn) activeAISignIn = null;
@@ -3850,7 +3850,7 @@ const runAIToolTask = async (event, provider, task) => {
     } catch (error) {
         logAIIssue(`running ${provider}'s installer or sign-in`, error);
         const cancelled = error.name === 'AbortError';
-        return { ok: false, error: { message: cancelled ? t('main.tool.stopped') : error.message, code: cancelled ? 'taskCancelled' : error.code ?? 'toolTaskFailed' } };
+        return { ok: false, error: { message: cancelled ? t('main.tool.stopped') : localizedMessage(error), code: cancelled ? 'taskCancelled' : error.code ?? 'toolTaskFailed' } };
     } finally {
         event.sender.removeListener('destroyed', abort);
         if (activeAIToolTask === current) activeAIToolTask = null;
@@ -4012,14 +4012,16 @@ ipcMain.handle('aiGenerateProposal', async (event, { requestUuid, configurationU
         });
         return { ok: true, proposal, usage: used, answeredBy };
     } catch (error) {
-        const message = expiredBecause === 'idle'
-            ? `The model sent nothing for ${resolved.configuration.timeoutSeconds} seconds. This timeout counts silence, not total time: increase it in this model configuration, or choose a faster model.`
+        // English for the conversation and the log; the key, where there is one, for the page to show it translated.
+        const part = expiredBecause === 'idle'
+            ? messagePart('main.assistant.idleTimeout', { seconds: resolved.configuration.timeoutSeconds })
             : expiredBecause === 'maximum'
-                ? `The request was stopped after ${maximumRequestSeconds / 60} minutes in total.`
-                : error.name === 'AbortError' ? 'Proposal generation was cancelled.' : error.message;
+                ? messagePart('main.assistant.maximumTime', { minutes: maximumRequestSeconds / 60 })
+                : error.name === 'AbortError' ? messagePart('main.assistant.cancelled') : typeof error.key === 'string' ? messagePart(error.key, error.values ?? {}) : null;
+        const message = part ? englishText(part.messageKey, part.values) : error.message;
         const code = expiredBecause ? 'requestTimedOut' : error.name === 'AbortError' ? 'requestCancelled' : error.code ?? 'providerError';
         if (code !== 'requestCancelled') logAIIssue(`generating a proposal with ${resolved.configuration.provider} (${resolved.configuration.model || 'no model'})`, { message, code, status: error.status, providerCode: error.providerCode }, resolved.credential);
-        return { ok: false, error: { message, code }, usage: used, answeredBy };
+        return { ok: false, error: { message, code, ...(part ? { key: part.messageKey, values: part.values } : {}) }, usage: used, answeredBy };
     } finally {
         watchdog.stop();
         progressToPanel.stop();
@@ -4045,8 +4047,8 @@ ipcMain.handle('localModelsPull', async (event, endpoint, model) => {
         tellProjectWindows('localModelsPullProgress', { model, status: result.cancelled ? 'cancelled' : 'success', finished: true });
         return { ok: true, ...result };
     } catch (error) {
-        tellProjectWindows('localModelsPullProgress', { model, status: 'failed', error: error.message, finished: true });
-        return { ok: false, error: { message: error.message, code: error.code ?? 'pullFailed' } };
+        tellProjectWindows('localModelsPullProgress', { model, status: 'failed', error: localizedMessage(error), finished: true });
+        return { ok: false, error: { message: localizedMessage(error), code: error.code ?? 'pullFailed' } };
     }
 });
 ipcMain.handle('localModelsCancelPull', async (event, model) => {

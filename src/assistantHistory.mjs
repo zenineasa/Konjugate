@@ -12,6 +12,7 @@ import { mkdir, readdir, readFile, rm, stat, unlink, writeFile } from 'node:fs/p
 import { join } from 'node:path';
 import { gunzipSync, gzipSync, strFromU8, strToU8 } from 'fflate';
 import { addUsage, usage } from './assistantUsage.mjs';
+import { englishText, messagePart } from './i18n.mjs';
 import { renameRetrying } from './renameRetrying.mjs';
 
 export const assistantHistoryVersion = 1;
@@ -28,8 +29,14 @@ const reusableKinds = new Set(['proposed', 'applied', 'asked']);
 const outcomeKinds = new Set(['pending', 'proposed', 'applied', 'discarded', 'rejected', 'asked', 'unanswered', 'error', 'cancelled']);
 
 export class AssistantHistoryError extends Error {
+    // `message`: the words, or messagePart(key, values), which .message holds in English and localizedMessage shows translated.
     constructor(message, code = 'historyError') {
-        super(message);
+        const part = typeof message === 'object' && typeof message?.messageKey === 'string';
+        super(part ? englishText(message.messageKey, message.values) : message);
+        if (part) {
+            this.key = message.messageKey;
+            this.values = message.values ?? {};
+        }
         this.name = 'AssistantHistoryError';
         this.code = code;
     }
@@ -81,7 +88,7 @@ function cleanTurn(input = {}) {
         before: typeof input.before === 'string' && hashPattern.test(input.before) ? input.before : null,
         after: typeof input.after === 'string' && hashPattern.test(input.after) ? input.after : null
     };
-    if (JSON.stringify(turn).length > maximumTurnCharacters) throw new AssistantHistoryError('That turn is too large to keep.', 'turnTooLarge');
+    if (JSON.stringify(turn).length > maximumTurnCharacters) throw new AssistantHistoryError(messagePart('assistant.history.turnTooLarge'), 'turnTooLarge');
     return turn;
 }
 
@@ -91,7 +98,7 @@ const searchText = (conversation) => [conversation.title, ...conversation.turns.
 export function createAssistantHistory({ directory, uuidFactory = randomUUID, now = Date.now } = {}) {
     if (!directory) throw new AssistantHistoryError('The assistant history needs a folder.'); // i18n-ignore: a store made without its folder: a bug
     const folderOf = (id) => {
-        if (typeof id !== 'string' || !idPattern.test(id)) throw new AssistantHistoryError('That conversation does not exist.', 'conversationNotFound');
+        if (typeof id !== 'string' || !idPattern.test(id)) throw new AssistantHistoryError(messagePart('assistant.history.conversationNotFound'), 'conversationNotFound');
         return join(directory, id);
     };
     // One write at a time for each conversation, so two quick updates never interleave.
@@ -110,10 +117,10 @@ export function createAssistantHistory({ directory, uuidFactory = randomUUID, no
     const read = async (id) => {
         let loaded;
         try { loaded = JSON.parse(await readFile(join(folderOf(id), conversationFile), 'utf8')); } catch (error) {
-            if (error.code === 'ENOENT') throw new AssistantHistoryError('That conversation does not exist.', 'conversationNotFound');
+            if (error.code === 'ENOENT') throw new AssistantHistoryError(messagePart('assistant.history.conversationNotFound'), 'conversationNotFound');
             throw error;
         }
-        if (loaded?.version !== assistantHistoryVersion || !Array.isArray(loaded.turns)) throw new AssistantHistoryError('That conversation was kept in a format this Konjugate cannot read.', 'unsupportedFormat');
+        if (loaded?.version !== assistantHistoryVersion || !Array.isArray(loaded.turns)) throw new AssistantHistoryError(messagePart('assistant.history.unsupportedFormat'), 'unsupportedFormat');
         return loaded;
     };
     const write = (conversation) => writeAtomically(join(folderOf(conversation.id), conversationFile), `${JSON.stringify(conversation)}\n`);
@@ -200,7 +207,7 @@ export function createAssistantHistory({ directory, uuidFactory = randomUUID, no
             return serially(id, async () => {
                 const conversation = await read(id);
                 const index = conversation.turns.findIndex((turn) => turn.id === turnId);
-                if (index < 0) throw new AssistantHistoryError('That turn does not exist.', 'turnNotFound');
+                if (index < 0) throw new AssistantHistoryError(messagePart('assistant.history.turnNotFound'), 'turnNotFound');
                 const existing = conversation.turns[index];
                 const merged = cleanTurn({ ...existing, ...changes, outcome: { ...existing.outcome, ...(changes?.outcome ?? {}) } });
                 conversation.turns[index] = { id: existing.id, parentId: existing.parentId, createdAt: existing.createdAt, ...merged };
@@ -220,7 +227,7 @@ export function createAssistantHistory({ directory, uuidFactory = randomUUID, no
         // A model document kept in the conversation's own folder, named by its content; returns its hash.
         async putSnapshot(id, document) {
             const json = typeof document === 'string' ? document : JSON.stringify(document);
-            if (json.length > maximumSnapshotCharacters) throw new AssistantHistoryError('That model is too large to keep a checkpoint of.', 'snapshotTooLarge');
+            if (json.length > maximumSnapshotCharacters) throw new AssistantHistoryError(messagePart('assistant.history.snapshotTooLarge'), 'snapshotTooLarge');
             const hash = createHash('sha256').update(json).digest('hex');
             const path = join(folderOf(id), snapshotsFolder, `${hash}.bin`);
             try { await stat(path); } catch {
@@ -230,11 +237,11 @@ export function createAssistantHistory({ directory, uuidFactory = randomUUID, no
             return hash;
         },
         async getSnapshot(id, hash) {
-            if (!hashPattern.test(hash ?? '')) throw new AssistantHistoryError('That checkpoint does not exist.', 'snapshotNotFound');
+            if (!hashPattern.test(hash ?? '')) throw new AssistantHistoryError(messagePart('assistant.history.snapshotNotFound'), 'snapshotNotFound');
             try {
                 return JSON.parse(strFromU8(gunzipSync(await readFile(join(folderOf(id), snapshotsFolder, `${hash}.bin`)))));
             } catch (error) {
-                throw new AssistantHistoryError(error.code === 'ENOENT' ? 'That checkpoint is no longer kept.' : 'That checkpoint could not be read.', 'snapshotNotFound');
+                throw new AssistantHistoryError(messagePart(error.code === 'ENOENT' ? 'assistant.history.snapshotGone' : 'assistant.history.snapshotUnreadable'), 'snapshotNotFound');
             }
         },
         // A fork: a new conversation holding copies of this one's turns up to `turnId` (or up to the turn before it, with
@@ -244,7 +251,7 @@ export function createAssistantHistory({ directory, uuidFactory = randomUUID, no
         async fork(id, turnId, { including = true, title = '', startingFrom = null } = {}) {
             const source = await read(id);
             const index = source.turns.findIndex((turn) => turn.id === turnId);
-            if (index < 0) throw new AssistantHistoryError('That turn does not exist.', 'turnNotFound');
+            if (index < 0) throw new AssistantHistoryError(messagePart('assistant.history.turnNotFound'), 'turnNotFound');
             const copied = structuredClone(source.turns.slice(0, including ? index + 1 : index));
             const fork = await history.create({
                 title: title || `${source.title} (fork)`,
@@ -316,7 +323,7 @@ export function createAssistantHistory({ directory, uuidFactory = randomUUID, no
         },
         async savePrompt(promptText) {
             const value = text(promptText, 8000).trim();
-            if (!value) throw new AssistantHistoryError('An empty request cannot be saved.', 'emptyPrompt');
+            if (!value) throw new AssistantHistoryError(messagePart('assistant.history.emptyPrompt'), 'emptyPrompt');
             return serially(promptsFile, async () => {
                 const prompts = (await history.listPrompts()).filter((prompt) => prompt.text !== value);
                 const saved = { id: uuidFactory(), text: value, createdAt: now() };

@@ -22,7 +22,7 @@ import { constants, readFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { AssistantProviderError } from './assistantProviders.mjs';
-import { t } from './i18n.mjs';
+import { messagePart, t } from './i18n.mjs';
 import { usageFrom } from './assistantUsage.mjs';
 import { claudeLimitReached } from './assistantFailure.mjs';
 import { assistantInstructions, claudeOutputSchema, parseProposalText, requestPrompt, historyText } from './aiRemoteProviders.mjs';
@@ -151,11 +151,11 @@ export function createVendorToolRunner({ spawn = spawnProcess, platform = proces
 // extraEnv } for this computer, or null where the vendor publishes none Konjugate can run.
 async function runInstaller({ runner, installer, signal, onOutput }) {
     const plan = installer(runner.platform);
-    if (!plan) throw new AssistantProviderError('Konjugate cannot install this tool on this computer. See the vendor\'s page for how to install it.', 'installUnavailable');
+    if (!plan) throw new AssistantProviderError(messagePart('vendorTools.cannotInstallHere'), 'installUnavailable');
     const { code, stderr } = await runner.run(plan.command, plan.args, {
         signal, onLine: onOutput, onErrorLine: onOutput, extraEnv: plan.extraEnv ?? {}, timeoutMilliseconds: 10 * 60_000
     });
-    if (code !== 0) throw new AssistantProviderError(`The installer did not finish${lastLine(stderr) ? `: ${lastLine(stderr)}` : ` (exit code ${code})`}.`, 'installFailed');
+    if (code !== 0) throw new AssistantProviderError(lastLine(stderr) ? messagePart('vendorTools.installerSaid', { reason: lastLine(stderr) }) : messagePart('vendorTools.installerCode', { code: String(code) }), 'installFailed');
     return true;
 }
 
@@ -163,7 +163,7 @@ async function runInstaller({ runner, installer, signal, onOutput }) {
 // code to enter) is passed on through `onOutput`, so the page can show it. Five minutes at most.
 async function runToolSignIn({ runner, path, args, signal, onOutput, extraEnv = {} }) {
     const { code, stderr } = await runner.run(path, args, { signal, onLine: onOutput, onErrorLine: onOutput, extraEnv, timeoutMilliseconds: 5 * 60_000 });
-    if (code !== 0) throw new AssistantProviderError(`Signing in did not finish${lastLine(stderr) ? `: ${lastLine(stderr)}` : ` (exit code ${code})`}. You can also sign in from a terminal.`, 'toolSignInFailed');
+    if (code !== 0) throw new AssistantProviderError(lastLine(stderr) ? messagePart('vendorTools.signInSaid', { reason: lastLine(stderr) }) : messagePart('vendorTools.signInCode', { code: String(code) }), 'toolSignInFailed');
     return true;
 }
 
@@ -330,13 +330,13 @@ function claudeCodeProvider({ runner, configDirectory = null, accountsDirectory 
         // Signs one of Konjugate's Claude Code accounts out (only Konjugate's, each with its own folder).
         async signOutOfTool({ signal, account } = {}) {
             const { code, stderr } = await runner.run(await executable(), ['auth', 'logout'], { signal, extraEnv: await ownEnv(account), timeoutMilliseconds: 30_000 });
-            if (code !== 0) throw new AssistantProviderError(`Signing out did not finish${lastLine(stderr) ? `: ${lastLine(stderr)}` : ` (exit code ${code})`}.`, 'toolSignOutFailed');
+            if (code !== 0) throw new AssistantProviderError(lastLine(stderr) ? messagePart('vendorTools.signOutSaid', { reason: lastLine(stderr) }) : messagePart('vendorTools.signOutCode', { code: String(code) }), 'toolSignOutFailed');
             return true;
         },
         // Forgets an account: signed out first (the sign-in may be kept outside its folder, in the system's keychain), then its
         // folder removed. Any account can be; signing in again later makes a new one.
         async removeAccount({ account, signal }) {
-            if (!several) throw new AssistantProviderError('Konjugate keeps one Claude account here; sign it out instead.', 'toolAccountsUnavailable');
+            if (!several) throw new AssistantProviderError(messagePart('vendorTools.claudeOneAccount'), 'toolAccountsUnavailable');
             const folder = folderOf(account);
             if (!(await exists(folder))) throw unknownAccount();
             const path = await runner.find('claude');
@@ -447,7 +447,7 @@ function claudeCodeProvider({ runner, configDirectory = null, accountsDirectory 
                     const text = delta?.type === 'text_delta' ? delta.text : delta?.type === 'input_json_delta' ? delta.partial_json : '';
                     if (text) {
                         output += text;
-                        if (output.length > maximumOutputCharacters) throw new AssistantProviderError('The AI provider response is too large.', 'responseTooLarge');
+                        if (output.length > maximumOutputCharacters) throw new AssistantProviderError(messagePart('vendorTools.responseTooLarge'), 'responseTooLarge');
                         onEvent?.({ type: 'output', text });
                     } else if (delta?.type === 'thinking_delta' && delta.thinking) {
                         onEvent?.({ type: 'thinking', text: delta.thinking });
@@ -475,7 +475,7 @@ function claudeCodeProvider({ runner, configDirectory = null, accountsDirectory 
                 const said = typeof result.result === 'string' ? result.result : (result.errors ?? []).join(' ');
                 const limit = limited(said);
                 if (limit) throw limit;
-                throw new AssistantProviderError(`Claude Code could not answer: ${String(said || result.subtype).slice(0, 300)}`, 'providerHttpError');
+                throw new AssistantProviderError(messagePart('vendorTools.claudeCodeCouldNotAnswer', { reason: String(said || result.subtype).slice(0, 300) }), 'providerHttpError');
             }
             // The schema-checked answer when Claude Code gives one (inside `response`, see claudeCodeSchema); its text otherwise.
             // The host validates either way.
@@ -565,8 +565,8 @@ function copilotProvider({ runner, accountsDirectory = null, uuidFactory = rando
             try {
                 await runToolSignIn({ runner, path, args: ['login', '--web-flow'], signal, onOutput, extraEnv: { COPILOT_HOME: folder } });
                 const login = await copilotLogin(folder);
-                if (!login) throw new AssistantProviderError('GitHub Copilot did not say which account signed in. Try again.', 'toolSignInFailed');
-                if (kept.some((item) => item.login === login)) throw new AssistantProviderError(`Konjugate already has GitHub Copilot signed in as ${login}.`, 'toolAccountAlreadyKept');
+                if (!login) throw new AssistantProviderError(messagePart('vendorTools.copilotNoAccount'), 'toolSignInFailed');
+                if (kept.some((item) => item.login === login)) throw new AssistantProviderError(messagePart('vendorTools.copilotAlreadyKept', { account: login }), 'toolAccountAlreadyKept');
             } catch (error) {
                 await rm(folder, { recursive: true, force: true });
                 throw error;
@@ -576,7 +576,7 @@ function copilotProvider({ runner, accountsDirectory = null, uuidFactory = rando
         // Forgets an account: its folder removed. The CLI has no command to sign out, so its login stays in the credential store
         // (removalNote says where to revoke it).
         async removeAccount({ account }) {
-            if (!accountsDirectory) throw new AssistantProviderError('Konjugate keeps no GitHub Copilot accounts of its own here.', 'toolAccountsUnavailable');
+            if (!accountsDirectory) throw new AssistantProviderError(messagePart('vendorTools.copilotNoOwnAccounts'), 'toolAccountsUnavailable');
             const folder = folderOf(account);
             await access(folder).catch(() => { throw unknownAccount(); });
             await rm(folder, { recursive: true, force: true });
@@ -623,7 +623,7 @@ function copilotProvider({ runner, accountsDirectory = null, uuidFactory = rando
                 const data = event.data ?? {};
                 if (event.type === 'assistant.message_delta' && typeof data.deltaContent === 'string') {
                     streamed += data.deltaContent;
-                    if (streamed.length > maximumOutputCharacters) throw new AssistantProviderError('The AI provider response is too large.', 'responseTooLarge');
+                    if (streamed.length > maximumOutputCharacters) throw new AssistantProviderError(messagePart('vendorTools.responseTooLarge'), 'responseTooLarge');
                     onEvent?.({ type: 'output', text: data.deltaContent });
                 } else if (event.type === 'assistant.reasoning_delta' && typeof data.deltaContent === 'string') {
                     onEvent?.({ type: 'thinking', text: data.deltaContent });
@@ -645,7 +645,7 @@ function copilotProvider({ runner, accountsDirectory = null, uuidFactory = rando
             const exitCode = result?.exitCode ?? code;
             if (exitCode !== 0) {
                 const said = failure || lastLine(stderr);
-                throw new AssistantProviderError(`GitHub Copilot could not answer${said ? `: ${said}` : ` (exit code ${exitCode})`}.`, 'providerHttpError');
+                throw new AssistantProviderError(said ? messagePart('vendorTools.copilotCouldNotAnswerSaid', { reason: said }) : messagePart('vendorTools.copilotCouldNotAnswerCode', { code: String(exitCode) }), 'providerHttpError');
             }
             return parseProposalText(finalMessage || streamed);
         }

@@ -498,3 +498,52 @@ test('the project window\'s last status lines and labels read in the person\'s l
         setLanguage('en');
     }
 });
+
+test('a data log or logger table that cannot be read, and the assistant\'s errors, usage and exported conversation, are said in the person\'s language', async () => {
+    const { DataLogReader, DataLogError } = await import('../src/dataLog.mjs');
+    const { LoggerCsvError } = await import('../src/loggerCsv.mjs');
+    const { AIConfigurationError } = await import('../src/aiConfigurationStore.mjs');
+    const { localizedHeadline, plainAssistantError } = await import('../src/assistantFailure.mjs');
+    const { describeUsage } = await import('../src/assistantUsage.mjs');
+    const { conversationMarkdown } = await import('../src/assistantConversationMarkdown.mjs');
+    const { messages: german } = await loadCatalog('de');
+    const fromLog = (text) => {
+        try {
+            new DataLogReader().push(text);
+            return null;
+        } catch (error) {
+            return error;
+        }
+    };
+    const notLog = fromLog('time,x\n');
+    assert.ok(notLog instanceof DataLogError);
+    assert.equal(notLog.line, 1);
+    assert.match(notLog.message, /^Line 1: A Konjugate data log starts with/);
+    const notZone = new LoggerCsvError(0, 'loggerCsv.notZone', { zone: 'Mars' });
+    const notNumber = new LoggerCsvError(7, 'loggerCsv.notNumber', { value: 'hoch', column: 'T', words: 'true' });
+    assert.equal(notNumber.message, 'Line 7: "hoch" in T is not a number or one of the words given values.');
+    const noModel = new AIConfigurationError(messagePart('assistant.configuration.noneSetUp'), 'noConfiguration');
+    assert.equal(noModel.message, 'No model is set up for the assistant yet. Set one up in Settings › Model assistant.');
+    assert.equal(noModel.code, 'noConfiguration');
+    const busy = plainAssistantError('The AI provider returned HTTP 529: Overloaded');
+    assert.equal(localizedHeadline(busy), 'The provider is busy just now.');
+    const geminiKey = plainAssistantError(`The AI provider returned HTTP 401: {"error":{"message":"API key expired"}} ${englishText('assistant.remote.geminiOldKey')}`);
+    assert.equal(geminiKey.hintKey, 'assistant.remote.geminiOldKey');
+    const used = { inputTokens: 1234, cachedInputTokens: 900, outputTokens: 310, costUsd: 0, premiumRequests: 0 };
+    assert.equal(describeUsage(used, 'claudeCode'), '1.2k tokens in (900 cached) · 310 out · from your Claude plan');
+    const conversation = { title: 'Federn', turns: [{ request: 'Eine Feder', createdAt: 0, outcome: { kind: 'applied', text: 'Applied: added a spring' }, reply: { responseKind: 'proposal', operations: [{}, {}] } }] };
+    assert.match(conversationMarkdown(conversation, { exportedAt: 0, formatTime: () => 'T' }), /\*\*Applied\*\*: added a spring\n\nThe proposal had 2 operations\./);
+    try {
+        setLanguage('de', german);
+        assert.equal(localizedMessage(notLog), 'Zeile 1: Ein Konjugate-Datenprotokoll beginnt mit „# konjugate data log: 1“.');
+        assert.equal(localizedMessage(notZone), '„Mars“ ist keine Zeitzone: Verwenden Sie einen Namen wie Europe/Berlin oder UTC oder einen Versatz wie +01:00.');
+        assert.equal(localizedMessage(notNumber), 'Zeile 7: „hoch“ in T ist keine Zahl und keines der Wörter, denen Werte zugeordnet sind.');
+        assert.equal(localizedMessage(noModel), 'Für den Assistenten ist noch kein Modell eingerichtet. Richten Sie eines unter Einstellungen › Modellassistent ein.');
+        assert.equal(localizedHeadline(busy), 'Der Anbieter ist gerade ausgelastet.');
+        assert.match(localizedHeadline(geminiKey), /^Der Anbieter hat die Anmeldung oder den Schlüssel nicht akzeptiert\. Wenn der Schlüssel schon vor einiger Zeit/);
+        assert.equal(describeUsage(used, 'claudeCode'), '1.2k Token gelesen (900 aus dem Cache) · 310 geschrieben · aus Ihrem Claude-Tarif');
+        assert.match(conversationMarkdown(conversation, { exportedAt: 0, formatTime: () => 'T' }), /\*\*Angewendet\*\*: added a spring\n\nDer Vorschlag hatte 2 Änderungen\./);
+    } finally {
+        setLanguage('en');
+    }
+});

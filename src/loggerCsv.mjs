@@ -24,9 +24,11 @@
 //
 // An input is passed on only when its value changes (a logger writes it on every row); a measured signal at every reading.
 
-export class LoggerCsvError extends Error {
-    constructor(line, message) {
-        super(line ? `Line ${line}: ${message}` : message);
+import { LocalizedError, messagePart } from './i18n.mjs';
+
+export class LoggerCsvError extends LocalizedError {
+    constructor(line, key, values = {}) {
+        super(...(line ? ['dataLog.atLine', { line, message: messagePart(key, values) }] : [key, values]));
         this.name = 'LoggerCsvError';
         this.line = line;
     }
@@ -53,7 +55,7 @@ function timePattern(format) {
         }
     }
     if (!order.includes('HH') || !(order.includes('YYYY') || order.includes('YY')) || !order.includes('MM') || !order.includes('DD')) {
-        throw new LoggerCsvError(0, `The time format "${format}" needs a day, a month, a year and an hour.`);
+        throw new LoggerCsvError(0, 'loggerCsv.formatIncomplete', { format });
     }
     return { regex: new RegExp(`^${pattern}$`), order };
 }
@@ -100,7 +102,7 @@ function checkZone(zone) {
     try {
         zoneFormatter(zone);
     } catch {
-        throw new LoggerCsvError(0, `"${zone}" is not a time zone: use a name such as Europe/Berlin, UTC, or an offset such as +01:00.`);
+        throw new LoggerCsvError(0, 'loggerCsv.notZone', { zone });
     }
 }
 
@@ -158,11 +160,11 @@ export function describeLoggerCsv(text) {
     // The whole file (up to a limit) is looked through, not its first lines: a valve that first opens two hours in must still be
     // offered as a word to give a value.
     const lines = text.split(/\r?\n/).filter((line) => line.trim()).slice(0, 200000);
-    if (lines.length < 2) throw new LoggerCsvError(0, 'The file has fewer than two lines.');
+    if (lines.length < 2) throw new LoggerCsvError(0, 'loggerCsv.tooShort');
     const counts = (line, character) => line.split(character).length - 1;
     const delimiter = ['\t', ';', ','].map((character) => ({ character, score: Math.min(...lines.slice(0, 20).map((line) => counts(line, character))) }))
         .sort((a, b) => b.score - a.score)[0];
-    if (!delimiter.score) throw new LoggerCsvError(0, 'No separator between cells was found: tabs, semicolons or commas.');
+    if (!delimiter.score) throw new LoggerCsvError(0, 'loggerCsv.noSeparator');
     const separator = delimiter.character;
     const rows = lines.map((line) => splitLine(line, separator));
     const headerIndex = rows.findIndex((row) => row.filter((cell) => /[A-Za-z]/.test(cell) && !/^[-+]?\d/.test(cell)).length >= Math.ceil(row.length / 2));
@@ -214,13 +216,13 @@ export class LoggerCsvReader {
     notes = { rows: 0, repeatedHeaders: 0, missing: 0, gaps: [], clockChanges: 0, skippedClockGap: 0 };
 
     constructor(settings) {
-        if (!settings?.time?.columns?.length || !settings.time.format) throw new LoggerCsvError(0, 'Say which column holds the time, and how it is written.');
-        if (!settings.signals?.length) throw new LoggerCsvError(0, 'Choose at least one column to read as a signal.');
+        if (!settings?.time?.columns?.length || !settings.time.format) throw new LoggerCsvError(0, 'loggerCsv.sayTime');
+        if (!settings.signals?.length) throw new LoggerCsvError(0, 'loggerCsv.chooseSignal');
         const names = new Set();
         for (const signal of settings.signals) {
-            if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(signal.name ?? '')) throw new LoggerCsvError(0, `"${signal.name}" cannot name a signal: use letters, digits and underscores, starting with a letter.`);
-            if (names.has(signal.name)) throw new LoggerCsvError(0, `Two columns are both called "${signal.name}".`);
-            if (signal.role !== 'input' && signal.role !== 'output') throw new LoggerCsvError(0, `Say whether "${signal.name}" is an input or a measured signal.`);
+            if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(signal.name ?? '')) throw new LoggerCsvError(0, 'loggerCsv.badName', { name: signal.name });
+            if (names.has(signal.name)) throw new LoggerCsvError(0, 'loggerCsv.sameName', { name: signal.name });
+            if (signal.role !== 'input' && signal.role !== 'output') throw new LoggerCsvError(0, 'loggerCsv.sayRole', { name: signal.name });
             names.add(signal.name);
         }
         checkZone(settings.time.zone ?? 'UTC');
@@ -247,7 +249,7 @@ export class LoggerCsvReader {
         const rest = (this.#pending + this.#decoder.decode()).replace(/\r$/, '');
         this.#pending = '';
         const last = rest.trim() ? this.#read(rest) : [];
-        if (!this.#headings) throw new LoggerCsvError(this.#line, 'The file ended before its column headings.');
+        if (!this.#headings) throw new LoggerCsvError(this.#line, 'loggerCsv.endedBeforeHeadings');
         return last;
     }
 
@@ -268,7 +270,7 @@ export class LoggerCsvReader {
             this.notes.repeatedHeaders += 1;
             return [];
         }
-        if (cells.length < this.#headings.length) throw new LoggerCsvError(this.#line, `The row has ${cells.length} cells and the headings have ${this.#headings.length}.`);
+        if (cells.length < this.#headings.length) throw new LoggerCsvError(this.#line, 'dataLog.cellCount', { cells: cells.length, headings: this.#headings.length });
         const instant = this.#instant(cells);
         if (instant === null) return [];
         this.notes.rows += 1;
@@ -290,7 +292,7 @@ export class LoggerCsvReader {
                 continue;
             } else {
                 value = parseNumber(cell, this.#settings.decimal);
-                if (value === null) throw new LoggerCsvError(this.#line, `"${cell}" in ${signal.column} is not a number${signal.values ? ' or one of the words given values' : ''}.`);
+                if (value === null) throw new LoggerCsvError(this.#line, 'loggerCsv.notNumber', { value: cell, column: signal.column, words: String(Boolean(signal.values)) });
             }
             value = value * (signal.scale ?? 1) + (signal.offset ?? 0);
             if (signal.role === 'input') {
@@ -307,7 +309,7 @@ export class LoggerCsvReader {
     #instant(cells) {
         const text = this.#timeIndexes.map((index) => cells[index] ?? '').join(' ');
         const parts = parseWallClock(text, this.#pattern);
-        if (!parts) throw new LoggerCsvError(this.#line, `"${text}" is not a time written as ${this.#settings.time.format}.`);
+        if (!parts) throw new LoggerCsvError(this.#line, 'loggerCsv.notTime', { value: text, format: this.#settings.time.format });
         const zone = this.#settings.time.zone;
         const candidates = instantsFor(parts, zone);
         if (!candidates.length) {
@@ -315,7 +317,7 @@ export class LoggerCsvReader {
             return null;
         }
         const instant = candidates.find((candidate) => candidate >= this.#lastInstant) ?? candidates.at(-1);
-        if (instant < this.#lastInstant) throw new LoggerCsvError(this.#line, `${text} is earlier than the row before it: a logger's rows go forward in time.`);
+        if (instant < this.#lastInstant) throw new LoggerCsvError(this.#line, 'loggerCsv.backwards', { time: text });
         const offset = zoneOffset(zone, instant);
         if (this.#lastOffset !== null && offset !== this.#lastOffset) this.notes.clockChanges += 1;
         this.#lastOffset = offset;
@@ -336,6 +338,6 @@ export class LoggerCsvReader {
 export function readLoggerCsv(text, settings) {
     const reader = new LoggerCsvReader(settings);
     const observations = [...reader.push(text), ...reader.end()];
-    if (!reader.header) throw new LoggerCsvError(0, 'No rows were read: check the columns chosen and the time format.');
+    if (!reader.header) throw new LoggerCsvError(0, 'loggerCsv.noRows');
     return { header: reader.header, observations, notes: reader.notes };
 }

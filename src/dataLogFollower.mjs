@@ -13,6 +13,7 @@
 // fine; one that gets shorter, or breaks the format, stops the follower with the reason.
 
 import { open } from 'node:fs/promises';
+import { LocalizedError } from './i18n.mjs';
 import { DataLogReader } from './dataLog.mjs';
 
 // `reader` reads another format the same way (push, end, header): a LoggerCsvReader for a lab logger's own CSV (src/loggerCsv.mjs).
@@ -33,7 +34,7 @@ export function followDataLog(path, { onHeader = () => {}, onObservations = () =
             }
         }
         const { size } = await handle.stat();
-        if (size < offset) throw new Error(`${path} got shorter: a data log is only ever added to.`);
+        if (size < offset) throw new LocalizedError('dataLog.gotShorter', { path });
         if (size === offset) return;
         const buffer = Buffer.alloc(size - offset);
         const { bytesRead } = await handle.read(buffer, 0, buffer.length, offset);

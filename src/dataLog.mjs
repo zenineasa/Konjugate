@@ -10,15 +10,17 @@
 // `time` is seconds on the log's own clock (see `header.epoch`), `quality` is good, uncertain or bad, and `revision` is 0 for a
 // reading as first written and counts up each time the source repeats an earlier row's time to correct it.
 
+import { LocalizedError, messagePart } from './i18n.mjs';
+
 export const dataLogVersion = 1;
 export const qualities = Object.freeze(['good', 'uncertain', 'bad']);
 
 // Whether a file says it is a data log, before it is read: its first line that is not blank is the marker, of any version.
 export const looksLikeDataLog = (text) => /^\s*#\s*konjugate data log\s*:/i.test(text);
 
-export class DataLogError extends Error {
-    constructor(line, message) {
-        super(`Line ${line}: ${message}`);
+export class DataLogError extends LocalizedError {
+    constructor(line, key, values = {}) {
+        super('dataLog.atLine', { line, message: messagePart(key, values) });
         this.name = 'DataLogError';
         this.line = line;
     }
@@ -36,11 +38,11 @@ function names(text) {
 // `# time: seconds since start` or `# time: seconds since <ISO 8601 time with its zone>`.
 function parseClock(value, line) {
     const match = /^seconds since (.+)$/.exec(value);
-    if (!match) throw new DataLogError(line, `The time line must read "seconds since start" or "seconds since" a date and time with its zone, not "${value}".`);
+    if (!match) throw new DataLogError(line, 'dataLog.timeLine', { value });
     if (match[1] === 'start') return null;
     const epoch = Date.parse(match[1]);
     if (!zonedTime.test(match[1]) || !Number.isFinite(epoch)) {
-        throw new DataLogError(line, `"${match[1]}" is not a date and time with its zone, such as 2026-11-06T09:00:00Z or 2026-11-06T10:00:00+01:00.`);
+        throw new DataLogError(line, 'dataLog.notDateTime', { value: match[1] });
     }
     return epoch;
 }
@@ -73,8 +75,8 @@ export class DataLogReader {
     end() {
         const rest = this.#pending + this.#decoder.decode();
         this.#pending = '';
-        if (rest.trim()) throw new DataLogError(this.#line + 1, 'The last line has no newline at its end, so it may be only part of a row.');
-        if (!this.#header) throw new DataLogError(this.#line, 'The log ended before its column headings.');
+        if (rest.trim()) throw new DataLogError(this.#line + 1, 'dataLog.lastLineUnfinished');
+        if (!this.#header) throw new DataLogError(this.#line, 'dataLog.endedBeforeHeadings');
         return [];
     }
 
@@ -97,24 +99,24 @@ export class DataLogReader {
     #readMarker(line) {
         const match = metadataLine.exec(line);
         if (match?.[1].toLowerCase() !== 'konjugate data log') {
-            throw new DataLogError(this.#line, `A Konjugate data log starts with "# konjugate data log: ${dataLogVersion}".`);
+            throw new DataLogError(this.#line, 'dataLog.startsWith', { version: dataLogVersion });
         }
-        if (match[2] !== String(dataLogVersion)) throw new DataLogError(this.#line, `This reader knows version ${dataLogVersion} of the format, not "${match[2]}".`);
+        if (match[2] !== String(dataLogVersion)) throw new DataLogError(this.#line, 'dataLog.version', { version: dataLogVersion, found: match[2] });
     }
 
     #readMetadata(line) {
         const match = metadataLine.exec(line);
         if (!match) return; // a plain comment
         const key = match[1].toLowerCase();
-        if (this.#metadata.has(key)) throw new DataLogError(this.#line, `"${match[1]}" is given twice.`);
+        if (this.#metadata.has(key)) throw new DataLogError(this.#line, 'dataLog.givenTwice', { name: match[1] });
         this.#metadata.set(key, { value: match[2], line: this.#line });
     }
 
     #readHeadings(line) {
         const headings = line.split(',').map((heading) => heading.trim());
-        if (headings[0] !== 'time') throw new DataLogError(this.#line, 'The first column must be "time".');
+        if (headings[0] !== 'time') throw new DataLogError(this.#line, 'dataLog.firstColumnTime');
         const clock = this.#metadata.get('time');
-        if (!clock) throw new DataLogError(this.#line, 'The log must say what its time column counts from, in a "# time:" line before the headings.');
+        if (!clock) throw new DataLogError(this.#line, 'dataLog.noClock');
         const epoch = parseClock(clock.value, clock.line);
         const inputs = names(this.#metadata.get('inputs')?.value ?? '');
         const outputs = names(this.#metadata.get('outputs')?.value ?? '');
@@ -122,30 +124,30 @@ export class DataLogReader {
         const columns = [];
         const seen = new Set(['time']);
         for (const heading of headings.slice(1)) {
-            if (seen.has(heading)) throw new DataLogError(this.#line, `The column "${heading}" appears twice.`);
+            if (seen.has(heading)) throw new DataLogError(this.#line, 'dataLog.columnTwice', { heading });
             seen.add(heading);
             const signal = signalColumn.exec(heading);
             const quality = qualityColumn.exec(heading);
             if (signal) {
                 const [, name, unit] = signal;
                 const role = inputs.includes(name) ? 'input' : outputs.includes(name) ? 'output' : null;
-                if (!role) throw new DataLogError(this.#line, `"${name}" is in neither the "# inputs:" nor the "# outputs:" line.`);
-                if (inputs.includes(name) && outputs.includes(name)) throw new DataLogError(this.#line, `"${name}" is both an input and an output.`);
+                if (!role) throw new DataLogError(this.#line, 'dataLog.noRole', { name });
+                if (inputs.includes(name) && outputs.includes(name)) throw new DataLogError(this.#line, 'dataLog.bothRoles', { name });
                 signals.push({ name, unit: unit.trim(), role });
                 columns.push({ kind: 'value', signal: name });
             } else if (quality) {
                 columns.push({ kind: 'quality', signal: quality[1] });
             } else {
-                throw new DataLogError(this.#line, `"${heading}" is neither "name [unit]" nor "name quality".`);
+                throw new DataLogError(this.#line, 'dataLog.badHeading', { heading });
             }
         }
         for (const column of columns.filter((entry) => entry.kind === 'quality')) {
-            if (!signals.some((signal) => signal.name === column.signal)) throw new DataLogError(this.#line, `"${column.signal} quality" has no "${column.signal} [unit]" column.`);
+            if (!signals.some((signal) => signal.name === column.signal)) throw new DataLogError(this.#line, 'dataLog.qualityWithoutColumn', { signal: column.signal });
         }
         for (const name of [...inputs, ...outputs]) {
-            if (!signals.some((signal) => signal.name === name)) throw new DataLogError(this.#line, `"${name}" is declared but has no column.`);
+            if (!signals.some((signal) => signal.name === name)) throw new DataLogError(this.#line, 'dataLog.noColumn', { name });
         }
-        if (!signals.length) throw new DataLogError(this.#line, 'The log has no signal columns.');
+        if (!signals.length) throw new DataLogError(this.#line, 'dataLog.noSignals');
         this.#columns = columns;
         this.#header = Object.freeze({ version: dataLogVersion, source: this.#metadata.get('source')?.value ?? '', epoch, signals: Object.freeze(signals) });
     }
@@ -153,10 +155,10 @@ export class DataLogReader {
     #readRow(line) {
         const cells = line.split(',').map((cell) => cell.trim());
         if (cells.length !== this.#columns.length + 1) {
-            throw new DataLogError(this.#line, `The row has ${cells.length} cells and the headings have ${this.#columns.length + 1}.`);
+            throw new DataLogError(this.#line, 'dataLog.cellCount', { cells: cells.length, headings: this.#columns.length + 1 });
         }
         const time = Number(cells[0]);
-        if (cells[0] === '' || !Number.isFinite(time)) throw new DataLogError(this.#line, `"${cells[0]}" is not a time.`);
+        if (cells[0] === '' || !Number.isFinite(time)) throw new DataLogError(this.#line, 'dataLog.notTime', { value: cells[0] });
         let revision = 0;
         if (time > this.#lastTime) {
             this.#lastTime = time;
@@ -165,23 +167,23 @@ export class DataLogReader {
             revision = this.#revisions.get(time) + 1;
             this.#revisions.set(time, revision);
         } else {
-            throw new DataLogError(this.#line, `Time ${cells[0]} is earlier than the row before it. Rows go forward in time, and a correction repeats the time of the row it corrects.`);
+            throw new DataLogError(this.#line, 'dataLog.backwards', { time: cells[0] });
         }
         const values = new Map();
         const flags = new Map();
         this.#columns.forEach((column, index) => {
             const cell = cells[index + 1];
             if (column.kind === 'quality') {
-                if (cell && !qualities.includes(cell)) throw new DataLogError(this.#line, `"${cell}" is not a quality: use good, uncertain or bad, or leave it empty for good.`);
+                if (cell && !qualities.includes(cell)) throw new DataLogError(this.#line, 'dataLog.notQuality', { value: cell });
                 flags.set(column.signal, cell || 'good');
             } else if (cell !== '') {
                 const value = Number(cell);
-                if (!Number.isFinite(value)) throw new DataLogError(this.#line, `"${cell}" for ${column.signal} is not a number.`);
+                if (!Number.isFinite(value)) throw new DataLogError(this.#line, 'dataLog.notNumber', { value: cell, signal: column.signal });
                 values.set(column.signal, value);
             }
         });
         for (const [signal, quality] of flags) {
-            if (quality !== 'good' && !values.has(signal)) throw new DataLogError(this.#line, `${signal} is marked ${quality} but has no reading.`);
+            if (quality !== 'good' && !values.has(signal)) throw new DataLogError(this.#line, 'dataLog.qualityWithoutReading', { signal, quality });
         }
         return [...values].map(([signal, value]) => ({ time, signal, value, quality: flags.get(signal) ?? 'good', revision }));
     }

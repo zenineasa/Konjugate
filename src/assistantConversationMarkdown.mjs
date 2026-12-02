@@ -1,14 +1,15 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 import { modelDisplayName } from './assistantModelNames.mjs';
+import { t } from './i18n.mjs';
 
 // An assistant conversation as Markdown (docs/proposals/assistantHistory.md): a record of what was asked, what the model
 // assumed and proposed, what came of it and when, with which model, for a report or a design review. From the conversation as
 // the history keeps it (src/assistantHistory.mjs); plain data in, text out.
 
 const outcomeLabels = {
-    applied: 'Applied', proposed: 'Proposed, not applied', discarded: 'Discarded', rejected: 'Rejected', asked: 'The assistant asked',
-    unanswered: 'Not answered', error: 'Failed', cancelled: 'Cancelled', pending: 'No outcome'
+    applied: 'assistant.markdown.applied', proposed: 'assistant.markdown.proposed', discarded: 'assistant.markdown.discarded', rejected: 'assistant.markdown.rejected',
+    asked: 'assistant.markdown.asked', unanswered: 'assistant.markdown.unanswered', error: 'assistant.markdown.failed', cancelled: 'assistant.markdown.cancelled', pending: 'assistant.markdown.pending'
 };
 
 // Markdown that a request or a reply cannot break out of: a line starting like a heading or a list is kept as text.
@@ -22,42 +23,42 @@ const answered = (model) => (model?.answeredBy && model.answeredBy !== model.mod
 const outcomeText = (outcome) => inline(String(outcome?.text ?? '').replace(/^(Proposed|Applied|Discarded|Rejected|Asked|Error):\s*/, ''));
 
 export function conversationMarkdown(conversation, { exportedAt = Date.now(), formatTime = (time) => new Date(time).toISOString().replace('T', ' ').slice(0, 16) } = {}) {
-    const lines = [`# ${inline(conversation.title) || 'Conversation'}`, ''];
-    lines.push(`A conversation with Konjugate's model assistant, exported ${formatTime(exportedAt)}.`);
-    if (conversation.forkedFrom) lines.push(`Forked from “${inline(conversation.forkedFrom.title)}”.`);
+    const lines = [`# ${inline(conversation.title) || t('assistant.markdown.untitled')}`, ''];
+    lines.push(t('assistant.markdown.exported', { time: formatTime(exportedAt) }));
+    if (conversation.forkedFrom) lines.push(t('assistant.markdown.forkedFrom', { conversation: inline(conversation.forkedFrom.title) }));
     lines.push('');
     conversation.turns.forEach((turn, index) => {
-        lines.push(`## ${index + 1}. ${inline(turn.request).slice(0, 120) || 'Request'}`, '');
-        const model = [turn.model?.configuration, answered(turn.model) || (turn.model?.model && turn.model.model !== 'default' ? turn.model.model : ''), turn.model?.account ? `as ${inline(turn.model.account)}` : ''].filter(Boolean).join(', ');
-        lines.push(`*${[formatTime(turn.createdAt), turn.project?.title ? `project “${inline(turn.project.title)}”` : '', model].filter(Boolean).join(' · ')}*`, '');
+        lines.push(`## ${index + 1}. ${inline(turn.request).slice(0, 120) || t('assistant.markdown.request')}`, '');
+        const model = [turn.model?.configuration, answered(turn.model) || (turn.model?.model && turn.model.model !== 'default' ? turn.model.model : ''), turn.model?.account ? t('assistant.markdown.asAccount', { account: inline(turn.model.account) }) : ''].filter(Boolean).join(', ');
+        lines.push(`*${[formatTime(turn.createdAt), turn.project?.title ? t('assistant.markdown.project', { project: inline(turn.project.title) }) : '', model].filter(Boolean).join(' · ')}*`, '');
         if (turn.request && inline(turn.request).length > 120) lines.push(escapeText(turn.request), '');
-        if (turn.reference?.summary) lines.push(`About an earlier proposal: ${inline(turn.reference.summary)}`, '');
+        if (turn.reference?.summary) lines.push(t('assistant.markdown.aboutEarlier', { summary: inline(turn.reference.summary) }), '');
         const kind = turn.outcome?.kind ?? 'pending';
         const said = outcomeText(turn.outcome);
-        lines.push(`**${outcomeLabels[kind] ?? 'Outcome'}**${said ? `: ${escapeText(said)}` : ''}`, '');
+        lines.push(`**${t(outcomeLabels[kind] ?? 'assistant.markdown.outcome')}**${said ? `: ${escapeText(said)}` : ''}`, '');
         const reply = turn.reply;
         if (reply?.responseKind === 'proposal') {
             const assumptions = (reply.assumptions ?? []).filter((item) => typeof item === 'string' && item.trim());
-            if (assumptions.length) lines.push('Assumptions:', '', ...assumptions.map((item) => `- ${inline(item)}`), '');
+            if (assumptions.length) lines.push(t('assistant.markdown.assumptions'), '', ...assumptions.map((item) => `- ${inline(item)}`), '');
             const count = Array.isArray(reply.operations) ? reply.operations.length : 0;
-            lines.push(`The proposal had ${count} ${count === 1 ? 'operation' : 'operations'}.`, '');
+            lines.push(t('assistant.markdown.operations', { count }), '');
         }
         if (turn.versions?.length > 1) {
             const chosen = (turn.version ?? 0) + 1;
-            lines.push(`Regenerated: ${turn.versions.length} versions, version ${chosen} ${kind === 'applied' ? 'applied' : 'kept'}.`, '');
+            lines.push(t('assistant.markdown.regenerated', { count: turn.versions.length, chosen, applied: String(kind === 'applied') }), '');
             // Which model gave each, when more than one did (Try with…).
             const modelOf = (version) => inline([answered(version.model) || version.model?.configuration || [version.model?.provider, version.model?.model].filter(Boolean).join(' · '), version.model?.account ? `(${version.model.account})` : ''].filter(Boolean).join(' '));
             const mixed = new Set(turn.versions.map(modelOf)).size > 1;
             turn.versions.forEach((version, at) => {
-                const said = version.note ? ` (asked: “${inline(version.note)}”)` : '';
+                const said = version.note ? ` ${t('assistant.markdown.askedFor', { note: inline(version.note) })}` : '';
                 const from = mixed && modelOf(version) ? ` — ${modelOf(version)}` : '';
-                lines.push(`${at + 1}. ${inline(version.reply?.summary) || 'A proposal'}${from}${said}${at + 1 === chosen ? ' ← this one' : ''}`);
+                lines.push(`${at + 1}. ${inline(version.reply?.summary) || t('assistant.markdown.aProposal')}${from}${said}${at + 1 === chosen ? ` ${t('assistant.markdown.thisOne')}` : ''}`);
             });
             lines.push('');
         }
-        if (turn.problems?.length) lines.push('Problems found:', '', ...turn.problems.map((item) => `- ${inline(item)}`), '');
-        if (turn.before && turn.after) lines.push('The model was kept before and after this change.', '');
+        if (turn.problems?.length) lines.push(t('assistant.markdown.problems'), '', ...turn.problems.map((item) => `- ${inline(item)}`), '');
+        if (turn.before && turn.after) lines.push(t('assistant.markdown.keptBeforeAfter'), '');
     });
-    if (!conversation.turns.length) lines.push('No turns yet.', '');
+    if (!conversation.turns.length) lines.push(t('assistant.markdown.noTurns'), '');
     return `${lines.join('\n').trimEnd()}\n`;
 }

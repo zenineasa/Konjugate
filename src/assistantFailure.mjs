@@ -6,7 +6,7 @@
 // reached says when it resets, where the provider said, and Try again waits for that; it is never retried on its own, and
 // Konjugate never moves to another account or model unasked.
 
-import { formatDateTime } from './i18n.mjs';
+import { englishText, formatDateTime, t } from './i18n.mjs';
 
 const signInCodes = new Set(['toolNotSignedIn', 'signInExpired', 'credentialRequired', 'toolAccountNotFound']);
 const limitCodes = new Set(['planLimitReached', 'usageLimitReached']);
@@ -20,14 +20,14 @@ const lastingCodes = new Set(['planNotEligible', 'unsupportedCapability', 'toolN
 export function assistantFailureActions({ code = '', message = '' } = {}) {
     const text = String(message ?? '');
     const status = Number(/\bHTTP (\d{3})\b/.exec(text)?.[1]) || 0;
-    if (signInCodes.has(code)) return { kind: 'signIn', retry: false, retryReason: 'Sign in first', signIn: true, anotherModel: true, resets: '' };
+    if (signInCodes.has(code)) return { kind: 'signIn', retry: false, retryReason: t('assistant.failure.signInFirst'), signIn: true, anotherModel: true, resets: '' };
     if (limitCodes.has(code)) {
         const resets = /\breset(?:s)?\s+(?:at\s+|on\s+)?([^.;\n]+)/i.exec(text)?.[1]?.trim() ?? '';
-        return { kind: 'limit', retry: false, retryReason: resets ? `The limit resets ${resets}` : 'The limit has not reset yet', signIn: false, anotherModel: true, resets };
+        return { kind: 'limit', retry: false, retryReason: resets ? t('assistant.failure.limitResets', { when: resets }) : t('assistant.failure.limitNotReset'), signIn: false, anotherModel: true, resets };
     }
     if (lastingCodes.has(code) || status === 400 || status === 404) return { kind: 'other', retry: code !== 'planNotEligible' && code !== 'toolNotInstalled', retryReason: '', signIn: false, anotherModel: true, resets: '' };
     if (passingCodes.has(code) || status === 429 || status >= 500) return { kind: 'passing', retry: true, retryReason: '', signIn: false, anotherModel: true, resets: '' };
-    if (status === 401 || status === 403) return { kind: 'signIn', retry: false, retryReason: 'Sign in first', signIn: true, anotherModel: true, resets: '' };
+    if (status === 401 || status === 403) return { kind: 'signIn', retry: false, retryReason: t('assistant.failure.signInFirst'), signIn: true, anotherModel: true, resets: '' };
     return { kind: 'other', retry: true, retryReason: '', signIn: false, anotherModel: true, resets: '' };
 }
 
@@ -62,13 +62,24 @@ export function plainAssistantError(message = '') {
             said = String(body.error?.message ?? body.error ?? body.message ?? body.detail ?? said);
         } catch { /* the provider's words as they came */ }
     }
-    const headline = status === 529 || status === 503 ? 'The provider is busy just now.'
-        : status === 429 ? 'Too many requests just now; the provider asks to wait a little.'
-            : status === 401 || status === 403 ? 'The provider did not accept the sign-in or key.'
-                : status === 404 ? 'The provider does not know this model.'
-                    : status === 400 ? 'The provider could not take this request.'
-                        : status === 413 ? 'The request was too large for the provider.'
-                            : status >= 500 ? 'The provider had a problem answering.'
-                                : `The provider refused the request (HTTP ${status}).`;
-    return { headline: hint ? `${headline} ${hint}` : headline, detail: said ? `HTTP ${status}: ${said}` : `HTTP ${status}` };
+    const key = status === 529 || status === 503 ? 'assistant.failure.http.busy'
+        : status === 429 ? 'assistant.failure.http.tooMany'
+            : status === 401 || status === 403 ? 'assistant.failure.http.notAccepted'
+                : status === 404 ? 'assistant.failure.http.unknownModel'
+                    : status === 400 ? 'assistant.failure.http.badRequest'
+                        : status === 413 ? 'assistant.failure.http.tooLarge'
+                            : status >= 500 ? 'assistant.failure.http.providerProblem'
+                                : 'assistant.failure.http.refused';
+    const headline = englishText(key, { status });
+    // A hint Konjugate added is one of its own messages, so it is shown translated too.
+    const hintKey = knownHints.find((candidate) => englishText(candidate) === hint) ?? '';
+    return { headline: hint ? `${headline} ${hint}` : headline, detail: said ? `HTTP ${status}: ${said}` : `HTTP ${status}`, key, values: { status }, hint, hintKey };
+}
+
+const knownHints = ['assistant.remote.geminiOldKey'];
+
+// The headline in the language in use, for the panel.
+export function localizedHeadline(plain) {
+    if (!plain?.key) return plain?.headline ?? '';
+    return [t(plain.key, plain.values), plain.hintKey ? t(plain.hintKey) : plain.hint].filter(Boolean).join(' ');
 }

@@ -5,6 +5,7 @@
 // and writing outputs (this node's states) under keys. Pure functions of their arguments.
 
 import { distinctPartName } from './boxPorts.mjs';
+import { currentLanguage, formatDate, formatList, joinList, t } from './i18n.mjs';
 import { programSettlesUpdates } from './ratesAndUpdates.mjs';
 
 export const nodeProgramKeyPattern = /^[a-z][A-Za-z0-9]*$/;
@@ -17,7 +18,7 @@ export const nodeProgramKeyPattern = /^[a-z][A-Za-z0-9]*$/;
 export function nodeProgramInputCandidates(node, nodes, sharedParameters) {
     const candidates = [];
     for (const state of node.states ?? []) {
-        candidates.push({ value: `state:${node.id}:${state.id}`, label: `this.${state.symbol}`, unit: state.unit ?? '', group: 'This node', binding: { kind: 'state', stateId: state.id } });
+        candidates.push({ value: `state:${node.id}:${state.id}`, label: `this.${state.symbol}`, unit: state.unit ?? '', group: t('nodeProgram.group.thisNode'), binding: { kind: 'state', stateId: state.id } });
     }
     for (const other of nodes) {
         // A switched-off node's states are not offered: the engine refuses a program reading one (providerBindingStateDisabled).
@@ -28,7 +29,7 @@ export function nodeProgramInputCandidates(node, nodes, sharedParameters) {
         }
     }
     for (const shared of sharedParameters) {
-        candidates.push({ value: `shared:${shared.id}`, label: `shared ${shared.name} (${shared.symbol})`, unit: shared.unit ?? '', group: 'Shared parameters', binding: { kind: 'parameter', sharedParameterId: shared.id } });
+        candidates.push({ value: `shared:${shared.id}`, label: t('nodeProgram.sharedLabel', { name: shared.name, symbol: shared.symbol }), unit: shared.unit ?? '', group: t('nodeProgram.group.shared'), binding: { kind: 'parameter', sharedParameterId: shared.id } });
     }
     return candidates;
 }
@@ -43,8 +44,8 @@ export function fmuConnectionNotes(binding, port, node, nodes) {
     const notes = [];
     const name = owner === node ? `this.${state.symbol}` : `${owner.title ?? owner.name}.${state.symbol}`;
     const unit = state.unit ?? '';
-    if (port?.unit && unit !== port.unit) notes.push(unit ? `${name} is in ${unit}; this input is in ${port.unit}. It is not converted.` : `${name} has no unit; this input is in ${port.unit}.`);
-    if (owner !== node) notes.push('Read at the start of each step, so one step late.');
+    if (port?.unit && unit !== port.unit) notes.push(unit ? t('nodeProgram.connection.otherUnit', { name, unit, portUnit: port.unit }) : t('nodeProgram.connection.noUnit', { name, portUnit: port.unit }));
+    if (owner !== node) notes.push(t('nodeProgram.connection.stepLate'));
     return notes;
 }
 
@@ -59,7 +60,7 @@ export function nodeProgramInputValue(binding, node) {
 function switchedOffSourceProblem(binding, nodes) {
     if (binding?.kind !== 'state' || binding.nodeId === undefined || binding.nodeId === null) return null;
     const source = nodes.find((candidate) => candidate.id === binding.nodeId);
-    return source?.enabled === false ? `${source.title ?? source.name} is switched off, so this cannot read it: switch it on, or choose another.` : null;
+    return source?.enabled === false ? t('nodeProgram.error.switchedOff', { name: source.title ?? source.name }) : null;
 }
 
 // Why the program cannot run as written, as { inputs: [errors per row], outputs: [errors per row], errors: [general] }.
@@ -68,8 +69,8 @@ export function nodeProgramErrors(implementation, node, nodes, sharedParameters)
     if (!implementation) return result;
     const known = new Set(nodeProgramInputCandidates(node, nodes, sharedParameters).map((candidate) => candidate.value));
     const keyErrors = (key, seen, what) => {
-        if (!nodeProgramKeyPattern.test(key ?? '')) return [`"${key ?? ''}" is not a valid ${what} key: start with a lowercase letter and use only letters and digits.`];
-        if (seen.has(key)) return [`Two ${what}s are called "${key}".`];
+        if (!nodeProgramKeyPattern.test(key ?? '')) return [t(`nodeProgram.error.invalidKey.${what}`, { key: key ?? '' })];
+        if (seen.has(key)) return [t(`nodeProgram.error.twoCalled.${what}`, { key })];
         seen.add(key);
         return [];
     };
@@ -80,22 +81,22 @@ export function nodeProgramErrors(implementation, node, nodes, sharedParameters)
         const value = nodeProgramInputValue(binding, node);
         // An FMU's input or parameter that reads nothing keeps the FMU's own start value; one given a value keeps that.
         if (isFmu && binding?.kind === 'value') {
-            if (!Number.isFinite(binding.value)) errors.push('Give this input a number.');
+            if (!Number.isFinite(binding.value)) errors.push(t('nodeProgram.error.giveNumber'));
         } else if (!value) {
-            if (!isFmu) errors.push('Choose what this input reads.');
+            if (!isFmu) errors.push(t('nodeProgram.error.chooseReads'));
         }
-        if (value && !known.has(value)) errors.push(switchedOffSourceProblem(binding, nodes) ?? 'What this input read is gone; choose again.');
+        if (value && !known.has(value)) errors.push(switchedOffSourceProblem(binding, nodes) ?? t('nodeProgram.error.readGone'));
         result.inputs.push(errors);
     }
     const outputKeys = new Set();
     const ownStates = new Set((node.states ?? []).map((state) => state.id));
     for (const output of implementation.outputs ?? []) {
         const errors = keyErrors(output.key, outputKeys, 'output');
-        if (!ownStates.has(output.stateId)) errors.push('Choose which of this node\'s states this output changes.');
+        if (!ownStates.has(output.stateId)) errors.push(t('nodeProgram.error.chooseState'));
         result.outputs.push(errors);
     }
-    if (!(implementation.outputs ?? []).length) result.errors.push('Add an output: a program changes at least one of its node\'s states.');
-    if (implementation.kind === 'fmi' && !(implementation.fmuId && implementation.fmuVersion)) result.errors.push('Choose an installed FMU.');
+    if (!(implementation.outputs ?? []).length) result.errors.push(t('nodeProgram.error.addOutput'));
+    if (implementation.kind === 'fmi' && !(implementation.fmuId && implementation.fmuVersion)) result.errors.push(t('nodeProgram.error.chooseFmu'));
     return result;
 }
 
@@ -140,9 +141,7 @@ export function fmuInputRows(portInputs, bindings) {
 
 const floatTypes = new Set(['Real', 'Float64', 'Float32']);
 
-function listOf(names) {
-    return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
-}
+const listOf = formatList;
 
 // What the person wiring an FMU should know about how it runs here, as short sentences under the FMU's name: which of
 // its binaries runs, the parameters it fixes when the run starts, the ports that are not real numbers and how they are
@@ -153,18 +152,17 @@ export function fmuPortNotes(ports) {
     const inputs = ports.inputs ?? [];
     const outputs = ports.outputs ?? [];
     const fixed = inputs.filter((port) => port.causality === 'parameter' && port.variability !== 'tunable').map((port) => port.name);
-    if (fixed.length) notes.push(`Set once, when the run starts (fixed): ${listOf(fixed)}.`);
+    if (fixed.length) notes.push(t('nodeProgram.ports.fixed', { names: listOf(fixed) }));
     const whole = inputs.filter((port) => port.type && !floatTypes.has(port.type) && port.type !== 'Boolean').map((port) => `${port.name} (${port.type})`);
-    if (whole.length) notes.push(`Take the nearest whole number: ${listOf(whole)}.`);
+    if (whole.length) notes.push(t('nodeProgram.ports.whole', { names: listOf(whole) }));
     const flags = inputs.filter((port) => port.type === 'Boolean').map((port) => port.name);
-    if (flags.length) notes.push(`True for anything other than 0: ${listOf(flags)}.`);
+    if (flags.length) notes.push(t('nodeProgram.ports.flags', { names: listOf(flags) }));
     const read = outputs.filter((port) => port.type && !floatTypes.has(port.type));
     if (read.length) {
-        const booleans = read.some((port) => port.type === 'Boolean') ? ', true as 1 and false as 0' : '';
-        notes.push(`Read as numbers${booleans}: ${listOf(read.map((port) => `${port.name} (${port.type})`))}.`);
+        notes.push(t(read.some((port) => port.type === 'Boolean') ? 'nodeProgram.ports.readBooleans' : 'nodeProgram.ports.read', { names: listOf(read.map((port) => `${port.name} (${port.type})`)) }));
     }
     const notExposed = (ports.notExposed ?? []).map((variable) => `${variable.name} (${variable.type})`);
-    if (notExposed.length) notes.push(`Not wired, so the FMU keeps its own value: ${listOf(notExposed)}.`);
+    if (notExposed.length) notes.push(t('nodeProgram.ports.notWired', { names: listOf(notExposed) }));
     return notes;
 }
 
@@ -278,17 +276,17 @@ export function fmiNodeFromPorts(definition, { guid, version, ports, newId, remo
 // How an FMU's input or parameter is described on its row: "parameter · tunable", "parameter · fixed: set when the run
 // starts", "input"; with its unit and bounds, for the row's hint.
 export function fmuPortRole(port) {
-    if (port.causality !== 'parameter') return 'input';
-    return port.variability === 'tunable' ? 'parameter · tunable' : 'parameter · fixed';
+    if (port.causality !== 'parameter') return t('nodeProgram.role.input');
+    return t(port.variability === 'tunable' ? 'nodeProgram.role.tunable' : 'nodeProgram.role.fixed');
 }
 
 export function fmuPortHint(port) {
     const parts = [];
     if (port.description) parts.push(port.description);
     if (Number.isFinite(port.min) || Number.isFinite(port.max)) {
-        parts.push(`from ${Number.isFinite(port.min) ? port.min : '−∞'} to ${Number.isFinite(port.max) ? port.max : '∞'}${port.unit ? ` ${port.unit}` : ''}`);
+        parts.push(t(port.unit ? 'nodeProgram.hint.rangeUnit' : 'nodeProgram.hint.range', { min: Number.isFinite(port.min) ? String(port.min) : '−∞', max: Number.isFinite(port.max) ? String(port.max) : '∞', unit: port.unit ?? '' }));
     }
-    if (port.causality === 'parameter' && port.variability !== 'tunable') parts.push('set once, when the run starts');
+    if (port.causality === 'parameter' && port.variability !== 'tunable') parts.push(t('nodeProgram.hint.setOnce'));
     return parts.join(' · ');
 }
 
@@ -296,45 +294,47 @@ export function fmuPortHint(port) {
 // here, from how many files and from what. `build` is fmuBuildInformation's (src/fmuBuildInformation.mjs) without its configuration.
 export function buildInformationLine(build, { runsHere }) {
     if (!build) return null;
-    const files = `${build.sourceFileCount} ${build.language === 'C and C++' ? 'source' : build.language} file${build.sourceFileCount === 1 ? '' : 's'}`;
-    const source = build.from === 'buildDescription' ? 'its buildDescription.xml' : 'its <SourceFiles>';
-    if (runsHere) return `It also carries its sources: ${files}, from ${source}`;
-    if (build.problems.length) return `Sources only, and Konjugate cannot build it: ${build.problems[0]}`;
-    return `Sources only: Konjugate can build it, ${files} from ${source}${build.exporter ? ` (exported by ${build.exporter.name} ${build.exporter.version})` : ''}`;
+    const counted = { count: build.sourceFileCount, n: String(build.sourceFileCount), language: build.language };
+    const files = build.language === 'C and C++' ? t('nodeProgram.sources.sourceFiles', counted) : t('nodeProgram.sources.languageFiles', counted);
+    const source = t(build.from === 'buildDescription' ? 'nodeProgram.sources.fromBuildDescription' : 'nodeProgram.sources.fromSourceFiles');
+    if (runsHere) return t('nodeProgram.sources.alsoCarries', { files, source });
+    if (build.problems.length) return t('nodeProgram.sources.cannotBuild', { problem: build.problems[0] });
+    return build.exporter ? t('nodeProgram.sources.canBuildExported', { files, source, name: build.exporter.name, version: build.exporter.version }) : t('nodeProgram.sources.canBuild', { files, source });
 }
 
 // The lines of the card's "About this FMU", from what describeInstalledFmuPorts gives as `about` (src/fmiResolver.mjs).
 export function fmuAboutLines(about) {
     if (!about) return [];
     const lines = [];
-    lines.push(`FMI ${about.fmiVersion} Co-Simulation${about.generationTool ? ` · generated by ${about.generationTool}` : ''}`);
+    lines.push(about.generationTool ? t('nodeProgram.about.kindGenerated', { version: about.fmiVersion, tool: about.generationTool }) : t('nodeProgram.about.kind', { version: about.fmiVersion }));
     if (about.description) lines.push(about.description);
-    const made = [about.author && `by ${about.author}`, about.version && `version ${about.version}`, about.copyright, about.license && `license: ${about.license}`].filter(Boolean);
+    const made = [about.author && t('nodeProgram.about.by', { author: about.author }), about.version && t('nodeProgram.about.version', { version: about.version }), about.copyright, about.license && t('nodeProgram.about.license', { license: about.license })].filter(Boolean);
     if (made.length) lines.push(made.join(' · '));
-    if (about.platforms?.length) lines.push(`Binaries for ${about.platforms.join(', ')}${about.runsHere === false ? ' (none for this computer)' : ''}`);
+    if (about.platforms?.length) lines.push(t(about.runsHere === false ? 'nodeProgram.about.binariesNoneHere' : 'nodeProgram.about.binaries', { platforms: joinList(about.platforms) }));
     const step = about.coSimulation?.fixedInternalStepSize;
     const steps = [];
-    if (Number.isFinite(step)) steps.push(`its own step is ${step} s`);
-    if (about.coSimulation && !about.coSimulation.canHandleVariableCommunicationStepSize) steps.push('it needs every step the same length');
-    if (steps.length) lines.push(`Steps: ${steps.join('; ')}`);
+    if (Number.isFinite(step)) steps.push(t('nodeProgram.about.ownStep', { step: String(step) }));
+    if (about.coSimulation && !about.coSimulation.canHandleVariableCommunicationStepSize) steps.push(t('nodeProgram.about.sameLength'));
+    if (steps.length) lines.push(t('nodeProgram.about.steps', { steps: steps.join('; ') }));
     const experiment = about.defaultExperiment;
     if (experiment && Object.keys(experiment).length) {
         const said = [
-            Number.isFinite(experiment.stopTime) && `to ${experiment.stopTime} s`,
-            Number.isFinite(experiment.stepSize) && `in steps of ${experiment.stepSize} s`,
-            Number.isFinite(experiment.tolerance) && `tolerance ${experiment.tolerance}`
+            Number.isFinite(experiment.stopTime) && t('nodeProgram.about.suggestedStop', { stop: String(experiment.stopTime) }),
+            Number.isFinite(experiment.stepSize) && t('nodeProgram.about.suggestedStep', { step: String(experiment.stepSize) }),
+            Number.isFinite(experiment.tolerance) && t('nodeProgram.about.suggestedTolerance', { tolerance: String(experiment.tolerance) })
         ].filter(Boolean);
-        if (said.length) lines.push(`Suggested run: ${said.join(', ')}`);
+        if (said.length) lines.push(t('nodeProgram.about.suggested', { said: joinList(said) }));
     }
     if (about.built) {
         const day = new Date(about.built.builtAt);
-        const date = Number.isNaN(day.getTime()) ? '' : ` on ${day.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}`;
-        lines.push(`Built here from its sources with ${about.built.banner}${about.built.recipe ? ` (${about.built.recipe}'s recipe)` : ''}${date}${about.hasOwnBinary ? ', and run in place of its own binary' : ''}`);
+        const dateParts = { day: 'numeric', month: 'long', year: 'numeric' };
+        const date = Number.isNaN(day.getTime()) ? '' : currentLanguage() === 'en' ? day.toLocaleDateString('en-GB', dateParts) : formatDate(day, dateParts);
+        lines.push(t('nodeProgram.about.built', { banner: about.built.banner, recipe: about.built.recipe || 'none', date: date || 'none', inPlace: about.hasOwnBinary ? 'yes' : 'no' }));
     } else {
         const sources = buildInformationLine(about.build, { runsHere: about.runsHere !== false });
         if (sources) lines.push(sources);
     }
-    lines.push(about.canGetAndSetFMUState ? 'Can save and restore its state (checkpoints, forks, rewinding a twin)' : 'Cannot save its state: checkpoints, forks and rewinding are not available with it');
-    if (about.coSimulation?.canBeInstantiatedOnlyOncePerProcess) lines.push('Only one copy of it can run at a time');
+    lines.push(t(about.canGetAndSetFMUState ? 'nodeProgram.about.canSave' : 'nodeProgram.about.cannotSave'));
+    if (about.coSimulation?.canBeInstantiatedOnlyOncePerProcess) lines.push(t('nodeProgram.about.oneCopy'));
     return lines;
 }

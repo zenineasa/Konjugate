@@ -4132,7 +4132,7 @@ function renderNodeEditorModel(node) {
     $('#nodeEffectiveTimeStep').textContent = `${(configuration.globalTimeStep / definition.substepsPerGlobalStep).toPrecision(6)} s`;
     const wholeModelMethod = methodOf(configuration) !== 'nodeByNode' ? integrationMethod(methodOf(configuration)) : null;
     $('#nodeMethodNote').hidden = !wholeModelMethod;
-    if (wholeModelMethod) $('#nodeMethodName').textContent = wholeModelMethod.name;
+    if (wholeModelMethod) $('#nodeMethodName').textContent = methodName(wholeModelMethod.id);
     renderNodeTolerances(node, definition, configuration);
     const stateContainer = $('#nodeEditorStates');
     stateContainer.replaceChildren();
@@ -7405,7 +7405,7 @@ function useStiffButton() {
     button.type = 'button';
     button.className = 'useStiffMethod';
     button.textContent = 'Use Stiff';
-    button.title = integrationMethod(stiffIntegrationMethod).description;
+    button.title = t(`run.methods.${stiffIntegrationMethod}.description`);
     button.addEventListener('click', () => useStiffMethod());
     return button;
 }
@@ -10349,6 +10349,8 @@ for (const selector of ['#runGlobalTimeStep', '#runOutputInterval', '#runTargetT
 // The methods', solvers' and Jacobians' names and lines in the reader's language, by id: src/integrationMethods.mjs keeps the English,
 // which docs/choosingAMethod.md and the result's summary are written from (a test checks src/locales/en.json says the same).
 const methodText = (group, id, field) => t(`run.${group}.${id}.${field}`);
+// Any method's name, the Run dialog's or one it picks for you (Stiff (BDF)), as errors and notes say it.
+const methodName = (id) => t(`codeExport.method.${id}`);
 for (const method of integrationMethods) if (method.offered !== false) $('#runMethod').append(new Option(methodText('methods', method.id, 'name'), method.id));
 // Names in a sentence, at most four, then how many more (nameList's way, in the reader's language).
 function shownNames(names, shown = 4) {
@@ -13887,7 +13889,7 @@ function openParameterTuning() {
     // Tuning runs with the model's own method (docs/proposals/integrators.md, decision 8): under Adaptive, the card says what that means.
     const tuningMethod = integrationMethod(methodOf(activeRunConfiguration()));
     $('#parameterTuningMethodNote').hidden = !tuningMethod?.tolerance;
-    $('#parameterTuningMethodName').textContent = tuningMethod?.name ?? '';
+    $('#parameterTuningMethodName').textContent = tuningMethod ? methodName(tuningMethod.id) : '';
     $('#parameterTuning').classList.remove('hidden');
 }
 $('#parameterTuningRunSettings').addEventListener('click', () => openRunDialog());
@@ -17915,7 +17917,7 @@ function renderNodeTolerances(node, definition, configuration) {
     const method = integrationMethod(methodOf(configuration));
     $('#nodeToleranceSection').hidden = !method?.tolerance || !definition.states.length;
     if ($('#nodeToleranceSection').hidden) return;
-    $('#nodeToleranceMethodName').textContent = method.name;
+    $('#nodeToleranceMethodName').textContent = methodName(method.id);
     const runAbsolute = toleranceOf(configuration).absolute;
     $('#nodeRunAbsoluteTolerance').textContent = String(runAbsolute);
     $('#nodeStateTolerances').replaceChildren(...definition.states.map((state) => {

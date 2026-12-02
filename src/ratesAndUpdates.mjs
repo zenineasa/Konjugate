@@ -1,5 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
+import { t } from './i18n.mjs';
+
 // Rates and Updates (docs/proposals/ratesAndUpdates.md), as the canvas and code export see them: what each state is, every
 // term that reaches it, and moving a file between the two ways of saying it -- by its states' `kind` (explicit), or, in a
 // file written before, by `setsValue` markers and relationships' several equations (legacy), which settles every node.
@@ -526,12 +528,12 @@ export function lateReads(document) {
             let steps = 0;
             let why = '';
             const owner = nodeName(ownerOf.get(stateId) ?? nodesById.get(term.nodeId));
-            if (writer === 'older') { steps = 1; why = `a step back: ${owner}'s ${nodesById.get(term.nodeId)?.implementation?.kind === 'fmi' ? 'FMU' : 'program, in the older format,'} advances over the step from what it read at its start`; }
+            if (writer === 'older') { steps = 1; why = t(nodesById.get(term.nodeId)?.implementation?.kind === 'fmi' ? 'ratesAndUpdates.stepBack.olderFmu' : 'ratesAndUpdates.stepBack.olderProgram', { owner }); }
             else if (read === 'time' || read === 'rate' || read === 'olderProgram') steps = 0;
-            else if (writer === 'rate') { steps = 1; why = `a step back: a rate reads every update as it was at the start of the step`; }
-            else if (read === 'program') { steps = 1; why = `a step back: ${nodeName(ownerOf.get(readStateId))}'s program sets its values after the step`; }
-            else if (writer === 'program') { steps = 1; why = `a step back: ${owner}'s program reads the updates as they were at the start of the step`; }
-            else if (writer === 'once') { steps = 1; why = `a step back: ${owner} works its updates out once per step`; }
+            else if (writer === 'rate') { steps = 1; why = t('ratesAndUpdates.stepBack.rate'); }
+            else if (read === 'program') { steps = 1; why = t('ratesAndUpdates.stepBack.readsProgram', { owner: nodeName(ownerOf.get(readStateId)) }); }
+            else if (writer === 'program') { steps = 1; why = t('ratesAndUpdates.stepBack.program', { owner }); }
+            else if (writer === 'once') { steps = 1; why = t('ratesAndUpdates.stepBack.once', { owner }); }
             reads.push({ stateId, readStateId, steps, why, term, ...(writer === 'rate' ? { rate: true } : {}) });
         }
     };

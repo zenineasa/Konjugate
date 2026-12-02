@@ -8,6 +8,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { programExamples } from '../src/programExamples.mjs';
 import { programSdkNames } from '../src/programSdkNames.mjs';
+import { integrationMethods } from '../src/integrationMethods.mjs';
 import { reasoningCostNote } from '../src/suggestedLocalModels.mjs';
 
 const english = JSON.parse(await readFile(new URL('../src/locales/en.json', import.meta.url), 'utf8'));
@@ -18,6 +19,10 @@ test('each sign-in description in the catalog is the provider\'s own', async () 
     const keys = Object.keys(english).filter((key) => key.startsWith('settings.signIn.description.'));
     assert.equal(keys.length, said.length, 'One catalog message for each provider that can be signed in to.');
     for (const key of keys) assert.ok(said.includes(english[key]), `${key} is not what src/aiRemoteProviders.mjs says.`);
+});
+
+test('each run method\'s name in the catalog is src/integrationMethods.mjs\'s', () => {
+    for (const method of integrationMethods) assert.equal(english[`codeExport.method.${method.id}`], method.name, `codeExport.method.${method.id} is not the method's name.`);
 });
 
 test('the note on reasoning\'s cost in the catalog is the one src/suggestedLocalModels.mjs keeps', () => {

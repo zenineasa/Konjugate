@@ -22,6 +22,7 @@ import { programSettlesUpdates, sayKindsAlike, stateKinds, termsReachingStates }
 import { scheduleError } from './parameterSchedule.mjs';
 import { distinctPartName } from './boxPorts.mjs';
 import { settlingNodeProgramsRequirement } from './nodeProgram.mjs';
+import { LocalizedError, t } from './i18n.mjs';
 
 const endpointNodeId = (endpoint) => Number(endpoint !== null && typeof endpoint === 'object' ? endpoint.nodeId : endpoint);
 const clone = (value) => structuredClone(value);
@@ -128,7 +129,7 @@ export function idAllocator(document) {
 // document, the instance's exposed-parameter values, and the map from project id to document id.
 export function extractComponent(document, subsystemId, { base = null, name = null } = {}) {
     const record = (document.subsystems ?? []).find((subsystem) => subsystem.id === subsystemId);
-    if (!record) throw new Error(`No subsystem ${subsystemId} in this project.`);
+    if (!record) throw new LocalizedError('components.noSubsystem', { id: String(subsystemId) });
     const members = subsystemMembers(document, subsystemId);
     const baseEntities = new Map(base ? entitiesWithIds([base.nodes, base.edges, base.edgeGroups, base.sharedParameters, base.subsystems]).map((entity) => [entity.id, entity]) : []);
     let fresh = base ? maxId(base) + 1 : 0;
@@ -225,7 +226,7 @@ export function expandInstance(document, subsystemId, { allocateId = idAllocator
     const next = clone(document);
     const record = next.subsystems.find((subsystem) => subsystem.id === subsystemId);
     const definition = (next.subsystemDefinitions ?? []).find((item) => item.id === record?.definitionId);
-    if (!record || !definition) throw new Error('This subsystem has no definition to expand.');
+    if (!record || !definition) throw new LocalizedError('components.noDefinition');
     const source = definition.document;
     const members = subsystemMembers(next, subsystemId);
     const keyMap = new Map();
@@ -495,7 +496,7 @@ export function placeAnotherInstance(document, subsystemId, { offset = [3.5, 0, 
     const next = clone(document);
     syncDefinitions(next);
     const record = next.subsystems.find((subsystem) => subsystem.id === subsystemId);
-    if (record?.definitionId == null) throw new Error('Only an instance of a component can be placed again.');
+    if (record?.definitionId == null) throw new LocalizedError('components.placeAgainInstance');
     const allocate = idAllocator(next);
     const instanceId = allocate();
     const parentSubsystemId = record.parentSubsystemId ?? null;
@@ -516,7 +517,7 @@ export function separateInstance(document, subsystemId) {
     syncDefinitions(next);
     const record = next.subsystems.find((subsystem) => subsystem.id === subsystemId);
     const definition = (next.subsystemDefinitions ?? []).find((item) => item.id === record?.definitionId);
-    if (!definition) throw new Error('This subsystem is not an instance of a component.');
+    if (!definition) throw new LocalizedError('components.notInstance');
     const allocate = idAllocator(next);
     const copy = { id: allocate(), document: clone(definition.document) };
     next.subsystemDefinitions.push(copy);
@@ -580,10 +581,10 @@ export function declarePort(document, subsystemId, { stateId, name = null, direc
     syncDefinitions(next);
     const record = next.subsystems.find((subsystem) => subsystem.id === subsystemId);
     const definition = (next.subsystemDefinitions ?? []).find((item) => item.id === record?.definitionId);
-    if (!definition || definition.link) throw new Error('Ports are declared in a local component.');
+    if (!definition || definition.link) throw new LocalizedError('components.portsLocal');
     const members = subsystemMembers(next, subsystemId);
     const state = members.nodes.flatMap((node) => node.states ?? []).find((candidate) => candidate.id === stateId);
-    if (!state || state.definitionKey == null) throw new Error('A port must be a state inside the subsystem.');
+    if (!state || state.definitionKey == null) throw new LocalizedError('components.portInside');
     const component = definition.document.component ?? (definition.document.component = { name: record.name, ports: [] });
     component.ports = component.ports ?? [];
     let port = component.ports.find((item) => item.stateId === state.definitionKey);
@@ -600,7 +601,7 @@ export function removePort(document, subsystemId, key) {
     const next = clone(document);
     const record = next.subsystems.find((subsystem) => subsystem.id === subsystemId);
     const definition = (next.subsystemDefinitions ?? []).find((item) => item.id === record?.definitionId);
-    if (!definition || definition.link) throw new Error('Ports are declared in a local component.');
+    if (!definition || definition.link) throw new LocalizedError('components.portsLocal');
     definition.document.component.ports = (definition.document.component.ports ?? []).filter((port) => port.key !== key);
     return next;
 }
@@ -658,21 +659,21 @@ export function portNameAsKept(typed) {
     const characters = [...trimmed];
     if (characters.length <= portNameLimit) return { name: trimmed, cut: false, note: '' };
     const name = characters.slice(0, portNameLimit).join('').trim();
-    return { name, cut: true, note: `A port's name is kept to ${portNameLimit} characters: this one, ${characters.length} long, will be kept as “${name}”.` };
+    return { name, cut: true, note: t('components.portNameCut', { limit: String(portNameLimit), length: String(characters.length), name }) };
 }
 
 export function declareRootPort(document, { stateId, key = null, name = null, direction = null, componentName = null } = {}) {
     const next = clone(document);
     const owner = stateOwners(next).get(stateId);
-    if (!owner) throw new Error('A port must be a state of the project.');
-    if (direction !== null && direction !== '' && !portDirections.has(direction)) throw new Error(`A port's direction is in, out or both, not "${direction}".`);
+    if (!owner) throw new LocalizedError('components.portOfProject');
+    if (direction !== null && direction !== '' && !portDirections.has(direction)) throw new LocalizedError('components.portDirection', { direction: String(direction) });
     const component = next.component ?? (next.component = { name: componentName?.trim() || 'Model', ports: [] });
     component.ports = component.ports ?? [];
     let port;
     if (key !== null) {
         port = component.ports.find((item) => item.key === key);
-        if (!port) throw new Error(`No port ${key} in this project.`);
-        if (port.stateId !== stateId && component.ports.some((item) => item.stateId === stateId)) throw new Error('That state is already a port.');
+        if (!port) throw new LocalizedError('components.noPort', { key: String(key) });
+        if (port.stateId !== stateId && component.ports.some((item) => item.stateId === stateId)) throw new LocalizedError('components.alreadyPort');
         port.stateId = stateId;
     } else {
         port = component.ports.find((item) => item.stateId === stateId);
@@ -715,7 +716,7 @@ export function pruneRootPorts(document, { keepBlock = false } = {}) {
 // the project's own (ownership, its tuning, twin, scenarios, add-on data). The block is named `name` when given.
 const projectComponentKeys = ['format', 'version', 'metadata', 'requires', 'runConfigurations', 'activeRunConfigurationId', 'sharedParameters', 'nodes', 'edges', 'edgeGroups', 'subsystemDefinitions', 'subsystems', 'component'];
 export function projectComponentDocument(document, { name = null } = {}) {
-    if (!document?.component?.ports?.length) throw new Error('A model is kept as a component once it has ports.');
+    if (!document?.component?.ports?.length) throw new LocalizedError('components.needsPorts');
     const result = Object.fromEntries(projectComponentKeys.filter((key) => document[key] !== undefined).map((key) => [key, clone(document[key])]));
     if (name?.trim()) result.component.name = name.trim();
     const points = (result.nodes ?? []).filter((node) => node.subsystemId == null).map((node) => node.position ?? [0, 0, 0])
@@ -750,16 +751,16 @@ export function constantSignalNumber(value) {
 
 // Why a signal cannot be kept, or '' when it can.
 export function rootPortSignalProblem(signal) {
-    if (signal?.kind === 'constant') return constantSignalNumber(signal.value) === null ? 'A constant needs a number.' : '';
+    if (signal?.kind === 'constant') return constantSignalNumber(signal.value) === null ? t('components.signal.needsNumber') : '';
     if (signal?.kind === 'schedule') return scheduleError(signal);
-    return 'A signal is a constant or a schedule.';
+    return t('components.signal.kinds');
 }
 
 // A root port given a signal, or none (`null`: it stays at its start). Returns a new document.
 export function setRootPortSignal(document, key, signal) {
     const next = clone(document);
     const port = (next.component?.ports ?? []).find((item) => item.key === key);
-    if (!port) throw new Error(`No port ${key} in this project.`);
+    if (!port) throw new LocalizedError('components.noPort', { key: String(key) });
     if (signal === null) {
         delete port.signal;
         return next;
@@ -779,9 +780,9 @@ export function rootPortSignalUsable(port) {
     // said, never run as something else.
     const problem = port.signal ? rootPortSignalProblem(port.signal) : '';
     if (problem) return problem;
-    if (port.direction === 'out') return 'An out port offers its value outside: a signal is for an in port.';
-    if (port.kind !== 'update') return `${port.symbol} is a Rate: a signal sets a value, so it is for an in port on an Update.`;
-    if (port.reached) return `${port.symbol} is set inside the model already, so a signal would set it twice.`;
+    if (port.direction === 'out') return t('components.signal.outPort');
+    if (port.kind !== 'update') return t('components.signal.rate', { port: port.symbol });
+    if (port.reached) return t('components.signal.reached', { port: port.symbol });
     return '';
 }
 
@@ -874,7 +875,7 @@ export function exposeParameter(document, subsystemId, target) {
         const members = subsystemMembers(next, subsystemId);
         const parameter = [...members.edges.flatMap((edge) => edge.parameters ?? []), ...members.nodes.flatMap((node) => (node.sourceTerms ?? []).flatMap((term) => term.parameters ?? []))]
             .find((candidate) => candidate.id === target.parameterId);
-        if (!parameter) throw new Error('No such parameter inside this subsystem.');
+        if (!parameter) throw new LocalizedError('components.noParameter');
         sharedParameterId = target.newId ?? nextFreeId(next);
         next.sharedParameters = [...(next.sharedParameters ?? []), {
             id: sharedParameterId, name: parameter.name ?? parameter.symbol, symbol: parameter.symbol, value: Number(parameter.value) || 0,
@@ -883,7 +884,7 @@ export function exposeParameter(document, subsystemId, target) {
         parameter.sharedParameterId = sharedParameterId;
     }
     const shared = (next.sharedParameters ?? []).find((candidate) => candidate.id === sharedParameterId);
-    if (!shared) throw new Error('No such shared parameter.');
+    if (!shared) throw new LocalizedError('components.noShared');
     if (shared.subsystemId == null) shared.subsystemId = subsystemId;
     shared.exposed = true;
     syncDefinitions(next, { preferredSubsystemId: subsystemId });
@@ -1075,7 +1076,7 @@ export function linkConflicts(document, definitionId, nextDocument) {
 export function refreshDefinition(document, definitionId, nextDocument, { link = null, removeConflicts = false, allocateId = null } = {}) {
     let next = clone(document);
     const definition = next.subsystemDefinitions.find((item) => item.id === definitionId);
-    if (!definition) throw new Error('No such component in this project.');
+    if (!definition) throw new LocalizedError('components.noComponent');
     const removed = [];
     if (removeConflicts) {
         linkConflicts(next, definitionId, nextDocument).forEach((conflict) => {

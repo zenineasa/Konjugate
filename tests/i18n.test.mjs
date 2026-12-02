@@ -274,3 +274,21 @@ test('why a twin cannot replay, refit or take a change is said in the person\'s 
         setLanguage('en');
     }
 });
+
+test('why a port cannot be declared or its test signal is not used is said in the person\'s language', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const { declareRootPort, rootPortSignalUsable } = await import('../src/components.mjs');
+    const german = JSON.parse(await readFile(new URL('../src/locales/de.json', import.meta.url), 'utf8'));
+    let refused;
+    try { declareRootPort({ nodes: [], edges: [] }, { stateId: 7 }); } catch (error) { refused = error; }
+    assert.equal(refused.message, 'A port must be a state of the project.');
+    const ratePort = { symbol: 'T', direction: 'in', kind: 'rate', signal: { kind: 'constant', value: 1 } };
+    assert.equal(rootPortSignalUsable(ratePort), 'T is a Rate: a signal sets a value, so it is for an in port on an Update.');
+    try {
+        setLanguage('de', german);
+        assert.equal(localizedMessage(refused), 'Ein Anschluss muss ein Zustand des Projekts sein.');
+        assert.equal(rootPortSignalUsable(ratePort), 'T ist eine Änderungsrate: Ein Signal setzt einen Wert, also ist es für einen Eingang auf einer Aktualisierung.');
+    } finally {
+        setLanguage('en');
+    }
+});

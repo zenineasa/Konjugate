@@ -165,7 +165,7 @@ test('a provider that fails to start answers its failure to the first request, a
 test('a source that does not compile says why, and is compiled again when next asked for', async () => {
     compiles.length = 0;
     const source = 'does not compile\n';
-    await assert.rejects(ensureCppProvidersReady({}, documentWith(source)), /Failed to compile the C\+\+ relationship provider:\n<stdin>:1:1: error: unknown type name 'does'/);
+    await assert.rejects(ensureCppProvidersReady({}, documentWith(source)), /The C\+\+ program could not be compiled:\n<stdin>:1:1: error: unknown type name 'does'/);
     await assert.rejects(ensureCppProvidersReady({}, documentWith(source)));
     assert.equal(compiles.length, 2, 'A failure is not kept as an answer.');
 });

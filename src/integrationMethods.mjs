@@ -1,5 +1,6 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
+import { formatList, joinList, t } from './i18n.mjs';
 import { programSourceVersion } from './providerTemplate.mjs';
 
 // The integration methods a run can use (docs/proposals/integrators.md), named once for the Run dialog, the result's execution
@@ -263,16 +264,16 @@ export function withIntegrationMethod(configuration, method, stepsPerGlobalStep 
 // What a tolerance says wrong, in plain words, or null: a relative one is a fraction below 1, an absolute one in the state's own unit.
 export function toleranceProblem(tolerance) {
     const { relative, absolute } = { ...defaultTolerance, ...tolerance };
-    if (!Number.isFinite(relative) || !(relative > 0) || !(relative < 1)) return 'The relative tolerance must be a number greater than 0 and less than 1.';
-    if (!Number.isFinite(absolute) || !(absolute > 0)) return 'The absolute tolerance must be a number greater than 0.';
+    if (!Number.isFinite(relative) || !(relative > 0) || !(relative < 1)) return t('run.method.relativeTolerance');
+    if (!Number.isFinite(absolute) || !(absolute > 0)) return t('run.method.absoluteTolerance');
     return null;
 }
 
 // What a project document's method, steps per global step and tolerance say wrong, in plain words, or null.
 export function integrationMethodProblem(method, stepsPerGlobalStep, tolerance) {
-    if (!integrationMethod(method)) return `The method “${method}” is not one this version of Konjugate knows.`;
+    if (!integrationMethod(method)) return t('run.method.unknown', { method });
     if (!Number.isInteger(stepsPerGlobalStep) || stepsPerGlobalStep < 1 || stepsPerGlobalStep > 10000) {
-        return 'Steps per global step must be a whole number from 1 through 10,000.';
+        return t('run.method.steps');
     }
     if (integrationMethod(method).tolerance && tolerance !== undefined) return toleranceProblem(tolerance);
     return null;
@@ -331,6 +332,6 @@ export function stageParticipation(document) {
 
 // A short list of names: the first few, then how many more.
 export function nameList(names, shown = 4) {
-    if (names.length <= shown) return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names.join('');
-    return `${names.slice(0, shown).join(', ')} and ${names.length - shown} more`;
+    if (names.length <= shown) return formatList(names);
+    return t('engine.list.more', { items: joinList(names.slice(0, shown)), more: String(names.length - shown) });
 }

@@ -15,6 +15,7 @@
 // webEngineWorker.mjs) and the provider editor's "Validate" button
 // (webShims/providerEditor.mjs), so Pyodide itself only ever loads once per Worker/page.
 
+import { LocalizedError } from './i18n.mjs';
 import { pythonProgramLintFunction } from './pythonProgramLint.mjs';
 
 // The SDK as Pyodide needs it: version 1's package, and version 2's (konjugate.v2) beside it.
@@ -28,7 +29,7 @@ let sources = {
     indexURL: new URL('./node_modules/pyodide/', import.meta.url).href,
     async readSdkFile(fileName) {
         const response = await fetch(new URL(`./pythonProviderSdk/konjugate/${fileName}`, import.meta.url));
-        if (!response.ok) throw new Error(`Could not fetch the Python provider SDK file '${fileName}'.`);
+        if (!response.ok) throw new LocalizedError('web.program.sdkFile', { language: 'Python', file: fileName });
         return response.text();
     }
 };

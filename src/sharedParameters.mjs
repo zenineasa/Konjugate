@@ -1,5 +1,6 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
+import { LocalizedError } from './i18n.mjs';
 // Project-level shared parameters: a top-level `sharedParameters` array of parameter definitions
 // (id, name, symbol, value, unit, mode, optional control) that any relationship or source-term
 // parameter can link to through `sharedParameterId`. The engine resolves links itself, so a
@@ -35,7 +36,7 @@ export function resolveSharedParameters(document) {
     const bake = (parameter) => {
         if (parameter.sharedParameterId === undefined) return;
         const definition = shared.get(parameter.sharedParameterId);
-        if (!definition) throw new Error(`Parameter "${parameter.name ?? parameter.id}" links to a shared parameter that does not exist.`);
+        if (!definition) throw new LocalizedError('engine.issue.sharedParameterMissing.parameter', { parameter: parameter.name ?? parameter.id });
         delete parameter.sharedParameterId;
         parameter.value = definition.value;
         parameter.unit = definition.unit;
@@ -55,7 +56,7 @@ export function resolveSharedParameters(document) {
         for (const binding of node.implementation?.bindings ?? []) {
             if (binding.kind !== 'parameter' || binding.sharedParameterId === undefined) continue;
             const definition = shared.get(binding.sharedParameterId);
-            if (!definition) throw new Error(`Provider binding "${binding.key}" links to a shared parameter that does not exist.`);
+            if (!definition) throw new LocalizedError('engine.issue.sharedParameterMissing.binding', { key: binding.key });
             binding.parameter = { id: definition.id, name: definition.name, symbol: definition.symbol, sharedParameterId: definition.id };
             bake(binding.parameter);
         }

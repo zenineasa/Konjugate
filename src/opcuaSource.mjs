@@ -28,6 +28,7 @@ import {
     NodeClass, OPCUAClient, SecurityPolicy, TimestampsToReturn
 } from 'node-opcua-client';
 import { OPCUACertificateManager } from 'node-opcua-certificate-manager';
+import { t } from './i18n.mjs';
 
 const securityModes = {
     none: { securityMode: MessageSecurityMode.None, securityPolicy: SecurityPolicy.None },
@@ -37,7 +38,7 @@ const securityModes = {
 
 export class OpcUaUntrustedError extends Error {
     constructor(url) {
-        super(`The server at ${url} has a certificate this computer does not trust yet. Trust it only if you know this is your lab's server.`);
+        super(t('liveTwin.source.opcuaUntrusted', { url }));
         this.name = 'OpcUaUntrustedError';
         this.untrusted = true;
     }
@@ -45,7 +46,7 @@ export class OpcUaUntrustedError extends Error {
 
 function makeClient({ security = 'none', pkiFolder = null, trustServer = false, reconnect = true }) {
     const mode = securityModes[security];
-    if (!mode) throw new Error('OPC UA security is none, sign, or sign and encrypt.');
+    if (!mode) throw new Error('OPC UA security is none, sign, or sign and encrypt.'); // i18n-ignore: the settings offer only these; a fault in how the app calls this
     const certificateManager = pkiFolder ? new OPCUACertificateManager({ rootFolder: pkiFolder, automaticallyAcceptUnknownCertificate: trustServer }) : undefined;
     return OPCUAClient.create({
         applicationName: 'Konjugate', endpointMustExist: false, ...mode,
@@ -61,10 +62,10 @@ const untrusted = (error) => /BadCertificateUntrusted|untrusted|not trusted|BadS
 // Err = ()") says little.
 export function unreachableServer(url, error) {
     const message = String(error?.message ?? error);
-    if (/ECONNREFUSED|rejected by server|socket has been disconnected|ECONNRESET/i.test(message)) return `No OPC UA server is answering at ${url}. Is the server running, and is this its address and port (often 4840)?`;
-    if (/ENOTFOUND|EAI_AGAIN/i.test(message)) return `There is no computer at ${url} on this network. Check the server's address.`;
-    if (/timeout|timed out|ETIMEDOUT/i.test(message)) return `The server at ${url} did not answer in time. Is it reachable from this computer?`;
-    return `Could not connect to ${url}: ${message}`;
+    if (/ECONNREFUSED|rejected by server|socket has been disconnected|ECONNRESET/i.test(message)) return t('liveTwin.source.opcuaNotAnswering', { url });
+    if (/ENOTFOUND|EAI_AGAIN/i.test(message)) return t('liveTwin.source.opcuaNoComputer', { url });
+    if (/timeout|timed out|ETIMEDOUT/i.test(message)) return t('liveTwin.source.opcuaTimeout', { url });
+    return t('liveTwin.source.couldNotConnect', { url, reason: message });
 }
 
 async function open(url, options) {

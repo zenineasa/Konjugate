@@ -1,5 +1,6 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
+import { t } from './i18n.mjs';
 // The during-run monitor's first check fires again each time a state's growth starts over, so one ordinary transient (a joint moving off from
 // rest) can raise it dozens of times. The findings panel lists each state's findings of one kind once instead: how many there were, and
 // when the first and last came. `findings` is in the order the engine raised them; a group keeps the place of its first finding.
@@ -32,9 +33,9 @@ export function stabilityFindingsTitle(groups) {
 // Where a group's finding or findings fall: nothing for a finding with no time, one time for one, a span for several.
 // `format` turns a time into text.
 export function stabilityGroupWhen(group, format) {
-    if (!Number.isFinite(group.firstTime)) return group.count > 1 ? `${group.count} times across the run` : 'across the run';
-    if (group.count === 1) return `at ${format(group.firstTime)}`;
-    return `${group.count} times, from ${format(group.firstTime)} to ${format(group.lastTime)}`;
+    if (!Number.isFinite(group.firstTime)) return group.count > 1 ? t('results.stability.timesAcross', { count: group.count }) : t('results.stability.across');
+    if (group.count === 1) return t('results.stability.at', { time: format(group.firstTime) });
+    return t('results.stability.span', { count: group.count, from: format(group.firstTime), to: format(group.lastTime) });
 }
 
 // The monitor's first check is a cheap early warning (a state's change grew for several steps in a row), which an ordinary transient also

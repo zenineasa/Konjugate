@@ -4,15 +4,17 @@
 // body whose pose the node reports among its states (`<prefix>X`, `<prefix>Y`, `<prefix>Z` and a turn), as a mesh
 // `{ position, normal, index }` in metres in the body's own frame. Pure functions of their arguments.
 
+import { LocalizedError, t } from './i18n.mjs';
+
 export const partPrefixPattern = /^([a-z][A-Za-z0-9]*)?$/;
 
 // A mesh from a geometry's flat arrays, scaled to metres (`scale` is metres per file unit: 0.001 for millimetres).
 // Without an index, every three positions are a triangle; without normals, each triangle's own is used.
 export function meshFromArrays(position, normal, index, scale = 1) {
-    if (!position?.length || position.length % 3) throw new Error('The file contains no usable geometry.');
+    if (!position?.length || position.length % 3) throw new LocalizedError('cards.parts.noGeometry');
     const vertexCount = position.length / 3;
     const triangles = index?.length ? Array.from(index) : Array.from({ length: vertexCount }, (_, vertex) => vertex);
-    if (triangles.length % 3 || triangles.some((vertex) => vertex >= vertexCount)) throw new Error('The file\'s triangles are malformed.');
+    if (triangles.length % 3 || triangles.some((vertex) => vertex >= vertexCount)) throw new LocalizedError('cards.parts.badTriangles');
     const round = (value) => Math.round(value * 1e9) / 1e9;
     let normals = normal?.length === position.length ? Array.from(normal, round) : null;
     if (!normals) {
@@ -37,13 +39,13 @@ export function partProblems(parts, stateSymbols) {
         const errors = [];
         const notes = [];
         const prefix = part.prefix ?? '';
-        if (!partPrefixPattern.test(prefix)) errors.push(`"${prefix}" is not a valid prefix: start with a lowercase letter and use only letters and digits, or leave it empty.`);
-        else if (seen.has(prefix)) errors.push(`Two parts have the prefix "${prefix}".`);
+        if (!partPrefixPattern.test(prefix)) errors.push(t('cards.parts.badPrefix', { prefix }));
+        else if (seen.has(prefix)) errors.push(t('cards.parts.samePrefix', { prefix }));
         seen.add(prefix);
-        if (!part.mesh?.position?.length) errors.push('Choose a mesh file for this part.');
+        if (!part.mesh?.position?.length) errors.push(t('cards.parts.chooseMesh'));
         const name = (axis) => (prefix ? `${prefix}${axis}` : axis.toLowerCase());
         const missing = ['X', 'Y', 'Z'].map(name).filter((symbol) => !symbols.has(symbol));
-        if (!errors.length && missing.length) notes.push(`This node has no state ${missing.join(', ')}: a visualizer places the part at the origin along ${missing.length === 1 ? 'that axis' : 'those axes'}.`);
+        if (!errors.length && missing.length) notes.push(t('cards.parts.missingStates', { states: missing.join(', '), count: missing.length }));
         return { errors, notes };
     });
 }

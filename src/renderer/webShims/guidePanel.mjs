@@ -7,6 +7,7 @@
 import { convertLatexToMarkup } from 'mathlive';
 import { guideTutorialSection, renderGuideMarkdown } from '../../exampleGuide/markdownHtml.mjs';
 import { guideKindSuffix } from '../../exampleGuide/guideKind.mjs';
+import { t } from '../../i18n.mjs';
 
 let panel = null;
 
@@ -22,8 +23,9 @@ function guidePanel(startTutorial) {
     panel.className = 'guidePanel';
     panel.hidden = true;
     panel.setAttribute('aria-labelledby', 'guidePanelTitle');
-    panel.innerHTML = '<header><strong id="guidePanelTitle"></strong><button id="closeGuidePanel" type="button">Close guide</button></header>' +
+    panel.innerHTML = '<header><strong id="guidePanelTitle"></strong><button id="closeGuidePanel" type="button"></button></header>' +
         '<div id="guidePanelContent" class="guidePanelContent guideContent"></div>';
+    panel.querySelector('#closeGuidePanel').textContent = t('guide.close');
     panel.querySelector('#closeGuidePanel').addEventListener('click', closeGuidePanel);
     // Esc closes it while it is what the person is reading, as it closes the desktop's guide window.
     panel.addEventListener('keydown', (event) => {

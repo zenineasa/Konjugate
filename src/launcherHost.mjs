@@ -701,7 +701,7 @@ export function registerLauncherHandlers(deps) {
         const length = baselineRunTime(runTime, workspace.imported.document);
         const notify = (progress) => { if (state.launcherWindow && !state.launcherWindow.isDestroyed()) state.launcherWindow.webContents.send('launcherProgress', progress); };
         const baseline = await baselineOf(workspace, length, notify);
-        notify({ stage: 'done', message: 'Done' });
+        notify({ stage: 'done', message: t('launcher.progress.done') });
         return { runTime: length, branches: [{ id: 'baseline', label: 'Baseline', series: extractSeries(baseline.result.samples, workspace.imported.document, signals) }] };
     }));
 
@@ -721,7 +721,7 @@ export function registerLauncherHandlers(deps) {
         const interventions = applyOverrides(resolveInterventions(scenario, workspace.imported.parameterIndex, scenario.choose ? entity : null, supplied), workspace.imported.parameterIndex, overrides);
         const { document, contentText } = workspace.imported;
         const baseline = await baselineOf(workspace, scenario.runTime, notify);
-        notify({ stage: 'scenario', message: `Running “${scenario.name}”…` });
+        notify({ stage: 'scenario', message: t('launcher.progress.scenario', { scenario: scenario.name }) });
         const key = `${scenarioId}|${entity ?? ''}`;
         // A run that is not retained (one of many in a batch) is summarized and then released, so a batch does not keep a result file each.
         const previous = retain ? workspace.scenarios.get(key) : null;
@@ -737,7 +737,7 @@ export function registerLauncherHandlers(deps) {
             ]
         };
         if (!retain) await child.cleanup?.();
-        notify({ stage: 'done', message: 'Done' });
+        notify({ stage: 'done', message: t('launcher.progress.done') });
         return answer;
     }));
 

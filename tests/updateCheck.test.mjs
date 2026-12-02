@@ -19,7 +19,12 @@ import {
     shouldShowBadge,
     updateCommand
 } from '../src/updateCheck.mjs';
-import { allReleasesUrl, describeCheckedAt, describeUpdateStatus } from '../src/updatePanel.mjs';
+import { t } from '../src/i18n.mjs';
+import { allReleasesUrl, describeCheckedAt as describeCheckedAtSaying, describeUpdateStatus as describeUpdateStatusSaying } from '../src/updatePanel.mjs';
+
+// The Welcome window hands in its own t(); in English here.
+const describeUpdateStatus = (status) => describeUpdateStatusSaying(status, t);
+const describeCheckedAt = (checkedAt, now) => describeCheckedAtSaying(checkedAt, now, t);
 
 function release(tag, assetNames, url = `https://github.com/zenineasa/Konjugate/releases/tag/${tag}`) {
     return { tag_name: tag, html_url: url, assets: assetNames.map((name) => ({ name })) };

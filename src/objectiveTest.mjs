@@ -81,7 +81,7 @@ function fields(bytes) {
         else if (wire === 1) { out.push({ field, wire, value: view.getFloat64(at, true) }); at += 8; }
         else if (wire === 2) { const length = readVarint(); out.push({ field, wire, value: bytes.subarray(at, at + length) }); at += length; }
         else if (wire === 5) at += 4;
-        else throw new Error(`An answer the objective program sent cannot be read (wire type ${wire}).`);
+        else throw new Error(`An answer the objective program sent cannot be read (wire type ${wire}).`); // i18n-ignore: a fault in the program protocol's encoding, for whoever maintains its support files
     }
     return out;
 }

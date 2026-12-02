@@ -1,5 +1,6 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
+import { LocalizedError } from './i18n.mjs';
 export const graphFragmentFormat = 'konjugateGraphFragment';
 export const graphFragmentVersion = 1;
 
@@ -105,7 +106,7 @@ export function createGraphFragment(document, selectedNodeIds, { includeSharedPa
 // project, which the copy then links to instead of making its own.
 export function remapGraphFragment(fragment, firstId, positionOffset = [1, 0, 1], { nameSuffix = ' copy', reuse = new Map() } = {}) {
     if (!validateGraphFragment(fragment) || !Number.isSafeInteger(firstId) || firstId <= 0) {
-        throw new Error('The copied graph fragment is invalid.');
+        throw new LocalizedError('canvas.paste.invalid');
     }
     let nextId = firstId;
     const ids = new Map(fragmentEntityIds(fragment).filter((id) => !reuse.has(id)).map((id) => [id, nextId++]));

@@ -26,6 +26,7 @@
 // does not have.
 
 import { replayTargets } from './dataLogReplay.mjs';
+import { t } from './i18n.mjs';
 import { parseUnit, unitConversion } from './units.mjs';
 
 // Words that decorate a name without saying what it is (process value, measured, actual, value...).
@@ -181,7 +182,7 @@ function judge(signal, words, candidate) {
     const name = squash(signal.name);
     if (name && [candidate.symbol, candidate.label.split(' · ').pop(), candidate.label.replace(' · ', ''), candidate.label.replace(/^Shared · /, '')].some((form) => squash(form) === name)) {
         const conversion = signal.unit && candidate.unit ? unitConversion(signal.unit, candidate.unit) : null;
-        if (!conversion?.error || !(parseUnit(signal.unit) && parseUnit(candidate.unit))) return { score: 2, confidence: 0.97, reasons: ['the same name'], conversion: conversion?.error ? null : conversion };
+        if (!conversion?.error || !(parseUnit(signal.unit) && parseUnit(candidate.unit))) return { score: 2, confidence: 0.97, reasons: [t('twin.match.sameName')], conversion: conversion?.error ? null : conversion };
     }
     const reasons = [];
     let score = 0;
@@ -190,13 +191,13 @@ function judge(signal, words, candidate) {
     const { overlap, shared, shortened } = wordOverlap(words.words, candidate.words);
     score += 0.45 * overlap;
     weight += 0.45;
-    if (shared.length) reasons.push(`the name shares ${shared.join(', ')}`);
-    if (shortened.length) reasons.push(shortened.map(([short, long]) => `${short} for ${long}`).join(', '));
+    if (shared.length) reasons.push(t('twin.match.shares', { words: shared.join(', ') }));
+    if (shortened.length) reasons.push(shortened.map(([short, long]) => t('twin.match.shortFor', { short, long })).join(', '));
     // Its numbers: the same as the quantity's (line 1 for line 1), or not (line 1 is never line 3).
     if (words.numbers.length && candidate.numbers?.length) {
         if (words.numbers.some((number) => candidate.numbers.includes(number))) {
             score += 0.1;
-            reasons.push(`the same number, ${words.numbers.find((number) => candidate.numbers.includes(number))}`);
+            reasons.push(t('twin.match.sameNumber', { number: words.numbers.find((number) => candidate.numbers.includes(number)) }));
         } else {
             score -= 0.25;
         }
@@ -213,12 +214,12 @@ function judge(signal, words, candidate) {
         if (!found.error) {
             conversion = found;
             score += 0.25;
-            reasons.push(found.identity ? `both in ${candidate.unit}` : `${signal.unit} converts to ${candidate.unit}`);
+            reasons.push(found.identity ? t('twin.match.sameUnit', { unit: candidate.unit }) : t('twin.match.converts', { from: signal.unit, to: candidate.unit }));
         }
     } else if (candidateKind && namedKinds.length) {
         if (namedKinds.includes(candidateKind)) {
             score += 0.2;
-            reasons.push(`the name says ${words.quantities[0]}, as ${candidate.unit} is`);
+            reasons.push(t('twin.match.nameSays', { quantity: words.quantities[0], unit: candidate.unit }));
         } else if (!signalKind) {
             return null;
         }
@@ -229,7 +230,7 @@ function judge(signal, words, candidate) {
     if (candidateKind && namedKinds.length && signal.unit) {
         if (namedKinds.includes(candidateKind)) {
             score += 0.1;
-            if (words.instrument) reasons.push(`${words.instrument.quantity} instrument tag`);
+            if (words.instrument) reasons.push(t('twin.match.instrumentTag', { quantity: words.instrument.quantity }));
         }
         weight += 0.1;
     }
@@ -240,24 +241,24 @@ function judge(signal, words, candidate) {
         const near = Math.min(...signal.values.map((value) => Math.abs(value * (conversion?.scale ?? 1) + (conversion?.offset ?? 0) - candidate.initial))) / scale;
         if (near < 0.5) {
             score += 0.1;
-            reasons.push('its values are of the right size');
+            reasons.push(t('twin.match.rightSize'));
         } else if (near > 10) {
             score -= 0.15;
-            reasons.push('its values are far from the model\'s');
+            reasons.push(t('twin.match.farFrom'));
         }
         weight += 0.1;
     }
     // The role the source declares, when it agrees (one that disagrees was refused above).
     if (signal.role === candidate.role) {
         score += 0.1;
-        reasons.push(`declared ${signal.role === 'input' ? 'an input' : 'measured'} by the source`);
+        reasons.push(t(signal.role === 'input' ? 'twin.match.declaredInput' : 'twin.match.declaredMeasured'));
     }
     // Behaviour: an input steps, a measurement moves smoothly.
     const steps = signal.role ? null : stepsLikeAnInput(signal.values);
     if (steps !== null) {
         if ((steps && candidate.role === 'input') || (!steps && candidate.role === 'output')) {
             score += 0.1;
-            reasons.push(steps ? 'it steps, as an input does' : 'it moves smoothly, as a measurement does');
+            reasons.push(t(steps ? 'twin.match.steps' : 'twin.match.smooth'));
         } else {
             score -= 0.05;
         }
@@ -283,7 +284,7 @@ export function suggestMapping(signals, document, { memory = {}, floor = 0.35 } 
         const judged = candidates.flatMap((candidate) => {
             if (remembered && candidate === remembered) {
                 const conversion = memory[signal.name].conversion ?? (signal.unit && candidate.unit ? unitConversion(signal.unit, candidate.unit) : null);
-                return [{ candidate, score: 3, confidence: 0.99, reasons: ['matched to it before'], conversion: conversion?.error ? null : conversion }];
+                return [{ candidate, score: 3, confidence: 0.99, reasons: [t('twin.match.before')], conversion: conversion?.error ? null : conversion }];
             }
             const result = judge(signal, words, candidate);
             return result ? [{ candidate, ...result }] : [];
@@ -305,7 +306,7 @@ export function suggestMapping(signals, document, { memory = {}, floor = 0.35 } 
         return {
             signalId: signal.id, name: signal.name, unit: signal.unit ?? '',
             role: pick ? pick.candidate.role : null, target: pick ? target(pick.candidate) : null,
-            confidence: pick ? Number(pick.confidence.toFixed(2)) : 0, reasons: pick ? pick.reasons : ['nothing in the model looks like it'],
+            confidence: pick ? Number(pick.confidence.toFixed(2)) : 0, reasons: pick ? pick.reasons : [t('twin.match.nothing')],
             conversion: pick?.conversion && !pick.conversion.identity ? { scale: pick.conversion.scale, offset: pick.conversion.offset, from: pick.conversion.from, to: pick.conversion.to, note: pick.conversion.note ?? null } : null,
             alternatives: judged.filter((entry) => entry !== pick && entry.confidence >= floor / 2).slice(0, 3).map((entry) => ({ target: target(entry.candidate), confidence: Number(entry.confidence.toFixed(2)) }))
         };

@@ -232,9 +232,9 @@ function renderUpdatesSection() {
         return;
     }
     container.hidden = false;
-    const model = describeUpdateStatus(updateStatus);
+    const model = describeUpdateStatus(updateStatus, t);
     container.classList.toggle('updatesCompact', model.compact);
-    const checked = describeCheckedAt(updateStatus.checkedAt, Date.now());
+    const checked = describeCheckedAt(updateStatus.checkedAt, Date.now(), t);
     const checkButton = model.canCheck
         ? `<button type="button" class="updatesSecondary" data-check ${checkingForUpdate ? 'disabled' : ''}>${escapeHtml(checkingForUpdate ? t('welcome.updates.checking') : t('welcome.updates.check'))}</button>` : '';
     const links = model.links.map((link) => `<a href="${escapeHtml(link.url)}" data-update-link>${escapeHtml(link.label)}</a>`).join(' · ');

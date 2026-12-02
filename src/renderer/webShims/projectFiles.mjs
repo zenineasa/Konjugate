@@ -230,7 +230,7 @@ async function openExampleGuide(id) {
 async function openCausalInferenceInteractionHelp() {
     const response = await fetch(new URL('../../docs/causalInferenceInteractionHelp.md', import.meta.url));
     if (!response.ok) throw new LocalizedError('webEdition.project.causalHelpMissing');
-    showGuidePanel({ title: 'Causal inference', markdown: await response.text(), kind: 'help' }, { startTutorial: startTutorialInPage });
+    showGuidePanel({ title: t('toolstrip.causalInferenceButton'), markdown: await response.text(), kind: 'help' }, { startTutorial: startTutorialInPage });
 }
 
 async function exportResultsCsv(suggestedFilename, csv) {

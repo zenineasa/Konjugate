@@ -3,6 +3,8 @@
 // What a launcher may be given as files, beyond the text it reads (binary inputs and files it keeps), shared by the desktop (launcherHost.mjs)
 // and the web edition (webLauncherBridge.mjs). No Node, no DOM: a name or a path is cut at its last separator here.
 
+import { formatList, LocalizedError } from './i18n.mjs';
+
 const fileBaseName = (path) => String(path).split(/[\\/]/).at(-1);
 
 // A binary input (a file role declared `binary`): one large file the importer reads as bytes and turns into text
@@ -15,10 +17,10 @@ export const maximumBinaryTotalBytes = 2 * 1024 * 1024 * 1024;
 // limit together. Returns them as pending inputs. Throws a message naming the file, or the total, that is too large.
 export function binaryChoice(chosen, role) {
     for (const { path, size } of chosen) {
-        if (size > maximumBinaryInputBytes) throw new Error(`${fileBaseName(path)} is larger than the ${maximumBinaryInputBytes / 1024 / 1024} MB limit.`);
+        if (size > maximumBinaryInputBytes) throw new LocalizedError('launcher.file.tooLarge', { file: fileBaseName(path), size: maximumBinaryInputBytes / 1024 / 1024 });
     }
     const total = chosen.reduce((sum, item) => sum + item.size, 0);
-    if (total > maximumBinaryTotalBytes) throw new Error(`These files come to ${Math.round(total / 1024 / 1024).toLocaleString('en')} MB, more than the ${maximumBinaryTotalBytes / 1024 / 1024} MB they may come to together.`);
+    if (total > maximumBinaryTotalBytes) throw new LocalizedError('launcher.file.tooLargeTogether', { total: Math.round(total / 1024 / 1024), size: maximumBinaryTotalBytes / 1024 / 1024 });
     return chosen.map(({ path, size }) => ({ role, name: fileBaseName(path), path, binary: true, bytes: size, sample: false }));
 }
 // The kinds of file a window asks to keep, named by their endings (["osm.pbf"]): checked, the open dialog's filter (which
@@ -31,11 +33,11 @@ export function storedFileKinds(accept) {
         throw new Error('A window names the files it keeps as up to 8 endings, such as ["osm.pbf"].'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
     }
     const endings = accept.map((ending) => `.${ending.toLowerCase()}`);
-    const named = endings.length === 1 ? endings[0] : `${endings.slice(0, -1).join(', ')} or ${endings.at(-1)}`;
+    const named = endings.length === 1 ? endings[0] : `${endings.slice(0, -1).join(', ')} or ${endings.at(-1)}`; // i18n-ignore: the open dialog's filter name, the endings themselves
     return {
         filters: [{ name: named, extensions: [...new Set(accept.map((ending) => ending.split('.').at(-1).toLowerCase()))] }],
         check(path) {
-            if (!endings.some((ending) => fileBaseName(path).toLowerCase().endsWith(ending))) throw new Error(`${fileBaseName(path)} was not kept: only ${named} files are kept here.`);
+            if (!endings.some((ending) => fileBaseName(path).toLowerCase().endsWith(ending))) throw new LocalizedError('launcher.file.wrongKind', { file: fileBaseName(path), kinds: formatList(endings, 'disjunction') });
         }
     };
 }

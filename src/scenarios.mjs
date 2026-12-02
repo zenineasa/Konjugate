@@ -1,5 +1,6 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
+import { t } from './i18n.mjs';
 // Scenarios tried in a live twin's sandbox (docs/proposals/digitalTwinConnections.md, "Detaching to try things"), kept with the
 // project as `scenarios` (docs/projectSchema.md) without the person choosing a place: a sandbox in which something was done becomes
 // a draft scenario when the person goes back to live, and a list in the card keeps, renames or deletes them. Like the tuning setup
@@ -54,9 +55,9 @@ export function describeTried(tried, inputs = {}) {
         const name = inputs[signal]?.name || signal;
         const unit = inputs[signal]?.unit ? ` ${inputs[signal].unit}` : '';
         const value = (number) => Number(Number(number).toPrecision(4));
-        if (steps.length <= 3) return `${name} ${steps.map((step) => `${value(step.value)}${unit} at ${dataClock(step.time)}`).join(', ')}`;
+        if (steps.length <= 3) return t('twin.tried.few', { name, values: steps.map((step) => t('twin.tried.at', { value: `${value(step.value)}${unit}`, time: dataClock(step.time) })).join(', ') });
         const values = steps.map((step) => step.value);
-        return `${name}, ${steps.length} changes between ${value(Math.min(...values))} and ${value(Math.max(...values))}${unit} from ${dataClock(steps[0].time)} to ${dataClock(steps.at(-1).time)}`;
+        return t('twin.tried.many', { name, count: steps.length, low: value(Math.min(...values)), high: `${value(Math.max(...values))}${unit}`, from: dataClock(steps[0].time), to: dataClock(steps.at(-1).time) });
     }).join('; ');
 }
 
@@ -64,7 +65,7 @@ export function describeTried(tried, inputs = {}) {
 export function draftScenario({ id, now = new Date(), logFileName = '', startedAt, ranFor, settings, tried, document, inputs = {} }) {
     if (!tried?.length) return null;
     return normalizeScenarios([{
-        id, name: `Tried from ${dataClock(startedAt)}: ${describeTried(tried, inputs)}`,
+        id, name: t('twin.tried.name', { from: dataClock(startedAt), tried: describeTried(tried, inputs) }),
         createdAt: now.toISOString(), logFileName, startedAt, ranFor, settings, tried, modelFingerprint: modelFingerprint(document)
     }])[0];
 }

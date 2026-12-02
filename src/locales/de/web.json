@@ -6,6 +6,8 @@
     "web.banner.missing": "Hier rechnet „Ausführen“ alles am Stück (ohne Fortschritt und ohne Eingreifen während der Rechnung); programmierbare C++-Anbieter, FMU-Import und -Export sowie KI-gestütztes Erstellen gibt es hier noch nicht. ",
     "web.banner.trial": "Dies ist eine kostenlose, schlanke Testversion von Konjugate, die in Ihrem Browser läuft. ",
     "web.banner.trialShort": "Kostenlose Browser-Testversion. ",
+    "web.program.compileFailed": "Das C++-Programm konnte nicht kompiliert werden:\n{output}",
+    "web.program.sdkFile": "Die Hilfsdatei ''{file}'' für {language}-Programme konnte nicht geladen werden.",
     "webEdition.assistant.installTools": "Das Installieren von Werkzeugen braucht die Desktop-App.",
     "webEdition.assistant.notYet": "KI-gestütztes Erstellen ist in der Web-Ausgabe noch nicht verfügbar.",
     "webEdition.assistant.signIn": "Die Anmeldung bei einem Anbieter braucht die Desktop-App.",

@@ -56,5 +56,7 @@
     "webEdition.code.memoryCppDesktop": "In the web edition. In the code editor window.",
     "webEdition.code.memoryDesktop": "In the web edition. In the code editor window.",
     "webEdition.code.superseded": "In the web edition. In the code editor window. Why a program was not put back into the model: a later Apply replaced it.",
-    "webEdition.code.notListening": "In the web edition. In the code editor window. The page with the model is not answering the code editor."
+    "webEdition.code.notListening": "In the web edition. In the code editor window. The page with the model is not answering the code editor.",
+    "web.program.sdkFile": "In the web edition, when a C++ or Python program is run or tested: why it could not start. {language} is C++ or Python.",
+    "web.program.compileFailed": "In the web edition, when a C++ or Python program is run or tested: why it could not start. {output} is the compiler's own messages, in English."
 }

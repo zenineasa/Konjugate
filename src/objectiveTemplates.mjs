@@ -1,5 +1,6 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
+import { t } from './i18n.mjs';
 // Starter programs for a tuning objective written as a program (docs/proposals/tuningEditorsAndPrograms.md, step 5): each reads the
 // keys it is given, so it runs as soon as those keys are bound. The objective the search makes small (or large, when maximising)
 // is what `objective` returns; `report` adds further numbers by name.
@@ -107,11 +108,11 @@ export function objectiveTemplate(id, language) {
 export function programBindingsProblem(bindings) {
     const keys = new Set();
     for (const [index, binding] of bindings.entries()) {
-        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(binding.key ?? '')) return `Binding ${index + 1} needs a key: letters, digits and underscores.`;
-        if (keys.has(binding.key)) return `The key "${binding.key}" is used twice.`;
+        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(binding.key ?? '')) return t('tuning.program.binding.needsKey', { number: index + 1 });
+        if (keys.has(binding.key)) return t('tuning.program.binding.keyTwice', { key: binding.key });
         keys.add(binding.key);
         const bound = binding.kind === 'measured' ? Boolean(binding.column) : Number.isSafeInteger(binding.id) && binding.id > 0;
-        if (!bound) return `"${binding.key}" is not bound to anything yet.`;
+        if (!bound) return t('tuning.program.binding.unbound', { key: binding.key });
     }
     return '';
 }

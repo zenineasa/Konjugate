@@ -7,6 +7,7 @@
 // relationship a toolbox wrote stays as it was until the user edits it. Pure functions of their arguments.
 
 import { latexForBinding, mathJsonToLatex, reconcileEquationBindings, validateEquationLatex } from './equationModel.mjs';
+import { t } from './i18n.mjs';
 import { renameNames } from './latexReader.mjs';
 
 export const definitionSymbolPattern = /^[a-z][A-Za-z0-9]*$/;
@@ -60,11 +61,11 @@ export function checkSeveralEquations(equationModel, candidates, sourceNode, tar
     const definitions = (equationModel.definitions ?? []).map((definition) => {
         const errors = [];
         if (!definitionSymbolPattern.test(definition.symbol ?? '')) {
-            errors.push(`"${definition.symbol ?? ''}" is not a valid name: start with a lowercase letter and use only letters and digits.`);
+            errors.push(t('cards.equation.badName', { name: definition.symbol ?? '' }));
         } else if (candidateSymbols.has(definition.symbol)) {
-            errors.push(`"${definition.symbol}" is already the name of a state, a parameter or time here; choose another.`);
+            errors.push(t('cards.equation.nameTaken', { name: definition.symbol }));
         } else if (definitionSymbols.includes(definition.symbol)) {
-            errors.push(`"${definition.symbol}" is defined twice.`);
+            errors.push(t('cards.equation.definedTwice', { name: definition.symbol }));
         }
         const readable = [...candidates, ...definitionSymbols.map((symbol) => ({ symbol }))];
         const { latex, validation } = readItem(definition, readable);
@@ -78,8 +79,8 @@ export function checkSeveralEquations(equationModel, candidates, sourceNode, tar
         const errors = [];
         const node = output.role === 'source' ? sourceNode : targetNode;
         const state = node?.states.find((candidate) => candidate.id === output.stateId);
-        if (!state) errors.push('Choose the state this equation sets.');
-        else if (seen.has(`${output.role}:${output.stateId}`)) errors.push(`${output.role}.${state.symbol} is set by another equation of this relationship.`);
+        if (!state) errors.push(t('cards.equation.chooseState'));
+        else if (seen.has(`${output.role}:${output.stateId}`)) errors.push(t('cards.equation.setTwice', { state: `${output.role}.${state.symbol}` }));
         seen.add(`${output.role}:${output.stateId}`);
         const { latex, validation } = readItem(output, readable);
         errors.push(...validation.errors);

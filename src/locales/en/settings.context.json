@@ -29,5 +29,16 @@
     "settings.assistant.status.noModels": "Under the form for setting up an assistant's provider, in Settings › Assistant.",
     "settings.assistant.pasteKeyFrom": "Settings › Assistant, above the field for an API key. {providers} are the providers' names, joined with \"or\".",
     "settings.localModels.wontFit": "Settings › Assistant, local models: after a model file's size, when this computer has too little memory for it.",
-    "settings.assistant.noModelChosen": "Settings › Assistant, a model on another computer: after its address, when no model is chosen for it."
+    "settings.assistant.noModelChosen": "Settings › Assistant, a model on another computer: after its address, when no model is chosen for it.",
+    "settings.pushService.keys.unreadable": "In Settings › Push service, where a person makes keys for the rigs and scripts that send readings to a twin.",
+    "settings.pushService.keys.needsName": "In Settings › Push service, where a person makes keys for the rigs and scripts that send readings to a twin.",
+    "settings.pushService.keys.needsSignal": "In Settings › Push service, where a person makes keys for the rigs and scripts that send readings to a twin.",
+    "settings.pushService.keys.badSignal": "In Settings › Push service, where a person makes keys for the rigs and scripts that send readings to a twin.",
+    "settings.pushService.keys.nameTaken": "In Settings › Push service, where a person makes keys for the rigs and scripts that send readings to a twin.",
+    "settings.pushService.keys.noSuchKey": "In Settings › Push service, where a person makes keys for the rigs and scripts that send readings to a twin.",
+    "settings.pushService.start.needsTls": "In Settings › Push service: why it cannot start listening.",
+    "settings.pushService.start.grpcPort": "In Settings › Push service: why it cannot start listening. {reason} is the operating system's words.",
+    "settings.pushService.certificate.notCertificate": "In Settings › Push service: why a certificate and key chosen for encrypted connections cannot be used. PEM is the file format.",
+    "settings.pushService.certificate.notKey": "In Settings › Push service: why a certificate and key chosen for encrypted connections cannot be used. PEM is the file format.",
+    "settings.pushService.certificate.mismatch": "In Settings › Push service: why a certificate and key chosen for encrypted connections cannot be used. PEM is the file format."
 }

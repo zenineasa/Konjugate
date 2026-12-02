@@ -13,6 +13,7 @@
 // when it arrives. A payload that is none of these is skipped, and counted.
 
 import mqtt from 'mqtt';
+import { t } from './i18n.mjs';
 
 const qualities = ['good', 'uncertain', 'bad'];
 
@@ -47,10 +48,10 @@ export function unreachableBroker(url, error) {
     const causes = [error, ...(error?.errors ?? [])];
     const code = causes.map((cause) => cause?.code).find(Boolean) ?? '';
     const message = causes.map((cause) => cause?.message).filter(Boolean).join('; ');
-    if (code === 'ECONNREFUSED' || error?.name === 'AggregateError') return `No MQTT broker is answering at ${url}. Is the broker running, and is this its address and port?`;
-    if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return `There is no computer called ${(() => { try { return new URL(url).hostname; } catch { return url; } })()} on this network. Check the broker's address.`;
-    if (code === 'ETIMEDOUT' || /timeout|timed out/i.test(message)) return `The broker at ${url} did not answer in time. Is it reachable from this computer?`;
-    return `Could not connect to ${url}: ${message || String(error)}`;
+    if (code === 'ECONNREFUSED' || error?.name === 'AggregateError') return t('liveTwin.source.mqttNotAnswering', { url });
+    if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return t('liveTwin.source.mqttNoComputer', { host: (() => { try { return new URL(url).hostname; } catch { return url; } })() });
+    if (code === 'ETIMEDOUT' || /timeout|timed out/i.test(message)) return t('liveTwin.source.mqttTimeout', { url });
+    return t('liveTwin.source.couldNotConnect', { url, reason: message || String(error) });
 }
 
 export async function listenToBroker(url, { seconds = 3, filter = '#', options = {}, connect = mqtt.connectAsync } = {}) {

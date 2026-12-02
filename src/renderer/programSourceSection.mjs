@@ -24,7 +24,7 @@ export class ProgramSummaryView {
     // bindsInPorts: the program's inputs are bound in the code editor's Ports, which a link under its reads line opens.
     constructor({ container, openId = '', openClass = '', bindsInPorts = false }) {
         container.classList.add('programSummary');
-        container.innerHTML = `
+        container.innerHTML = /* i18n-ignore: every word in it comes from t() */ `
             <div class="equationHeading programSummaryHeading"><h3>${escapeHtml(t('cards.node.program'))}</h3><button class="programStatus" type="button" hidden></button></div>
             <p class="programIdentity" hidden></p>
             <p class="programBindingsLine programReads" hidden><span class="programLineLabel">${escapeHtml(t('cards.program.reads'))}</span><span class="programLineItems"></span></p>

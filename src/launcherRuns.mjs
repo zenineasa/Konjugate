@@ -5,7 +5,7 @@
 // (launcherHost.mjs) and the web edition's (webLauncherBridge.mjs) both use them, so a run is asked for and answered the same way in each;
 // only the engine that does the run differs.
 
-import { LocalizedError } from './i18n.mjs';
+import { LocalizedError, t } from './i18n.mjs';
 
 export const maximumSuppliedSamples = 5000;
 // A run length the window chooses is limited by engine steps, not by time: models count time in whatever
@@ -18,7 +18,7 @@ const maximumRunSteps = 500000;
 // fork time; throws a message a user can act on.
 export function checkForkTime(forkAt, runTime) {
     if (!(Number.isFinite(forkAt) && forkAt >= 0 && forkAt < runTime)) {
-        throw new Error(`The scenario must start at or after 0 and before the end of the run (${runTime}).`);
+        throw new LocalizedError('launcher.scenario.forkTime', { runTime });
     }
     return forkAt;
 }
@@ -29,7 +29,7 @@ export function checkRunLength(runTime, forkAt, globalTimeStep) {
     const step = Number.isFinite(globalTimeStep) && globalTimeStep > 0 ? globalTimeStep : 1;
     const maximum = maximumRunSteps * step;
     if (!(Number.isFinite(runTime) && runTime > forkAt && runTime <= maximum)) {
-        throw new Error(`The run length must be more than ${forkAt} and at most ${maximum} (${maximumRunSteps.toLocaleString('en')} steps of ${step}).`);
+        throw new LocalizedError('launcher.scenario.runLength', { forkAt, maximum, steps: maximumRunSteps, step });
     }
     return runTime;
 }
@@ -46,11 +46,11 @@ export function resolveInterventions(scenario, parameterIndex, chosenEntity, sup
             // or else the data shared by every supplied intervention.
             const source = supplied?.byParameter?.[intervention.parameter] ?? supplied;
             const entities = source?.entities ?? [];
-            if (!entities.length) throw new Error(`The scenario "${scenario.name}" needs the window to supply data${supplied?.byParameter ? ` for "${intervention.parameter}"` : ''}.`);
+            if (!entities.length) throw new Error(`The scenario "${scenario.name}" needs the window to supply data${supplied?.byParameter ? ` for "${intervention.parameter}"` : ''}.`); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
             for (const entity of entities) {
                 const entry = entries.find((candidate) => candidate.entity === entity);
-                if (!entry) throw new Error(`The scenario "${scenario.name}" changes "${intervention.parameter}", which this model does not have for ${entity}.`);
-                if (!entry.live) throw new Error(`"${entry.name}" cannot be changed during a run.`);
+                if (!entry) throw new LocalizedError('launcher.scenario.noParameterFor', { scenario: scenario.name, parameter: intervention.parameter, entity });
+                if (!entry.live) throw new LocalizedError('launcher.scenario.notLive', { parameter: entry.name });
                 const clamp = (value) => Math.min(Math.max(value, entry.minimum ?? -Infinity), entry.maximum ?? Infinity);
                 // A value outside the parameter's range is held to it, and the change says so, so the window can tell its
                 // user rather than run something other than what it supplied without a word.
@@ -61,7 +61,7 @@ export function resolveInterventions(scenario, parameterIndex, chosenEntity, sup
                 if (intervention.samples) {
                     const samples = source.samples?.[entity];
                     if (!Array.isArray(samples) || samples.length < 2 || samples.length > maximumSuppliedSamples || !samples.every((pair) => Array.isArray(pair) && Number.isFinite(pair[0]) && Number.isFinite(pair[1]))) {
-                        throw new Error(`The data supplied for ${entity} must be at least two, and at most ${maximumSuppliedSamples}, pairs of time and value.`);
+                        throw new LocalizedError('launcher.scenario.suppliedSamples', { entity, maximum: maximumSuppliedSamples });
                     }
                     resolved.push({
                         sharedParameterId: entry.sharedParameterId, name: entry.name, parameter: intervention.parameter, entity,
@@ -83,7 +83,7 @@ export function resolveInterventions(scenario, parameterIndex, chosenEntity, sup
                 : new LocalizedError('launcher.scenario.noParameter', { scenario: scenario.name, parameter: intervention.parameter });
         }
         for (const entry of matching) {
-            if (!entry.live) throw new Error(`"${entry.name}" cannot be changed during a run.`);
+            if (!entry.live) throw new LocalizedError('launcher.scenario.notLive', { parameter: entry.name });
             const value = Number.isFinite(intervention.value) ? intervention.value : intervention.fractionOfMaximum * entry.maximum;
             resolved.push({
                 sharedParameterId: entry.sharedParameterId, name: entry.name, parameter: intervention.parameter,
@@ -104,15 +104,15 @@ export function applyOverrides(resolved, parameterIndex, overrides) {
     if (!overrides || !Object.keys(overrides).length) return resolved;
     const result = [...resolved];
     for (const [parameter, byEntity] of Object.entries(overrides)) {
-        if (!byEntity || typeof byEntity !== 'object') throw new Error(`The changes for "${parameter}" must name the entities they apply to.`);
+        if (!byEntity || typeof byEntity !== 'object') throw new Error(`The changes for "${parameter}" must name the entities they apply to.`); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
         for (const [entityName, change] of Object.entries(byEntity)) {
             const entry = parameterIndex.find((candidate) => candidate.key === parameter && (entityName === '*' ? candidate.scope === 'global' : candidate.entity === entityName));
-            if (!entry) throw new Error(`This model has no "${parameter}" for ${entityName === '*' ? 'the whole model' : entityName}.`);
-            if (!entry.live) throw new Error(`"${entry.name}" cannot be changed during a run.`);
+            if (!entry) throw new LocalizedError(entityName === '*' ? 'launcher.scenario.noParameterWhole' : 'launcher.scenario.noParameterEntity', { parameter, entity: entityName });
+            if (!entry.live) throw new LocalizedError('launcher.scenario.notLive', { parameter: entry.name });
             const at = result.findIndex((candidate) => candidate.sharedParameterId === entry.sharedParameterId);
             if (change === null) { if (at >= 0) result.splice(at, 1); continue; }
             const { value, at: delay = 0, duration = 0 } = change ?? {};
-            if (![value, delay, duration].every(Number.isFinite) || delay < 0 || duration < 0) throw new Error(`The change to ${entry.name} needs a finite value, and a start and duration of zero or more.`);
+            if (![value, delay, duration].every(Number.isFinite) || delay < 0 || duration < 0) throw new LocalizedError('launcher.scenario.changeValues', { parameter: entry.name });
             const replacement = {
                 sharedParameterId: entry.sharedParameterId, name: entry.name, parameter, entity: entry.entity ?? null,
                 value: Math.min(Math.max(value, entry.minimum ?? -Infinity), entry.maximum ?? Infinity), at: delay, duration, baseValue: entry.value ?? 0
@@ -168,7 +168,7 @@ export async function ensureBaseline(workspace, runTime, notify, run) {
         ...(configuration.tolerance !== undefined ? { tolerance: configuration.tolerance } : {}),
         ...(configuration.jacobian !== undefined ? { jacobian: configuration.jacobian } : {})
     };
-    notify({ stage: 'baseline', message: 'Running the baseline…' });
+    notify({ stage: 'baseline', message: t('launcher.progress.baseline') });
     const entry = { runTime, promise: null };
     entry.promise = (async () => {
         const result = await run(contentText, config);
@@ -184,7 +184,7 @@ export async function ensureBaseline(workspace, runTime, notify, run) {
 export function baselineRunTime(runTime, document) {
     const configuration = document.runConfigurations?.[0];
     const length = runTime ?? configuration?.targetTime;
-    if (length === undefined || length === null) throw new Error('Say how long to run: the model has no run length of its own.');
+    if (length === undefined || length === null) throw new LocalizedError('launcher.scenario.noRunLength');
     return checkRunLength(length, 0, configuration?.globalTimeStep);
 }
 

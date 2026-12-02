@@ -247,14 +247,14 @@ export function withoutKinds(nodes, edges) {
         // docs/proposals/rootPorts.md): written as a state nothing changes, its numbers are the same.
         const holdsUpdate = (node.states ?? []).some((state) => kinds.get(Number(state.id))?.kind === 'update' && (reaching.get(Number(state.id)) ?? []).length > 0);
         if (holdsUpdate && node.updates !== 'settle') {
-            return { reason: `Node "${nodeName(node)}" works its updates out once per step` };
+            return { reason: t('ratesAndUpdates.cannotDrop.once', { node: nodeName(node) }) };
         }
         for (const term of node.sourceTerms ?? []) {
             const stateId = sourceTermStateId(node, term);
             if (kinds.get(Number(stateId))?.kind !== 'update') continue;
             term.setsValue = true;
             const reads = (term.expressionModel?.bindings ?? []).some((binding) => binding.kind === 'state' && Number(binding.stateId) === Number(stateId));
-            if (reads) return { reason: `State "${stateName.get(Number(stateId))}" reads itself` };
+            if (reads) return { reason: t('ratesAndUpdates.cannotDrop.readsItself', { state: stateName.get(Number(stateId)) }) };
         }
         for (const state of node.states ?? []) delete state.kind;
         delete node.updates;
@@ -265,7 +265,7 @@ export function withoutKinds(nodes, edges) {
         const single = terms.find((term) => term.type === 'relationship' && term.outputIndex === undefined);
         if (single) {
             const edge = edges.find((candidate) => candidate.id === single.edgeId);
-            return { reason: `Relationship "${edgeName(edge)}" sets the value of "${stateName.get(stateId)}" with a single equation` };
+            return { reason: t('ratesAndUpdates.cannotDrop.single', { relationship: edgeName(edge), state: stateName.get(stateId) }) };
         }
     }
     return { nodes: copies, edges };

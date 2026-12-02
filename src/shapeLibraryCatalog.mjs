@@ -1,5 +1,6 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
+import { LocalizedError } from './i18n.mjs';
 // Shared between src/main.mjs's shapeLibraryManifest() (reads assets/shapes/manifest.json via
 // node:fs) and src/renderer/webShims/misc.mjs's own shapeLibraryManifest() (reads the same file
 // via fetch() -- a genuinely different I/O mechanism the read itself can't share) -- both need
@@ -28,7 +29,7 @@ export function uploadedShapeFormat(fileName) {
 // a shape of that name is already kept. `taken(name)` says whether one is.
 export function uploadedShapeFileName(fileName, taken = () => false) {
     const format = uploadedShapeFormat(fileName);
-    if (!format) throw new Error('Only STL, STEP, or STP files can be saved to the shape library.');
+    if (!format) throw new LocalizedError('library.shapes.wrongFormat');
     const base = String(fileName).split(/[\\/]/).pop();
     const stem = base.slice(0, -(format.length + 1)).replace(/[^a-zA-Z0-9 _-]/g, '').trim() || 'shape';
     let candidate = `${stem}.${format}`;

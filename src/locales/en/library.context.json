@@ -72,5 +72,6 @@
     "library.error.onlySelectionOrSubsystem": "Why a template cannot be saved to or changed in the library, in the status bar.",
     "library.bundle.selectFirst": "Why a bundle from the component library (several relationships placed at once between nodes) was not placed, under the library and in the status bar. {labels} are the roles of the nodes it needs; {name} is the bundle's name.",
     "library.bundle.noState": "Why a bundle from the component library (several relationships placed at once between nodes) was not placed, under the library and in the status bar. {state} is a state's symbol.",
-    "library.bundle.unresolved": "Why a bundle from the component library (several relationships placed at once between nodes) was not placed, under the library and in the status bar."
+    "library.bundle.unresolved": "Why a bundle from the component library (several relationships placed at once between nodes) was not placed, under the library and in the status bar.",
+    "library.shapes.wrongFormat": "When a file is added to the shape library."
 }

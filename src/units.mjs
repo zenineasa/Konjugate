@@ -1,5 +1,6 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
+import { t } from './i18n.mjs';
 // A catalogue of the units engineering signals and models are written in (docs/proposals/controlRoom.md, "Units, converted and
 // proposed"): it reads what people write (`degC`, `°C`, `deg C`, `W/(m·K)`, `m3/h`, `kPa`, `L/min`) into a dimension and a scale onto
 // SI, so that two units can be said to measure the same kind of thing, and the conversion between them proposed as the scale and
@@ -211,7 +212,7 @@ const normalize = (text) => String(text ?? '').trim()
 export function parseUnit(text) {
     const written = normalize(text);
     // A bare C is degrees Celsius in an instrument's unit field far more often than a coulomb.
-    if (written === 'C') return { text: written, dimensions: dims({ K: 1 }), scale: 1, offset: 273.15, kind: 'temperature', note: 'C read as degrees Celsius' };
+    if (written === 'C') return { text: written, dimensions: dims({ K: 1 }), scale: 1, offset: 273.15, kind: 'temperature', note: t('units.note.celsius') };
     const whole = units.get(written);
     if (whole) return { text: written, dimensions: whole.dimensions, scale: whole.scale, offset: whole.absoluteOffset, kind: quantityName(whole.dimensions), note: null };
     const tokens = tokenize(written);
@@ -234,9 +235,10 @@ const tidy = (value) => (Math.abs(value - Math.round(value)) < 1e-12 * Math.max(
 export function unitConversion(from, to) {
     const source = typeof from === 'string' ? parseUnit(from) : from;
     const target = typeof to === 'string' ? parseUnit(to) : to;
-    if (!source) return { error: `"${from}" is not a unit Konjugate knows.` };
-    if (!target) return { error: `"${to}" is not a unit Konjugate knows.` };
-    const article = (kind) => (kind === 'dimensionless' ? 'a pure number' : /^[aeiou]/i.test(kind) ? `an ${kind}` : `a ${kind}`);
+    if (!source) return { error: t('units.unknown', { unit: from }) };
+    if (!target) return { error: t('units.unknown', { unit: to }) };
+    // Each kind with its article, as the sentence below needs it ("a temperature", "an angle"; "eine Temperatur", "ein Druck").
+    const article = (kind) => t(`units.kind.${kind.replace(/ (\w)/g, (match, letter) => letter.toUpperCase())}`);
     // An angular speed and a frequency differ only by an angle: one revolution is taken as one cycle (rpm to Hz is a sixtieth). An
     // angle and a pure number (a model's angle without a unit) differ only by an angle too: the number is taken as radians.
     const angle = base.indexOf('rad');
@@ -245,7 +247,12 @@ export function unitConversion(from, to) {
         && Math.abs(source.dimensions[angle] - target.dimensions[angle]) === 1;
     const asCycles = onlyAngle && source.dimensions[time] < 0;
     if (!sameDimension(source, target) && !onlyAngle) {
-        return { error: `${source.text || 'a pure number'} is ${source.kind ? article(source.kind) : 'another kind of quantity'}, and ${target.text || 'a pure number'} ${target.kind ? article(target.kind) : 'another kind'}: one cannot be turned into the other.` };
+        return {
+            error: t('units.cannotConvert', {
+                from: source.text || t('units.kind.dimensionless'), fromKind: source.kind ? article(source.kind) : t('units.kind.other'),
+                to: target.text || t('units.kind.dimensionless'), toKind: target.kind ? article(target.kind) : t('units.kind.otherShort')
+            })
+        };
     }
     // SI value = written × scale + offset, on each side; so to = (from × fromScale + fromOffset − toOffset) / toScale.
     const cycle = asCycles ? (source.dimensions[angle] > target.dimensions[angle] ? 1 / (2 * Math.PI) : 2 * Math.PI) : 1;
@@ -253,13 +260,13 @@ export function unitConversion(from, to) {
     const offset = (source.offset - target.offset) / target.scale;
     return {
         scale: tidy(scale), offset: tidy(offset), from: source.text, to: target.text, kind: source.kind, identity: tidy(scale) === 1 && tidy(offset) === 0,
-        ...(onlyAngle ? { note: asCycles ? 'one revolution taken as one cycle' : 'a pure number taken as radians' } : {})
+        ...(onlyAngle ? { note: asCycles ? t('units.note.cycles') : t('units.note.radians') } : {})
     };
 }
 
 // A raw signal's range onto the quantity's: { low, high } of each (a transmitter's 4 and 20 mA, onto the 0 and 150 °C they stand for).
 export function rangeConversion(raw, scaled) {
-    if (![raw?.low, raw?.high, scaled?.low, scaled?.high].every(Number.isFinite) || raw.high === raw.low) return { error: 'A range needs a low and a high, and two different raw ends.' };
+    if (![raw?.low, raw?.high, scaled?.low, scaled?.high].every(Number.isFinite) || raw.high === raw.low) return { error: t('units.range') };
     const scale = (scaled.high - scaled.low) / (raw.high - raw.low);
     return { scale, offset: scaled.low - raw.low * scale };
 }

@@ -33,6 +33,7 @@
             "about": "The cards of nodes, relationships and components, and their ports.",
             "prefixes": [
                 "cards",
+                "units",
                 "cardEdit",
                 "ports",
                 "components",

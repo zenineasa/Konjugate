@@ -659,7 +659,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
             item.dataset.port = port.key;
             const head = document.createElement('div');
             head.className = 'portHead';
-            head.append(Object.assign(document.createElement('span'), { className: 'portTag', textContent: 'KEY' }),
+            head.append(Object.assign(document.createElement('span'), { className: 'portTag', textContent: 'KEY' }), // i18n-ignore: a tag beside IN and OUT, written as in code, not a word
                 Object.assign(document.createElement('span'), { className: 'portKey', textContent: port.key }),
                 Object.assign(document.createElement('span'), { className: 'portUnit', textContent: port.kindWord }));
             const detail = document.createElement('div');

@@ -16,6 +16,7 @@
 // closed with 1001, a gRPC call ended UNAVAILABLE, an HTTP request answered 503), and resolves once all have gone.
 
 import { once } from 'node:events';
+import { LocalizedError } from './i18n.mjs';
 import { createServer } from 'node:http';
 import { createServer as createSecureServer } from 'node:https';
 import { fileURLToPath } from 'node:url';
@@ -86,7 +87,7 @@ export class PushService {
     // Answers the status.
     async start({ host = '127.0.0.1', port = defaultPushPort, grpcPort = port === 0 ? 0 : port + 1, tls = null } = {}) {
         if (this.#listening) throw new Error('The push service is already listening.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
-        if (!isLoopback(host) && !tls) throw new Error('The push service listens on the network only encrypted: a key sent in the clear could be read by anyone on it.');
+        if (!isLoopback(host) && !tls) throw new LocalizedError('settings.pushService.start.needsTls');
         this.#stopping = false;
         const handle = (request, response) => { this.#handleHttp(request, response).catch(() => response.destroy()); };
         const httpServer = tls ? createSecureServer({ cert: tls.certificate, key: tls.key }, handle) : createServer(handle);
@@ -126,7 +127,7 @@ export class PushService {
             });
         } catch (error) {
             await new Promise((resolve) => httpServer.close(resolve));
-            throw new Error(`The gRPC port ${grpcPort} could not be used: ${error.message}`);
+            throw new LocalizedError('settings.pushService.start.grpcPort', { port: grpcPort, reason: error.message });
         }
         this.#httpServer = httpServer;
         this.#webSocketServer = webSocketServer;

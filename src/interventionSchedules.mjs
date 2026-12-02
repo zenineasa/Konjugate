@@ -1,5 +1,6 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
+import { LocalizedError, t } from './i18n.mjs';
 // A forked run's parameter changes, written into the model instead of sent to the engine (docs/proposals/webEditionPackages.md, stage 5).
 // The desktop starts the fork paused and sends each change as a live command (launcherHost.mjs, runScenarioBranches). A web page can send
 // commands only when it is cross-origin isolated, which the default web build is not; but the engine also follows a shared parameter's
@@ -82,7 +83,7 @@ export function scheduleForChanges(parameter, changes, forkTime) {
         }
         samples.push([time, valueAt(time)]);
     }
-    if (!samples.every(([time, value]) => Number.isFinite(time) && Number.isFinite(value))) throw new Error(`The changes to ${parameter.name ?? 'a parameter'} do not give it finite values.`);
+    if (!samples.every(([time, value]) => Number.isFinite(time) && Number.isFinite(value))) throw new LocalizedError('run.repeat.notFinite', { parameter: parameter.name ?? t('run.repeat.aParameter') });
     return { interpolation: 'linear', samples };
 }
 
@@ -94,7 +95,7 @@ export function scheduleForChanges(parameter, changes, forkTime) {
 export function recordAsCommands(interventions) {
     const changes = interventions ?? [];
     if (changes.some((change) => change.kind === 'restart')) {
-        throw new Error('This run was continued after it stopped, so it cannot be repeated from its record; repeat a run that went from start to end in one go.');
+        throw new LocalizedError('run.repeat.continued');
     }
     return changes.flatMap((change) => {
         if (change.kind === 'value') return [{ type: 'setParameterValue', parameterId: change.parameterId, value: change.value, applyAt: change.time }];
@@ -113,7 +114,7 @@ export function applyInterventionSchedules(document, interventions, forkTime) {
     const byParameter = Map.groupBy(interventions, (change) => change.sharedParameterId);
     for (const [id, changes] of byParameter) {
         const parameter = (copy.sharedParameters ?? []).find((candidate) => candidate.id === id);
-        if (!parameter) throw new Error(`${changes[0].name ?? 'A parameter'} is not a shared parameter of this model, so the web edition cannot change it during a run.`);
+        if (!parameter) throw new LocalizedError('run.repeat.notShared', { parameter: changes[0].name ?? t('run.repeat.parameterUnnamed') });
         parameter.schedule = scheduleForChanges(parameter, changes, forkTime);
         // A parameter that follows a schedule cannot also be a fitting target (modelValidator.cpp); a run has no use for the bounds.
         delete parameter.tuning;

@@ -89,5 +89,10 @@
     "engine.process.exited": "Why a run, a check or a build stopped when the engine (the program that runs the simulation) gave no reason of its own. {code} is its exit code.",
     "engineUnavailable.webSimulation": "In the web edition, when its engine (the simulation program, written in C++) could not be started.",
     "engine.web.notDownloaded": "In the web edition, while the page loads its engine (a large file the browser downloads). {reason} is the browser's words.",
-    "engine.web.incomplete": "In the web edition, while the page loads its engine (a large file the browser downloads)."
+    "engine.web.incomplete": "In the web edition, while the page loads its engine (a large file the browser downloads).",
+    "engine.programWarning.onRelationship": "A warning in the model's checks about a node's or a relationship's C++ or Python program. Where the program is, as {where} in engine.programWarning.inputUnbound.",
+    "engine.programWarning.onNode": "A warning in the model's checks about a node's or a relationship's C++ or Python program. Where the program is, as {where} in engine.programWarning.inputUnbound.",
+    "engine.programWarning.onTerm": "A warning in the model's checks about a node's or a relationship's C++ or Python program. Where the program is, as {where} in engine.programWarning.inputUnbound. A term is a source term of the node's own part.",
+    "engine.programWarning.inputUnbound": "A warning in the model's checks about a node's or a relationship's C++ or Python program. {language} is C++ or Python; {where} is engine.programWarning.onNode or one like it; {port} is the input's key as written in the program.",
+    "engine.programWarning.sharedCheckpoint": "A warning in the model's checks about a node's or a relationship's C++ or Python program. {nodes} is a list of node names; {language} is C++ or Python."
 }

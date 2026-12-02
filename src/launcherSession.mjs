@@ -4,6 +4,8 @@
 // edition (webLauncherBridge.mjs). No Node, no DOM. `hashText` is how a missing hash of an input's text is made; the desktop gives it the
 // synchronous SHA-256 of node:crypto and the web edition, whose WebCrypto is asynchronous, fills the hashes in before it calls.
 
+import { LocalizedError } from './i18n.mjs';
+
 const maximumSessionWindowBytes = 2 * 1024 * 1024;
 const maximumSessionInputBytes = 64 * 1024 * 1024;
 
@@ -20,7 +22,7 @@ export function buildSessionEntry({ addon, window, inputs, savedAt = new Date().
         ...(source ? { source } : {})
     }));
     if (kept.reduce((total, input) => total + (input.text?.length ?? 0), 0) > maximumSessionInputBytes) {
-        throw new Error(`The data this session was built from is larger than the ${maximumSessionInputBytes / 1024 / 1024} MB a project keeps.`);
+        throw new LocalizedError('launcher.session.tooLarge', { size: maximumSessionInputBytes / 1024 / 1024 });
     }
     return { version: 1, addonVersion: addon.version, savedAt, window: JSON.parse(windowText), inputs: kept };
 }

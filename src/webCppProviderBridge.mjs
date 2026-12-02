@@ -1,5 +1,6 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
+import { LocalizedError } from './i18n.mjs';
 // Compiles a C++ relationship provider's inline source (paired with a WASI-exports build of
 // engine/src/providerWorker.cpp -- see that file's own __wasi__-gated section) via @wasmer/sdk's
 // in-browser clang, then instantiates the result directly with WebAssembly.instantiate() and
@@ -58,7 +59,7 @@ let sources = {
         ]);
         const files = {};
         for (const [index, [, mountPath]] of sdkFiles.entries()) {
-            if (!responses[index].ok) throw new Error(`Could not fetch the C++ provider SDK file '${sdkFiles[index][0]}'.`);
+            if (!responses[index].ok) throw new LocalizedError('web.program.sdkFile', { language: 'C++', file: sdkFiles[index][0] });
             files[mountPath] = await responses[index].text();
         }
         const wasmer = await Wasmer.create();
@@ -106,7 +107,7 @@ async function compileProvider(source) {
         await proc.stdin.close();
         const output = await proc.wait({ check: false });
         if (output.exitCode !== 0) {
-            throw new Error(`Failed to compile the C++ relationship provider:\n${output.stderr.text()}`);
+            throw new LocalizedError('web.program.compileFailed', { output: output.stderr.text() });
         }
         return WebAssembly.compile(output.stdout.bytes);
     })();

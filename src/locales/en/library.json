@@ -89,6 +89,7 @@
     "library.section.slash": "A section name cannot contain \"/\".",
     "library.section.spaces": "Every section name must be text without leading or trailing spaces.",
     "library.section.topLevel": "The top level cannot be moved.",
+    "library.shapes.wrongFormat": "Only STL, STEP, or STP files can be saved to the shape library.",
     "library.type.all": "All",
     "library.type.assemblies": "Assemblies",
     "library.type.bundles": "Bundles",

@@ -89,6 +89,7 @@
     "library.section.slash": "Ein Abschnittsname darf kein „/“ enthalten.",
     "library.section.spaces": "Jeder Abschnittsname muss Text ohne Leerzeichen am Anfang oder Ende sein.",
     "library.section.topLevel": "Die oberste Ebene kann nicht verschoben werden.",
+    "library.shapes.wrongFormat": "Nur STL-, STEP- oder STP-Dateien können in der Formenbibliothek gespeichert werden.",
     "library.type.all": "Alle",
     "library.type.assemblies": "Baugruppen",
     "library.type.bundles": "Bündel",

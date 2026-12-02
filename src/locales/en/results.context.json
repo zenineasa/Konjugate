@@ -18,5 +18,9 @@
     "results.finding.sawtooth": "What a check after a run found in a state, in the list of findings.",
     "results.finding.growth": "What a check after a run found in a state, in the list of findings.",
     "results.playbackRate.fit": "The playback speed of results suggested so that the whole run plays in a sensible time; {rate} is the speed.",
-    "results.transportToggleMore": "The button that unfolds the results controls on a narrow screen; read out by a screen reader."
+    "results.transportToggleMore": "The button that unfolds the results controls on a narrow screen; read out by a screen reader.",
+    "results.stability.timesAcross": "In a run's findings about stability: when a group of alike findings happened. Times are already written with their unit. {count} is 2 or more.",
+    "results.stability.across": "In a run's findings about stability: when a group of alike findings happened. Times are already written with their unit.",
+    "results.stability.at": "In a run's findings about stability: when a group of alike findings happened. Times are already written with their unit.",
+    "results.stability.span": "In a run's findings about stability: when a group of alike findings happened. Times are already written with their unit. {count} is 2 or more."
 }

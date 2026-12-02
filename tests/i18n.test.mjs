@@ -581,3 +581,33 @@ test('why the engine stopped, an FMU cannot be built or does not step evenly, a 
         setLanguage('en');
     }
 });
+
+test('why units cannot be converted, when updates were checked, a program\'s bindings and the stability findings\' times, in the person\'s language', async () => {
+    const { unitConversion } = await import('../src/units.mjs');
+    const { nameList } = await import('../src/integrationMethods.mjs');
+    const { describeCheckedAt, describeUpdateStatus } = await import('../src/updatePanel.mjs');
+    const { stabilityGroupWhen } = await import('../src/stabilityFindingGroups.mjs');
+    const { programBindingsProblem } = await import('../src/objectiveTemplates.mjs');
+    const { messages: german } = await loadCatalog('de');
+    const now = Date.now();
+    const available = { source: 'other', running: '1.1.8', state: 'available', latest: { version: '2.0.0', url: 'https://example.org' }, skipped: false, lastAttemptFailed: false, error: null };
+    assert.equal(unitConversion('kPa', 'degC').error, 'kPa is a pressure, and degC a temperature: one cannot be turned into the other.');
+    assert.equal(unitConversion('m', 'rad').error, 'm is a length, and rad an angle: one cannot be turned into the other.');
+    assert.equal(nameList(['a', 'b', 'c', 'd', 'e', 'f'], 4), 'a, b, c, d and 2 more');
+    assert.equal(describeCheckedAt(now - 5 * 60_000, now, t), 'Checked 5 minutes ago.');
+    assert.equal(describeUpdateStatus(available, t).headline, 'Konjugate 2.0.0 is available.');
+    assert.equal(stabilityGroupWhen({ count: 2, firstTime: 1, lastTime: 2 }, (time) => `${time} s`), '2 times, from 1 s to 2 s');
+    try {
+        setLanguage('de', german);
+        assert.equal(unitConversion('kPa', 'degC').error, 'kPa ist ein Druck und degC eine Temperatur: Das eine lässt sich nicht in das andere umrechnen.');
+        assert.equal(unitConversion('m', 'rad').error, 'm ist eine Länge und rad ein Winkel: Das eine lässt sich nicht in das andere umrechnen.');
+        assert.equal(nameList(['a', 'b', 'c', 'd', 'e', 'f'], 4), 'a, b, c, d und 2 weitere');
+        assert.equal(nameList(['a', 'b', 'c']), 'a, b und c');
+        assert.equal(describeCheckedAt(now - 5 * 60_000, now, t), 'Vor 5 Minuten geprüft.');
+        assert.equal(describeUpdateStatus(available, t).headline, 'Konjugate 2.0.0 ist verfügbar.');
+        assert.equal(stabilityGroupWhen({ count: 2, firstTime: 1, lastTime: 2 }, (time) => `${time} s`), '2-mal, von 1 s bis 2 s');
+        assert.equal(programBindingsProblem([{ key: 'simulated', kind: 'state', id: null }]), '„simulated“ ist noch mit nichts verknüpft.');
+    } finally {
+        setLanguage('en');
+    }
+});

@@ -16,6 +16,7 @@
 // file, so a script trusts this certificate rather than turning checking off.
 
 import { webcrypto, randomBytes, X509Certificate, createPrivateKey } from 'node:crypto';
+import { LocalizedError } from './i18n.mjs';
 import { readFile, writeFile, mkdir, rename, chmod } from 'node:fs/promises';
 import { hostname, networkInterfaces } from 'node:os';
 import { isIPv6 } from 'node:net';
@@ -136,14 +137,14 @@ export async function readOwnCertificate(certificatePath, keyPath) {
     try {
         described = describeCertificate(certificate);
     } catch {
-        throw new Error(`${certificatePath} is not a certificate in PEM form.`);
+        throw new LocalizedError('settings.pushService.certificate.notCertificate', { file: certificatePath });
     }
     try {
         createPrivateKey(key);
     } catch {
-        throw new Error(`${keyPath} is not a private key in PEM form.`);
+        throw new LocalizedError('settings.pushService.certificate.notKey', { file: keyPath });
     }
-    if (!new X509Certificate(certificate).checkPrivateKey(createPrivateKey(key))) throw new Error('That key is not the certificate\'s own.');
+    if (!new X509Certificate(certificate).checkPrivateKey(createPrivateKey(key))) throw new LocalizedError('settings.pushService.certificate.mismatch');
     createSecureContext({ cert: certificate, key });
     return { certificate, key, path: certificatePath, ...described, made: false, own: true };
 }

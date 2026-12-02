@@ -52,5 +52,6 @@
     "toolstrip.multiSelect.off": "In the status bar, on a touch screen, when the Multi-select button is pressed.",
     "canvas.waypoints.editing": "In the status bar while a relationship's waypoints are being moved.",
     "canvas.clipboard.copied": "In the status bar after Copy.",
-    "canvas.clipboard.pasted": "In the status bar after Paste."
+    "canvas.clipboard.pasted": "In the status bar after Paste.",
+    "canvas.paste.invalid": "In the status bar, when something pasted onto the canvas, or placed from the library, cannot be."
 }

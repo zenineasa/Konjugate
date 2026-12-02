@@ -15,6 +15,7 @@ import { ensurePushCertificate, networkAddresses, readOwnCertificate } from './p
 import { PushKeyStore } from './pushKeyStore.mjs';
 import { defaultPushPort } from './pushService.mjs';
 import { PushHub } from './pushSource.mjs';
+import { LocalizedError, localizedMessage } from './i18n.mjs';
 
 const processModule = fileURLToPath(new URL('./pushServiceProcess.mjs', import.meta.url));
 const stoppedReason = 'Konjugate stopped listening';
@@ -158,11 +159,12 @@ export class PushServiceHost {
             this.#note(message.line);
             this.#changed();
         } else if (message.type === 'failed') {
-            this.#failure = message.message;
+            const failure = message.key ? new LocalizedError(message.key, message.values) : new Error(message.message);
+            this.#failure = localizedMessage(failure);
             if (this.#pending) {
                 // Forgotten at once, so another start can follow straight away; its exit, when it comes, changes nothing.
                 if (this.#child === child) this.#child = null;
-                this.#pending.reject(new Error(message.message));
+                this.#pending.reject(failure);
                 this.#pending = null;
                 child.kill();
             }

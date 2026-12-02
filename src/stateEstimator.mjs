@@ -1,5 +1,6 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
+import { LocalizedError } from './i18n.mjs';
 // The mathematics of the live twin's estimator (docs/proposals/stateEstimator.md): a stochastic ensemble Kalman filter. An
 // ensemble is an array of members, each an array of state values in one fixed order. Everything here is plain numbers, with the
 // randomness drawn from a seeded generator, so the same readings and seed give the same estimates to the bit; running the model
@@ -62,7 +63,7 @@ function solve(matrix, rhs) {
     for (let column = 0; column < size; column += 1) {
         let pivot = column;
         for (let row = column + 1; row < size; row += 1) if (Math.abs(a[row][column]) > Math.abs(a[pivot][column])) pivot = row;
-        if (!(Math.abs(a[pivot][column]) > 0)) throw new Error('The readings and the ensemble give no information to weigh: is every estimated reading\'s noise zero?');
+        if (!(Math.abs(a[pivot][column]) > 0)) throw new LocalizedError('twin.estimator.noInformation');
         [a[column], a[pivot]] = [a[pivot], a[column]];
         for (let row = 0; row < size; row += 1) {
             if (row === column) continue;

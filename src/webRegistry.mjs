@@ -4,12 +4,19 @@
 // (src/webRegistryMirror.mjs). Nothing here uses Node or the page, only `fetch` and WebCrypto passed in, so the rules are the same under
 // test as in a browser. The page's window.extensions answers Discover, install and update checks from these.
 
+import { englishText, messagePart } from './i18n.mjs';
 import { registryImagePathPatternForWeb, registryScreenshotPathPatternForWeb } from './webRegistryPaths.mjs';
 import { isNewerPackageVersion } from './versionCompare.mjs';
 
 export class WebRegistryError extends Error {
+    // `message`: the words, or messagePart(key, values), which .message holds in English and localizedMessage shows translated.
     constructor(message, code) {
-        super(message);
+        const part = typeof message === 'object' && typeof message?.messageKey === 'string';
+        super(part ? englishText(message.messageKey, message.values) : message);
+        if (part) {
+            this.key = message.messageKey;
+            this.values = message.values ?? {};
+        }
         this.name = 'WebRegistryError';
         this.code = code;
     }
@@ -22,7 +29,7 @@ const hex = (bytes) => [...bytes].map((byte) => byte.toString(16).padStart(2, '0
 export async function fetchMirrorIndex({ fetchImpl = fetch, base }) {
     const response = await fetchImpl(new URL('index.json', base));
     if (response.status === 404) return { registry: { prefixes: {} }, mirror: {}, stale: false };
-    if (!response.ok) throw new WebRegistryError(`Could not read the registry (HTTP ${response.status}).`, 'FETCH_FAILED');
+    if (!response.ok) throw new WebRegistryError(messagePart('webAddons.registry.unreadable', { status: response.status }), 'FETCH_FAILED');
     const data = await response.json();
     if (data?.format !== 'konjugate-web-registry' || typeof data.prefixes !== 'object' || data.prefixes === null) throw new WebRegistryError('The registry is not in a format this version can read.', 'INVALID_REGISTRY_FORMAT'); // i18n-ignore: the registry's own format check: a broken registry, not something a person can act on
     return { registry: { prefixes: data.prefixes }, mirror: data.mirror ?? {}, stale: false };
@@ -32,15 +39,15 @@ export async function fetchMirrorIndex({ fetchImpl = fetch, base }) {
 // [{ declared, bytes }] in the order the entry lists them. Throws WebRegistryError when the entry was not mirrored or a file is not as recorded.
 export async function fetchMirroredPackages(prefix, index, { fetchImpl = fetch, base, subtle = globalThis.crypto?.subtle }) {
     const mirrored = index.mirror?.[prefix]?.packages;
-    if (!mirrored?.length) throw new WebRegistryError('This package is not available from the web edition\'s registry yet. Install it from a file instead.', 'NOT_MIRRORED');
+    if (!mirrored?.length) throw new WebRegistryError(messagePart('webAddons.registry.notMirrored'), 'NOT_MIRRORED');
     const results = [];
     for (const declared of mirrored) {
         if (/(^|\/)\.\.(\/|$)|^\/|:/.test(declared.file)) throw new WebRegistryError('The registry names a file outside itself.', 'INVALID_REGISTRY_FORMAT'); // i18n-ignore: the registry's own format check: a broken registry, not something a person can act on
         const response = await fetchImpl(new URL(declared.file, base));
-        if (!response.ok) throw new WebRegistryError(`Could not download ${declared.packageId} (HTTP ${response.status}).`, 'DOWNLOAD_FAILED');
+        if (!response.ok) throw new WebRegistryError(messagePart('webAddons.registry.downloadFailed', { package: declared.packageId, status: response.status }), 'DOWNLOAD_FAILED');
         const bytes = new Uint8Array(await response.arrayBuffer());
         if (bytes.length !== declared.bytes || (subtle && hex(new Uint8Array(await subtle.digest('SHA-256', bytes))) !== declared.sha256)) {
-            throw new WebRegistryError(`${declared.packageId} was not downloaded intact. Try again.`, 'DOWNLOAD_CORRUPT');
+            throw new WebRegistryError(messagePart('webAddons.registry.corrupt', { package: declared.packageId }), 'DOWNLOAD_CORRUPT');
         }
         results.push({ declared, bytes });
     }

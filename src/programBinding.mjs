@@ -4,6 +4,7 @@
 // program's implementation.bindings, the same entries the card's binding rows wrote before it (so a file is the same whichever wrote it),
 // and the choices it offers for a port, those whose unit converts to the port's first. Pure, for the project window and a unit test.
 
+import { t } from './i18n.mjs';
 import { inputPortConversion } from './programPortUnits.mjs';
 
 // A relationship's binding to one of its ends' states or one of its parameters, by key (as the relationship card's rows wrote it).
@@ -42,7 +43,7 @@ export function portBindingChoices(portUnit, candidates) {
     const choices = (candidates ?? []).map((candidate, index) => {
         const conversion = inputPortConversion(candidate.unit ?? '', portUnit ?? '');
         return conversion.error
-            ? { ...candidate, index, compatible: false, note: `Cannot be bound: ${conversion.error}` }
+            ? { ...candidate, index, compatible: false, note: t('programPortUnits.cannotBind', { reason: conversion.error }) }
             : { ...candidate, index, compatible: true, note: conversion.text ?? '' };
     });
     return [...choices.filter((choice) => choice.compatible), ...choices.filter((choice) => !choice.compatible)].map(({ index, ...choice }) => choice);

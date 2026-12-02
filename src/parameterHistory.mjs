@@ -13,6 +13,7 @@
 // tests/engine/parameterHistory.mjs compares this with a real run, so the two cannot drift apart unnoticed.
 
 import { waveformValue } from './parameterSchedule.mjs';
+import { t } from './i18n.mjs';
 
 // The value a schedule gives at `time`, as evaluateParameterSchedule does.
 export function scheduleValue(schedule, time) {
@@ -68,21 +69,23 @@ export function parameterValueAt(interventions, parameterId, ownValue, time) {
 // A one-line account of a change, for a tooltip or a list: "set to 3", "ramp to 4 over 0.2 s", "sine around 3, ±1.5 at 8 Hz for 2.5 s".
 export function describeIntervention(change, unit = '') {
     const shown = (number) => `${Number(Number(number).toPrecision(4))}${unit ? ` ${unit}` : ''}`;
-    if (change.kind === 'restart') return 'Run continued: controls back to the model’s values';
-    if (change.kind === 'value') return `Set to ${shown(change.value)}`;
-    const length = (seconds) => (seconds > 0 ? ` for ${Number(Number(seconds).toPrecision(4))} s` : '');
+    const short = (number) => Number(Number(number).toPrecision(4));
+    if (change.kind === 'restart') return t('run.history.restart');
+    if (change.kind === 'value') return t('run.history.set', { value: shown(change.value) });
+    // A length is said only where there is one.
+    const length = (seconds) => (seconds > 0 ? short(seconds) : 'none');
     switch (change.mode) {
-    case 'step': return `Step to ${shown(change.targetValue)}`;
-    case 'ramp': return `Ramp from ${shown(change.baseValue)} to ${shown(change.targetValue)} over ${Number(Number(change.duration).toPrecision(4))} s`;
-    case 'pulse': return `Pulse to ${shown(change.targetValue)}, back to ${shown(change.baseValue)}, for ${Number(Number(change.duration).toPrecision(4))} s`;
-    case 'piecewise': return `Follows ${change.samples?.length ?? 0} points`;
+    case 'step': return t('run.history.step', { value: shown(change.targetValue) });
+    case 'ramp': return t('run.history.ramp', { from: shown(change.baseValue), to: shown(change.targetValue), seconds: short(change.duration) });
+    case 'pulse': return t('run.history.pulse', { to: shown(change.targetValue), back: shown(change.baseValue), seconds: short(change.duration) });
+    case 'piecewise': return t('run.history.piecewise', { count: change.samples?.length ?? 0 });
     case 'waveform': {
         const { shape, amplitude, frequency, seed } = change.waveform;
         return shape === 'noise'
-            ? `Noise around ${shown(change.baseValue)}, ±${Number(Number(amplitude).toPrecision(4))}, ${Number(Number(frequency).toPrecision(4))} draws per second, seed ${seed}${length(change.duration)}`
-            : `${shape[0].toUpperCase()}${shape.slice(1)} around ${shown(change.baseValue)}, ±${Number(Number(amplitude).toPrecision(4))} at ${Number(Number(frequency).toPrecision(4))} Hz${length(change.duration)}`;
+            ? t('run.history.noise', { around: shown(change.baseValue), amplitude: short(amplitude), rate: short(frequency), seed, seconds: length(change.duration) })
+            : t('run.history.wave', { shape, around: shown(change.baseValue), amplitude: short(amplitude), frequency: short(frequency), seconds: length(change.duration) });
     }
-    default: return 'Changed';
+    default: return t('run.history.changed');
     }
 }
 

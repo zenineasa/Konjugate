@@ -55,6 +55,6 @@ port.on('message', async ({ data: message }) => {
         }
     } catch (error) {
         // The host ends this process once it has heard why it could not start.
-        post({ type: 'failed', message: error.message });
+        post({ type: 'failed', message: error.message, ...(error.key ? { key: error.key, values: error.values } : {}) });
     }
 });

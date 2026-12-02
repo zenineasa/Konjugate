@@ -11,6 +11,7 @@
 // last used is the service's to know, and is kept in memory and reported in its status, not written here.
 
 import { createHash, randomBytes } from 'node:crypto';
+import { LocalizedError } from './i18n.mjs';
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -65,7 +66,7 @@ export class PushKeyStore {
 
     static #parse(text) {
         const parsed = JSON.parse(text);
-        if (parsed?.version !== 1 || !Array.isArray(parsed.keys)) throw new Error('The push service\'s key file is not one this version of Konjugate reads.');
+        if (parsed?.version !== 1 || !Array.isArray(parsed.keys)) throw new LocalizedError('settings.pushService.keys.unreadable');
         return parsed.keys.map((record) => Object.freeze({ ...record, signals: Object.freeze([...record.signals]) }));
     }
 
@@ -103,13 +104,13 @@ export class PushKeyStore {
     // Makes a key for `name`, allowed to send `signals`; answers { key, record }, the key itself shown this once.
     async add(name, signals) {
         const cleanName = String(name ?? '').trim();
-        if (!cleanName) throw new Error('A key needs a name: the rig or script that will use it.');
+        if (!cleanName) throw new LocalizedError('settings.pushService.keys.needsName');
         const cleanSignals = [...new Set((signals ?? []).map((signal) => String(signal).trim()).filter(Boolean))];
-        if (!cleanSignals.length) throw new Error('A key needs at least one signal it may send.');
+        if (!cleanSignals.length) throw new LocalizedError('settings.pushService.keys.needsSignal');
         const badSignal = cleanSignals.find((signal) => !signalNamePattern.test(signal));
-        if (badSignal) throw new Error(`"${badSignal}" cannot name a signal: use letters, digits and underscores, starting with a letter.`);
+        if (badSignal) throw new LocalizedError('settings.pushService.keys.badSignal', { name: badSignal });
         return this.#change((keys) => {
-            if (keys.some((record) => !record.revoked && record.name === cleanName)) throw new Error(`There is already a key named "${cleanName}".`);
+            if (keys.some((record) => !record.revoked && record.name === cleanName)) throw new LocalizedError('settings.pushService.keys.nameTaken', { name: cleanName });
             const key = keyPrefix + randomBytes(32).toString('base64url');
             const record = { name: cleanName, hash: hashPushKey(key), signals: cleanSignals, created: this.#now(), revoked: null };
             keys.push(record);
@@ -122,7 +123,7 @@ export class PushKeyStore {
     async revoke(name) {
         return this.#change((keys) => {
             const record = keys.find((candidate) => !candidate.revoked && candidate.name === name);
-            if (!record) throw new Error(`There is no key named "${name}".`);
+            if (!record) throw new LocalizedError('settings.pushService.keys.noSuchKey', { name });
             record.revoked = this.#now();
             return true;
         });

@@ -2,6 +2,7 @@
     "languages": [
         { "code": "en", "name": "English", "englishName": "English", "reviewed": true },
         { "code": "de", "name": "Deutsch", "englishName": "German", "reviewed": false },
-        { "code": "pt-BR", "name": "Português do Brasil", "englishName": "Brazilian Portuguese", "reviewed": false }
+        { "code": "pt-BR", "name": "Português do Brasil", "englishName": "Brazilian Portuguese", "reviewed": false },
+        { "code": "zh-Hans", "name": "简体中文", "englishName": "Simplified Chinese", "reviewed": false }
     ]
 }

@@ -25,8 +25,8 @@ function typingInto(target) {
 }
 
 // Two controllers of the same model report the same id ("DUALSHOCK 4 Wireless Controller (STANDARD GAMEPAD)"), so the second of a kind
-// connected is told apart as "<id> #2" (the third "#3", by the browser's index for it), and named "DUALSHOCK 4 Wireless Controller 2". The
-// first keeps the id as it is, so a binding made with one controller of a kind still finds it.
+// connected is told apart as "<id> #2" (the third "#3"), and named "DUALSHOCK 4 Wireless Controller 2", keeping its number while it stays
+// connected (pads(), below). The first keeps the id as it is, so a binding made with one controller of a kind still finds it.
 export const gamepadName = (id) => {
     const [, base, copy] = /^(.*?)(?: #(\d+))?$/s.exec(String(id));
     const name = base.replace(/\s*\(.*\)\s*$/, '').trim() || base;
@@ -66,14 +66,28 @@ export function createHumanInput({ host = globalThis, followsFocus = () => false
     const devicesChanged = () => { for (const listener of deviceListeners) listener(); };
 
     // ---- Gamepads -----------------------------------------------------------------------------------------------------------------
+    // Which of its kind each connected pad is, by the browser's index for it: { id, number }, from when it is first seen until it is
+    // unplugged. A pad takes the lowest number free among its kind's, and keeps it whatever happens to the others: with the first of two
+    // unplugged, the second stays "#2", so its bindings do not jump to another controller mid-run (and the first's say it is not plugged
+    // in); plugged back in, the first takes 1 again. Two plugged in together are numbered in the browser's order.
+    const padNumbers = new Map();
     function pads() {
         const real = [...(host.navigator?.getGamepads?.() ?? [])].filter((pad) => pad && pad.connected !== false)
             .sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
-        const ofKind = new Map();
-        const keyed = real.map((pad) => {
-            const count = (ofKind.get(pad.id) ?? 0) + 1;
-            ofKind.set(pad.id, count);
-            return { pad, key: count === 1 ? pad.id : `${pad.id} #${count}`, simulated: false };
+        const slots = real.map((pad, position) => pad.index ?? position);
+        for (const slot of [...padNumbers.keys()]) if (!slots.includes(slot)) padNumbers.delete(slot);
+        const keyed = real.map((pad, position) => {
+            const slot = slots[position];
+            if (padNumbers.get(slot)?.id !== pad.id) {
+                // A pad new in this slot (or another kind in it now): the lowest number its kind has free.
+                padNumbers.delete(slot);
+                const taken = new Set([...padNumbers.values()].filter((entry) => entry.id === pad.id).map((entry) => entry.number));
+                let number = 1;
+                while (taken.has(number)) number += 1;
+                padNumbers.set(slot, { id: pad.id, number });
+            }
+            const { number } = padNumbers.get(slot);
+            return { pad, key: number === 1 ? pad.id : `${pad.id} #${number}`, simulated: false };
         });
         return [...keyed, ...[...simulatedPads.values()].map((pad) => ({ pad, key: pad.id, simulated: true }))];
     }

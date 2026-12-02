@@ -38,6 +38,37 @@ test('two controllers of the same model are two devices: the first keeps its id,
     input.stop();
 });
 
+test('a controller keeps its number while it stays connected: the second of two stays #2 when the first is unplugged', () => {
+    const gamepads = [pad(0), pad(1)];
+    const input = createHumanInput({ host: fakeHost(gamepads) });
+    input.start();
+    const ids = () => input.readings().map((reading) => reading.id);
+    assert.deepEqual(ids(), [ds4, `${ds4} #2`]);
+    const moved = [];
+    input.onReading((reading) => moved.push(reading.device.id));
+    // The first unplugged mid-run: the second's stick still drives what #2 is bound to, not what the first was.
+    gamepads[0] = null;
+    input.simulated.poll();
+    assert.deepEqual(ids(), [`${ds4} #2`]);
+    assert.equal(input.isConnected({ kind: 'gamepad', id: ds4 }), false, 'The first\'s bindings say it is not plugged in.');
+    gamepads[1].axes[0] = 1;
+    input.simulated.poll();
+    assert.deepEqual(moved, [`${ds4} #2`]);
+    // Plugged back in (the browser may give it another index), it takes the number that was freed, and its bindings drive again.
+    gamepads[2] = pad(2);
+    input.simulated.poll();
+    assert.deepEqual(ids().sort(), [ds4, `${ds4} #2`].sort());
+    gamepads[2].axes[1] = -1;
+    input.simulated.poll();
+    assert.deepEqual(moved, [`${ds4} #2`, ds4]);
+    // A third of the kind takes the lowest number free; another kind is numbered apart.
+    gamepads[3] = pad(3);
+    gamepads[4] = pad(4, 'Logitech Extreme 3D (Vendor: 046d Product: c215)');
+    input.simulated.poll();
+    assert.deepEqual(ids().sort(), [ds4, `${ds4} #2`, `${ds4} #3`, 'Logitech Extreme 3D (Vendor: 046d Product: c215)'].sort());
+    input.stop();
+});
+
 test('a gamepad\'s name drops what the browser adds in brackets, and numbers a second of a kind', () => {
     assert.equal(gamepadName(ds4), 'DUALSHOCK 4 Wireless Controller');
     assert.equal(gamepadName(`${ds4} #3`), 'DUALSHOCK 4 Wireless Controller 3');

@@ -211,7 +211,7 @@ const edgeEquation = new EquationEditor({
     onCommit: () => finishEquationEdit(),
     onModeChange: (mode) => switchSeveralEquationsMode(mode),
     // A relationship whose part is 0 (a new one, until written) adds nothing: said as guidance, not as a pass or an error.
-    hint: (latex) => (String(latex ?? '').trim() === '0' ? 'Write this relationship\'s equation here. Until you do, it is 0 and changes nothing.' : null),
+    hint: (latex) => (String(latex ?? '').trim() === '0' ? t('cards.relationship.equationZeroHint') : null),
     addParameter: (symbol) => selectedRelationship && addEdgeParameterFor(selectedRelationship, symbol)
 });
 const sourceTermEquation = new EquationEditor({
@@ -424,10 +424,10 @@ function geometryFromDocument(mesh) {
 
 function hydrateProjectDocument(document) {
     if (document?.format !== 'konjugate' || document.version !== 1) {
-        throw new Error('This is not a supported Konjugate project document.');
+        throw new LocalizedError('projectFile.document.notDocument');
     }
     if (!Array.isArray(document.nodes) || !Array.isArray(document.edges)) {
-        throw new Error('The project must contain node and relationship arrays.');
+        throw new LocalizedError('projectFile.document.noArrays');
     }
     const ids = new Set();
     const nodeIds = new Set();
@@ -442,8 +442,8 @@ function hydrateProjectDocument(document) {
     // link to (sharedParameterId), so a single value or live control drives all of them.
     const sharedParameters = (document.sharedParameters ?? []).map((shared) => {
         registerId(shared.id, 'Every shared parameter must have a unique positive integer id.');
-        if (!modelSymbolPattern.test(shared.symbol)) throw new Error(`Shared parameter “${shared.name ?? shared.id}” needs a lower camel case symbol.`);
-        if (!['constant', 'live'].includes(shared.mode)) throw new Error(`Shared parameter “${shared.name ?? shared.id}” mode must be constant or live.`);
+        if (!modelSymbolPattern.test(shared.symbol)) throw new LocalizedError('projectFile.document.sharedSymbol', { name: shared.name ?? shared.id });
+        if (!['constant', 'live'].includes(shared.mode)) throw new LocalizedError('projectFile.document.sharedMode', { name: shared.name ?? shared.id });
         return { ...structuredClone(shared), value: Number(shared.value) || 0 };
     });
     document.nodes.forEach((node) => {
@@ -455,22 +455,22 @@ function hydrateProjectDocument(document) {
             registerId(state.id, `Every state in “${node.name ?? node.id}” must have a unique positive integer id.`);
             stateIds.add(state.id);
             if (!modelSymbolPattern.test(state.symbol) || stateSymbols.has(state.symbol)) {
-                throw new Error(`State symbols in “${node.name ?? node.id}” must be unique lower camel case identifiers.`);
+                throw new LocalizedError('projectFile.document.stateSymbols', { name: node.name ?? node.id });
             }
             stateSymbols.add(state.symbol);
         });
         (node.sourceTerms ?? []).forEach((term) => {
             registerId(term.id, `Every equation of “${node.name ?? node.id}”'s own must have a unique positive integer id.`);
             if (!stateSymbols.has(term.state)) {
-                throw new Error(`An equation of “${node.name ?? node.id}”'s own references a missing state symbol.`);
+                throw new LocalizedError('projectFile.document.ownMissingState', { name: node.name ?? node.id });
             }
             const parameterSymbols = new Set();
             (term.parameters ?? []).forEach((parameter) => {
                 registerId(parameter.id, `Every parameter of “${node.name ?? node.id}”'s own equations must have a unique positive integer id.`);
                 if (!modelSymbolPattern.test(parameter.symbol) || parameterSymbols.has(parameter.symbol)) {
-                    throw new Error(`Parameter symbols of “${node.name ?? node.id}”'s own equations must be unique lower camel case identifiers.`);
+                    throw new LocalizedError('projectFile.document.ownParameterSymbols', { name: node.name ?? node.id });
                 }
-                if (!['constant', 'live'].includes(parameter.mode)) throw new Error('A parameter of a node\'s own equation must be constant or live.');
+                if (!['constant', 'live'].includes(parameter.mode)) throw new LocalizedError('projectFile.document.ownParameterMode');
                 parameterSymbols.add(parameter.symbol);
             });
         });
@@ -482,13 +482,13 @@ function hydrateProjectDocument(document) {
     const subsystemDefinitions = (document.subsystemDefinitions ?? []).map((definition) => {
         registerId(definition.id, 'Every subsystem definition must have a unique positive integer id.');
         if (!definition.document || typeof definition.document !== 'object' || !Array.isArray(definition.document.nodes)) {
-            throw new Error(`Subsystem definition ${definition.id} has no component document.`);
+            throw new LocalizedError('projectFile.document.noComponentDocument', { name: definition.id });
         }
         return structuredClone(definition);
     });
     subsystems.forEach((subsystem) => {
         if (subsystem.definitionId != null && !subsystemDefinitions.some((definition) => definition.id === subsystem.definitionId)) {
-            throw new Error(`Subsystem “${subsystem.name}” names a definition the project does not have.`);
+            throw new LocalizedError('projectFile.document.unknownDefinition', { name: subsystem.name });
         }
     });
     // Registered before the edges loop below: a group's shared parameters are registered exactly
@@ -499,30 +499,30 @@ function hydrateProjectDocument(document) {
     document.edges.forEach((edge) => {
         registerId(edge.id, 'Every relationship must have a unique positive integer id.');
         if (!nodeIds.has(edge.source?.nodeId) || !nodeIds.has(edge.target?.nodeId)) {
-            throw new Error(`The relationship “${edge.name ?? edge.id}” references a missing node.`);
+            throw new LocalizedError('projectFile.document.missingNode', { name: edge.name ?? edge.id });
         }
         if (edge.source.stateId && !stateIdsByNode.get(edge.source.nodeId)?.has(edge.source.stateId)) {
-            throw new Error(`The relationship “${edge.name ?? edge.id}” references a missing state at its from end.`);
+            throw new LocalizedError('projectFile.document.missingFromState', { name: edge.name ?? edge.id });
         }
         if (edge.target.stateId && !stateIdsByNode.get(edge.target.nodeId)?.has(edge.target.stateId)) {
-            throw new Error(`The relationship “${edge.name ?? edge.id}” references a missing state at its to end.`);
+            throw new LocalizedError('projectFile.document.missingToState', { name: edge.name ?? edge.id });
         }
         if (edge.groupId != null) return;
         const parameterSymbols = new Set();
         (edge.parameters ?? []).forEach((parameter) => {
             registerId(parameter.id, `Every parameter in “${edge.name ?? edge.id}” must have a unique positive integer id.`);
             if (!modelSymbolPattern.test(parameter.symbol) || parameterSymbols.has(parameter.symbol)) {
-                throw new Error(`Parameter symbols in “${edge.name ?? edge.id}” must be unique lower camel case identifiers.`);
+                throw new LocalizedError('projectFile.document.edgeParameterSymbols', { name: edge.name ?? edge.id });
             }
             if (!['constant', 'live'].includes(parameter.mode)) {
-                throw new Error(`Parameter mode in “${edge.name ?? edge.id}” must be constant or live.`);
+                throw new LocalizedError('projectFile.document.edgeParameterMode', { name: edge.name ?? edge.id });
             }
             if (parameter.mode === 'live' && parameter.control && parameterControlError(Number(parameter.value), {
                 minimum: Number(parameter.control.minimum),
                 maximum: Number(parameter.control.maximum),
                 step: Number(parameter.control.step)
             })) {
-                throw new Error(`Live range settings in “${edge.name ?? edge.id}” are invalid.`);
+                throw new LocalizedError('projectFile.document.liveRange', { name: edge.name ?? edge.id });
             }
             parameterSymbols.add(parameter.symbol);
         });
@@ -538,7 +538,7 @@ function hydrateProjectDocument(document) {
     ].filter((parameter) => parameter.sharedParameterId !== undefined);
     for (const parameter of linkedParameters) {
         if (!sharedParameters.some((shared) => shared.id === parameter.sharedParameterId)) {
-            throw new Error(`Parameter “${parameter.name ?? parameter.id}” links to a shared parameter that does not exist.`);
+            throw new LocalizedError('projectFile.document.missingShared', { name: parameter.name ?? parameter.id });
         }
     }
 
@@ -6208,7 +6208,7 @@ function normalizeImportedGeometry(geometry) {
     const size = geometry.boundingBox.getSize(new THREE.Vector3());
     const largestDimension = Math.max(size.x, size.y, size.z);
     if (!Number.isFinite(largestDimension) || largestDimension <= 0) {
-        throw new Error('The file contains no usable geometry.');
+        throw new LocalizedError('cards.node.parts.noGeometry');
     }
     geometry.scale(2.8 / largestDimension, 2.8 / largestDimension, 2.8 / largestDimension);
     geometry.computeBoundingBox();
@@ -6219,7 +6219,7 @@ function normalizeImportedGeometry(geometry) {
 }
 
 function geometryFromStepResult(result) {
-    if (!result.success || !result.meshes?.length) throw new Error('OpenCascade could not read this STEP file.');
+    if (!result.success || !result.meshes?.length) throw new LocalizedError('cards.node.parts.stepUnreadable');
     const geometries = result.meshes.map((resultMesh) => {
         const geometry = new THREE.BufferGeometry();
         geometry.setAttribute(
@@ -6239,7 +6239,7 @@ function geometryFromStepResult(result) {
     });
     const merged = mergeGeometries(geometries, false);
     geometries.forEach((geometry) => geometry.dispose());
-    if (!merged) throw new Error('The STEP meshes could not be combined.');
+    if (!merged) throw new LocalizedError('cards.node.parts.stepNotCombined');
     return merged;
 }
 
@@ -6258,7 +6258,7 @@ async function geometryFromBytes(buffer, extension) {
         });
         return normalizeImportedGeometry(geometryFromStepResult(result));
     }
-    throw new Error('Choose an STL, STEP, or STP file.');
+    throw new LocalizedError('cards.node.parts.chooseFile');
 }
 
 async function importNodeGeometry(file) {
@@ -9461,7 +9461,7 @@ function releaseRunWaiters() {
 }
 window.__debugRun = {
     advanceTo: async (time) => {
-        if (!activeEngineJobId || !simulationRunning) throw new Error('There is no run going to move on.');
+        if (!activeEngineJobId || !simulationRunning) throw new Error('There is no run going to move on.'); // i18n-ignore: a test hook
         const reached = new Promise((resolve) => runWaiters.push({ time, resolve }));
         await window.engine.setExecutionState(activeEngineJobId, 'paused', { applyAt: time });
         await window.engine.setExecutionState(activeEngineJobId, 'running');
@@ -14114,7 +14114,7 @@ const twinRequestHandlers = {
 window.engine.liveTwin?.onRequest?.(async ({ id, action, payload }) => {
     try {
         const handler = twinRequestHandlers[action];
-        if (!handler) throw new Error(`The project window cannot ${action}.`);
+        if (!handler) throw new Error(`The project window cannot ${action}.`); // i18n-ignore: a fault in how the app calls this, not for a person
         window.engine.liveTwin.reply(id, await handler(payload));
     } catch (error) {
         window.engine.liveTwin.reply(id, null, error.message);
@@ -16037,7 +16037,7 @@ function renderAssistantRouteModels() {
     const networked = configurations.filter((configuration) => assistantRouteOf(configuration) === 'local' && !assistantOnThisComputer(configuration));
     $('#assistantNetworkModels').hidden = !networked.length;
     $('#assistantNetworkModels').replaceChildren(...networked.map((configuration) => assistantRouteModelRow(configuration, () => {
-        try { return `${new URL(configuration.endpoint).host} · ${configuration.model || 'no model chosen'}`; } catch { return configuration.model; }
+        try { return `${new URL(configuration.endpoint).host} · ${configuration.model || t('settings.assistant.noModelChosen')}`; } catch { return configuration.model; }
     })));
     const keyed = configurations.filter((configuration) => assistantRouteOf(configuration) === 'keys');
     $('#assistantKeyModels').hidden = !keyed.length;
@@ -16539,7 +16539,7 @@ function confirmConfidentialHostedAssistant(configuration = activeConfigurationR
 // `configurationUuid` and `account`: another model, or another of its tool's accounts, for this one request (Ask with another
 // model, after a failure); the panel's own otherwise.
 async function requestAssistantProposal({ configurationUuid = $('#assistantConfiguration').value, account = null } = {}) {
-    if (activeResult) return { valid: false, error: 'Close simulation results before preparing model changes.' };
+    if (activeResult) return { valid: false, error: t('assistant.closeBeforePreparing') };
     const configuration = assistantConfigurationCatalog.configurations.find((item) => item.uuid === configurationUuid) ?? activeConfigurationRecord();
     const askAs = account ?? assistantChosenAccount(configuration)?.id ?? null;
     if (!confirmConfidentialHostedAssistant(configuration)) return { valid: false, cancelled: true };
@@ -17202,7 +17202,7 @@ async function fmusNeedingBuild() {
 async function renderValidationNeedsBuild(message) {
     const text = message.slice(Math.max(0, message.indexOf('FMU '))).replace(/\s*Run the model to be asked.*$/, '');
     const needing = await fmusNeedingBuild();
-    const issue = (location) => ({ code: 'fmuNeedsBuild', severity: 'error', message: `${text}. Press Run to build it, after saying what will run.`, location });
+    const issue = (location) => ({ code: 'fmuNeedsBuild', severity: 'error', message: t('fmuBuild.needsBuildIssue', { problem: text }), location });
     currentValidation = {
         valid: false,
         issues: needing.length ? needing.flatMap((fmu) => fmu.nodeIds.map((id) => issue({ kind: 'node', entityId: String(id), field: 'implementation' }))) : [issue({ kind: 'model', entityId: '', field: '' })],
@@ -18540,13 +18540,13 @@ function programBindingCandidates(target) {
 // Binding a port from the code editor's Ports panel: the input `key` bound to the candidate `value`, or to nothing (null), one undoable
 // change, written as the card's rows wrote it. Answers with the program's ports as they are now.
 function bindProgramPort(target, { key, value }) {
-    if (activeResult) return { applied: false, error: 'Results are locked — close them to bind a port.' };
+    if (activeResult) return { applied: false, error: t('codeEditor.bind.resultsLocked') };
     const found = programOfTarget(target);
-    if (!found || typeof key !== 'string' || !key) return { applied: false, error: 'This program no longer exists.' };
+    if (!found || typeof key !== 'string' || !key) return { applied: false, error: t('codeEditor.bind.programGone') };
     let binding = null;
     if (value !== null && value !== undefined) {
         binding = programBindingCandidates(target).find((candidate) => candidate.value === value)?.binding ?? null;
-        if (!binding) return { applied: false, error: 'That is no longer in the model.' };
+        if (!binding) return { applied: false, error: t('codeEditor.bind.targetGone') };
     }
     const rebind = (implementation) => { implementation.bindings = bindPort(implementation.bindings, key, binding); };
     if (target.type === 'editor') {
@@ -18557,7 +18557,7 @@ function bindProgramPort(target, { key, value }) {
     } else if (target.type === 'node') {
         changeNodeModel(nodeObjects.get(target.nodeId), (snapshot) => rebind(snapshot.implementation));
     } else {
-        return { applied: false, error: 'This program\'s inputs are bound on its card.' };
+        return { applied: false, error: t('codeEditor.bind.boundOnCard') };
     }
     const now = programOfTarget(target);
     const checkInputs = programEditorContext(now.implementation, now.parameters).checkInputs;
@@ -18566,15 +18566,15 @@ function bindProgramPort(target, { key, value }) {
 // The trial an objective's Test runs on, as a tuning's first trial: the model at its current values for the card's run length and step,
 // each key given what it is bound to (a state's series, a measured column's at the run's times, a tuned parameter's value now).
 async function objectiveTrial() {
-    if (!parameterTuningState?.vocabulary || !parameterTuningProgram.language) return { error: 'Open Parameter tuning on an objective written as a program first.' };
+    if (!parameterTuningState?.vocabulary || !parameterTuningProgram.language) return { error: t('tuning.objectiveTest.openTuning') };
     const targetTime = Number($('#parameterTuningRunTime').value);
     const timeStep = Number($('#parameterTuningTimeStep').value);
     const problem = runSettingsError(targetTime, timeStep);
     if (problem) return { error: problem };
     const unbound = parameterTuningProgram.bindings.find((binding) => !binding.key || (binding.kind === 'measured' ? !binding.column : binding.id === null || binding.id === undefined));
-    if (unbound) return { error: `The key "${unbound.key}" is not bound to anything in the tuning card.` };
+    if (unbound) return { error: t('tuning.objectiveTest.unbound', { key: unbound.key }) };
     const run = await window.engine.run(JSON.stringify(serializeProjectDocument()), { globalTimeStep: timeStep, outputInterval: timeStep, targetTime });
-    if (!run?.available) return { error: 'The simulation engine is not available.' };
+    if (!run?.available) return { error: t('tuning.objectiveTest.engineUnavailable') };
     const times = (run.result?.samples ?? []).map((sample) => Number(sample.time));
     const stateSeries = resultSeriesForStateIds(run.result, parameterTuningProgram.bindings.filter((binding) => binding.kind === 'state').map((binding) => binding.id));
     const measured = parameterTuningState.csvContent ? parseCsv(parameterTuningState.csvContent) : null;
@@ -18585,7 +18585,7 @@ async function objectiveTrial() {
         else if (binding.kind === 'parameter') values[binding.key] = parameterTuningState.vocabulary.variables.find((variable) => variable.kind === 'parameter' && variable.id === binding.id)?.value ?? 0;
         else {
             const column = measured?.columnNames.indexOf(binding.column) ?? -1;
-            if (column < 0) return { error: `The measured column "${binding.column}" is not in the data.` };
+            if (column < 0) return { error: t('tuning.objectiveTest.noColumn', { column: binding.column }) };
             series[binding.key] = measuredAt(times, measured.rows.map((row) => row.time), measured.rows.map((row) => row.values[column]));
         }
     }
@@ -18596,7 +18596,7 @@ async function objectiveTrial() {
 window.providerEditor.onRequest?.(async ({ action, target, payload }) => {
     if (action === 'bind') return bindProgramPort(target, payload ?? {});
     if (action === 'objectiveTest') {
-        if (!window.engine.programObjectives) return { available: false, reason: 'An objective written as a program is tested in the desktop app.' };
+        if (!window.engine.programObjectives) return { available: false, reason: t('tuning.objectiveTest.desktopOnly') };
         const trial = await objectiveTrial();
         if (trial.error) return { available: false, reason: trial.error };
         return window.engine.testObjective({ language: parameterTuningProgram.language, source: payload?.source ?? '', run: trial.run });
@@ -24195,7 +24195,7 @@ canvas.addEventListener('drop', (event) => {
     }
     // The web edition has no FMUs, and says so.
     if (document.documentElement.hasAttribute('data-web-edition')) {
-        addFmuToModel({ installed: { error: 'FMUs run in the desktop app only.', desktopOnly: true } });
+        addFmuToModel({ installed: { error: t('notices.fmu.desktopOnlyShort'), desktopOnly: true } });
         return;
     }
     const path = window.extensions.pathForFile?.(file) ?? null;

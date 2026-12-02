@@ -16,7 +16,8 @@
                 "phoneMenu",
                 "notices",
                 "main",
-                "dialog"
+                "dialog",
+                "projectFile"
             ]
         },
         {

@@ -385,3 +385,27 @@ test('why an AI provider gave no answer is said in the person\'s language, in a 
         setLanguage('en');
     }
 });
+
+test('why a project file cannot be opened is said in the person\'s language, on the desktop and on the web', async () => {
+    const { decodeProjectFile, encodeProjectFile, ProjectFileError } = await import('../src/projectFile.mjs');
+    const { decodeProjectContent } = await import('../src/browserProjectCodec.mjs');
+    const { messages: german } = await loadCatalog('de');
+    const failure = async (promise) => { try { await promise; } catch (error) { return error; } return null; };
+    const notProject = await failure(decodeProjectFile(Buffer.from('not a project at all')));
+    const webNotProject = await failure(decodeProjectContent(new TextEncoder().encode('not a project at all')));
+    const locked = await encodeProjectFile(JSON.stringify({ format: 'konjugate', version: 1, nodes: [], edges: [] }), { password: 'right', scryptCost: 2 ** 14 });
+    const wrongPassword = await failure(decodeProjectFile(locked, { password: 'wrong' }));
+    assert.ok(notProject instanceof ProjectFileError);
+    assert.equal(notProject.code, 'INVALID_FORMAT');
+    assert.equal(notProject.message, 'This is not a Konjugate project file.');
+    assert.equal(webNotProject.code, 'INVALID_FORMAT');
+    assert.equal(wrongPassword.code, 'DECRYPTION_FAILED');
+    try {
+        setLanguage('de', german);
+        assert.equal(localizedMessage(new Error(`Error invoking remote method 'openProject': Error: ${errorForWindow(notProject).message}`)), 'Dies ist keine Konjugate-Projektdatei.');
+        assert.equal(localizedMessage(webNotProject), 'Dies ist keine Konjugate-Projektdatei.');
+        assert.equal(localizedMessage(wrongPassword), 'Das Passwort ist falsch, oder das Projekt wurde verändert.');
+    } finally {
+        setLanguage('en');
+    }
+});

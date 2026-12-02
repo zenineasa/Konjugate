@@ -57,6 +57,7 @@
     "fmuBuild.language": "ihre Quellen sind in {language}, und Konjugate baut nur C und C++",
     "fmuBuild.library": "sie braucht die Bibliothek {name}, und Konjugate baut noch keine FMUs mit Bibliotheken",
     "fmuBuild.missingFile": "sie nennt {file}, was nicht in ihren Quellen ist",
+    "fmuBuild.needsBuildIssue": "{problem}. Drücken Sie Ausführen, um sie zu bauen, nachdem Sie gesagt haben, was laufen soll.",
     "fmuBuild.noConfiguration": "ihre buildDescription.xml hat keine Build-Konfiguration für {model}",
     "fmuBuild.noConfigurationOthers": "ihre buildDescription.xml hat keine Build-Konfiguration für {model} (nur für {others})",
     "fmuBuild.noSources": "sie nennt keine Quelldatei zum Kompilieren",

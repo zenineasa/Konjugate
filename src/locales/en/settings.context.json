@@ -28,5 +28,6 @@
     "settings.assistant.status.connected": "Under the form for setting up an assistant's provider, in Settings › Assistant.",
     "settings.assistant.status.noModels": "Under the form for setting up an assistant's provider, in Settings › Assistant.",
     "settings.assistant.pasteKeyFrom": "Settings › Assistant, above the field for an API key. {providers} are the providers' names, joined with \"or\".",
-    "settings.localModels.wontFit": "Settings › Assistant, local models: after a model file's size, when this computer has too little memory for it."
+    "settings.localModels.wontFit": "Settings › Assistant, local models: after a model file's size, when this computer has too little memory for it.",
+    "settings.assistant.noModelChosen": "Settings › Assistant, a model on another computer: after its address, when no model is chosen for it."
 }

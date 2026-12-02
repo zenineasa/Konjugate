@@ -190,5 +190,9 @@
     "cards.parameters.summary": "Above the Parameters table: how many parameters the model has, and how many of them are shared.",
     "components.link.tooDeep": "In the status bar, why a component linked from a file is not taken into the model.",
     "components.link.cycle": "In the status bar, why a component linked from a file is not taken into the model. {chain} is a list of component names joined by \", which contains \".",
-    "components.link.whichContains": "In the status bar, why a component linked from a file is not taken into the model. Joins the names in a chain of components, each containing the next."
+    "components.link.whichContains": "In the status bar, why a component linked from a file is not taken into the model. Joins the names in a chain of components, each containing the next.",
+    "cards.node.parts.noGeometry": "Why a part's mesh could not be read from a file, under the node's geometry. ",
+    "cards.node.parts.stepUnreadable": "Why a part's mesh could not be read from a file, under the node's geometry. OpenCascade is the library that reads STEP files; keep its name.",
+    "cards.node.parts.stepNotCombined": "Why a part's mesh could not be read from a file, under the node's geometry. ",
+    "cards.relationship.equationZeroHint": "Under a new relationship's equation field, while its equation is still 0."
 }

@@ -133,7 +133,7 @@ async function open() {
 
 async function unlock(path, password) {
     const pending = pendingEncryptedFiles.get(path);
-    if (!pending) throw new BrowserProjectFileError('Select the encrypted project again.', 'INVALID_STATE');
+    if (!pending) throw new BrowserProjectFileError('projectFile.selectAgain', {}, 'INVALID_STATE');
     pendingEncryptedFiles.delete(path);
     return fileFromBytes(pending.bytes, pending.fileName, pending.handle, password);
 }

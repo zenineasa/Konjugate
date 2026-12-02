@@ -170,5 +170,9 @@
     "codeEditor.cannotApply.partGone": "Why a program edited in the code editor window could not be put back into the model, shown in that window.",
     "codeEditor.cannotApply.nodeProgramGone": "Why a program edited in the code editor window could not be put back into the model, shown in that window.",
     "codeEditor.cannotApply.groupGone": "Why a program edited in the code editor window could not be put back into the model, shown in that window.",
-    "codeEditor.cannotApply.unknownTarget": "Why a program edited in the code editor window could not be put back into the model, shown in that window."
+    "codeEditor.cannotApply.unknownTarget": "Why a program edited in the code editor window could not be put back into the model, shown in that window.",
+    "codeEditor.bind.resultsLocked": "In the code editor's Ports panel, why an input could not be bound. ",
+    "codeEditor.bind.programGone": "In the code editor's Ports panel, why an input could not be bound. ",
+    "codeEditor.bind.targetGone": "In the code editor's Ports panel, why an input could not be bound. ",
+    "codeEditor.bind.boundOnCard": "In the code editor's Ports panel, why an input could not be bound. "
 }

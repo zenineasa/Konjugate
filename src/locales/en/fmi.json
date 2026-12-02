@@ -57,6 +57,7 @@
     "fmuBuild.language": "its sources are in {language}, and Konjugate builds C and C++ only",
     "fmuBuild.library": "it needs the library {name}, and Konjugate does not build FMUs with libraries yet",
     "fmuBuild.missingFile": "it lists {file}, which is not in its sources",
+    "fmuBuild.needsBuildIssue": "{problem}. Press Run to build it, after saying what will run.",
     "fmuBuild.noConfiguration": "its buildDescription.xml has no build configuration for {model}",
     "fmuBuild.noConfigurationOthers": "its buildDescription.xml has no build configuration for {model} (only for {others})",
     "fmuBuild.noSources": "it lists no source file to compile",

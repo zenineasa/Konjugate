@@ -134,5 +134,6 @@
     "fmiModelDescription.noRoot": "Why an FMU's modelDescription.xml (the file in it that says what it is) cannot be read, after \"{file} could not be added: \". Names in angle brackets and attribute names are the file's own and stay as they are.",
     "fmiModelDescription.unsupportedVersion": "Why an FMU's modelDescription.xml (the file in it that says what it is) cannot be read, after \"{file} could not be added: \". Names in angle brackets and attribute names are the file's own and stay as they are.",
     "fmiModelDescription.versionMissing": "Why an FMU's modelDescription.xml (the file in it that says what it is) cannot be read, after \"{file} could not be added: \". Names in angle brackets and attribute names are the file's own and stay as they are.",
-    "fmuPackage.couldNotBeAdded": "Why an FMU file cannot be added, in the dialog that adds it. {file} is its file name, {reason} a sentence saying why."
+    "fmuPackage.couldNotBeAdded": "Why an FMU file cannot be added, in the dialog that adds it. {file} is its file name, {reason} a sentence saying why.",
+    "fmuBuild.needsBuildIssue": "On an FMU's node and in the validation list, when the model cannot be checked until an FMU is built. {problem} says which FMU needs building, without a final full stop. Press Run names the Run button."
 }

@@ -56,5 +56,10 @@
     "objective.words.cos": "Part of the sentence that says what a tuning objective computes, built from pieces such as \"the total over the run of the squared difference between Tank · Level and 2, plus 0.1 × k²\". {a} and {b} are other pieces, or names and numbers.",
     "objective.words.tan": "Part of the sentence that says what a tuning objective computes, built from pieces such as \"the total over the run of the squared difference between Tank · Level and 2, plus 0.1 × k²\". {a} and {b} are other pieces, or names and numbers.",
     "tuning.bounds.minimum": "The two bounds a parameter may be tuned between, on the parameter tuning card.",
-    "tuning.bounds.maximum": "The two bounds a parameter may be tuned between, on the parameter tuning card."
+    "tuning.bounds.maximum": "The two bounds a parameter may be tuned between, on the parameter tuning card.",
+    "tuning.objectiveTest.openTuning": "In the code editor, why an objective written as a program could not be tested. Parameter tuning is the tuning card, named as it is in this language.",
+    "tuning.objectiveTest.unbound": "In the code editor, why an objective written as a program could not be tested. {key} is a name the program reads a value by.",
+    "tuning.objectiveTest.engineUnavailable": "In the code editor, why an objective written as a program could not be tested. ",
+    "tuning.objectiveTest.noColumn": "In the code editor, why an objective written as a program could not be tested. {column} is a column of the measured data's CSV file.",
+    "tuning.objectiveTest.desktopOnly": "In the code editor, why an objective written as a program could not be tested. In the web edition."
 }

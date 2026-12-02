@@ -3,6 +3,7 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes, scrypt as deriveKey } from 'node:crypto';
 import { promisify } from 'node:util';
 import { gunzip, gzip } from 'node:zlib';
+import { LocalizedError } from './i18n.mjs';
 import { normalizePublicNotice } from './ownership.mjs';
 
 const gzipAsync = promisify(gzip);
@@ -21,9 +22,10 @@ const fixedHeaderLength = 10;
 const maxHeaderLength = 64 * 1024;
 const maxOutputLength = 1024 * 1024 * 1024;
 
-export class ProjectFileError extends Error {
-    constructor(message, code) {
-        super(message);
+// A key and its values (src/locales, projectFile.*): the message is the English, and localizedMessage says it in the person's language.
+export class ProjectFileError extends LocalizedError {
+    constructor(key, values, code) {
+        super(key, values);
         this.name = 'ProjectFileError';
         this.code = code;
     }
@@ -32,15 +34,15 @@ export class ProjectFileError extends Error {
 function parseHeader(buffer) {
     if (!Buffer.isBuffer(buffer)) buffer = Buffer.from(buffer);
     if (buffer.length < fixedHeaderLength || !buffer.subarray(0, 4).equals(magic)) {
-        throw new ProjectFileError('This is not a Konjugate project file.', 'INVALID_FORMAT');
+        throw new ProjectFileError('projectFile.notProjectFile', {}, 'INVALID_FORMAT');
     }
     if (!supportedVersions.has(buffer[4])) {
-        throw new ProjectFileError(`Konjugate project version ${buffer[4]} is not supported.`, 'UNSUPPORTED_VERSION');
+        throw new ProjectFileError('projectFile.unsupportedVersion', { version: buffer[4] }, 'UNSUPPORTED_VERSION');
     }
     const flags = buffer[5];
     const headerLength = buffer.readUInt32BE(6);
     if (headerLength > maxHeaderLength || fixedHeaderLength + headerLength > buffer.length) {
-        throw new ProjectFileError('The project header is damaged.', 'INVALID_HEADER');
+        throw new ProjectFileError('projectFile.headerDamaged', {}, 'INVALID_HEADER');
     }
     try {
         return {
@@ -49,20 +51,20 @@ function parseHeader(buffer) {
             payload: buffer.subarray(fixedHeaderLength + headerLength)
         };
     } catch {
-        throw new ProjectFileError('The project header is damaged.', 'INVALID_HEADER');
+        throw new ProjectFileError('projectFile.headerDamaged', {}, 'INVALID_HEADER');
     }
 }
 
 async function keyFromPassword(password, kdf) {
-    if (!password) throw new ProjectFileError('A password is required.', 'PASSWORD_REQUIRED');
-    if (kdf?.name !== 'scrypt') throw new ProjectFileError('The project uses an unsupported key derivation method.', 'UNSUPPORTED_KDF');
+    if (!password) throw new ProjectFileError('projectFile.passwordRequired', {}, 'PASSWORD_REQUIRED');
+    if (kdf?.name !== 'scrypt') throw new ProjectFileError('projectFile.unsupportedKdf', {}, 'UNSUPPORTED_KDF');
     const { cost, blockSize, parallelization } = kdf;
     if (!Number.isInteger(cost) || cost < 2 ** 14 || cost > 2 ** 18 ||
         blockSize !== 8 || !Number.isInteger(parallelization) || parallelization < 1 || parallelization > 4) {
-        throw new ProjectFileError('The project contains unsafe key derivation settings.', 'INVALID_HEADER');
+        throw new ProjectFileError('projectFile.unsafeKdf', {}, 'INVALID_HEADER');
     }
     const salt = Buffer.from(kdf.salt, 'base64');
-    if (salt.length !== 16) throw new ProjectFileError('The project salt is invalid.', 'INVALID_HEADER');
+    if (salt.length !== 16) throw new ProjectFileError('projectFile.saltInvalid', {}, 'INVALID_HEADER');
     return scryptAsync(password, salt, 32, {
         N: cost,
         r: blockSize,
@@ -154,19 +156,19 @@ export async function decodeProjectBundle(buffer, { password = null } = {}) {
             if (metadata.cipher?.name !== 'aes-256-gcm') throw new Error('Unsupported cipher');
             const iv = Buffer.from(metadata.cipher.iv, 'base64');
             const tag = Buffer.from(metadata.cipher.tag, 'base64');
-            if (iv.length !== 12 || tag.length !== 16) throw new Error('Invalid cipher metadata');
+            if (iv.length !== 12 || tag.length !== 16) throw new Error('Invalid cipher metadata'); // i18n-ignore: caught at once and said as a wrong password
             const decipher = createDecipheriv('aes-256-gcm', key, iv);
             decipher.setAuthTag(tag);
             plaintext = Buffer.concat([decipher.update(payload), decipher.final()]);
         } catch {
-            throw new ProjectFileError('The password is incorrect or the project has been modified.', 'DECRYPTION_FAILED');
+            throw new ProjectFileError('projectFile.wrongPassword', {}, 'DECRYPTION_FAILED');
         } finally {
             key.fill(0);
         }
     }
 
     if (!(flags & gzipFlag) || metadata.compression !== 'gzip') {
-        throw new ProjectFileError('The project uses an unsupported compression method.', 'UNSUPPORTED_COMPRESSION');
+        throw new ProjectFileError('projectFile.unsupportedCompression', {}, 'UNSUPPORTED_COMPRESSION');
     }
     const modelPayloadLength = metadata.modelPayloadLength === undefined
         ? plaintext.length : Number(metadata.modelPayloadLength);
@@ -186,7 +188,7 @@ export async function decodeProjectBundle(buffer, { password = null } = {}) {
         sectionLengths.some((length) => !Number.isSafeInteger(length) || length < 0) ||
         attachmentLengths.some((length) => !Number.isSafeInteger(length) || length < 0) ||
         modelPayloadLength + totalResultLength + totalAttachmentLength !== plaintext.length) {
-        throw new ProjectFileError('The project payload sections are damaged.', 'CORRUPT_PAYLOAD');
+        throw new ProjectFileError('projectFile.sectionsDamaged', {}, 'CORRUPT_PAYLOAD');
     }
     // Each attachment is checked against the SHA-256 the header gives it: the document refers to it by that.
     let attachmentOffset = modelPayloadLength + totalResultLength;
@@ -194,7 +196,7 @@ export async function decodeProjectBundle(buffer, { password = null } = {}) {
         const buffer = Buffer.from(plaintext.subarray(attachmentOffset, attachmentOffset + attachmentLengths[index]));
         attachmentOffset += attachmentLengths[index];
         if (typeof entry.sha256 !== 'string' || sha256Hex(buffer) !== entry.sha256) {
-            throw new ProjectFileError(`The project's attachment ${entry?.name || index + 1} is damaged.`, 'CORRUPT_PAYLOAD');
+            throw new ProjectFileError('projectFile.attachmentDamaged', { attachment: entry?.name || index + 1 }, 'CORRUPT_PAYLOAD');
         }
         return { kind: String(entry.kind ?? ''), name: String(entry.name ?? ''), sha256: entry.sha256, buffer };
     });
@@ -216,7 +218,7 @@ export async function decodeProjectBundle(buffer, { password = null } = {}) {
             attachments
         };
     } catch {
-        throw new ProjectFileError('The project payload is damaged.', 'CORRUPT_PAYLOAD');
+        throw new ProjectFileError('projectFile.payloadDamaged', {}, 'CORRUPT_PAYLOAD');
     }
 }
 

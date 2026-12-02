@@ -20,7 +20,7 @@ import { combineSessions, selectSessions } from '../benchmarks/combine.mjs';
 import { resultsDirectory } from '../benchmarks/lib/results.mjs';
 import { checkTimedSources, harnessImports, parsePorcelain, uncommittedTimedSources } from '../benchmarks/lib/sourceGuard.mjs';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { largestSupersededPage, relativeLinks, writeSite } from '../benchmarks/pages.mjs';
+import { largestSupersededPage, partReports, relativeLinks, writeSite } from '../benchmarks/pages.mjs';
 
 test('the matrix exponential matches closed forms', () => {
     const t = 37.3;
@@ -296,10 +296,14 @@ test('the published reports are the index and only the committed files the repor
     for (const machine of files.filter((name) => name.endsWith('/combined.json')).map((name) => name.split('/')[0])) {
         const combined = JSON.parse(readFileSync(join(results, machine, 'combined.json'), 'utf8'));
         assert.ok(files.includes(`${machine}/report.html`));
-        // Every combined session's own report is published, whatever its size; a superseded one only when small.
-        for (const entry of combined.sessionParts.filter((part) => part.part !== 'comparisons')) assert.ok(files.includes(`${machine}/sessions/${entry.session}/${entry.part}/report.html`), entry.session);
-        for (const entry of combined.supersededSessions.filter((part) => part.part !== 'comparisons')) {
-            const path = `${machine}/sessions/${entry.session}/${entry.part}/report.html`;
+        // Every combined session part's own report (report.html, or the comparisons' and OpenModelica's performance.html) is published,
+        // whatever its size; a superseded one only when small.
+        for (const entry of combined.sessionParts) {
+            assert.ok(partReports[entry.part], `${entry.session}: no report known for part ${entry.part}`);
+            assert.ok(files.includes(`${machine}/sessions/${entry.session}/${partReports[entry.part]}`), `${entry.session}/${partReports[entry.part]}`);
+        }
+        for (const entry of combined.supersededSessions) {
+            const path = `${machine}/sessions/${entry.session}/${partReports[entry.part]}`;
             if (existsSync(join(results, path))) assert.equal(files.includes(path), statSync(join(results, path)).size <= largestSupersededPage, path);
         }
     }

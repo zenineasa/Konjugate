@@ -5,7 +5,8 @@
 // digest in comparisons/tools.mjs): its errors are compared with the other tools', and its times are reported only as "Linux container,
 // background services running, not timing-comparable". Start Docker first; quit Docker Desktop afterwards. Nothing else is timed meanwhile.
 //
-// It writes a session of its own, sessions/<date and time>-openmodelica/openmodelica/, and combines the sessions again (combine.mjs).
+// It writes a session of its own, sessions/<date and time>-openmodelica/openmodelica/, with its own page (performance.html, as a performance
+// session's comparisons/ has), and combines the sessions again (combine.mjs).
 // Every run is logged with its load and Docker state, as the other tools' are, but nothing waits for quiet: these times are caveated. A
 // dry run neither logs nor waits.
 //
@@ -21,6 +22,7 @@ import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import { combineSessions } from './combine.mjs';
 import { image } from './comparisons/openmodelica/openmodelica.mjs';
+import { writeComparisonReport } from './comparisons/report.mjs';
 import { repositoryRoot } from './lib/engine.mjs';
 import { resultsDirectory } from './lib/results.mjs';
 
@@ -76,6 +78,7 @@ async function main() {
     const env = { ...process.env, KONJUGATE_QUIET_ALLOW_DOCKER: '1', KONJUGATE_QUIET_LOAD_LIMIT: '1000', KONJUGATE_QUIET_CORE_LIMIT: '1000', KONJUGATE_QUIET_HOLD_SECONDS: '0' };
     await node([join(repositoryRoot, 'benchmarks', 'comparisons', 'compare.mjs'), '--tools', 'openmodelica', '--rounds', dryRun ? '1' : options.rounds, ...(dryRun ? [] : ['--wait-for-quiet']), '--output', output,
         ...(dryRun ? ['--only', 'robertson,vanDerPol,lorenz,rcNetwork,stiffGrid256,buck'] : [])], env);
+    await writeComparisonReport(output);
     const report = await combineSessions(machineDirectory);
     console.log(`\nDone. Report: ${report}.`);
     await offerToQuitDocker();

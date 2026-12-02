@@ -40,8 +40,8 @@ function commitText(entry, base) {
     return `${commitLink(entry)}${dirty ? ' (uncommitted changes)' : ''}`;
 }
 
-// A session part's own report, where it wrote one.
-const partReports = { problems: 'problems/report.html', scaling: 'scaling/report.html', comparisons: 'comparisons/performance.html', openmodelica: 'openmodelica/performance.html' };
+// A session part's own report, where it wrote one: problems and scaling their report.html, the comparisons and OpenModelica their performance.html.
+export const partReports = { problems: 'problems/report.html', scaling: 'scaling/report.html', comparisons: 'comparisons/performance.html', openmodelica: 'openmodelica/performance.html' };
 function partLink(machine, entry, combined) {
     const path = `${machine}/sessions/${entry.session}/${partReports[entry.part] ?? ''}`;
     if (!partReports[entry.part] || !existsSync(join(results, path))) return escapeXml(entry.part);

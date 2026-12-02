@@ -572,7 +572,7 @@ test('the FMUs a tutorial puts in the library are shipped beside the examples, w
 
 // docs/proposals/i18n.md, stage 4: a tutorial's words are catalog messages, looked up when shown, so a step reads in the person's language.
 // The tutorials whose words are in the catalog so far (stage 4 moves them in parts).
-const inTheCatalog = ['firstModel', 'calibrateTank', 'optimiseObjective', 'buildFromComponents', 'organiseModel', 'reuseComponent', 'equationsThatDoMore', 'programRelationship', 'askAssistant', 'parametersAndRuns', 'layoutModel', 'fixInstability'];
+const inTheCatalog = ['firstModel', 'calibrateTank', 'optimiseObjective', 'buildFromComponents', 'organiseModel', 'reuseComponent', 'equationsThatDoMore', 'programRelationship', 'askAssistant', 'parametersAndRuns', 'layoutModel', 'fixInstability', 'whatIfBranches', 'keepAndShare', 'exportModel', 'fmuRoundTrip', 'extendKonjugate'];
 const shownFields = ['title', 'text', 'nextLabel', 'fillLabel', 'desktopText', 'webText'];
 
 test('a tutorial in the catalog says every word through it, looked up when shown', () => {
@@ -647,4 +647,17 @@ test('in German, the assistant is asked in German, and the shape library\'s doma
     assert.notEqual(ask.request, english, 'The skip types the request in the language in use.');
     assert.ok(ask.text.includes(`„${ask.request}“`), 'The step quotes the request it types.');
     assert.match(tutorialById('layoutModel').steps.find((candidate) => candidate.id === 'shape').text, /Wählen Sie Fluidik, dann „Tank“/);
+});
+
+test('in German, a step\'s text and its desktop or web ending join into one clean sentence', async (context) => {
+    context.after(() => useLanguage('en'));
+    await useLanguage('de', { unreviewed: true });
+    for (const id of inTheCatalog) {
+        for (const candidate of tutorialById(id).steps.filter((each) => each.desktopText !== undefined || each.webText !== undefined)) {
+            for (const edition of ['desktop', 'web']) {
+                const text = stepText(candidate, edition);
+                assert.doesNotMatch(text, / {2}| [:.,]|[^\s(„]„/, `${id}/${candidate.id} on the ${edition} reads cleanly: ${text}`);
+            }
+        }
+    }
 });

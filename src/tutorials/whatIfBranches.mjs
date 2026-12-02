@@ -4,6 +4,8 @@
 // 4 s of it in which the joint's target angle is changed, run on from the state the first run had reached there, and the two compared on one
 // plot. Forking reads the engine's checkpoints, which the web edition's engine does not keep, so this tutorial is for the desktop app.
 
+import { t } from '../i18n.mjs';
+
 export const whatIfBranchesValues = Object.freeze({
     joint: 'Joint link',
     setpoint: { name: 'Setpoint angle', parameterId: 21, from: 1.2, to: -0.5 },
@@ -18,35 +20,35 @@ const forked = (ui) => ui.forks.some((fork) => fork.finished && fork.values.incl
 const steps = Object.freeze([
     {
         id: 'welcome',
-        title: 'Ask what if, with branches',
-        text: 'A result is not the end of a run. You can go back to any moment in it, change something, and run on from exactly the state the model was in, while the first run stays as it was. Here the joint will be on its way to its target when you ask: what if the target had moved at that moment?',
-        advance: 'next', nextLabel: 'Start', done: () => true
+        get title() { return t('tutorials.whatIfBranches.welcome.title'); },
+        get text() { return t('tutorials.whatIfBranches.welcome.text'); },
+        advance: 'next', get nextLabel() { return t('tutorials.whatIfBranches.welcome.next'); }, done: () => true
     },
     {
         id: 'run',
-        title: 'Run it',
-        text: `Press Run, set "Run until" to ${values.runSeconds} s and press Start. This first run is the baseline: the joint turns to its ${values.setpoint.from} rad target.`,
+        get title() { return t('tutorials.whatIfBranches.run.title'); },
+        get text() { return t('tutorials.whatIfBranches.run.text', { runSeconds: values.runSeconds, setpointFrom: values.setpoint.from }); },
         target: (ui) => (ui.runDialogOpen ? '#startRun' : '#runButton'), skip: 'runModel', runSeconds: values.runSeconds,
         done: ({ ui }) => ui.hasResult || ui.runModel !== null
     },
     {
         id: 'scrub',
-        title: `Go back to ${values.forkSeconds} s`,
-        text: `Drag the timeline back to ${values.forkSeconds} s. The values on the canvas follow it: this is the moment you will fork from.`,
+        get title() { return t('tutorials.whatIfBranches.scrub.title', { forkSeconds: values.forkSeconds }); },
+        get text() { return t('tutorials.whatIfBranches.scrub.text', { forkSeconds: values.forkSeconds }); },
         target: '#resultTimeline', skip: 'moveTimelineTo', seconds: values.forkSeconds,
         done: ({ ui }) => Math.abs(ui.timelineTime - values.forkSeconds) <= 0.25 || ui.forkPanelOpen || ui.forks.length > 0
     },
     {
         id: 'fork',
-        title: 'Fork here',
-        text: `Press "Baseline" beside the timeline to open the branches, then "Fork at ${values.forkSeconds} s".`,
+        get title() { return t('tutorials.whatIfBranches.fork.title'); },
+        get text() { return t('tutorials.whatIfBranches.fork.text', { forkSeconds: values.forkSeconds }); },
         target: (ui) => (ui.branchesPanelOpen ? '#forkHereButton' : '#branchesButton'), skip: 'openFork',
         done: ({ ui }) => ui.forkPanelOpen || ui.runDialogOpen || ui.forks.length > 0
     },
     {
         id: 'changeTarget',
-        title: 'Change the target, and run the fork',
-        text: `The fork can start with different values for the model's live parameters. Set "${values.setpoint.name}" to ${values.setpoint.to}, press Continue, keep "Run until" at ${values.runSeconds} s and press Start. The fork runs from ${values.forkSeconds} s on, from the joint's angle and speed at that moment.`,
+        get title() { return t('tutorials.whatIfBranches.changeTarget.title'); },
+        get text() { return t('tutorials.whatIfBranches.changeTarget.text', { setpointName: values.setpoint.name, setpointTo: values.setpoint.to, runSeconds: values.runSeconds, forkSeconds: values.forkSeconds }); },
         target: (ui) => (ui.runDialogOpen ? '#startRun' : ui.forkPanelOpen ? '#forkParameterRows' : '#branchesButton'),
         skip: 'runFork', parameterName: values.setpoint.name, value: values.setpoint.to, runSeconds: values.runSeconds, seconds: values.forkSeconds,
         done: ({ ui }) => forked(ui)
@@ -55,30 +57,30 @@ const steps = Object.freeze([
         id: 'plot',
         // Its text says what the plot shows: it waits for Next once the plot is on screen.
         waitForNext: true,
-        title: 'Plot the fork',
-        text: `Click the ${values.joint} to plot this branch: up to ${values.forkSeconds} s it is the baseline, then it turns back towards ${values.setpoint.to} rad.`,
+        get title() { return t('tutorials.whatIfBranches.plot.title'); },
+        get text() { return t('tutorials.whatIfBranches.plot.text', { joint: values.joint, forkSeconds: values.forkSeconds, setpointTo: values.setpoint.to }); },
         target: (ui) => (ui.nodePlotVisible ? '#nodeResultPlot' : ui.labelOf(values.joint)), skip: 'plotNode', node: values.joint,
         done: ({ ui }) => ui.plotsSeenSinceRun.includes(values.joint) || ui.comparing
     },
     {
         id: 'compare',
-        title: 'Compare the two',
-        text: 'Open the branches again (the button beside the timeline now names the fork) and tick the box beside Baseline. Its curves join the fork\'s on the plot, so the two futures sit side by side.',
+        get title() { return t('tutorials.whatIfBranches.compare.title'); },
+        get text() { return t('tutorials.whatIfBranches.compare.text'); },
         target: (ui) => (ui.branchesPanelOpen ? '#branchTree' : '#branchesButton'), skip: 'compareBaseline',
         done: ({ ui }) => ui.comparing
     },
     {
         id: 'finish',
-        title: 'You have asked what if',
-        text: 'Forks can be forked again, into a tree of what-ifs, and clicking a branch shows it. A fork can also run with its own time step, to check a result holds up with a finer one. Saving the project with its results keeps every branch.',
-        advance: 'next', nextLabel: 'Finish', done: () => false
+        get title() { return t('tutorials.whatIfBranches.finish.title'); },
+        get text() { return t('tutorials.whatIfBranches.finish.text'); },
+        advance: 'next', get nextLabel() { return t('tutorials.whatIfBranches.finish.next'); }, done: () => false
     }
 ]);
 
 export const whatIfBranches = Object.freeze({
     id: 'whatIfBranches',
-    title: 'Ask what if, with branches',
-    summary: 'Go back to a moment in a run, fork it with a different target, and compare the two futures on one plot.',
+    get title() { return t('tutorials.whatIfBranches.title'); },
+    get summary() { return t('tutorials.whatIfBranches.summary'); },
     minutes: 4,
     area: 'results',
     tags: ['branches', 'branch', 'fork', 'what if', 'scenario', 'compare', 'timeline', 'checkpoint', 'results', 'controller', 'setpoint', 'live parameter'],

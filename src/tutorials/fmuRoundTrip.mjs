@@ -6,6 +6,8 @@
 // (examples/tutorialFmus/, the Reference FMUs Dahlquist and Feedthrough) put in the library, added, connected and run, where the
 // connection is read a step late. Desktop only: the web edition runs no FMU.
 
+import { t } from '../i18n.mjs';
+
 export const fmuRoundTripValues = Object.freeze({
     runSeconds: 10,
     // What the exported FMU is called (its model's name, the example's file name) and its first output, by which the card finds it.
@@ -30,78 +32,78 @@ export function fmusConnected(document) {
 const steps = Object.freeze([
     {
         id: 'welcome',
-        title: 'Take a model out as an FMU and back',
-        text: 'An FMU is the standard package simulation tools trade models in. Here the Spring Mass Damper goes out as one and comes back as a node of a model, its run compared with the original\'s, number by number; then two FMUs from the FMI standard\'s own examples are connected, one feeding the other.',
-        advance: 'next', nextLabel: 'Start', done: () => true
+        get title() { return t('tutorials.fmuRoundTrip.welcome.title'); },
+        get text() { return t('tutorials.fmuRoundTrip.welcome.text'); },
+        advance: 'next', get nextLabel() { return t('tutorials.fmuRoundTrip.welcome.next'); }, done: () => true
     },
     {
         id: 'run',
-        title: 'Run the model',
-        text: `Press Run, set "Run until" to ${values.runSeconds} s and press Start: this is the run the FMU will be compared with.`,
+        get title() { return t('tutorials.fmuRoundTrip.run.title'); },
+        get text() { return t('tutorials.fmuRoundTrip.run.text', { runSeconds: values.runSeconds }); },
         target: (ui) => (ui.runDialogOpen ? '#startRun' : '#runButton'), skip: 'runModel', runSeconds: values.runSeconds,
         done: ({ ui }) => ui.resultEnd >= values.runSeconds - 1e-9 || ui.keptForComparison
     },
     {
         id: 'keep',
-        title: 'Keep the results to compare',
-        text: 'Press "Close and edit", then "Keep them to compare": the model unlocks for the export, and this window keeps the run.',
+        get title() { return t('tutorials.fmuRoundTrip.keep.title'); },
+        get text() { return t('tutorials.fmuRoundTrip.keep.text'); },
         target: (ui) => (ui.closeResultsAsking ? '#keepCloseResults' : '#closeResults'), skip: 'keepResults',
         done: ({ ui }) => ui.keptForComparison
     },
     {
         id: 'export',
-        title: 'Export it as an FMU',
-        text: 'Press "Export simulation code" (the ‹/› button in the title bar), set the format to "FMU (FMI 3.0 Co-Simulation)", read what a tool running it gets, press Export and choose where to save it.',
+        get title() { return t('tutorials.fmuRoundTrip.export.title'); },
+        get text() { return t('tutorials.fmuRoundTrip.export.text'); },
         target: (ui) => (ui.exportDialogOpen ? '#exportCodeFormat' : '#exportCodeButton'), skip: 'exportFmu3',
         done: ({ ui }) => ui.exportedKinds.includes('fmu3')
     },
     {
         id: 'try',
-        title: 'Try it as a node',
-        text: 'Press "Try it as a node" on the notice: the FMU you just saved joins this model as a node of its own, its four outputs as its states. Outside a tutorial it opens in a new window.',
+        get title() { return t('tutorials.fmuRoundTrip.try.title'); },
+        get text() { return t('tutorials.fmuRoundTrip.try.text'); },
         target: (ui) => (ui.exportNoticeOpen ? '#exportFmuTry' : '#exportCodeButton'), skip: 'tryFmuHere',
         done: ({ document }) => Boolean(fmuNode(document, values.exported))
     },
     {
         id: 'compare',
-        title: 'Run it and compare',
-        text: `Run again to ${values.runSeconds} s. The FMU runs beside the model it came from, and "Compare with original" sets its run against the one you kept: identical, to the last digit.`,
+        get title() { return t('tutorials.fmuRoundTrip.compare.title'); },
+        get text() { return t('tutorials.fmuRoundTrip.compare.text', { runSeconds: values.runSeconds }); },
         target: (ui) => (ui.runDialogOpen ? '#startRun' : '#runButton'), skip: 'runModel', runSeconds: values.runSeconds,
         done: ({ ui }) => ui.comparedWithOriginal
     },
     {
         id: 'library',
-        title: 'Add two FMUs',
-        text: `Two FMUs from the FMI standard's own examples: ${values.source.name}, a value that decays, and ${values.reader.name}, which passes its inputs to its outputs. Press "Close and edit", then "Put them in my library", then Add (+): under FMU… add each.`,
-        target: (ui) => (ui.resultsOpen ? '#closeResults' : '#addButton'), fill: 'putExampleFmus', fillLabel: 'Put them in my library', skip: 'addExampleFmus',
+        get title() { return t('tutorials.fmuRoundTrip.library.title'); },
+        get text() { return t('tutorials.fmuRoundTrip.library.text', { sourceName: values.source.name, readerName: values.reader.name }); },
+        target: (ui) => (ui.resultsOpen ? '#closeResults' : '#addButton'), fill: 'putExampleFmus', get fillLabel() { return t('tutorials.fmuRoundTrip.library.fill'); }, skip: 'addExampleFmus',
         done: ({ document }) => Boolean(fmuNode(document, values.source.name) && fmuNode(document, values.reader.name))
     },
     {
         id: 'connect',
-        title: 'Connect them',
-        text: `Click ${values.reader.name}. On its card, set ${values.reader.inputName} to read ${values.source.name}.${values.source.output}: an arrow joins them, and the row says when it is read.`,
+        get title() { return t('tutorials.fmuRoundTrip.connect.title'); },
+        get text() { return t('tutorials.fmuRoundTrip.connect.text', { readerName: values.reader.name, readerInputName: values.reader.inputName, sourceName: values.source.name, sourceOutput: values.source.output }); },
         target: (ui) => ui.labelOf(values.reader.name) ?? '#addButton', skip: 'connectExampleFmus',
         done: ({ document }) => fmusConnected(document)
     },
     {
         id: 'runConnected',
-        title: 'Run them',
-        text: `Run to ${values.runSeconds} s again.`,
+        get title() { return t('tutorials.fmuRoundTrip.runConnected.title'); },
+        get text() { return t('tutorials.fmuRoundTrip.runConnected.text', { runSeconds: values.runSeconds }); },
         target: (ui) => (ui.runDialogOpen ? '#startRun' : '#runButton'), skip: 'runModel', runSeconds: values.runSeconds,
         done: ({ ui }) => fmusConnected(ui.runModel)
     },
     {
         id: 'finish',
-        title: 'Your model went out as an FMU and came back',
-        text: `${values.reader.name}'s output follows ${values.source.name}'s x a step behind: every node reads the others as they were at the start of each step, so no loop between FMUs ever needs solving. An FMU also arrives from Add › FMU… or a .fmu dropped on the canvas; a saved project keeps its FMUs in its file, so it runs on another computer.`,
-        advance: 'next', nextLabel: 'Finish', done: () => false
+        get title() { return t('tutorials.fmuRoundTrip.finish.title'); },
+        get text() { return t('tutorials.fmuRoundTrip.finish.text', { readerName: values.reader.name, sourceName: values.source.name }); },
+        advance: 'next', get nextLabel() { return t('tutorials.fmuRoundTrip.finish.next'); }, done: () => false
     }
 ]);
 
 export const fmuRoundTrip = Object.freeze({
     id: 'fmuRoundTrip',
-    title: 'Take a model out as an FMU and back',
-    summary: 'Export a model as an FMU, bring it back as a node and compare it with the original run, then connect two FMUs.',
+    get title() { return t('tutorials.fmuRoundTrip.title'); },
+    get summary() { return t('tutorials.fmuRoundTrip.summary'); },
     minutes: 6,
     area: 'results',
     tags: ['FMU', 'FMI', 'co-simulation', 'export', 'import', 'compare', 'round trip', 'connect', 'Reference FMUs'],

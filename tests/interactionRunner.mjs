@@ -885,14 +885,14 @@ export async function runInteractionTests(driver) {
         assert.equal(asked.answer, 'pressed "Cancel"');
         await evaluate(window, `(() => { const dialog = document.querySelector('#examplesExplorerDialog'); if (dialog.open) dialog.close(); })()`);
         await waitFor(window, `!document.querySelector('#examplesExplorerDialog').open`, 'The examples explorer did not close.');
-        assert.match(await evaluate(window, `document.querySelector('.modelStatus').textContent`), /^1 nodes?(?!\d)/, 'Cancel did not keep the changed project.');
+        assert.match(await evaluate(window, `document.querySelector('.modelStatus span').textContent`), /^1 nodes?$/, 'Cancel did not keep the changed project.');
         assert.equal(await evaluate(window, `window.__debugTour.blockers().dirty`), true, 'Cancel lost the change.');
         assert.equal(await evaluate(window, `document.querySelector('.documentTitle').textContent`), 'discardPrompt');
 
         // A label the prompt does not have is the script's mistake, said with the buttons it offers; the project is kept.
         await assert.rejects(driver.answerDialog({ button: 'Discard' }, openSpringMassDamper), /has no "Discard" button; it offers "Cancel", "Discard changes"/);
         await evaluate(window, `(() => { const dialog = document.querySelector('#examplesExplorerDialog'); if (dialog.open) dialog.close(); })()`);
-        assert.match(await evaluate(window, `document.querySelector('.modelStatus').textContent`), /^1 nodes?(?!\d)/);
+        assert.match(await evaluate(window, `document.querySelector('.modelStatus span').textContent`), /^1 nodes?$/);
 
         const discarded = await driver.answerDialog({ button: 'Discard changes', expect: 'Discard unsaved changes?' }, openSpringMassDamper);
         assert.equal(discarded.answer, 'pressed "Discard changes"');
@@ -14510,7 +14510,7 @@ class Heater(Node):
         await typeInto(`document.querySelector('#nodeParts [data-field="prefix"]')`, 'arm');
         await typeInto(`document.querySelector('#nodeParts [data-field="color"]')`, '#d08b4a');
         await choose(`document.querySelector('#nodeParts .partMesh input')`, 500);
-        await waitFor(window, `document.querySelector('#nodeParts .partMesh')?.textContent.startsWith('1 triangles')`, 'The replaced mesh was not shown.');
+        await waitFor(window, `document.querySelector('#nodeParts .partMesh')?.textContent.startsWith('1 triangle ')`, 'The replaced mesh was not shown.');
         saved = await parts();
         assert.equal(saved[0].prefix, 'arm');
         assert.equal(saved[0].color, '#d08b4a');

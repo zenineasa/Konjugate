@@ -1,5 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
+import { t } from '../i18n.mjs';
+
 // How the model assistant's panel sits on the screen: floating (dragged by its header, resized from any edge or corner) or
 // docked (full height against the right edge, its width dragged from its left edge). By default it docks when the window
 // is small, where a floating panel would cover most of the canvas anyway, and floats otherwise; the header's dock button
@@ -63,8 +65,8 @@ export function createAssistantPanelLayout({ panel, header, dockButton, canvasTo
         const docked = next === 'docked';
         dockButton.hidden = next === 'phone';
         dockButton.textContent = docked ? '⧉' : '⇥';
-        dockButton.ariaLabel = docked ? 'Float the model assistant' : 'Dock the model assistant to the side';
-        dockButton.title = docked ? 'Float' : 'Dock to the side';
+        dockButton.ariaLabel = docked ? t('assistant.floatLabel') : t('assistant.dockAssistantPanelLabel');
+        dockButton.title = docked ? t('assistant.floatTitle') : t('assistant.dockAssistantPanelTitle');
         if (next !== mode) {
             const previous = mode;
             mode = next;

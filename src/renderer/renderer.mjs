@@ -3509,8 +3509,8 @@ function partChip(entry, node, equations, names, { reader = node.userData.id, st
         const program = node.userData.definition.implementation;
         const outputs = program?.outputs ?? [];
         const position = outputs.findIndex((output) => output.key === entry.outputKey);
-        label = reader === node.userData.id ? 'its program' : `${node.userData.definition.title} · its program`;
-        body = escapeHtml(`${programLanguage(program?.kind)}${outputs.length > 1 ? ` · output ${position + 1} of ${outputs.length}` : ''}`);
+        label = reader === node.userData.id ? t('cards.node.part.itsProgram') : `${node.userData.definition.title} · ${t('cards.node.part.itsProgram')}`;
+        body = escapeHtml(`${programLanguage(program?.kind)}${outputs.length > 1 ? ` · ${t('cards.node.part.outputOf', { position: position + 1, count: outputs.length })}` : ''}`);
         if (reader !== node.userData.id) chip.classList.remove('own');
         open = () => (program && program.kind !== 'fmi'
             ? openProgramEditor({ type: 'node', nodeId: node.userData.id }, { port: entry.outputKey })
@@ -6019,7 +6019,7 @@ function relationshipLiveChip(definition, { negated = false, latex = '', which =
     // Its sign stands before it (appendParts): on the other end's row, its part taken away whole.
     const shown = isProgram ? { sign: negated ? '−' : '+', latex: '' } : signedPart(latex, { negated });
     chip.dataset.sign = shown.sign;
-    chip.innerHTML = `<small>this relationship${which ? ` · ${escapeHtml(which)}` : ''}${negated ? ', negated' : ''}${isProgram ? ' · Open program' : ''} ›</small><span class="partChipBody">${isProgram ? escapeHtml(programLanguage(program)) : latexMarkup(shown.latex)}</span>`;
+    chip.innerHTML = `<small>${escapeHtml(t(negated ? 'cards.edge.part.thisRelationshipNegated' : 'cards.edge.part.thisRelationship'))}${which ? ` · ${escapeHtml(which)}` : ''}${isProgram ? ` · ${escapeHtml(t('cards.edge.part.openProgram'))}` : ''} ›</small><span class="partChipBody">${isProgram ? escapeHtml(programLanguage(program)) : latexMarkup(shown.latex)}</span>`;
     chip.addEventListener('click', () => {
         if (program === 'plugin') $('#editEdgePluginProvider')?.focus();
         else if (isProgram) $('#editOpenProviderEditor')?.click();
@@ -17036,8 +17036,8 @@ $('#deleteAssistantConfiguration').addEventListener('click', async () => {
     assistantToolsSection.render();
 });
 // The shortcut that sends, as this computer writes it.
-$('#assistantSendShortcut').textContent = isMac ? '⌘↩ to send' : 'Ctrl+Enter to send';
-$('#generateAssistantProposal').title = isMac ? 'Send (⌘↩)' : 'Send (Ctrl+Enter)';
+$('#assistantSendShortcut').textContent = t('assistant.sendShortcut', { keys: isMac ? '⌘↩' : 'Ctrl+Enter' });
+$('#generateAssistantProposal').title = t('assistant.sendTitle', { keys: isMac ? '⌘↩' : 'Ctrl+Enter' });
 $('#assistantPrompt').addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
         event.preventDefault();
@@ -20327,7 +20327,7 @@ const tour = createTour({
     },
     onFinish: (outcome, tutorial) => {
         updateEmptyCanvasState();
-        $('#statusText').textContent = outcome === 'completed' ? `Tutorial finished: ${tutorial.title}` : 'Tutorial left · take it again any time from Tutorials';
+        $('#statusText').textContent = outcome === 'completed' ? t('tutorials.finished', { title: tutorial.title }) : t('tutorials.left');
         if (outcome === 'completed') {
             if (!tutorialsCompleted.includes(tutorial.id)) tutorialsCompleted = [...tutorialsCompleted, tutorial.id];
             window.tutorials?.recordCompleted(tutorial.id);
@@ -22279,7 +22279,7 @@ function refreshLabelDeclutter() {
         const button = $('[data-detail="nodes"]');
         const base = button.dataset.baseTitle ?? button.title;
         const leftOut = declutteredNodeIds.size + declutteredLabelKeys.size;
-        button.title = leftOut ? `${base} · ${leftOut} left out where they would overlap: zoom in, or point at a shape` : base;
+        button.title = leftOut ? `${base} · ${t('canvas.labelsLeftOut', { count: leftOut })}` : base;
         canvas.dataset.labelsLeftOut = String(leftOut + declutteredBundleKeys.size);
     };
     const clear = () => {

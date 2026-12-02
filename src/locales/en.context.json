@@ -484,5 +484,10 @@
     "settings.assistant.reasoningCost": "The same sentence as reasoningCostNote in src/suggestedLocalModels.mjs.",
     "settings.usage.session": "A plan's five-hour limit, shown short beside its meter.",
     "settings.usage.used": "{label} is the limit's name as Claude Code says it, such as \"Current session\".",
-    "settings.usage.resets": "{when} is as Claude Code says it, such as \"3pm\"."
+    "settings.usage.resets": "{when} is as Claude Code says it, such as \"3pm\".",
+    "assistant.floatTitle": "A button: undock the panel so it floats over the window.",
+    "assistant.sendShortcut": "{keys} is the shortcut, ⌘↩ or Ctrl+Enter.",
+    "cards.edge.part.thisRelationship": "On a chip for a relationship's own part, in its card.",
+    "cards.node.part.itsProgram": "On a chip for a node's program, among a node's parts.",
+    "tutorials.left": "\"Tutorials\" is the menu the tutorials are in."
 }

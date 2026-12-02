@@ -20,7 +20,7 @@
 // reaches neither the live session nor its record.
 
 import { EngineSession, EngineSessionError } from './engineSession.mjs';
-import { LocalizedError } from './i18n.mjs';
+import { LocalizedError, t } from './i18n.mjs';
 import { followableStates, forecastChoices, heldAt, pastChoices, projectInput, projectionError } from './inputForecast.mjs';
 import { followedStateIds, statesWithoutSensor, timingProblem } from './twinSetup.mjs';
 import { interpolate, ReplayError } from './dataLogReplay.mjs';
@@ -640,7 +640,7 @@ export class WindowSession {
                 // How much of the forecast the input was held at its limits, and the furthest the state went: the room says it on the
                 // input's strip, and in place of "In step" when it is much of the forecast.
                 projection.held = { share: beyond.length / raw.length, furthest: furthest.value, limits: { ...limits } };
-                projection.reason = `${projection.reason}; held within its limits for ${Math.max(1, Math.round(100 * projection.held.share))}% of the forecast, where the state went to ${Number(furthest.value.toPrecision(4))}`;
+                projection.reason = t('twin.session.heldWithinLimits', { reason: projection.reason, share: String(Math.max(1, Math.round(100 * projection.held.share))), value: String(Number(furthest.value.toPrecision(4))) });
             }
             projection.samples = course;
             const pending = this.#pendingProjections.at(-1)?.now === now ? this.#pendingProjections.at(-1).inputs[signal] : null;

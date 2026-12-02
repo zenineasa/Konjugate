@@ -1,5 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
+import { t } from './i18n.mjs';
+
 // Exporter recipes (docs/proposals/sourceFmuImport.md, stage 4): what an exporter's sources need beyond what the FMI standard says, kept
 // by Konjugate as data (definitions, include folders, libraries, threads, and the files its own build leaves out), never a script. The
 // FMU's own CMakeLists.txt is read as text for the one fact it records (whether it integrates with SUNDIALS' CVODE), never run.
@@ -30,11 +32,11 @@ export function exporterRecipe(exporter, { cmakeListsText = null, platform = pro
     if (exporter?.id !== 'openModelica') return null;
     const [major, minor] = String(exporter.version).split('.').map(Number);
     if (major !== 1 || !(minor >= 20)) {
-        return { problem: `it was exported by OpenModelica ${exporter.version}, and Konjugate keeps a recipe for OpenModelica 1.20 and later only` };
+        return { problem: t('fmuBuild.oldOpenModelica', { version: exporter.version }) };
     }
     // `set(NEED_CVODE ON CACHE BOOL …)`: the FMU integrates with CVODE, which needs the SUNDIALS library.
     if (/set\s*\(\s*NEED_CVODE\s+ON\b/i.test(cmakeListsText ?? '')) {
-        return { problem: 'it was exported by OpenModelica to integrate with CVODE, which needs the SUNDIALS library, and Konjugate does not build that yet. Export it with a fixed-step solver (OpenModelica\'s --fmiFlags=s:euler) to build it here' };
+        return { problem: t('fmuBuild.cvode') };
     }
     const threads = platform !== 'win32';
     return {

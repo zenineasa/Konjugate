@@ -11,13 +11,14 @@
 import { instanceParameters, instancePorts, subsystemMembers, idAllocator } from './components.mjs';
 import { fmiNodeFromPorts, fmuInputRows } from './nodeProgram.mjs';
 import { fmuInputBinding } from './boxPorts.mjs';
+import { joinList, t } from './i18n.mjs';
 
 const clone = (value) => structuredClone(value);
 const endpointOf = (edge, role) => (edge[role] !== null && typeof edge[role] === 'object'
     ? { nodeId: Number(edge[role].nodeId), stateId: edge[role].stateId ?? null }
     : { nodeId: Number(edge[role]), stateId: edge[`${role}StateId`] ?? null });
-const quoted = (name) => `“${name}”`;
-const edgeName = (edge) => quoted(edge.name ?? 'a relationship');
+const quoted = (name) => t('fmuReplacement.quoted', { name });
+const edgeName = (edge) => quoted(edge.name ?? t('fmuReplacement.aRelationship'));
 // The unit as a person compares it: "1" and no unit are the same (an FMU says "1" where Konjugate says nothing).
 const unitOf = (unit) => (unit === undefined || unit === null || String(unit).trim() === '1' ? '' : String(unit).trim());
 const unitText = (unit) => (unitOf(unit) ? ` (${unitOf(unit)})` : '');
@@ -49,16 +50,16 @@ export function fmuReplacementPlan(document, subsystemId, fmuPorts) {
     const notes = [];
     const result = (plan = null) => ({ name: record?.name ?? '', rows, problems, notes, ok: !problems.length, plan });
     if (!record || record.definitionId == null) {
-        problems.push('Only an instance of a component can be replaced by its FMU.');
+        problems.push(t('fmuReplacement.notInstance'));
         return result();
     }
     if (insideAnotherInstance(document, record)) {
-        problems.push(`${record.name} lies inside another component: open that component and replace it there.`);
+        problems.push(t('fmuReplacement.insideAnother', { name: record.name }));
         return result();
     }
     const ports = instancePorts(document, subsystemId).filter((port) => port.declared);
     if (!ports.length) {
-        problems.push(`${record.name} declares no ports. An FMU is matched to an instance by its ports' names: name its ports on its card first.`);
+        problems.push(t('fmuReplacement.noPorts', { name: record.name }));
         return result();
     }
     const members = subsystemMembers(document, subsystemId);
@@ -82,22 +83,21 @@ export function fmuReplacementPlan(document, subsystemId, fmuPorts) {
     for (const port of ports) {
         // Its connections are this port's to move, or to refuse with it: never said again as a connection to an inside state.
         boundary.filter((edge) => isPortState(endpointOf(edge, 'target'), port) || isPortState(endpointOf(edge, 'source'), port)).forEach((edge) => handledEdges.add(edge.id));
-        const wanted = port.direction === 'in' ? 'input' : 'output';
         const match = byName(port.direction === 'in' ? fmuInputs : fmuOutputs, port.name);
         const sideways = port.direction === 'in'
-            ? (byName(fmuOutputs, port.name) ? 'an output' : byName(fmuParameters, port.name) ? 'a parameter, set once when the run starts' : null)
-            : (byName(fmuInputs, port.name) ? 'an input' : byName(fmuParameters, port.name) ? 'a parameter' : null);
-        const direction = port.direction === 'in' ? 'In port' : port.direction === 'out' ? 'Out port' : 'Port both ways';
+            ? (byName(fmuOutputs, port.name) ? 'output' : byName(fmuParameters, port.name) ? 'parameter' : null)
+            : (byName(fmuInputs, port.name) ? 'input' : byName(fmuParameters, port.name) ? 'parameter' : null);
+        const direction = port.direction === 'in' ? 'in' : port.direction === 'out' ? 'out' : 'both';
         if (!match) {
             const why = sideways
-                ? `${direction} ${quoted(port.name)} is ${sideways} of the FMU, not an ${wanted}.`
-                : `${direction} ${quoted(port.name)} has no FMU ${wanted} of the same name.`;
+                ? t(`fmuReplacement.sideways.${direction}.${sideways}`, { name: quoted(port.name) })
+                : t(`fmuReplacement.noMatch.${direction}`, { name: quoted(port.name) });
             problems.push(why);
             rows.push({ kind: port.direction === 'in' ? 'in' : 'out', name: port.name, ok: false, text: why });
             continue;
         }
         if (unitDiffers(match.unit, port.unit)) {
-            const why = `${quoted(port.name)} is in ${unitOf(port.unit) || 'no unit'} here and in ${unitOf(match.unit) || 'no unit'} in the FMU.`;
+            const why = t('fmuReplacement.unitDiffers', { name: quoted(port.name), unit: unitOf(port.unit) || t('fmuReplacement.noUnit'), fmuUnit: unitOf(match.unit) || t('fmuReplacement.noUnit') });
             problems.push(why);
             rows.push({ kind: port.direction === 'in' ? 'in' : 'out', name: port.name, ok: false, text: why });
             continue;
@@ -109,13 +109,13 @@ export function fmuReplacementPlan(document, subsystemId, fmuPorts) {
             const reading = boundary.filter((edge) => isPortState(endpointOf(edge, 'source'), port) && !insideNodeIds.has(endpointOf(edge, 'target').nodeId));
             reading.forEach((edge) => {
                 handledEdges.add(edge.id);
-                problems.push(`${edgeName(edge)} reads in port ${quoted(port.name)} from outside: an FMU input cannot be read. Read what sets it instead.`);
+                problems.push(t('fmuReplacement.readsInPort', { edge: edgeName(edge), name: quoted(port.name) }));
             });
             let text;
             let ok = true;
             if (setting.length > 1) {
                 ok = false;
-                text = `${quoted(port.name)} is set by ${setting.length} relationships (${setting.map(edgeName).join(', ')}): an FMU input reads one state.`;
+                text = t('fmuReplacement.setByMany', { name: quoted(port.name), count: String(setting.length), edges: joinList(setting.map(edgeName)) });
                 problems.push(text);
             } else if (setting.length === 1) {
                 const [edge] = setting;
@@ -123,18 +123,18 @@ export function fmuReplacementPlan(document, subsystemId, fmuPorts) {
                 const source = copiesState(edge);
                 if (!source) {
                     ok = false;
-                    text = `${quoted(port.name)} is set by ${edgeName(edge)} through an equation: an FMU input reads a state as it is. Connect a state to it directly (drag it to the terminal), then replace.`;
+                    text = t('fmuReplacement.throughEquation', { name: quoted(port.name), edge: edgeName(edge) });
                     problems.push(text);
                 } else {
                     const node = (document.nodes ?? []).find((candidate) => candidate.id === source.nodeId);
                     const state = node?.states?.find((candidate) => candidate.id === source.stateId);
                     inputBindings.push(fmuInputBinding(match.key, source));
                     removedEdgeIds.push(edge.id);
-                    text = `in · ${port.name}${unitText(port.unit)} → FMU input ${match.name}, reading ${node?.name ?? 'a node'}.${state?.symbol ?? 'a state'}`;
+                    text = t('fmuReplacement.row.inReading', { port: `${port.name}${unitText(port.unit)}`, input: match.name, source: `${node?.name ?? 'a node'}.${state?.symbol ?? 'a state'}` });
                 }
             } else {
-                const start = Number.isFinite(match.start) ? ` · ${match.start}${unitText(match.unit)}` : '';
-                text = `in · ${port.name}${unitText(port.unit)} → FMU input ${match.name}: nothing connected, the FMU's own start${start}`;
+                const values = { port: `${port.name}${unitText(port.unit)}`, input: match.name, start: Number.isFinite(match.start) ? `${match.start}${unitText(match.unit)}` : '' };
+                text = t(values.start ? 'fmuReplacement.row.inNothingStart' : 'fmuReplacement.row.inNothing', values);
             }
             rows.push({ kind: 'in', name: port.name, ok, text });
             continue;
@@ -143,28 +143,28 @@ export function fmuReplacementPlan(document, subsystemId, fmuPorts) {
         const setting = boundary.filter((edge) => isPortState(endpointOf(edge, 'target'), port) && !insideNodeIds.has(endpointOf(edge, 'source').nodeId));
         setting.forEach((edge) => {
             handledEdges.add(edge.id);
-            problems.push(`${edgeName(edge)} sets ${quoted(port.name)} from outside: an FMU output is the FMU's own, nothing outside can set it.`);
+            problems.push(t('fmuReplacement.setsOutput', { edge: edgeName(edge), name: quoted(port.name) }));
         });
         const readers = boundary.filter((edge) => isPortState(endpointOf(edge, 'source'), port) && !insideNodeIds.has(endpointOf(edge, 'target').nodeId));
         readers.forEach((edge) => handledEdges.add(edge.id));
         outputMoves.push({ port, key: match.key });
-        if (port.direction !== 'out') notes.push(`${quoted(port.name)} goes both ways here; FMI has no variable both ways, so it is the FMU's output.`);
+        if (port.direction !== 'out') notes.push(t('fmuReplacement.bothWays', { name: quoted(port.name) }));
         rows.push({
             kind: 'out', name: port.name, ok: !setting.length,
-            text: `out · ${port.name}${unitText(port.unit)} → FMU output ${match.name}${readers.length ? `, read by ${readers.map(edgeName).join(', ')}` : ''}`
+            text: readers.length ? t('fmuReplacement.row.outRead', { port: `${port.name}${unitText(port.unit)}`, output: match.name, edges: joinList(readers.map(edgeName)) }) : t('fmuReplacement.row.out', { port: `${port.name}${unitText(port.unit)}`, output: match.name })
         });
     }
 
     // A relationship between the instance and the rest of the model that is not at one of its ports would be lost.
     for (const edge of boundary) {
         if (handledEdges.has(edge.id)) continue;
-        problems.push(`${edgeName(edge)} connects to a state inside ${record.name} that is not a port: the FMU does not offer it. Make that state a port, or remove ${edgeName(edge)}.`);
+        problems.push(t('fmuReplacement.notAPort', { edge: edgeName(edge), instance: record.name }));
     }
     // So would an edge group or a read of an inside state that is not an out port, from a node or relationship outside.
     for (const group of document.edgeGroups ?? []) {
         const members_ = group.memberNodeIds ?? [];
         if (members_.some((id) => insideNodeIds.has(id)) && !members_.every((id) => insideNodeIds.has(id))) {
-            problems.push(`The edge group ${quoted(group.name ?? 'an edge group')} joins nodes inside ${record.name} to nodes outside: ungroup it first.`);
+            problems.push(t('fmuReplacement.edgeGroup', { group: quoted(group.name ?? t('fmuReplacement.anEdgeGroup')), instance: record.name }));
         }
     }
     const outPortStates = new Set(outputMoves.map(({ port }) => `${port.nodeId}:${port.stateId}`));
@@ -174,27 +174,27 @@ export function fmuReplacementPlan(document, subsystemId, fmuPorts) {
     ];
     for (const holder of outsideHolders) {
         const stray = referencesTo(holder, insideNodeIds).find((reference) => !outPortStates.has(`${reference.nodeId}:${reference.stateId}`));
-        if (stray) problems.push(`${quoted(holder.name ?? 'Something outside')} reads a state inside ${record.name} that is not an out port: the FMU does not offer it.`);
+        if (stray) problems.push(t('fmuReplacement.strayRead', { holder: quoted(holder.name ?? t('fmuReplacement.somethingOutside')), instance: record.name }));
     }
 
-    if (unitsUnsaid.length) notes.push(`The FMU does not say the unit of ${unitsUnsaid.map(quoted).join(', ')} (an FMI 2.0 export says none): taken as the port's own.`);
-    for (const port of fmuInputs) if (!matchedInputs.has(port.name)) notes.push(`The FMU's input ${quoted(port.name)} has no in port here: it keeps the FMU's own start.`);
-    for (const port of fmuOutputs) if (!matchedOutputs.has(port.name)) notes.push(`The FMU's output ${quoted(port.name)} is not a port here: it is offered on the FMU's box.`);
+    if (unitsUnsaid.length) notes.push(t('fmuReplacement.unitsUnsaid', { names: joinList(unitsUnsaid.map(quoted)) }));
+    for (const port of fmuInputs) if (!matchedInputs.has(port.name)) notes.push(t('fmuReplacement.unmatchedInput', { name: quoted(port.name) }));
+    for (const port of fmuOutputs) if (!matchedOutputs.has(port.name)) notes.push(t('fmuReplacement.unmatchedOutput', { name: quoted(port.name) }));
 
     // Exposed parameters: carried to the FMU parameter of the same symbol (the export names an exposed parameter by its symbol), or
     // of the same name.
     const parameterBindings = [];
     for (const parameter of instanceParameters(document, subsystemId)) {
         const match = byName(fmuParameters, parameter.symbol) ?? byName(fmuParameters, parameter.name);
-        const shown = parameter.boundTo != null ? `reading shared parameter ${sharedName(document, parameter.boundTo)}` : `${parameter.value}${unitText(parameter.unit)}`;
+        const shown = parameter.boundTo != null ? t('fmuReplacement.readingShared', { name: sharedName(document, parameter.boundTo) }) : `${parameter.value}${unitText(parameter.unit)}`;
         if (!match) {
-            const text = `${parameter.name} (${parameter.symbol}) = ${shown} has no FMU parameter of the same name: not carried, the FMU keeps its own.`;
+            const text = t('fmuReplacement.parameterNoMatch', { name: parameter.name, symbol: parameter.symbol, shown });
             notes.push(text);
             rows.push({ kind: 'parameter', name: parameter.symbol, ok: false, text });
             continue;
         }
         if (unitDiffers(match.unit, parameter.unit)) {
-            const text = `${parameter.name} (${parameter.symbol}) is in ${unitOf(parameter.unit) || 'no unit'} here and in ${unitOf(match.unit) || 'no unit'} in the FMU: not carried, the FMU keeps its own.`;
+            const text = t('fmuReplacement.parameterUnit', { name: parameter.name, symbol: parameter.symbol, unit: unitOf(parameter.unit) || t('fmuReplacement.noUnit'), fmuUnit: unitOf(match.unit) || t('fmuReplacement.noUnit') });
             notes.push(text);
             rows.push({ kind: 'parameter', name: parameter.symbol, ok: false, text });
             continue;
@@ -202,14 +202,14 @@ export function fmuReplacementPlan(document, subsystemId, fmuPorts) {
         parameterBindings.push(parameter.boundTo != null
             ? { key: match.key, kind: 'parameter', sharedParameterId: parameter.boundTo }
             : { key: match.key, kind: 'value', value: parameter.value });
-        rows.push({ kind: 'parameter', name: parameter.symbol, ok: true, text: `parameter · ${parameter.symbol} = ${shown} → FMU parameter ${match.name}` });
+        rows.push({ kind: 'parameter', name: parameter.symbol, ok: true, text: t('fmuReplacement.row.parameter', { symbol: parameter.symbol, shown, fmuName: match.name }) });
     }
     return result({ record, members, inputBindings, parameterBindings, outputMoves, removedEdgeIds, insideNodeIds, insideEdgeIds });
 }
 
 function sharedName(document, id) {
     const shared = (document.sharedParameters ?? []).find((candidate) => candidate.id === id);
-    return shared ? `${shared.name ?? shared.symbol} (${shared.symbol})` : 'that is gone';
+    return shared ? `${shared.name ?? shared.symbol} (${shared.symbol})` : t('fmuReplacement.sharedGone');
 }
 
 function insideAnotherInstance(document, record) {

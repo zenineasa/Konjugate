@@ -22,10 +22,9 @@
 import { t } from './i18n.mjs';
 
 export const forecastChoices = Object.freeze(['hold', 'mean', 'trend', 'trend2', 'day', 'automatic', 'plan', 'model']);
-export const forecastLabels = Object.freeze({
-    hold: 'Hold', mean: 'Hold the average', trend: 'Follow the trend', trend2: 'Follow the trend, second order', day: 'Repeat the last day', automatic: 'Automatic',
-    plan: 'From a plan', model: 'From the model'
-});
+// Each choice's name in the reader's language, read when it is shown (inputForecast.label.*), and as a sentence names it (inputForecast.name.*).
+export const forecastLabels = Object.freeze(Object.defineProperties({}, Object.fromEntries(forecastChoices.map((choice) => [choice, { enumerable: true, get: () => t(`inputForecast.label.${choice}`) }]))));
+const choiceName = (choice) => t(`inputForecast.name.${choice}`);
 // The choices made from the input's own past, which Automatic chooses among and every move scores; a plan and the model need more
 // than the past, and are scored only where they are set up.
 export const pastChoices = Object.freeze(['hold', 'mean', 'trend', 'trend2', 'day']);
@@ -120,10 +119,10 @@ export function describeSpan(readings, { now, span, resolution }) {
 // once or twice an hour is that, as is an operator who raised a setting and lowered it again.
 export function automaticChoice(readings, options) {
     const seen = describeSpan(readings, options);
-    if (!seen.changes) return { using: 'hold', reason: 'steady: no change in the span' };
-    if (seen.changes >= 4 && Math.abs(seen.rise) > 2 * seen.residual && seen.along >= 2 / 3) return { using: 'trend', reason: `ramping: ${seen.changes} changes, ${Math.round(seen.along * 100)}% of them one way` };
-    if (seen.reversals >= 1) return { using: 'mean', reason: `cycling: ${seen.changes} change${seen.changes === 1 ? '' : 's'}, back and forth` };
-    return { using: 'hold', reason: `stepping: ${seen.changes} change${seen.changes === 1 ? '' : 's'} in the span, one way, held between` };
+    if (!seen.changes) return { using: 'hold', reason: t('inputForecast.reason.steady') };
+    if (seen.changes >= 4 && Math.abs(seen.rise) > 2 * seen.residual && seen.along >= 2 / 3) return { using: 'trend', reason: t('inputForecast.reason.ramping', { changes: String(seen.changes), share: String(Math.round(seen.along * 100)) }) };
+    if (seen.reversals >= 1) return { using: 'mean', reason: t('inputForecast.reason.cycling', { count: seen.changes, n: String(seen.changes) }) };
+    return { using: 'hold', reason: t('inputForecast.reason.stepping', { count: seen.changes, n: String(seen.changes) }) };
 }
 
 // Projections scored before Automatic goes by the score rather than by what the span shows.
@@ -142,8 +141,8 @@ export function scoredChoice(score) {
     const figure = (value) => Number(value.toPrecision(3));
     return {
         using: best,
-        reason: best === 'hold' ? `holding has been closest over ${score.projections} forecasts (missed by ${figure(score.error.hold)})`
-            : `${forecastLabels[best].toLowerCase()} has been closest over ${score.projections} forecasts (missed by ${figure(score.error[best])}, holding by ${figure(score.error.hold)})`
+        reason: best === 'hold' ? t('inputForecast.reason.holdingClosest', { count: String(score.projections), error: String(figure(score.error.hold)) })
+            : t('inputForecast.reason.closest', { name: choiceName(best), count: String(score.projections), error: String(figure(score.error[best])), hold: String(figure(score.error.hold)) })
     };
 }
 
@@ -152,15 +151,15 @@ export function scoredChoice(score) {
 // closer"), and one that missed by nothing beside holding (a plan that is the operator's own, exactly) matched what arrived, said with no
 // ratio (not "410000000000000× closer"). score: { projections, error: { choice: root mean square } }; figure: a value with its unit.
 export function scoreSentence(score, figure = (value) => String(Number(value.toPrecision(3)))) {
-    const over = `Over ${score.projections} forecast${score.projections === 1 ? '' : 's'}`;
+    const counted = { count: score.projections, n: String(score.projections) };
     const hold = score.error.hold;
     const [best, error] = Object.entries(score.error).filter(([choice, value]) => choice !== 'hold' && choice !== 'automatic' && Number.isFinite(value))
         .sort((a, b) => a[1] - b[1])[0] ?? [];
-    if (!best || !(error < hold * (1 - 1e-3))) return `${over}, holding has been closest (missed by ${figure(hold)}).`;
-    const name = forecastLabels[best].toLowerCase();
-    if (error <= 1e-3 * hold) return `${over}, ${name} matched what arrived (missed by ${figure(0)}, against ${figure(hold)} for holding).`;
+    if (!best || !(error < hold * (1 - 1e-3))) return t('inputForecast.score.holding', { ...counted, hold: figure(hold) });
+    const name = choiceName(best);
+    if (error <= 1e-3 * hold) return t('inputForecast.score.matched', { ...counted, name, zero: figure(0), hold: figure(hold) });
     const ratio = hold / error;
-    return `${over}, ${name} would have been ${ratio < 1.1 ? ratio.toFixed(2) : Number(ratio.toPrecision(2))}× closer than holding (${figure(error)} against ${figure(hold)}).`;
+    return t('inputForecast.score.closer', { ...counted, name, ratio: String(ratio < 1.1 ? ratio.toFixed(2) : Number(ratio.toPrecision(2))), error: figure(error), hold: figure(hold) });
 }
 
 // The projection of one input past now. readings: its good readings up to now, in time order. settings: { choice, span, damping,
@@ -173,7 +172,7 @@ export function projectInput(readings, settings, context) {
     const span = settings.span > 0 ? settings.span : horizon;
     const last = readings.at(-1);
     const result = (using, samples = [], reason = '') => ({ choice, using, reason, samples });
-    if (!last) return result('hold', [], 'no reading yet');
+    if (!last) return result('hold', [], t('inputForecast.hold.noReading'));
     let using = choice;
     let reason = '';
     if (choice === 'automatic') {
@@ -183,12 +182,12 @@ export function projectInput(readings, settings, context) {
     if (using === 'hold') return result('hold', [], reason);
     if (using === 'plan') {
         const plan = settings.plan;
-        if (!plan?.points?.length) return result('hold', [], 'no plan given');
-        if (context.clock === null || context.clock === undefined) return result('hold', [], 'the source gives no clock time to follow a plan by');
+        if (!plan?.points?.length) return result('hold', [], t('inputForecast.hold.noPlan'));
+        if (context.clock === null || context.clock === undefined) return result('hold', [], t('inputForecast.hold.noClock'));
         return result('plan', planSamples(plan, { now, horizon, timeStep, clock: context.clock, limits }), reason);
     }
     const from = Math.max(now - span, readings[0].time);
-    if (!(now - from > 0)) return result('hold', [], 'not enough of its past yet');
+    if (!(now - from > 0)) return result('hold', [], t('inputForecast.hold.notEnoughPast'));
     if (using === 'mean') {
         const grid = heldGrid(readings, from, now);
         const mean = grid.reduce((sum, [, value]) => sum + value, 0) / grid.length;
@@ -212,7 +211,7 @@ export function projectInput(readings, settings, context) {
     if (using === 'day') {
         const period = settings.period > 0 ? settings.period : 86400;
         const then = heldAt(readings, now - period);
-        if (then === null) return result('hold', [], `holding until it has a period (${period / 3600} h) of readings`);
+        if (then === null) return result('hold', [], t('inputForecast.hold.untilPeriod', { hours: String(period / 3600) }));
         const offset = last.value - then;
         // The readings a period back, moved on by the period and up by how far the input now stands from where it stood then: the
         // value held at the first step, then each change as it came.
@@ -281,16 +280,16 @@ export function planSamples(plan, { now, horizon, timeStep, clock, limits = null
 // { points } or { error }, in the order written; the values as written (the caller converts their unit).
 export function parsePlan(text, repeat = 'daily') {
     const entries = String(text ?? '').split(/[\n,;]+/).map((entry) => entry.trim()).filter(Boolean);
-    if (!entries.length) return { error: 'Write the plan as a time and a value, one to a line: 06:30 21.' };
+    if (!entries.length) return { error: t('inputForecast.plan.empty') };
     const points = [];
     for (const entry of entries) {
         const match = entry.match(/^(?:([A-Za-z]{3})[a-z]*\s+)?(\d{1,2}):(\d{2})\s+(-?\d+(?:\.\d+)?(?:e-?\d+)?)$/i);
-        if (!match) return { error: `"${entry}" is not a time and a value${repeat === 'weekly' ? ' after a day (Mon 06:30 21)' : ' (06:30 21)'}.` };
+        if (!match) return { error: t(repeat === 'weekly' ? 'inputForecast.plan.notEntryWeekly' : 'inputForecast.plan.notEntry', { entry }) };
         const [, dayText, hours, minutes, value] = match;
         const day = dayText ? dayNames.findIndex((name) => name.toLowerCase() === dayText.toLowerCase()) : null;
-        if (repeat === 'weekly' && (day === null || day < 0)) return { error: `"${entry}" needs its day, as Mon 06:30 21.` };
-        if (repeat !== 'weekly' && dayText) return { error: `"${entry}" has a day: choose Weekly to plan by the day of the week.` };
-        if (Number(hours) > 23 || Number(minutes) > 59) return { error: `"${entry}" is not a time of day.` };
+        if (repeat === 'weekly' && (day === null || day < 0)) return { error: t('inputForecast.plan.needsDay', { entry }) };
+        if (repeat !== 'weekly' && dayText) return { error: t('inputForecast.plan.hasDay', { entry }) };
+        if (Number(hours) > 23 || Number(minutes) > 59) return { error: t('inputForecast.plan.notTime', { entry }) };
         points.push({ ...(repeat === 'weekly' ? { day } : {}), at: Number(hours) * 3600 + Number(minutes) * 60, value: Number(value) });
     }
     return { points };

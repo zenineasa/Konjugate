@@ -11,6 +11,7 @@
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { platformTuple } from './fmiBinary.mjs';
 import { exporterRecipe } from './fmuRecipes.mjs';
+import { joinList, t } from './i18n.mjs';
 
 const parser = new XMLParser({
     ignoreAttributes: false,
@@ -70,14 +71,14 @@ export function chooseBuildConfiguration(configurations, modelIdentifier, tuple 
     const own = configurations.filter((configuration) => configuration.modelIdentifier === modelIdentifier);
     if (!own.length) {
         const others = [...new Set(configurations.map((configuration) => configuration.modelIdentifier).filter(Boolean))];
-        return { problem: `its buildDescription.xml has no build configuration for ${modelIdentifier}${others.length ? ` (only for ${others.join(', ')})` : ''}` };
+        return { problem: others.length ? t('fmuBuild.noConfigurationOthers', { model: modelIdentifier, others: joinList(others) }) : t('fmuBuild.noConfiguration', { model: modelIdentifier }) };
     }
     const forHere = own.find((configuration) => configuration.platform === tuple);
     if (forHere) return { configuration: forHere };
     const general = own.filter((configuration) => !configuration.platform);
     if (general.length === 1) return { configuration: general[0] };
-    if (general.length > 1) return { problem: `its buildDescription.xml has ${general.length} build configurations for ${modelIdentifier} without a platform, and FMI allows one` };
-    return { problem: `its buildDescription.xml builds ${modelIdentifier} for ${own.map((configuration) => configuration.platform).join(', ')} only, not for this computer (${tuple})` };
+    if (general.length > 1) return { problem: t('fmuBuild.severalGeneral', { count: String(general.length), model: modelIdentifier }) };
+    return { problem: t('fmuBuild.otherPlatforms', { model: modelIdentifier, platforms: joinList(own.map((configuration) => configuration.platform)), tuple }) };
 }
 
 // A path inside sources/ as an FMU names it, refused when it would leave sources/ or is not a plain relative path (as archive paths
@@ -118,25 +119,25 @@ export function fmuBuildInformation({ description, names, buildDescriptionXml = 
             if (chosen.problem) problems.push(chosen.problem);
             configuration = chosen.configuration ?? null;
         } catch (error) {
-            problems.push(`its buildDescription.xml cannot be read: ${error.message}`);
+            problems.push(t('fmuBuild.unreadable', { reason: error.message }));
         }
     } else {
         configuration = { modelIdentifier, platform: null, sourceFileSets: [{ name: null, language: 'C', compiler: null, compilerOptions: null, sourceFiles: description.sourceFiles, definitions: [], includeDirectories: [] }], libraries: [] };
     }
     if (configuration) {
         for (const library of configuration.libraries ?? []) {
-            problems.push(`it needs the library ${library.name}${library.external ? ' from this computer' : ''}, and Konjugate does not build FMUs with libraries yet`);
+            problems.push(t(library.external ? 'fmuBuild.externalLibrary' : 'fmuBuild.library', { name: library.name }));
         }
         const sets = configuration.sourceFileSets ?? [];
-        if (!sets.some((set) => set.sourceFiles.length)) problems.push('it lists no source file to compile');
+        if (!sets.some((set) => set.sourceFiles.length)) problems.push(t('fmuBuild.noSources'));
         for (const set of sets) {
-            if (set.language && !languagePattern.test(set.language)) problems.push(`its sources are in ${set.language}, and Konjugate builds C and C++ only`);
+            if (set.language && !languagePattern.test(set.language)) problems.push(t('fmuBuild.language', { language: set.language }));
             for (const file of set.sourceFiles) {
-                if (unsafePath(file)) problems.push(`it lists ${file}, which is not a path inside its sources`);
-                else if (!inSources.has(file)) problems.push(`it lists ${file}, which is not in its sources`);
+                if (unsafePath(file)) problems.push(t('fmuBuild.unsafeFile', { file }));
+                else if (!inSources.has(file)) problems.push(t('fmuBuild.missingFile', { file }));
             }
             for (const directory of set.includeDirectories) {
-                if (unsafePath(directory)) problems.push(`it asks to include ${directory}, which is not a folder inside its sources`);
+                if (unsafePath(directory)) problems.push(t('fmuBuild.unsafeInclude', { directory }));
             }
         }
     }

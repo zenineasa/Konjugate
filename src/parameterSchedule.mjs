@@ -1,5 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
+import { t } from './i18n.mjs';
+
 // A shared parameter's stored schedule, `{ interpolation: "linear" | "hold", samples: [[time, value], ...] }` (see
 // docs/projectSchema.md), as the canvas edits it: written as text, one sample per line, so a column pair pasted from a
 // spreadsheet or a CSV file is a schedule as it stands. Pure functions.
@@ -72,15 +74,15 @@ export function waveformPreview(waveform, baseValue, pointCount = 240) {
 // where in its cycle it starts (degrees); square also a duty cycle and noise a seed (so the same run can be repeated).
 // Returns what is wrong with it, or null.
 export function waveformProblem(schedule) {
-    if (!(schedule?.shape in waveformShapes)) return 'Choose a waveform shape.';
+    if (!(schedule?.shape in waveformShapes)) return t('parameterSchedule.waveform.shape');
     const { amplitude, frequency, phaseDegrees = 0, dutyCycle = 0, seed = 0, duration = 0 } = schedule;
-    if (!Number.isFinite(amplitude) || amplitude < 0) return 'The amplitude must be a number, zero or more.';
-    if (!Number.isFinite(frequency) || frequency < 0) return 'The frequency must be a number, zero or more.';
-    if (schedule.shape === 'noise' && !(frequency > 0)) return 'Noise needs a frequency above zero: how many new values it draws each second.';
-    if (!Number.isFinite(phaseDegrees)) return 'The phase must be a number of degrees.';
-    if (!Number.isFinite(dutyCycle) || dutyCycle < 0 || dutyCycle >= 1) return 'The duty cycle must be at least 0 and below 1.';
-    if (!Number.isSafeInteger(seed) || seed < 0) return 'The seed must be a whole number, zero or more.';
-    if (!Number.isFinite(duration) || duration < 0) return 'The duration must be a number, zero or more.';
+    if (!Number.isFinite(amplitude) || amplitude < 0) return t('parameterSchedule.waveform.amplitude');
+    if (!Number.isFinite(frequency) || frequency < 0) return t('parameterSchedule.waveform.frequency');
+    if (schedule.shape === 'noise' && !(frequency > 0)) return t('parameterSchedule.waveform.noiseFrequency');
+    if (!Number.isFinite(phaseDegrees)) return t('parameterSchedule.waveform.phase');
+    if (!Number.isFinite(dutyCycle) || dutyCycle < 0 || dutyCycle >= 1) return t('parameterSchedule.waveform.dutyCycle');
+    if (!Number.isSafeInteger(seed) || seed < 0) return t('parameterSchedule.waveform.seed');
+    if (!Number.isFinite(duration) || duration < 0) return t('parameterSchedule.waveform.duration');
     return null;
 }
 
@@ -97,7 +99,7 @@ export function parseScheduleText(text) {
         const isSample = parts.length === 2 && numbers.every(Number.isFinite);
         if (!isSample) {
             if (!samples.length && index === lines.findIndex((candidate) => candidate.trim())) continue;
-            return { error: `Line ${index + 1} is not a time and a value: "${line}".`, line: index + 1 };
+            return { error: t('parameterSchedule.lineNotSample', { line: String(index + 1), text: line }), line: index + 1 };
         }
         samples.push(numbers);
     }
@@ -110,12 +112,12 @@ export function scheduleText(samples = []) {
 
 // Why a schedule cannot be stored, or '' when it can: the engine's own rules (parameterScheduleInvalid).
 export function scheduleError(schedule) {
-    if (!scheduleInterpolations.includes(schedule?.interpolation)) return 'Choose how the value goes between samples.';
+    if (!scheduleInterpolations.includes(schedule?.interpolation)) return t('parameterSchedule.chooseInterpolation');
     const samples = schedule.samples ?? [];
-    if (!samples.length) return 'Add at least one sample: a time and a value.';
+    if (!samples.length) return t('parameterSchedule.addSample');
     for (const [index, sample] of samples.entries()) {
-        if (!Array.isArray(sample) || sample.length !== 2 || !sample.every(Number.isFinite)) return `Sample ${index + 1} is not a time and a value.`;
-        if (index && !(sample[0] > samples[index - 1][0])) return `The times must increase: sample ${index + 1} (t = ${sample[0]}) is not after sample ${index} (t = ${samples[index - 1][0]}).`;
+        if (!Array.isArray(sample) || sample.length !== 2 || !sample.every(Number.isFinite)) return t('parameterSchedule.sampleNotPair', { sample: String(index + 1) });
+        if (index && !(sample[0] > samples[index - 1][0])) return t('parameterSchedule.timesIncrease', { sample: String(index + 1), time: String(sample[0]), previous: String(index), previousTime: String(samples[index - 1][0]) });
     }
     return '';
 }
@@ -123,10 +125,11 @@ export function scheduleError(schedule) {
 // One line saying what a schedule does, for showing beside it.
 export function scheduleSummary(schedule) {
     const samples = schedule?.samples ?? [];
-    if (!samples.length) return 'No samples yet.';
+    if (!samples.length) return t('parameterSchedule.summary.none');
     const values = samples.map((sample) => sample[1]);
-    const how = schedule.interpolation === 'hold' ? 'each value held until the next sample' : 'linearly interpolated';
-    return `${samples.length} sample${samples.length === 1 ? '' : 's'}, ${how}, from t = ${samples[0][0]} to ${samples.at(-1)[0]}, values ${Math.min(...values)} to ${Math.max(...values)}; before the first and after the last, the nearest sample's value holds.`;
+    return t(schedule.interpolation === 'hold' ? 'parameterSchedule.summary.held' : 'parameterSchedule.summary.linear', {
+        count: samples.length, n: String(samples.length), first: String(samples[0][0]), last: String(samples.at(-1)[0]), low: String(Math.min(...values)), high: String(Math.max(...values))
+    });
 }
 
 // The part of an engine command that holds it until the run reaches `applyAt` (EngineCommand.apply_at), checked: nothing when it is

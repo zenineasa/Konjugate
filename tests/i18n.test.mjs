@@ -116,10 +116,12 @@ test('dates and numbers on screen read as toLocaleString() wrote them in English
 });
 
 test('the language list: English reviewed, German shipped, unreviewed', () => {
-    assert.deepEqual(languages.map((language) => language.code), ['en', 'de']);
+    // English first, then German; the languages added after them are not listed here, so adding one changes no test.
+    assert.deepEqual(languages.slice(0, 2).map((language) => language.code), ['en', 'de']);
+    assert.equal(new Set(languages.map((language) => language.code)).size, languages.length);
     assert.equal(languageEntry('en').reviewed, true);
     assert.deepEqual({ ...languageEntry('de') }, { code: 'de', name: 'Deutsch', englishName: 'German', reviewed: false });
-    assert.equal(languageEntry('fr'), null);
+    assert.equal(languageEntry('xx'), null);
 });
 
 test('the system\'s languages are matched by language, then script or region', () => {

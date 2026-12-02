@@ -32,8 +32,10 @@ test("a picked language is used, reviewed or not; else the system's, reviewed or
 });
 
 test('the picker lists every language, named in English and in itself', () => {
-    assert.deepEqual(pickerLanguages().map((language) => [language.code, language.label, language.reviewed]),
+    const listed = pickerLanguages();
+    assert.deepEqual(listed.slice(0, 2).map((language) => [language.code, language.label, language.reviewed]),
         [['en', 'English', true], ['de', 'German (Deutsch)', false]]);
+    for (const language of listed.slice(1)) assert.equal(language.label, pickerName(language));
     assert.equal(pickerName({ name: '日本語', englishName: 'Japanese' }), 'Japanese (日本語)');
 });
 

@@ -135,7 +135,7 @@ test('the system\'s languages are matched by language, then script or region', (
     ]) {
         assert.equal(matchLanguage(preferred, all), expected, preferred.join(', '));
     }
-    assert.equal(matchLanguage(['fr-FR', 'de-DE']), 'de', 'only the languages the app has, German among them');
+    assert.equal(matchLanguage(['xx-XX', 'de-DE']), 'de', 'only the languages the app has, German among them');
 });
 
 test('a typed number takes a dot or a comma, never a grouping separator', () => {

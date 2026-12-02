@@ -93,12 +93,12 @@ test('a guide opens in the chosen language where it has a translation, else in E
     assert.equal(german.translated, true);
     assert.match(german.markdown, /^## Überblick$/m);
     // A language with no translation of a guide gets the English one.
-    const french = await readExampleGuide(examplesDirectory, 'heatedWaterTank', 'fr');
-    assert.equal(french.translated, false);
-    assert.match(french.markdown, /^## Overview$/m);
+    const absent = await readExampleGuide(examplesDirectory, 'heatedWaterTank', 'xx');
+    assert.equal(absent.translated, false);
+    assert.match(absent.markdown, /^## Overview$/m);
 
     // The Examples explorer's description follows: the translated guide's first section, or the English Overview.
     assert.match(await exampleDescription(examplesDirectory, 'heatedWaterTank', 'de'), /^Ein konzentriertes Wasservolumen/);
-    assert.match(await exampleDescription(examplesDirectory, 'heatedWaterTank', 'fr'), /^A 100 kg lumped water volume/);
+    assert.match(await exampleDescription(examplesDirectory, 'heatedWaterTank', 'xx'), /^A 100 kg lumped water volume/);
     assert.match(await exampleDescription(examplesDirectory, 'heatedWaterTank'), /^A 100 kg lumped water volume/);
 });

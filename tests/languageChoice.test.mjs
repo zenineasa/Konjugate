@@ -20,11 +20,11 @@ test('--lang=de or --lang de asks for a language the app has; anything else is n
 test("a picked language is used, reviewed or not; else the system's, reviewed or not; --lang wins", () => {
     assert.deepEqual(resolveLanguage({ preferred: ['de-DE', 'en-US'] }),
         { code: 'de', unreviewed: true, how: 'system', chosen: null, systemCode: 'de' }, 'a German computer starts in German, unreviewed or not');
-    assert.deepEqual(resolveLanguage({ preferred: ['fr-FR', 'en-US'] }),
+    assert.deepEqual(resolveLanguage({ preferred: ['xx-XX', 'en-US'] }),
         { code: 'en', unreviewed: false, how: 'system', chosen: null, systemCode: 'en' }, 'a language the app lacks gives the next one the system lists');
     assert.deepEqual(resolveLanguage({ chosen: 'de', preferred: ['en'] }),
         { code: 'de', unreviewed: true, how: 'chosen', chosen: 'de', systemCode: 'en' }, 'picked by hand, an unreviewed language is used');
-    assert.deepEqual(resolveLanguage({ forced: 'de', chosen: 'en', preferred: ['fr'] }),
+    assert.deepEqual(resolveLanguage({ forced: 'de', chosen: 'en', preferred: ['xx'] }),
         { code: 'de', unreviewed: true, how: 'argument', chosen: 'en', systemCode: 'en' });
     assert.equal(resolveLanguage({ forced: 'xx', preferred: ['en'] }).how, 'system');
     assert.equal(resolveLanguage({ chosen: 'xx', preferred: ['en'] }).how, 'system', 'a pick the app no longer has is not used');

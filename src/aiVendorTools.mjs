@@ -670,7 +670,7 @@ export function parseAntigravityModels(text) {
 const antigravitySignedOut = /authentication required|not (?:signed|logged) in|please (?:sign|log) in|unauthenticated/i;
 const antigravityLimit = /quota|rate.?limit|resource.?exhausted|usage limit|limit (?:reached|exceeded)|out of (?:credits|quota)/i;
 // Said to the agent before the request: it is not asked to look at anything, and nothing it tries will run.
-const antigravityNoTools = 'Do not read or write files, list folders, run commands, browse or write a plan: every such action is refused and ends the run without an answer. Everything you need is in the MODEL CONTEXT below. Answer at once, in a single reply, with only the JSON object described by the OPERATION SCHEMA above, wrapped as {"response": <that object>}.';
+const antigravityNoTools = 'Do not read or write files, list folders, run commands, browse or write a plan: every such action is refused and ends the run without an answer. Everything you need is in the MODEL CONTEXT below. Answer at once, in a single reply: one JSON object whose only key is "response", and whose value is the proposal or clarification object described by the OPERATION SCHEMA above, as an object itself (not a string holding JSON, and not wrapped in another "response").';
 const antigravityDefault = Object.freeze({ id: 'default', name: 'Antigravity’s default' });
 // What a model may be called on the command line: the slugs `agy models` lists, or a display name ("Orchestrator (Neon)"); never
 // anything that could read as a flag. It is given as --model=<name>, so it cannot be taken for the next argument either.

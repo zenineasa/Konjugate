@@ -154,7 +154,7 @@ try {
         }
     };
     const provider = createVendorToolProviders({ operationSchema, runner: recording }).find((item) => item.id === 'antigravityCli');
-    const request = { configuration: { provider: 'antigravityCli', model: 'default' }, context: { nodes: [], edges: [] }, request: 'Add a node called Tank with a Rate state Level, initially 1 m.' };
+    const request = { configuration: { provider: 'antigravityCli', model: 'default' }, context: { nodes: [], edges: [] }, request: 'Add a node called Tank with a state Level, initially 1 m.' };
     let repair = null;
     for (let attempt = 1; attempt <= 2; attempt += 1) {
         try {

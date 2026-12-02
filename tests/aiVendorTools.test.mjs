@@ -440,6 +440,7 @@ test('The Antigravity CLI runs headless with the prompt on standard input, the s
     assert.equal(message.event, 'user');
     assert.match(message.message.content, /^You are the Konjugate modelling assistant[\s\S]*USER REQUEST:\nAdd a node/);
     assert.match(message.message.content, /OPERATION SCHEMA:[\s\S]*every such action is refused[\s\S]*MODEL CONTEXT:/, 'The schema is in the prompt, and the agent is told before the request that no action runs.');
+    assert.match(message.message.content, /only key is "response"[\s\S]*not a string holding JSON/, 'The answer is one object under `response`, as an object (a real run once sent it as a string, wrapped twice).');
     assert.equal(events.filter((event) => event.type === 'output').map((event) => event.text).join(''), JSON.stringify(proposal));
     assert.deepEqual(events.find((event) => event.type === 'model'), { type: 'model', id: 'gemini-4-neon-high' });
     assert.deepEqual(events.find((event) => event.type === 'usage').usage, { inputTokens: 1200, cachedInputTokens: 800, outputTokens: 400, costUsd: 0, premiumRequests: 0 });

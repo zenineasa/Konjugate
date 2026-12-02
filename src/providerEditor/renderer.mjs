@@ -3,6 +3,10 @@
 // The desktop host of the code editor (docs/proposals/codeEditor.md): its own window, around the shared editor in editorCore.mjs.
 
 import { createProgramEditor } from './editorCore.mjs';
+import { installNumberFields } from '../renderer/numberFields.mjs';
+
+// A comma typed in a number field is a decimal point, in every language (numberFields.mjs).
+installNumberFields(window);
 
 const $ = (selector) => document.querySelector(selector);
 const bridge = window.providerEditorWindow;

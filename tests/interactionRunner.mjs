@@ -9437,6 +9437,60 @@ export async function runInteractionTests(driver) {
         await closeWhenValidated(opened);
     }, { skip: !driver.capabilities.multiWindow && 'opens its own project window through an OS-style file open; no web-edition equivalent' });
 
+    // docs/proposals/i18n.md, "Numbers, units and dates": a number field takes a comma as the decimal point in every language
+    // (src/renderer/numberFields.mjs), where Chromium in English read 1,5 as 15; it refuses a second separator and a grouped
+    // number in words; and a change it cannot read never reaches the field's own listener, which once took it as 0. Text is put
+    // in through the browser's own editing (execCommand), as typing does, and a typed or pasted comma as the beforeinput event
+    // typing and pasting send.
+    await run('a number field takes a comma as the decimal point and refuses what it cannot read', async () => {
+        await evaluate(window, `window.__debugProject.load(${JSON.stringify(sharedParameterTestProject())}, 'numberFields.kjt')`);
+        await waitFor(window, `document.querySelectorAll('.node-label-container').length > 0`, 'The project did not load.');
+        await evaluate(window, `document.querySelector('#parametersButton').click()`);
+        await waitFor(window, `!document.querySelector('#parametersPanel').hidden && document.querySelector('#parametersBody tr.sharedRow input[data-field="value"]')`, 'The parameters panel did not open.');
+        const field = `document.querySelector('#parametersBody tr.sharedRow input[data-field="value"]')`;
+        const sharedValue = () => evaluate(window, `window.__debugProject.serialize().sharedParameters[0].value`);
+        const type = (text) => evaluate(window, `(() => { const input = ${field}; input.focus(); document.execCommand('insertText', false, ${JSON.stringify(text)}); })()`);
+        const send = (data, inputType = 'insertText') => evaluate(window, `(() => {
+            const input = ${field};
+            input.focus();
+            const event = new InputEvent('beforeinput', { data: ${JSON.stringify(data)}, inputType: ${JSON.stringify(inputType)}, bubbles: true, cancelable: true });
+            if (input.dispatchEvent(event)) document.execCommand('insertText', false, ${JSON.stringify(data)});
+        })()`);
+        const clear = () => evaluate(window, `(() => { const input = ${field}; input.value = ''; input.setCustomValidity(''); })()`);
+        const commit = () => evaluate(window, `${field}.dispatchEvent(new Event('change', { bubbles: true }))`);
+        const said = () => evaluate(window, `${field}.validationMessage`);
+
+        assert.equal(await sharedValue(), 2);
+        await clear();
+        await type('1');
+        await send(',');
+        await type('5');
+        assert.equal(await evaluate(window, `${field}.value`), '1.5', 'A typed comma must go in as a decimal point.');
+        await commit();
+        assert.equal(await sharedValue(), 1.5, 'The parameter must take 1.5 from 1,5.');
+
+        await send(',');
+        assert.equal(await evaluate(window, `${field}.value`), '1.5', 'A second separator must not go in.');
+        assert.match(await said(), /already has a decimal point/);
+
+        await clear();
+        await send('1.000,5', 'insertFromPaste');
+        assert.equal(await evaluate(window, `${field}.value`), '', 'A grouped number must not be pasted in.');
+        assert.match(await said(), /This is not a number/);
+        await send('2,25', 'insertFromPaste');
+        assert.equal(await evaluate(window, `${field}.value`), '2.25', 'A pasted comma must go in as a decimal point.');
+
+        await clear();
+        await type('-');
+        assert.equal(await evaluate(window, `${field}.validity.badInput`), true, 'A lone minus is something the field cannot read.');
+        await commit();
+        assert.equal(await sharedValue(), 1.5, 'A change the field cannot read must leave the parameter as it was, not 0.');
+        assert.match(await said(), /This is not a number/);
+
+        await evaluate(window, `if (!document.querySelector('#parametersPanel').hidden) document.querySelector('#parametersButton').click()`);
+        await leaveCleanProject();
+    });
+
     await run('a component bundle wires several edges among the selected nodes with a shared parameter, as one undoable step', async () => {
         const before = driver.allHandles();
         await evaluate(window, `document.querySelector('#newWindowButton').click()`);

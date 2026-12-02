@@ -5,6 +5,7 @@
 // is checked and cleaned in src/ownership.mjs; this file only moves it between that form and the page.
 
 import { licenseChoices, normalizeOwnership, suggestsEncryption } from '../ownership.mjs';
+import { formatDateTime } from '../i18n.mjs';
 
 const fieldNames = ['title', 'description', 'owner', 'copyright', 'contact', 'derivedFrom', 'revision', 'publicNotice'];
 
@@ -96,7 +97,7 @@ function openDialog(dialog, { submit, cancel, extra = [] }) {
     });
 }
 
-const formatTime = (value) => (value ? new Date(value).toLocaleString() : null);
+const formatTime = (value) => (value ? formatDateTime(value) : null);
 
 // Project properties. Resolves { block } to keep the edits, { makeMine: true } for "Make this my own", { defaults: true } when the person
 // asked to edit the defaults (the dialog closes first, so the two never stack), or null for cancel.

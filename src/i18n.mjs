@@ -1,0 +1,311 @@
+/* Copyright © 2026 Zenin Easa Panthakkalakath */
+
+// The app's words in the person's language (docs/proposals/i18n.md). Messages are kept in one catalog per language,
+// src/locales/<code>.json, each a flat object from a key to an ICU MessageFormat message; English is the source, and a key
+// a language does not have yet shows its English. No DOM and no Node, so the same module serves every window, the main
+// process, the web edition, workers and the tests.
+//
+// The formatter is Konjugate's own, for the part of ICU MessageFormat the catalogs use: {name}; {name, number} with
+// integer or percent; {name, date} and {name, time} with short, medium, long or full; {name, plural, …} and
+// {name, selectordinal, …} with an offset, =N cases and #; {name, select, …}; and apostrophe quoting. Anything else is
+// refused by parseMessage, and scripts/checkTranslations.mjs parses every message, so a catalog never holds what this
+// cannot format.
+
+import english from './locales/en.json' with { type: 'json' };
+import languageList from './locales/languages.json' with { type: 'json' };
+
+// The languages the app has, in the order the picker lists them: { code, name (in itself), englishName, reviewed }. A
+// language not yet reviewed ships but is not offered by the picker; a reviewer reaches it on purpose (docs/translating.md).
+export const languages = Object.freeze(languageList.languages.map((language) => Object.freeze({ ...language })));
+export const sourceLanguage = 'en';
+
+export const languageEntry = (code) => languages.find((language) => language.code === code) ?? null;
+
+let current = { code: sourceLanguage, messages: english };
+const parsedMessages = new Map();
+
+// Use `messages` (that language's catalog, already loaded) for `code` from now on. English needs no catalog.
+export function setLanguage(code, messages = null) {
+    if (!languageEntry(code)) throw new Error(`Konjugate has no language '${code}'.`);
+    current = { code, messages: code === sourceLanguage ? english : (messages ?? {}) };
+}
+
+export const currentLanguage = () => current.code;
+
+// The message for `key` in the current language, else in English, formatted with `values`. A key in no catalog gives the
+// key itself, so a gap is visible in development and never blank.
+export function t(key, values = {}) {
+    const own = current.messages[key];
+    if (typeof own === 'string') return formatParsed(parsedFor(current.code, key, own), values, current.code);
+    const source = english[key];
+    if (typeof source === 'string') return formatParsed(parsedFor(sourceLanguage, key, source), values, sourceLanguage);
+    return key;
+}
+
+// The English of `key`, whatever language is in use: for what Konjugate writes for itself (logs, bug reports) and for an
+// error's own message.
+export function englishText(key, values = {}) {
+    const source = english[key];
+    return typeof source === 'string' ? formatParsed(parsedFor(sourceLanguage, key, source), values, sourceLanguage) : key;
+}
+
+function parsedFor(code, key, text) {
+    const cacheKey = `${code}\u0000${key}`;
+    let parsed = parsedMessages.get(cacheKey);
+    if (!parsed) {
+        parsed = parseMessage(text);
+        parsedMessages.set(cacheKey, parsed);
+    }
+    return parsed;
+}
+
+// An error the person reads in their language: its `message` stays English (logs, bug reports, the CLI and tests read
+// it), and the UI shows t(error.key, error.values) through localizedMessage().
+export class LocalizedError extends Error {
+    constructor(key, values = {}, options = undefined) {
+        super(englishText(key, values), options);
+        this.name = 'LocalizedError';
+        this.key = key;
+        this.values = values;
+    }
+}
+
+export const localizedMessage = (error) => (error?.key && typeof error.key === 'string' ? t(error.key, error.values ?? {}) : String(error?.message ?? error ?? ''));
+
+// ---- Choosing a language ------------------------------------------------------------------------------------------------
+
+// The app's language for a list of BCP 47 tags in order of preference (the system's or the browser's): the first one
+// Konjugate has, by language and then script or region; null when none matches. Simplified Chinese is zh-Hans,
+// zh-CN or zh-SG; Traditional Chinese (zh-Hant, zh-TW, zh-HK, zh-MO) has no match, since Simplified does not serve its
+// readers. Any Portuguese is Brazilian Portuguese. `codes` are the languages to choose from.
+export function matchLanguage(preferred, codes = languages.map((language) => language.code)) {
+    const available = new Set(codes);
+    for (const tag of preferred ?? []) {
+        const code = languageForTag(tag);
+        if (code && available.has(code)) return code;
+    }
+    return null;
+}
+
+function languageForTag(tag) {
+    let locale;
+    try {
+        locale = new Intl.Locale(String(tag).replace(/_/g, '-')).maximize();
+    } catch {
+        return null;
+    }
+    if (locale.language === 'zh') return locale.script === 'Hans' ? 'zh-Hans' : null;
+    if (locale.language === 'pt') return 'pt-BR';
+    return locale.language;
+}
+
+// ---- Numbers and dates --------------------------------------------------------------------------------------------------
+
+// A number in a sentence or a read-only display, in the current language's way (1.234,5 in German). Fields, equations,
+// code, files and exports keep the dot and never come through here.
+export function formatNumber(value, options = {}) {
+    return new Intl.NumberFormat(current.code, options).format(value);
+}
+
+// A date and time, a date, or a time shown to the person, in the current language's way. With no options, as
+// toLocaleString(), toLocaleDateString() and toLocaleTimeString() write them.
+const dateParts = { year: 'numeric', month: 'numeric', day: 'numeric' };
+const timeParts = { hour: 'numeric', minute: 'numeric', second: 'numeric' };
+export function formatDateTime(value, options = { ...dateParts, ...timeParts }) {
+    return new Intl.DateTimeFormat(current.code, options).format(value instanceof Date ? value : new Date(value));
+}
+export const formatDate = (value, options = dateParts) => formatDateTime(value, options);
+export const formatTime = (value, options = timeParts) => formatDateTime(value, options);
+
+// A number a person typed: a dot or a comma as the decimal separator, in any language, and never a grouping separator.
+// NaN for anything else, including text with both a dot and a comma, so a caller refuses it rather than guessing.
+export function parseNumberInput(text) {
+    const typed = String(text ?? '').trim();
+    if (!/^[+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eE][+-]?\d+)?$/.test(typed)) return Number.NaN;
+    return Number(typed.replace(',', '.'));
+}
+
+// ---- The formatter -----------------------------------------------------------------------------------------------------
+
+const pluralKinds = new Set(['plural', 'selectordinal']);
+const numberStyles = new Map([['integer', { maximumFractionDigits: 0 }], ['percent', { style: 'percent' }]]);
+const dateStyles = new Set(['short', 'medium', 'long', 'full']);
+const identifier = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+class MessageSyntaxError extends Error {
+    constructor(problem, text, at) {
+        super(`${problem} at character ${at} of "${text}".`);
+        this.name = 'MessageSyntaxError';
+    }
+}
+
+// A message's parts: strings and { kind, name, … } arguments; '#' inside a plural is { kind: 'pound' }. Throws a
+// MessageSyntaxError naming the place for anything outside the subset above.
+export function parseMessage(text) {
+    const source = String(text);
+    let position = 0;
+
+    const fail = (problem) => { throw new MessageSyntaxError(problem, source, position); };
+    const skipSpace = () => { while (position < source.length && /\s/.test(source[position])) position++; };
+    const readWord = () => {
+        skipSpace();
+        const start = position;
+        while (position < source.length && /[^\s{},]/.test(source[position])) position++;
+        return source.slice(start, position);
+    };
+    const expect = (character) => {
+        skipSpace();
+        if (source[position] !== character) fail(`Expected '${character}'`);
+        position++;
+    };
+
+    function readParts(inPlural, nested) {
+        const parts = [];
+        let textRun = '';
+        const flush = () => { if (textRun) parts.push(textRun); textRun = ''; };
+        while (position < source.length) {
+            const character = source[position];
+            if (character === "'") {
+                const next = source[position + 1];
+                if (next === "'") { textRun += "'"; position += 2; continue; }
+                if (next === '{' || next === '}' || (inPlural && next === '#')) {
+                    // A quoted run, to the next lone apostrophe; '' inside it is one apostrophe.
+                    let cursor = position + 1;
+                    for (;;) {
+                        const end = source.indexOf("'", cursor);
+                        if (end < 0) { position = source.length; fail('An unclosed quote'); }
+                        textRun += source.slice(cursor, end);
+                        if (source[end + 1] === "'") { textRun += "'"; cursor = end + 2; continue; }
+                        position = end + 1;
+                        break;
+                    }
+                    continue;
+                }
+                textRun += "'";
+                position++;
+                continue;
+            }
+            if (character === '{') { flush(); parts.push(readArgument()); continue; }
+            if (character === '}') {
+                if (!nested) fail("An unmatched '}'");
+                break;
+            }
+            if (character === '#' && inPlural) { flush(); parts.push({ kind: 'pound' }); position++; continue; }
+            textRun += character;
+            position++;
+        }
+        flush();
+        return parts;
+    }
+
+    function readOptions(kind) {
+        const options = {};
+        let offset = 0;
+        for (;;) {
+            skipSpace();
+            if (source[position] === '}') break;
+            if (position >= source.length) fail('An unclosed argument');
+            const selector = readWord();
+            if (!selector) fail('Expected a case');
+            if (selector.startsWith('offset:')) {
+                if (!pluralKinds.has(kind)) fail('An offset outside a plural');
+                offset = Number(selector.slice('offset:'.length));
+                if (!Number.isInteger(offset) || offset < 0) fail('An offset that is not a whole number');
+                continue;
+            }
+            if (Object.hasOwn(options, selector)) fail(`The case '${selector}' twice`);
+            if (pluralKinds.has(kind) && !/^(=\d+|zero|one|two|few|many|other)$/.test(selector)) fail(`'${selector}' is not a plural case`);
+            if (kind === 'select' && !identifier.test(selector) && !/^[A-Za-z0-9_-]+$/.test(selector)) fail(`'${selector}' is not a select case`);
+            expect('{');
+            options[selector] = readParts(pluralKinds.has(kind), true);
+            expect('}');
+        }
+        if (!Object.hasOwn(options, 'other')) fail(`A ${kind} without an 'other' case`);
+        return { options, offset };
+    }
+
+    function readArgument() {
+        position++; // '{'
+        const name = readWord();
+        if (!identifier.test(name)) fail(`'${name}' is not an argument name`);
+        skipSpace();
+        if (position >= source.length) fail('An unclosed argument');
+        if (source[position] === '}') { position++; return { kind: 'argument', name }; }
+        expect(',');
+        const kind = readWord();
+        skipSpace();
+        if (kind === 'number' || kind === 'date' || kind === 'time') {
+            let style = null;
+            if (source[position] === ',') {
+                position++;
+                style = readWord();
+                if (kind === 'number' ? !numberStyles.has(style) : !dateStyles.has(style)) fail(`'${style}' is not a ${kind} style`);
+            }
+            expect('}');
+            return { kind, name, style };
+        }
+        if (kind === 'plural' || kind === 'selectordinal' || kind === 'select') {
+            expect(',');
+            const { options, offset } = readOptions(kind);
+            expect('}');
+            return { kind, name, options, offset };
+        }
+        return fail(`'${kind}' is not an argument type`);
+    }
+
+    const parts = readParts(false, false);
+    if (position < source.length) fail("An unmatched '}'");
+    return parts;
+}
+
+// The arguments a message uses, each with its type (argument, number, date, time, plural, selectordinal, select), and its
+// plural and select cases: for checking that a translation keeps what the English has.
+export function messageArguments(parts, found = new Map()) {
+    for (const part of parts) {
+        if (typeof part === 'string' || part.kind === 'pound') continue;
+        const kinds = found.get(part.name) ?? new Set();
+        kinds.add(part.kind);
+        found.set(part.name, kinds);
+        for (const option of Object.values(part.options ?? {})) messageArguments(option, found);
+    }
+    return found;
+}
+
+const pluralRules = new Map();
+function pluralCategory(locale, type, value) {
+    const cacheKey = `${locale}\u0000${type}`;
+    let rules = pluralRules.get(cacheKey);
+    if (!rules) {
+        rules = new Intl.PluralRules(locale, { type });
+        pluralRules.set(cacheKey, rules);
+    }
+    return rules.select(value);
+}
+
+function formatParsed(parts, values, locale, pound = null) {
+    let out = '';
+    for (const part of parts) {
+        if (typeof part === 'string') { out += part; continue; }
+        if (part.kind === 'pound') { out += pound === null ? '#' : new Intl.NumberFormat(locale).format(pound); continue; }
+        const value = values?.[part.name];
+        if (value === undefined) { out += `{${part.name}}`; continue; }
+        switch (part.kind) {
+            case 'argument': out += String(value); break;
+            case 'number': out += new Intl.NumberFormat(locale, numberStyles.get(part.style) ?? {}).format(value); break;
+            case 'date': out += new Intl.DateTimeFormat(locale, { dateStyle: part.style ?? 'medium' }).format(new Date(value)); break;
+            case 'time': out += new Intl.DateTimeFormat(locale, { timeStyle: part.style ?? 'medium' }).format(new Date(value)); break;
+            case 'select': out += formatParsed(part.options[String(value)] ?? part.options.other, values, locale, pound); break;
+            default: {
+                const number = Number(value);
+                const exact = part.options[`=${number}`];
+                const shown = number - part.offset;
+                const chosen = exact ?? part.options[pluralCategory(locale, part.kind === 'plural' ? 'cardinal' : 'ordinal', shown)] ?? part.options.other;
+                out += formatParsed(chosen, values, locale, shown);
+            }
+        }
+    }
+    return out;
+}
+
+// One message's text formatted in `locale`: for the checks and tests, which format messages outside the catalogs.
+export const formatMessage = (text, values = {}, locale = sourceLanguage) => formatParsed(parseMessage(text), values, locale);

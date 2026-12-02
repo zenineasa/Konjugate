@@ -89,6 +89,7 @@ import { controllerFocus } from './inputFocus.mjs';
 import { publicNoticeOf, stampProjectContent } from './ownership.mjs';
 import { keepAddonData, requestAddonData } from './projectAddonData.mjs';
 import { normalizeShapeLibraryEntry, uploadedShapeEntry, uploadedShapeFileName, uploadedShapeFormat } from './shapeLibraryCatalog.mjs';
+import { formatDateTime } from './i18n.mjs';
 
 // A test's own profile folder, so a test run never reads or writes the person's own (tests/cliMode.e2e.mjs runs --cli with it too).
 if (['--interaction-test', '--generate-example-thumbnails', '--cli'].some((flag) => process.argv.includes(flag)) && process.env.KONJUGATE_INTERACTION_USER_DATA) {
@@ -178,6 +179,12 @@ if (softwareRendering) {
     app.commandLine.appendSwitch('ignore-gpu-blocklist');
     app.commandLine.appendSwitch('enable-gpu-rasterization');
 }
+// Chromium's own language stays English whatever the system's or the person's (docs/proposals/i18n.md): the browser's
+// number fields read and show numbers by it, and fields keep the dot in every language (src/renderer/numberFields.mjs
+// takes a comma too). The app's own words follow the chosen language through src/i18n.mjs, and the system's languages are
+// read with app.getPreferredSystemLanguages(), which this does not change. Set last, so a --lang on the command line
+// (Konjugate's own reviewer option) does not reach Chromium.
+app.commandLine.appendSwitch('lang', 'en-US');
 if (process.platform === 'linux' && !softwareRendering && !isCliMode) {
     const gpuCrashes = createGpuCrashWatch();
     let relaunching = false;
@@ -3676,7 +3683,7 @@ ipcMain.handle('assistantHistoryExport', async (event, id) => {
     if (result.canceled) return null;
     let path = result.filePath;
     if (!path.toLowerCase().endsWith('.md')) path += '.md';
-    await writeFile(path, conversationMarkdown(conversation, { formatTime: (time) => new Date(time).toLocaleString() }), 'utf8');
+    await writeFile(path, conversationMarkdown(conversation, { formatTime: (time) => formatDateTime(time) }), 'utf8');
     return { path, fileName: basename(path) };
 });
 ipcMain.handle('assistantHistoryFork', async (event, id, turnId, options) => {

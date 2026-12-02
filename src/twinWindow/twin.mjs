@@ -25,6 +25,10 @@ import { arrangeTabs } from './tabs.mjs';
 import { draggableCard } from '../dragCard.mjs';
 import { eventFromText } from '../twinEventText.mjs';
 import { enhanceSelect } from './picker.mjs';
+import { installNumberFields } from '../renderer/numberFields.mjs';
+
+// A comma typed in a number field is a decimal point, in every language (numberFields.mjs).
+installNumberFields(window);
 
 const api = window.twin;
 const confident = 0.75;

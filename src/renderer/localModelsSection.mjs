@@ -9,6 +9,7 @@
 // timeoutSeconds })` makes the assistant use a model Ollama has.
 
 import { formatBytes, huggingFaceOllamaName, memoryFit, memoryForFile, suggestedLocalModels } from '../suggestedLocalModels.mjs';
+import { formatNumber } from '../i18n.mjs';
 
 export function createLocalModelsSection({ root, api, endpoint = () => '', inUse = () => null, useModel, platform = '' }) {
     const find = (selector) => root.querySelector(selector);
@@ -133,7 +134,7 @@ export function createLocalModelsSection({ root, api, endpoint = () => '', inUse
             const button = element('button', 'huggingFaceResult');
             button.type = 'button';
             button.dataset.huggingFaceRepository = result.repository;
-            button.append(element('strong', '', result.repository), element('small', '', `${result.downloads.toLocaleString()} downloads${result.license ? ` · ${result.license}` : ''}`));
+            button.append(element('strong', '', result.repository), element('small', '', `${formatNumber(result.downloads)} downloads${result.license ? ` · ${result.license}` : ''}`));
             button.addEventListener('click', () => choose(result));
             return button;
         }));

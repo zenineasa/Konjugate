@@ -6,6 +6,8 @@
 // reached says when it resets, where the provider said, and Try again waits for that; it is never retried on its own, and
 // Konjugate never moves to another account or model unasked.
 
+import { formatDateTime } from './i18n.mjs';
+
 const signInCodes = new Set(['toolNotSignedIn', 'signInExpired', 'credentialRequired', 'toolAccountNotFound']);
 const limitCodes = new Set(['planLimitReached', 'usageLimitReached']);
 // Failures where asking again, unchanged, may well work: the connection, the provider busy or briefly unavailable, a stalled
@@ -32,7 +34,7 @@ export function assistantFailureActions({ code = '', message = '' } = {}) {
 // Claude Code's own words for a plan's limit reached ("Claude AI usage limit reached|1764417600", "5-hour limit reached ∙
 // resets 3pm", "You've hit your limit · resets Dec 2 at 3:30am"): when it resets, in the person's time where Claude Code gave
 // a moment, or in its own words; null when the text is not about a limit.
-export function claudeLimitReached(text, { formatTime = (date) => date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) } = {}) {
+export function claudeLimitReached(text, { formatTime = (date) => formatDateTime(date, { dateStyle: 'medium', timeStyle: 'short' }) } = {}) {
     const said = String(text ?? '');
     if (!/\b(usage limit|limit reached|hit your limit|rate limit)\b/i.test(said)) return null;
     const epoch = /\|(\d{10})\b/.exec(said)?.[1];

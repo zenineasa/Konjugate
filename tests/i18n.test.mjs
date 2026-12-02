@@ -1,0 +1,132 @@
+/* Copyright © 2026 Zenin Easa Panthakkalakath */
+
+// src/i18n.mjs: the message formatter, lookup and fallback, errors in the person's language, choosing a language from
+// the system's, and reading the numbers people type (docs/proposals/i18n.md).
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+    LocalizedError, currentLanguage, englishText, formatDate, formatDateTime, formatMessage, formatNumber, formatTime, languageEntry,
+    languages, localizedMessage, matchLanguage, messageArguments, parseMessage, parseNumberInput, setLanguage, t
+} from '../src/i18n.mjs';
+import { numberFieldText } from '../src/renderer/numberFields.mjs';
+
+test('arguments, numbers and dates are formatted in the language asked for', () => {
+    assert.equal(formatMessage('Hello {name}!', { name: 'Ada' }), 'Hello Ada!');
+    assert.equal(formatMessage('{value}', { value: 1234.5 }), '1234.5', 'a plain argument is not grouped or localized');
+    assert.equal(formatMessage('{value, number}', { value: 1234.5 }, 'de'), '1.234,5');
+    assert.equal(formatMessage('{value, number}', { value: 1234.5 }, 'fr'), '1 234,5');
+    assert.equal(formatMessage('{share, number, percent}', { share: 0.25 }), '25%');
+    assert.equal(formatMessage('{count, number, integer}', { count: 2.6 }), '3');
+    assert.equal(formatMessage('{when, date, long}', { when: Date.UTC(2026, 11, 2, 12) }, 'de'), '2. Dezember 2026');
+    assert.equal(formatMessage('Missing {gone}'), 'Missing {gone}', 'an argument not given is left visible');
+});
+
+test('plurals follow each language\'s own cases, with =N, an offset and #', () => {
+    const states = '{count, plural, =0 {no states} one {# state} other {# states}}';
+    assert.deepEqual([0, 1, 2, 1000].map((count) => formatMessage(states, { count })), ['no states', '1 state', '2 states', '1,000 states']);
+    const french = '{count, plural, one {# état} many {# d’états} other {# états}}';
+    assert.deepEqual([0, 1, 2, 1000000].map((count) => formatMessage(french, { count }, 'fr')), ['0 état', '1 état', '2 états', '1 000 000 d’états']);
+    assert.equal(formatMessage('{count, plural, other {# 個}}', { count: 1 }, 'ja'), '1 個');
+    assert.equal(formatMessage('{count, plural, offset:1 =0 {nobody} =1 {{name}} one {{name} and # other} other {{name} and # others}}', { count: 3, name: 'Ada' }), 'Ada and 2 others');
+    assert.equal(formatMessage('{place, selectordinal, one {#st} two {#nd} few {#rd} other {#th}}', { place: 22 }), '22nd');
+    assert.equal(formatMessage('{kind, select, rate {a Rate} update {an Update} other {a state}}', { kind: 'update' }), 'an Update');
+    assert.equal(formatMessage('{kind, select, rate {a Rate} other {a state}}', { kind: 'weird' }), 'a state');
+});
+
+test('apostrophes quote braces and #, and two are one', () => {
+    assert.equal(formatMessage("It's {name}'s", { name: 'Ada' }), "It's Ada's", 'an apostrophe before a letter is itself');
+    assert.equal(formatMessage("It''s '{literal}' and '#' outside", {}), "It's {literal} and '#' outside");
+    assert.equal(formatMessage("{n, plural, other {'#' is # here}}", { n: 5 }), '# is 5 here');
+    assert.equal(formatMessage("'{a ''quoted'' brace}'"), "{a 'quoted' brace}");
+});
+
+test('a message outside the subset is refused, naming the place', () => {
+    for (const [text, problem] of [
+        ['{count, plural, one {x}}', "without an 'other' case"],
+        ['{count, plural, single {x} other {y}}', "'single' is not a plural case"],
+        ['{value, number, ::currency/EUR}', 'is not a number style'],
+        ['{value, spellout}', "'spellout' is not an argument type"],
+        ['Unclosed {name', 'An unclosed argument'],
+        ['{name, number', "Expected '}'"],
+        ['A stray } here', "unmatched '}'"],
+        ["'{never closed", 'unclosed quote'],
+        ['{9lives}', 'is not an argument name'],
+        ['{n, plural, one {a} one {b} other {c}}', "The case 'one' twice"]
+    ]) {
+        assert.throws(() => parseMessage(text), (error) => error.name === 'MessageSyntaxError' && error.message.includes(problem), text);
+    }
+});
+
+test('messageArguments lists each argument with its kinds, through plural cases', () => {
+    const found = messageArguments(parseMessage('{count, plural, one {# of {total}} other {# of {total, number}}} {name}'));
+    assert.deepEqual(Object.fromEntries([...found].map(([name, kinds]) => [name, [...kinds].sort()])), { count: ['plural'], total: ['argument', 'number'], name: ['argument'] });
+});
+
+test('t() looks in the chosen language, then English, then gives the key', () => {
+    try {
+        assert.equal(currentLanguage(), 'en');
+        assert.match(t('numberField.notANumber'), /^This is not a number/);
+        setLanguage('de', { 'numberField.notANumber': 'Keine Zahl.' });
+        assert.equal(currentLanguage(), 'de');
+        assert.equal(t('numberField.notANumber'), 'Keine Zahl.');
+        assert.match(t('numberField.secondSeparator'), /^This number already has/, 'a key German lacks shows its English');
+        assert.equal(t('no.such.key'), 'no.such.key');
+        assert.match(englishText('numberField.notANumber'), /^This is not a number/);
+        const error = new LocalizedError('numberField.notANumber');
+        assert.match(error.message, /^This is not a number/, 'an error\'s own message stays English');
+        assert.equal(localizedMessage(error), 'Keine Zahl.');
+        assert.equal(localizedMessage(new Error('Plain')), 'Plain');
+        assert.equal(formatNumber(1234.5), '1.234,5');
+        assert.throws(() => setLanguage('xx'), /no language 'xx'/);
+    } finally {
+        setLanguage('en');
+    }
+});
+
+test('dates and numbers on screen read as toLocaleString() wrote them in English', () => {
+    const moment = new Date(2026, 11, 2, 8, 5, 9);
+    assert.equal(formatDateTime(moment), moment.toLocaleString('en'));
+    assert.equal(formatDate(moment), moment.toLocaleDateString('en'));
+    assert.equal(formatTime(moment), moment.toLocaleTimeString('en'));
+    assert.equal(formatTime(moment.getTime(), { hour: '2-digit', minute: '2-digit' }), moment.toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' }));
+    assert.equal(formatNumber(1234567.891), (1234567.891).toLocaleString('en'));
+});
+
+test('the language list: English reviewed, German shipped but not yet in the picker', () => {
+    assert.deepEqual(languages.map((language) => language.code), ['en', 'de']);
+    assert.equal(languageEntry('en').reviewed, true);
+    assert.deepEqual({ ...languageEntry('de') }, { code: 'de', name: 'Deutsch', englishName: 'German', reviewed: false });
+    assert.equal(languageEntry('fr'), null);
+});
+
+test('the system\'s languages are matched by language, then script or region', () => {
+    const all = ['en', 'de', 'zh-Hans', 'ja', 'es', 'pt-BR', 'fr', 'ko', 'it'];
+    for (const [preferred, expected] of [
+        [['de-AT'], 'de'], [['de_CH'], 'de'], [['en-GB'], 'en'],
+        [['zh-CN'], 'zh-Hans'], [['zh-SG'], 'zh-Hans'], [['zh'], 'zh-Hans'], [['zh-Hans-HK'], 'zh-Hans'],
+        [['zh-TW'], null], [['zh-HK'], null], [['zh-Hant'], null],
+        [['pt-PT'], 'pt-BR'], [['pt'], 'pt-BR'], [['es-419'], 'es'], [['es-MX'], 'es'], [['fr-CA'], 'fr'],
+        [['nl-NL', 'de-DE', 'en-US'], 'de'], [['zh-TW', 'ja-JP'], 'ja'], [['nl', 'sv'], null], [['not a tag!'], null], [[], null]
+    ]) {
+        assert.equal(matchLanguage(preferred, all), expected, preferred.join(', '));
+    }
+    assert.equal(matchLanguage(['fr-FR', 'de-DE']), 'de', 'only the languages the app has, German among them');
+});
+
+test('a typed number takes a dot or a comma, never a grouping separator', () => {
+    for (const [typed, expected] of [
+        ['1.5', 1.5], ['1,5', 1.5], [' -2,25 ', -2.25], ['+3', 3], ['.5', 0.5], [',5', 0.5], ['7.', 7], ['1e-3', 0.001], ['2,5E3', 2500],
+        ['1.000,5', NaN], ['1,000.5', NaN], ['1,000,000', NaN], ['1 000', NaN], ['', NaN], ['abc', NaN], ['1.2.3', NaN], ['--1', NaN]
+    ]) {
+        assert.ok(Object.is(parseNumberInput(typed), expected), `${JSON.stringify(typed)} gave ${parseNumberInput(typed)}`);
+    }
+});
+
+test('a number pasted into a field keeps its dot or has its comma made one; anything else is refused', () => {
+    assert.equal(numberFieldText('1,5'), '1.5');
+    assert.equal(numberFieldText(' 2.75 '), '2.75');
+    assert.equal(numberFieldText('-0,001'), '-0.001');
+    assert.equal(numberFieldText('1.000,5'), null);
+    assert.equal(numberFieldText('1,000,000'), null);
+});

@@ -15,6 +15,7 @@ import { arrangeTabs } from './tabs.mjs';
 import { isStateStrip } from '../twinTabs.mjs';
 import { createHumanInput } from '../renderer/humanInput.mjs';
 import { createSteering } from '../renderer/inputSteering.mjs';
+import { formatNumber } from '../i18n.mjs';
 
 const keptCycles = 1000;
 // Readings of a signal held here, between this many and twice as many: what came before them is read from the twin's record to be drawn.
@@ -1721,7 +1722,7 @@ export function handleEvent(update) {
         const pace = headroom >= 10 ? 'keeping up easily' : headroom >= 1.5 ? 'keeping up' : 'only just keeping up';
         const behind = stats.lagSeconds > 2 * twin.settings.stride;
         $('#healthTwin').textContent = `Live · ${plural(stats.cycles, 'move')} · ${behind ? `${Math.round(stats.lagSeconds / 60)} min behind the data` : pace}`;
-        $('#healthTwin').title = `The model runs ${Number.isFinite(stats.realTimeFactor) ? Math.round(stats.realTimeFactor).toLocaleString() : 'far more'} times faster than real time${Number.isFinite(arriving) ? `, and the data arrives at ${arriving}×` : ''}; a move takes ${(stats.cycleSeconds.median * 1000).toFixed(1)} ms.`;
+        $('#healthTwin').title = `The model runs ${Number.isFinite(stats.realTimeFactor) ? formatNumber(Math.round(stats.realTimeFactor)) : 'far more'} times faster than real time${Number.isFinite(arriving) ? `, and the data arrives at ${arriving}×` : ''}; a move takes ${(stats.cycleSeconds.median * 1000).toFixed(1)} ms.`;
         $('#healthTwin').className = `healthItem ${headroom >= 1.5 && !behind ? 'good' : 'lean'}`;
         const alarm = cycle.trend?.alarm;
         // In step, but an estimated signal's band too narrow: said with it, so the chip does not say all is well beside a strip that

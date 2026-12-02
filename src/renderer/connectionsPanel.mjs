@@ -119,6 +119,7 @@ ${encrypted ? '#include <fstream>\n#include <sstream>\n' : ''}#include <grpcpp/g
 #include "pushReadings.grpc.pb.h"
 
 using namespace konjugate::push::v1;
+import { formatDate, formatTime } from '../i18n.mjs';
 
 int main() {
 ${encrypted ? `    // Trust exactly the certificate saved from Konjugate's Settings › Push service.
@@ -242,7 +243,7 @@ export class ConnectionsPanel {
         line.classList.toggle('warning', !state.listening && Boolean(state.failure));
         log.replaceChildren(...(state.log ?? []).slice(-5).reverse().map((entry) => {
             const item = document.createElement('li');
-            item.textContent = `${new Date(entry.time).toLocaleTimeString()} ${entry.line}`;
+            item.textContent = `${formatTime(entry.time)} ${entry.line}`;
             return item;
         }));
         this.#renderPorts();
@@ -274,7 +275,7 @@ export class ConnectionsPanel {
         // Each name or address once, without this computer's own loopback ones (in any of the forms they are written in).
         const loopback = (name) => name === 'localhost' || /^127\./.test(name) || /^(0+:){7}0*1$|^::1$/i.test(name);
         const names = [...new Set(info.names.filter((name) => !loopback(name)))].join(', ');
-        certificateText.textContent = `${info.own ? 'Your own certificate' : 'Konjugate\'s own certificate'}${names ? `, for ${names}` : ''}, until ${new Date(info.notAfter).toLocaleDateString()}. SHA-256 fingerprint: ${info.fingerprint}`;
+        certificateText.textContent = `${info.own ? 'Your own certificate' : 'Konjugate\'s own certificate'}${names ? `, for ${names}` : ''}, until ${formatDate(info.notAfter)}. SHA-256 fingerprint: ${info.fingerprint}`;
         certificateKonjugate.hidden = !info.own;
     }
 
@@ -339,7 +340,7 @@ export class ConnectionsPanel {
             const row = document.createElement('div');
             row.className = `settingsItem connectionsKey${key.revoked ? ' revoked' : ''}`;
             row.dataset.key = key.name;
-            const used = lastUsed[key.name] ? `last used ${new Date(lastUsed[key.name]).toLocaleTimeString()}` : 'not used since the service started';
+            const used = lastUsed[key.name] ? `last used ${formatTime(lastUsed[key.name])}` : 'not used since the service started';
             row.innerHTML = `<span class="settingsItemText"><strong class="settingsItemLabel">${escapeHtml(key.name)}</strong><small class="settingsItemHint">${escapeHtml(key.signals.join(', '))}</small><small class="settingsItemHint">${key.revoked ? 'Revoked' : escapeHtml(used[0].toUpperCase() + used.slice(1))}</small></span>`
                 + (key.revoked ? '' : '<span class="settingsItemControl"><button class="settingsButton danger" type="button" data-revoke>Revoke</button></span>');
             row.querySelector('[data-revoke]')?.addEventListener('click', async () => {

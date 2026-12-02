@@ -1,0 +1,32 @@
+{
+    "about": "Konjugate's own terms and the word each language uses for them. A language's reviewer decides its column before reviewing (a word, or \"keep\" to keep the English); scripts/checkTranslations.mjs then reports any message that translates a decided term otherwise. null is not decided yet. See docs/translating.md.",
+    "terms": [
+        { "term": "node", "meaning": "A box on the canvas: a part of the model with its own states.", "de": null },
+        { "term": "relationship", "meaning": "A link between two nodes whose equation changes a state of one of them.", "de": null },
+        { "term": "state", "meaning": "A value of a node that the run works out over time.", "de": null },
+        { "term": "Rate", "meaning": "A kind of state: its equation gives how fast it changes, integrated over the step.", "de": null },
+        { "term": "Update", "meaning": "A kind of state: its equation gives its new value, set at the end of the step.", "de": null },
+        { "term": "settle", "meaning": "Work out Updates that read each other within one step until they agree.", "de": null },
+        { "term": "once per step", "meaning": "The other way of working out Updates: each read as it was at the start of the step.", "de": null },
+        { "term": "component", "meaning": "A reusable piece of a model, placed from the Component library or a file.", "de": null },
+        { "term": "subsystem", "meaning": "A group of nodes shown as one, which can be opened.", "de": null },
+        { "term": "port", "meaning": "A named input or output of a subsystem, component or FMU.", "de": null },
+        { "term": "parameter", "meaning": "A value a model takes that does not change by itself during a run.", "de": null },
+        { "term": "shared parameter", "meaning": "A parameter of the project, read by many relationships.", "de": null },
+        { "term": "source term", "meaning": "A part of a node's own equation, not from a relationship.", "de": null },
+        { "term": "run", "meaning": "Working out a model over time, and its result.", "de": null },
+        { "term": "step", "meaning": "One advance of a run's time.", "de": null },
+        { "term": "checkpoint", "meaning": "A saved moment of a run that can be continued from.", "de": null },
+        { "term": "FMU", "meaning": "A Functional Mock-up Unit, as the FMI standard defines it.", "de": "keep" },
+        { "term": "FMI", "meaning": "The Functional Mock-up Interface standard.", "de": "keep" },
+        { "term": "project", "meaning": "A .kjt file and everything in it.", "de": null },
+        { "term": "program", "meaning": "C++ or Python code that works out part of a model.", "de": null },
+        { "term": "provider", "meaning": "A compiler or interpreter that runs programs.", "de": null },
+        { "term": "add-on", "meaning": "An installed extension with its own window.", "de": null },
+        { "term": "plugin", "meaning": "An installed extension adding components or programs.", "de": null },
+        { "term": "live twin", "meaning": "A model run beside a real system, reading its sensors.", "de": null },
+        { "term": "control room", "meaning": "The live twin's own window.", "de": null },
+        { "term": "model assistant", "meaning": "The AI that proposes changes to a model.", "de": null },
+        { "term": "tutorial", "meaning": "A short in-app lesson, checked step by step.", "de": null }
+    ]
+}

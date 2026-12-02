@@ -1,0 +1,6 @@
+{
+    "languages": [
+        { "code": "en", "name": "English", "englishName": "English", "reviewed": true },
+        { "code": "de", "name": "Deutsch", "englishName": "German", "reviewed": false }
+    ]
+}

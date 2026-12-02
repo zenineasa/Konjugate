@@ -1,0 +1,4 @@
+{
+    "numberField.notANumber": "Shown beside a number field when what was typed or pasted cannot be read as a number. Keep both examples, 1.5 and 1,5, exactly: fields accept a dot or a comma in every language.",
+    "numberField.secondSeparator": "Shown when a comma is typed into a number that already has a decimal point (or the reverse). Keep both examples exactly."
+}

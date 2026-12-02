@@ -1,0 +1,4 @@
+{
+    "numberField.notANumber": "This is not a number. Write it like 1.5 or 1,5.",
+    "numberField.secondSeparator": "This number already has a decimal point. Write it like 1.5 or 1,5, with one of them."
+}

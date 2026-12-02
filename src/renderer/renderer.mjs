@@ -156,6 +156,11 @@ import {
     CSS2DObject,
     CSS2DRenderer
 } from 'three/addons/renderers/CSS2DRenderer.js';
+import { installNumberFields } from './numberFields.mjs';
+import { formatDate, formatDateTime, formatNumber as localizedNumber, formatTime } from '../i18n.mjs';
+
+// A comma typed in a number field is a decimal point, in every language (numberFields.mjs).
+installNumberFields(window);
 
 // The program sections of the four editors that can write a relationship as a program (src/renderer/programSourceSection.mjs), drawn
 // before anything looks for their parts by id.
@@ -306,7 +311,7 @@ function renderDiagnosticsList() {
         row.className = `diagnosticsEntry diagnosticsEntry-${entry.severity}`;
         const time = document.createElement('span');
         time.className = 'diagnosticsEntryTime';
-        time.textContent = new Date(entry.timestamp).toLocaleTimeString();
+        time.textContent = formatTime(entry.timestamp);
         const message = document.createElement('span');
         message.className = 'diagnosticsEntryMessage';
         message.textContent = entry.message;
@@ -7544,7 +7549,7 @@ async function useSemiImplicit(nodeId) {
 }
 
 function formatResultTime(time) {
-    return `${Number(time).toLocaleString(undefined, { maximumSignificantDigits: 6 })} s`;
+    return `${localizedNumber(Number(time), { maximumSignificantDigits: 6 })} s`;
 }
 
 function updateResultExtent() {
@@ -7629,7 +7634,7 @@ function selectSuggestedPlaybackRate() {
         option = document.createElement('option');
         option.value = String(rate);
         option.dataset.suggested = '';
-        option.textContent = `${rate.toLocaleString()}× · fit`;
+        option.textContent = `${localizedNumber(rate)}× · fit`;
         selector.appendChild(option);
     }
     selector.value = option.value;
@@ -8000,7 +8005,7 @@ function renderExecutionSummary() {
         integration?.tolerance ? `, relative tolerance ${integration.tolerance.relative}, absolute ${integration.tolerance.absolute}` : ''}.`];
     // Adaptive's work: the steps it took and rejected, its evaluations of the model, and the range of its steps.
     if (integration?.steps !== undefined) {
-        const plural = (count, word) => `${count.toLocaleString()} ${word}${count === 1 ? '' : 's'}`;
+        const plural = (count, word) => `${localizedNumber(count)} ${word}${count === 1 ? '' : 's'}`;
         methodLines.push(`${plural(integration.steps, 'step')} taken, ${plural(integration.rejectedSteps ?? 0, 'step')} rejected, ${
             plural(integration.evaluations ?? 0, 'evaluation')} of the model${integration.smallestStep !== undefined
             ? `; steps from ${formatResultTime(integration.smallestStep)} to ${formatResultTime(integration.largestStep)}` : ''}.`);
@@ -8009,12 +8014,12 @@ function renderExecutionSummary() {
     // small changes to the states (each a model evaluation per colour of the model's structure), or both -- and under "check" how far
     // the two were apart.
     if (integration?.jacobians !== undefined) {
-        const plural = (count, word) => `${count.toLocaleString()} ${word}${count === 1 ? '' : 's'}`;
+        const plural = (count, word) => `${localizedNumber(count)} ${word}${count === 1 ? '' : 's'}`;
         const size = integration.linearSystemSize ?? 0;
         const exact = integration.exactColumns ?? 0;
         const differenced = `by small changes (${plural(integration.jacobianColours ?? 0, 'evaluation')} each)`;
         const how = exact >= size && size ? 'exact, from the equations'
-            : exact ? `exact for ${exact.toLocaleString()} of its ${size.toLocaleString()} columns, the rest ${differenced}` : differenced;
+            : exact ? `exact for ${localizedNumber(exact)} of its ${localizedNumber(size)} columns, the rest ${differenced}` : differenced;
         methodLines.push(`${plural(integration.jacobians, 'Jacobian')}, ${how}; ${plural(integration.factorisations ?? 0, 'factorisation')} of ${
             plural(size, 'equation')}${integration.sparse ? ', sparse' : ''}.`);
         const check = integration.jacobianCheck;
@@ -8032,8 +8037,8 @@ function renderExecutionSummary() {
     }
     // BDF: the highest order it reached, and how often its history started again at order 1 (at a jump in the model's inputs).
     if (integration?.highestOrder !== undefined) {
-        methodLines.push(`Order up to ${integration.highestOrder}; ${integration.newtonIterations?.toLocaleString() ?? 0} Newton iterations; history started again ${
-            integration.restarts === 1 ? 'once' : `${(integration.restarts ?? 0).toLocaleString()} times`}.`);
+        methodLines.push(`Order up to ${integration.highestOrder}; ${localizedNumber(integration.newtonIterations ?? 0)} Newton iterations; history started again ${
+            integration.restarts === 1 ? 'once' : `${localizedNumber(integration.restarts ?? 0)} times`}.`);
     }
     const nodeName = (nodeId) => model.nodes.find((node) => node.id === nodeId)?.name ?? `Node ${nodeId}`;
     if (integration?.steppedNodeIds?.length) {
@@ -8048,7 +8053,7 @@ function renderExecutionSummary() {
     const conditionName = ({ sourceId }) => model.relationships.find((edge) => edge.id === sourceId)?.name
         ?? model.nodes.find((node) => node.sourceTerms?.some((term) => term.id === sourceId))?.name ?? `Term ${sourceId}`;
     if (integration?.switchingConditions) {
-        methodLines.push(`${integration.events === 1 ? '1 switch' : `${(integration.events ?? 0).toLocaleString()} switches`} located and stepped to exactly, from ${integration.switchingConditions === 1 ? '1 condition' : `${integration.switchingConditions} conditions`} in the equations.`);
+        methodLines.push(`${integration.events === 1 ? '1 switch' : `${localizedNumber(integration.events ?? 0)} switches`} located and stepped to exactly, from ${integration.switchingConditions === 1 ? '1 condition' : `${integration.switchingConditions} conditions`} in the equations.`);
     }
     const unlocated = activeResult.unlocatedConditions ?? [];
     if (unlocated.length) {
@@ -8069,7 +8074,7 @@ function renderExecutionSummary() {
             ? ` · ${fallbackNames[partitionPlan.fallbackReason] ?? partitionPlan.fallbackReason}` : ''}`],
         ['Compute imbalance', `${Number(selected.computeImbalance || 1).toFixed(2)}×`],
         ['Communication cut', `${selected.communicationCutWeight ?? 0} · round robin ${roundRobin.communicationCutWeight ?? 0}`],
-        ['Boundary messages', Number(communication.boundaryMessages || 0).toLocaleString()],
+        ['Boundary messages', localizedNumber(Number(communication.boundaryMessages || 0))],
         ['Boundary payload', formatExecutionBytes(communication.boundaryPayloadBytes)],
         ['Message preparation', formatExecutionDuration(communication.messagePreparationNanoseconds)],
         ['Transport publishing', formatExecutionDuration(communication.transportPublishNanoseconds)],
@@ -12217,7 +12222,7 @@ function assistantTurnCheckpoints(turn, index) {
 function assistantReusedCaption(turn, index) {
     const caption = document.createElement('p');
     caption.className = 'assistantTranscriptUsage assistantTranscriptReused';
-    const when = turn.reusedFrom.createdAt ? new Date(turn.reusedFrom.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'earlier';
+    const when = turn.reusedFrom.createdAt ? formatDateTime(turn.reusedFrom.createdAt, { dateStyle: 'medium', timeStyle: 'short' }) : 'earlier';
     caption.textContent = assistantAskedInstead(turn) ? `The answer from ${when} was set aside, to ask the model instead` : `Your answer from ${when}, for this same request to this model · nothing sent`;
     const underReview = index === assistantTurnHistory.length - 1 && turn === pendingAssistantTurnRecord && !assistantGenerationController;
     if (underReview && !assistantAskedInstead(turn)) {
@@ -12634,8 +12639,8 @@ async function openAssistantConversation(id) {
 function formatHistoryTime(time) {
     const date = new Date(time);
     const today = new Date();
-    if (date.toDateString() === today.toDateString()) return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    return date.toLocaleDateString([], date.getFullYear() === today.getFullYear() ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' });
+    if (date.toDateString() === today.toDateString()) return formatTime(date, { hour: '2-digit', minute: '2-digit' });
+    return formatDate(date, date.getFullYear() === today.getFullYear() ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 let assistantHistoryRevision = 0;
@@ -23912,7 +23917,7 @@ function renderComponentPlaceDetails() {
     const name = shown.name ?? $('#componentPlaceSubsystem').selectedOptions[0]?.textContent ?? 'Component';
     $('#componentPlaceName').textContent = name;
     $('#componentPlaceDescription').textContent = shown.description || (pendingComponentPlacement.description.isComponent ? '' : `A subsystem of ${source.fileName}, placed as a copy.`);
-    const savedAt = source.savedAt ? new Date(source.savedAt).toLocaleString() : null;
+    const savedAt = source.savedAt ? formatDateTime(source.savedAt) : null;
     $('#componentPlaceSource').textContent = source.kind === 'library' ? `From my library${savedAt ? ` · saved ${savedAt}` : ''}` : `From ${source.fileName}${savedAt ? ` · saved ${savedAt}` : ''}${source.encrypted ? ' · encrypted: its contents will be kept in this project, which is not' : ''}`;
     const item = (text) => {
         const element = document.createElement('li');
@@ -24173,7 +24178,7 @@ function takeLinkedVersion(definitionId, source, { automatic = false } = {}) {
         renderComponentLinkBar();
         return false;
     }
-    const savedAt = source.savedAt ? new Date(source.savedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : null;
+    const savedAt = source.savedAt ? formatDate(source.savedAt, { day: 'numeric', month: 'short' }) : null;
     applyDocumentChange((document) => refreshDefinition(document, definitionId, source.document, { link, allocateId: allocateModelEntityId }).document,
         `${definition.document.component?.name ?? 'Component'} updated from ${linkLabel(definition.link)}${savedAt ? ` (saved ${savedAt})` : ''}`);
     componentLinkStates.set(definitionId, { state: 'ok' });

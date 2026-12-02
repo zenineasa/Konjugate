@@ -252,7 +252,7 @@ Read on 2026-12-02: the [Antigravity Additional Terms](https://antigravity.googl
 
 ### OpenRouter (built)
 
-It lists Gemini (newest Pro `google/gemini-3.1-pro-preview`, several Flash models) through Google AI Studio or Vertex, at Google's prices plus 5.5% on buying credits, with no free Gemini variant. Its default-model rule now accepts a plain `-preview` Pro (a stable one of the same version first).
+It lists Gemini (newest Pro `google/gemini-3.1-pro-preview`, several Flash models) through Google AI Studio or Vertex, at Google's prices plus 5.5% on buying credits, with no free Gemini variant. Its suggested default stays a stable Gemini Pro, never a `-preview` one (maintainer's decision, 2026-12-02): a preview model can change or be withdrawn without notice. A preview model can still be chosen by hand.
 
 ### Not recommended
 

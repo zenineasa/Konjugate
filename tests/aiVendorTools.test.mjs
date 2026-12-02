@@ -5,7 +5,8 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { createVendorToolProviders, createVendorToolRunner, parsePlanUsage } from '../src/aiVendorTools.mjs';
+import { createVendorToolProviders, createVendorToolRunner, parseAntigravityModels, parsePlanUsage } from '../src/aiVendorTools.mjs';
+import { EventEmitter } from 'node:events';
 
 const schema = { oneOf: [{ type: 'object', additionalProperties: false, properties: { proposalVersion: { const: 1 } } }] };
 const proposal = { responseKind: 'proposal', proposalVersion: 1, operations: [{ kind: 'addNode', ref: 'newNode', name: 'New node' }] };
@@ -85,11 +86,61 @@ say({ type: 'assistant.message', data: { content: text } });
 say({ type: 'result', exitCode: 0 });
 `;
 
+// A fake Antigravity CLI, answering in the forms its documentation shows (https://antigravity.google/docs/cli/headless/, read on
+// 2026-12-02; no real run has been seen yet): `agy models` as "slug   Display name" lines, and a headless run as stream-JSON
+// events (init, step_update, then result with its fields under `result`). It keeps the schema file it was given, which goes with
+// the run's folder.
+const fakeAgy = `
+const fs = require('fs');
+const args = process.argv.slice(2);
+const stdin = fs.readFileSync(0, 'utf8');
+const schemaAt = args.indexOf('--json-schema');
+const schema = schemaAt >= 0 ? fs.readFileSync(args[schemaAt + 1], 'utf8') : null;
+fs.writeFileSync(process.env.FAKE_LOG, JSON.stringify({ args, stdin, cwd: process.cwd(), schema }));
+const mode = process.env.FAKE_MODE;
+const say = (value) => process.stdout.write(JSON.stringify(value) + '\\n');
+if (args[0] === 'models') {
+    fs.appendFileSync(process.env.FAKE_LOG + '.models', 'listed\\n');
+    if (mode === 'slowModels') { const until = Date.now() + 300; while (Date.now() < until) { /* busy */ } }
+    if (mode === 'signedOut') { process.stderr.write('Error: authentication required. Run agy to sign in.\\n'); process.exit(1); }
+    process.stderr.write('Fetching available models...\\n');
+    process.stdout.write('gemini-4-neon-high\\tGemini 4 Neon (High)\\ngemini-4-hydrogen-medium\\tGemini 4 Hydrogen (Medium)\\n');
+    process.exit(0);
+}
+if (mode === 'signedOut') { process.stderr.write('Error: authentication required\\n'); process.exit(1); }
+const model = (args.find((arg) => arg.startsWith('--model=')) ?? '--model=gemini-4-neon-high').slice('--model='.length);
+const settings = args.includes('--settings') ? JSON.parse(args[args.indexOf('--settings') + 1]) : {};
+if (mode === 'noInit') say({ event: 'step_update', step_type: 'agent_response', text_delta: '{}' });
+// As the real CLI is expected to: init names the permission mode the session settings set (to confirm with a real run).
+say({ event: 'init', init: { cwd: process.cwd(), tools: ['read_file', 'view_file'], permission_mode: mode === 'unsafe' ? 'request-review' : settings.toolPermission ?? 'request-review', model } });
+if (mode === 'denied') {
+    // As agy 1.5.22 does when strict refuses an action: the step fails, and the run "succeeds" with nothing to say.
+    say({ event: 'step_update', step_update: { step_type: 'tool', state: 'ERROR', tool_name: 'write_to_file', tool_info: { error: { type: 'TOOL_ERROR', message: 'permission check failed for write_to_file: user denied permission' } } } });
+    process.stderr.write('jetski: no output produced — a tool required the "write_to_file" permission that headless mode cannot prompt for, so it was auto-denied.\\n');
+    say({ event: 'result', result: { status: 'SUCCESS', response: '', num_turns: 1, usage: { input_tokens: 900, output_tokens: 20 }, denied_actions: [{ action: 'write_to_file', display_name: 'WriteToFile' }] } });
+    process.exit(0);
+}
+if (mode === 'toolSaysSignedOut') say({ event: 'step_update', step_type: 'tool', tool_name: 'read_file', tool_info: { name: 'read_file', error: { type: 'denied', message: 'authentication required: quota exceeded' } } });
+if (mode === 'limit') {
+    say({ event: 'result', result: { status: 'ERROR', error: 'RESOURCE_EXHAUSTED: quota exceeded for this account', usage: {} } });
+    process.exit(1);
+}
+if (mode === 'error') {
+    say({ event: 'result', result: { status: 'ERROR', error: 'model does-not-exist-model is not recognized as a known model or custom model in settings' } });
+    process.exit(1);
+}
+const text = ${JSON.stringify(JSON.stringify(proposal))};
+say({ event: 'step_update', conversation_id: 'c1', step_index: 0, state: 'ACTIVE', step_type: 'agent_response', text_delta: text.slice(0, 12) });
+say({ event: 'step_update', conversation_id: 'c1', step_index: 0, state: 'DONE', step_type: 'agent_response', text_delta: text.slice(12) });
+say({ event: 'result', result: { conversation_id: 'c1', status: 'SUCCESS', response: text, num_turns: 1, structured_output: { response: JSON.parse(text) },
+    usage: { input_tokens: 1200, output_tokens: 300, thinking_tokens: 100, cache_read_tokens: 800, total_tokens: 1600 } } });
+`;
+
 async function withFakes(task) {
     const root = await mkdtemp(join(tmpdir(), 'konjugate-vendor-'));
     const bin = join(root, 'bin');
     await mkdir(bin);
-    for (const [name, body] of [['claude', fakeClaude], ['copilot', fakeCopilot]]) {
+    for (const [name, body] of [['claude', fakeClaude], ['copilot', fakeCopilot], ['agy', fakeAgy]]) {
         await writeFile(join(bin, name), `#!${process.execPath}\n${body}`);
         await chmod(join(bin, name), 0o755);
     }
@@ -102,15 +153,15 @@ async function withFakes(task) {
     }
 }
 
-const providersFor = (env, home, claudeConfigDirectory = null, claudeAccountsDirectory = null, copilotAccountsDirectory = null) => createVendorToolProviders({
-    operationSchema: schema, claudeConfigDirectory, claudeAccountsDirectory, copilotAccountsDirectory,
+const providersFor = (env, home, claudeConfigDirectory = null, claudeAccountsDirectory = null, copilotAccountsDirectory = null, antigravityModelsFile = null) => createVendorToolProviders({
+    operationSchema: schema, claudeConfigDirectory, claudeAccountsDirectory, copilotAccountsDirectory, antigravityModelsFile,
     runner: createVendorToolRunner({ env, home, platform: 'linux' })
 });
 
 const unixOnly = { skip: process.platform === 'win32' && 'The fake tools are shell scripts' };
 
-test('The person\'s own Claude Code and Copilot CLI are both offered', unixOnly, () => withFakes(async ({ env, root }) => {
-    assert.deepEqual(providersFor(env(), root).map((provider) => provider.id), ['claudeCode', 'copilotCli']);
+test('The person\'s own Claude Code, Copilot CLI and Antigravity CLI are all offered', unixOnly, () => withFakes(async ({ env, root }) => {
+    assert.deepEqual(providersFor(env(), root).map((provider) => provider.id), ['claudeCode', 'copilotCli', 'antigravityCli']);
 }));
 
 test('A vendor tool is found where its installer puts it, and Claude Code says who is signed in', unixOnly, () => withFakes(async ({ env, root }) => {
@@ -367,3 +418,148 @@ test('Reading the plan\'s limits keeps each limit it recognises, with a model-sp
     assert.equal(parsePlanUsage('You are using an API key.'), null);
     assert.equal(parsePlanUsage(undefined), null);
 });
+
+test('The Antigravity CLI runs headless with the prompt on standard input, the schema as a file, strict settings and the sandbox, in an empty folder', unixOnly, () => withFakes(async ({ env, root, logged }) => {
+    const [, , agy] = providersFor(env(), root);
+    const events = [];
+    assert.deepEqual(await agy.generateProposal(input({ onEvent: (event) => events.push(event) })), proposal);
+    const { args, stdin, cwd, schema: given } = await logged();
+    assert.equal(args.includes('-p'), false, 'A prompt given with -p is dropped when the input is stream-JSON.');
+    assert.equal(args[args.indexOf('--input-format') + 1], 'stream-json');
+    assert.equal(args[args.indexOf('--output-format') + 1], 'stream-json');
+    assert.equal(args.includes('--mode'), false, 'Plan mode has no effect with slash commands off (agy 1.5.22 says so), and strict refuses every action anyway.');
+    for (const flag of ['--sandbox', '--disable-slash-commands']) assert.ok(args.includes(flag), flag);
+    assert.deepEqual(JSON.parse(args[args.indexOf('--settings') + 1]), { toolPermission: 'strict', permissions: { allow: [] }, enableTerminalSandbox: true });
+    assert.equal(args.some((arg) => arg.startsWith('--model')), false, 'The default model is Antigravity\'s own choice.');
+    assert.match(args[args.indexOf('--json-schema') + 1], /konjugate-assistant-.*proposal\.schema\.json$/);
+    assert.deepEqual(JSON.parse(given), { type: 'object', additionalProperties: false, required: ['response'], properties: { response: { anyOf: schema.oneOf } } });
+    assert.match(cwd, /konjugate-assistant-/);
+    // One line of stream-JSON: the instructions (without the schema, which the flag enforces), then the request.
+    assert.equal(stdin.split('\n').filter(Boolean).length, 1);
+    const message = JSON.parse(stdin);
+    assert.equal(message.event, 'user');
+    assert.match(message.message.content, /^You are the Konjugate modelling assistant[\s\S]*USER REQUEST:\nAdd a node/);
+    assert.doesNotMatch(message.message.content, /OPERATION SCHEMA:/);
+    assert.match(message.message.content, /You have no tools here[\s\S]*MODEL CONTEXT:/, 'The agent is told before the request that it has no tools.');
+    assert.equal(events.filter((event) => event.type === 'output').map((event) => event.text).join(''), JSON.stringify(proposal));
+    assert.deepEqual(events.find((event) => event.type === 'model'), { type: 'model', id: 'gemini-4-neon-high' });
+    assert.deepEqual(events.find((event) => event.type === 'usage').usage, { inputTokens: 1200, cachedInputTokens: 800, outputTokens: 400, costUsd: 0, premiumRequests: 0 });
+    await agy.generateProposal(input({ configuration: { provider: 'antigravityCli', model: 'gemini-4-hydrogen-medium' } }));
+    assert.ok((await logged()).args.includes('--model=gemini-4-hydrogen-medium'), 'The model goes as one argument, so it cannot be read as a flag.');
+    await assert.rejects(agy.generateProposal(input({ configuration: { provider: 'antigravityCli', model: '--dangerously-skip-permissions' } })), { code: 'invalidModel' });
+    await agy.generateProposal(input({ configuration: { provider: 'antigravityCli', model: 'Orchestrator (Neon)' } }));
+    assert.ok((await logged()).args.includes('--model=Orchestrator (Neon)'));
+    // Words in a tool's output (which the model's actions could fill) are not taken for the CLI's own sign-in or quota messages.
+    const [, , toolText] = providersFor(env('toolSaysSignedOut'), root);
+    assert.deepEqual(await toolText.generateProposal(input()), proposal);
+}));
+
+test('The Antigravity CLI\'s failures are said plainly: not installed, not signed in, quota used up, a refusal, a run that would act unasked', unixOnly, () => withFakes(async ({ env, root }) => {
+    const agyIn = (mode) => providersFor(env(mode), root)[2];
+    await assert.rejects(agyIn('signedOut').generateProposal(input()), (error) => error.code === 'toolNotSignedIn' && /terminal/.test(error.message));
+    await assert.rejects(agyIn('limit').generateProposal(input()), (error) => error.code === 'planLimitReached' && /quota/.test(error.message));
+    await assert.rejects(agyIn('error').generateProposal(input()), (error) => error.code === 'providerHttpError' && /not recognized as a known model/.test(error.message));
+    // Only a run that says it asks before every action is read; one that says anything else, or answers first, is stopped.
+    await assert.rejects(agyIn('unsafe').generateProposal(input()), (error) => error.code === 'toolUnsafe' && /request-review/.test(error.message));
+    await assert.rejects(agyIn('noInit').generateProposal(input()), (error) => error.code === 'toolUnsafe' && /before saying how it runs/.test(error.message));
+    // A refused action ends the run with nothing: said as no answer (which the assistant asks for once more), naming the tool.
+    await assert.rejects(agyIn('denied').generateProposal(input()), (error) => error.code === 'emptyProviderOutput' && /write_to_file/.test(error.message));
+    const [, , missing] = providersFor({ ...env(), PATH: '/nonexistent' }, join(root, 'nobody'));
+    assert.deepEqual(await missing.detect(), { installed: false });
+    await assert.rejects(missing.generateProposal(input()), { code: 'toolNotInstalled' });
+}));
+
+test('The Antigravity CLI\'s models are what `agy models` lists, after its default, and are kept for the next start', unixOnly, () => withFakes(async ({ env, root }) => {
+    const kept = join(root, 'antigravityModels.json');
+    const [, , agy] = providersFor(env(), root, null, null, null, kept);
+    assert.deepEqual(agy.knownModels(), [{ id: 'default', name: 'Antigravity’s default' }]);
+    assert.deepEqual(await agy.detect(), { installed: true, signedIn: null });
+    const listed = [{ id: 'default', name: 'Antigravity’s default' }, { id: 'gemini-4-neon-high', name: 'Gemini 4 Neon (High)' }, { id: 'gemini-4-hydrogen-medium', name: 'Gemini 4 Hydrogen (Medium)' }];
+    assert.deepEqual(agy.knownModels(), listed);
+    assert.deepEqual(await agy.listModels(), listed);
+    assert.equal(agy.suggestModel(), 'default');
+    const [, , later] = providersFor(env(), root, null, null, null, kept);
+    assert.deepEqual(later.knownModels(), listed, 'The list is there before the tool is asked again.');
+    const [, , signedOut] = providersFor(env('signedOut'), root);
+    assert.deepEqual(await signedOut.detect(), { installed: true, signedIn: false });
+    // Two asks at once share one `agy models`.
+    const counted = `${env().FAKE_LOG}.models`;
+    await rm(counted, { force: true });
+    const [, , busy] = providersFor(env('slowModels'), root);
+    await Promise.all([busy.detect(), busy.detect(), busy.listModels()]);
+    assert.equal((await readFile(counted, 'utf8')).trim().split('\n').length, 1);
+    await assert.rejects(signedOut.testConnection(), { code: 'toolNotSignedIn' });
+    assert.deepEqual(parseAntigravityModels('MODEL   NAME\ngemini-3.8-flash-medium   Gemini 3.8 Flash (Medium)\nnot a model line\n'), [{ id: 'gemini-3.8-flash-medium', name: 'Gemini 3.8 Flash (Medium)' }]);
+}));
+
+test('The Antigravity CLI\'s models are read from what agy 1.5.22 really prints', () => {
+    // `agy models`, signed in, 2 December 2026 (scripts/checkAntigravity.mjs); "Fetching available models..." went to stderr.
+    const printed = 'gemini-4-hydrogen-high\tGemini 4 Hydrogen (High)\ngemini-4-hydrogen-xhigh\tGemini 4 Hydrogen (XHigh)\ngemini-4-hydrogen-medium\tGemini 4 Hydrogen (Medium)\ngemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n';
+    assert.deepEqual(parseAntigravityModels(printed), [
+        { id: 'gemini-4-hydrogen-high', name: 'Gemini 4 Hydrogen (High)' },
+        { id: 'gemini-4-hydrogen-xhigh', name: 'Gemini 4 Hydrogen (XHigh)' },
+        { id: 'gemini-4-hydrogen-medium', name: 'Gemini 4 Hydrogen (Medium)' },
+        { id: 'gemini-4-hydrogen-low', name: 'Gemini 4 Hydrogen (Low)' }
+    ]);
+});
+
+// A spawn that records what it was asked to start and starts nothing.
+function recordingSpawn() {
+    const started = [];
+    const spawn = (command, args, options) => {
+        started.push({ command, args, options });
+        const child = new EventEmitter();
+        child.unref = () => {};
+        setImmediate(() => child.emit('spawn'));
+        return child;
+    };
+    return { started, spawn };
+}
+
+test('Signing in to the Antigravity CLI opens it in a terminal window of the person\'s own', unixOnly, async () => {
+    const root = await mkdtemp(join(tmpdir(), 'konjugate-terminal-'));
+    try {
+        // A Mac: a .command file that runs the tool in the folder, opened in the person's terminal app.
+        const mac = recordingSpawn();
+        await createVendorToolRunner({ spawn: mac.spawn, platform: 'darwin', home: root, env: {} }).openTerminal('/Users/a b/.local/bin/agy', { cwd: root, title: 'Sign in to the Antigravity CLI' });
+        assert.equal(mac.started[0].command, '/usr/bin/open');
+        assert.match(mac.started[0].args[0], /Sign in to the Antigravity CLI\.command$/);
+        assert.equal(await readFile(mac.started[0].args[0], 'utf8'), `#!/bin/sh\ncd '${root}' && exec '/Users/a b/.local/bin/agy'\n`);
+        assert.equal(mac.started[0].options.detached, true);
+        // Windows: the tool itself, detached, which gives it a console window of its own; no command line for cmd.exe to expand.
+        const windows = recordingSpawn();
+        const windowsRunner = createVendorToolRunner({ spawn: windows.spawn, platform: 'win32', home: root, env: { ComSpec: 'C:\\Windows\\system32\\cmd.exe' } });
+        await windowsRunner.openTerminal('C:\\Users\\%USERNAME%\\AppData\\Local\\agy\\bin\\agy.exe', { cwd: 'C:\\Temp\\k' });
+        assert.deepEqual([windows.started[0].command, windows.started[0].args], ['C:\\Users\\%USERNAME%\\AppData\\Local\\agy\\bin\\agy.exe', []]);
+        assert.equal(windows.started[0].options.detached, true);
+        assert.equal(windows.started[0].options.cwd, 'C:\\Temp\\k');
+        await assert.rejects(windowsRunner.openTerminal('C:\\Users\\100%\\agy.cmd', { cwd: 'C:\\Temp\\k' }), { code: 'terminalUnavailable' });
+        // Linux: the first terminal the desktop has.
+        const bin = join(root, 'bin');
+        await mkdir(bin);
+        await writeFile(join(bin, 'konsole'), '#!/bin/sh\n');
+        await chmod(join(bin, 'konsole'), 0o755);
+        const linux = recordingSpawn();
+        await createVendorToolRunner({ spawn: linux.spawn, platform: 'linux', home: root, env: { PATH: bin } }).openTerminal('/home/a/.local/bin/agy', { cwd: root });
+        assert.deepEqual([linux.started[0].command, ...linux.started[0].args], [join(bin, 'konsole'), '-e', '/home/a/.local/bin/agy']);
+        await assert.rejects(createVendorToolRunner({ spawn: linux.spawn, platform: 'linux', home: join(root, 'nobody'), env: { PATH: '/nonexistent' } }).openTerminal('/x/agy', { cwd: root }), { code: 'terminalUnavailable' });
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test('Sign in for the Antigravity CLI says it opened a terminal, and Google\'s installer is the one offered', unixOnly, () => withFakes(async ({ env, root }) => {
+    const opened = [];
+    const runner = createVendorToolRunner({ env: env(), home: root, platform: 'linux' });
+    const agy = createVendorToolProviders({ operationSchema: schema, runner: { ...runner, openTerminal: async (path, options) => { opened.push({ path, options }); return true; } } })[2];
+    const lines = [];
+    assert.deepEqual(await agy.signInWithTool({ onOutput: (line) => lines.push(line) }), { account: null, inTerminal: true });
+    assert.match(opened[0].path, /bin\/agy$/);
+    assert.match(opened[0].options.cwd, /konjugate-antigravity-sign-in$/, 'One folder, used again each time.');
+    await agy.signInWithTool();
+    assert.equal(opened[1].options.cwd, opened[0].options.cwd);
+    assert.match(lines.join('\n'), /terminal window/);
+    assert.equal(agy.terminalSignIn, true);
+    assert.deepEqual(agy.installer('darwin'), { command: '/bin/bash', args: ['-c', 'curl -fsSL https://antigravity.google/cli/install.sh | bash'], source: 'https://antigravity.google/cli/install.sh' });
+    assert.equal(agy.installer('win32').source, 'https://antigravity.google/cli/install.ps1');
+}));

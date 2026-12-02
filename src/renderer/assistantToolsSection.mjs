@@ -1,10 +1,11 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
-// Settings › Model assistant › Use a model you have (docs/proposals/assistantSignIn.md): the vendors' own tools (the Copilot
-// CLI, and Claude Code where it is switched on), found on this computer or ready to install. A tool that is signed in offers
+// Settings › Model assistant › Use a model you have (docs/proposals/assistantSignIn.md): the vendors' own tools (Claude Code, the
+// Copilot CLI and the Antigravity CLI), found on this computer or ready to install. A tool that is signed in offers
 // Use it, which makes a configuration for it with its default model and puts it in use. One that is not installed offers
 // Install…, which runs the vendor's own installer once the person agrees in the dialog the main process shows; one that is
-// not signed in offers Sign in, which runs the tool's own sign-in. While either runs, its last lines are shown (a sign-in
+// not signed in offers Sign in, which runs the tool's own sign-in (or, for a tool that signs in only in its own interactive
+// session, opens it in a terminal window, where the person finishes it). While either runs, its last lines are shown (a sign-in
 // may print a link or a code) with Stop. `api` is window.aiProviders; `providers()` and `configurations()` are the catalog's,
 // `activeUuid()` the configuration in use, and `use(uuid)` puts a configuration in use. Hidden when there is no tool at all
 // (the web edition).
@@ -79,6 +80,8 @@ export function createAssistantToolsSection({ root, api, providers = () => [], c
         if (tool.signedIn === false && tool.elsewhere) return t('settings.tools.signedInElsewhere', { account: tool.elsewhere });
         // A tool whose sign-in Konjugate cannot ask (Copilot) and that has no account of Konjugate's own: the terminal's is used.
         if (several(tool) && tool.signedIn === null && !accountsOf(tool).length) return t('settings.tools.usesTerminal');
+        // One that signs in only in its own session (the Antigravity CLI): its own sign-in is used, and Sign in opens it in a terminal.
+        if (tool.terminalSignIn && tool.signedIn === null) return t('settings.tools.usesToolSignIn');
         if (tool.signedIn === false) return t('settings.tools.notSignedIn');
         return t('settings.tools.installed');
     };
@@ -122,6 +125,8 @@ export function createAssistantToolsSection({ root, api, providers = () => [], c
                 const terminal = tool.ownSignIn ? ` ${t('settings.tools.terminalUnaffected')}` : '';
                 message = kind === 'install'
                     ? { text: now?.installed ? `${t('settings.tools.isInstalled', { tool: tool.name })}${now.signedIn === true ? '' : ` ${t('settings.tools.signInToUse')}`}` : t('settings.tools.installerCannotFind', { tool: tool.name }), tone: now?.installed ? 'success' : 'warning' }
+                    : result.inTerminal
+                        ? { text: t('settings.tools.signInOpened', { tool: tool.name }), tone: 'neutral' }
                     : kind === 'signOut'
                         ? { text: `${t('settings.tools.signedOut', { tool: tool.name })}${terminal}`, tone: 'success' }
                         : kind === 'remove'

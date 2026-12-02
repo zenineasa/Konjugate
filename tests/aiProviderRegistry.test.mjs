@@ -19,7 +19,7 @@ test('provider registry dispatches generation without exposing provider details 
     assert.equal(result.summary, 'Build it:true');
     assert.deepEqual(registry.descriptors().find((item) => item.id === 'testProvider'), {
         id: 'testProvider', name: 'Test provider', defaultEndpoint: '', defaultTimeoutSeconds: 60,
-        credentialRequired: false, locality: 'local', reasoningSetting: false, signIn: false, signInOnly: false, signInDescription: '', keyPage: '', keyPageLabel: '', vendorTool: '', models: null
+        credentialRequired: false, locality: 'local', reasoningSetting: false, signIn: false, signInOnly: false, signInDescription: '', keyPage: '', keyPageLabel: '', vendorTool: '', confidentialNote: '', models: null
     });
 });
 
@@ -235,8 +235,8 @@ test('The registry reports what each vendor tool finds, and a tool that cannot b
         { id: 'toolB', name: 'Tool B', vendorTool: 'b', generateProposal: async () => ({}), detect: async () => { throw new Error('broken'); } }
     ]);
     assert.deepEqual(await registry.detectTools(), [
-        { provider: 'toolA', name: 'Tool A', account: 'a@example.com', plan: 'pro', signedIn: true, description: '', installable: false, ownSignIn: false, multipleAccounts: false, removalNote: '', signOutable: false, planUsage: false, installed: true },
-        { provider: 'toolB', name: 'Tool B', account: '', plan: '', signedIn: null, description: '', installable: false, ownSignIn: false, multipleAccounts: false, removalNote: '', signOutable: false, planUsage: false, installed: false }
+        { provider: 'toolA', name: 'Tool A', account: 'a@example.com', plan: 'pro', signedIn: true, description: '', installable: false, ownSignIn: false, terminalSignIn: false, multipleAccounts: false, removalNote: '', signOutable: false, planUsage: false, installed: true },
+        { provider: 'toolB', name: 'Tool B', account: '', plan: '', signedIn: null, description: '', installable: false, ownSignIn: false, terminalSignIn: false, multipleAccounts: false, removalNote: '', signOutable: false, planUsage: false, installed: false }
     ]);
     assert.equal(registry.descriptors().find((descriptor) => descriptor.id === 'toolA').vendorTool, 'a');
 });
@@ -257,7 +257,7 @@ test('Installing a tool is described before it runs, and passes through to the t
     assert.equal(await registry.installTool({ provider: 'tool', onOutput: (line) => heard.push(line) }), true);
     assert.deepEqual(heard, ['done']);
     await assert.rejects(registry.installTool({ provider: 'plain' }), { code: 'installUnavailable' });
-    assert.deepEqual((await registry.detectTools())[0], { provider: 'tool', name: 'Tool', account: '', plan: '', signedIn: null, description: 'For a plan.', installable: true, ownSignIn: false, multipleAccounts: false, removalNote: '', signOutable: false, planUsage: false, installed: false });
+    assert.deepEqual((await registry.detectTools())[0], { provider: 'tool', name: 'Tool', account: '', plan: '', signedIn: null, description: 'For a plan.', installable: true, ownSignIn: false, terminalSignIn: false, multipleAccounts: false, removalNote: '', signOutable: false, planUsage: false, installed: false });
 });
 
 test('What every attempt of a request used is added up and told once, whether it ends well or not', async () => {
@@ -290,4 +290,12 @@ test('The exact model that answered is told with what the request used', async (
     const told = [];
     await registry.generate({ configuration: { provider: 'aliasing', model: 'fable' }, context: { nodes: [], edges: [] }, request: 'x', onUsage: (value, said) => told.push(said) });
     assert.deepEqual(told, [{ answeredBy: 'claude-fable-5-2' }]);
+});
+
+test('A provider\'s models may be given by a function, asked each time the descriptors are', () => {
+    let listed = [{ id: 'default', name: 'Default' }];
+    const registry = createAIProviderRegistry([{ id: 'tool', name: 'Tool', vendorTool: 't', generateProposal: async () => ({}), knownModels: () => listed }]);
+    assert.deepEqual(registry.descriptors()[0].models, [{ id: 'default', name: 'Default' }]);
+    listed = [...listed, { id: 'm-1', name: 'Model 1', extra: true }];
+    assert.deepEqual(registry.descriptors()[0].models, [{ id: 'default', name: 'Default' }, { id: 'm-1', name: 'Model 1' }]);
 });

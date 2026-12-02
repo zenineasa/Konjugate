@@ -23,7 +23,7 @@ export function addUsage(a, b) {
 
 const compact = (value) => (value >= 10_000 ? `${Math.round(value / 1000)}k` : value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(Math.round(value)));
 // Providers that bill a subscription rather than the tokens: their tokens are counted against the plan's limits.
-const planProviders = { claudeCode: 'your Claude plan', chatGpt: 'your ChatGPT plan', copilotCli: 'your Copilot plan' };
+const planProviders = { claudeCode: 'your Claude plan', chatGpt: 'your ChatGPT plan', copilotCli: 'your Copilot plan', antigravityCli: 'your Antigravity quota' };
 
 // One line a person reads: "1.2k tokens in (900 cached) · 310 out · $0.004", with the plan it counts against where there is one.
 // Claude Code's cost is its own estimate at API prices, which a subscription does not pay, so it is said as an estimate.
@@ -74,5 +74,10 @@ export const usageFrom = Object.freeze({
     // Ollama's last chunk: what it read and what it wrote; nothing is charged.
     ollama: (raw) => raw && usage({ inputTokens: raw.prompt_eval_count, outputTokens: raw.eval_count }),
     // The Copilot CLI's result line.
-    copilot: (raw) => raw && usage({ premiumRequests: raw.premiumRequests })
+    copilot: (raw) => raw && usage({ premiumRequests: raw.premiumRequests }),
+    // The Antigravity CLI's result: input counted as Gemini counts it (cached tokens among it), thinking billed as output.
+    antigravity: (raw) => raw && usage({
+        inputTokens: raw.input_tokens, cachedInputTokens: raw.cache_read_tokens,
+        outputTokens: count(raw.output_tokens) + count(raw.thinking_tokens)
+    })
 });

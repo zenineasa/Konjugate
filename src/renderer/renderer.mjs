@@ -16527,7 +16527,11 @@ function confirmConfidentialHostedAssistant(configuration = activeConfigurationR
     if (projectOwnership?.confidential !== true || confidentialHostedAssistantConfirmed) return true;
     const provider = assistantConfigurationCatalog.providers.find((item) => item.id === configuration?.provider);
     if (!provider || provider.locality === 'local') return true;
-    const confirmed = window.confirm(t('assistant.confidentialConfirm', { provider: provider.name }));
+    // A provider whose own terms say more (Antigravity: Google's people may review what is sent) says it too.
+    // It goes before the closing question.
+    const asked = t('assistant.confidentialConfirm', { provider: provider.name });
+    const note = provider.confidentialNote === 'antigravity' ? t('assistant.confidentialNoteAntigravity') : '';
+    const confirmed = window.confirm(note ? asked.replace(/\n\n(?=[^\n]*$)/, `\n\n${note}\n\n`) : asked);
     if (confirmed) confidentialHostedAssistantConfirmed = true;
     return confirmed;
 }

@@ -18,21 +18,28 @@ export class AIProviderRegistryError extends Error {
     }
 }
 
+const listedModels = (known) => {
+    const models = typeof known === 'function' ? known() : known;
+    return Array.isArray(models) ? models.map(({ id, name }) => ({ id, name })) : null;
+};
+
 export function createAIProviderRegistry(providers = []) {
     const registry = new Map(providers.map((provider) => [provider.id, provider]));
     return Object.freeze({
         descriptors() {
             // `reasoningSetting`: whether the provider can be told to reason before answering, or not (a configuration's `think`).
             // `signIn`: whether a person can sign in to it in their browser instead of pasting a key, described by
-            // `vendorTool`: the vendor's own tool it runs ('claude', 'copilot'), which signs in by itself and has no endpoint or key.
+            // `vendorTool`: the vendor's own tool it runs ('claude', 'copilot', 'agy'), which signs in by itself and has no endpoint or key.
             // `signInDescription`; `signInOnly` when a key cannot be typed in for it (ChatGPT plan usage). `keyPage`: where its keys are made, for a person who will paste one, offered as `keyPageLabel`.
-            return [...registry.values()].map(({ id, name, defaultEndpoint = '', defaultTimeoutSeconds = 60, credentialRequired = false, locality = 'local', reasoningSetting = false, signIn, signInOnly = false, signInDescription = '', keyPage = '', keyPageLabel = '', vendorTool = '', knownModels = null }) => ({
+            return [...registry.values()].map(({ id, name, defaultEndpoint = '', defaultTimeoutSeconds = 60, credentialRequired = false, locality = 'local', reasoningSetting = false, signIn, signInOnly = false, signInDescription = '', keyPage = '', keyPageLabel = '', vendorTool = '', knownModels = null, confidentialNote = '' }) => ({
                 id, name, defaultEndpoint, defaultTimeoutSeconds, credentialRequired, locality, reasoningSetting,
                 signIn: typeof signIn === 'function', signInOnly, signInDescription, keyPage, keyPageLabel: keyPage ? keyPageLabel || `Get a key from ${name} ›` : '',
                 vendorTool,
-                // A provider's own fixed list of models ({ id, name }), to choose from where the model is asked (Claude's); null when
-                // its models are only known by asking it.
-                models: Array.isArray(knownModels) ? knownModels.map(({ id: model, name: label }) => ({ id: model, name: label })) : null
+                // A note of the provider's own for a project marked confidential (Antigravity's: Google's people may review it).
+                confidentialNote,
+                // A provider's own list of models ({ id, name }), to choose from where the model is asked (Claude's fixed names, or what
+                // the Antigravity CLI listed last, given by a function); null when its models are only known by asking it.
+                models: listedModels(knownModels)
             }));
         },
         // Signs in to a provider in the person's browser; resolves to { credential, account? }. `openExternal` opens the browser,
@@ -53,7 +60,7 @@ export function createAIProviderRegistry(providers = []) {
             return Promise.all(tools.map(async (provider) => ({
                 provider: provider.id, name: provider.name, account: '', plan: '', signedIn: null,
                 description: provider.toolDescription ?? '', installable: typeof provider.install === 'function',
-                ownSignIn: provider.ownSignIn === true, multipleAccounts: provider.multipleAccounts === true, removalNote: provider.removalNote ?? '', signOutable: typeof provider.signOutOfTool === 'function', planUsage: typeof provider.planUsage === 'function',
+                ownSignIn: provider.ownSignIn === true, terminalSignIn: provider.terminalSignIn === true, multipleAccounts: provider.multipleAccounts === true, removalNote: provider.removalNote ?? '', signOutable: typeof provider.signOutOfTool === 'function', planUsage: typeof provider.planUsage === 'function',
                 ...(await provider.detect().catch(() => ({ installed: false })))
             })));
         },

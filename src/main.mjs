@@ -3877,7 +3877,8 @@ ipcMain.handle('aiSignInWithTool', async (event, provider, options = {}) => {
     const result = await runAIToolTask(event, provider, async ({ signal, onOutput }) => {
         signedIn = await aiProviderRegistry.signInWithTool({ provider, signal, onOutput, account });
     });
-    return { ...result, account: signedIn?.account ?? account ?? null };
+    // `inTerminal`: the tool's sign-in was opened in a terminal window (the Antigravity CLI), where the person finishes it.
+    return { ...result, account: signedIn?.account ?? account ?? null, inTerminal: signedIn?.inTerminal === true };
 });
 // Signing out: Konjugate's own sign-in of the tool, never the terminal's.
 ipcMain.handle('aiSignOutOfTool', async (event, provider, { thenSignIn = false, account } = {}) => {
@@ -4764,7 +4765,7 @@ app.whenReady().then(async () => {
         return;
     }
     const operationSchema = JSON.parse(await readFile(join(currentDir, '..', 'schemas', 'assistantOperations.schema.json'), 'utf8'));
-    aiProviderRegistry = createAIProviderRegistry([...createRemoteAIProviders({ operationSchema }), ...createVendorToolProviders({ operationSchema, claudeConfigDirectory: join(app.getPath('userData'), 'claudeCode'), claudeAccountsDirectory: join(app.getPath('userData'), 'claudeAccounts'), copilotAccountsDirectory: join(app.getPath('userData'), 'copilotAccounts') })]);
+    aiProviderRegistry = createAIProviderRegistry([...createRemoteAIProviders({ operationSchema }), ...createVendorToolProviders({ operationSchema, claudeConfigDirectory: join(app.getPath('userData'), 'claudeCode'), claudeAccountsDirectory: join(app.getPath('userData'), 'claudeAccounts'), copilotAccountsDirectory: join(app.getPath('userData'), 'copilotAccounts'), antigravityModelsFile: join(app.getPath('userData'), 'antigravityModels.json') })]);
     // Every assistant conversation, kept for the person (docs/proposals/assistantHistory.md).
     assistantHistory = createAssistantHistory({ directory: join(app.getPath('userData'), 'assistantHistory') });
     aiConfigurationStore = createAIConfigurationStore({

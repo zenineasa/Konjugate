@@ -1,9 +1,11 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 // The model a person already has through a vendor's own tool (docs/proposals/assistantSignIn.md): their Claude subscription
-// through Claude Code, or their GitHub Copilot subscription through the Copilot CLI. Konjugate runs the tool as it is, signed
-// in by the vendor's own flow, and never sees a token: it finds the tool, asks it who is signed in, and runs it in print mode
-// with no tools, in an empty folder, with the person's own customisations left out, so all it can produce is the proposal.
+// through Claude Code, their GitHub Copilot subscription through the Copilot CLI, or their Google account (free, or a Google AI
+// Pro or Ultra plan) through the Antigravity CLI. Konjugate runs the tool as it is, signed in by the vendor's own flow, and
+// never sees a token: it finds the tool, asks it who is signed in where it can, and runs it in print mode in an empty folder so
+// all it can produce is the proposal: with no tools and the person's own customisations left out for Claude Code and Copilot;
+// for the Antigravity CLI, which has no way to leave them out, with every action refused instead (see antigravityProvider).
 //
 // Claude Code is signed in for Konjugate on its own: it runs with CLAUDE_CONFIG_DIR set to a folder of Konjugate's (in its user
 // data), so signing in, switching account or signing out from Konjugate's settings never touches the Claude Code a person uses
@@ -16,10 +18,11 @@
 import { spawn as spawnProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { access, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { constants } from 'node:fs';
+import { constants, readFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { AssistantProviderError } from './assistantProviders.mjs';
+import { t } from './i18n.mjs';
 import { usageFrom } from './assistantUsage.mjs';
 import { claudeLimitReached } from './assistantFailure.mjs';
 import { assistantInstructions, claudeOutputSchema, parseProposalText, requestPrompt, historyText } from './aiRemoteProviders.mjs';
@@ -33,27 +36,62 @@ function candidateFolders({ platform, home, env }) {
     if (platform === 'win32') {
         const local = env.LOCALAPPDATA ?? join(home, 'AppData', 'Local');
         const roaming = env.APPDATA ?? join(home, 'AppData', 'Roaming');
-        return [...fromPath, join(home, '.local', 'bin'), join(local, 'Programs', 'claude'), join(roaming, 'npm'), join(local, 'Microsoft', 'WinGet', 'Links')];
+        return [...fromPath, join(home, '.local', 'bin'), join(local, 'Programs', 'claude'), join(roaming, 'npm'), join(local, 'Microsoft', 'WinGet', 'Links'), join(local, 'agy', 'bin')];
     }
-    return [...fromPath, join(home, '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', join(home, '.npm-global', 'bin'), join(home, '.volta', 'bin'), '/usr/bin'];
+    // ~/.gemini/bin is where an Antigravity CLI installed before its own installer moved to ~/.local/bin lives (seen with 1.5.22).
+    return [...fromPath, join(home, '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', join(home, '.npm-global', 'bin'), join(home, '.volta', 'bin'), '/usr/bin', join(home, '.gemini', 'bin')];
 }
+
+const shellQuote = (text) => `'${String(text).replaceAll("'", "'\\''")}'`;
+
+// Terminals a Linux desktop may have, each with the option that runs a command in it, the distribution's choice first.
+const linuxTerminals = Object.freeze([['x-terminal-emulator', '-e'], ['gnome-terminal', '--'], ['konsole', '-e'], ['xfce4-terminal', '-x'], ['xterm', '-e']]);
 
 export function createVendorToolRunner({ spawn = spawnProcess, platform = process.platform, home = homedir(), env = process.env } = {}) {
     const names = (tool) => (platform === 'win32' ? [`${tool}.exe`, `${tool}.cmd`] : [tool]);
-    return Object.freeze({
-        platform, home,
-        // The tool's executable, or null when it is not installed where its installers put it.
-        async find(tool) {
-            for (const folder of [...new Set(candidateFolders({ platform, home, env }))]) {
-                for (const name of names(tool)) {
-                    const path = join(folder, name);
-                    try {
-                        await access(path, platform === 'win32' ? constants.F_OK : constants.X_OK);
-                        return path;
-                    } catch { /* not here */ }
-                }
+    // The tool's executable, or null when it is not installed where its installers put it.
+    async function find(tool) {
+        for (const folder of [...new Set(candidateFolders({ platform, home, env }))]) {
+            for (const name of names(tool)) {
+                const path = join(folder, name);
+                try {
+                    await access(path, platform === 'win32' ? constants.F_OK : constants.X_OK);
+                    return path;
+                } catch { /* not here */ }
             }
-            return null;
+        }
+        return null;
+    }
+    // Starts a program that outlives the request (a terminal window), resolving once it has started.
+    const launch = (command, args, options = {}) => new Promise((resolve, reject) => {
+        const child = spawn(command, args, { env, detached: true, stdio: 'ignore', ...options });
+        child.once('error', reject);
+        child.once('spawn', () => { child.unref?.(); resolve(true); });
+    });
+    return Object.freeze({
+        platform, home, find,
+        // Opens a terminal window of the person's own running `path` in the folder `cwd`, for a tool that signs in only in an
+        // interactive session (the Antigravity CLI). Resolves once the window is asked for; what is done there is the person's.
+        // On a Mac, a .command file opens in the person's own terminal app, with no permission to control another app asked.
+        async openTerminal(path, { cwd, title = 'Sign in' } = {}) {
+            if (platform === 'darwin') {
+                const script = join(cwd, `${title.replace(/[^\w -]/g, '')}.command`);
+                await writeFile(script, `#!/bin/sh\ncd ${shellQuote(cwd)} && exec ${shellQuote(path)}\n`, { mode: 0o700 });
+                return launch('/usr/bin/open', [script], { cwd });
+            }
+            if (platform === 'win32') {
+                // A detached program gets a console window of its own on Windows, so the tool is started directly, with no command
+                // line for cmd.exe to read (which would expand any %…% in a folder's name). A .cmd needs cmd.exe; one whose path
+                // cmd.exe would read differently is not run.
+                if (!/\.cmd$/i.test(path)) return launch(path, [], { cwd, windowsHide: false });
+                if (/[%"^&|<>!]/.test(path)) throw new AssistantProviderError(t('vendorTools.terminalCannotOpen'), 'terminalUnavailable');
+                return launch(env.ComSpec ?? 'cmd.exe', ['/d', '/c', path], { cwd, windowsHide: false });
+            }
+            for (const [terminal, option] of linuxTerminals) {
+                const found = await find(terminal);
+                if (found) return launch(found, [option, path], { cwd });
+            }
+            throw new AssistantProviderError(t('vendorTools.noTerminal'), 'terminalUnavailable');
         },
         // Runs it, giving `stdin`, telling `onLine` each line of its output as it comes (and `onErrorLine` each line of its error
         // output), and resolving to { code, stdout, stderr } (stdout only when there is no `onLine`). Ended by `signal` or after
@@ -167,6 +205,14 @@ function copilotInstaller(platform, home) {
     return platform === 'win32'
         ? { command: 'winget', args: ['install', '--id', 'GitHub.Copilot', '--exact', '--silent', '--accept-source-agreements', '--accept-package-agreements'], source: 'winget: GitHub.Copilot' }
         : { command: '/bin/bash', args: ['-c', 'curl -fsSL https://gh.io/copilot-install | bash'], source: 'https://gh.io/copilot-install', extraEnv: { PREFIX: join(home, '.local') } };
+}
+
+// Google's published installers for the Antigravity CLI: into ~/.local/bin (%LOCALAPPDATA%\agy\bin on Windows), without
+// administrator rights; `agy update` updates it.
+function antigravityInstaller(platform) {
+    return platform === 'win32'
+        ? { command: 'powershell.exe', args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'irm https://antigravity.google/cli/install.ps1 | iex'], source: 'https://antigravity.google/cli/install.ps1' }
+        : { command: '/bin/bash', args: ['-c', 'curl -fsSL https://antigravity.google/cli/install.sh | bash'], source: 'https://antigravity.google/cli/install.sh' };
 }
 
 // Claude Code gives the schema to the API as the input of its StructuredOutput tool, and a tool's input must be an object,
@@ -606,14 +652,220 @@ function copilotProvider({ runner, accountsDirectory = null, uuidFactory = rando
     };
 }
 
-// The vendor-tool providers: the person's own Claude Code and GitHub Copilot CLI.
+// The models `agy models` lists, one a line as "slug<TAB>Display name" (agy 1.5.22; its documentation shows the two apart by
+// spaces, also read): [{ id, name }]. A line of another form (a heading, a note) is left out, so a change in the wording shortens
+// the list rather than filling it with noise.
+export function parseAntigravityModels(text) {
+    const models = [];
+    for (const line of String(text ?? '').split('\n')) {
+        const match = /^\s*([a-z0-9][a-z0-9._-]*)(?:\t|\s{2,})\s*(\S.*?)\s*$/.exec(line);
+        if (match && /\d/.test(match[1]) && !models.some((model) => model.id === match[1])) models.push({ id: match[1], name: match[2].slice(0, 120) });
+    }
+    return models;
+}
+
+// The Antigravity CLI's own words for a sign-in it does not have, and for a quota used up (a guess at the wording until a real
+// run shows it: its documentation names "authentication required" only). Read only in what the CLI itself says (its error output
+// and the result's error), never in a tool's output, which the model's own actions could fill with anything.
+const antigravitySignedOut = /authentication required|not (?:signed|logged) in|please (?:sign|log) in|unauthenticated/i;
+const antigravityLimit = /quota|rate.?limit|resource.?exhausted|usage limit|limit (?:reached|exceeded)|out of (?:credits|quota)/i;
+// Said to the agent before the request: it is not asked to look at anything, and nothing it tries will run.
+const antigravityNoTools = 'You have no tools here: do not read or write files, list folders, run commands, browse, ask questions through a tool or write a plan. Every tool call is refused and ends the run without an answer. Everything you need is in the MODEL CONTEXT below; answer only with the JSON the schema asks for.';
+const antigravityDefault = Object.freeze({ id: 'default', name: 'Antigravity’s default' });
+// What a model may be called on the command line: the slugs `agy models` lists, or a display name ("Orchestrator (Neon)"); never
+// anything that could read as a flag. It is given as --model=<name>, so it cannot be taken for the next argument either.
+const antigravityModelName = /^[A-Za-z0-9][A-Za-z0-9 ._:()/-]{0,99}$/;
+
+// The settings for Konjugate's runs only, through `agy --settings` ("Settings for this session only, never saved: a JSON object
+// of settings.json keys", agy --help, 1.5.22), so the person's own settings.json is never changed. `strict` asks before every
+// action, reading a file included, and a headless run cannot be asked, so every action is refused; the person's own `allow` rules
+// are emptied for the run so none of them lets an action through. Their `deny` and `ask` rules are left as they are (emptying
+// them could only allow more). The terminal sandbox is on as well.
+export const antigravitySessionSettings = Object.freeze({ toolPermission: 'strict', permissions: { allow: [] }, enableTerminalSandbox: true });
+// What `init` must report as its permission mode for Konjugate to read the answer; anything else, or no `init` before the first
+// step, stops the run. To confirm with a real run (scripts/checkAntigravity.mjs).
+export const antigravityPermissionModes = Object.freeze(['strict']);
+
+// The arguments of one assistant run: the prompt on standard input as one line of stream-JSON (headless mode's documented input;
+// "To close a session gracefully, close stdin"), the answer as stream-JSON, the proposal schema as a file, the operating system's
+// sandbox, no slash commands or skills expanded, the session settings above, and the model when one is chosen. No --mode plan:
+// with slash commands off agy says it "has no effect" (a real run, 1.5.22), and under `strict` no action runs anyway.
+export function antigravityRunArguments({ schemaFile, model = 'default' }) {
+    if (model && model !== 'default' && !antigravityModelName.test(model)) throw new AssistantProviderError(t('vendorTools.antigravity.invalidModel'), 'invalidModel');
+    return [
+        '--input-format', 'stream-json', '--output-format', 'stream-json', '--json-schema', schemaFile,
+        '--sandbox', '--disable-slash-commands', '--settings', JSON.stringify(antigravitySessionSettings),
+        ...(model && model !== 'default' ? [`--model=${model}`] : [])
+    ];
+}
+
+// Google's Antigravity CLI (`agy`): a person's own Google account, free or with a Google AI Pro or Ultra plan, which Google moved
+// from the Gemini CLI to it on 18 June 2026. Google's terms allow running the unmodified CLI headless, "calling it as a tool or
+// subagent from another harness", and forbid "repurposing the Antigravity harness to act as a raw model proxy" and using its
+// credentials in other software (docs/proposals/assistantSignIn.md, "Antigravity's terms, clause by clause").
+//
+// So this provider only ever runs a whole assistant task: Konjugate's instructions, the model's summary and the person's request
+// in, a proposal (operations, summary, assumptions) or a question out, enforced by the proposal schema and validated by the host.
+// It has no other way to send text to the model, and nothing here takes a prompt and returns text: `generateProposal` is reached
+// only through the registry's `generate` (the assistant's request), never by add-ons, and `runner.run` stays inside this module's
+// providers. Do not add a general completion path to it. Its answers are never training material either: Google's terms forbid
+// "using AI-generated content from our services to develop machine learning models", so the evaluation harness and the request
+// pools (evals/assistant) do not run it, and nothing gathers its answers.
+//
+// Unlike Claude Code and the Copilot CLI, it has no documented way to leave the person's own customisations out: their global
+// rules (~/.gemini/AGENTS.md, GEMINI.md, ~/.gemini/config/rules), MCP servers, plugins and settings other than those overridden
+// for the session still load. What keeps a run harmless is that no action can run (`strict`, refused in headless mode), the
+// sandbox and an empty folder, and it is told it has no tools; the guide says so.
+//
+// It signs in only in an interactive session (Google's browser sign-in, kept in the system's keychain), has no status command and
+// no setting for another folder, so Konjugate uses the person's own sign-in: Sign in opens `agy` in a terminal window, and whether
+// it is signed in shows when it is used. `modelsFile` keeps the last list `agy models` gave, for the panel's model choice.
+function antigravityProvider({ runner, modelsFile = null }) {
+    const notInstalled = () => new AssistantProviderError('The Antigravity CLI is not installed on this computer.', 'toolNotInstalled');
+    const notSignedIn = () => new AssistantProviderError('The Antigravity CLI is not signed in. Sign in in Settings › Model assistant (it opens the Antigravity CLI in a terminal), or run “agy” in a terminal and sign in there, then try again.', 'toolNotSignedIn');
+    const limitReached = () => new AssistantProviderError('This Google account’s Antigravity quota is used up for now. Google AI Pro and Ultra plans refill it every five hours, the free tier every week.', 'planLimitReached');
+    const unsafe = (why) => new AssistantProviderError(t('vendorTools.antigravity.unsafe', { why }), 'toolUnsafe');
+    const executable = async () => (await runner.find('agy')) ?? Promise.reject(notInstalled());
+    let listed = [];
+    try { listed = parseAntigravityModels(JSON.parse(readFileSync(modelsFile, 'utf8')).text); } catch { /* none kept yet */ }
+    let listedAt = 0;
+    let listing = null;
+    // Asks `agy models` (it asks the model nothing) and keeps what it lists. { signedOut } when it says it is not signed in. One
+    // at a time: an ask while one is under way shares it.
+    const readModels = (path, signal) => {
+        listing ??= (async () => {
+            const { code, stdout, stderr } = await inEmptyFolder((cwd) => runner.run(path, ['models'], { cwd, signal, timeoutMilliseconds: 30_000 }));
+            listedAt = Date.now();
+            if (antigravitySignedOut.test(stderr) || (code !== 0 && antigravitySignedOut.test(stdout))) return { signedOut: true };
+            const models = code === 0 ? parseAntigravityModels(stdout) : [];
+            if (models.length) {
+                listed = models;
+                if (modelsFile) await writeFile(modelsFile, JSON.stringify({ text: stdout.slice(0, 100_000) }), { mode: 0o600 }).catch(() => {});
+            }
+            return { signedOut: false };
+        })().finally(() => { listing = null; });
+        return listing;
+    };
+    return {
+        id: 'antigravityCli', name: 'Gemini (through Google\'s Antigravity CLI)', defaultEndpoint: '', defaultTimeoutSeconds: 180,
+        credentialRequired: false, locality: 'online', vendorTool: 'agy',
+        toolDescription: 'For a Google account, free or with a Google AI Pro or Ultra plan. Google\'s own tool.',
+        // Said when a project marked confidential is about to be sent: Google's terms let its people review what is sent.
+        confidentialNote: 'antigravity',
+        installer: antigravityInstaller,
+        installNotice: 'Konjugate will run Google\'s installer for the Antigravity CLI, as Google publishes it. It installs into your own folders (~/.local/bin, or your AppData folder on Windows), without administrator rights; it updates with “agy update”. The Antigravity CLI is Google\'s software, under Google\'s terms, and you sign in to it with your own Google account. Google uses what is sent through it to improve its products, and people at Google may review it. Konjugate is not made or endorsed by Google.',
+        async install({ signal, onOutput }) { return runInstaller({ runner, installer: antigravityInstaller, signal, onOutput }); },
+        // Signing in happens in the tool's own interactive session, in a terminal window of its own, opened in one folder of
+        // Konjugate's that is used again each time (it must outlive the window, so it is not removed).
+        terminalSignIn: true,
+        async signInWithTool({ onOutput } = {}) {
+            const path = await executable();
+            const cwd = join(tmpdir(), 'konjugate-antigravity-sign-in');
+            await mkdir(cwd, { recursive: true, mode: 0o700 });
+            await runner.openTerminal(path, { cwd, title: 'Sign in to the Antigravity CLI' });
+            onOutput?.('The Antigravity CLI is open in a terminal window: sign in there.');
+            listedAt = 0;
+            return { account: null, inTerminal: true };
+        },
+        // Installed or not; signed out when listing the models says so, unknown otherwise. Asked at most every six hours (and once
+        // after Sign in), so looking at Settings does not keep calling Google's service.
+        async detect() {
+            const path = await runner.find('agy');
+            if (!path) return { installed: false };
+            if (Date.now() - listedAt > 6 * 60 * 60_000) {
+                const said = await readModels(path, AbortSignal.timeout(20_000)).catch(() => ({ signedOut: false }));
+                if (said.signedOut) return { installed: true, signedIn: false };
+            }
+            return { installed: true, signedIn: null };
+        },
+        // Antigravity's default first, then each model `agy models` listed last; it lists what the account may use.
+        knownModels: () => [antigravityDefault, ...listed],
+        async listModels({ signal } = {}) {
+            const said = await readModels(await executable(), signal);
+            if (said.signedOut) throw notSignedIn();
+            return [antigravityDefault, ...listed].map((model) => ({ ...model }));
+        },
+        suggestModel: () => 'default',
+        async testConnection({ signal } = {}) {
+            const said = await readModels(await executable(), signal);
+            if (said.signedOut) throw notSignedIn();
+            return { connected: true, provider: 'antigravityCli', modelCount: listed.length + 1 };
+        },
+        async generateProposal({ configuration, context, request, history, repair, signal, operationSchema, onEvent }) {
+            const path = await executable();
+            let streamed = '';
+            let result = null;
+            let started = false;
+            const onLine = (line) => {
+                if (!line.trim()) return;
+                let event;
+                try { event = JSON.parse(line); } catch { return; }
+                // An event's fields, beside `event` or under its name (as `result`'s are, in the documentation's example).
+                const fields = event[event.event] && typeof event[event.event] === 'object' ? event[event.event] : event;
+                if (event.event === 'init') {
+                    // Only a run that says it will ask before every action (and so, headless, refuse them all) is read.
+                    if (!antigravityPermissionModes.includes(fields.permission_mode)) throw unsafe(t('vendorTools.antigravity.unsafeMode', { mode: String(fields.permission_mode ?? 'none').slice(0, 40) }));
+                    started = true;
+                    if (typeof fields.model === 'string' && fields.model) onEvent?.({ type: 'model', id: fields.model.slice(0, 200) });
+                    return;
+                }
+                if (!started) throw unsafe(t('vendorTools.antigravity.unsafeEarly'));
+                if (event.event === 'step_update') {
+                    if (fields.step_type === 'agent_response' && typeof fields.text_delta === 'string' && fields.text_delta) {
+                        streamed += fields.text_delta;
+                        if (streamed.length > maximumOutputCharacters) throw new AssistantProviderError(t('vendorTools.responseTooLarge'), 'responseTooLarge');
+                        onEvent?.({ type: 'output', text: fields.text_delta });
+                    } else onEvent?.({ type: 'activity' });
+                } else if (event.event === 'result') {
+                    result = event.result ?? {};
+                    const used = usageFrom.antigravity(result.usage);
+                    if (used) onEvent?.({ type: 'usage', usage: used });
+                } else onEvent?.({ type: 'activity' });
+            };
+            const said = (value) => (typeof value === 'string' ? value : typeof value?.message === 'string' ? value.message : '');
+            const { code, stderr } = await inEmptyFolder(async (cwd) => {
+                // The schema as a file (a command line is short on Windows), with the proposal-or-question choice inside `response`
+                // as for Claude Code; the host validates the answer either way.
+                const schemaFile = join(cwd, 'proposal.schema.json');
+                await writeFile(schemaFile, JSON.stringify(claudeCodeSchema(operationSchema)));
+                const args = antigravityRunArguments({ schemaFile, model: configuration.model });
+                // No flag for system instructions: they lead the message, without the schema, which --json-schema enforces. The
+                // agent is told it has no tools: every action is refused, and a refused one ends the run without an answer.
+                const content = `${assistantInstructions(operationSchema, { includeSchema: false })}\n\n${antigravityNoTools}\n\n${historyText(history)}${requestPrompt(context, request, repair)}`;
+                return runner.run(path, args, { cwd, signal, onLine, stdin: `${JSON.stringify({ event: 'user', message: { content } })}\n`, timeoutMilliseconds: 20 * 60_000 });
+            });
+            const told = `${stderr}\n${said(result?.error)}`;
+            if (antigravitySignedOut.test(told)) throw notSignedIn();
+            if (result?.status !== 'SUCCESS' && antigravityLimit.test(told)) throw limitReached();
+            if (!result) throw new AssistantProviderError(lastLine(stderr) ? t('vendorTools.antigravity.stoppedSaying', { reason: lastLine(stderr) }) : t('vendorTools.antigravity.stoppedWithCode', { code: String(code) }), 'providerHttpError');
+            if (result.status !== 'SUCCESS') {
+                throw new AssistantProviderError(t('vendorTools.antigravity.couldNotAnswer', { reason: String(said(result.error) || lastLine(stderr) || result.status || t('vendorTools.antigravity.noReason')).slice(0, 300) }), 'providerHttpError');
+            }
+            const structured = result.structured_output?.response ?? result.structured_output;
+            const text = structured != null ? JSON.stringify(structured) : typeof result.response === 'string' && result.response.trim() ? result.response : streamed;
+            if (!text.trim()) {
+                // What a refused action looks like (a real run, 1.5.22): SUCCESS, an empty response, and the actions under
+                // `denied_actions`. Said as no answer, which the assistant asks for once more, saying why.
+                const denied = Array.isArray(result.denied_actions) ? [...new Set(result.denied_actions.map((item) => String(item?.action ?? '').slice(0, 60)).filter(Boolean))] : [];
+                throw new AssistantProviderError(denied.length
+                    ? t('vendorTools.antigravity.triedTool', { tools: denied.join(', ') })
+                    : t('vendorTools.antigravity.finishedWithoutAnswer'), 'emptyProviderOutput');
+            }
+            return parseProposalText(text);
+        }
+    };
+}
+
+// The vendor-tool providers: the person's own Claude Code, GitHub Copilot CLI and Antigravity CLI.
 // `claudeConfigDirectory`: the folder that holds Konjugate's own Claude Code sign-in.
 // `claudeAccountsDirectory`: where further Claude accounts are kept, one folder each.
 // `copilotAccountsDirectory`: where Konjugate's own GitHub Copilot accounts are kept, one COPILOT_HOME each.
-export function createVendorToolProviders({ runner = createVendorToolRunner(), operationSchema, claudeConfigDirectory = null, claudeAccountsDirectory = null, copilotAccountsDirectory = null, uuidFactory } = {}) {
+// `antigravityModelsFile`: where the models the Antigravity CLI listed last are kept.
+export function createVendorToolProviders({ runner = createVendorToolRunner(), operationSchema, claudeConfigDirectory = null, claudeAccountsDirectory = null, copilotAccountsDirectory = null, antigravityModelsFile = null, uuidFactory } = {}) {
     if (!operationSchema) throw new Error('Vendor tool providers require an operation schema.');
     return [
         claudeCodeProvider({ runner, configDirectory: claudeConfigDirectory, accountsDirectory: claudeAccountsDirectory, ...(uuidFactory ? { uuidFactory } : {}) }),
-        copilotProvider({ runner, accountsDirectory: copilotAccountsDirectory, ...(uuidFactory ? { uuidFactory } : {}) })
+        copilotProvider({ runner, accountsDirectory: copilotAccountsDirectory, ...(uuidFactory ? { uuidFactory } : {}) }),
+        antigravityProvider({ runner, modelsFile: antigravityModelsFile })
     ].map((provider) => Object.freeze({ ...provider, generateProposal: (input) => provider.generateProposal({ ...input, operationSchema }) }));
 }

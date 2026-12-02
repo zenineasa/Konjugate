@@ -76,7 +76,7 @@ import { chooseFmuBinary } from './fmiBinary.mjs';
 import { buildInstalledFmu, buildLog, buildsKept, fmuWithThisComputersBinary, removeBuilds, setBuildPreferred } from './fmuBuilds.mjs';
 import { findCCompiler } from './fmuSourceBuild.mjs';
 import { createExtensionStateStore } from './extensionStateStore.mjs';
-import { exampleCatalogEntry, exampleIdFromFileName, exampleLabel, listExampleFiles } from './exampleCatalog.mjs';
+import { exampleCatalogEntry, exampleIdFromFileName, exampleLabel, listExampleFiles, readExampleGuide } from './exampleCatalog.mjs';
 import { categoriesOf, exampleFacets } from './exampleCategories.mjs';
 import { validateComponentTemplate } from './componentTemplate.mjs';
 import { createUserLibraryStore } from './userLibraryStore.mjs';
@@ -91,7 +91,7 @@ import { controllerFocus } from './inputFocus.mjs';
 import { publicNoticeOf, stampProjectContent } from './ownership.mjs';
 import { keepAddonData, requestAddonData } from './projectAddonData.mjs';
 import { normalizeShapeLibraryEntry, uploadedShapeEntry, uploadedShapeFileName, uploadedShapeFormat } from './shapeLibraryCatalog.mjs';
-import { errorForWindow, formatDateTime, languageEntry, LocalizedError, localizedMessage, t, useLanguage } from './i18n.mjs';
+import { currentLanguage, errorForWindow, formatDateTime, languageEntry, LocalizedError, localizedMessage, t, useLanguage } from './i18n.mjs';
 import { languageArgument, resolveLanguage, withoutLanguageArgument } from './languageChoice.mjs';
 
 // A handler's LocalizedError reaches its window with its key and values, for the window to show it in the person's language
@@ -525,8 +525,8 @@ async function openExampleGuide(projectWindow, id) {
         return openGuideWindow(projectWindow, { id, title: pluginExample.name, markdown: await readFile(pluginExample.guide, 'utf8'), kind: 'example' });
     }
     if (!(await exampleFiles()).includes(id)) throw new LocalizedError('main.error.exampleUnavailable');
-    const guideName = `${exampleIdFromFileName(id)}.md`;
-    const markdown = await readFile(join(examplesDir, guideName), 'utf8');
+    // In the person's language where the guide has a translation beside it (heatedWaterTank.de.md), else in English.
+    const { markdown } = await readExampleGuide(examplesDir, exampleIdFromFileName(id), currentLanguage());
     // An example with tutorials says so at the top of its guide (docs/proposals/tutorials.md).
     const tutorials = tutorialsForExample(id).map((tutorial) => ({ id: tutorial.id, title: tutorial.title, minutes: tutorial.minutes, summary: tutorial.summary }));
     return openGuideWindow(projectWindow, {
@@ -1887,7 +1887,7 @@ async function listExamples() {
         const stem = exampleIdFromFileName(fileName);
         const thumbnailPath = join(examplesDir, `${stem}.png`);
         return {
-            ...await exampleCatalogEntry(examplesDir, fileName, manifest),
+            ...await exampleCatalogEntry(examplesDir, fileName, manifest, currentLanguage()),
             thumbnailUrl: existsSync(thumbnailPath) ? pathToFileURL(thumbnailPath).href : null
         };
     }));

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { guideTutorialCards, guideTutorialSection, renderGuideMarkdown } from '../src/exampleGuide/markdownHtml.mjs';
+import { languages } from '../src/i18n.mjs';
 
 // Stands in for mathlive's convertLatexToMarkup, which needs a browser: what it was given, and how.
 const latex = (source, options = {}) => `<m${options.mathstyle ? ` data-style="${options.mathstyle}"` : ''}>${source}</m>`;
@@ -27,10 +28,14 @@ test('text in a guide is never taken as HTML', () => {
 test('every bundled example guide renders without a raw heading or frontmatter left in it', async () => {
     const manifest = JSON.parse(await readFile(new URL('../examples/manifest.json', import.meta.url), 'utf8'));
     for (const { id } of manifest.examples) {
-        const markdown = await readFile(new URL(`../examples/${id}.md`, import.meta.url), 'utf8');
-        const html = renderGuideMarkdown(markdown, latex);
-        assert.match(html, /^<h1>/, `${id}.md starts with its title`);
-        assert.doesNotMatch(html, /<p>#{1,3} |Copyright ©/, `${id}.md left markdown or its copyright comment in the page`);
+        // Its translations too (heatedWaterTank.de.md), shown in their languages.
+        for (const name of [`${id}.md`, ...languages.filter((language) => language.code !== 'en').map((language) => `${id}.${language.code}.md`)]) {
+            const markdown = await readFile(new URL(`../examples/${name}`, import.meta.url), 'utf8').catch(() => null);
+            if (markdown === null && name !== `${id}.md`) continue;
+            const html = renderGuideMarkdown(markdown, latex);
+            assert.match(html, /^<h1>/, `${name} starts with its title`);
+            assert.doesNotMatch(html, /<p>#{1,3} |Copyright ©/, `${name} left markdown or its copyright comment in the page`);
+        }
     }
 });
 

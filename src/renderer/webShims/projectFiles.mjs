@@ -10,7 +10,8 @@
 // directory-listing capability of its own). Package/FMU/toolchain-dependent operations
 // (exportFmu, mergeFmus) are honestly unavailable, matching webEdition.md's existing stance.
 
-import { LocalizedError, t } from '../../i18n.mjs';
+import { currentLanguage, LocalizedError, t } from '../../i18n.mjs';
+import { guideFileNames } from '../../exampleGuide/guideLanguage.mjs';
 import { decodeResultFile } from '../../engineProtocol.mjs';
 import { pluginExampleBytes, pluginExampleEntries, pluginExampleGuide } from './packages.mjs';
 import { showGuidePanel } from './guidePanel.mjs';
@@ -174,8 +175,10 @@ async function bundledExamples() {
     const response = await fetch(manifestUrl);
     if (!response.ok) return [];
     const examples = await response.json();
-    return examples.map((example) => ({
+    // Each description in the page's language where its guide has a translation (scripts/buildWebShell.mjs), else in English.
+    return examples.map(({ descriptions = {}, ...example }) => ({
         ...example,
+        description: descriptions[currentLanguage()] ?? example.description,
         thumbnailUrl: example.thumbnailUrl ? new URL(example.thumbnailUrl, manifestUrl).href : null
     }));
 }
@@ -208,7 +211,12 @@ async function openExampleGuide(id) {
     }
     const example = bundled.find((entry) => entry.id === id);
     if (!example) return false;
-    const response = await fetch(new URL(`../../examples/${id.replace(/\.kjt$/, '.md')}`, import.meta.url));
+    // In the page's language where the guide has a translation beside it (heatedWaterTank.de.md), else in English.
+    let response = null;
+    for (const name of guideFileNames(id.replace(/\.kjt$/, ''))) {
+        response = await fetch(new URL(`../../examples/${name}`, import.meta.url));
+        if (response.ok) break;
+    }
     if (!response.ok) throw new LocalizedError('webEdition.project.noGuide');
     // An example with tutorials says so at the top of its guide (docs/proposals/tutorials.md); only those this edition has.
     const tutorials = tutorialsForExample(id).filter((tutorial) => tutorial.editions.includes('web'))

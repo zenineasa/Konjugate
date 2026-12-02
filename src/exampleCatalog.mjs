@@ -8,6 +8,8 @@
 
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { guideFileNames } from './exampleGuide/guideLanguage.mjs';
+import { languages, sourceLanguage } from './i18n.mjs';
 
 // Collections: examples kept together in a folder of their own under examples/ (examples/papers/, models rebuilt from published
 // papers), listed with the others under the id "<collection>/<name>.kjt"; the explorer finds them by their categories (manifest topics).
@@ -36,15 +38,40 @@ export function exampleLabel(fileName) {
 // The guide's own "## Overview" paragraph doubles as the explorer card's description, rather
 // than duplicating it by hand in the manifest -- every example guide already opens with exactly
 // this structure (see docs/examples restructuring), so it stays in sync with the guide for free.
-export async function exampleDescription(examplesDirectory, stem) {
-    const markdown = await readFile(join(examplesDirectory, `${stem}.md`), 'utf8').catch(() => '');
-    const match = markdown.match(/## Overview\r?\n\r?\n([\s\S]+?)(?=\r?\n##\s|\r?\n*$)/);
+// In another language it is the first section of that language's guide ("## Überblick"), or the
+// English one's where there is no translation.
+export async function exampleDescription(examplesDirectory, stem, language = sourceLanguage) {
+    const { markdown, translated } = await readExampleGuide(examplesDirectory, stem, language).catch(() => ({ markdown: '', translated: false }));
+    const match = translated
+        ? markdown.match(/(?:^|\n)## [^\r\n]+\r?\n\r?\n([\s\S]+?)(?=\r?\n##\s|\r?\n*$)/)
+        : markdown.match(/## Overview\r?\n\r?\n([\s\S]+?)(?=\r?\n##\s|\r?\n*$)/);
     return match ? match[1].trim() : '';
+}
+
+// An example's guide in `language`: its translation beside it where there is one, else the English, which must exist.
+// `translated` says which it is.
+export async function readExampleGuide(examplesDirectory, stem, language = sourceLanguage) {
+    const [wanted, english = null] = guideFileNames(stem, language);
+    if (english) {
+        const markdown = await readFile(join(examplesDirectory, wanted), 'utf8').catch(() => null);
+        if (markdown !== null) return { markdown, translated: true };
+    }
+    return { markdown: await readFile(join(examplesDirectory, english ?? wanted), 'utf8'), translated: false };
+}
+
+// The description in each language with a translated guide, by its code ({ de: "…" }): what the web edition's manifest carries,
+// since its page picks the language after the manifest was written.
+export async function translatedExampleDescriptions(examplesDirectory, stem) {
+    const translated = await Promise.all(languages.filter((language) => language.code !== sourceLanguage).map(async ({ code }) => {
+        const exists = await readFile(join(examplesDirectory, `${stem}.${code}.md`), 'utf8').then(() => true, () => false);
+        return exists ? [code, await exampleDescription(examplesDirectory, stem, code)] : null;
+    }));
+    return Object.fromEntries(translated.filter(Boolean));
 }
 
 // Everything about a catalog entry except thumbnailUrl, which desktop (a local file:// URL) and
 // the web build (a plain relative path served alongside the .kjt) each construct differently.
-export async function exampleCatalogEntry(examplesDirectory, fileName, manifest) {
+export async function exampleCatalogEntry(examplesDirectory, fileName, manifest, language = sourceLanguage) {
     const stem = exampleIdFromFileName(fileName);
     return {
         id: fileName,
@@ -53,6 +80,6 @@ export async function exampleCatalogEntry(examplesDirectory, fileName, manifest)
         suggestedFilename: fileName.split('/').at(-1),
         domains: manifest.get(stem)?.domains ?? [],
         topics: manifest.get(stem)?.topics ?? [],
-        description: await exampleDescription(examplesDirectory, stem)
+        description: await exampleDescription(examplesDirectory, stem, language)
     };
 }

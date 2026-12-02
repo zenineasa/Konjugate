@@ -19,7 +19,7 @@ import { pathExists, rootDirectory } from './developmentEnvironment.mjs';
 import { staleEngineSource } from './engineFreshness.mjs';
 import { loadNamespaceRegistry } from '../src/packageArchive.mjs';
 import { buildRegistryMirror } from '../src/webRegistryMirror.mjs';
-import { exampleCatalogEntry, exampleIdFromFileName, listExampleFiles } from '../src/exampleCatalog.mjs';
+import { exampleCatalogEntry, exampleIdFromFileName, listExampleFiles, translatedExampleDescriptions } from '../src/exampleCatalog.mjs';
 import { componentTemplateHasCppProgram, validateComponentTemplate } from '../src/componentTemplate.mjs';
 import { stripFrontmatter } from '../src/exampleGuide/markdown.mjs';
 import { WEB_EDITION_FAVICON, WEB_EDITION_IMAGE, WEB_EDITION_MANIFEST, webEditionHead, webEditionManifest, webEditionNoscript, webEditionRootPage } from './webEditionMetadata.mjs';
@@ -261,6 +261,8 @@ const exampleEntries = await Promise.all(exampleFiles.map(async (fileName) => {
     const stem = exampleIdFromFileName(fileName);
     return {
         ...await exampleCatalogEntry(examplesDirectory, fileName, examplesManifest),
+        // The page picks its language after this is written, so it carries each translated guide's description too.
+        descriptions: await translatedExampleDescriptions(examplesDirectory, stem),
         thumbnailUrl: existsSync(join(examplesDirectory, `${stem}.png`)) ? `${stem}.png` : null
     };
 }));

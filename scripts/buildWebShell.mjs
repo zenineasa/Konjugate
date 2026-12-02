@@ -22,7 +22,7 @@ import { buildRegistryMirror } from '../src/webRegistryMirror.mjs';
 import { exampleCatalogEntry, exampleIdFromFileName, listExampleFiles, translatedExampleDescriptions } from '../src/exampleCatalog.mjs';
 import { componentTemplateHasCppProgram, validateComponentTemplate } from '../src/componentTemplate.mjs';
 import { stripFrontmatter } from '../src/exampleGuide/markdown.mjs';
-import { WEB_EDITION_FAVICON, WEB_EDITION_IMAGE, WEB_EDITION_MANIFEST, webEditionHead, webEditionManifest, webEditionNoscript, webEditionRootPage } from './webEditionMetadata.mjs';
+import { RENDERER_TITLE_PATTERN, WEB_EDITION_FAVICON, WEB_EDITION_IMAGE, WEB_EDITION_MANIFEST, webEditionHead, webEditionManifest, webEditionNoscript, webEditionRootPage } from './webEditionMetadata.mjs';
 
 const threads = process.argv[2] === 'threads';
 const srcDirectory = join(rootDirectory, 'src');
@@ -165,7 +165,7 @@ html = html.replace(
 html = html.replaceAll('../../', '../');
 // Search and link-preview metadata: a descriptive title, description, canonical and Open Graph tags in the head, and a
 // plain-text fallback in the body, so a crawler that does not run this canvas application still has something to index.
-html = html.replace('<title>Konjugate</title>', webEditionHead({ url: webEditionUrl, assetPrefix: '../' }));
+html = html.replace(RENDERER_TITLE_PATTERN, () => webEditionHead({ url: webEditionUrl, assetPrefix: '../' }));
 html = html.replace('<body>\n', `<body>\n    ${webEditionNoscript()}\n`);
 // Where the page finds the service worker that lets the web edition run offline (written at the end of this script). The pthread
 // variant needs response headers a worker would have to replay, and is hosted separately, so it gets none.

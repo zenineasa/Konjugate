@@ -80,6 +80,10 @@ export function webEditionStructuredData({ url }) {
     });
 }
 
+// The desktop page's own <title>, which the web edition's head replaces: matched whatever its attributes (it is marked
+// translate="no", the name being the same in every language).
+export const RENDERER_TITLE_PATTERN = /<title(?:\s[^>]*)?>Konjugate<\/title>/;
+
 // `url` is the public address of the root page (it ends with a slash). The same tags go on the app page and on the root
 // redirect page, so whichever one a crawler or link-preview bot reads carries them, and both name the root as canonical.
 // `assetPrefix` is the path from the page being written to the root of the site ('' for the root page, '../' for the app page),

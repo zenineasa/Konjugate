@@ -2,8 +2,9 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
-    WEB_EDITION_TITLE, WEB_EDITION_DESCRIPTION, WEB_EDITION_IMAGE, WEB_EDITION_IMAGE_ALT, WEB_EDITION_DOWNLOAD_URL,
+    RENDERER_TITLE_PATTERN, WEB_EDITION_TITLE, WEB_EDITION_DESCRIPTION, WEB_EDITION_IMAGE, WEB_EDITION_IMAGE_ALT, WEB_EDITION_DOWNLOAD_URL,
     webEditionHead, webEditionManifest, webEditionNoscript, webEditionRootPage, webEditionStructuredData
 } from '../scripts/webEditionMetadata.mjs';
 
@@ -145,4 +146,11 @@ test('both pages link the manifest, resolved from the page that carries it, and 
     assert.match(webEditionRootPage({ url }), /<link rel="manifest" href="manifest\.webmanifest">/);
     assert.match(webEditionHead({ url }), /<meta name="theme-color" content="#081018">/);
     assert.match(webEditionHead({ url }), /<meta name="apple-mobile-web-app-capable" content="yes">/);
+});
+
+test('the desktop page still has the title the web edition\'s head replaces', () => {
+    const page = readFileSync(new URL('../src/renderer/index.html', import.meta.url), 'utf8');
+    assert.equal(page.match(new RegExp(RENDERER_TITLE_PATTERN, 'g'))?.length, 1);
+    assert.match('<title>Konjugate</title>', RENDERER_TITLE_PATTERN);
+    assert.doesNotMatch('<title>Konjugate Web Edition</title>', RENDERER_TITLE_PATTERN);
 });

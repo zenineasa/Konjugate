@@ -480,3 +480,21 @@ test('an add-on made for a newer Konjugate, and one the web edition cannot run, 
         setLanguage('en');
     }
 });
+
+test('the project window\'s last status lines and labels read in the person\'s language, counted and with what was added', async () => {
+    const { messages: german } = await loadCatalog('de');
+    const added = (values) => t('notices.fmu.added', { name: 'Dahlquist', reused: 'false', beside: '', built: 'false', ...values });
+    assert.equal(added({}), 'Added Dahlquist');
+    assert.equal(added({ reused: 'true', built: 'true' }), 'Added Dahlquist, from your library, built here from its sources');
+    assert.equal(t('dialogs.componentLibrary.addedRelationships', { count: 1, template: 'Spring' }), 'Added 1 relationship from "Spring".');
+    try {
+        setLanguage('de', german);
+        assert.equal(added({ reused: 'true' }), 'Dahlquist hinzugefügt, aus Ihrer Bibliothek');
+        assert.equal(t('dialogs.componentLibrary.addedRelationships', { count: 3, template: 'Feder' }), '3 Beziehungen aus „Feder“ hinzugefügt.');
+        assert.equal(t('canvas.clipboard.pasted', { count: 2 }), '2 Knoten eingefügt');
+        assert.equal(t('canvas.label.stateCount', { count: 1 }), '1 Zustand');
+        assert.equal(t('assistant.historyUsage', { count: 4, size: '12 KB' }), '4 Gespräche · 12 KB');
+    } finally {
+        setLanguage('en');
+    }
+});

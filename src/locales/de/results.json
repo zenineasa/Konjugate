@@ -194,6 +194,7 @@
     "results.partValueTitle": "Sein Wert an dieser Stelle der Ergebnisse",
     "results.pauseResults": "Wiedergabe anhalten",
     "results.pausedLocked": "Angehalten · Modell gesperrt",
+    "results.playbackRate.fit": "{rate}× · passend",
     "results.plot.time": "Zeit (s)",
     "results.plot.value": "Wert",
     "results.realTime": "Echtzeit",
@@ -248,5 +249,6 @@
     "results.stabilitySummaryButton": "Stabilität",
     "results.stabilitySummaryButtonLabel": "Befunde zur numerischen Stabilität anzeigen",
     "results.stoppedLocked": "Gestoppt · Modell gesperrt",
-    "results.transportToggle": "Weniger Ergebnissteuerungen anzeigen"
+    "results.transportToggle": "Weniger Ergebnissteuerungen anzeigen",
+    "results.transportToggleMore": "Mehr Ergebnissteuerungen anzeigen"
 }

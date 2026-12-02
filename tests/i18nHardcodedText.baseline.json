@@ -70,7 +70,6 @@
     "src/renderer/importerFrame.html": 1,
     "src/renderer/index.html": 24,
     "src/renderer/programSourceSection.mjs": 1,
-    "src/renderer/renderer.mjs": 81,
     "src/renderer/settingsPages.mjs": 6,
     "src/renderer/webShims/guidePanel.mjs": 1,
     "src/renderer/webShims/projectFiles.mjs": 1,

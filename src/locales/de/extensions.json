@@ -1,5 +1,6 @@
 {
     "addons.launcherNeedsNewerKonjugate": "Dieser Launcher braucht {features}, was diese Version von Konjugate nicht bietet. Aktualisieren Sie Konjugate, um ihn zu verwenden.",
+    "addons.unavailable": "{addon} nicht verfügbar",
     "addons.visualizerNeedsNewerKonjugate": "Diese Ergebnis-Visualisierung braucht {features}, was diese Version von Konjugate nicht bietet. Aktualisieren Sie Konjugate, um sie zu verwenden.",
     "launcher.cannotOpenPages": "Diese Version von Konjugate kann keine Seiten im Browser öffnen.",
     "launcher.chooseFirst": "Wählen Sie zuerst {files}.",
@@ -51,6 +52,7 @@
     "launcher.scenario.noParameter": "Das Szenario „{scenario}“ ändert „{parameter}“, das dieses Modell nicht hat.",
     "launcher.storedGone": "Eine genannte gespeicherte Datei wird nicht mehr aufbewahrt.",
     "launcher.tableTooLarge": "Die Tabelle ist größer als die {size} MB, die die Web-Edition analysiert.",
+    "launcher.waitingBeforeSave": "Warten auf die letzten Änderungen der Toolbox vor dem Speichern…",
     "launcher.web.checkPythonUnavailable": "Python zu prüfen ist in der Web-Edition noch nicht möglich. In der Desktop-App funktioniert es.",
     "launcher.web.featuresUnavailable": "Dieser Launcher braucht {features}, was die Web-Edition noch nicht bietet. In der Desktop-App funktioniert er.",
     "launcher.web.permissionsUnavailable": "Dieser Launcher verlangt {permissions}, was die Web-Edition einem Add-on noch nicht geben kann. In der Desktop-App funktioniert er.",

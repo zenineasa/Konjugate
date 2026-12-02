@@ -127,5 +127,8 @@
     "assistant.remote.invalidContext": "Why the model assistant could not get an answer from an AI provider (a hosted model service), in the assistant panel or Settings › Assistant. An internal fault: the description of the model sent with a request.",
     "assistant.remote.noBody": "Why the model assistant could not read an AI provider's streamed answer, in the assistant panel. ",
     "assistant.remote.lineTooLong": "Why the model assistant could not read an AI provider's streamed answer, in the assistant panel. ",
-    "assistant.remote.malformedEvent": "Why the model assistant could not read an AI provider's streamed answer, in the assistant panel. "
+    "assistant.remote.malformedEvent": "Why the model assistant could not read an AI provider's streamed answer, in the assistant panel. ",
+    "assistant.historyUsage": "Settings › Assistant: how much the kept conversations take. {size} is like \"12 KB\".",
+    "assistant.historyNone": "Settings › Assistant: how much the kept conversations take. When none are kept.",
+    "assistant.configuration.deleteConfirm": "Settings › Assistant: asked before a model configuration is deleted."
 }

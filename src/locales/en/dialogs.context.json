@@ -44,5 +44,9 @@
     "dialogs.missingPlugins.continueWithout": "In the web edition, the dialog when an opened project needs plugins that are not available. {plugin} is a plugin's id, {version} its version.",
     "dialogs.missingPlugins.kicker": "In the web edition, the dialog when an opened project needs plugins that are not available. {plugin} is a plugin's id, {version} its version.",
     "dialogs.missingPlugins.title": "In the web edition, the dialog when an opened project needs plugins that are not available. {plugin} is a plugin's id, {version} its version.",
-    "dialogs.missingPlugins.installFailed": "In the web edition, the dialog when an opened project needs plugins that are not available. {plugin} is a plugin's id, {version} its version."
+    "dialogs.missingPlugins.installFailed": "In the web edition, the dialog when an opened project needs plugins that are not available. {plugin} is a plugin's id, {version} its version.",
+    "dialogs.shapes.savedToLibrary": "After a shape file was imported for a node: it was also kept in the shape library.",
+    "dialogs.componentLibrary.pickEnds": "Component library, placing a relationship template: what to do next. {source} and {target} are state symbols in quotes, several joined by \"/\".",
+    "dialogs.componentLibrary.addedRelationships": "In the status bar, after placing a relationship template from the component library.",
+    "dialogs.componentLibrary.placed": "In the status bar after a component from the library was placed; {nodes} is like \"3 nodes\"."
 }

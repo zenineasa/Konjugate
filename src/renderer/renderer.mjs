@@ -975,7 +975,7 @@ function initializeWindowControls() {
     updateUiZoomControls();
     $('#minimizeButton').addEventListener('click', () => window.windowControls.minimize());
     $('#maximizeButton').ariaLabel = isMac ? t('frame.enterFullScreen') : t('frame.maximizeButton');
-    $('#maximizeButton').dataset.tooltip = $('#maximizeButton').ariaLabel;
+    $('#maximizeButton').dataset.tooltip = $('#maximizeButton').ariaLabel; // i18n-ignore: the label set from t() just above
     $('#maximizeButton').addEventListener('click', () => window.windowControls.toggleMaximize());
     $('#closeButton').addEventListener('click', async () => {
         if (await mayLeaveWindow()) window.windowControls.close();
@@ -985,7 +985,7 @@ function initializeWindowControls() {
         $('#maximizeButton').ariaLabel = isMac
             ? t(maximized ? 'frame.exitFullScreen' : 'frame.enterFullScreen')
             : t(maximized ? 'frame.restoreWindow' : 'frame.maximizeWindow');
-        $('#maximizeButton').dataset.tooltip = $('#maximizeButton').ariaLabel;
+        $('#maximizeButton').dataset.tooltip = $('#maximizeButton').ariaLabel; // i18n-ignore: the label set from t() just above
     });
 }
 
@@ -1000,7 +1000,7 @@ function refreshWelcomeButton() {
     const showBadge = Boolean(updateStatus?.badge);
     $('#appUpdateBadge').hidden = !showBadge;
     $('#welcomeButton').dataset.tooltip = showBadge ? t('frame.updateAvailableTooltip', { version: updateStatus.latest.version }) : t('frame.runningVersionTooltip', { version: runningVersion });
-    $('#welcomeButton').ariaLabel = showBadge ? t('frame.updateAvailableLabel', { version: updateStatus.latest.version }) : 'Konjugate';
+    $('#welcomeButton').ariaLabel = showBadge ? t('frame.updateAvailableLabel', { version: updateStatus.latest.version }) : 'Konjugate'; // i18n-ignore: the app's name
 }
 window.applicationInfo.get().then(({ version }) => {
     runningVersion = version;
@@ -1045,7 +1045,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.35;
 renderer.domElement.className = 'webglSurface';
 renderer.domElement.tabIndex = 0;
-renderer.domElement.ariaLabel = '3D model canvas';
+renderer.domElement.ariaLabel = t('canvas.surfaceLabel');
 webglContainer.appendChild(renderer.domElement);
 
 const labelRenderer = new CSS2DRenderer();
@@ -1395,11 +1395,11 @@ function createNodeLabel(definition, geometry) {
             <div>
                 <strong>${escapeHtml(definition.title)}</strong>
                 <span class="typeBadge ${escapeHtml(definition.badgeClass ?? '')}">${escapeHtml(definition.type)}</span>
-                <span class="disabledBadge">Disabled</span>
-                <button class="stabilityBadge" type="button" aria-label="Numerical stability findings for this node" title="Numerical stability findings for this node">⚠</button>
+                <span class="disabledBadge">${escapeHtml(t('canvas.label.disabled'))}</span>
+                <button class="stabilityBadge" type="button" aria-label="${escapeHtml(t('canvas.label.stabilityFindings'))}" title="${escapeHtml(t('canvas.label.stabilityFindings'))}">⚠</button>
             </div>
             <dl>${stateRows}</dl>
-            <span class="stateCount">${definition.states.length} ${definition.states.length === 1 ? 'state' : 'states'}</span>
+            <span class="stateCount">${escapeHtml(t('canvas.label.stateCount', { count: definition.states.length }))}</span>
         </div>
     `;
 
@@ -2137,7 +2137,7 @@ function setNodeEnabled(id, enabled) {
     // keep the open editor's button label truthful either way, same as applyEdgeModel does for
     // its own fields.
     if (selectedNode?.userData.definition.id === id && !$('#nodeEditor').classList.contains('hidden')) {
-        $('#toggleNodeEnabled').textContent = enabled ? 'Disable node' : 'Enable node';
+        $('#toggleNodeEnabled').textContent = enabled ? t('canvas.nodeMenu.nodeContextToggleLabel') : t('canvas.nodeMenu.enableNode');
     }
 }
 
@@ -2149,7 +2149,7 @@ function setRelationshipEnabled(id, enabled) {
     invalidateRelationshipBundles();
     syncContextualOverlays();
     if (selectedRelationship?.id === id && !$('#edgeEditor').classList.contains('hidden')) {
-        $('#toggleEdgeEnabled').textContent = enabled ? 'Disable relationship' : 'Enable relationship';
+        $('#toggleEdgeEnabled').textContent = enabled ? t('canvas.edgeMenu.edgeContextToggleLabel') : t('canvas.edgeMenu.enableRelationship');
     }
 }
 
@@ -2330,7 +2330,7 @@ function updateProgramReads() {
         element.dataset.nodeId = String(read.to.id);
         element.dataset.inputKey = read.id.slice(read.id.indexOf(':') + 1);
         element.textContent = `→ ${read.input}`;
-        element.title = `${read.to.title ?? read.to.name}'s ${read.input} reads ${read.from.title ?? read.from.name}.${read.state.symbol}, at the start of each step: one step late.`;
+        element.title = t('cards.node.reads.oneStepLate', { node: read.to.title ?? read.to.name, input: read.input, source: read.from.title ?? read.from.name, symbol: read.state.symbol });
     }
 }
 
@@ -3578,8 +3578,8 @@ function setByProgramLine(entry, node) {
     // An FMU's output is named by the FMU's own variable ("set by FMU · Suspended mass.Displacement ›").
     const fmuName = program?.kind === 'fmi' ? fmuPortsFor(program)?.outputs?.find((port) => port.key === entry.outputKey)?.name : null;
     line.innerHTML = program?.kind === 'fmi'
-        ? `set by FMU <small>${escapeHtml(fmuName ?? `output ${position + 1} of ${outputs.length}`)} ›</small>`
-        : `set by program <small>${escapeHtml(`${programLanguage(program?.kind)}${which}`)} ›</small>`;
+        ? `${escapeHtml(t('cards.node.setByFmu'))} <small>${escapeHtml(fmuName ?? t('cards.node.outputOf', { position: position + 1, count: outputs.length }))} ›</small>`
+        : `${escapeHtml(t('cards.node.setByProgram'))} <small>${escapeHtml(`${programLanguage(program?.kind)}${which}`)} ›</small>`;
     // It opens the program's code editor with this output's port; an installed FMU, which has no source, its section.
     line.addEventListener('click', () => (program && program.kind !== 'fmi'
         ? openProgramEditor({ type: 'node', nodeId: node.userData.id }, { port: entry.outputKey })
@@ -3593,8 +3593,8 @@ function ownPartField(node, state, ownEquations, help) {
     const mathField = document.createElement('math-field');
     mathField.className = 'ownPart equationMathField';
     mathField.dataset.stateId = String(state.id);
-    mathField.setAttribute('aria-label', `${state.label || state.symbol}: this node's own part`);
-    mathField.setAttribute('placeholder', '\\text{type this node\'s own term}');
+    mathField.setAttribute('aria-label', t('cards.ownPart.fieldLabel', { state: state.label || state.symbol }));
+    mathField.setAttribute('placeholder', `\\text{${t('cards.ownPart.placeholder')}}`); // i18n-ignore: LaTeX around a message from t()
     const source = document.createElement('textarea');
     source.className = 'equationSource';
     source.hidden = true;
@@ -4045,7 +4045,7 @@ function stateFieldsRow(node, state, index) {
     const row = document.createElement('div');
     row.className = 'editorStateRow';
     row.dataset.stateId = String(state.id);
-    row.innerHTML = `
+    row.innerHTML = /* i18n-ignore: every word in it is from t() */ `
         <span class="stateFieldHead" aria-hidden="true">${escapeHtml(t('common.name'))}</span><span class="stateFieldHead" aria-hidden="true">${escapeHtml(t('cards.node.state.symbol'))}</span><span class="stateFieldHead" aria-hidden="true">${escapeHtml(t('cards.node.state.startsAt'))}</span><span class="stateFieldHead" aria-hidden="true">${escapeHtml(t('cards.node.state.unit'))}</span><span></span><span></span><span></span><span></span>
         <input data-field="name" value="${escapeHtml(state.label)}" aria-label="${escapeHtml(t('cards.node.state.nameLabel'))}">
         <input data-field="symbol" value="${escapeHtml(state.symbol)}" aria-label="${escapeHtml(t('cards.node.state.symbolLabel'))}">
@@ -4762,7 +4762,7 @@ function renderSourceTermParameters(node, term, container = $('#termParameters')
         const row = document.createElement('div');
         row.className = 'editorParameterRow';
         row.dataset.parameterId = String(parameter.id);
-        row.innerHTML = `
+        row.innerHTML = /* i18n-ignore: every word in it is from t() */ `
             <label class="parameterField"><span>${escapeHtml(t('common.name'))}</span><input data-field="name" value="${escapeHtml(parameter.name)}"></label>
             <label class="parameterField"><span>${escapeHtml(t('cards.node.state.symbol'))}</span><input data-field="symbol" value="${escapeHtml(parameter.symbol)}"></label>
             <label class="parameterField"><span>${escapeHtml(t('cards.parameter.initialValue'))}</span><input data-field="value" type="number" value="${escapeHtml(parameter.value)}"></label>
@@ -4871,8 +4871,8 @@ function renderLanding(container, isThis, { writtenAsEquation = true } = {}) {
     const rhs = $('[data-landing-rhs]', container);
     lhs.hidden = rhs.hidden = !main || !writtenAsEquation;
     if (main && writtenAsEquation) {
-        lhs.innerHTML = latexMarkup(`${stateKindLatex(main.kind, main.state.symbol)}${main.index > 0 ? '\\cdots+' : ''}`);
-        rhs.innerHTML = main.index < main.count - 1 ? latexMarkup('+\\cdots') : '';
+        lhs.innerHTML = latexMarkup(`${stateKindLatex(main.kind, main.state.symbol)}${main.index > 0 ? '\\cdots+' : ''}`); // i18n-ignore: LaTeX, no words
+        rhs.innerHTML = main.index < main.count - 1 ? latexMarkup('+\\cdots') : ''; // i18n-ignore: LaTeX, no words
         rhs.hidden = main.index >= main.count - 1;
     }
 }
@@ -5413,7 +5413,7 @@ function renderEdgeEditor(definition) {
         const row = document.createElement('div');
         row.className = 'editorParameterRow';
         row.dataset.parameterId = String(parameter.id);
-        row.innerHTML = `
+        row.innerHTML = /* i18n-ignore: every word in it is from t() */ `
             <label class="parameterField"><span>${escapeHtml(t('common.name'))}</span><input data-field="name" value="${escapeHtml(parameter.name)}"></label>
             <label class="parameterField"><span>${escapeHtml(t('cards.node.state.symbol'))}</span><input data-field="symbol" value="${escapeHtml(parameter.symbol)}"></label>
             <label class="parameterField"><span>${escapeHtml(t('cards.parameter.initialValue'))}</span><input data-field="value" type="number" value="${escapeHtml(parameter.value)}"></label>
@@ -6103,7 +6103,7 @@ function renderRelationshipRows(definition) {
     if (context.other) {
         const owner = context.equations.nodes.find((node) => node.states.some((state) => Number(state.id) === context.other.stateId));
         const state = owner?.states.find((candidate) => Number(candidate.id) === context.other.stateId);
-        otherRow.innerHTML = `<span class="relationshipRowHead">The other end · ${escapeHtml(owner?.title ?? '')} · ${escapeHtml(state?.label ?? state?.symbol ?? '')}</span>`;
+        otherRow.innerHTML = `<span class="relationshipRowHead">${escapeHtml(t('cards.relationship.otherEnd'))} · ${escapeHtml(owner?.title ?? '')} · ${escapeHtml(state?.label ?? state?.symbol ?? '')}</span>`;
         const line = document.createElement('div');
         line.className = 'relationshipRowLine';
         line.insertAdjacentHTML('beforeend', `<span class="rowLeftSide">${relationshipLeftSide(context.other, context)}</span>`);
@@ -6280,7 +6280,7 @@ async function saveUploadToShapeLibrary(file, status) {
         // A re-upload could reuse a filename (and therefore id) that already has a cached
         // thumbnail from a different, previously-deleted file -- clear rather than diff.
         shapeLibraryThumbnailCache.clear();
-        status.textContent += ' · saved to shape library';
+        status.textContent += ` · ${t('dialogs.shapes.savedToLibrary')}`;
     } catch (error) {
         console.error(error);
     }
@@ -6480,7 +6480,7 @@ async function selectShapeLibraryPreview(id) {
     const domains = shapeDomains(shape);
     const domainText = domains.map(domainLabel).join(' · ');
     $('#shapeLibraryDetailTitle').textContent = shape?.name ?? '';
-    $('#shapeLibraryDetailMeta').textContent = shape ? `${domainText} · ${shape.format.toUpperCase()} · Loading…` : '';
+    $('#shapeLibraryDetailMeta').textContent = shape ? `${domainText} · ${shape.format.toUpperCase()} · ${t('common.loading')}` : '';
     ensureShapeLibraryPreview();
     resizeShapeLibraryPreview();
     // A later click while this load is still in flight must win -- discard a now-stale result
@@ -6886,7 +6886,7 @@ function applyEdgeTemplate(template) {
     startNewRelationship({ template });
     const hint = $('#componentLibraryHint');
     const portList = (port) => [port].flat().map((symbol) => `"${symbol}"`).join('/');
-    hint.textContent = `Pick a source and target node for "${template.name}". States named ${portList(template.ports.source)} (source) and ${portList(template.ports.target)} (target) bind automatically; anything else is left for you to fix afterward.`;
+    hint.textContent = t('dialogs.componentLibrary.pickEnds', { template: template.name, source: portList(template.ports.source), target: portList(template.ports.target) });
     hint.hidden = false;
 }
 
@@ -7018,7 +7018,7 @@ function applyBundleTemplate(template) {
     updateRelationships();
     updateModelStatus();
     updateValidationStatus();
-    $('#statusText').textContent = `Added ${definitions.length} relationships from "${template.name}".`;
+    $('#statusText').textContent = t('dialogs.componentLibrary.addedRelationships', { count: definitions.length, template: template.name });
     recordHistory({
         undo: () => {
             definitions.forEach((definition) => setRelationshipVisibility(definition.id, false));
@@ -7405,7 +7405,7 @@ function useStiffButton() {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'useStiffMethod';
-    button.textContent = 'Use Stiff';
+    button.textContent = t('run.useStiff.button');
     button.title = t(`run.methods.${stiffIntegrationMethod}.description`);
     button.addEventListener('click', () => useStiffMethod());
     return button;
@@ -7419,7 +7419,7 @@ async function useStiffMethod() {
     if (JSON.stringify(before) === JSON.stringify(after)) return;
     applyRunConfiguration(after);
     recordHistory({ undo: () => applyRunConfiguration(before), redo: () => applyRunConfiguration(after) });
-    $('#statusText').textContent = 'The model now runs with Stiff (Run settings).';
+    $('#statusText').textContent = t('run.useStiff.done');
 }
 
 // An undamped oscillation that Explicit Euler grows is fixed by semi-implicit Euler for its node (docs/proposals/integrators.md,
@@ -7446,8 +7446,8 @@ function withRingCutAction(item, issue) {
     const action = document.createElement('button');
     action.type = 'button';
     action.className = 'issueAction';
-    action.textContent = 'Cut the ring with a Previous step…';
-    action.title = 'Put a Previous step, a unit delay, on one link of this ring: that link reads the step before, which cuts the ring there, and nothing else changes. Undo to go back.';
+    action.textContent = t('canvas.ring.cut');
+    action.title = t('canvas.ring.cutTitle');
     const choices = document.createElement('div');
     choices.className = 'ringCutChoices';
     choices.hidden = true;
@@ -7458,12 +7458,12 @@ function withRingCutAction(item, issue) {
         choices.replaceChildren();
         if (!cuts.length) {
             const none = document.createElement('p');
-            none.textContent = 'No link of this ring can take a Previous step on its own: each is a two-way relationship, in a group, a program, in a component, or reads more than this at its source end. Place one from the Component library by hand.';
+            none.textContent = t('canvas.ring.noLink');
             choices.appendChild(none);
             return;
         }
         const heading = document.createElement('p');
-        heading.textContent = 'Which link should read the step before?';
+        heading.textContent = t('canvas.ring.whichLink');
         choices.appendChild(heading);
         cuts.forEach((cut) => {
             const choice = document.createElement('button');
@@ -7512,8 +7512,8 @@ function showRingButton(ringOf) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'issueAction';
-    button.textContent = 'Show on canvas';
-    button.title = 'Select the ring\'s nodes, and draw its relationships as selected.';
+    button.textContent = t('canvas.ring.show');
+    button.title = t('canvas.ring.showTitle');
     button.addEventListener('click', () => showRingOnCanvas(ringOf(serializeProjectDocument())));
     return button;
 }
@@ -7638,7 +7638,7 @@ function selectSuggestedPlaybackRate() {
         option = document.createElement('option');
         option.value = String(rate);
         option.dataset.suggested = '';
-        option.textContent = `${localizedNumber(rate)}× · fit`;
+        option.textContent = t('results.playbackRate.fit', { rate: localizedNumber(rate) });
         selector.appendChild(option);
     }
     selector.value = option.value;
@@ -10052,7 +10052,7 @@ async function initializeAddonRailContributions() {
                     await window.addons.invokeCommand(contribution.addonId, contribution.commandId, contexts);
                 } catch (error) {
                     console.error(`Add-on command ${contribution.addonId}.${contribution.commandId} failed.`, error);
-                    $('#statusText').textContent = `${contribution.addonName} unavailable`;
+                    $('#statusText').textContent = t('addons.unavailable', { addon: contribution.addonName });
                 }
             });
             container.appendChild(button);
@@ -10195,7 +10195,7 @@ function openRunDialog() {
     const setCollapsed = (collapsed) => {
         transport.classList.toggle('collapsed', collapsed);
         toggle.ariaExpanded = String(!collapsed);
-        toggle.ariaLabel = collapsed ? 'Show more result controls' : 'Show fewer result controls';
+        toggle.ariaLabel = collapsed ? t('results.transportToggleMore') : t('results.transportToggle');
     };
     setCollapsed(isPhoneLayout());
     toggle.addEventListener('click', () => setCollapsed(!transport.classList.contains('collapsed')));
@@ -10359,21 +10359,21 @@ function shownNames(names, shown = 4) {
 }
 function updateRunMethodFields() {
     const method = integrationMethod($('#runMethod').value) ?? integrationMethods[0];
-    $('#runMethodDescription').textContent = methodText('methods', method.id, 'description');
+    $('#runMethodDescription').textContent = methodText('methods', method.id, 'description'); // i18n-ignore: the description is from t() (methodText)
     // Under Adaptive, its solver: Tsit5, the default, or Dormand–Prince.
     const adaptive = method.id === adaptiveIntegrationMethod;
     $('#runAdaptiveSolverField').hidden = !adaptive;
     $('#runAdaptiveSolverDescription').hidden = !adaptive;
-    $('#runAdaptiveSolverDescription').textContent = adaptiveSolvers.some((solver) => solver.id === $('#runAdaptiveSolver').value) ? methodText('adaptiveSolvers', $('#runAdaptiveSolver').value, 'description') : '';
+    $('#runAdaptiveSolverDescription').textContent = adaptiveSolvers.some((solver) => solver.id === $('#runAdaptiveSolver').value) ? methodText('adaptiveSolvers', $('#runAdaptiveSolver').value, 'description') : ''; // i18n-ignore: the description is from t() (methodText)
     // Under Stiff, its solver: Rosenbrock, or BDF for large models.
     const stiff = method.id === stiffIntegrationMethod;
     $('#runStiffSolverField').hidden = !stiff;
     $('#runStiffSolverDescription').hidden = !stiff;
-    $('#runStiffSolverDescription').textContent = stiffSolvers.some((solver) => solver.id === $('#runStiffSolver').value) ? methodText('stiffSolvers', $('#runStiffSolver').value, 'description') : '';
+    $('#runStiffSolverDescription').textContent = stiffSolvers.some((solver) => solver.id === $('#runStiffSolver').value) ? methodText('stiffSolvers', $('#runStiffSolver').value, 'description') : ''; // i18n-ignore: the description is from t() (methodText)
     // And its Jacobian: exact from the equations, or by small changes.
     $('#runStiffJacobianField').hidden = !stiff;
     $('#runStiffJacobianDescription').hidden = !stiff;
-    $('#runStiffJacobianDescription').textContent = stiffJacobians.some((jacobian) => jacobian.id === $('#runStiffJacobian').value) ? methodText('jacobians', $('#runStiffJacobian').value, 'description') : '';
+    $('#runStiffJacobianDescription').textContent = stiffJacobians.some((jacobian) => jacobian.id === $('#runStiffJacobian').value) ? methodText('jacobians', $('#runStiffJacobian').value, 'description') : ''; // i18n-ignore: the description is from t() (methodText)
     $('#runStepsPerGlobalStepField').hidden = !method.stepsPerGlobalStep;
     $('#runStepsPerGlobalStep').disabled = !method.stepsPerGlobalStep;
     for (const field of ['Relative', 'Absolute']) {
@@ -11443,7 +11443,7 @@ function renderRelationshipBundle(overlay, bundle) {
         row.innerHTML = `
             <i class="relationColor" style="background:#${relationship.color.toString(16).padStart(6, '0')}"></i>
             <span><b>${relationship.directionality === 'directed' ? '→' : '⇄'}</b> ${escapeHtml(relationship.title)}</span>
-            <em>${enabled ? escapeHtml(summary) : 'Disabled'}</em>
+            <em>${enabled ? escapeHtml(summary) : escapeHtml(t('canvas.label.disabled'))}</em>
         `;
         overlay.element.appendChild(row);
     });
@@ -12355,7 +12355,7 @@ function assistantTurnContext(configuration = activeConfigurationRecord(), accou
     const account = accounts.length > 1 ? asked?.account ?? '' : '';
     return {
         model: { configuration: configuration?.name ?? '', provider: configuration?.provider ?? '', model: assistantChosenModel(configuration) ?? configuration?.model ?? '', ...(account ? { account } : {}) },
-        project: { title: $('.documentTitle').textContent || 'Untitled', path: currentProjectPath ?? '' }
+        project: { title: $('.documentTitle').textContent || 'Untitled', path: currentProjectPath ?? '' } // i18n-ignore: for the assistant model, not shown
     };
 }
 
@@ -12749,7 +12749,7 @@ async function renderAssistantHistorySettings() {
     try {
         const { conversations, bytes } = await historyStore.usage();
         const size = bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-        $('#assistantHistoryUsage').textContent = conversations ? `${conversations} ${conversations === 1 ? 'conversation' : 'conversations'} · ${size}` : 'None yet';
+        $('#assistantHistoryUsage').textContent = conversations ? t('assistant.historyUsage', { count: conversations, size }) : t('assistant.historyNone');
         $('#clearAssistantHistory').disabled = conversations === 0;
     } catch (error) {
         $('#assistantHistoryUsage').textContent = localizedMessage(error);
@@ -14055,7 +14055,7 @@ document.addEventListener('keydown', (event) => { if (twinPick && event.key === 
 document.addEventListener('pointerdown', (event) => {
     if (twinPick && !$('#twinPickMenu').hidden && !$('#twinPickMenu').contains(event.target) && !event.target.closest?.('.node-label-container')) $('#twinPickMenu').hidden = true;
 }, true);
-window.__debugTwinPick = () => (twinPick ? { chosen: [...twinPick.chosen].sort((a, b) => a - b), title: $('#twinPickTitle').textContent } : null);
+window.__debugTwinPick = () => (twinPick ? { chosen: [...twinPick.chosen].sort((a, b) => a - b), title: $('#twinPickTitle').textContent } : null); // i18n-ignore: a test hook, not shown
 window.__debugTwinGlow = () => twinGlowing.map((label) => label.textContent.trim().split('\n')[0]);
 
 // What the twin window asks of this one (src/twinWindow/): values kept in the model, as an undoable edit here, and the project's
@@ -16145,7 +16145,7 @@ function populateAssistantConfiguration(configuration = null, { forKey = false, 
     );
     syncAssistantProviderFields();
     // Another computer's address is the person's to give: the field starts empty, with an example of its shape.
-    $('#assistantConfigurationEndpoint').placeholder = onNetwork ? 'http://192.168.1.20:11434' : '';
+    $('#assistantConfigurationEndpoint').placeholder = onNetwork ? 'http://192.168.1.20:11434' : ''; // i18n-ignore: an example address
     if (onNetwork) $('#assistantConfigurationEndpoint').value = '';
     assistantConfigurationBaseline = assistantConfigurationDraftSignature();
     renderAssistantConfigurationList();
@@ -16644,7 +16644,7 @@ async function requestAssistantProposal({ configurationUuid = $('#assistantConfi
             syncAssistantVersions();
             refreshAssistantPlanUsage({ force: true });
             button.disabled = false;
-            button.textContent = pendingAssistantProposal ? t('assistant.revise')
+            button.textContent = pendingAssistantProposal ? t('assistant.revise') // i18n-ignore: from t()
                 : !$('#assistantClarification').hidden ? t('assistant.answer')
                     : t('assistant.generateAssistantProposal');
         }
@@ -17040,7 +17040,7 @@ $('#testAssistantConfiguration').addEventListener('click', async () => {
 });
 $('#deleteAssistantConfiguration').addEventListener('click', async () => {
     const uuid = $('#assistantConfigurationUuid').value;
-    if (!uuid || !window.confirm('Delete this model configuration and its stored credential?')) return;
+    if (!uuid || !window.confirm(t('assistant.configuration.deleteConfirm'))) return;
     await window.aiProviders.removeConfiguration(uuid);
     activeAssistantConfigurationUuid = null;
     await refreshAssistantConfigurations();
@@ -17093,7 +17093,7 @@ function newNodeFromMenu({ position = null } = {}) {
     const stateId = allocateModelEntityId();
     const shown = stateValueText(0, '');
     const definition = {
-        id, title: 'New node', type: 'Custom node', description: '', shape: 'box', importedGeometry: null, geometryFileName: null,
+        id, title: 'New node', type: 'Custom node', description: '', shape: 'box', importedGeometry: null, geometryFileName: null, // i18n-ignore: model data: a default name kept in the project, and the tutorials look for it (whether default names are translated is still open)
         position: position ?? [sharedVisibleNodeAxisValue(0) ?? 0, sharedVisibleNodeAxisValue(1) ?? -0.7, sharedVisibleNodeAxisValue(2) ?? 0],
         subsystemId: activeSubsystemId, deleted: false, enabled: true, color: 0x34727a,
         states: [{ id: stateId, label: 'X', symbol: 'x', initialValue: 0, unit: '', value: shown.text, exactValue: shown.exact }],
@@ -17150,7 +17150,7 @@ function showFmuBuildFailure({ name, message, log }) {
 }
 $('#fmuBuildNoticeShowLog').addEventListener('click', () => {
     $('#fmuBuildNoticeLog').hidden = !$('#fmuBuildNoticeLog').hidden;
-    $('#fmuBuildNoticeShowLog').textContent = $('#fmuBuildNoticeLog').hidden ? t('notices.fmuBuild.fmuBuildNoticeShowLog') : t('notices.fmuBuild.hideLog');
+    $('#fmuBuildNoticeShowLog').textContent = $('#fmuBuildNoticeLog').hidden ? t('notices.fmuBuild.fmuBuildNoticeShowLog') : t('notices.fmuBuild.hideLog'); // i18n-ignore: from t()
 });
 $('#fmuBuildNoticeCancel').addEventListener('click', () => {
     window.extensions.cancelFmuBuild?.();
@@ -17211,7 +17211,7 @@ async function renderValidationNeedsBuild(message) {
     };
     $('#validationSummary').dataset.validationSource = 'needsBuild';
     renderValidationStatus();
-    $('#runButton').title = 'Build its FMU from its sources first: press Run to be asked';
+    $('#runButton').title = t('run.fmuBuildFirst');
 }
 
 async function buildFmusThenValidate() {
@@ -17224,7 +17224,7 @@ async function buildFmusThenValidate() {
 
 // Said when an added FMU kept the ID of one in the library but is another build (FMI review #1): installed beside it, not swapped for it.
 function fmuBesideNote(added) {
-    return added?.besideVersion ? ` (a different build from the one in your library with the same ID, so kept beside it as version ${added.version}; that one stays version ${added.besideVersion})` : '';
+    return added?.besideVersion ? ` ${t('notices.fmu.keptBeside', { version: added.version, other: added.besideVersion })}` : '';
 }
 
 async function addFmuToModel({ path = null, position = null, installed = null } = {}) {
@@ -17253,7 +17253,7 @@ async function addFmuToModel({ path = null, position = null, installed = null } 
     if (!position) bringIntoViewWithLabel(node);
     await useFmuForNode(node, added.guid, added.version);
     if (!position) await settleClearOfDrawnModel(node);
-    $('#statusText').textContent = `Added ${added.name ?? 'the FMU'}${added.reused ? ', from your library' : ''}${fmuBesideNote(added)}${added.builtFromSources ? ', built here from its sources' : ''}`;
+    $('#statusText').textContent = t('notices.fmu.added', { name: added.name ?? t('notices.fmu.theFmu'), reused: String(Boolean(added.reused)), beside: fmuBesideNote(added), built: String(Boolean(added.builtFromSources)) });
     return node;
 }
 
@@ -17413,7 +17413,7 @@ function createPickedRelationship() {
     }));
     const definition = {
         id: allocateModelEntityId(),
-        title: template?.name ?? 'New relationship',
+        title: template?.name ?? 'New relationship', // i18n-ignore: model data: a default name kept in the project (whether default names are translated is still open)
         description: template?.description ?? '',
         source, target,
         sourceStateId: sourceNode?.states[0]?.id ?? null,
@@ -17481,7 +17481,7 @@ $('#multiSelectButton').addEventListener('click', () => {
     touchMultiSelect = !touchMultiSelect;
     $('#multiSelectButton').classList.toggle('active', touchMultiSelect);
     $('#multiSelectButton').ariaPressed = String(touchMultiSelect);
-    $('#statusText').textContent = touchMultiSelect ? 'Multi-select · tap nodes to add or remove them' : 'Multi-select off';
+    $('#statusText').textContent = touchMultiSelect ? t('toolstrip.multiSelect.on') : t('toolstrip.multiSelect.off');
 });
 
 function captureAdditiveNodeSelection(event) {
@@ -17570,7 +17570,7 @@ window.addEventListener('pointerup', (event) => {
     hits.forEach((node) => {
         if (!selectedNodeIds.has(node.userData.id)) selectNode(node, { additive: true });
     });
-    if (hits.length) $('#statusText').textContent = `${selectedNodeIds.size} node${selectedNodeIds.size === 1 ? '' : 's'} selected`;
+    if (hits.length) $('#statusText').textContent = t('canvas.selection.count', { count: selectedNodeIds.size });
 });
 
 // OrbitControls' default right-drag pans the camera, and on macOS `contextmenu` fires practically
@@ -17754,7 +17754,7 @@ renderer.domElement.addEventListener('pointerdown', (event) => {
                 relationshipPointerDown.holdTriggered = true;
                 selectRelationship(definition);
                 transformControls.detach();
-                $('#statusText').textContent = `Editing waypoints · ${definition.title}`;
+                $('#statusText').textContent = t('canvas.waypoints.editing', { relationship: definition.title });
             }, relationshipHoldDurationMs)
         };
         return;
@@ -17901,7 +17901,7 @@ $$('[data-entity-editor]').forEach((card) => editorCard(card.id));
 $('#editNodeName').addEventListener('change', (event) => {
     if (!selectedNode) return;
     changeNodeModel(selectedNode, (snapshot) => {
-        snapshot.title = event.target.value.trim() || 'Untitled node';
+        snapshot.title = event.target.value.trim() || 'Untitled node'; // i18n-ignore: model data: a default name kept in the project (whether default names are translated is still open)
     }, (after, before) => cardEdit.renamed('', before.title, after.title));
 });
 $('#editNodeType').addEventListener('change', (event) => {
@@ -18920,9 +18920,9 @@ async function loadOpenedProjectFile(file) {
     });
     activeExampleId = null;
     $('#exampleGuideButton').hidden = true;
-    $('#statusText').textContent = file.embeddedResult ? 'Project and simulation results loaded' : 'Project loaded';
+    $('#statusText').textContent = file.embeddedResult ? t('projectFile.loadedWithResults') : t('projectFile.loaded');
     // FMUs the project keeps, put in this computer's library as it opened (stage 8).
-    if (file.installedFmus?.length) $('#statusText').textContent += ` · ${file.installedFmus.join(', ')} added to your library from the project`;
+    if (file.installedFmus?.length) $('#statusText').textContent += ` · ${t('projectFile.fmusAdded', { fmus: formatList(file.installedFmus) })}`;
 }
 
 // ---- Tutorials (docs/proposals/tutorials.md; the first of them is the first-model tour, docs/proposals/guidedTour.md) --------------
@@ -20632,7 +20632,7 @@ async function restoreBrowserAutosave() {
             activeExampleId = kept.exampleId ?? null;
             exampleAsLoaded = null;
             $('#exampleGuideButton').hidden = !activeExampleId;
-            $('#statusText').textContent = 'Restored your last model';
+            $('#statusText').textContent = t('projectFile.restored');
             showRestoredNotice(kept);
             restored = true;
         }
@@ -20850,7 +20850,7 @@ function launcherProjectSettled() {
 }
 async function waitForLauncherProjects() {
     if (!launcherProjectsSettled) return;
-    $('#statusText').textContent = 'Waiting for the toolbox’s latest changes before saving…';
+    $('#statusText').textContent = t('launcher.waitingBeforeSave');
     // A host that never answers must not block saving for good.
     await Promise.race([launcherProjectsSettled, new Promise((resolve) => setTimeout(resolve, 60000))]);
 }
@@ -20873,7 +20873,7 @@ window.launcherHost?.onOpenProject(async (payload) => {
         // The tour the launch offered gives way to the project the add-on opened, and stays a click away in Tutorials.
         const tourGivesWay = tour.active && tourFromLaunchOffer && tour.tutorial?.id === 'firstModel';
         if (tourGivesWay) tour.stop();
-        $('#statusText').textContent = tourGivesWay ? `${opened} · the tour is in Tutorials whenever you want it` : opened;
+        $('#statusText').textContent = tourGivesWay ? `${opened} · ${t('tour.inTutorials')}` : opened;
     } catch (error) {
         console.error(error);
         $('#statusText').textContent = t('dialogs.load.couldNotOpen', { error: localizedMessage(error) });
@@ -22901,7 +22901,7 @@ function copySelectedGraph() {
     if (!fragment) return false;
     window.modelClipboard.write(fragment);
     updateSelectionActionControls();
-    $('#statusText').textContent = `${fragment.nodes.length} node${fragment.nodes.length === 1 ? '' : 's'} copied`;
+    $('#statusText').textContent = t('canvas.clipboard.copied', { count: fragment.nodes.length });
     return true;
 }
 
@@ -22975,7 +22975,7 @@ function pasteGraph() {
         repeatedPaste = { key, count: repeatedPaste.key === key ? repeatedPaste.count + 1 : 1 };
         const offset = pasteOffsetForCurrentView().map((value) => value * 2 * repeatedPaste.count);
         const count = insertGraphFragment(remapGraphFragment(fragment, nextModelEntityId, offset));
-        $('#statusText').textContent = `${count} node${count === 1 ? '' : 's'} pasted`;
+        $('#statusText').textContent = t('canvas.clipboard.pasted', { count });
         return true;
     } catch (error) {
         console.error('Copied graph could not be pasted.', error);
@@ -23025,7 +23025,7 @@ function applyFragmentTemplate(template) {
         });
         hideCards();
         const count = insertGraphFragment(remapped, { sharedParameters });
-        $('#statusText').textContent = `${template.name} placed · ${count} node${count === 1 ? '' : 's'}`;
+        $('#statusText').textContent = t('dialogs.componentLibrary.placed', { template: template.name, nodes: countText(count, 'node') });
     } catch (error) {
         console.error('The library assembly could not be placed.', error);
         $('#statusText').textContent = localizedMessage(error);
@@ -23068,7 +23068,7 @@ function addGroupParameterRow(container, parameter, group) {
     const control = normalizedParameterControl({ value: Number(parameter.value) || 0, control: parameter.control });
     const row = document.createElement('div');
     row.className = 'builderRow parameterRow';
-    row.innerHTML = `
+    row.innerHTML = /* i18n-ignore: every word in it is from t() */ `
         <label class="parameterField"><span>${escapeHtml(t('common.name'))}</span><input data-field="name" value="${escapeHtml(parameter.name ?? '')}"></label>
         <label class="parameterField"><span>${escapeHtml(t('cards.node.state.symbol'))}</span><input data-field="symbol" value="${escapeHtml(parameter.symbol ?? '')}"></label>
         <label class="parameterField"><span>${escapeHtml(t('cards.parameter.initialValue'))}</span><input data-field="value" type="number" value="${escapeHtml(parameter.value ?? '')}"></label>
@@ -23694,7 +23694,7 @@ function moveNodesToSubsystem(nodeIds, targetSubsystemId, { positions = null } =
     };
     apply(true);
     recordHistory({ undo: () => apply(false), redo: () => apply(true) });
-    $('#statusText').textContent = t('cards.subsystem.movedTo', { what: nodes.length === 1 ? nodes[0].title : countText(nodes.length, 'node'), place: subsystemPathName(targetSubsystemId) });
+    $('#statusText').textContent = t('cards.subsystem.movedTo', { what: nodes.length === 1 ? nodes[0].title : countText(nodes.length, 'node'), place: subsystemPathName(targetSubsystemId) }); // i18n-ignore: from t()
     return true;
 }
 
@@ -24510,16 +24510,16 @@ async function editLinkedComponent(definition) {
     if (definition.link.kind === 'library') {
         // Edited here, written back when saved: one window owns the library entry for as long as it is being edited.
         definition.link.editing = true;
-        $('#statusText').textContent = `Editing ${definition.document.component?.name ?? 'the component'}: Save to my library when done`;
+        $('#statusText').textContent = t('components.link.editing', { component: definition.document.component?.name ?? t('components.link.theComponent') });
         renderComponentLinkBar();
         if (currentSubsystemCardId() !== null) renderSubsystemEditor(currentSubsystemCardId());
         return;
     }
     try {
         await window.componentFiles.editInWindow(definition.link.path);
-        $('#statusText').textContent = `${definition.link.fileName} opened in a window of its own: this model follows when it is saved`;
+        $('#statusText').textContent = t('components.link.openedInWindow', { file: definition.link.fileName });
     } catch (error) {
-        $('#statusText').textContent = `${definition.link.fileName} could not be opened: ${friendlyError(error)}`;
+        $('#statusText').textContent = t('components.link.couldNotOpen', { file: definition.link.fileName, reason: friendlyError(error) });
     }
 }
 $('#componentLinkSave').addEventListener('click', async () => {
@@ -24535,7 +24535,7 @@ $('#componentLinkSave').addEventListener('click', async () => {
         const current = (model.subsystemDefinitions ?? []).find((item) => item.id === definition.id);
         if (current?.link) delete current.link.editing;
         takeLinkedVersion(definition.id, { document: saved.document, sha256, savedAt: saved.savedAt });
-        $('#statusText').textContent = `${saved.name} saved to my library: every model linked to it follows`;
+        $('#statusText').textContent = t('components.link.saved', { component: saved.name });
     } catch (error) {
         $('#statusText').textContent = friendlyError(error);
     }
@@ -24581,14 +24581,14 @@ async function chooseLinkedFile() {
     if (!file) return;
     const document_ = JSON.parse(file.content);
     if (!document_.component) {
-        $('#statusText').textContent = `${file.fileName} is not a component file`;
+        $('#statusText').textContent = t('components.link.notComponent', { file: file.fileName });
         return;
     }
     definition.link.fileName = file.fileName;
     componentLinkStates.delete(definition.id);
     if (file.sha256 === definition.link.sha256 && !definition.link.behind) {
         if (file.path) definition.link.path = file.path;
-        $('#statusText').textContent = `${file.fileName} is the version this model already has`;
+        $('#statusText').textContent = t('components.link.sameVersion', { file: file.fileName });
         renderComponentLinkBar();
         return;
     }
@@ -24918,7 +24918,7 @@ async function openReplaceWithFmu(id) {
         const button = document.createElement('button');
         button.type = 'button';
         button.dataset.fmuId = entry.packageId;
-        button.append(document.createTextNode(entry.name ?? ports.name), Object.assign(document.createElement('small'), { textContent: `FMI ${ports.fmiVersion} · version ${entry.version}` }));
+        button.append(document.createTextNode(entry.name ?? ports.name), Object.assign(document.createElement('small'), { textContent: t('notices.fmu.fmiAndVersion', { fmi: ports.fmiVersion, version: entry.version }) }));
         button.addEventListener('click', () => chooseReplacementFmu({ guid: entry.packageId, version: entry.version, name: entry.name ?? ports.name }, ports));
         return button;
     }));
@@ -24938,7 +24938,7 @@ function chooseReplacementFmu(fmu, ports) {
         return element;
     };
     const shown = new Set(plan.rows.map((row) => row.text));
-    $('#replaceFmuChosen').textContent = `${fmu.name ?? ports.name} · FMI ${ports.fmiVersion}`;
+    $('#replaceFmuChosen').textContent = `${fmu.name ?? ports.name} · FMI ${ports.fmiVersion}`; // i18n-ignore: names and the FMI version, no words
     $('#replaceFmuRows').replaceChildren(...plan.rows.map((row) => item(row.text, row.ok)));
     $('#replaceFmuProblems').replaceChildren(...plan.problems.filter((text) => !shown.has(text)).map((text) => item(text, false)));
     $('#replaceFmuNotes').replaceChildren(...plan.notes.filter((text) => !shown.has(text)).map((text) => item(text)));
@@ -25217,7 +25217,7 @@ function portRow(port, locked) {
     const status = rootPortStatus(port, portStartText(port), portSignalText(port));
     const said = status || (takesFromOutside(port) ? t('ports.panel.setInsideToo') : t('ports.panel.offeredOutside'));
     const unusable = port.signal ? rootPortSignalUsable(port) : '';
-    row.innerHTML = `
+    row.innerHTML = /* i18n-ignore: every word in it is from t() */ `
         <input data-port-name aria-label="${escapeHtml(t('cards.subsystem.port.name'))}" placeholder="${escapeHtml(port.name)}">
         <small class="portRowNameNote" data-port-name-note role="status" hidden></small>
         <select data-port-direction aria-label="${escapeHtml(t('cards.subsystem.port.direction'))}"><option value="in">${escapeHtml(t('ports.direction.in'))}</option><option value="out">${escapeHtml(t('ports.direction.out'))}</option><option value="both">${escapeHtml(t('ports.direction.both'))}</option></select>
@@ -25869,15 +25869,15 @@ window.addEventListener('focus', updateSelectionActionControls);
 
 // A button's name and its shortcut, as one message so a language can put them in its own order.
 const withShortcut = (action, shortcut) => t('frame.withShortcut', { action, shortcut });
-$('#newWindowButton').dataset.tooltip = withShortcut(t('frame.newWindowButton'), isMac ? '⌘N' : 'Ctrl+N');
-$('#loadButton').dataset.tooltip = withShortcut(t('frame.loadButton'), isMac ? '⌘O' : 'Ctrl+O');
-$('#saveButton').dataset.tooltip = withShortcut(t('frame.saveButton'), isMac ? '⌘S' : 'Ctrl+S');
+$('#newWindowButton').dataset.tooltip = withShortcut(t('frame.newWindowButton'), isMac ? '⌘N' : 'Ctrl+N'); // i18n-ignore: a label from t() and a keyboard shortcut
+$('#loadButton').dataset.tooltip = withShortcut(t('frame.loadButton'), isMac ? '⌘O' : 'Ctrl+O'); // i18n-ignore: a label from t() and a keyboard shortcut
+$('#saveButton').dataset.tooltip = withShortcut(t('frame.saveButton'), isMac ? '⌘S' : 'Ctrl+S'); // i18n-ignore: a label from t() and a keyboard shortcut
 updateEncryptionControls();
-$('#undoButton').dataset.tooltip = withShortcut(t('toolstrip.undoButtonLabel'), isMac ? '⌘Z' : 'Ctrl+Z');
-$('#redoButton').dataset.tooltip = withShortcut(t('toolstrip.redoButtonLabel'), isMac ? '⇧⌘Z' : 'Ctrl+Y');
-$('#copySelection').dataset.tooltip = withShortcut(t('toolstrip.copySelectionTooltip'), isMac ? '⌘C' : 'Ctrl+C');
-$('#pasteSelection').dataset.tooltip = withShortcut(t('toolstrip.pasteSelectionTooltip'), isMac ? '⌘V' : 'Ctrl+V');
-$('#selectAllShortcutHint').textContent = isMac ? '⌘A' : 'Ctrl+A';
+$('#undoButton').dataset.tooltip = withShortcut(t('toolstrip.undoButtonLabel'), isMac ? '⌘Z' : 'Ctrl+Z'); // i18n-ignore: a label from t() and a keyboard shortcut
+$('#redoButton').dataset.tooltip = withShortcut(t('toolstrip.redoButtonLabel'), isMac ? '⇧⌘Z' : 'Ctrl+Y'); // i18n-ignore: a label from t() and a keyboard shortcut
+$('#copySelection').dataset.tooltip = withShortcut(t('toolstrip.copySelectionTooltip'), isMac ? '⌘C' : 'Ctrl+C'); // i18n-ignore: a label from t() and a keyboard shortcut
+$('#pasteSelection').dataset.tooltip = withShortcut(t('toolstrip.pasteSelectionTooltip'), isMac ? '⌘V' : 'Ctrl+V'); // i18n-ignore: a label from t() and a keyboard shortcut
+$('#selectAllShortcutHint').textContent = isMac ? '⌘A' : 'Ctrl+A'; // i18n-ignore: a keyboard shortcut
 $('#undoButton').addEventListener('click', undo);
 $('#redoButton').addEventListener('click', redo);
 updateHistoryControls();
@@ -26167,8 +26167,8 @@ function render(time) {
 }
 
 // The status line's whole message on hover, however it was set: shortened on the bar when it is long (styles.css).
-new MutationObserver(() => { $('#validationSummary').title = $('#statusText').textContent; }).observe($('#statusText'), { childList: true, characterData: true, subtree: true });
-$('#validationSummary').title = $('#statusText').textContent;
+new MutationObserver(() => { $('#validationSummary').title = $('#statusText').textContent; }).observe($('#statusText'), { childList: true, characterData: true, subtree: true }); // i18n-ignore: a copy of the status line, already in the language
+$('#validationSummary').title = $('#statusText').textContent; // i18n-ignore: a copy of the status line, already in the language
 
 labelSystemReady = true;
 updateLabelPeek();

@@ -37,5 +37,20 @@
     "canvas.bundle.keepExpanded": "The ＋ on a label holding several relationships between the same two nodes: keeps every row shown.",
     "canvas.bundle.automaticDetail": "The − on such a label once pinned: goes back to showing rows as space allows.",
     "canvas.subsystem.openNamed": "Read out by a screen reader for a subsystem's Open button; {name} is the subsystem.",
-    "canvas.ring.shown": "In the status bar after showing, from a warning, a ring of states that read each other a step late."
+    "canvas.ring.shown": "In the status bar after showing, from a warning, a ring of states that read each other a step late.",
+    "canvas.label.disabled": "The label of a node on the canvas. A badge on a node (or a relationship) that is switched off.",
+    "canvas.label.stabilityFindings": "The label of a node on the canvas. The ⚠ button that shows them; read out by a screen reader and shown as its tooltip.",
+    "canvas.label.stateCount": "The label of a node on the canvas. How many states the node has.",
+    "canvas.surfaceLabel": "The canvas the model is drawn on, as a screen reader names it.",
+    "canvas.ring.cut": "Offered with a validation finding that values are set from each other in a ring within a step. \"Previous step\" is the name of a component in the library, kept in English until the library is translated.",
+    "canvas.ring.cutTitle": "Offered with a validation finding that values are set from each other in a ring within a step. \"Previous step\" is the name of a component in the library, kept in English until the library is translated. Tooltip of the action.",
+    "canvas.ring.noLink": "Offered with a validation finding that values are set from each other in a ring within a step. \"Previous step\" is the name of a component in the library, kept in English until the library is translated.",
+    "canvas.ring.whichLink": "Offered with a validation finding that values are set from each other in a ring within a step. \"Previous step\" is the name of a component in the library, kept in English until the library is translated. Above the list of the ring's links to choose from.",
+    "canvas.ring.show": "Offered with a validation finding that values are set from each other in a ring within a step. \"Previous step\" is the name of a component in the library, kept in English until the library is translated.",
+    "canvas.ring.showTitle": "Offered with a validation finding that values are set from each other in a ring within a step. \"Previous step\" is the name of a component in the library, kept in English until the library is translated. Tooltip of Show on canvas.",
+    "toolstrip.multiSelect.on": "In the status bar, on a touch screen, when the Multi-select button is pressed.",
+    "toolstrip.multiSelect.off": "In the status bar, on a touch screen, when the Multi-select button is pressed.",
+    "canvas.waypoints.editing": "In the status bar while a relationship's waypoints are being moved.",
+    "canvas.clipboard.copied": "In the status bar after Copy.",
+    "canvas.clipboard.pasted": "In the status bar after Paste."
 }

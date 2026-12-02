@@ -194,5 +194,19 @@
     "cards.node.parts.noGeometry": "Why a part's mesh could not be read from a file, under the node's geometry. ",
     "cards.node.parts.stepUnreadable": "Why a part's mesh could not be read from a file, under the node's geometry. OpenCascade is the library that reads STEP files; keep its name.",
     "cards.node.parts.stepNotCombined": "Why a part's mesh could not be read from a file, under the node's geometry. ",
-    "cards.relationship.equationZeroHint": "Under a new relationship's equation field, while its equation is still 0."
+    "cards.relationship.equationZeroHint": "Under a new relationship's equation field, while its equation is still 0.",
+    "cards.node.reads.oneStepLate": "Tooltip of an input of a node program that reads a value one step late. {input} is the input's name, {source}.{symbol} the state it reads.",
+    "cards.node.setByFmu": "On a node's card, in place of a state's own part, when the node's program or FMU sets the state; clicking it opens the program or the FMU.",
+    "cards.node.setByProgram": "On a node's card, in place of a state's own part, when the node's program or FMU sets the state; clicking it opens the program or the FMU.",
+    "cards.node.outputOf": "On a node's card, in place of a state's own part, when the node's program or FMU sets the state; clicking it opens the program or the FMU. Which of the FMU's outputs it is, when the FMU has no name.",
+    "cards.ownPart.fieldLabel": "A node's own part: an equation of its own that changes one of its states. Its equation field, as a screen reader names it.",
+    "cards.ownPart.placeholder": "A node's own part: an equation of its own that changes one of its states. Shown in its empty equation field. No braces.",
+    "cards.relationship.otherEnd": "On a relationship's card: the heading of the row for the state at the relationship's other end.",
+    "components.link.editing": "In the status bar, about a component linked from a file of its own (a model in my library used in others). \"Save to my library\" is a button's name.",
+    "components.link.theComponent": "In the status bar, about a component linked from a file of its own (a model in my library used in others). In place of its name, when it has none.",
+    "components.link.openedInWindow": "In the status bar, about a component linked from a file of its own (a model in my library used in others).",
+    "components.link.couldNotOpen": "In the status bar, about a component linked from a file of its own (a model in my library used in others).",
+    "components.link.saved": "In the status bar, about a component linked from a file of its own (a model in my library used in others).",
+    "components.link.notComponent": "In the status bar, about a component linked from a file of its own (a model in my library used in others). A file chosen to take its place.",
+    "components.link.sameVersion": "In the status bar, about a component linked from a file of its own (a model in my library used in others). A file chosen to take its place."
 }

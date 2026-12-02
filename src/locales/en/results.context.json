@@ -16,5 +16,7 @@
     "results.semiImplicitAction.closeAndUseTitle": "The action that switches a node to semi-implicit Euler integration, offered when its oscillation grew in a run. Its tooltip.",
     "results.semiImplicitAction.useTitle": "The action that switches a node to semi-implicit Euler integration, offered when its oscillation grew in a run. Its tooltip.",
     "results.finding.sawtooth": "What a check after a run found in a state, in the list of findings.",
-    "results.finding.growth": "What a check after a run found in a state, in the list of findings."
+    "results.finding.growth": "What a check after a run found in a state, in the list of findings.",
+    "results.playbackRate.fit": "The playback speed of results suggested so that the whole run plays in a sensible time; {rate} is the speed.",
+    "results.transportToggleMore": "The button that unfolds the results controls on a narrow screen; read out by a screen reader."
 }

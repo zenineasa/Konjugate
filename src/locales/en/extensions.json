@@ -1,5 +1,6 @@
 {
     "addons.launcherNeedsNewerKonjugate": "This launcher needs {features}, which this version of Konjugate does not provide. Update Konjugate to use it.",
+    "addons.unavailable": "{addon} unavailable",
     "addons.visualizerNeedsNewerKonjugate": "This visualizer needs {features}, which this version of Konjugate does not provide. Update Konjugate to use it.",
     "launcher.cannotOpenPages": "This version of Konjugate cannot open pages in the browser.",
     "launcher.chooseFirst": "Choose {files} first.",
@@ -51,6 +52,7 @@
     "launcher.scenario.noParameter": "The scenario “{scenario}” changes “{parameter}”, which this model does not have.",
     "launcher.storedGone": "A stored file named is no longer kept.",
     "launcher.tableTooLarge": "The table is larger than the {size} MB the web edition analyses.",
+    "launcher.waitingBeforeSave": "Waiting for the toolbox’s latest changes before saving…",
     "launcher.web.checkPythonUnavailable": "Checking Python is not available in the web edition yet. It works in the desktop app.",
     "launcher.web.featuresUnavailable": "This launcher needs {features}, which the web edition does not provide yet. It works in the desktop app.",
     "launcher.web.permissionsUnavailable": "This launcher asks for {permissions}, which the web edition cannot give an add-on yet. It works in the desktop app.",

@@ -194,6 +194,7 @@
     "results.partValueTitle": "Its value at this point of the results",
     "results.pauseResults": "Pause results",
     "results.pausedLocked": "Paused · model locked",
+    "results.playbackRate.fit": "{rate}× · fit",
     "results.plot.time": "Time (s)",
     "results.plot.value": "Value",
     "results.realTime": "Real time",
@@ -248,5 +249,6 @@
     "results.stabilitySummaryButton": "Stability",
     "results.stabilitySummaryButtonLabel": "Show numerical stability findings",
     "results.stoppedLocked": "Stopped · Model locked",
-    "results.transportToggle": "Show fewer result controls"
+    "results.transportToggle": "Show fewer result controls",
+    "results.transportToggleMore": "Show more result controls"
 }

@@ -119,5 +119,15 @@
     "projectFile.document.edgeParameterMode": "Why a model cannot be opened: what is wrong inside its project document. {name} is a node's, relationship's or parameter's name. ",
     "projectFile.document.liveRange": "Why a model cannot be opened: what is wrong inside its project document. {name} is a node's, relationship's or parameter's name. ",
     "projectFile.document.missingShared": "Why a model cannot be opened: what is wrong inside its project document. {name} is a node's, relationship's or parameter's name. ",
-    "notices.fmu.desktopOnlyShort": "In the web edition, why an FMU dropped on the canvas was not added."
+    "notices.fmu.desktopOnlyShort": "In the web edition, why an FMU dropped on the canvas was not added.",
+    "common.loading": "Something is being loaded.",
+    "notices.fmu.added": "In the status bar, after an FMU was added to the model. {beside} is the note on a second build kept beside the first, or nothing.",
+    "notices.fmu.theFmu": "In the status bar, after an FMU was added to the model. In place of its name, when it has none.",
+    "notices.fmu.keptBeside": "In the status bar, after an FMU was added to the model.",
+    "projectFile.loaded": "In the status bar, once a project file is open.",
+    "projectFile.loadedWithResults": "In the status bar, once a project file is open. It kept results of a run.",
+    "projectFile.fmusAdded": "In the status bar, once a project file is open. FMUs the project kept, put in this computer's library; {fmus} are their names.",
+    "projectFile.restored": "In the status bar when the app opens with the model from the last time.",
+    "tour.inTutorials": "In the status bar after an example was opened in place of the first-model tour.",
+    "notices.fmu.fmiAndVersion": "Replace with an FMU: under an FMU's name in the list, its FMI version and its own version."
 }

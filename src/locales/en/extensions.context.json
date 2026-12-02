@@ -177,5 +177,7 @@
     "webAddons.refusal.kind": "In Extensions in the web edition: why an add-on cannot run there.",
     "webAddons.refusal.visualizerPermissions": "In Extensions in the web edition: why an add-on cannot run there. {permissions} are the names the add-on asks for (left in English).",
     "webAddons.refusal.visualizerFeatures": "In Extensions in the web edition: why an add-on cannot run there. {features} are the names the add-on needs (left in English).",
-    "launcher.web.checkPythonUnavailable": "A toolbox add-on (launcher) asked to check this computer's Python, which the web edition cannot do; the add-on may show this to the person."
+    "launcher.web.checkPythonUnavailable": "A toolbox add-on (launcher) asked to check this computer's Python, which the web edition cannot do; the add-on may show this to the person.",
+    "addons.unavailable": "In the status bar, when an add-on's command in the toolstrip failed to open.",
+    "launcher.waitingBeforeSave": "In the status bar when saving a model a toolbox add-on is still changing."
 }

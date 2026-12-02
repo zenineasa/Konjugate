@@ -61,5 +61,8 @@
     "parameterSchedule.timesIncrease": "Why a schedule (a parameter's values over time) cannot be kept, in the Schedule dialog.",
     "parameterSchedule.summary.none": "One line saying what a schedule does, beside it in the Schedule dialog. Times and values are as typed.",
     "parameterSchedule.summary.held": "One line saying what a schedule does, beside it in the Schedule dialog. Times and values are as typed.",
-    "parameterSchedule.summary.linear": "One line saying what a schedule does, beside it in the Schedule dialog. Times and values are as typed."
+    "parameterSchedule.summary.linear": "One line saying what a schedule does, beside it in the Schedule dialog. Times and values are as typed.",
+    "run.useStiff.button": "Offered with a validation finding that the model is stiff: switching the run method to Stiff. Stiff is the method's name in the Run dialog.",
+    "run.useStiff.done": "Offered with a validation finding that the model is stiff: switching the run method to Stiff. In the status bar once done.",
+    "run.fmuBuildFirst": "Tooltip of Run when a node's FMU must be built from its sources before the model can run. Run is the button's name."
 }

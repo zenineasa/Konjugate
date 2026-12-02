@@ -172,7 +172,7 @@ const withShared = {
 };
 
 test('shared parameters a fragment carries are renumbered along with every link to them', () => {
-    const { nodes: [node], sharedParameters, nextId } = remapGraphFragment(withShared, 100, [0, 0, 0], { nameSuffix: '' });
+    const { nodes: [node], sharedParameters, nextId } = remapGraphFragment(withShared, 100, [0, 0, 0], { keepNames: true });
     assert.equal(node.name, 'Controller', 'A placed template lost its own name.');
     assert.deepEqual(sharedParameters.map(({ id }) => id), [102, 103]);
     assert.deepEqual(node.implementation.bindings.map(({ sharedParameterId }) => sharedParameterId), [102, 103]);
@@ -180,7 +180,7 @@ test('shared parameters a fragment carries are renumbered along with every link 
 });
 
 test('a shared parameter the project already has is linked to, not made again', () => {
-    const { nodes: [node], sharedParameters } = remapGraphFragment(withShared, 100, [0, 0, 0], { nameSuffix: '', reuse: new Map([[10, 7]]) });
+    const { nodes: [node], sharedParameters } = remapGraphFragment(withShared, 100, [0, 0, 0], { keepNames: true, reuse: new Map([[10, 7]]) });
     assert.deepEqual(sharedParameters.map(({ symbol }) => symbol), ['limit']);
     assert.deepEqual(node.implementation.bindings.map(({ sharedParameterId }) => sharedParameterId), [7, 102]);
 });

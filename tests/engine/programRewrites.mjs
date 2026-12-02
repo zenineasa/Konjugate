@@ -64,7 +64,7 @@ function assertSameBits(older, newer, what) {
 
 // A library assembly placed around a first-order plant, dx/dt = u - x, as tests/engine/pidTemplates.mjs places it.
 function closedLoop(template, constants) {
-    const placed = remapGraphFragment(validateComponentTemplate(template).fragment, 100, [0, 0, 0], { nameSuffix: '' });
+    const placed = remapGraphFragment(validateComponentTemplate(template).fragment, 100, [0, 0, 0], { keepNames: true });
     const controller = placed.nodes[0];
     const stateId = (symbol) => controller.states.find((state) => state.symbol === symbol).id;
     controller.implementation.bindings = controller.implementation.bindings.map((binding) => (

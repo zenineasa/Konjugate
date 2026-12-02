@@ -1,6 +1,6 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
-import { LocalizedError } from './i18n.mjs';
+import { LocalizedError, t } from './i18n.mjs';
 export const graphFragmentFormat = 'konjugateGraphFragment';
 export const graphFragmentVersion = 1;
 
@@ -101,22 +101,23 @@ export function createGraphFragment(document, selectedNodeIds, { includeSharedPa
     return fragment;
 }
 
-// `nameSuffix` is appended to every copied name (a pasted copy says it is one; a library template placed on the canvas
-// keeps its own names). `reuse` maps the id of a shared parameter the fragment carries to the id of one already in the
+// Each copied name says it is a copy, in the app's language ("Mass copy", "Masse Kopie"), unless `keepNames` (a library template
+// placed on the canvas keeps its own names). `reuse` maps the id of a shared parameter the fragment carries to the id of one already in the
 // project, which the copy then links to instead of making its own.
-export function remapGraphFragment(fragment, firstId, positionOffset = [1, 0, 1], { nameSuffix = ' copy', reuse = new Map() } = {}) {
+export function remapGraphFragment(fragment, firstId, positionOffset = [1, 0, 1], { keepNames = false, reuse = new Map() } = {}) {
     if (!validateGraphFragment(fragment) || !Number.isSafeInteger(firstId) || firstId <= 0) {
         throw new LocalizedError('canvas.paste.invalid');
     }
+    const copyName = (name) => (keepNames ? name : t('canvas.paste.copyName', { name }));
     let nextId = firstId;
     const ids = new Map(fragmentEntityIds(fragment).filter((id) => !reuse.has(id)).map((id) => [id, nextId++]));
     reuse.forEach((existingId, id) => ids.set(id, existingId));
     const nodes = fragment.nodes.map((node) => ({
         ...remapIds(node, ids),
-        name: `${node.name}${nameSuffix}`,
+        name: copyName(node.name),
         position: (node.position ?? [0, 0, 0]).map((value, index) => Number(value) + Number(positionOffset[index] ?? 0))
     }));
-    const edges = fragment.edges.map((edge) => ({ ...remapIds(edge, ids), name: `${edge.name}${nameSuffix}` }));
+    const edges = fragment.edges.map((edge) => ({ ...remapIds(edge, ids), name: copyName(edge.name) }));
     const sharedParameters = (fragment.sharedParameters ?? []).filter((shared) => !reuse.has(shared.id)).map((shared) => remapIds(shared, ids));
     return { nodes, edges, sharedParameters, nextId };
 }

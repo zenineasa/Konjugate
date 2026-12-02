@@ -5,7 +5,7 @@
 // and writing outputs (this node's states) under keys. Pure functions of their arguments.
 
 import { distinctPartName } from './boxPorts.mjs';
-import { currentLanguage, formatDate, formatList, joinList, t } from './i18n.mjs';
+import { currentLanguage, englishText, formatDate, formatList, joinList, t } from './i18n.mjs';
 import { programSettlesUpdates } from './ratesAndUpdates.mjs';
 
 export const nodeProgramKeyPattern = /^[a-z][A-Za-z0-9]*$/;
@@ -232,7 +232,10 @@ export function documentRequires(previous, nodes, portsFor = () => null) {
 // starts with) go, and are never taken for an output. `newId()` gives an id for each new state, and `makeState` its shape (the
 // canvas keeps a state's name as `label`, with the value text it shows). Returns
 // { states, implementation, name } -- name the FMU's model name when the node still has a new node's name, else its own.
-export const newNodeName = 'New node';
+// A new node is named in the app's language ("Neuer Knoten" in German), and kept so in the project; one made in English, or before
+// default names were translated, is "New node", so a new node's name is either.
+export const newNodeName = () => t('cards.node.defaultName');
+export const isNewNodeName = (name) => name === newNodeName() || name === englishText('cards.node.defaultName');
 
 export function fmiNodeFromPorts(definition, { guid, version, ports, newId, removableStateIds = [], makeState = (state) => state, takenNames = [] }) {
     const previous = definition.implementation?.kind === 'fmi' ? definition.implementation : null;
@@ -269,7 +272,7 @@ export function fmiNodeFromPorts(definition, { guid, version, ports, newId, remo
         implementation,
         // In the canvas a node's name is its `title`; in the file, its `name`. Named after the FMU, it is numbered when another node
         // (`takenNames`) has that name already: the same FMU added twice is "PidController" and "PidController 2".
-        name: ((current) => (!current || current === newNodeName ? (ports.name ? distinctPartName(ports.name, takenNames) : current) : current))(definition.title ?? definition.name)
+        name: ((current) => (!current || isNewNodeName(current) ? (ports.name ? distinctPartName(ports.name, takenNames) : current) : current))(definition.title ?? definition.name)
     };
 }
 

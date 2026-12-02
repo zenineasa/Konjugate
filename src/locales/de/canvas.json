@@ -146,6 +146,7 @@
     "canvas.nodeMenu.oneRelationshipMeshedAcross": "Eine Beziehung, vermascht über die Auswahl",
     "canvas.nodeMenu.out": "Aus",
     "canvas.nodeMenu.startANewRelationship": "Eine neue Beziehung an diesem Knoten beginnen",
+    "canvas.paste.copyName": "{name} Kopie",
     "canvas.paste.invalid": "Das Kopierte kann hier nicht eingefügt werden: Es ist kein gültiger Teil eines Modells.",
     "canvas.restored.named": "Ihr letztes Modell ({name}) wurde wiederhergestellt.",
     "canvas.restored.restoredNoticeDismissLabel": "Schließen",

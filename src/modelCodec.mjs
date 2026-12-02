@@ -18,6 +18,7 @@
 
 import { withProgramVersion } from './providerTemplate.mjs';
 import { implementationForFile } from './nodeProgram.mjs';
+import { t } from './i18n.mjs';
 
 // A field this module does not know is kept, and written back as it was, so a document from a newer Konjugate loses
 // nothing by passing through an older one, and a field added to the schema survives load, undo, paste and save before
@@ -46,10 +47,10 @@ export function nodeFromDocument(node, context, { subsystemId } = {}) {
     const importedGeometry = appearance.type === 'mesh' ? context.geometryFromDocument(appearance.mesh) : null;
     return {
         id: node.id,
-        title: node.name || 'Untitled node',
+        title: node.name || t('cards.node.untitled'),
         // The name it goes by in other nodes' equations (y_A), when a person gave it one; derived from its name otherwise.
         ...(typeof node.shortName === 'string' && node.shortName ? { shortName: node.shortName } : {}),
-        type: node.type || 'Custom node',
+        type: node.type || t('cards.node.defaultType'),
         description: node.description ?? '',
         shape: importedGeometry ? 'imported' : appearance.shape || 'box',
         position: node.position?.length === 3 ? node.position : [0, 0, 0],
@@ -162,7 +163,7 @@ export function relationshipFromDocument(edge, { pasted = false } = {}) {
     return {
         id: edge.id,
         groupId: pasted ? null : edge.groupId ?? null,
-        title: edge.name || 'Untitled relationship',
+        title: edge.name || t('cards.edge.untitled'),
         description: edge.description ?? '',
         source: edge.source.nodeId,
         sourceStateId: edge.source.stateId ?? null,
@@ -224,7 +225,7 @@ export function subsystemFromDocument(subsystem) {
         .map((entry) => ({ edgeId: entry.edgeId, position: entry.position.map(Number) }));
     return {
         id: subsystem.id,
-        name: subsystem.name || 'Untitled subsystem',
+        name: subsystem.name || t('cards.subsystem.untitled'),
         parentSubsystemId: subsystem.parentSubsystemId ?? null,
         position: isPoint(subsystem.position) ? subsystem.position.map(Number) : [0, 0, 0],
         terminalPositions,

@@ -146,6 +146,7 @@
     "canvas.nodeMenu.oneRelationshipMeshedAcross": "One relationship, meshed across the selection",
     "canvas.nodeMenu.out": "Out",
     "canvas.nodeMenu.startANewRelationship": "Start a new relationship at this node",
+    "canvas.paste.copyName": "{name} copy",
     "canvas.paste.invalid": "What was copied cannot be pasted here: it is not a valid part of a model.",
     "canvas.restored.named": "Restored your last model ({name}).",
     "canvas.restored.restoredNoticeDismissLabel": "Dismiss",

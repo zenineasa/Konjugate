@@ -56,7 +56,7 @@ import { createHumanInput } from './humanInput.mjs';
 import { createSteering, deviceName } from './inputSteering.mjs';
 import { originalScheduleModes, parseScheduleText, scheduleError, scheduleSummary, scheduleText, waveformPreview, waveformProblem, waveformShapes, waveformValue } from '../parameterSchedule.mjs';
 import {
-    documentRequires, fmiNodeFromPorts, fmuAboutLines, fmuConnectionNotes, fmuInputRows, fmuKeepLimitBytes, fmuKeptInProject, fmuPortHint, fmuPortNotes, fmuPortRole, freeKey, nodeProgramErrors, nodeProgramInputCandidates, nodeProgramInputValue
+    documentRequires, fmiNodeFromPorts, fmuAboutLines, fmuConnectionNotes, fmuInputRows, fmuKeepLimitBytes, fmuKeptInProject, fmuPortHint, fmuPortNotes, fmuPortRole, freeKey, isNewNodeName, newNodeName, nodeProgramErrors, nodeProgramInputCandidates, nodeProgramInputValue
 } from '../nodeProgram.mjs';
 import { describeRunFailure } from '../runFailure.mjs';
 import { findingMessage, issueMessage } from '../engineMessages.mjs';
@@ -6826,7 +6826,7 @@ function applyNodeTemplate(template) {
     const definition = {
         id,
         title: template.name,
-        type: 'Custom node',
+        type: t('cards.node.defaultType'),
         description: template.description ?? '',
         shape: template.shape ?? 'box',
         importedGeometry: null,
@@ -17102,7 +17102,8 @@ function newNodeFromMenu({ position = null } = {}) {
     const stateId = allocateModelEntityId();
     const shown = stateValueText(0, '');
     const definition = {
-        id, title: 'New node', type: 'Custom node', description: '', shape: 'box', importedGeometry: null, geometryFileName: null, // i18n-ignore: model data: a default name kept in the project, and the tutorials look for it (whether default names are translated is still open)
+        // Named in the app's language, and kept so in the project as the person's own (the tutorials take it in either language: isNewNodeName).
+        id, title: newNodeName(), type: t('cards.node.defaultType'), description: '', shape: 'box', importedGeometry: null, geometryFileName: null,
         position: position ?? [sharedVisibleNodeAxisValue(0) ?? 0, sharedVisibleNodeAxisValue(1) ?? -0.7, sharedVisibleNodeAxisValue(2) ?? 0],
         subsystemId: activeSubsystemId, deleted: false, enabled: true, color: 0x34727a,
         states: [{ id: stateId, label: 'X', symbol: 'x', initialValue: 0, unit: '', value: shown.text, exactValue: shown.exact }],
@@ -17422,7 +17423,7 @@ function createPickedRelationship() {
     }));
     const definition = {
         id: allocateModelEntityId(),
-        title: template?.name ?? 'New relationship', // i18n-ignore: model data: a default name kept in the project (whether default names are translated is still open)
+        title: template?.name ?? t('cards.edge.defaultName'),
         description: template?.description ?? '',
         source, target,
         sourceStateId: sourceNode?.states[0]?.id ?? null,
@@ -17910,13 +17911,13 @@ $$('[data-entity-editor]').forEach((card) => editorCard(card.id));
 $('#editNodeName').addEventListener('change', (event) => {
     if (!selectedNode) return;
     changeNodeModel(selectedNode, (snapshot) => {
-        snapshot.title = event.target.value.trim() || 'Untitled node'; // i18n-ignore: model data: a default name kept in the project (whether default names are translated is still open)
+        snapshot.title = event.target.value.trim() || t('cards.node.untitled');
     }, (after, before) => cardEdit.renamed('', before.title, after.title));
 });
 $('#editNodeType').addEventListener('change', (event) => {
     if (!selectedNode) return;
     changeNodeModel(selectedNode, (snapshot) => {
-        snapshot.type = event.target.value.trim() || 'Custom node';
+        snapshot.type = event.target.value.trim() || t('cards.node.defaultType');
     }, (after) => cardEdit.changedTo(after.title, 'type', after.type));
 });
 $('#editNodeDescription').addEventListener('change', (event) => {
@@ -19059,7 +19060,7 @@ async function defineTourNode(asked, { state }) {
     const names = firstModelNames(asked);
     const live = () => model.nodes.filter((node) => !node.deleted);
     let definition = live().find((node) => names.includes(node.title))
-        ?? (!$('#nodeEditor').classList.contains('hidden') && selectedNode?.userData.definition.title === 'New node' ? selectedNode.userData.definition : null);
+        ?? (!$('#nodeEditor').classList.contains('hidden') && isNewNodeName(selectedNode?.userData.definition.title) ? selectedNode.userData.definition : null);
     const made = !definition;
     if (made) {
         const count = live().length;
@@ -19425,7 +19426,7 @@ const tour = createTour({
     // What a step's fill button, its "Skip this step" and a link in its text do (each step names the ones it uses). A skip does the step
     // through the page's own fields and buttons, as the person would, so the steps after it find what they expect.
     actions: {
-        newNode: async () => { if (!model.nodes.some((node) => !node.deleted && node.title === 'New node')) chooseFromAddMenu('node'); },
+        newNode: async () => { if (!model.nodes.some((node) => !node.deleted && isNewNodeName(node.title))) chooseFromAddMenu('node'); },
         sourceNode: async () => defineTourNode(firstModelValues.source, firstModelValues),
         targetNode: async () => defineTourNode(firstModelValues.target, firstModelValues),
         // The nodes by the name they were given: in the person's language, or the English one they may have typed instead.
@@ -22999,7 +23000,7 @@ function pasteComponent(copy) {
     const base = shown.length ? shown[shown.length - 1].toArray() : [0, 0, 0];
     let placed = null;
     applyDocumentChange((document) => {
-        const result = pasteComponentCopy(document, copy, { parentSubsystemId: activeSubsystemId, name: `${copy.name} copy`, position: base.map((value, index) => value + Number(offset[index] ?? 0) * 2) });
+        const result = pasteComponentCopy(document, copy, { parentSubsystemId: activeSubsystemId, name: t('canvas.paste.copyName', { name: copy.name }), position: base.map((value, index) => value + Number(offset[index] ?? 0) * 2) });
         placed = result.subsystemId;
         return result.document;
     }, copy.link ? `${copy.name} pasted, linked to ${copy.link.kind === 'library' ? 'my library' : copy.link.fileName}` : `${copy.name} pasted as a copy of its own`);
@@ -23024,7 +23025,7 @@ function applyFragmentTemplate(template) {
         sharedVisibleNodeAxisValue(2) ?? 0
     ];
     try {
-        const remapped = remapGraphFragment(template.fragment, nextModelEntityId, offset, { nameSuffix: '', reuse });
+        const remapped = remapGraphFragment(template.fragment, nextModelEntityId, offset, { keepNames: true, reuse });
         const takenSymbols = new Set(model.sharedParameters.map((shared) => shared.symbol));
         const sharedParameters = remapped.sharedParameters.map(({ scope, ...shared }) => {
             let symbol = shared.symbol;
@@ -25760,7 +25761,7 @@ $('[data-delete-edge-group]').addEventListener('click', () => {
 });
 $('#groupName').addEventListener('change', (event) => {
     const group = currentEdgeGroup();
-    if (group) changeEdgeGroupModel(group, (snapshot) => { snapshot.name = event.target.value.trim() || 'Untitled relationship group'; }, (after, before) => cardEdit.renamed('', before.name, after.name));
+    if (group) changeEdgeGroupModel(group, (snapshot) => { snapshot.name = event.target.value.trim() || t('cards.edgeGroup.untitled'); }, (after, before) => cardEdit.renamed('', before.name, after.name));
 });
 $('#groupColor').addEventListener('change', (event) => {
     const group = currentEdgeGroup();

@@ -57,7 +57,7 @@ test('what the template was made from is untouched, and what it holds shares not
 
 test('placing a saved template gives its program the new ids of what it reads', () => {
     const template = buildUserTemplate({ document: documentWith(), selectedNodeIds: [1, 10], name: 'A' });
-    const placed = remapGraphFragment(template.fragment, 1000, [0, 0, 0], { nameSuffix: '' });
+    const placed = remapGraphFragment(template.fragment, 1000, [0, 0, 0], { keepNames: true });
     const controller = placed.nodes.find((node) => node.name === 'Controller');
     const plant = placed.nodes.find((node) => node.name === 'Plant');
     const [measurement, setpoint] = controller.implementation.bindings;

@@ -1,5 +1,6 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
+import { t } from './i18n.mjs';
 import { reconcileEquationBindings, validateEquationLatex } from './equationModel.mjs';
 
 function symbolState(node, symbol) {
@@ -128,7 +129,7 @@ export function hydrateEdgeGroups(document, registerId) {
         return {
             ...(Object.keys(extraFields).length ? { extraFields: structuredClone(extraFields) } : {}),
             id: group.id,
-            name: group.name || 'Untitled relationship group',
+            name: group.name || t('cards.edgeGroup.untitled'),
             memberNodeIds,
             // Stored as a parsed integer, matching node/edge `color` fields (see
             // serializeProjectDocument's `#${color.toString(16)...}` round trip) -- not the hex

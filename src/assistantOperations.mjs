@@ -327,7 +327,7 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
             if (!/^#[0-9a-f]{6}$/i.test(color)) throw new AssistantProposalError('assistant.proposal.notHexColor', { field: 'color' }, operationIndex);
             const node = {
                 name,
-                type: typeof operation.type === 'string' && operation.type.trim() ? operation.type.trim() : 'Custom node',
+                type: typeof operation.type === 'string' && operation.type.trim() ? operation.type.trim() : t('cards.node.defaultType'),
                 numerics: { substepsPerGlobalStep: 1 },
                 position: [...position],
                 states: [],

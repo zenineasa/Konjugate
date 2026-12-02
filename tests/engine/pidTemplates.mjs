@@ -29,7 +29,7 @@ async function template(id) {
 // The plant is a first-order lag, dx/dt = (u - x) / 1, driven by the controller's output through a relationship.
 async function closedLoop(templateId, constants) {
     const { fragment } = await template(templateId);
-    const placed = remapGraphFragment(fragment, 100, [0, 0, 0], { nameSuffix: '' });
+    const placed = remapGraphFragment(fragment, 100, [0, 0, 0], { keepNames: true });
     const controller = placed.nodes[0];
     const stateId = (symbol) => controller.states.find((state) => state.symbol === symbol).id;
     const plantNodeId = 1;

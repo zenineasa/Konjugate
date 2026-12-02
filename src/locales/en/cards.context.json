@@ -417,5 +417,11 @@
     "formula.tooDeep": "Under an equation or a tuning objective typed in LaTeX: why it cannot be read or run. Text in {code}, {command} or the like is LaTeX, filled in as written.",
     "formula.eulerHint": "Under an equation or a tuning objective typed in LaTeX: why it cannot be read or run. Text in {code}, {command} or the like is LaTeX, filled in as written. After formula.unknown, for a name such as \"ex\" that may be e times x. {product} is its letters joined by formula.times.",
     "formula.times": "Under an equation or a tuning objective typed in LaTeX: why it cannot be read or run. Text in {code}, {command} or the like is LaTeX, filled in as written. Between the letters of a name read as a product, in formula.eulerHint: \"e times x\".",
-    "ratesAndUpdates.ringCut": "Where a ring of Updates that set each other is cut by reading one of them as it was a step before."
+    "ratesAndUpdates.ringCut": "Where a ring of Updates that set each other is cut by reading one of them as it was a step before.",
+    "cards.node.defaultName": "The name a node made with Add › Node starts with, kept in the project as the person's own: a new node is named in the language the app is in, and keeps that name. A pasted copy is named with canvas.paste.copyName.",
+    "cards.node.untitled": "The name a node gets when its name is emptied on its card, or when a project gives a node no name.",
+    "cards.node.defaultType": "The type a node starts with (shown and edited on its card, under its name) when nothing more specific is known: a node made with Add › Node, placed from the library, or added by the assistant.",
+    "cards.edge.defaultName": "The name a relationship made with Add › Relationship starts with, kept in the project as the person's own.",
+    "cards.edgeGroup.untitled": "The name a relationship group gets when its name is emptied on its card, or when a project gives it no name.",
+    "cards.subsystem.untitled": "The name a subsystem gets when a project gives it none."
 }

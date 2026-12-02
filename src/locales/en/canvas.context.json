@@ -54,5 +54,6 @@
     "canvas.clipboard.copied": "In the status bar after Copy.",
     "canvas.clipboard.pasted": "In the status bar after Paste.",
     "canvas.paste.invalid": "In the status bar, when something pasted onto the canvas, or placed from the library, cannot be.",
-    "canvas.nodeMenu.offerAs": "In a node's menu on the canvas, before the buttons In, Out and In and out: how a state is offered as a port. <0></0> is the state's name, filled in by itself."
+    "canvas.nodeMenu.offerAs": "In a node's menu on the canvas, before the buttons In, Out and In and out: how a state is offered as a port. <0></0> is the state's name, filled in by itself.",
+    "canvas.paste.copyName": "The name a pasted node, relationship or component gets: the copied one's name, then a word saying it is a copy. Kept in the project as the person's own."
 }

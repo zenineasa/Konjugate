@@ -4,7 +4,8 @@ import { createHash, createPrivateKey, createPublicKey, randomUUID, sign as cryp
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { strFromU8, strToU8, zipSync } from 'fflate';
-import { inspectEntries, isPrefixOf, matchingPrefix, namespacePrefixPattern, signatureEntryName, signatureFormat, signatureFormatVersion, packageIdPattern, PackageArchiveError, inspectPackageArchive, safeArchivePath, validatePackageManifest } from './packageInspection.mjs';
+import { t } from './i18n.mjs';
+import { inspectEntries, isPrefixOf, matchingPrefix, namespacePrefixPattern, signatureEntryName, signatureFormat, signatureFormatVersion, packageIdPattern, PackageArchiveError, failureReason, inspectPackageArchive, safeArchivePath, validatePackageManifest } from './packageInspection.mjs';
 
 // What this module used to define itself and others import from here, now in packageInspection.mjs (which has no Node in it).
 export {
@@ -15,7 +16,7 @@ export {
 function safeInstallPath(root, packageType, packageId, version) {
     const target = resolve(root, `${packageType}s`, packageId, version);
     const expectedPrefix = `${resolve(root, `${packageType}s`)}${sep}`;
-    if (!target.startsWith(expectedPrefix)) throw new PackageArchiveError('The package install path is unsafe.', 'UNSAFE_PATH');
+    if (!target.startsWith(expectedPrefix)) throw new PackageArchiveError('packages.unsafeInstall', {}, 'UNSAFE_PATH');
     return target;
 }
 
@@ -25,14 +26,14 @@ function safeInstallPath(root, packageType, packageId, version) {
 // and the update check keeps reporting the old one as outdated. Only removed after the new version
 // has been written successfully, so a failed install never leaves the package missing entirely.
 export async function installPackageArchive(archive, { extension, directory, overwrite = false, replaceOtherVersions = true, appVersion = null } = {}) {
-    if (!directory) throw new PackageArchiveError('A package installation directory is required.', 'INVALID_DESTINATION');
+    if (!directory) throw new PackageArchiveError('packages.directoryRequired', {}, 'INVALID_DESTINATION');
     const inspected = inspectPackageArchive(archive, { extension, appVersion });
     const { packageManifest, files } = inspected;
     const target = safeInstallPath(directory, packageManifest.packageType, packageManifest.packageId, packageManifest.version);
     if (!overwrite) {
         try {
             await readFile(join(target, 'package.json'));
-            throw new PackageArchiveError('That package version is already installed.', 'ALREADY_INSTALLED');
+            throw new PackageArchiveError('packages.alreadyInstalled', {}, 'ALREADY_INSTALLED');
         } catch (error) {
             if (error instanceof PackageArchiveError) throw error;
             if (error.code !== 'ENOENT') throw error;
@@ -44,7 +45,7 @@ export async function installPackageArchive(archive, { extension, directory, ove
         await mkdir(temporary, { recursive: true });
         for (const [name, bytes] of Object.entries(files)) {
             const output = resolve(temporary, name);
-            if (!output.startsWith(`${temporary}${sep}`)) throw new PackageArchiveError('The package entry path is unsafe.', 'UNSAFE_PATH');
+            if (!output.startsWith(`${temporary}${sep}`)) throw new PackageArchiveError('packages.entryUnsafe', {}, 'UNSAFE_PATH');
             await mkdir(dirname(output), { recursive: true });
             await writeFile(output, bytes);
         }
@@ -54,7 +55,7 @@ export async function installPackageArchive(archive, { extension, directory, ove
     } catch (error) {
         await rm(temporary, { recursive: true, force: true });
         if (error instanceof PackageArchiveError) throw error;
-        throw new PackageArchiveError(`The package could not be installed: ${error.message}`, 'INSTALL_FAILED');
+        throw new PackageArchiveError('packages.installFailed', { reason: failureReason(error) }, 'INSTALL_FAILED');
     }
     if (replaceOtherVersions) {
         const packageRoot = dirname(target);
@@ -115,7 +116,7 @@ export async function uninstallPackage({ directory, packageType, packageId, vers
     try {
         await readFile(join(target, 'package.json'));
     } catch (error) {
-        if (error.code === 'ENOENT') throw new PackageArchiveError('That package version is not installed.', 'NOT_INSTALLED');
+        if (error.code === 'ENOENT') throw new PackageArchiveError('packages.notInstalled', {}, 'NOT_INSTALLED');
         throw error;
     }
     await rm(target, { recursive: true, force: true });
@@ -127,7 +128,7 @@ export function createPackageArchive({ packageManifest, contributionManifest, fi
     for (const name of Object.keys(files)) {
         const safeName = safeArchivePath(name);
         if (safeName === 'package.json' || safeName === contributionPath) {
-            throw new PackageArchiveError(`The package entry ${safeName} is reserved.`, 'DUPLICATE_ENTRY');
+            throw new PackageArchiveError('packages.reservedEntry', { name: safeName }, 'DUPLICATE_ENTRY');
         }
     }
     const entries = {
@@ -163,9 +164,9 @@ function contentDigest(files) {
 // under -- signing doesn't check the registry itself, only verifying does, so this can be done
 // entirely offline/in CI with no access to the registry.
 export function signPackageArchive(archive, { privateKey, prefix }) {
-    if (typeof prefix !== 'string' || !namespacePrefixPattern.test(prefix)) throw new PackageArchiveError('A signing prefix must be a valid namespace prefix.', 'INVALID_PREFIX');
+    if (typeof prefix !== 'string' || !namespacePrefixPattern.test(prefix)) throw new PackageArchiveError('packages.signingPrefix', {}, 'INVALID_PREFIX');
     const files = inspectEntries(archive);
-    if (files[signatureEntryName]) throw new PackageArchiveError('The package is already signed.', 'ALREADY_SIGNED');
+    if (files[signatureEntryName]) throw new PackageArchiveError('packages.alreadySigned', {}, 'ALREADY_SIGNED');
     const digest = contentDigest(files);
     const keyObject = typeof privateKey === 'string' ? createPrivateKey(privateKey) : privateKey;
     const signature = cryptoSign(null, digest, keyObject);
@@ -191,26 +192,26 @@ export function verifyPackageArchive(archive, { namespaces } = {}) {
     try {
         signatureEntry = JSON.parse(strFromU8(signatureRaw));
     } catch {
-        return { status: 'invalid', reason: 'signature.json is not valid JSON.' };
+        return { status: 'invalid', reason: t('packages.signature.notJson') };
     }
     if (signatureEntry.format !== signatureFormat || signatureEntry.formatVersion !== signatureFormatVersion || signatureEntry.algorithm !== 'ed25519') {
-        return { status: 'invalid', reason: 'The signature format or algorithm is unsupported.' };
+        return { status: 'invalid', reason: t('packages.signature.format') };
     }
     if (typeof signatureEntry.prefix !== 'string' || !isPrefixOf(signatureEntry.prefix, packageId)) {
-        return { status: 'invalid', reason: 'The signature claims a prefix that is not a prefix of this package id.' };
+        return { status: 'invalid', reason: t('packages.signature.prefixClaim') };
     }
     const entry = namespaces?.prefixes?.[signatureEntry.prefix];
-    if (!entry) return { status: 'invalid', reason: `"${signatureEntry.prefix}" is not a reserved prefix.`, prefix: signatureEntry.prefix };
+    if (!entry) return { status: 'invalid', reason: t('packages.signature.notReserved', { prefix: signatureEntry.prefix }), prefix: signatureEntry.prefix };
     const filesWithoutSignature = Object.fromEntries(Object.entries(files).filter(([name]) => name !== signatureEntryName));
     const digest = contentDigest(filesWithoutSignature);
     if (`sha256:${digest.toString('hex')}` !== signatureEntry.digest) {
-        return { status: 'invalid', reason: 'The signed digest does not match the package contents.', prefix: signatureEntry.prefix };
+        return { status: 'invalid', reason: t('packages.signature.digest'), prefix: signatureEntry.prefix };
     }
     let signatureBytes;
     try {
         signatureBytes = Buffer.from(signatureEntry.signature, 'base64');
     } catch {
-        return { status: 'invalid', reason: 'The signature is not valid base64.', prefix: signatureEntry.prefix };
+        return { status: 'invalid', reason: t('packages.signature.base64'), prefix: signatureEntry.prefix };
     }
     const publicKeys = Array.isArray(entry.publicKeys) ? entry.publicKeys : [];
     const verified = publicKeys.some((pem) => {
@@ -222,7 +223,7 @@ export function verifyPackageArchive(archive, { namespaces } = {}) {
     });
     return verified
         ? { status: 'verified', prefix: signatureEntry.prefix, owner: entry.owner }
-        : { status: 'invalid', reason: 'The signature does not verify against any registered key for this prefix.', prefix: signatureEntry.prefix };
+        : { status: 'invalid', reason: t('packages.signature.noKey'), prefix: signatureEntry.prefix };
 }
 
 // ---- Registry (see docs/registry.md) -----------------------------------------------------------
@@ -258,7 +259,7 @@ export const registryVideoUrlPattern = /^https:\/\/(?:www\.youtube\.com\/watch\?
 // see src/registryClient.mjs) can apply the exact same rules loadNamespaceRegistry does, rather
 // than a second, possibly-drifting copy of them.
 export function validateNamespaceEntry(entry, prefix) {
-    const invalid = (message) => { throw new PackageArchiveError(`Registry entry "${prefix}" is invalid: ${message}`, 'INVALID_REGISTRY_ENTRY'); };
+    const invalid = (message) => { throw new PackageArchiveError('packages.registryEntryInvalid', { prefix, reason: message }, 'INVALID_REGISTRY_ENTRY'); };
     if (!entry || entry.format !== namespaceEntryFormat || entry.formatVersion !== namespaceEntryFormatVersion) invalid('unsupported format.');
     if (typeof entry.owner !== 'string' || !entry.owner) invalid('owner is required.');
     if (typeof entry.contact !== 'string' || !entry.contact) invalid('contact is required.');
@@ -336,12 +337,12 @@ export function buildNamespaceRegistry(files) {
     const prefixes = {};
     for (const { name, text } of files) {
         const prefix = basename(name, '.json');
-        if (!namespacePrefixPattern.test(prefix)) throw new PackageArchiveError(`Registry file name "${name}" is not a valid namespace prefix.`, 'INVALID_PREFIX');
+        if (!namespacePrefixPattern.test(prefix)) throw new PackageArchiveError('packages.registryFileName', { name }, 'INVALID_PREFIX');
         let parsed;
         try {
             parsed = JSON.parse(text);
         } catch (error) {
-            throw new PackageArchiveError(`Could not read registry entry "${prefix}": ${error.message}`, 'INVALID_REGISTRY_ENTRY');
+            throw new PackageArchiveError('packages.registryUnreadable', { name: prefix, reason: error.message }, 'INVALID_REGISTRY_ENTRY');
         }
         validateNamespaceEntry(parsed, prefix);
         prefixes[prefix] = parsed;
@@ -355,7 +356,7 @@ export async function loadNamespaceRegistry(directoryPath) {
         try {
             return { name: item.name, text: await readFile(join(directoryPath, item.name), 'utf8') };
         } catch (error) {
-            throw new PackageArchiveError(`Could not read registry entry "${basename(item.name, '.json')}": ${error.message}`, 'INVALID_REGISTRY_ENTRY');
+            throw new PackageArchiveError('packages.registryUnreadable', { name: basename(item.name, '.json'), reason: error.message }, 'INVALID_REGISTRY_ENTRY');
         }
     }));
     return buildNamespaceRegistry(files);

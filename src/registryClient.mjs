@@ -8,6 +8,7 @@
 // way -- with a fake fetchImpl, no real network access, no Electron.
 
 import { unzipSync } from 'fflate';
+import { localizedMessage } from './i18n.mjs';
 import { compareVersions, isNewerPackageVersion, isPrerelease } from './versionCompare.mjs';
 import { buildNamespaceRegistry, installPackageArchive, packageCompatibility, PackageArchiveError, readPackageCompatibilityFacts, registryImagePathPattern, registryScreenshotPathPattern, verifyPackageArchive } from './packageArchive.mjs';
 
@@ -381,7 +382,7 @@ function readReleaseFacts(entry, archiveBytes) {
             if (required && (minimumKonjugateVersion === null || compareVersions(required, minimumKonjugateVersion, { threeParts: true }) === 1)) minimumKonjugateVersion = required;
             if (facts.unsupportedApiVersion !== null && (unsupportedApiVersion === null || facts.unsupportedApiVersion > unsupportedApiVersion)) unsupportedApiVersion = facts.unsupportedApiVersion;
         } catch (error) {
-            if (error instanceof PackageArchiveError) return { invalid: true, reason: error.message };
+            if (error instanceof PackageArchiveError) return { invalid: true, reason: localizedMessage(error) };
             throw error;
         }
     }

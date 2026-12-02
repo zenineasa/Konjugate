@@ -292,3 +292,23 @@ test('why a port cannot be declared or its test signal is not used is said in th
         setLanguage('en');
     }
 });
+
+test('why a package cannot be installed, and the web edition\'s review of it, are said in the person\'s language', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const { PackageArchiveError, validatePackageManifest } = await import('../src/packageInspection.mjs');
+    const german = JSON.parse(await readFile(new URL('../src/locales/de.json', import.meta.url), 'utf8'));
+    let refused;
+    try { validatePackageManifest({ format: 'other' }); } catch (error) { refused = error; }
+    assert.ok(refused instanceof PackageArchiveError);
+    assert.equal(refused.code, 'INVALID_MANIFEST');
+    assert.equal(refused.message, 'The package manifest format is unsupported.');
+    assert.equal(t('packages.review.adds.providers', { count: 2, n: '2' }), 'Adds 2 relationship providers written in Python, for models to use');
+    try {
+        setLanguage('de', german);
+        assert.equal(localizedMessage(refused), 'Das Format des Paketmanifests wird nicht unterstützt.');
+        assert.equal(t('packages.review.adds.providers', { count: 1, n: '1' }), 'Fügt 1 in Python geschriebenen Beziehungs-Provider hinzu, den Modelle verwenden können');
+        assert.equal(t('packages.review.title', { name: 'Tanks', version: '1.2.0' }), 'Tanks 1.2.0 installieren?');
+    } finally {
+        setLanguage('en');
+    }
+});

@@ -14,7 +14,8 @@ import { strFromU8, strToU8 } from 'fflate';
 import { validateComponentTemplate } from './componentTemplate.mjs';
 import { PluginResolutionError, pluginIdPattern, pluginVersionPattern, resolveReferencesInDocument } from './pluginReferences.mjs';
 import { webAddonRefusal, maximumSettingsBytes } from './webAddonBridge.mjs';
-import { inspectPackageArchive, packageCompatibility, PackageArchiveError, packageKey, safeArchivePath, validatePackageManifest } from './packageInspection.mjs';
+import { formatList, t } from './i18n.mjs';
+import { inspectPackageArchive, packageCompatibility, PackageArchiveError, failureReason, packageKey, safeArchivePath, validatePackageManifest } from './packageInspection.mjs';
 
 const packagesRoot = 'packages';
 const statePath = `${packagesRoot}/state.json`;
@@ -34,8 +35,8 @@ export function webPackageRefusal(packageManifest, contributionManifest) {
     const contributions = contributionManifest.contributes ?? [];
     const usable = contributions.some((item) => !isProvider(item) || webProviderRuntimes.includes(item.runtime));
     if (contributions.length && !usable) {
-        const runtimes = [...new Set(contributions.filter(isProvider).map((item) => (item.runtime === 'cpp' ? 'C++' : item.runtime)))].join(' and ');
-        return `This plugin provides relationship providers (${runtimes}), which the web edition cannot run yet. They work in the desktop app.`;
+        const runtimes = formatList([...new Set(contributions.filter(isProvider).map((item) => (item.runtime === 'cpp' ? 'C++' : item.runtime)))]);
+        return t('packages.web.providersOnly', { runtimes });
     }
     return null;
 }
@@ -199,10 +200,10 @@ export function createPackageStore({ storage, appVersion, onAddonRemoved = null 
 
     async function install(archive, extension) {
         const inspected = inspect(archive, extension);
-        if (inspected.refusal) throw new PackageArchiveError(inspected.refusal, 'UNSUPPORTED_IN_WEB');
+        if (inspected.refusal) throw new PackageArchiveError('packages.web.refused', { reason: inspected.refusal }, 'UNSUPPORTED_IN_WEB');
         const { packageManifest, files } = inspected;
         const { packageType, packageId, version } = packageManifest;
-        if (await exists(packageType, packageId, version)) throw new PackageArchiveError('That package version is already installed.', 'ALREADY_INSTALLED');
+        if (await exists(packageType, packageId, version)) throw new PackageArchiveError('packages.alreadyInstalled', {}, 'ALREADY_INSTALLED');
         const target = directoryOf(packageType, packageId, version);
         // A copy that an earlier attempt left half written has no package.json (written last, below) and is cleared first.
         await storage.remove(target);
@@ -213,7 +214,7 @@ export function createPackageStore({ storage, appVersion, onAddonRemoved = null 
         } catch (error) {
             await storage.remove(target);
             if (error instanceof PackageArchiveError) throw error;
-            throw new PackageArchiveError(`The package could not be installed: ${error.message}`, 'INSTALL_FAILED');
+            throw new PackageArchiveError('packages.installFailed', { reason: failureReason(error) }, 'INSTALL_FAILED');
         }
         // Only now, with the new version whole, are the older ones removed, as on the desktop.
         for (const sibling of await storage.list(`${packagesRoot}/${packageType}s/${packageId}`)) {
@@ -249,7 +250,7 @@ export function createPackageStore({ storage, appVersion, onAddonRemoved = null 
                         });
                     } catch (error) {
                         // Listed again and again, so each unreadable folder is warned about once, not on every listing.
-                        const warning = `Skipping installed package ${idEntry.name}/${versionEntry.name}: ${error.message}`;
+                        const warning = `Skipping installed package ${idEntry.name}/${versionEntry.name}: ${error.message}`; // i18n-ignore: to the console, for a developer
                         if (!skippedPackageWarnings.has(warning)) {
                             skippedPackageWarnings.add(warning);
                             console.warn(warning);
@@ -262,7 +263,7 @@ export function createPackageStore({ storage, appVersion, onAddonRemoved = null 
     }
 
     async function uninstall(packageType, packageId, version) {
-        if (!await exists(packageType, packageId, version)) throw new PackageArchiveError('That package version is not installed.', 'NOT_INSTALLED');
+        if (!await exists(packageType, packageId, version)) throw new PackageArchiveError('packages.notInstalled', {}, 'NOT_INSTALLED');
         await storage.remove(directoryOf(packageType, packageId, version));
         // An add-on's settings are kept across updates and go with its last installed version, as on the desktop.
         if (packageType === 'addon' && !(await storage.list(`${packagesRoot}/addons/${packageId}`)).length) {
@@ -290,7 +291,7 @@ export function createPackageStore({ storage, appVersion, onAddonRemoved = null 
     async function setAddonSettings(addonId, settings) {
         if (settings === null || settings === undefined) return storage.remove(settingsPath(addonId));
         const text = JSON.stringify({ version: 1, settings });
-        if (text.length > maximumSettingsBytes) throw new PackageArchiveError(`An add-on's settings may be at most ${maximumSettingsBytes / 1024} KB.`, 'SETTINGS_TOO_LARGE');
+        if (text.length > maximumSettingsBytes) throw new PackageArchiveError('packages.settingsTooLarge', { size: String(maximumSettingsBytes / 1024) }, 'SETTINGS_TOO_LARGE');
         return storage.write(settingsPath(addonId), strToU8(text));
     }
 
@@ -314,8 +315,8 @@ export function createPackageStore({ storage, appVersion, onAddonRemoved = null 
             for (const contribution of (entry.manifest.contributes ?? []).filter((item) => item.kind === 'component')) {
                 try {
                     const template = validateComponentTemplate(json(await readFile(entry, contribution.entry)));
-                    if (template.id !== contribution.componentId) throw new Error(`Component ID mismatch: ${contribution.componentId}.`);
-                    if (taken.has(template.id)) throw new Error(`Duplicate template ID: ${template.id}.`);
+                    if (template.id !== contribution.componentId) throw new Error(`Component ID mismatch: ${contribution.componentId}.`); // i18n-ignore: caught below, to the console
+                    if (taken.has(template.id)) throw new Error(`Duplicate template ID: ${template.id}.`); // i18n-ignore: caught below, to the console
                     taken.add(template.id);
                     found.push({ ...template, source: 'plugin', pluginId: entry.packageId, pluginVersion: entry.version });
                 } catch (error) {

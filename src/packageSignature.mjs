@@ -10,6 +10,7 @@
 // claimed either way).
 
 import { strFromU8 } from 'fflate';
+import { t } from './i18n.mjs';
 import { inspectPackageArchive, isPrefixOf, matchingPrefix, signatureEntryName, signatureFormat, signatureFormatVersion } from './packageInspection.mjs';
 
 const hex = (bytes) => [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -43,27 +44,27 @@ export async function verifyPackageArchiveAsync(archive, { namespaces, subtle = 
     try {
         signatureEntry = JSON.parse(strFromU8(signatureRaw));
     } catch {
-        return { status: 'invalid', reason: 'signature.json is not valid JSON.' };
+        return { status: 'invalid', reason: t('packages.signature.notJson') };
     }
     if (signatureEntry.format !== signatureFormat || signatureEntry.formatVersion !== signatureFormatVersion || signatureEntry.algorithm !== 'ed25519') {
-        return { status: 'invalid', reason: 'The signature format or algorithm is unsupported.' };
+        return { status: 'invalid', reason: t('packages.signature.format') };
     }
     if (typeof signatureEntry.prefix !== 'string' || !isPrefixOf(signatureEntry.prefix, packageId)) {
-        return { status: 'invalid', reason: 'The signature claims a prefix that is not a prefix of this package id.' };
+        return { status: 'invalid', reason: t('packages.signature.prefixClaim') };
     }
     const entry = namespaces?.prefixes?.[signatureEntry.prefix];
-    if (!entry) return { status: 'invalid', reason: `"${signatureEntry.prefix}" is not a reserved prefix.`, prefix: signatureEntry.prefix };
-    if (!subtle || !await ed25519Supported(subtle)) return { status: 'unverifiable', reason: 'This browser cannot check Ed25519 signatures.', prefix: signatureEntry.prefix };
+    if (!entry) return { status: 'invalid', reason: t('packages.signature.notReserved', { prefix: signatureEntry.prefix }), prefix: signatureEntry.prefix };
+    if (!subtle || !await ed25519Supported(subtle)) return { status: 'unverifiable', reason: t('packages.signature.browserCannotCheck'), prefix: signatureEntry.prefix };
     const filesWithoutSignature = Object.fromEntries(Object.entries(files).filter(([name]) => name !== signatureEntryName));
     const digest = await contentDigest(filesWithoutSignature, subtle);
     if (`sha256:${hex(digest)}` !== signatureEntry.digest) {
-        return { status: 'invalid', reason: 'The signed digest does not match the package contents.', prefix: signatureEntry.prefix };
+        return { status: 'invalid', reason: t('packages.signature.digest'), prefix: signatureEntry.prefix };
     }
     let signatureBytes;
     try {
         signatureBytes = Uint8Array.from(atob(signatureEntry.signature), (character) => character.charCodeAt(0));
     } catch {
-        return { status: 'invalid', reason: 'The signature is not valid base64.', prefix: signatureEntry.prefix };
+        return { status: 'invalid', reason: t('packages.signature.base64'), prefix: signatureEntry.prefix };
     }
     for (const pem of Array.isArray(entry.publicKeys) ? entry.publicKeys : []) {
         try {
@@ -73,5 +74,5 @@ export async function verifyPackageArchiveAsync(archive, { namespaces, subtle = 
             // A key that cannot be read is not a key that verifies.
         }
     }
-    return { status: 'invalid', reason: 'The signature does not verify against any registered key for this prefix.', prefix: signatureEntry.prefix };
+    return { status: 'invalid', reason: t('packages.signature.noKey'), prefix: signatureEntry.prefix };
 }

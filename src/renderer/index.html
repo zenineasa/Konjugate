@@ -95,17 +95,17 @@
 
     <dialog id="exportCodeDialog" class="passwordDialog">
         <form method="dialog">
-            <span class="contextKicker">Export</span>
-            <strong id="exportCodeTitle">Export simulation code</strong>
-            <p id="exportCodeDescription">Generate a standalone program that reproduces one run of this model, with no
+            <span class="contextKicker" data-i18n="dialogs.exportCode.export">Export</span>
+            <strong id="exportCodeTitle" data-i18n="dialogs.exportCode.exportCodeTitle">Export simulation code</strong>
+            <p id="exportCodeDescription" data-i18n="dialogs.exportCode.exportCodeDescription">Generate a standalone program that reproduces one run of this model, with no
                 runtime dependency on Konjugate itself.</p>
-            <label><span>Format</span><select id="exportCodeFormat"><option value="source">Standalone program</option><option value="fmu">FMU (FMI 2.0 Co-Simulation)</option><option value="fmu3">FMU (FMI 3.0 Co-Simulation)</option></select></label>
+            <label><span data-i18n="dialogs.exportCode.format">Format</span><select id="exportCodeFormat"><option value="source" data-i18n="dialogs.exportCode.standaloneProgram">Standalone program</option><option value="fmu" data-i18n="dialogs.exportCode.fmuFmi20">FMU (FMI 2.0 Co-Simulation)</option><option value="fmu3" data-i18n="dialogs.exportCode.fmuFmi30">FMU (FMI 3.0 Co-Simulation)</option></select></label>
             <!-- What a host gets from the FMU (docs/proposals/fmuImportWorkflow.md, stage 7). -->
             <ul id="exportFmuSummary" class="exportFmuSummary" hidden></ul>
-            <label id="exportCodeLanguageField"><span>Language</span><select id="exportCodeLanguage"><option value="cpp">C++</option><option id="exportCodeLanguagePython" value="python">Python</option></select></label>
-            <label><span>Execution</span><select id="exportCodeParallelism"><option value="serial">Serial</option><option id="exportCodeParallelismOpenmp" value="openmp">OpenMP</option><option id="exportCodeParallelismStdThread" value="stdThread">std::thread</option><option id="exportCodeParallelismMpi" value="mpi">MPI</option></select></label>
+            <label id="exportCodeLanguageField"><span data-i18n="dialogs.exportCode.language">Language</span><select id="exportCodeLanguage"><option value="cpp">C++</option><option id="exportCodeLanguagePython" value="python" data-i18n="dialogs.exportCode.exportCodeLanguagePython">Python</option></select></label>
+            <label><span data-i18n="dialogs.exportCode.execution">Execution</span><select id="exportCodeParallelism"><option value="serial" data-i18n="dialogs.exportCode.serial">Serial</option><option id="exportCodeParallelismOpenmp" value="openmp" data-i18n="dialogs.exportCode.exportCodeParallelismOpenmp">OpenMP</option><option id="exportCodeParallelismStdThread" value="stdThread" data-i18n="dialogs.exportCode.exportCodeParallelismStdThread">std::thread</option><option id="exportCodeParallelismMpi" value="mpi" data-i18n="dialogs.exportCode.exportCodeParallelismMpi">MPI</option></select></label>
             <div class="passwordError" id="exportCodeError" role="alert"></div>
-            <footer><button id="mergeFmuButton" class="footerLeftButton" type="button" hidden>Merge platform FMUs…</button><button id="exportCodeCancel" type="button">Cancel</button><button id="exportCodeSubmit" class="doneButton" type="submit">Export…</button></footer>
+            <footer><button id="mergeFmuButton" class="footerLeftButton" type="button" hidden data-i18n="dialogs.exportCode.mergeFmuButton">Merge platform FMUs…</button><button id="exportCodeCancel" type="button" data-i18n="common.cancel">Cancel</button><button id="exportCodeSubmit" class="doneButton" type="submit" data-i18n="dialogs.exportCode.exportCodeSubmit">Export…</button></footer>
         </form>
     </dialog>
 
@@ -119,104 +119,104 @@
 
     <dialog id="scheduleDialog" class="passwordDialog scheduleDialog">
         <form method="dialog">
-            <span class="contextKicker" id="scheduleDialogKicker">Shared parameter</span>
-            <strong id="scheduleDialogTitle">Schedule</strong>
-            <p id="scheduleDialogText">Its value follows these samples over simulation time, in every run, in place of a constant. One sample per line: the time, then the value, with a comma, tab or space between them, so two columns pasted from a spreadsheet work as they are.</p>
-            <label><span>Between samples</span><select id="scheduleInterpolation"><option value="linear">Linearly interpolated</option><option value="hold">Each value held until the next sample</option></select></label>
-            <label><span>Samples (time, value)</span><textarea id="scheduleSamples" rows="10" spellcheck="false"></textarea></label>
+            <span class="contextKicker" id="scheduleDialogKicker" data-i18n="dialogs.schedule.scheduleDialogKicker">Shared parameter</span>
+            <strong id="scheduleDialogTitle" data-i18n="dialogs.schedule.scheduleDialogTitle">Schedule</strong>
+            <p id="scheduleDialogText" data-i18n="dialogs.schedule.scheduleDialogText">Its value follows these samples over simulation time, in every run, in place of a constant. One sample per line: the time, then the value, with a comma, tab or space between them, so two columns pasted from a spreadsheet work as they are.</p>
+            <label><span data-i18n="dialogs.schedule.betweenSamples">Between samples</span><select id="scheduleInterpolation"><option value="linear" data-i18n="dialogs.schedule.linearlyInterpolated">Linearly interpolated</option><option value="hold" data-i18n="dialogs.schedule.eachValueHeldUntil">Each value held until the next sample</option></select></label>
+            <label><span data-i18n="dialogs.schedule.samplesTimeValue">Samples (time, value)</span><textarea id="scheduleSamples" rows="10" spellcheck="false"></textarea></label>
             <p id="scheduleSummary" class="builderHint" role="status"></p>
             <div class="passwordError" id="scheduleError" role="alert"></div>
-            <footer><button id="scheduleRemove" class="footerLeftButton" type="button">Remove the schedule</button><button id="scheduleCancel" type="button">Cancel</button><button id="scheduleSave" class="doneButton" type="submit" title="Save (Ctrl+Enter, ⌘Return on a Mac)">Save</button></footer>
+            <footer><button id="scheduleRemove" class="footerLeftButton" type="button" data-i18n="dialogs.schedule.scheduleRemove">Remove the schedule</button><button id="scheduleCancel" type="button" data-i18n="common.cancel">Cancel</button><button id="scheduleSave" class="doneButton" type="submit" title="Save (Ctrl+Enter, ⌘Return on a Mac)" data-i18n="common.save" data-i18n-attr="title:dialogs.schedule.scheduleSaveTitle">Save</button></footer>
         </form>
     </dialog>
     <dialog id="passwordDialog" class="passwordDialog">
         <form method="dialog">
-            <span class="contextKicker">Protected project</span>
-            <strong id="passwordDialogTitle">Enter password</strong>
-            <p id="passwordDialogHint">Enter the password used to protect this project.</p>
-            <label><span>Password</span><input id="projectPassword" type="password" autocomplete="current-password" required></label>
-            <label id="confirmPasswordField"><span>Confirm password</span><input id="confirmProjectPassword" type="password" autocomplete="new-password"></label>
+            <span class="contextKicker" data-i18n="dialogs.password.protectedProject">Protected project</span>
+            <strong id="passwordDialogTitle" data-i18n="dialogs.password.passwordDialogTitle">Enter password</strong>
+            <p id="passwordDialogHint" data-i18n="dialogs.password.passwordDialogHint">Enter the password used to protect this project.</p>
+            <label><span data-i18n="dialogs.password.password">Password</span><input id="projectPassword" type="password" autocomplete="current-password" required></label>
+            <label id="confirmPasswordField"><span data-i18n="dialogs.password.confirmPassword">Confirm password</span><input id="confirmProjectPassword" type="password" autocomplete="new-password"></label>
             <div class="passwordError" id="passwordError" role="alert"></div>
             <footer>
-                <button id="passwordCancel" type="button">Cancel</button>
-                <button id="passwordSubmit" class="doneButton" type="submit" disabled>Continue</button>
+                <button id="passwordCancel" type="button" data-i18n="common.cancel">Cancel</button>
+                <button id="passwordSubmit" class="doneButton" type="submit" disabled data-i18n="dialogs.password.passwordSubmit">Continue</button>
             </footer>
         </form>
     </dialog>
 
     <dialog id="saveContentDialog" class="passwordDialog">
         <form method="dialog">
-            <span class="contextKicker">Save project</span>
-            <strong>Choose saved content</strong>
-            <p>This project has simulation results. Choose whether this copy should include them.</p>
-            <label class="saveContentOption"><input name="saveContent" type="radio" value="model"><span><b>Model only</b><small>Save the editable model without simulation data.</small></span></label>
-            <label class="saveContentOption"><input name="saveContent" type="radio" value="modelAndResults" checked><span><b>Model and results</b><small>Include the current playback data and restart checkpoint.</small></span></label>
-            <footer><button id="saveContentCancel" type="button">Cancel</button><button id="saveContentContinue" class="doneButton" type="submit">Continue</button></footer>
+            <span class="contextKicker" data-i18n="dialogs.saveContent.saveProject">Save project</span>
+            <strong data-i18n="dialogs.saveContent.chooseSavedContent">Choose saved content</strong>
+            <p data-i18n="dialogs.saveContent.thisProjectHasSimulation">This project has simulation results. Choose whether this copy should include them.</p>
+            <label class="saveContentOption"><input name="saveContent" type="radio" value="model"><span><b data-i18n="dialogs.saveContent.modelOnly">Model only</b><small data-i18n="dialogs.saveContent.saveTheEditableModel">Save the editable model without simulation data.</small></span></label>
+            <label class="saveContentOption"><input name="saveContent" type="radio" value="modelAndResults" checked><span><b data-i18n="dialogs.saveContent.modelAndResults">Model and results</b><small data-i18n="dialogs.saveContent.includeTheCurrentPlayback">Include the current playback data and restart checkpoint.</small></span></label>
+            <footer><button id="saveContentCancel" type="button" data-i18n="common.cancel">Cancel</button><button id="saveContentContinue" class="doneButton" type="submit" data-i18n="dialogs.saveContent.saveContentContinue">Continue</button></footer>
         </form>
     </dialog>
 
     <!-- The ownership fields (docs/proposals/modelOwnership.md), copied into each dialog that edits them: Project properties, the defaults for new
          projects, and the save-time override. Fields are found by name inside their dialog, so the same markup can be used three times. -->
     <template id="ownershipFields">
-        <label><span>Title</span><input name="title" autocomplete="off" maxlength="500" placeholder="Optional: a name for the whole project"></label>
-        <label><span>Description</span><textarea name="description" rows="3" maxlength="4000" placeholder="Optional: what this model represents"></textarea></label>
-        <label><span>Owner</span><input name="owner" autocomplete="off" maxlength="500" placeholder="A person or organisation"></label>
-        <label><span>Copyright notice</span><input name="copyright" autocomplete="off" maxlength="500" placeholder="Copyright © {year} Your name"></label>
-        <label><span>License</span><select name="license"></select></label>
-        <label data-license="custom" hidden><span>License terms</span><textarea name="licenseText" rows="2" maxlength="4000" placeholder="The terms, in your own words"></textarea></label>
-        <label data-license="custom" hidden><span>License address</span><input name="licenseUrl" autocomplete="off" maxlength="500" placeholder="https://"></label>
-        <label><span>Contact</span><input name="contact" autocomplete="off" maxlength="500" placeholder="An email address or web address"></label>
-        <label class="runModeSwitch ownershipConfidential"><span><b>Confidential</b><small>Asks before this model is used with a hosted AI assistant. It does not stop anyone from copying the file; encrypting does.</small></span><input name="confidential" type="checkbox"></label>
-        <label><span>Based on</span><input name="derivedFrom" autocomplete="off" maxlength="4000" placeholder="Optional: the work this one comes from, and its license"></label>
-        <label><span>Revision</span><input name="revision" autocomplete="off" maxlength="60" placeholder="Optional: for example 2.1"></label>
-        <label><span>Notice shown on an encrypted file</span><input name="publicNotice" autocomplete="off" maxlength="300" placeholder="Optional: for example Contact models@example.com for the password"></label>
+        <label><span data-i18n="dialogs.ownership.title">Title</span><input name="title" autocomplete="off" maxlength="500" placeholder="Optional: a name for the whole project" data-i18n-attr="placeholder:dialogs.ownership.optionalANameFor"></label>
+        <label><span data-i18n="dialogs.ownership.description">Description</span><textarea name="description" rows="3" maxlength="4000" placeholder="Optional: what this model represents" data-i18n-attr="placeholder:dialogs.ownership.optionalWhatThisModel"></textarea></label>
+        <label><span data-i18n="dialogs.ownership.owner">Owner</span><input name="owner" autocomplete="off" maxlength="500" placeholder="A person or organisation" data-i18n-attr="placeholder:dialogs.ownership.aPersonOrOrganisation"></label>
+        <label><span data-i18n="dialogs.ownership.copyrightNotice">Copyright notice</span><input name="copyright" autocomplete="off" maxlength="500" placeholder="Copyright © {year} Your name" data-i18n-attr="placeholder:dialogs.ownership.copyrightYearYourName"></label>
+        <label><span data-i18n="dialogs.ownership.license">License</span><select name="license"></select></label>
+        <label data-license="custom" hidden><span data-i18n="dialogs.ownership.licenseTerms">License terms</span><textarea name="licenseText" rows="2" maxlength="4000" placeholder="The terms, in your own words" data-i18n-attr="placeholder:dialogs.ownership.theTermsInYour"></textarea></label>
+        <label data-license="custom" hidden><span data-i18n="dialogs.ownership.licenseAddress">License address</span><input name="licenseUrl" autocomplete="off" maxlength="500" placeholder="https://" data-i18n-attr="placeholder:dialogs.ownership.https"></label>
+        <label><span data-i18n="dialogs.ownership.contact">Contact</span><input name="contact" autocomplete="off" maxlength="500" placeholder="An email address or web address" data-i18n-attr="placeholder:dialogs.ownership.anEmailAddressOr"></label>
+        <label class="runModeSwitch ownershipConfidential"><span><b data-i18n="dialogs.ownership.confidential">Confidential</b><small data-i18n="dialogs.ownership.asksBeforeThisModel">Asks before this model is used with a hosted AI assistant. It does not stop anyone from copying the file; encrypting does.</small></span><input name="confidential" type="checkbox"></label>
+        <label><span data-i18n="dialogs.ownership.basedOn">Based on</span><input name="derivedFrom" autocomplete="off" maxlength="4000" placeholder="Optional: the work this one comes from, and its license" data-i18n-attr="placeholder:dialogs.ownership.optionalTheWorkThis"></label>
+        <label><span data-i18n="dialogs.ownership.revision">Revision</span><input name="revision" autocomplete="off" maxlength="60" placeholder="Optional: for example 2.1" data-i18n-attr="placeholder:dialogs.ownership.optionalForExample2"></label>
+        <label><span data-i18n="dialogs.ownership.noticeShownOnAn">Notice shown on an encrypted file</span><input name="publicNotice" autocomplete="off" maxlength="300" placeholder="Optional: for example Contact models@example.com for the password" data-i18n-attr="placeholder:dialogs.ownership.optionalForExampleContact"></label>
     </template>
 
     <dialog id="ownershipDialog" class="passwordDialog ownershipDialog" aria-labelledby="ownershipTitle">
         <form method="dialog">
-            <span class="contextKicker">Project properties</span>
-            <strong id="ownershipTitle">Owner, copyright and license</strong>
-            <p>Saved inside this project file. It is a notice for people who receive the file, not a lock: anyone with the file can change it. To keep a model private, save it encrypted.</p>
-            <p id="ownershipSomeoneElses" class="assistantConfigurationStatus warning" hidden>This project names a different owner from your defaults. Saving keeps what it says.</p>
+            <span class="contextKicker" data-i18n="dialogs.ownership.projectProperties">Project properties</span>
+            <strong id="ownershipTitle" data-i18n="dialogs.ownership.ownershipTitle">Owner, copyright and license</strong>
+            <p data-i18n="dialogs.ownership.savedInsideThisProject">Saved inside this project file. It is a notice for people who receive the file, not a lock: anyone with the file can change it. To keep a model private, save it encrypted.</p>
+            <p id="ownershipSomeoneElses" class="assistantConfigurationStatus warning" hidden data-i18n="dialogs.ownership.ownershipSomeoneElses">This project names a different owner from your defaults. Saving keeps what it says.</p>
             <div id="ownershipFieldsHost"></div>
             <p id="ownershipSaveTimes" class="ownershipSaveTimes"></p>
             <div class="passwordError" id="ownershipError" role="alert"></div>
-            <footer><button id="ownershipDefaultsOpen" class="footerLeftButton" type="button">Defaults for new projects…</button><button id="ownershipMakeMine" type="button" hidden>Make this my own</button><button id="ownershipCancel" type="button">Cancel</button><button id="ownershipSave" class="doneButton" type="submit">Done</button></footer>
+            <footer><button id="ownershipDefaultsOpen" class="footerLeftButton" type="button" data-i18n="dialogs.ownership.ownershipDefaultsOpen">Defaults for new projects…</button><button id="ownershipMakeMine" type="button" hidden data-i18n="dialogs.ownership.ownershipMakeMine">Make this my own</button><button id="ownershipCancel" type="button" data-i18n="common.cancel">Cancel</button><button id="ownershipSave" class="doneButton" type="submit" data-i18n="common.done">Done</button></footer>
         </form>
     </dialog>
 
     <dialog id="saveOwnershipDialog" class="passwordDialog ownershipDialog" aria-labelledby="saveOwnershipTitle">
         <form method="dialog">
-            <span class="contextKicker">Save a copy</span>
-            <strong id="saveOwnershipTitle">Details for this copy</strong>
-            <p>Changes here apply to the saved file only, not to the open project.</p>
-            <label class="saveContentOption"><input id="saveOwnershipStrip" type="checkbox"><span><b>Strip ownership details from this copy</b><small>Leaves out the owner, copyright, license, contact and save times.</small></span></label>
+            <span class="contextKicker" data-i18n="dialogs.saveOwnership.saveACopy">Save a copy</span>
+            <strong id="saveOwnershipTitle" data-i18n="dialogs.saveOwnership.saveOwnershipTitle">Details for this copy</strong>
+            <p data-i18n="dialogs.saveOwnership.changesHereApplyTo">Changes here apply to the saved file only, not to the open project.</p>
+            <label class="saveContentOption"><input id="saveOwnershipStrip" type="checkbox"><span><b data-i18n="dialogs.saveOwnership.stripOwnershipDetailsFrom">Strip ownership details from this copy</b><small data-i18n="dialogs.saveOwnership.leavesOutTheOwner">Leaves out the owner, copyright, license, contact and save times.</small></span></label>
             <div id="saveOwnershipFieldsHost"></div>
-            <p id="saveOwnershipEncryptionNote" class="assistantConfigurationStatus warning" hidden>This copy is marked as reserved or confidential but is not encrypted. These details are only a notice; encrypting the file is what keeps it private.</p>
-            <footer><button id="saveOwnershipCancel" type="button">Cancel</button><button id="saveOwnershipContinue" class="doneButton" type="submit">Save</button></footer>
+            <p id="saveOwnershipEncryptionNote" class="assistantConfigurationStatus warning" hidden data-i18n="dialogs.saveOwnership.saveOwnershipEncryptionNote">This copy is marked as reserved or confidential but is not encrypted. These details are only a notice; encrypting the file is what keeps it private.</p>
+            <footer><button id="saveOwnershipCancel" type="button" data-i18n="common.cancel">Cancel</button><button id="saveOwnershipContinue" class="doneButton" type="submit" data-i18n="common.save">Save</button></footer>
         </form>
     </dialog>
 
     <dialog id="closeResultsDialog" class="passwordDialog">
         <form method="dialog">
-            <span class="contextKicker">Simulation results</span>
-            <strong>Close and remove results?</strong>
-            <p id="closeResultsMessage">If you want to load these results again later, save the project with simulation results before closing. Once the results panel is closed, the results will be removed from this session and cannot be reopened unless they were saved.</p>
-            <footer><button id="closeResultsCancel" type="button">Cancel</button><button id="keepCloseResults" type="button" title="Close them, and keep them in this window to compare with an exported FMU's run">Keep them to compare</button><button id="confirmCloseResults" class="doneButton" type="submit">Close and remove results</button></footer>
+            <span class="contextKicker" data-i18n="dialogs.closeResults.simulationResults">Simulation results</span>
+            <strong data-i18n="dialogs.closeResults.closeAndRemoveResults">Close and remove results?</strong>
+            <p id="closeResultsMessage" data-i18n="dialogs.closeResults.closeResultsMessage">If you want to load these results again later, save the project with simulation results before closing. Once the results panel is closed, the results will be removed from this session and cannot be reopened unless they were saved.</p>
+            <footer><button id="closeResultsCancel" type="button" data-i18n="common.cancel">Cancel</button><button id="keepCloseResults" type="button" title="Close them, and keep them in this window to compare with an exported FMU's run" data-i18n="dialogs.closeResults.keepCloseResults" data-i18n-attr="title:dialogs.closeResults.keepCloseResultsTitle">Keep them to compare</button><button id="confirmCloseResults" class="doneButton" type="submit" data-i18n="dialogs.closeResults.confirmCloseResults">Close and remove results</button></footer>
         </form>
     </dialog>
 
     <!-- Replace with its FMU (docs/proposals/rootPorts.md, decision 10): a component instance replaced by an FMU whose ports have its names. -->
     <dialog id="replaceFmuDialog" class="passwordDialog replaceFmuDialog">
         <form method="dialog">
-            <span class="contextKicker">Replace with its FMU</span>
-            <strong id="replaceFmuTitle">Replace with its FMU</strong>
-            <p class="builderHint">Choose an FMU exported from this component, or any FMU whose inputs and outputs have its ports' names. Each connection moves to the FMU's terminal of the same name and its exposed parameters' values go to the FMU's parameters of the same name; one undo brings the instance back.</p>
+            <span class="contextKicker" data-i18n="dialogs.replaceFmu.replaceWithItsFmu">Replace with its FMU</span>
+            <strong id="replaceFmuTitle" data-i18n="dialogs.replaceFmu.replaceFmuTitle">Replace with its FMU</strong>
+            <p class="builderHint" data-i18n="dialogs.replaceFmu.chooseAnFmuExported">Choose an FMU exported from this component, or any FMU whose inputs and outputs have its ports' names. Each connection moves to the FMU's terminal of the same name and its exposed parameters' values go to the FMU's parameters of the same name; one undo brings the instance back.</p>
             <div id="replaceFmuLibrary" hidden>
-                <span class="contextKicker">In your library, matching its ports</span>
+                <span class="contextKicker" data-i18n="dialogs.replaceFmu.inYourLibraryMatching">In your library, matching its ports</span>
                 <div id="replaceFmuLibraryList" class="replaceFmuLibraryList"></div>
             </div>
-            <p><button id="replaceFmuChooseFile" type="button">Choose an FMU file…</button></p>
+            <p><button id="replaceFmuChooseFile" type="button" data-i18n="dialogs.replaceFmu.replaceFmuChooseFile">Choose an FMU file…</button></p>
             <div id="replaceFmuMatch" hidden>
                 <strong id="replaceFmuChosen"></strong>
                 <ul id="replaceFmuRows" class="replaceFmuRows"></ul>
@@ -225,169 +225,169 @@
                 <p id="replaceFmuCompare" class="builderHint"></p>
             </div>
             <p id="replaceFmuError" class="builderHint" role="alert"></p>
-            <footer><button id="replaceFmuCancel" type="button">Cancel</button><button id="replaceFmuConfirm" class="doneButton" type="submit" disabled>Replace</button></footer>
+            <footer><button id="replaceFmuCancel" type="button" data-i18n="common.cancel">Cancel</button><button id="replaceFmuConfirm" class="doneButton" type="submit" disabled data-i18n="dialogs.replaceFmu.replaceFmuConfirm">Replace</button></footer>
         </form>
     </dialog>
 
     <dialog id="componentPlaceDialog" class="passwordDialog componentPlaceDialog">
         <form method="dialog">
-            <span class="contextKicker" id="componentPlaceKicker">Place a component</span>
-            <strong id="componentPlaceName">Component</strong>
+            <span class="contextKicker" id="componentPlaceKicker" data-i18n="dialogs.componentPlace.componentPlaceKicker">Place a component</span>
+            <strong id="componentPlaceName" data-i18n="dialogs.componentPlace.componentPlaceName">Component</strong>
             <p id="componentPlaceDescription"></p>
             <p id="componentPlaceSource" class="builderHint"></p>
-            <label class="editorField" id="componentPlaceSubsystemField" hidden><span>Subsystem to place</span><select id="componentPlaceSubsystem"></select></label>
+            <label class="editorField" id="componentPlaceSubsystemField" hidden><span data-i18n="dialogs.componentPlace.subsystemToPlace">Subsystem to place</span><select id="componentPlaceSubsystem"></select></label>
             <div class="componentPlaceLists">
-                <div><h3>Ports</h3><ul id="componentPlacePorts" class="subsystemPortList" data-empty="No ports declared."></ul></div>
-                <div><h3>Parameters</h3><ul id="componentPlaceParameters" class="subsystemPortList" data-empty="No parameters exposed."></ul></div>
+                <div><h3 data-i18n="dialogs.componentPlace.ports">Ports</h3><ul id="componentPlacePorts" class="subsystemPortList" data-empty="No ports declared."></ul></div>
+                <div><h3 data-i18n="dialogs.componentPlace.parameters">Parameters</h3><ul id="componentPlaceParameters" class="subsystemPortList" data-empty="No parameters exposed."></ul></div>
             </div>
-            <label class="editorField checkboxField" id="componentPlaceCopyField"><input id="componentPlaceCopy" type="checkbox"><span>Place as a copy (not linked to the file)</span></label>
+            <label class="editorField checkboxField" id="componentPlaceCopyField"><input id="componentPlaceCopy" type="checkbox"><span data-i18n="dialogs.componentPlace.placeAsACopy">Place as a copy (not linked to the file)</span></label>
             <p id="componentPlaceError" class="builderHint" role="alert"></p>
-            <footer><button id="componentPlaceCancel" type="button">Cancel</button><button id="componentPlaceConfirm" class="doneButton" type="submit">Place</button></footer>
+            <footer><button id="componentPlaceCancel" type="button" data-i18n="common.cancel">Cancel</button><button id="componentPlaceConfirm" class="doneButton" type="submit" data-i18n="dialogs.componentPlace.componentPlaceConfirm">Place</button></footer>
         </form>
     </dialog>
 
     <dialog id="subsystemDialog" class="passwordDialog">
         <form method="dialog">
-            <span class="contextKicker">Selected nodes</span>
-            <strong>Create subsystem</strong>
-            <p>The selected graph will become a navigable subsystem. Relationships crossing its boundary stay as they are; inside the subsystem each one ends at a terminal naming the node outside.</p>
-            <label><span>Name</span><input id="subsystemName" autocomplete="off" required maxlength="120"></label>
-            <footer><button id="subsystemCancel" type="button">Cancel</button><button id="subsystemCreate" class="doneButton" type="submit">Create subsystem</button></footer>
+            <span class="contextKicker" data-i18n="dialogs.subsystem.selectedNodes">Selected nodes</span>
+            <strong data-i18n="dialogs.subsystem.createSubsystem">Create subsystem</strong>
+            <p data-i18n="dialogs.subsystem.theSelectedGraphWill">The selected graph will become a navigable subsystem. Relationships crossing its boundary stay as they are; inside the subsystem each one ends at a terminal naming the node outside.</p>
+            <label><span data-i18n="common.name">Name</span><input id="subsystemName" autocomplete="off" required maxlength="120"></label>
+            <footer><button id="subsystemCancel" type="button" data-i18n="common.cancel">Cancel</button><button id="subsystemCreate" class="doneButton" type="submit" data-i18n="dialogs.subsystem.subsystemCreate">Create subsystem</button></footer>
         </form>
     </dialog>
 
     <dialog id="rootPortDialog" class="passwordDialog">
         <form method="dialog">
-            <span class="contextKicker">Add to model</span>
-            <strong id="rootPortDialogTitle">Input port</strong>
-            <p id="rootPortDialogHint">A signal this model takes from outside. Placed in another model, it is what gets connected; run here on its own, nothing is connected to it and it stays at its start value.</p>
-            <label><span>Name</span><input id="rootPortName" autocomplete="off" required placeholder="setpoint"></label>
+            <span class="contextKicker" data-i18n="dialogs.rootPort.addToModel">Add to model</span>
+            <strong id="rootPortDialogTitle" data-i18n="dialogs.rootPort.rootPortDialogTitle">Input port</strong>
+            <p id="rootPortDialogHint" data-i18n="dialogs.rootPort.rootPortDialogHint">A signal this model takes from outside. Placed in another model, it is what gets connected; run here on its own, nothing is connected to it and it stays at its start value.</p>
+            <label><span data-i18n="common.name">Name</span><input id="rootPortName" autocomplete="off" required placeholder="setpoint" data-i18n-attr="placeholder:dialogs.rootPort.rootPortName"></label>
             <small id="rootPortNameNote" class="rootPortNameNote" role="status" hidden></small>
-            <label><span>Unit</span><input id="rootPortUnit" autocomplete="off" maxlength="40" placeholder="°C, or leave empty"></label>
-            <footer><button id="rootPortCancel" type="button">Cancel</button><button id="rootPortCreate" class="doneButton" type="submit">Add port</button></footer>
+            <label><span data-i18n="dialogs.rootPort.unit">Unit</span><input id="rootPortUnit" autocomplete="off" maxlength="40" placeholder="°C, or leave empty" data-i18n-attr="placeholder:dialogs.rootPort.rootPortUnit"></label>
+            <footer><button id="rootPortCancel" type="button" data-i18n="common.cancel">Cancel</button><button id="rootPortCreate" class="doneButton" type="submit" data-i18n="dialogs.rootPort.rootPortCreate">Add port</button></footer>
         </form>
     </dialog>
 
     <dialog id="placeInWindowDialog" class="passwordDialog">
         <form method="dialog">
-            <span class="contextKicker">Place in another model</span>
-            <strong id="placeInWindowTitle">Component</strong>
-            <p id="placeInWindowHint">Choose the open model to place it in. It is placed linked to this file, so saving a change here reaches it.</p>
+            <span class="contextKicker" data-i18n="dialogs.placeInWindow.placeInAnotherModel">Place in another model</span>
+            <strong id="placeInWindowTitle" data-i18n="dialogs.placeInWindow.placeInWindowTitle">Component</strong>
+            <p id="placeInWindowHint" data-i18n="dialogs.placeInWindow.placeInWindowHint">Choose the open model to place it in. It is placed linked to this file, so saving a change here reaches it.</p>
             <div id="placeInWindowChoices" class="placeInWindowChoices"></div>
-            <footer><button id="placeInWindowCancel" type="button">Cancel</button></footer>
+            <footer><button id="placeInWindowCancel" type="button" data-i18n="common.cancel">Cancel</button></footer>
         </form>
     </dialog>
 
     <dialog id="templateDialog" class="passwordDialog">
         <form method="dialog">
-            <span id="templateDialogKicker" class="contextKicker">Selected nodes</span>
-            <strong id="templateDialogTitle">Save to my library</strong>
-            <p id="templateDialogHint">The selected nodes and the relationships between them are kept with their programs and the parameters they link to, ready to place in any model.</p>
-            <label data-template-field="name"><span>Name</span><input id="templateName" autocomplete="off" maxlength="120"></label>
-            <label data-template-field="description"><span>Description</span><textarea id="templateDescription" rows="3" placeholder="Optional: what it is and how to use it"></textarea></label>
-            <label data-template-field="section"><span id="templateSectionLabel">Section</span><input id="templateSection" list="templateSectionChoices" autocomplete="off" placeholder="Optional, such as Pumps / Centrifugal"></label>
+            <span id="templateDialogKicker" class="contextKicker" data-i18n="dialogs.template.templateDialogKicker">Selected nodes</span>
+            <strong id="templateDialogTitle" data-i18n="dialogs.template.templateDialogTitle">Save to my library</strong>
+            <p id="templateDialogHint" data-i18n="dialogs.template.templateDialogHint">The selected nodes and the relationships between them are kept with their programs and the parameters they link to, ready to place in any model.</p>
+            <label data-template-field="name"><span data-i18n="common.name">Name</span><input id="templateName" autocomplete="off" maxlength="120"></label>
+            <label data-template-field="description"><span data-i18n="dialogs.template.description">Description</span><textarea id="templateDescription" rows="3" placeholder="Optional: what it is and how to use it" data-i18n-attr="placeholder:dialogs.template.templateDescription"></textarea></label>
+            <label data-template-field="section"><span id="templateSectionLabel" data-i18n="dialogs.template.templateSectionLabel">Section</span><input id="templateSection" list="templateSectionChoices" autocomplete="off" placeholder="Optional, such as Pumps / Centrifugal" data-i18n-attr="placeholder:dialogs.template.templateSection"></label>
             <datalist id="templateSectionChoices"></datalist>
             <div id="templateDialogError" class="passwordError" role="alert"></div>
-            <footer><button id="templateCancel" type="button">Cancel</button><button id="templateSubmit" class="doneButton" type="submit">Save</button></footer>
+            <footer><button id="templateCancel" type="button" data-i18n="common.cancel">Cancel</button><button id="templateSubmit" class="doneButton" type="submit" data-i18n="common.save">Save</button></footer>
         </form>
     </dialog>
 
     <dialog id="shapeLibraryDialog" class="passwordDialog shapeLibraryDialog">
         <form method="dialog">
-            <span class="contextKicker">Node appearance</span>
-            <strong>Shape library</strong>
-            <p>Pick a bundled STL or STEP shape to use for this node.</p>
-            <input id="shapeLibrarySearch" type="search" placeholder="Search shapes…" autocomplete="off">
+            <span class="contextKicker" data-i18n="dialogs.shapeLibrary.nodeAppearance">Node appearance</span>
+            <strong data-i18n="dialogs.shapeLibrary.shapeLibrary">Shape library</strong>
+            <p data-i18n="dialogs.shapeLibrary.pickABundledStl">Pick a bundled STL or STEP shape to use for this node.</p>
+            <input id="shapeLibrarySearch" type="search" placeholder="Search shapes…" autocomplete="off" data-i18n-attr="placeholder:dialogs.shapeLibrary.shapeLibrarySearch">
             <div id="shapeLibraryDomains" class="shapeLibraryDomains"></div>
             <div class="shapeLibraryBody">
                 <div class="shapeLibraryBrowse">
                     <div id="shapeLibraryResults" class="shapeLibraryResults"></div>
-                    <p id="shapeLibraryEmpty" class="emptyEditorState" hidden>No shapes match your search.</p>
+                    <p id="shapeLibraryEmpty" class="emptyEditorState" hidden data-i18n="dialogs.shapeLibrary.shapeLibraryEmpty">No shapes match your search.</p>
                 </div>
                 <div class="shapeLibraryDetail">
-                    <p id="shapeLibraryDetailEmpty" class="examplesExplorerDetailEmpty">Select a shape to preview it here.</p>
+                    <p id="shapeLibraryDetailEmpty" class="examplesExplorerDetailEmpty" data-i18n="dialogs.shapeLibrary.shapeLibraryDetailEmpty">Select a shape to preview it here.</p>
                     <div id="shapeLibraryDetailContent" hidden>
                         <canvas id="shapeLibraryPreviewCanvas" class="shapeLibraryPreviewCanvas"></canvas>
                         <strong id="shapeLibraryDetailTitle"></strong>
                         <p id="shapeLibraryDetailMeta"></p>
-                        <button id="shapeLibraryApply" class="doneButton" type="button">Apply shape</button>
+                        <button id="shapeLibraryApply" class="doneButton" type="button" data-i18n="dialogs.shapeLibrary.shapeLibraryApply">Apply shape</button>
                     </div>
                 </div>
             </div>
-            <footer><button id="shapeLibraryCancel" type="button">Cancel</button></footer>
+            <footer><button id="shapeLibraryCancel" type="button" data-i18n="common.cancel">Cancel</button></footer>
         </form>
     </dialog>
 
     <dialog id="examplesExplorerDialog" class="passwordDialog examplesExplorerDialog">
         <form method="dialog">
-            <span class="contextKicker">Bundled projects</span>
-            <strong>Examples</strong>
-            <input id="examplesExplorerSearch" type="search" placeholder="Search examples…" autocomplete="off">
+            <span class="contextKicker" data-i18n="dialogs.examples.bundledProjects">Bundled projects</span>
+            <strong data-i18n="dialogs.examples.examples">Examples</strong>
+            <input id="examplesExplorerSearch" type="search" placeholder="Search examples…" autocomplete="off" data-i18n-attr="placeholder:dialogs.examples.examplesExplorerSearch">
             <div id="examplesExplorerDomains" class="shapeLibraryDomains"></div>
             <div class="examplesExplorerBody">
                 <div class="examplesExplorerBrowse">
                     <div id="examplesExplorerResults" class="examplesExplorerResults"></div>
-                    <p id="examplesExplorerEmpty" class="emptyEditorState" hidden>No examples match your search.</p>
+                    <p id="examplesExplorerEmpty" class="emptyEditorState" hidden data-i18n="dialogs.examples.examplesExplorerEmpty">No examples match your search.</p>
                 </div>
                 <div class="examplesExplorerDetail">
-                    <p id="examplesExplorerDetailEmpty" class="examplesExplorerDetailEmpty">Select an example to preview it here.</p>
+                    <p id="examplesExplorerDetailEmpty" class="examplesExplorerDetailEmpty" data-i18n="dialogs.examples.examplesExplorerDetailEmpty">Select an example to preview it here.</p>
                     <div id="examplesExplorerDetailContent" hidden>
                         <img id="examplesExplorerDetailThumbnail" class="examplesExplorerDetailThumbnail" alt="">
                         <strong id="examplesExplorerDetailTitle"></strong>
                         <p id="examplesExplorerDetailDescription"></p>
-                        <button id="examplesExplorerLoad" class="doneButton" type="button">Open this example</button>
+                        <button id="examplesExplorerLoad" class="doneButton" type="button" data-i18n="dialogs.examples.examplesExplorerLoad">Open this example</button>
                     </div>
                 </div>
             </div>
-            <footer><button id="examplesExplorerCancel" type="button">Close</button></footer>
+            <footer><button id="examplesExplorerCancel" type="button" data-i18n="common.close">Close</button></footer>
         </form>
     </dialog>
 
     <dialog id="extensionsDialog" class="passwordDialog extensionsDialog">
         <form method="dialog">
-            <span class="contextKicker">Add-ons &amp; plugins</span>
-            <strong>Extensions</strong>
+            <span class="contextKicker" data-i18n="dialogs.extensions.addOnsPlugins">Add-ons &amp; plugins</span>
+            <strong data-i18n="dialogs.extensions.extensions">Extensions</strong>
             <!-- Installed (built long before this) and Discover (see docs/extensionsExplorer.md) are a
                  mode, not a tab, since they show fundamentally different things -- what's on disk
                  vs. what a registry says exists elsewhere. The three existing tabs remain a filter
                  within Installed only; Discover filters by domain instead, mirroring the Examples
                  dialog's own domain chips. -->
             <div class="extensionsTabs extensionsModes" role="tablist">
-                <button type="button" class="extensionsTab active" data-extensions-mode="installed" role="tab">Installed</button>
-                <button type="button" class="extensionsTab" data-extensions-mode="discover" role="tab">Discover</button>
+                <button type="button" class="extensionsTab active" data-extensions-mode="installed" role="tab" data-i18n="dialogs.extensions.installed">Installed</button>
+                <button type="button" class="extensionsTab" data-extensions-mode="discover" role="tab" data-i18n="dialogs.extensions.discover">Discover</button>
             </div>
             <!-- What the title bar badge counts, spelled out and actionable: which packages are outdated
                  and one button to update them all (see docs/extensionsExplorer.md's Update checking note).
                  Shown in Installed mode only, on whichever tab is open, while any update is known. -->
             <div id="extensionsUpdatesStrip" class="extensionsUpdatesStrip" role="status" hidden>
                 <span id="extensionsUpdatesSummary"></span>
-                <button id="extensionsUpdatesShow" type="button" class="extensionsToggleButton">Show</button>
-                <button id="extensionsUpdateAll" type="button" class="extensionsToggleButton extensionsUpdateAllButton">Update all</button>
+                <button id="extensionsUpdatesShow" type="button" class="extensionsToggleButton" data-i18n="dialogs.extensions.extensionsUpdatesShow">Show</button>
+                <button id="extensionsUpdateAll" type="button" class="extensionsToggleButton extensionsUpdateAllButton" data-i18n="dialogs.extensions.extensionsUpdateAll">Update all</button>
             </div>
             <div class="extensionsTabs" role="tablist" id="extensionsTabs">
-                <button type="button" class="extensionsTab active" data-extensions-tab="addon" role="tab">Add-ons<span class="extensionsTabCount" hidden></span></button>
-                <button type="button" class="extensionsTab" data-extensions-tab="plugin" role="tab">Plugins<span class="extensionsTabCount" hidden></span></button>
-                <button type="button" class="extensionsTab" id="extensionsUpdatesTab" data-extensions-tab="updates" role="tab" hidden>Updates<span class="extensionsTabCount" hidden></span></button>
+                <button type="button" class="extensionsTab active" data-extensions-tab="addon" role="tab" data-i18n="dialogs.extensions.addOns">Add-ons<span class="extensionsTabCount" hidden></span></button>
+                <button type="button" class="extensionsTab" data-extensions-tab="plugin" role="tab" data-i18n="dialogs.extensions.plugins">Plugins<span class="extensionsTabCount" hidden></span></button>
+                <button type="button" class="extensionsTab" id="extensionsUpdatesTab" data-extensions-tab="updates" role="tab" hidden data-i18n="dialogs.extensions.extensionsUpdatesTab">Updates<span class="extensionsTabCount" hidden></span></button>
             </div>
             <div class="shapeLibraryDomains" id="extensionsDomains" role="tablist" hidden></div>
             <p id="extensionsRestartNotice" class="assistantConfigurationStatus" role="status" hidden></p>
-            <p id="extensionsFmuNotice" class="assistantConfigurationStatus" role="status" hidden><span id="extensionsFmuNoticeDesktop">FMUs are added to a model: use Add › FMU… <button id="extensionsOpenAddFmu" type="button" class="settingsButton">Add › FMU…</button></span><span id="extensionsFmuNoticeWeb" hidden>FMUs run in the desktop app. <a id="extensionsFmuDownload" href="https://github.com/zenineasa/Konjugate/releases/latest" target="_blank" rel="noopener">Download the free desktop app ›</a></span></p>
+            <p id="extensionsFmuNotice" class="assistantConfigurationStatus" role="status" hidden><span id="extensionsFmuNoticeDesktop" data-i18n="dialogs.extensions.extensionsFmuNoticeDesktop">FMUs are added to a model: use Add › FMU… <button id="extensionsOpenAddFmu" type="button" class="settingsButton" data-i18n="dialogs.extensions.extensionsOpenAddFmu">Add › FMU…</button></span><span id="extensionsFmuNoticeWeb" hidden data-i18n="dialogs.extensions.extensionsFmuNoticeWeb">FMUs run in the desktop app. <a id="extensionsFmuDownload" href="https://github.com/zenineasa/Konjugate/releases/latest" target="_blank" rel="noopener" data-i18n="dialogs.extensions.extensionsFmuDownload">Download the free desktop app ›</a></span></p>
             <!-- Persistent for as long as a restart is actually pending (see #extensionsRestartBadge
                  on the title bar button above, which mirrors this same state across every open
                  window) -- unlike #extensionsRestartNotice above, which is just the last action's
                  one-shot message and clears the next time something else happens. -->
             <div id="extensionsRestartPendingNotice" class="extensionsRestartPendingNotice" role="status" hidden>
-                <span>A restart is needed for recent add-on/plugin changes to take effect.</span>
-                <button id="extensionsRestartNow" type="button" class="extensionsToggleButton">Restart Konjugate</button>
+                <span data-i18n="dialogs.extensions.aRestartIsNeeded">A restart is needed for recent add-on/plugin changes to take effect.</span>
+                <button id="extensionsRestartNow" type="button" class="extensionsToggleButton" data-i18n="dialogs.extensions.extensionsRestartNow">Restart Konjugate</button>
             </div>
-            <p id="extensionsDiscoverStale" class="assistantConfigurationStatus" role="status" hidden>Showing a previously-fetched list — could not reach the registry just now.</p>
+            <p id="extensionsDiscoverStale" class="assistantConfigurationStatus" role="status" hidden data-i18n="dialogs.extensions.extensionsDiscoverStale">Showing a previously-fetched list — could not reach the registry just now.</p>
             <div class="examplesExplorerBody extensionsBody">
                 <div class="examplesExplorerBrowse">
                     <div id="extensionsResults" class="examplesExplorerResults extensionsResults"></div>
-                    <p id="extensionsEmpty" class="emptyEditorState" hidden>No add-ons are installed.</p>
+                    <p id="extensionsEmpty" class="emptyEditorState" hidden data-i18n="dialogs.extensions.extensionsEmpty">No add-ons are installed.</p>
                 </div>
                 <div class="examplesExplorerDetail">
-                    <p id="extensionsDetailEmpty" class="examplesExplorerDetailEmpty">Select an item to see its details.</p>
+                    <p id="extensionsDetailEmpty" class="examplesExplorerDetailEmpty" data-i18n="dialogs.extensions.extensionsDetailEmpty">Select an item to see its details.</p>
                     <div id="extensionsDetailContent" hidden>
                         <!-- Everything except the action buttons scrolls (see .extensionsDetailScroll); the footer stays
                              put below it, so a long description or a row of screenshots can never push
@@ -395,13 +395,13 @@
                         <div class="extensionsDetailScroll">
                         <img id="extensionsDetailImage" class="examplesExplorerDetailThumbnail extensionsDetailImage" alt="" hidden>
                         <span id="extensionsDetailBadge" class="extensionsBadge"></span>
-                        <span id="extensionsDetailEnabledBadge" class="extensionsBadge disabled" hidden>Disabled</span>
+                        <span id="extensionsDetailEnabledBadge" class="extensionsBadge disabled" hidden data-i18n="dialogs.extensions.extensionsDetailEnabledBadge">Disabled</span>
                         <strong id="extensionsDetailTitle"></strong>
                         <dl class="extensionsDetailFacts">
-                            <div><dt>Package ID</dt><dd id="extensionsDetailId"></dd></div>
-                            <div><dt>Version</dt><dd id="extensionsDetailVersion"></dd></div>
+                            <div><dt data-i18n="dialogs.extensions.packageId">Package ID</dt><dd id="extensionsDetailId"></dd></div>
+                            <div><dt data-i18n="dialogs.extensions.version">Version</dt><dd id="extensionsDetailVersion"></dd></div>
                         </dl>
-                        <p class="extensionsDetailLabel" id="extensionsDetailPermissionsLabel">Permissions</p>
+                        <p class="extensionsDetailLabel" id="extensionsDetailPermissionsLabel" data-i18n="dialogs.extensions.extensionsDetailPermissionsLabel">Permissions</p>
                         <ul id="extensionsDetailPermissions" class="extensionsPermissionList"></ul>
                         <!-- Cross-references a registry-declared bundle sibling (see the Multi-package
                              bundles section of docs/extensionsExplorer.md) -- only populated once the registry
@@ -417,10 +417,10 @@
                         <p id="extensionsDetailCompatibilityNote" class="examplesExplorerDetailEmpty" hidden></p>
                         </div>
                         <footer class="extensionsDetailFooter">
-                            <button id="extensionsInstallCompatible" type="button" class="doneButton" hidden>Install compatible version</button>
-                            <button id="extensionsUpdate" type="button" class="doneButton" hidden>Update</button>
-                            <button id="extensionsToggleEnabled" type="button" class="extensionsToggleButton">Disable</button>
-                            <button id="extensionsUninstall" type="button" class="extensionsDangerButton">Uninstall</button>
+                            <button id="extensionsInstallCompatible" type="button" class="doneButton" hidden data-i18n="dialogs.extensions.extensionsInstallCompatible">Install compatible version</button>
+                            <button id="extensionsUpdate" type="button" class="doneButton" hidden data-i18n="dialogs.extensions.extensionsUpdate">Update</button>
+                            <button id="extensionsToggleEnabled" type="button" class="extensionsToggleButton" data-i18n="dialogs.extensions.extensionsToggleEnabled">Disable</button>
+                            <button id="extensionsUninstall" type="button" class="extensionsDangerButton" data-i18n="dialogs.extensions.extensionsUninstall">Uninstall</button>
                         </footer>
                     </div>
                     <!-- Discover's own detail content: a different set of facts (trust status,
@@ -447,30 +447,30 @@
                              own browser. -->
                         <div id="extensionsDiscoverScreenshots" class="extensionsScreenshots" hidden></div>
                         <div id="extensionsDiscoverVideos" hidden>
-                            <p class="extensionsDetailLabel">Videos</p>
+                            <p class="extensionsDetailLabel" data-i18n="dialogs.extensions.videos">Videos</p>
                             <ul id="extensionsDiscoverVideoList" class="extensionsVideoList"></ul>
                         </div>
                         <dl class="extensionsDetailFacts">
-                            <div><dt>License</dt><dd id="extensionsDiscoverDetailLicense"></dd></div>
-                            <div id="extensionsDiscoverDetailCommercialLicenseRow" hidden><dt>Commercial</dt><dd id="extensionsDiscoverDetailCommercialLicense"></dd></div>
-                            <div><dt>Publisher</dt><dd id="extensionsDiscoverDetailOwner"></dd></div>
-                            <div id="extensionsDiscoverDetailContactRow" hidden><dt>Contact</dt><dd id="extensionsDiscoverDetailContact"></dd></div>
-                            <div id="extensionsDiscoverDetailUrlRow" hidden><dt>Project</dt><dd id="extensionsDiscoverDetailUrl"></dd></div>
+                            <div><dt data-i18n="dialogs.extensions.license">License</dt><dd id="extensionsDiscoverDetailLicense"></dd></div>
+                            <div id="extensionsDiscoverDetailCommercialLicenseRow" hidden><dt data-i18n="dialogs.extensions.commercial">Commercial</dt><dd id="extensionsDiscoverDetailCommercialLicense"></dd></div>
+                            <div><dt data-i18n="dialogs.extensions.publisher">Publisher</dt><dd id="extensionsDiscoverDetailOwner"></dd></div>
+                            <div id="extensionsDiscoverDetailContactRow" hidden><dt data-i18n="dialogs.extensions.contact">Contact</dt><dd id="extensionsDiscoverDetailContact"></dd></div>
+                            <div id="extensionsDiscoverDetailUrlRow" hidden><dt data-i18n="dialogs.extensions.project">Project</dt><dd id="extensionsDiscoverDetailUrl"></dd></div>
                         </dl>
-                        <p class="extensionsDetailLabel">Installs</p>
+                        <p class="extensionsDetailLabel" data-i18n="dialogs.extensions.installs">Installs</p>
                         <ul id="extensionsDiscoverDetailPackages" class="extensionsPermissionList"></ul>
                         <p id="extensionsDiscoverDetailStatus" class="examplesExplorerDetailEmpty" hidden></p>
                         </div>
                         <footer class="extensionsDetailFooter">
-                            <button id="extensionsDiscoverInstall" type="button" class="doneButton">Trust publisher and install</button>
+                            <button id="extensionsDiscoverInstall" type="button" class="doneButton" data-i18n="dialogs.extensions.extensionsDiscoverInstall">Trust publisher and install</button>
                         </footer>
                     </div>
                 </div>
             </div>
             <footer>
-                <button id="extensionsInstall" type="button" class="doneButton">Install…</button>
+                <button id="extensionsInstall" type="button" class="doneButton" data-i18n="dialogs.extensions.extensionsInstall">Install…</button>
                 <span></span>
-                <button id="extensionsClose" type="button">Close</button>
+                <button id="extensionsClose" type="button" data-i18n="common.close">Close</button>
             </footer>
         </form>
     </dialog>
@@ -749,41 +749,41 @@
          the message is the same text GitHub's report starts from (src/bugReport.mjs). Styled after the Konjugate website's install window. -->
     <dialog id="helpFeedbackDialog" class="passwordDialog helpFeedbackDialog" aria-labelledby="helpFeedbackTitle">
         <form method="dialog">
-            <button id="helpFeedbackClose" class="helpFeedbackCloseButton" type="button" aria-label="Close">×</button>
-            <span class="contextKicker">Help &amp; feedback</span>
-            <h1 id="helpFeedbackTitle">Report a problem</h1>
-            <p class="helpFeedbackIntro">Tell us what went wrong. Nothing is sent from here: you send the report yourself, in whichever way suits you.</p>
+            <button id="helpFeedbackClose" class="helpFeedbackCloseButton" type="button" aria-label="Close" data-i18n-attr="aria-label:common.close">×</button>
+            <span class="contextKicker" data-i18n="dialogs.help.helpFeedback">Help &amp; feedback</span>
+            <h1 id="helpFeedbackTitle" data-i18n="dialogs.help.helpFeedbackTitle">Report a problem</h1>
+            <p class="helpFeedbackIntro" data-i18n="dialogs.help.tellUsWhatWent">Tell us what went wrong. Nothing is sent from here: you send the report yourself, in whichever way suits you.</p>
             <section class="helpFeedbackOption helpFeedbackPreferred">
-                <h2>On GitHub <span class="helpFeedbackBadge">Preferred</span></h2>
-                <p>The best way: your report is kept where we can track it and others can add to it. It is public and needs a free GitHub account. It opens with your system details already filled in.</p>
-                <button id="helpFeedbackOpenGitHub" class="helpFeedbackPrimary" type="button">Report on GitHub <span aria-hidden="true">↗</span></button>
+                <h2 data-i18n="dialogs.help.onGithub">On GitHub <span class="helpFeedbackBadge" data-i18n="dialogs.help.preferred">Preferred</span></h2>
+                <p data-i18n="dialogs.help.theBestWayYour">The best way: your report is kept where we can track it and others can add to it. It is public and needs a free GitHub account. It opens with your system details already filled in.</p>
+                <button id="helpFeedbackOpenGitHub" class="helpFeedbackPrimary" type="button" data-i18n="dialogs.help.helpFeedbackOpenGitHub">Report on GitHub <span aria-hidden="true">↗</span></button>
             </section>
             <section class="helpFeedbackOption">
-                <h2>By email</h2>
-                <p>No GitHub account? Write to us from your own email: copy each part into a new message.</p>
+                <h2 data-i18n="dialogs.help.byEmail">By email</h2>
+                <p data-i18n="dialogs.help.noGithubAccountWrite">No GitHub account? Write to us from your own email: copy each part into a new message.</p>
                 <div class="helpFeedbackField">
-                    <span class="helpFeedbackFieldLabel">To</span>
+                    <span class="helpFeedbackFieldLabel" data-i18n="dialogs.help.to">To</span>
                     <div class="helpFeedbackLine">
-                        <input id="helpFeedbackAddress" type="text" readonly aria-label="Email address">
-                        <button id="helpFeedbackCopyAddress" class="helpFeedbackCopy" type="button" data-copy-label="Copy">Copy</button>
+                        <input id="helpFeedbackAddress" type="text" readonly aria-label="Email address" data-i18n-attr="aria-label:dialogs.help.helpFeedbackAddress">
+                        <button id="helpFeedbackCopyAddress" class="helpFeedbackCopy" type="button" data-copy-label="Copy" data-i18n="common.copy" data-i18n-attr="data-copy-label:common.copy">Copy</button>
                     </div>
                 </div>
                 <div class="helpFeedbackField">
-                    <span class="helpFeedbackFieldLabel">Subject</span>
+                    <span class="helpFeedbackFieldLabel" data-i18n="dialogs.help.subject">Subject</span>
                     <div class="helpFeedbackLine">
-                        <input id="helpFeedbackSubject" type="text" readonly aria-label="Suggested subject">
-                        <button id="helpFeedbackCopySubject" class="helpFeedbackCopy" type="button" data-copy-label="Copy">Copy</button>
+                        <input id="helpFeedbackSubject" type="text" readonly aria-label="Suggested subject" data-i18n-attr="aria-label:dialogs.help.helpFeedbackSubject">
+                        <button id="helpFeedbackCopySubject" class="helpFeedbackCopy" type="button" data-copy-label="Copy" data-i18n="common.copy" data-i18n-attr="data-copy-label:common.copy">Copy</button>
                     </div>
                 </div>
                 <div class="helpFeedbackField">
-                    <span class="helpFeedbackFieldLabel">Message <small>Say what happened first, then copy</small></span>
+                    <span class="helpFeedbackFieldLabel" data-i18n="dialogs.help.message">Message <small data-i18n="dialogs.help.sayWhatHappenedFirst">Say what happened first, then copy</small></span>
                     <div class="helpFeedbackLine helpFeedbackMessageLine">
-                        <textarea id="helpFeedbackMessage" rows="10" spellcheck="true" aria-label="Message"></textarea>
-                        <button id="helpFeedbackCopyMessage" class="helpFeedbackCopy" type="button" data-copy-label="Copy">Copy</button>
+                        <textarea id="helpFeedbackMessage" rows="10" spellcheck="true" aria-label="Message" data-i18n-attr="aria-label:dialogs.help.helpFeedbackMessage"></textarea>
+                        <button id="helpFeedbackCopyMessage" class="helpFeedbackCopy" type="button" data-copy-label="Copy" data-i18n="common.copy" data-i18n-attr="data-copy-label:common.copy">Copy</button>
                     </div>
-                    <p id="helpFeedbackNudge" class="helpFeedbackNudge" role="status" hidden>You haven't said what happened yet. It is copied anyway, but a line or two helps us a lot.</p>
+                    <p id="helpFeedbackNudge" class="helpFeedbackNudge" role="status" hidden data-i18n="dialogs.help.helpFeedbackNudge">You haven't said what happened yet. It is copied anyway, but a line or two helps us a lot.</p>
                 </div>
-                <p class="helpFeedbackAll"><button id="helpFeedbackCopyEverything" class="helpFeedbackLink" type="button" data-copy-label="Copy all as one block">Copy all as one block</button> <span id="helpFeedbackCopied" class="helpFeedbackAnnounce" role="status" aria-live="polite"></span></p>
+                <p class="helpFeedbackAll"><button id="helpFeedbackCopyEverything" class="helpFeedbackLink" type="button" data-copy-label="Copy all as one block" data-i18n="dialogs.help.helpFeedbackCopyEverything" data-i18n-attr="data-copy-label:dialogs.help.helpFeedbackCopyEverything">Copy all as one block</button> <span id="helpFeedbackCopied" class="helpFeedbackAnnounce" role="status" aria-live="polite"></span></p>
             </section>
         </form>
     </dialog>
@@ -793,13 +793,13 @@
          src/tutorials/index.mjs. -->
     <dialog id="tutorialsDialog" class="passwordDialog helpFeedbackDialog tutorialsDialog" aria-labelledby="tutorialsTitle">
         <form method="dialog">
-            <button id="tutorialsClose" class="helpFeedbackCloseButton" type="button" aria-label="Close">×</button>
-            <span class="contextKicker">Learn</span>
-            <h1 id="tutorialsTitle">Tutorials</h1>
-            <p class="helpFeedbackIntro">Short walkthroughs, right in the app. Each one says what to do next, checks that you did it, and can be left at any point. Most start from an example, so you learn a feature on a model that already works.</p>
-            <input id="tutorialsSearch" class="tutorialsSearch" type="search" placeholder="Search tutorials, e.g. calibrate, controller, plot" aria-label="Search tutorials" autocomplete="off" spellcheck="false">
+            <button id="tutorialsClose" class="helpFeedbackCloseButton" type="button" aria-label="Close" data-i18n-attr="aria-label:common.close">×</button>
+            <span class="contextKicker" data-i18n="dialogs.tutorials.learn">Learn</span>
+            <h1 id="tutorialsTitle" data-i18n="dialogs.tutorials.tutorialsTitle">Tutorials</h1>
+            <p class="helpFeedbackIntro" data-i18n="dialogs.tutorials.shortWalkthroughsRightIn">Short walkthroughs, right in the app. Each one says what to do next, checks that you did it, and can be left at any point. Most start from an example, so you learn a feature on a model that already works.</p>
+            <input id="tutorialsSearch" class="tutorialsSearch" type="search" placeholder="Search tutorials, e.g. calibrate, controller, plot" aria-label="Search tutorials" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:dialogs.tutorials.tutorialsSearch;aria-label:dialogs.tutorials.tutorialsSearchLabel">
             <div id="tutorialsList" class="tutorialsList"></div>
-            <p id="tutorialsEmpty" class="tutorialsEmpty" role="status" hidden>No tutorial matches that yet. The Examples menu and the documentation cover more.</p>
+            <p id="tutorialsEmpty" class="tutorialsEmpty" role="status" hidden data-i18n="dialogs.tutorials.tutorialsEmpty">No tutorial matches that yet. The Examples menu and the documentation cover more.</p>
         </form>
     </dialog>
 
@@ -1101,24 +1101,24 @@
         </aside>
         <!-- An FMU that could not be added, or the web edition's word that FMUs run in the desktop app (stage 4 of
              docs/proposals/fmuImportWorkflow.md). -->
-        <aside id="fmuNotice" class="validationPanel runFailurePanel" role="alert" aria-label="Adding an FMU" hidden>
-            <header><div><span class="contextKicker">FMU</span><strong id="fmuNoticeTitle"></strong></div><button id="closeFmuNotice" type="button" aria-label="Close">×</button></header>
+        <aside id="fmuNotice" class="validationPanel runFailurePanel" role="alert" aria-label="Adding an FMU" hidden data-i18n-attr="aria-label:notices.fmu.fmuNotice">
+            <header><div><span class="contextKicker" data-i18n="notices.fmu.fmu">FMU</span><strong id="fmuNoticeTitle"></strong></div><button id="closeFmuNotice" type="button" aria-label="Close" data-i18n-attr="aria-label:common.close">×</button></header>
             <ul id="fmuNoticeLines" class="runFailureLines"></ul>
-            <div class="runFailureActions"><a id="fmuNoticeDownload" href="https://github.com/zenineasa/Konjugate/releases/latest" target="_blank" rel="noopener" hidden>Download the free desktop app ›</a></div>
+            <div class="runFailureActions"><a id="fmuNoticeDownload" href="https://github.com/zenineasa/Konjugate/releases/latest" target="_blank" rel="noopener" hidden data-i18n="notices.fmu.fmuNoticeDownload">Download the free desktop app ›</a></div>
         </aside>
         <!-- An FMU built from its sources on this computer (docs/proposals/sourceFmuImport.md, stage 3): its progress, Cancel, and a failure in words. -->
-        <aside id="fmuBuildNotice" class="validationPanel runFailurePanel" role="status" aria-label="Building an FMU" hidden>
-            <header><div><span class="contextKicker">FMU from its sources</span><strong id="fmuBuildNoticeTitle"></strong></div><button id="closeFmuBuildNotice" type="button" aria-label="Close">×</button></header>
+        <aside id="fmuBuildNotice" class="validationPanel runFailurePanel" role="status" aria-label="Building an FMU" hidden data-i18n-attr="aria-label:notices.fmuBuild.fmuBuildNotice">
+            <header><div><span class="contextKicker" data-i18n="notices.fmuBuild.fmuFromItsSources">FMU from its sources</span><strong id="fmuBuildNoticeTitle"></strong></div><button id="closeFmuBuildNotice" type="button" aria-label="Close" data-i18n-attr="aria-label:common.close">×</button></header>
             <p id="fmuBuildNoticeProgress" class="builderHint"></p>
             <ul id="fmuBuildNoticeLines" class="runFailureLines"></ul>
             <pre id="fmuBuildNoticeLog" class="fmuBuildLog" hidden></pre>
-            <div class="runFailureActions"><button id="fmuBuildNoticeCancel" type="button">Cancel</button><button id="fmuBuildNoticeShowLog" type="button" hidden>Show the whole log</button></div>
+            <div class="runFailureActions"><button id="fmuBuildNoticeCancel" type="button" data-i18n="common.cancel">Cancel</button><button id="fmuBuildNoticeShowLog" type="button" hidden data-i18n="notices.fmuBuild.fmuBuildNoticeShowLog">Show the whole log</button></div>
         </aside>
         <!-- An FMU just exported, and the way on: Try it as a node (stage 7 of docs/proposals/fmuImportWorkflow.md). -->
-        <aside id="exportFmuNotice" class="validationPanel exportFmuNotice" role="status" aria-label="FMU exported" hidden>
-            <header><div><span class="contextKicker">FMU exported</span><strong id="exportFmuNoticeTitle"></strong></div><button id="closeExportFmuNotice" type="button" aria-label="Close">×</button></header>
+        <aside id="exportFmuNotice" class="validationPanel exportFmuNotice" role="status" aria-label="FMU exported" hidden data-i18n-attr="aria-label:notices.exportFmu.exportFmuNotice">
+            <header><div><span class="contextKicker" data-i18n="notices.exportFmu.fmuExported">FMU exported</span><strong id="exportFmuNoticeTitle"></strong></div><button id="closeExportFmuNotice" type="button" aria-label="Close" data-i18n-attr="aria-label:common.close">×</button></header>
             <ul id="exportFmuNoticeLines" class="runFailureLines"></ul>
-            <div class="runFailureActions"><button id="exportFmuTry" type="button">Try it as a node</button></div>
+            <div class="runFailureActions"><button id="exportFmuTry" type="button" data-i18n="notices.exportFmu.exportFmuTry">Try it as a node</button></div>
         </aside>
         <!-- An FMU's run against the run of the model it was exported from (stage 7). -->
         <aside id="compareOriginalPanel" class="validationPanel compareOriginalPanel" role="status" aria-label="Compared with the original" hidden>

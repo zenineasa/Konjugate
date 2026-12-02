@@ -6304,7 +6304,7 @@ function shapeLibraryThumbnailMarkup(id) {
         const dataUrl = shapeLibraryThumbnailCache.get(id);
         return dataUrl
             ? `<img class="examplesExplorerThumb" src="${escapeHtml(dataUrl)}" alt="">`
-            : '<span class="examplesExplorerThumbPlaceholder">No preview</span>';
+            : `<span class="examplesExplorerThumbPlaceholder">${escapeHtml(t('dialogs.noPreview'))}</span>`;
     }
     return '<img class="examplesExplorerThumb" alt="">';
 }
@@ -6349,7 +6349,7 @@ async function openShapeLibrary(target) {
     $('#shapeLibraryDomains').replaceChildren(...domains.map((domain) => {
         const button = document.createElement('button');
         button.type = 'button';
-        button.textContent = domain === 'all' ? 'All' : domainLabel(domain);
+        button.textContent = domain === 'all' ? t('library.type.all') : domainLabel(domain);
         button.classList.toggle('active', domain === shapeLibraryDomain);
         button.addEventListener('click', () => {
             shapeLibraryDomain = domain;
@@ -6371,9 +6371,9 @@ async function applyLibraryShape(id) {
             shape: 'imported',
             importedGeometry: geometry,
             geometryFileName: name
-        }, `${selectedNode.userData.definition.title} now has the shape ${name}`);
+        }, t('cards.node.undo.shape', { node: selectedNode.userData.definition.title, file: name }));
         $('#editNodeShape').value = '';
-        $('#editGeometryStatus').textContent = `${name} applied`;
+        $('#editGeometryStatus').textContent = t('cards.node.shape.applied', { file: name });
     }
     geometry.dispose();
     $('#shapeLibraryDialog').close();
@@ -6476,7 +6476,7 @@ async function selectShapeLibraryPreview(id) {
     try {
         ({ geometry } = await importLibraryShape(id));
     } catch (error) {
-        if (revision === shapeLibraryPreviewRevision) $('#shapeLibraryDetailMeta').textContent = `Could not preview this shape: ${error.message}`;
+        if (revision === shapeLibraryPreviewRevision) $('#shapeLibraryDetailMeta').textContent = t('dialogs.shapeLibrary.previewFailed', { error: error.message });
         return;
     }
     if (revision !== shapeLibraryPreviewRevision) {
@@ -8622,9 +8622,9 @@ function openScheduleDialog(parameterId) {
     if (!parameter) return;
     scheduleDialogParameterId = parameterId;
     scheduleDialogPortKey = null;
-    $('#scheduleDialogKicker').textContent = 'Shared parameter';
-    $('#scheduleDialogText').textContent = 'Its value follows these samples over simulation time, in every run, in place of a constant. One sample per line: the time, then the value, with a comma, tab or space between them, so two columns pasted from a spreadsheet work as they are.';
-    $('#scheduleDialogTitle').textContent = `${parameter.name} over time`;
+    $('#scheduleDialogKicker').textContent = t('dialogs.schedule.scheduleDialogKicker');
+    $('#scheduleDialogText').textContent = t('dialogs.schedule.scheduleDialogText');
+    $('#scheduleDialogTitle').textContent = t('dialogs.schedule.parameterTitle', { parameter: parameter.name });
     $('#scheduleInterpolation').value = parameter.schedule?.interpolation ?? 'linear';
     // A new schedule starts from the constant it replaces, held from time zero.
     $('#scheduleSamples').value = parameter.schedule ? scheduleText(parameter.schedule.samples) : `0, ${parameter.value}`;
@@ -8655,9 +8655,9 @@ function openPortScheduleDialog(port) {
     if (activeResult) return;
     scheduleDialogParameterId = null;
     scheduleDialogPortKey = port.key;
-    $('#scheduleDialogKicker').textContent = 'In port';
-    $('#scheduleDialogText').textContent = 'When this model runs on its own, the port follows these samples over simulation time: a step test, say. Never where the model is placed, nor in its FMU. One sample per line: the time, then the value.';
-    $('#scheduleDialogTitle').textContent = `${port.name} when run here`;
+    $('#scheduleDialogKicker').textContent = t('dialogs.schedule.portKicker');
+    $('#scheduleDialogText').textContent = t('dialogs.schedule.portText');
+    $('#scheduleDialogTitle').textContent = t('dialogs.schedule.portTitle', { port: port.name });
     $('#scheduleInterpolation').value = port.signal?.kind === 'schedule' ? port.signal.interpolation : 'hold';
     $('#scheduleSamples').value = port.signal?.kind === 'schedule' ? scheduleText(port.signal.samples) : `0, ${port.startValue}`;
     $('#scheduleRemove').hidden = port.signal?.kind !== 'schedule';
@@ -8670,7 +8670,7 @@ function saveScheduleDialog() {
     const { schedule, error } = readScheduleDialog();
     if (!error && scheduleDialogPortKey !== null) {
         const key = scheduleDialogPortKey;
-        if (applyDocumentChange((document_) => setRootPortSignal(document_, key, { kind: 'schedule', ...schedule }), 'The port follows its schedule when run here')) $('#scheduleDialog').close();
+        if (applyDocumentChange((document_) => setRootPortSignal(document_, key, { kind: 'schedule', ...schedule }), t('ports.undo.followsSchedule'))) $('#scheduleDialog').close();
         return;
     }
     if (error || scheduleDialogParameterId === null) return;
@@ -8699,7 +8699,7 @@ $('#scheduleCancel').addEventListener('click', () => $('#scheduleDialog').close(
 $('#scheduleRemove').addEventListener('click', () => {
     if (scheduleDialogPortKey !== null) {
         const key = scheduleDialogPortKey;
-        applyDocumentChange((document_) => setRootPortSignal(document_, key, null), 'The port stays at its start when run here');
+        applyDocumentChange((document_) => setRootPortSignal(document_, key, null), t('ports.undo.staysAtStart'));
     }
     if (scheduleDialogParameterId !== null) changeSharedParameter(scheduleDialogParameterId, (target) => { delete target.schedule; });
     $('#scheduleDialog').close();
@@ -9517,11 +9517,11 @@ async function exportResultsCsv() {
         });
         const csv = seriesToCsv(series, signals);
         const outcome = await window.projectFiles.exportResultsCsv(`${filenameStem(currentProjectFilename)}.csv`, csv);
-        if (outcome) $('#statusText').textContent = `Exported ${outcome.fileName}`;
+        if (outcome) $('#statusText').textContent = t('dialogs.exportCode.exported', { file: outcome.fileName });
         if (outcome && tour.active) tutorialExported = true;
     } catch (error) {
         console.error('Results could not be exported as CSV.', error);
-        $('#statusText').textContent = 'CSV export failed';
+        $('#statusText').textContent = t('dialogs.exportCode.csvFailed');
     } finally {
         $('#exportCsvButton').disabled = !activeResult;
     }
@@ -9536,11 +9536,11 @@ async function exportGeneratedProgram(kind, parallelism) {
         const extension = kind === 'cpp' ? 'cpp' : 'py';
         const outcome = await window.projectFiles.exportGeneratedProgram(`${filenameStem(currentProjectFilename)}.${extension}`, source, kind);
         $('#exportCodeDialog').close();
-        if (outcome) $('#statusText').textContent = `Exported ${outcome.fileName}`;
+        if (outcome) $('#statusText').textContent = t('dialogs.exportCode.exported', { file: outcome.fileName });
         if (outcome && tour.active) tutorialExportedKinds.add(kind);
     } catch (error) {
         console.error('The simulation could not be exported as code.', error);
-        $('#exportCodeError').textContent = error.message || 'Code export failed.';
+        $('#exportCodeError').textContent = error.message || t('dialogs.exportCode.codeFailed');
     }
 }
 
@@ -9562,7 +9562,7 @@ async function exportFmu(fmiVersion = '2.0') {
         const outcome = await window.projectFiles.exportFmu(`${modelName}.fmu`, document_, modelName, fmiVersion, stopTime, fmuInterface);
         if (outcome && fmuInterface && projectOpenedAsComponent) markFmuInterfaceNoticeSeen();
         $('#exportCodeDialog').close();
-        if (outcome) $('#statusText').textContent = `Exported ${outcome.fileName}`;
+        if (outcome) $('#statusText').textContent = t('dialogs.exportCode.exported', { file: outcome.fileName });
         if (outcome) {
             let original = null;
             try { original = exportComparison(document_, activeResult?.samples ?? keptComparisonSamples, fmuInterface); } catch { original = null; }
@@ -9573,7 +9573,7 @@ async function exportFmu(fmiVersion = '2.0') {
         if (outcome && tour.active && fmiVersion === '3.0') tutorialExportedKinds.add('fmu3');
     } catch (error) {
         console.error('The simulation could not be exported as an FMU.', error);
-        $('#exportCodeError').textContent = error.message || 'FMU export failed.';
+        $('#exportCodeError').textContent = error.message || t('dialogs.exportCode.fmuFailed');
     }
 }
 
@@ -9581,9 +9581,7 @@ function requestCloseResultsConfirmation() {
     const dialog = $('#closeResultsDialog');
     const form = $('form', dialog);
     const cancel = $('#closeResultsCancel');
-    $('#closeResultsMessage').textContent = activeResultPersistedInProject
-        ? 'Closing the results panel will remove these results from the current session. You can load them again by reopening the saved project.'
-        : 'If you want to load these results again later, save the project with simulation results before closing. Once the results panel is closed, the results will be removed from this session and cannot be reopened unless they were saved.';
+    $('#closeResultsMessage').textContent = activeResultPersistedInProject ? t('dialogs.closeResults.savedMessage') : t('dialogs.closeResults.closeResultsMessage');
     return new Promise((resolve) => {
         const keep = $('#keepCloseResults');
         const finish = (confirmed) => {
@@ -9618,7 +9616,7 @@ async function closeResultPlayback({ confirm = true } = {}) {
     const kept = keptComparisonSamples !== null && keptComparisonSamplesJustNow;
     keptComparisonSamplesJustNow = false;
     await discardResultPlayback({ markProjectChanged: activeResultPersistedInProject });
-    $('#statusText').textContent = kept ? 'Results kept to compare with an exported FMU · model editing enabled' : 'Results removed · model editing enabled';
+    $('#statusText').textContent = kept ? t('dialogs.closeResults.kept') : t('dialogs.closeResults.removed');
 }
 
 $('#resultTimeline').addEventListener('input', (event) => {
@@ -9777,10 +9775,8 @@ function updateExportCodeFields() {
     $('#mergeFmuButton').hidden = !isFmu;
     // An FMU is spoken of as one, with what a host gets from it (docs/proposals/fmuImportWorkflow.md, stage 7); it is always C++.
     $('#exportCodeLanguageField').hidden = isFmu;
-    $('#exportCodeTitle').textContent = isFmu ? 'Export as an FMU' : 'Export simulation code';
-    $('#exportCodeDescription').textContent = isFmu
-        ? 'One run of this model as a Functional Mock-up Unit other tools can run (Simulink, Dymola, OpenModelica, FMPy, or Konjugate itself), its numbers Konjugate\'s own.'
-        : 'Generate a standalone program that reproduces one run of this model, with no runtime dependency on Konjugate itself.';
+    $('#exportCodeTitle').textContent = isFmu ? t('dialogs.exportCode.fmuTitle') : t('dialogs.exportCode.exportCodeTitle');
+    $('#exportCodeDescription').textContent = isFmu ? t('dialogs.exportCode.fmuDescription') : t('dialogs.exportCode.exportCodeDescription');
     $('#exportFmuSummary').hidden = !isFmu;
     if (isFmu) $('#exportFmuSummary').replaceChildren(...exportFmuSummaryLines().map((line) => (line instanceof Element ? line : Object.assign(document.createElement('li'), { textContent: line }))));
 }
@@ -9804,24 +9800,24 @@ function markFmuInterfaceNoticeSeen() {
 function exportFmuInterfaceLines(fmuInterface) {
     const { stateVariables, globalTimeStep } = generateFmiModel(stripEdgeGroups(executionProjectDocument(serializeProjectDocument())), { fmuInterface });
     const lines = [fmuInterfaceSummary(fmuInterface, { stateCount: stateVariables.length, globalTimeStep })];
-    if (fmuInterface.bothWays.length) lines.push(`${fmuInterface.bothWays.join(', ')} ${fmuInterface.bothWays.length === 1 ? 'is a port' : 'are ports'} in and out: an FMU has no variable both ways, so ${fmuInterface.bothWays.length === 1 ? 'it is an output' : 'they are outputs'}.`);
+    if (fmuInterface.bothWays.length) lines.push(t('dialogs.exportCode.bothWays', { ports: formatList(fmuInterface.bothWays), count: fmuInterface.bothWays.length }));
     if (projectOpenedAsComponent && !fmuInterfaceNoticeSeen()) {
-        lines.push(`This component's FMU now offers its ${countText(fmuInterface.inputs.length + fmuInterface.outputs.length, 'port')} and ${countText(fmuInterface.parameters.length, 'exposed parameter')}; before, every state and live parameter.`);
+        lines.push(t('dialogs.exportCode.nowOffers', { ports: countText(fmuInterface.inputs.length + fmuInterface.outputs.length, 'port'), parameters: countText(fmuInterface.parameters.length, 'exposed parameter') }));
     }
     const { constant, live } = fmuInterface.baked;
-    if (live) lines.push(`${countText(live, 'live parameter')} ${live === 1 ? 'is' : 'are'} baked at ${live === 1 ? 'its' : 'their'} value: a live parameter is a person's knob, and a port is the FMU's input.`);
+    if (live) lines.push(t('dialogs.exportCode.liveBaked', { count: live }));
     if (constant) {
         const item = document.createElement('li');
         item.dataset.exportBaked = String(constant);
-        item.append(`${countText(constant, 'constant parameter')} not exposed ${constant === 1 ? 'is' : 'are'} baked in, so a host cannot tune ${constant === 1 ? 'it' : 'them'}. `);
+        item.append(`${t('dialogs.exportCode.constantBaked', { count: constant })} `);
         const expose = document.createElement('button');
         expose.type = 'button';
         expose.id = 'exportExposeParameters';
-        expose.textContent = 'Expose them';
-        expose.title = 'Make every constant parameter an exposed parameter of this model, tunable by an FMU\'s host and set per instance when placed';
+        expose.textContent = t('dialogs.exportCode.exposeThem');
+        expose.title = t('dialogs.exportCode.exposeThemTitle');
         expose.disabled = Boolean(activeResult);
         expose.addEventListener('click', () => {
-            if (applyDocumentChange((document_) => exposeBakedParameters(document_, allocateModelEntityId), `${countText(constant, 'parameter')} exposed: a host can tune ${constant === 1 ? 'it' : 'them'}`)) updateExportCodeFields();
+            if (applyDocumentChange((document_) => exposeBakedParameters(document_, allocateModelEntityId), t('dialogs.exportCode.undo.exposed', { count: constant }))) updateExportCodeFields();
         });
         item.append(expose);
         lines.push(item);
@@ -9833,23 +9829,20 @@ function exportFmuInterfaceLines(fmuInterface) {
 function exportFmuSummaryLines() {
     try {
         const fmuInterface = projectFmuInterface();
-        if (fmuInterface?.problems.length) return fmuInterface.problems.map((problem) => `Not exported: ${problem}`);
-        if (fmuInterface) {
-            return [...exportFmuInterfaceLines(fmuInterface),
-                'Runs on: this computer\'s system only. Export it on each other system, then Merge platform FMUs… joins them into one.'];
-        }
+        if (fmuInterface?.problems.length) return fmuInterface.problems.map((problem) => t('dialogs.exportCode.notExported', { problem }));
+        if (fmuInterface) return [...exportFmuInterfaceLines(fmuInterface), t('dialogs.exportCode.runsOn')];
         const { stateVariables, parameterVariables, globalTimeStep } = generateFmiModel(stripEdgeGroups(executionProjectDocument(serializeProjectDocument())));
-        const count = (items, one, many) => `${items.length} ${items.length === 1 ? one : many}`;
         const parameters = parameterVariables.filter((variable) => variable.causality === 'parameter');
         const inputs = parameterVariables.filter((variable) => variable.causality === 'input');
+        const examples = joinList([...stateVariables.slice(0, 2).map((variable) => variable.name), ...(stateVariables.length > 2 ? ['…'] : [])]);
         return [
-            `Outputs: ${count(stateVariables, 'state', 'states')}, each named by its node (${stateVariables.slice(0, 2).map((variable) => variable.name).join(', ')}${stateVariables.length > 2 ? ', …' : ''}).`,
-            `Parameters: ${count(parameters, 'constant parameter', 'constant parameters')}, tunable by the host. Inputs: ${count(inputs, 'live parameter', 'live parameters')}.`,
-            `Steps: whole multiples of ${globalTimeStep} s, the model's global step; a host's other steps are refused.`,
-            'Runs on: this computer\'s system only. Export it on each other system, then Merge platform FMUs… joins them into one.'
+            t('dialogs.exportCode.outputs', { count: stateVariables.length, examples }),
+            t('dialogs.exportCode.parameters', { parameters: parameters.length, inputs: inputs.length }),
+            t('dialogs.exportCode.steps', { step: globalTimeStep }),
+            t('dialogs.exportCode.runsOn')
         ];
     } catch (error) {
-        return [`This model cannot be exported as an FMU: ${error.message}`];
+        return [t('dialogs.exportCode.cannotExport', { error: error.message })];
     }
 }
 
@@ -9870,12 +9863,10 @@ function exportComparison(document_, samples, fmuInterface = null) {
 }
 
 function showExportFmuNotice(outcome, original) {
-    $('#exportFmuNoticeTitle').textContent = `Exported ${outcome.fileName}.`;
+    $('#exportFmuNoticeTitle').textContent = t('notices.exportFmu.title', { file: outcome.fileName });
     $('#exportFmuNoticeLines').replaceChildren(...[
-        'Try it as a node opens a new project with the FMU placed in it, ready to run.',
-        original
-            ? `Its run there is compared with this model's run (${original.times.length} samples), output by output.`
-            : 'Run this model first, or keep its results when you close them, to compare its run with the FMU\'s.'
+        t('notices.exportFmu.tryHint'),
+        original ? t('notices.exportFmu.compared', { count: original.times.length }) : t('notices.exportFmu.runFirst')
     ].map((line) => Object.assign(document.createElement('li'), { textContent: line })));
     $('#exportFmuNotice').hidden = false;
 }
@@ -9902,8 +9893,8 @@ async function startTryFmu({ path, original }) {
     originalComparison = node && original ? { ...original, nodeId: node.userData.id } : null;
     if (!node) return;
     $('#statusText').textContent = originalComparison
-        ? `Added ${node.userData.definition.title}: run it to compare with the original`
-        : `Added ${node.userData.definition.title}`;
+        ? t('notices.exportFmu.addedCompare', { node: node.userData.definition.title })
+        : t('notices.exportFmu.added', { node: node.userData.definition.title });
 }
 
 // The FMU node's outputs in the last run against the original's by name: the largest difference, output by output (src/fmuComparison.mjs).
@@ -9948,10 +9939,10 @@ $('#mergeFmuButton').addEventListener('click', async () => {
     $('#exportCodeError').textContent = '';
     try {
         const outcome = await window.projectFiles.mergeFmus();
-        if (outcome) $('#statusText').textContent = `Merged ${outcome.mergedCount} FMUs into ${outcome.fileName}`;
+        if (outcome) $('#statusText').textContent = t('dialogs.exportCode.merged', { count: outcome.mergedCount, file: outcome.fileName });
     } catch (error) {
         console.error('The FMUs could not be merged.', error);
-        $('#exportCodeError').textContent = error.message || 'Merging the FMUs failed.';
+        $('#exportCodeError').textContent = error.message || t('dialogs.exportCode.mergeFailed');
     }
 });
 $('#exportCodeLanguage').addEventListener('change', updateExportCodeFields);
@@ -17094,9 +17085,10 @@ function showFmuNotice(title, lines = [], { desktopOnly = false } = {}) {
 // ---- An FMU built from its sources on this computer (docs/proposals/sourceFmuImport.md, stage 3) -----------------------------
 // The build's progress, with Cancel; a failure with the compiler's first error and the whole log; the card's Build from its sources,
 // Rebuild and Show build log; and a model whose FMU still needs building, which Run asks to build.
+const buildingTitle = (name) => (name ? t('notices.fmuBuild.building', { fmu: name }) : t('notices.fmuBuild.buildingUnnamed'));
 function fmuBuildNoticeStart(name, title = null) {
-    $('#fmuBuildNoticeTitle').textContent = title ?? `Building ${name ?? 'the FMU'} from its sources…`;
-    $('#fmuBuildNoticeProgress').textContent = title ? '' : 'Getting ready…';
+    $('#fmuBuildNoticeTitle').textContent = title ?? buildingTitle(name);
+    $('#fmuBuildNoticeProgress').textContent = title ? '' : t('notices.fmuBuild.gettingReady');
     $('#fmuBuildNoticeLines').replaceChildren();
     $('#fmuBuildNoticeLog').hidden = true;
     $('#fmuBuildNoticeLog').textContent = '';
@@ -17107,22 +17099,22 @@ function fmuBuildNoticeStart(name, title = null) {
 window.extensions?.onFmuBuildProgress?.(({ name, step, count, what }) => {
     // Shown afresh when nothing is on it yet, or it shows something else (a log, a failure): a build started from Add › FMU….
     if ($('#fmuBuildNotice').hidden || $('#fmuBuildNoticeCancel').hidden) fmuBuildNoticeStart(name);
-    $('#fmuBuildNoticeTitle').textContent = `Building ${name ?? 'the FMU'} from its sources…`;
-    $('#fmuBuildNoticeProgress').textContent = `${what} (${step} of ${count})`;
+    $('#fmuBuildNoticeTitle').textContent = buildingTitle(name);
+    $('#fmuBuildNoticeProgress').textContent = t('notices.fmuBuild.progress', { what, step, count });
 });
 function showFmuBuildFailure({ name, message, log }) {
-    fmuBuildNoticeStart(name, `${name ?? 'The FMU'} was not built.`);
+    fmuBuildNoticeStart(name, name ? t('notices.fmuBuild.notBuilt', { fmu: name }) : t('notices.fmuBuild.notBuiltUnnamed'));
     $('#fmuBuildNoticeLines').replaceChildren(Object.assign(document.createElement('li'), { textContent: message }));
     $('#fmuBuildNoticeLog').textContent = log ?? '';
     $('#fmuBuildNoticeShowLog').hidden = !log;
 }
 $('#fmuBuildNoticeShowLog').addEventListener('click', () => {
     $('#fmuBuildNoticeLog').hidden = !$('#fmuBuildNoticeLog').hidden;
-    $('#fmuBuildNoticeShowLog').textContent = $('#fmuBuildNoticeLog').hidden ? 'Show the whole log' : 'Hide the log';
+    $('#fmuBuildNoticeShowLog').textContent = $('#fmuBuildNoticeLog').hidden ? t('notices.fmuBuild.fmuBuildNoticeShowLog') : t('notices.fmuBuild.hideLog');
 });
 $('#fmuBuildNoticeCancel').addEventListener('click', () => {
     window.extensions.cancelFmuBuild?.();
-    $('#fmuBuildNoticeProgress').textContent = 'Cancelling: the file being compiled finishes first…';
+    $('#fmuBuildNoticeProgress').textContent = t('notices.fmuBuild.cancelling');
 });
 $('#closeFmuBuildNotice').addEventListener('click', () => { $('#fmuBuildNotice').hidden = true; });
 
@@ -17134,12 +17126,12 @@ async function buildFmuFromSources({ guid, version, name }, { force = false, pre
     if (outcome.status === 'built' || outcome.status === 'cached') {
         $('#fmuBuildNotice').hidden = true;
         rememberFmuPorts(`${guid}@${version}`, await window.extensions.fmuPorts(guid, version));
-        $('#statusText').textContent = outcome.status === 'built' ? `${name ?? outcome.name} built from its sources with ${outcome.record.banner}` : `${name ?? outcome.name} was built here already`;
+        $('#statusText').textContent = outcome.status === 'built' ? t('notices.fmuBuild.built', { fmu: name ?? outcome.name, compiler: outcome.record.banner }) : t('notices.fmuBuild.builtAlready', { fmu: name ?? outcome.name });
         if (selectedNode?.userData.definition.implementation?.kind === 'fmi') renderNodeProgram(selectedNode);
         scheduleEngineValidation();
     } else if (outcome.status === 'declined' || outcome.status === 'cancelled') {
         $('#fmuBuildNotice').hidden = true;
-        $('#statusText').textContent = `${name ?? outcome.name} was not built${outcome.status === 'cancelled' ? ': cancelled' : ''}`;
+        $('#statusText').textContent = outcome.status === 'cancelled' ? t('notices.fmuBuild.cancelled', { fmu: name ?? outcome.name }) : t('notices.fmuBuild.declined', { fmu: name ?? outcome.name });
     } else {
         showFmuBuildFailure({ name: name ?? outcome.name, message: outcome.message, log: outcome.log });
     }
@@ -17197,7 +17189,7 @@ function fmuBesideNote(added) {
 
 async function addFmuToModel({ path = null, position = null, installed = null } = {}) {
     if (activeResult) {
-        showFmuNotice('Close the results to add an FMU.', ['The model is locked while a run\'s results are open: Close and edit first.']);
+        showFmuNotice(t('notices.fmu.closeResults'), [t('notices.fmu.closeResultsWhy')]);
         return null;
     }
     const added = installed ?? await window.extensions.addFmu?.(path);
@@ -17208,8 +17200,8 @@ async function addFmuToModel({ path = null, position = null, installed = null } 
         return null;
     }
     if (added.error) {
-        showFmuNotice(added.desktopOnly ? 'FMUs run in the desktop app.' : 'The FMU was not added.', added.desktopOnly
-            ? ['An FMU carries a compiled program for a computer\'s own system, which a browser cannot run. The free desktop app imports and exports FMUs.']
+        showFmuNotice(added.desktopOnly ? t('cards.subsystem.fmu.desktopOnly') : t('notices.fmu.notAdded'), added.desktopOnly
+            ? [t('notices.fmu.desktopOnlyWhy')]
             : [added.error], { desktopOnly: Boolean(added.desktopOnly) });
         return null;
     }
@@ -18798,7 +18790,7 @@ $('#editNodeGeometryFile').addEventListener('change', async (event) => {
         }, t('cards.node.undo.shape', { node: node.userData.definition.title, file: file.name }));
         geometry.dispose();
         $('#editNodeShape').value = '';
-        status.textContent = `${file.name} applied`;
+        status.textContent = t('cards.node.shape.applied', { file: file.name });
         await saveUploadToShapeLibrary(file, status);
     } catch (error) {
         status.classList.add('error');
@@ -18869,14 +18861,14 @@ async function loadOpenedProjectFile(file) {
     while (file.requiresPassword) {
         password = await requestProjectPassword({
             error: passwordError,
-            title: `Unlock ${file.fileName}`,
-            hint: file.publicNotice ? `Enter the password for ${file.fileName}. Its owner's notice: ${file.publicNotice}` : `Enter the password for ${file.fileName}.`
+            title: t('dialogs.password.unlockFile', { file: file.fileName }),
+            hint: file.publicNotice ? t('dialogs.password.forFileWithNotice', { file: file.fileName, notice: file.publicNotice }) : t('dialogs.password.forFile', { file: file.fileName })
         });
         if (password === null) return;
         try {
             file = await window.projectFiles.unlock(file.path, password);
         } catch {
-            passwordError = 'Incorrect password, or this project has been modified.';
+            passwordError = t('dialogs.password.incorrectProject');
         }
     }
     await loadProjectDocument(JSON.parse(file.content), {
@@ -20033,7 +20025,7 @@ const tour = createTour({
             if (activeResult) await closeResultPlayback({ confirm: false });
             for (const fileName of tour.tutorial?.fmus ?? []) {
                 const added = await window.extensions.addFmu?.(await window.tutorials.fmuPath(fileName));
-                if (added?.error) { showFmuNotice('The example FMU was not added.', [added.error]); return 'The example FMUs could not be put in your library on this computer.'; }
+                if (added?.error) { showFmuNotice(t('notices.fmu.exampleNotAdded'), [added.error]); return 'The example FMUs could not be put in your library on this computer.'; }
             }
             installedFmus = null;
             // Named as the tutorial names its FMUs (Dahlquist and Feedthrough; PidController).
@@ -20477,7 +20469,7 @@ async function openProject() {
         await loadOpenedProjectFile(file);
     } catch (error) {
         console.error(error);
-        $('#statusText').textContent = `Load failed · ${error.message}`;
+        $('#statusText').textContent = t('dialogs.load.failed', { error: error.message });
     }
 }
 
@@ -20501,14 +20493,14 @@ async function checkPendingProjectOpen() {
         return;
     }
     if (pending.error) {
-        $('#statusText').textContent = `Load failed · ${pending.error}`;
+        $('#statusText').textContent = t('dialogs.load.failed', { error: pending.error });
         return;
     }
     try {
         await loadOpenedProjectFile(pending);
     } catch (error) {
         console.error(error);
-        $('#statusText').textContent = `Load failed · ${error.message}`;
+        $('#statusText').textContent = t('dialogs.load.failed', { error: error.message });
     }
 }
 
@@ -20610,7 +20602,7 @@ async function restoreBrowserAutosave() {
 // "Start fresh": an empty project in place of the one brought back (after the usual question, as it was never saved to a file).
 async function startFreshProject() {
     if (simulationRunning) {
-        $('#statusText').textContent = 'Stop the run first, then start fresh.';
+        $('#statusText').textContent = t('dialogs.save.stopFirst');
         return;
     }
     if ((documentController.dirty || addonDataUnsaved) && !await window.projectFiles.confirmDiscard()) return;
@@ -20618,7 +20610,7 @@ async function startFreshProject() {
     await loadProjectDocument(structuredClone(emptyProjectDocument));
     activeExampleId = null;
     $('#exampleGuideButton').hidden = true;
-    $('#statusText').textContent = 'New project';
+    $('#statusText').textContent = t('dialogs.save.newProject');
     await flushAutosave();
 }
 
@@ -20741,18 +20733,18 @@ async function saveProject(saveAs = false, password = currentProjectPassword, { 
         savedInterfaceDocument = projectDocument.component ? structuredClone({ nodes: projectDocument.nodes, sharedParameters: projectDocument.sharedParameters ?? [], component: projectDocument.component }) : null;
         linkedWarningSignature = null;
         renderComponentProjectBar();
-        $('#statusText').textContent = `${result.encrypted ? 'Encrypted project' : 'Project'} saved${result.includesResults ? ' with simulation results' : ' · model only'}`;
+        $('#statusText').textContent = t('dialogs.save.saved', { encrypted: result.encrypted ? 'yes' : 'no', results: result.includesResults ? 'yes' : 'no' });
         // An encrypted component kept in a project that is not: said, not refused (docs/subsystems.md#linked-components).
         const encryptedComponents = linkedDefinitionsInUse().filter((definition) => definition.link.encrypted).map((definition) => definition.link.fileName);
-        if (encryptedComponents.length && !result.encrypted) $('#statusText').textContent += ` · ${encryptedComponents.join(', ')} ${encryptedComponents.length === 1 ? 'is' : 'are'} encrypted, and kept unencrypted in this project`;
+        if (encryptedComponents.length && !result.encrypted) $('#statusText').textContent += ` · ${t('dialogs.save.encryptedComponents', { names: formatList(encryptedComponents), count: encryptedComponents.length })}`;
         // The FMUs the file keeps, and any it could not, as this computer's library lacks them (stage 8 of docs/proposals/fmuImportWorkflow.md).
-        if (result.keptFmus?.length) $('#statusText').textContent += ` · keeps ${result.keptFmus.join(', ')}`;
-        if (result.missingFmus?.length) $('#statusText').textContent += ` · ${result.missingFmus.join(', ')} not kept: its FMU is not in this computer's library`;
+        if (result.keptFmus?.length) $('#statusText').textContent += ` · ${t('dialogs.save.keepsFmus', { names: formatList(result.keptFmus) })}`;
+        if (result.missingFmus?.length) $('#statusText').textContent += ` · ${t('dialogs.save.missingFmus', { names: formatList(result.missingFmus), count: result.missingFmus.length })}`;
         if (result.includesResults && tour.active) tutorialSavedWithResults = true;
         return true;
     } catch (error) {
         console.error(error);
-        $('#statusText').textContent = `Save failed · ${error.message}`;
+        $('#statusText').textContent = t('dialogs.save.failed', { error: error.message });
         return false;
     }
 }
@@ -20778,11 +20770,11 @@ async function loadExample(id, { openGuide = true } = {}) {
         exampleAsLoaded = JSON.stringify(serializeProjectDocument());
         $('#exampleGuideButton').hidden = false;
         if (openGuide) await window.projectFiles.openExampleGuide(id);
-        $('#statusText').textContent = 'Example loaded as an unsaved copy';
+        $('#statusText').textContent = t('dialogs.examples.loaded');
         return true;
     } catch (error) {
         console.error(error);
-        $('#statusText').textContent = `Example failed · ${error.message}`;
+        $('#statusText').textContent = t('dialogs.examples.failed', { error: error.message });
         return false;
     } finally {
         // .close() on an already-closed <dialog> is a harmless no-op, so this is safe even if
@@ -20861,11 +20853,9 @@ $('#exampleGuideButton').addEventListener('click', () => {
 function requestProjectPassword({
     confirm = false,
     error = '',
-    title = confirm ? 'Save encrypted project' : 'Unlock project',
-    hint = confirm
-        ? 'Choose a password. It cannot be recovered if you forget it.'
-        : 'Enter the password used to protect this project.',
-    submitLabel = confirm ? 'Save encrypted' : 'Unlock'
+    title = confirm ? t('dialogs.password.saveEncryptedTitle') : t('dialogs.password.unlockTitle'),
+    hint = confirm ? t('dialogs.password.chooseHint') : t('dialogs.password.passwordDialogHint'),
+    submitLabel = confirm ? t('dialogs.password.saveEncrypted') : t('dialogs.password.unlock')
 } = {}) {
     const dialog = $('#passwordDialog');
     const form = $('form', dialog);
@@ -20948,7 +20938,7 @@ function renderExamplesExplorerResults() {
         button.classList.toggle('selected', example.id === examplesExplorerSelectedId);
         const thumb = example.thumbnailUrl
             ? `<img class="examplesExplorerThumb" src="${escapeHtml(example.thumbnailUrl)}" alt="">`
-            : '<span class="examplesExplorerThumbPlaceholder">No preview</span>';
+            : `<span class="examplesExplorerThumbPlaceholder">${escapeHtml(t('dialogs.noPreview'))}</span>`;
         button.innerHTML = `${thumb}<b>${escapeHtml(example.label)}</b>`;
         return button;
     }));
@@ -20964,7 +20954,7 @@ function renderExamplesExplorerDetail() {
     thumbnail.hidden = !example.thumbnailUrl;
     thumbnail.src = example.thumbnailUrl ?? '';
     $('#examplesExplorerDetailTitle').textContent = example.label;
-    $('#examplesExplorerDetailDescription').textContent = example.description || 'No description available.';
+    $('#examplesExplorerDetailDescription').textContent = example.description || t('dialogs.noDescription');
 }
 
 async function openExamplesExplorer() {
@@ -20984,7 +20974,7 @@ async function openExamplesExplorer() {
     $('#examplesExplorerDomains').replaceChildren(...domains.map((domain) => {
         const button = document.createElement('button');
         button.type = 'button';
-        button.textContent = domain === 'all' ? 'All' : domainLabel(domain);
+        button.textContent = domain === 'all' ? t('library.type.all') : domainLabel(domain);
         button.classList.toggle('active', domain === examplesExplorerDomain);
         button.addEventListener('click', () => {
             examplesExplorerDomain = domain;
@@ -21055,7 +21045,8 @@ function extensionsPackageKey(entry) {
 }
 
 // An installed package is in effect at once in the web edition; the desktop loads it at the next start.
-const restartToActivate = document.documentElement.hasAttribute('data-web-edition') ? 'It is ready to use now.' : 'Restart Konjugate to activate it.';
+const activatesAtOnce = document.documentElement.hasAttribute('data-web-edition');
+const restartToActivate = activatesAtOnce ? t('dialogs.extensions.readyNow') : t('dialogs.extensions.restartToActivate');
 
 function showExtensionsNotice(message, type = null) {
     $('#extensionsFmuNotice').hidden = true;
@@ -21083,25 +21074,25 @@ function renderExtensionsResults() {
         const compatibilityMeta = entry.incompatible ? ` · <span class="extensionsItemIncompatible">${escapeHtml(incompatibleText(entry.incompatible))}</span>`
             : heldBack ? ` · <span class="extensionsItemHeldBack">${escapeHtml(heldBackText(heldBack.heldBack))}</span>` : '';
         const meta = extensionsTab === 'updates' && update
-            ? `${escapeHtml(installedTypeLabels[entry.packageType] ?? entry.packageType)} · ${escapeHtml(entry.version)} → <span class="extensionsItemUpdate">${escapeHtml(update.latestVersion)}</span>${entry.enabled || entry.incompatible ? '' : ' · Disabled'}`
-            : `${escapeHtml(entry.version)} · ${entry.source === 'bundled' ? 'Bundled' : 'Installed'}${entry.enabled || entry.incompatible ? '' : ' · Disabled'}${update ? ` · <span class="extensionsItemUpdate">Update to ${escapeHtml(update.latestVersion)} available</span>` : ''}${compatibilityMeta}`;
+            ? `${escapeHtml(installedTypeLabels[entry.packageType] ?? entry.packageType)} · ${escapeHtml(entry.version)} → <span class="extensionsItemUpdate">${escapeHtml(update.latestVersion)}</span>${entry.enabled || entry.incompatible ? '' : ` · ${escapeHtml(t('dialogs.extensions.extensionsDetailEnabledBadge'))}`}`
+            : `${escapeHtml(entry.version)} · ${escapeHtml(entry.source === 'bundled' ? t('dialogs.extensions.bundled') : t('dialogs.extensions.installed'))}${entry.enabled || entry.incompatible ? '' : ` · ${escapeHtml(t('dialogs.extensions.extensionsDetailEnabledBadge'))}`}${update ? ` · <span class="extensionsItemUpdate">${escapeHtml(t('dialogs.extensions.updateTo', { version: update.latestVersion }))}</span>` : ''}${compatibilityMeta}`;
         const description = registryDescriptionFor(entry.packageId);
         // FMUs are imported files with no registry entry to borrow an image from, so they keep the
         // plain text-only item rather than a column of identical placeholders.
         const hasThumb = entry.packageType !== 'fmu';
         button.classList.toggle('extensionsItemWithThumb', hasThumb);
         button.innerHTML = (hasThumb ? extensionsThumbHtml(entry.name) : '')
-            + (update && extensionsTab !== 'updates' ? '<i class="extensionsUpdatePill">Update available</i>' : '')
-            + (entry.incompatible ? '<i class="extensionsIncompatiblePill">Incompatible</i>' : '')
+            + (update && extensionsTab !== 'updates' ? `<i class="extensionsUpdatePill">${escapeHtml(t('dialogs.extensions.updateAvailable'))}</i>` : '')
+            + (entry.incompatible ? `<i class="extensionsIncompatiblePill">${escapeHtml(t('dialogs.extensions.incompatible'))}</i>` : '')
             + `<b>${escapeHtml(entry.name)}</b>`
             + (description ? `<p class="extensionsItemDescription">${escapeHtml(description)}</p>` : '')
             + `<span class="extensionsItemMeta">${meta}</span>`;
         if (hasThumb) attachExtensionsImage(button, registryEntryFor(entry.packageId));
         return button;
     }));
-    $('#extensionsEmpty').textContent = extensionsTab === 'addon' ? 'No add-ons are installed.'
-        : extensionsTab === 'plugin' ? 'No plugins are installed.'
-            : extensionsTab === 'updates' ? 'Everything is up to date.' : 'No FMUs are imported.';
+    $('#extensionsEmpty').textContent = extensionsTab === 'addon' ? t('dialogs.extensions.extensionsEmpty')
+        : extensionsTab === 'plugin' ? t('dialogs.extensions.noPlugins')
+            : extensionsTab === 'updates' ? t('dialogs.extensions.upToDate') : t('dialogs.extensions.noFmus');
     $('#extensionsEmpty').hidden = matches.length > 0;
 }
 
@@ -21111,7 +21102,7 @@ function renderExtensionsDetail() {
     $('#extensionsDetailEmpty').hidden = Boolean(entry);
     $('#extensionsDetailContent').hidden = !entry;
     if (!entry) return;
-    $('#extensionsDetailBadge').textContent = entry.source === 'bundled' ? 'Bundled' : 'Installed';
+    $('#extensionsDetailBadge').textContent = entry.source === 'bundled' ? t('dialogs.extensions.bundled') : t('dialogs.extensions.installed');
     $('#extensionsDetailBadge').classList.toggle('bundled', entry.source === 'bundled');
     $('#extensionsDetailEnabledBadge').hidden = entry.enabled || Boolean(entry.incompatible);   // an incompatible package is not "disabled": the compatibility note explains it
     const selectedKey = extensionsSelectedKey;
@@ -21127,8 +21118,8 @@ function renderExtensionsDetail() {
     const bundleEntry = registryBundleFor(entry.packageId);
     $('#extensionsDetailBundleNote').hidden = !bundleEntry;
     if (bundleEntry) {
-        const siblingIds = bundleEntry.packages.filter((declared) => declared.packageId !== entry.packageId).map((declared) => declared.packageId).join(', ');
-        $('#extensionsDetailBundleNote').textContent = `Part of the ${bundleEntry.title || bundleEntry.prefix} bundle, along with ${siblingIds}.`;
+        const siblingIds = bundleEntry.packages.filter((declared) => declared.packageId !== entry.packageId).map((declared) => declared.packageId);
+        $('#extensionsDetailBundleNote').textContent = t('dialogs.extensions.bundleNote', { bundle: bundleEntry.title || bundleEntry.prefix, packages: formatList(siblingIds) });
     }
     const update = updateInfoFor(entry.packageId);
     $('#extensionsDetailUpdateNote').hidden = !update;
@@ -21137,23 +21128,23 @@ function renderExtensionsDetail() {
     // this button is hidden with its "Updating…"/disabled state still set, and would otherwise
     // reappear that way for the next outdated package selected.
     $('#extensionsUpdate').disabled = updatingAll;
-    $('#extensionsUpdate').textContent = 'Update';
-    if (update) $('#extensionsDetailUpdateNote').textContent = `Version ${update.latestVersion} is available (currently ${update.installedVersion}).`;
+    $('#extensionsUpdate').textContent = t('dialogs.extensions.extensionsUpdate');
+    if (update) $('#extensionsDetailUpdateNote').textContent = t('dialogs.extensions.versionAvailable', { latest: update.latestVersion, installed: update.installedVersion });
     // Compatibility (docs/proposals/packageCompatibility.md): an installed package this Konjugate cannot load is explained and can be
     // replaced with a release it can; a newer release that needs a newer Konjugate is mentioned, quietly, and is not an update.
     const heldBack = entry.incompatible ? null : heldBackInfoFor(entry.packageId);
     const compatibilityNote = entry.incompatible
-        ? `${incompatibleText(entry.incompatible)} It is not loaded. Installing a compatible version replaces it.`
-        : heldBack ? `Version ${heldBackText(heldBack.heldBack)}, so it is not offered as an update. Updating Konjugate makes it available.` : '';
+        ? t('dialogs.extensions.notLoaded', { why: incompatibleText(entry.incompatible) })
+        : heldBack ? t('dialogs.extensions.heldBackNote', { heldBack: heldBackText(heldBack.heldBack) }) : '';
     $('#extensionsDetailCompatibilityNote').hidden = !compatibilityNote;
     $('#extensionsDetailCompatibilityNote').textContent = compatibilityNote;
     const installCompatible = $('#extensionsInstallCompatible');
     installCompatible.hidden = !entry.incompatible;
     installCompatible.disabled = false;
-    installCompatible.textContent = 'Install compatible version';
+    installCompatible.textContent = t('dialogs.extensions.extensionsInstallCompatible');
     // An FMU is switched off by switching its node off, not here.
     $('#extensionsToggleEnabled').hidden = Boolean(entry.incompatible);
-    $('#extensionsToggleEnabled').textContent = entry.enabled ? 'Disable' : 'Enable';
+    $('#extensionsToggleEnabled').textContent = entry.enabled ? t('dialogs.extensions.extensionsToggleEnabled') : t('dialogs.extensions.enable');
     $('#extensionsUninstall').hidden = entry.source === 'bundled';
 }
 
@@ -21227,14 +21218,14 @@ function renderPackageUpdatesBadge() {
 // A human-readable warning if uninstalling/disabling entry would leave an installed bundle sibling
 // without its counterpart (see the Multi-package bundles section of docs/extensionsExplorer.md) -- null
 // if entry isn't part of a bundle, or its siblings aren't installed anyway.
-function bundleWarningFor(entry, verb) {
+function bundleWarningFor(entry, action) {
     const bundleEntry = registryBundleFor(entry.packageId);
     if (!bundleEntry) return null;
     const installedSiblingIds = bundleEntry.packages
         .filter((declared) => declared.packageId !== entry.packageId && isPackageIdInstalled(declared.packageId))
         .map((declared) => declared.packageId);
     if (!installedSiblingIds.length) return null;
-    return `It's part of the ${bundleEntry.title || bundleEntry.prefix} bundle -- ${verb} it will leave ${installedSiblingIds.join(', ')} without its counterpart.`;
+    return t('dialogs.extensions.bundleWarning', { bundle: bundleEntry.title || bundleEntry.prefix, action, packages: formatList(installedSiblingIds) });
 }
 
 // prefix -> Promise of a data: URL (or null), fetched once per window through the main
@@ -21323,7 +21314,7 @@ function showDiscoverMedia(entry, isStillSelected) {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'extensionsScreenshotButton';
-        button.setAttribute('aria-label', `Enlarge or shrink screenshot: ${screenshot.caption}`);
+        button.setAttribute('aria-label', t('dialogs.extensions.screenshotLabel', { caption: screenshot.caption }));
         const image = document.createElement('img');
         image.alt = screenshot.caption;
         button.append(image);
@@ -21348,7 +21339,7 @@ function showDiscoverMedia(entry, isStillSelected) {
         button.type = 'button';
         button.className = 'extensionsVideoLink';
         button.textContent = `\u25B6 ${video.title}`;
-        button.title = 'Opens in your browser';
+        button.title = t('dialogs.extensions.opensInBrowser');
         button.addEventListener('click', () => window.extensions.openRegistryVideo?.(entry.prefix, index));
         item.append(button);
         return item;
@@ -21369,7 +21360,7 @@ function renderDiscoverDomains() {
     $('#extensionsDomains').replaceChildren(...domains.map((domain) => {
         const button = document.createElement('button');
         button.type = 'button';
-        button.textContent = domain === 'all' ? 'All' : domainLabel(domain);
+        button.textContent = domain === 'all' ? t('library.type.all') : domainLabel(domain);
         button.classList.toggle('active', domain === discoverDomain);
         button.addEventListener('click', () => {
             discoverDomain = domain;
@@ -21400,14 +21391,14 @@ function renderDiscoverResults() {
         // longer list. Any piece that has nothing to say is left out rather than shown empty.
         const metaParts = [
             entry.domain ? domainLabel(entry.domain) : null,
-            entry.packages.length > 1 ? `${entry.packages.length} packages` : null,
-            allInstalled ? 'Installed' : partialInstalled ? `${installedCount}/${entry.packages.length} Installed` : null
+            entry.packages.length > 1 ? t('dialogs.extensions.packages', { count: entry.packages.length }) : null,
+            allInstalled ? t('dialogs.extensions.installed') : partialInstalled ? t('dialogs.extensions.partlyInstalled', { installed: installedCount, count: entry.packages.length }) : null
         ].filter(Boolean);
         // Discover mixes add-ons and plugins with no tab to separate them the way Installed does,
         // so the type is worth a small badge here -- a bundle (Fintech) gets one badge per type it
         // actually contains, not necessarily just one.
         const typeBadges = [...new Set(entry.packages.map((declared) => declared.packageType))].sort()
-            .map((type) => `<span class="extensionsBadge">${type}</span>`).join('');
+            .map((type) => `<span class="extensionsBadge">${escapeHtml(packageTypeWord(type))}</span>`).join('');
         button.classList.add('extensionsItemWithThumb');
         button.innerHTML = extensionsThumbHtml(entry.title || entry.prefix)
             + `<div class="discoverItemBadges">${typeBadges}</div>`
@@ -21417,9 +21408,12 @@ function renderDiscoverResults() {
         attachExtensionsImage(button, entry);
         return button;
     }));
-    $('#extensionsEmpty').textContent = 'No add-ons match the registry filters.';
+    $('#extensionsEmpty').textContent = t('dialogs.extensions.noMatches');
     $('#extensionsEmpty').hidden = matches.length > 0;
 }
+
+// A package type as the registry's lists say it ("addon", "plugin").
+const packageTypeWord = (type) => (type === 'addon' || type === 'plugin' ? t(`dialogs.extensions.typeWord.${type}`) : type);
 
 function renderDiscoverDetail() {
     $('#extensionsDetailContent').hidden = true;
@@ -21440,13 +21434,13 @@ function renderDiscoverDetail() {
     }
 
     $('#extensionsDiscoverDetailTitle').textContent = entry.title || entry.prefix;
-    $('#extensionsDiscoverDetailDescription').textContent = entry.description || 'No description available.';
-    $('#extensionsDiscoverDetailLicense').textContent = entry.license || 'Not specified';
+    $('#extensionsDiscoverDetailDescription').textContent = entry.description || t('dialogs.noDescription');
+    $('#extensionsDiscoverDetailLicense').textContent = entry.license || t('dialogs.extensions.notSpecified');
 
     const commercialRow = $('#extensionsDiscoverDetailCommercialLicenseRow');
     if (entry.commercialLicenseUrl) {
         commercialRow.hidden = false;
-        $('#extensionsDiscoverDetailCommercialLicense').innerHTML = `<a href="#" data-external-url="${escapeHtml(entry.commercialLicenseUrl)}">View license</a>`;
+        $('#extensionsDiscoverDetailCommercialLicense').innerHTML = `<a href="#" data-external-url="${escapeHtml(entry.commercialLicenseUrl)}">${escapeHtml(t('dialogs.extensions.viewLicense'))}</a>`;
     } else {
         commercialRow.hidden = true;
     }
@@ -21476,7 +21470,7 @@ function renderDiscoverDetail() {
     $('#extensionsDiscoverDetailPackages').replaceChildren(...entry.packages.map((declared) => {
         const item = document.createElement('li');
         const installed = isPackageIdInstalled(declared.packageId);
-        item.textContent = `${declared.packageType} · ${declared.packageId}${installed ? ' (installed)' : ''}`;
+        item.textContent = installed ? t('dialogs.extensions.packageInstalled', { type: packageTypeWord(declared.packageType), id: declared.packageId }) : `${packageTypeWord(declared.packageType)} · ${declared.packageId}`;
         return item;
     }));
 
@@ -21488,17 +21482,17 @@ function renderDiscoverDetail() {
 
     if (allInstalled) {
         statusNote.hidden = false;
-        statusNote.textContent = 'All packages in this entry are installed.';
-        installBtn.textContent = 'Installed';
+        statusNote.textContent = t('dialogs.extensions.allInstalled');
+        installBtn.textContent = t('dialogs.extensions.installed');
         installBtn.disabled = true;
     } else if (partialInstalled) {
         statusNote.hidden = false;
-        statusNote.textContent = `Partially installed (${installedCount} of ${entry.packages.length} packages on disk).`;
-        installBtn.textContent = 'Trust publisher and install';
+        statusNote.textContent = t('dialogs.extensions.partially', { installed: installedCount, count: entry.packages.length });
+        installBtn.textContent = t('dialogs.extensions.extensionsDiscoverInstall');
         installBtn.disabled = false;
     } else {
         statusNote.hidden = true;
-        installBtn.textContent = 'Trust publisher and install';
+        installBtn.textContent = t('dialogs.extensions.extensionsDiscoverInstall');
         installBtn.disabled = false;
     }
 }
@@ -21535,7 +21529,7 @@ async function loadDiscoverRegistry({ force = false } = {}) {
         console.error(error);
         $('#extensionsDomains').replaceChildren();
         $('#extensionsResults').replaceChildren();
-        $('#extensionsEmpty').textContent = `Could not reach the registry: ${error.message}`;
+        $('#extensionsEmpty').textContent = t('dialogs.extensions.unreachable', { error: error.message });
         $('#extensionsEmpty').hidden = false;
     }
 }
@@ -21617,10 +21611,10 @@ $('#extensionsUpdateAll').addEventListener('click', async () => {
         // One registry entry at a time, each installed whole (a bundle's packages update in lockstep).
         // A failure is recorded and the rest carry on: one broken download must not strand the others.
         for (const [index, step] of plan.entries()) {
-            button.textContent = `Updating ${index + 1} of ${plan.length}…`;
+            button.textContent = t('dialogs.extensions.updatingOf', { number: index + 1, count: plan.length });
             try {
                 const registryEntry = discoverEntries.find((candidate) => candidate.prefix === step.prefix);
-                if (!registryEntry) throw new Error(`${step.prefix} is no longer listed in the registry.`);
+                if (!registryEntry) throw new Error(t('dialogs.extensions.noLongerListed', { name: step.prefix }));
                 const results = await window.extensions.installFromRegistry(registryEntry, discoverRegistry);
                 outcomes.push({ ...step, results: results.map((result) => ({ packageId: result.packageId, version: result.version })) });
             } catch (error) {
@@ -21631,7 +21625,7 @@ $('#extensionsUpdateAll').addEventListener('click', async () => {
         outcomes.push(...plan.slice(outcomes.length).map((step) => ({ ...step, error: error.message })));
     } finally {
         updatingAll = false;
-        button.textContent = 'Update all';
+        button.textContent = t('dialogs.extensions.extensionsUpdateAll');
         await refreshExtensionsList().catch(() => {});
         if (!extensionsEntries.some((entry) => extensionsPackageKey(entry) === extensionsSelectedKey)) extensionsSelectedKey = null;
         await ensurePackageUpdates().catch(() => {});
@@ -21683,9 +21677,9 @@ $('#extensionsInstall').addEventListener('click', async () => {
         $$('#extensionsTabs .extensionsTab').forEach((tab) => tab.classList.toggle('active', tab.dataset.extensionsTab === extensionsTab));
         renderExtensionsResults();
         renderExtensionsDetail();
-        showExtensionsNotice(`Installed ${installed.packageId} ${installed.version}. ${restartToActivate}`);
+        showExtensionsNotice(t('dialogs.extensions.installedOne', { name: `${installed.packageId} ${installed.version}`, restart: restartToActivate }));
     } catch (error) {
-        showExtensionsNotice(`Installation failed: ${error.message}`);
+        showExtensionsNotice(t('dialogs.extensions.installFailed', { error: error.message }));
     }
 });
 
@@ -21716,7 +21710,7 @@ $('#extensionsDialog').addEventListener('drop', (event) => {
     // Taken here whatever the file, so a dropped file never replaces the page.
     event.preventDefault();
     if ([...event.dataTransfer.files].some((file) => file.name.toLowerCase().endsWith('.fmu'))) showExtensionsFmuNotice();
-    else showExtensionsNotice('Install… installs a .kja add-on or a .kjp plugin: choose it there.');
+    else showExtensionsNotice(t('dialogs.extensions.installWhat'));
 });
 
 $('#extensionsDiscoverInstall').addEventListener('click', async () => {
@@ -21724,22 +21718,22 @@ $('#extensionsDiscoverInstall').addEventListener('click', async () => {
     if (!entry) return;
     const installBtn = $('#extensionsDiscoverInstall');
     installBtn.disabled = true;
-    installBtn.textContent = 'Installing…';
-    const verificationLabel = { verified: 'verified', unsigned: 'unsigned', unclaimed: 'unclaimed publisher', invalid: 'signature invalid -- proceed with caution' };
+    installBtn.textContent = t('dialogs.extensions.installing');
+    const verificationLabel = { verified: t('dialogs.extensions.verification.verified'), unsigned: t('dialogs.extensions.verification.unsigned'), unclaimed: t('dialogs.extensions.verification.unclaimed'), invalid: t('dialogs.extensions.verification.invalid') };
     try {
         const results = await window.extensions.installFromRegistry(entry, discoverRegistry);
         await refreshExtensionsList();
         renderDiscoverResults();
         renderDiscoverDetail();
-        const summary = results.map((result) => `${result.packageId} ${result.version} (${verificationLabel[result.verification.status] ?? result.verification.status})`).join(', ');
+        const summary = joinList(results.map((result) => `${result.packageId} ${result.version} (${verificationLabel[result.verification.status] ?? result.verification.status})`));
         const hasInvalid = results.some((r) => r.verification?.status === 'invalid');
         const heldBack = heldBackSentence(results);
         showExtensionsNotice(
-            `Installed ${summary}.${heldBack ? ` ${heldBack}` : ''} ${restartToActivate}`,
+            t('dialogs.extensions.installedSome', { names: summary, heldBack: heldBack ? `${heldBack} ` : '', restart: restartToActivate }),
             hasInvalid || heldBack ? 'warning' : null
         );
     } catch (error) {
-        showExtensionsNotice(`Installation failed: ${error.message}`, 'error');
+        showExtensionsNotice(t('dialogs.extensions.installFailed', { error: error.message }), 'error');
         renderDiscoverDetail();
     }
 });
@@ -21758,14 +21752,14 @@ $('#extensionsUpdate').addEventListener('click', async () => {
     if (!update || updatingAll) return;
     const button = $('#extensionsUpdate');
     button.disabled = true;
-    button.textContent = 'Updating…';
+    button.textContent = t('dialogs.extensions.updating');
     try {
         // The update check and the registry fetch run independently on dialog open, so the check can
         // finish (showing this button) before discoverEntries has loaded -- wait for it rather than
         // silently doing nothing.
         await ensureDiscoverRegistry();
         const registryEntry = discoverEntries.find((candidate) => candidate.prefix === update.prefix);
-        if (!registryEntry) throw new Error(`${update.prefix} is no longer listed in the registry.`);
+        if (!registryEntry) throw new Error(t('dialogs.extensions.noLongerListed', { name: update.prefix }));
         // The whole entry, not just entry.packageId -- a bundle updates in lockstep (see the
         // Multi-package bundles section of docs/extensionsExplorer.md), so updating one half means
         // reinstalling the other too, exactly like a fresh Discover install of the same entry.
@@ -21784,17 +21778,17 @@ $('#extensionsUpdate').addEventListener('click', async () => {
         // check will keep offering it. Say so plainly instead of claiming an update happened.
         const stale = results.filter((result) => result.version !== update.latestVersion);
         if (stale.length) {
-            const found = stale.map((result) => `${result.packageId} ${result.version}`).join(', ');
-            showExtensionsNotice(`The latest release is tagged ${update.latestVersion}, but the package inside it is still ${found} -- nothing was actually updated. The publisher needs to rebuild that release with the package version bumped to match its tag.`, 'warning');
+            const found = joinList(stale.map((result) => `${result.packageId} ${result.version}`));
+            showExtensionsNotice(t('dialogs.extensions.staleTag', { tag: update.latestVersion, found }), 'warning');
             return;
         }
-        const summary = results.map((result) => `${result.packageId} ${result.version}`).join(', ');
+        const summary = joinList(results.map((result) => `${result.packageId} ${result.version}`));
         const heldBack = heldBackSentence(results);
-        showExtensionsNotice(`Updated ${summary}.${heldBack ? ` ${heldBack}` : ''} ${restartToActivate}`);
+        showExtensionsNotice(t('dialogs.extensions.updated', { names: summary, heldBack: heldBack ? `${heldBack} ` : '', restart: restartToActivate }));
     } catch (error) {
         button.disabled = false;
-        button.textContent = 'Update';
-        showExtensionsNotice(`Update failed: ${error.message}`, 'error');
+        button.textContent = t('dialogs.extensions.extensionsUpdate');
+        showExtensionsNotice(t('dialogs.extensions.updateFailed', { error: error.message }), 'error');
     }
 });
 
@@ -21805,11 +21799,11 @@ $('#extensionsInstallCompatible').addEventListener('click', async () => {
     if (!entry?.incompatible) return;
     const button = $('#extensionsInstallCompatible');
     button.disabled = true;
-    button.textContent = 'Installing…';
+    button.textContent = t('dialogs.extensions.installing');
     try {
         await ensureDiscoverRegistry();
         const registryEntry = registryEntryFor(entry.packageId);
-        if (!registryEntry) throw new Error('This package is not in the registry, so there is no other release to install. Install a compatible .kja or .kjp file, or uninstall it.');
+        if (!registryEntry) throw new Error(t('dialogs.extensions.notInRegistry'));
         const results = await window.extensions.installFromRegistry(registryEntry, discoverRegistry);
         const replaced = results.find((result) => result.packageId === entry.packageId);
         if (replaced) extensionsSelectedKey = `${replaced.packageType}:${replaced.packageId}:${replaced.version}`;
@@ -21817,13 +21811,13 @@ $('#extensionsInstallCompatible').addEventListener('click', async () => {
         await ensurePackageUpdates().catch(() => {});
         renderExtensionsResults();
         renderExtensionsDetail();
-        const summary = results.map((result) => `${result.packageId} ${result.version}`).join(', ');
+        const summary = joinList(results.map((result) => `${result.packageId} ${result.version}`));
         const heldBack = heldBackSentence(results);
-        showExtensionsNotice(`Installed ${summary}.${heldBack ? ` ${heldBack}` : ''} ${restartToActivate}`, heldBack ? 'warning' : null);
+        showExtensionsNotice(t('dialogs.extensions.installedSome', { names: summary, heldBack: heldBack ? `${heldBack} ` : '', restart: restartToActivate }), heldBack ? 'warning' : null);
     } catch (error) {
         button.disabled = false;
-        button.textContent = 'Install compatible version';
-        showExtensionsNotice(`Could not install a compatible version: ${error.message}`, 'error');
+        button.textContent = t('dialogs.extensions.extensionsInstallCompatible');
+        showExtensionsNotice(t('dialogs.extensions.compatibleFailed', { error: error.message }), 'error');
     }
 });
 
@@ -21835,15 +21829,15 @@ $('#extensionsToggleEnabled').addEventListener('click', async () => {
     // (see the Multi-package bundles section of docs/extensionsExplorer.md). Enabling never needs it.
     if (entry.enabled) {
         const bundleWarning = bundleWarningFor(entry, 'disabling');
-        if (bundleWarning && !window.confirm(`Disable ${entry.name} ${entry.version}? ${bundleWarning}`)) return;
+        if (bundleWarning && !window.confirm(t('dialogs.extensions.confirmDisable', { name: `${entry.name} ${entry.version}`, warning: bundleWarning }))) return;
     }
     try {
         await window.extensions.setEnabled(entry.packageType, entry.packageId, entry.version, !entry.enabled);
-        const verb = entry.enabled ? 'Disabled' : 'Enabled';
+        const change = entry.enabled ? 'disabled' : 'enabled';
         await refreshExtensionsList();
-        showExtensionsNotice(`${verb} ${entry.packageId} ${entry.version}. This takes effect immediately -- no restart needed.`);
+        showExtensionsNotice(t('dialogs.extensions.toggled', { change, name: `${entry.packageId} ${entry.version}` }));
     } catch (error) {
-        showExtensionsNotice(`Could not update: ${error.message}`);
+        showExtensionsNotice(t('dialogs.extensions.toggleFailed', { error: error.message }));
     }
 });
 
@@ -21852,8 +21846,8 @@ $('#extensionsUninstall').addEventListener('click', async () => {
     if (!entry) return;
     const bundleWarning = bundleWarningFor(entry, 'uninstalling');
     const question = bundleWarning
-        ? `Uninstall ${entry.name} ${entry.version}? ${bundleWarning} This cannot be undone.`
-        : `Uninstall ${entry.name} ${entry.version}? This cannot be undone.`;
+        ? t('dialogs.extensions.confirmUninstallBundle', { name: `${entry.name} ${entry.version}`, warning: bundleWarning })
+        : t('dialogs.extensions.confirmUninstall', { name: `${entry.name} ${entry.version}` });
     if (!window.confirm(question)) return;
     try {
         await window.extensions.uninstall(entry.packageType, entry.packageId, entry.version);
@@ -21862,9 +21856,9 @@ $('#extensionsUninstall').addEventListener('click', async () => {
         // Drop an uninstalled package from the update badge/count right away (the main-process cache
         // was already cleared by the uninstall itself).
         if (updateInfoFor(entry.packageId)) ensurePackageUpdates().then(() => { renderExtensionsResults(); renderExtensionsDetail(); }).catch(() => {});
-        showExtensionsNotice(`Uninstalled ${entry.packageId} ${entry.version}.${restartToActivate.startsWith('Restart') ? ' Restart Konjugate if it was active.' : ''}`);
+        showExtensionsNotice(activatesAtOnce ? t('dialogs.extensions.uninstalled', { name: `${entry.packageId} ${entry.version}` }) : t('dialogs.extensions.uninstalledRestart', { name: `${entry.packageId} ${entry.version}` }));
     } catch (error) {
-        showExtensionsNotice(`Uninstall failed: ${error.message}`);
+        showExtensionsNotice(t('dialogs.extensions.uninstallFailed', { error: error.message }));
     }
 });
 
@@ -21894,11 +21888,11 @@ function markHelpFeedbackCopied(button, text) {
 async function copyHelpFeedbackText(button, text, field) {
     try {
         await navigator.clipboard.writeText(text);
-        markHelpFeedbackCopied(button, 'Copied ✓');
+        markHelpFeedbackCopied(button, t('dialogs.help.copied'));
     } catch {
         field.focus();
         field.select();
-        markHelpFeedbackCopied(button, `Press ${isMac ? '⌘' : 'Ctrl'}+C`);
+        markHelpFeedbackCopied(button, t('dialogs.help.pressCopy', { key: isMac ? '⌘' : t('dialogs.help.ctrl') }));
     }
 }
 
@@ -21962,7 +21956,7 @@ function tutorialListEntry(tutorial) {
     if (tutorialsCompleted.includes(tutorial.id)) {
         const done = document.createElement('span');
         done.className = 'tutorialDone';
-        done.textContent = '✓ Done';
+        done.textContent = t('dialogs.tutorials.done');
         heading.append(done);
     }
     text.append(heading);
@@ -21970,15 +21964,15 @@ function tutorialListEntry(tutorial) {
     summary.textContent = tutorial.summary;
     const meta = document.createElement('span');
     meta.className = 'tutorialEntryMeta';
-    meta.textContent = `About ${tutorial.minutes} min · ${tutorialStartLabel(tutorial)}`;
+    meta.textContent = t('dialogs.tutorials.meta', { minutes: tutorial.minutes, start: tutorialStartLabel(tutorial) });
     text.append(summary, meta);
     row.append(text);
     if (tutorial.editions.includes(tutorialEdition)) {
         const start = document.createElement('button');
         start.type = 'button';
         start.className = 'helpFeedbackPrimary';
-        start.textContent = 'Start';
-        start.setAttribute('aria-label', `Start ${tutorial.title}`);
+        start.textContent = t('dialogs.tutorials.start');
+        start.setAttribute('aria-label', t('dialogs.tutorials.startNamed', { tutorial: tutorial.title }));
         start.addEventListener('click', () => {
             // A tutorial that cannot start now says why, here in the list, which stays open.
             const blocked = tutorialStartBlocked();
@@ -21997,7 +21991,7 @@ function tutorialListEntry(tutorial) {
         // Listed in both editions, so the list is the same everywhere; only the edition that can play it offers Start.
         const note = document.createElement('span');
         note.className = 'tutorialEditionNote';
-        note.textContent = tutorialEdition === 'web' ? 'In the desktop app' : 'In the web edition';
+        note.textContent = tutorialEdition === 'web' ? t('dialogs.tutorials.inDesktop') : t('dialogs.tutorials.inWeb');
         row.append(note);
     }
     return row;
@@ -22055,30 +22049,30 @@ async function verifyCurrentProjectPassword(actionLabel) {
         const password = await requestProjectPassword({
             error,
             title: actionLabel,
-            hint: `Enter the current password for ${currentProjectFilename}.`,
-            submitLabel: 'Continue'
+            hint: t('dialogs.password.currentFor', { file: currentProjectFilename }),
+            submitLabel: t('dialogs.password.passwordSubmit')
         });
         if (password === null) return false;
         if (password === currentProjectPassword) return true;
-        error = 'The current password is incorrect.';
+        error = t('dialogs.password.currentIncorrect');
     }
 }
 
 $('#changePasswordButton').addEventListener('click', async () => {
     $('#encryptionMenu').classList.add('hidden');
-    if (!await verifyCurrentProjectPassword('Change encryption password')) return;
+    if (!await verifyCurrentProjectPassword(t('dialogs.password.changeTitle'))) return;
     const password = await requestProjectPassword({
         confirm: true,
-        title: `Change password for ${currentProjectFilename}`,
-        hint: 'Choose a new password. It cannot be recovered if you forget it.',
-        submitLabel: 'Change password'
+        title: t('dialogs.password.changeFor', { file: currentProjectFilename }),
+        hint: t('dialogs.password.chooseNewHint'),
+        submitLabel: t('dialogs.password.change')
     });
     if (password !== null) await saveProject(false, password);
 });
 
 $('#removeEncryptionButton').addEventListener('click', async () => {
     $('#encryptionMenu').classList.add('hidden');
-    if (!await verifyCurrentProjectPassword('Remove encryption')) return;
+    if (!await verifyCurrentProjectPassword(t('dialogs.password.removeTitle'))) return;
     await saveProject(false, null);
 });
 
@@ -23813,13 +23807,13 @@ async function chooseComponentFile() {
     let file = await window.componentFiles.open();
     let passwordError = '';
     while (file?.requiresPassword) {
-        const password = await requestProjectPassword({ error: passwordError, title: `Unlock ${file.fileName}`, hint: `Enter the password for ${file.fileName}.` });
+        const password = await requestProjectPassword({ error: passwordError, title: t('dialogs.password.unlockFile', { file: file.fileName }), hint: t('dialogs.password.forFile', { file: file.fileName }) });
         if (password === null) return null;
         try {
             file = await window.componentFiles.unlock(file.path, password);
             file.password = password;
         } catch {
-            passwordError = 'Incorrect password, or this file has been modified.';
+            passwordError = t('dialogs.password.incorrectFile');
         }
     }
     return file;
@@ -23843,7 +23837,7 @@ async function placeComponentFromFile() {
 // if it is encrypted, and offered on the review card, placed linked to the file.
 async function placeComponentFileFromPath(path) {
     if (activeResult) {
-        $('#statusText').textContent = `Close the results here to place ${String(path).split(/[\\/]/).at(-1)}.`;
+        $('#statusText').textContent = t('dialogs.componentPlace.closeResults', { file: String(path).split(/[\\/]/).at(-1) });
         return;
     }
     hideCards();
@@ -23852,13 +23846,13 @@ async function placeComponentFileFromPath(path) {
         file = await window.componentFiles.read(path);
         let passwordError = '';
         while (file?.requiresPassword) {
-            const password = await requestProjectPassword({ error: passwordError, title: `Unlock ${file.fileName}`, hint: `Enter the password for ${file.fileName}.` });
+            const password = await requestProjectPassword({ error: passwordError, title: t('dialogs.password.unlockFile', { file: file.fileName }), hint: t('dialogs.password.forFile', { file: file.fileName }) });
             if (password === null) return;
             try {
                 file = await window.componentFiles.unlock(file.path, password);
                 file.password = password;
             } catch {
-                passwordError = 'Incorrect password, or this file has been modified.';
+                passwordError = t('dialogs.password.incorrectFile');
             }
         }
     } catch (error) {
@@ -23866,7 +23860,7 @@ async function placeComponentFileFromPath(path) {
         return;
     }
     if (!file || file.missing) {
-        $('#statusText').textContent = `${file?.fileName ?? 'The component file'} is no longer there.`;
+        $('#statusText').textContent = file?.fileName ? t('dialogs.componentPlace.gone', { file: file.fileName }) : t('dialogs.componentPlace.goneUnnamed');
         return;
     }
     openComponentFileForPlacing(file);
@@ -23877,7 +23871,7 @@ function openComponentFileForPlacing(file) {
     let document_;
     try {
         document_ = JSON.parse(file.content);
-        if (document_?.format !== 'konjugate' || !Array.isArray(document_.nodes)) throw new Error(`${file.fileName} is not a Konjugate project.`);
+        if (document_?.format !== 'konjugate' || !Array.isArray(document_.nodes)) throw new Error(t('dialogs.componentPlace.notProject', { file: file.fileName }));
     } catch (error) {
         $('#statusText').textContent = friendlyError(error);
         return;
@@ -23895,7 +23889,7 @@ function openComponentPlaceDialog({ document: componentDocument, source }) {
     const description = describeComponentDocument(componentDocument);
     pendingComponentPlacement = { componentDocument, source, description };
     const fromLibrary = source.kind === 'library';
-    $('#componentPlaceKicker').textContent = fromLibrary ? 'Place from my library' : 'Place component from file';
+    $('#componentPlaceKicker').textContent = fromLibrary ? t('dialogs.componentPlace.fromLibraryKicker') : t('dialogs.componentPlace.fromFileKicker');
     $('#componentPlaceError').textContent = '';
     const chooser = $('#componentPlaceSubsystemField');
     chooser.hidden = description.isComponent || !description.subsystems.length;
@@ -23904,10 +23898,10 @@ function openComponentPlaceDialog({ document: componentDocument, source }) {
     const canLink = description.isComponent && (fromLibrary || window.componentFiles.followsPaths || source.kind === 'file');
     $('#componentPlaceCopyField').hidden = !canLink;
     $('#componentPlaceCopy').checked = !canLink;
-    $('#componentPlaceCopy').nextElementSibling.textContent = fromLibrary ? 'Place as a copy (not linked to my library)' : 'Place as a copy (not linked to the file)';
+    $('#componentPlaceCopy').nextElementSibling.textContent = fromLibrary ? t('dialogs.componentPlace.copyFromLibrary') : t('dialogs.componentPlace.placeAsACopy');
     renderComponentPlaceDetails();
     if (!description.isComponent && !description.subsystems.length) {
-        $('#componentPlaceError').textContent = `${source.fileName} is a project with no subsystems: it has no component to place. Open it as a project, or fold part of it into a subsystem and save that.`;
+        $('#componentPlaceError').textContent = t('dialogs.componentPlace.noSubsystems', { file: source.fileName });
     }
     $('#componentPlaceConfirm').disabled = !description.isComponent && !description.subsystems.length;
     $('#componentPlaceDialog').showModal();
@@ -23928,17 +23922,21 @@ function renderComponentPlaceDetails() {
         $('#componentPlaceError').textContent = friendlyError(error);
         return;
     }
-    const name = shown.name ?? $('#componentPlaceSubsystem').selectedOptions[0]?.textContent ?? 'Component';
+    const name = shown.name ?? $('#componentPlaceSubsystem').selectedOptions[0]?.textContent ?? t('dialogs.componentPlace.componentPlaceName');
     $('#componentPlaceName').textContent = name;
-    $('#componentPlaceDescription').textContent = shown.description || (pendingComponentPlacement.description.isComponent ? '' : `A subsystem of ${source.fileName}, placed as a copy.`);
+    $('#componentPlaceDescription').textContent = shown.description || (pendingComponentPlacement.description.isComponent ? '' : t('dialogs.componentPlace.subsystemOf', { file: source.fileName }));
     const savedAt = source.savedAt ? formatDateTime(source.savedAt) : null;
-    $('#componentPlaceSource').textContent = source.kind === 'library' ? `From my library${savedAt ? ` · saved ${savedAt}` : ''}` : `From ${source.fileName}${savedAt ? ` · saved ${savedAt}` : ''}${source.encrypted ? ' · encrypted: its contents will be kept in this project, which is not' : ''}`;
+    $('#componentPlaceSource').textContent = [
+        source.kind === 'library' ? t('dialogs.componentPlace.fromLibrary') : t('dialogs.componentPlace.fromFile', { file: source.fileName }),
+        savedAt ? t('dialogs.componentPlace.savedAt', { time: savedAt }) : null,
+        source.kind !== 'library' && source.encrypted ? t('dialogs.componentPlace.encrypted') : null
+    ].filter(Boolean).join(' · ');
     const item = (text) => {
         const element = document.createElement('li');
         element.textContent = text;
         return element;
     };
-    $('#componentPlacePorts').replaceChildren(...shown.ports.map((port) => item(`${port.name}${port.unit ? ` · ${port.unit}` : ''}${port.direction !== 'both' ? ` · ${port.direction}` : ''}`)));
+    $('#componentPlacePorts').replaceChildren(...shown.ports.map((port) => item(`${port.name}${port.unit ? ` · ${port.unit}` : ''}${port.direction !== 'both' ? ` · ${t('dialogs.componentPlace.direction', { direction: port.direction })}` : ''}`)));
     $('#componentPlaceParameters').replaceChildren(...shown.parameters.map((parameter) => item(`${parameter.name} (${parameter.symbol}) = ${parameter.value}${parameter.unit ? ` ${parameter.unit}` : ''}`)));
 }
 
@@ -23960,7 +23958,7 @@ $('#componentPlaceDialog form').addEventListener('submit', (event) => {
     const { source } = pendingComponentPlacement;
     const asCopy = $('#componentPlaceCopy').checked || !pendingComponentPlacement.description.isComponent;
     const link = asCopy ? null : linkRecordFor(source);
-    const name = componentDocument.component?.name ?? $('#componentPlaceSubsystem').selectedOptions[0]?.textContent ?? 'Component';
+    const name = componentDocument.component?.name ?? $('#componentPlaceSubsystem').selectedOptions[0]?.textContent ?? t('dialogs.componentPlace.componentPlaceName');
     if (placeComponentDocument(componentDocument, { name, link })) {
         $('#componentPlaceDialog').close();
         pendingComponentPlacement = null;
@@ -23973,8 +23971,8 @@ function placeComponentDocument(componentDocument, { name, link = null }) {
     const chain = link ? linkCycle(componentDocument, { path: currentProjectPath ?? undefined, templateId: undefined }, { source: link }) : null;
     if (chain) {
         $('#componentPlaceError').textContent = chain.at(-1) === '…'
-            ? `${name} is not placed: its components are nested more than 16 deep.`
-            : `${link.fileName ?? name} cannot be placed here: it contains ${chain.slice(1).join(', which contains ')}, which is this model.`;
+            ? t('dialogs.componentPlace.tooDeep', { name, depth: 16 })
+            : t('dialogs.componentPlace.containsThis', { name: link.fileName ?? name, chain: chain.slice(1).join(t('dialogs.componentPlace.whichContains')) });
         return null;
     }
     let placed = null;
@@ -23982,7 +23980,7 @@ function placeComponentDocument(componentDocument, { name, link = null }) {
         const result = placeComponent(document, componentDocument, { parentSubsystemId: activeSubsystemId, position: freePlacementPosition(), name, link });
         placed = result.subsystemId;
         return result.document;
-    }, `${name} placed${link ? `, linked to ${link.kind === 'library' ? 'my library' : link.fileName}` : ' as a copy'}`);
+    }, !link ? t('dialogs.componentPlace.undo.copy', { name }) : link.kind === 'library' ? t('dialogs.componentPlace.undo.library', { name }) : t('dialogs.componentPlace.undo.file', { name, file: link.fileName }));
     if (placed !== null) {
         // Placed clear of what is drawn, it may stand outside the view: brought into it, with its label.
         if (subsystemObjects.get(placed)) bringIntoViewWithLabel(subsystemObjects.get(placed));
@@ -24014,7 +24012,7 @@ canvas.addEventListener('drop', (event) => {
     event.preventDefault();
     const file = droppedFmu(event);
     if (!file) {
-        showFmuNotice('Only an FMU can be dropped here.', ['Drop an .fmu file on the canvas to add it as a node. A project opens with Open project.']);
+        showFmuNotice(t('notices.fmu.onlyFmu'), [t('notices.fmu.onlyFmuWhy')]);
         return;
     }
     // The web edition has no FMUs, and says so.
@@ -24024,7 +24022,7 @@ canvas.addEventListener('drop', (event) => {
     }
     const path = window.extensions.pathForFile?.(file) ?? null;
     if (!path) {
-        showFmuNotice('The FMU was not added.', [`Konjugate could not tell where ${file.name} is on this computer. Add it with Add › FMU… instead.`]);
+        showFmuNotice(t('notices.fmu.notAdded'), [t('notices.fmu.noPath', { file: file.name })]);
         return;
     }
     addFmuToModel({ path, position: modelPointUnder(event) });
@@ -24766,10 +24764,8 @@ function chooseReplacementFmu(fmu, ports) {
     $('#replaceFmuProblems').replaceChildren(...plan.problems.filter((text) => !shown.has(text)).map((text) => item(text, false)));
     $('#replaceFmuNotes').replaceChildren(...plan.notes.filter((text) => !shown.has(text)).map((text) => item(text)));
     $('#replaceFmuCompare').textContent = !plan.ok
-        ? `Nothing is replaced while something above does not match: ${plan.problems.length === 1 ? 'it is' : 'they are'} marked ✕.`
-        : keptComparisonSamples
-            ? 'Its run is compared with the instance\'s kept run, output by output, once you run it.'
-            : 'To compare its run with the instance\'s, run the model first and close the results with Keep them to compare.';
+        ? t('dialogs.replaceFmu.notMatching', { count: plan.problems.length })
+        : keptComparisonSamples ? t('dialogs.replaceFmu.compared') : t('dialogs.replaceFmu.runFirst');
     $('#replaceFmuMatch').hidden = false;
     $('#replaceFmuError').textContent = '';
     $('#replaceFmuConfirm').disabled = !plan.ok;
@@ -24786,7 +24782,7 @@ $('#replaceFmuChooseFile').addEventListener('click', async () => {
     installedFmus = null;
     const ports = await window.extensions.fmuPorts(added.guid, added.version);
     if (!ports || ports.error) {
-        $('#replaceFmuError').textContent = ports?.error ?? 'The FMU could not be read.';
+        $('#replaceFmuError').textContent = ports?.error ?? t('dialogs.replaceFmu.unreadable');
         return;
     }
     chooseReplacementFmu({ guid: added.guid, version: added.version, name: added.name }, ports);
@@ -24804,7 +24800,7 @@ $('#replaceFmuDialog form').addEventListener('submit', (event) => {
 // The replacement itself, one undoable change; the FMU node is then selected, and its run compared with the instance's kept run.
 function replaceSubsystemWithFmu(id, fmu, ports) {
     const before = serializeProjectDocument();
-    const name = subsystemById(id)?.name ?? 'The instance';
+    const name = subsystemById(id)?.name ?? t('dialogs.replaceFmu.theInstance');
     const original = instanceRunByPortName(before, id, keptComparisonSamples, name);
     let nodeId = null;
     let error = null;
@@ -24817,9 +24813,9 @@ function replaceSubsystemWithFmu(id, fmu, ports) {
             error = caught;
             return null;
         }
-    }, () => `${name} replaced by its FMU ${fmu.name ?? ports.name}: every connection moved to the terminal of the same name. Undo brings the instance back${original ? '; run it to compare with the instance\'s run' : ''}`);
+    }, () => (original ? t('dialogs.replaceFmu.undo.replacedCompare', { name, fmu: fmu.name ?? ports.name }) : t('dialogs.replaceFmu.undo.replaced', { name, fmu: fmu.name ?? ports.name })));
     if (error || nodeId === null) {
-        showFmuNotice(`${name} was not replaced.`, [error?.message ?? 'Nothing changed.']);
+        showFmuNotice(t('dialogs.replaceFmu.notReplaced', { name }), [error?.message ?? t('dialogs.replaceFmu.nothingChanged')]);
         return;
     }
     originalComparison = original ? { ...original, nodeId } : originalComparison;
@@ -25370,12 +25366,12 @@ function saveProjectToLibrary() {
 async function placeInAnotherModel() {
     if (!window.componentFiles?.otherWindows) return;
     if (!currentRootPorts().length) {
-        $('#statusText').textContent = 'Give this model a port first: placed elsewhere, its ports are what gets connected.';
+        $('#statusText').textContent = t('dialogs.placeInWindow.needsPort');
         return;
     }
     hideCards();
     if (!currentProjectPath || documentController.dirty) {
-        $('#statusText').textContent = 'Saving it first: it is placed linked to its file';
+        $('#statusText').textContent = t('dialogs.placeInWindow.savingFirst');
         if (!await saveProject()) return;
     }
     let windows;
@@ -25388,8 +25384,8 @@ async function placeInAnotherModel() {
     const name = componentBlockName();
     $('#placeInWindowTitle').textContent = name;
     $('#placeInWindowHint').textContent = windows.length
-        ? `Choose the open model to place ${name} in. It is placed linked to ${currentProjectFilename}, so saving a change here reaches it.`
-        : `No other model is open: place ${name} in a new window, linked to ${currentProjectFilename}, and build around it there.`;
+        ? t('dialogs.placeInWindow.choose', { name, file: currentProjectFilename })
+        : t('dialogs.placeInWindow.noOther', { name, file: currentProjectFilename });
     const choice = (label, detail, windowId) => {
         const button = document.createElement('button');
         button.type = 'button';
@@ -25399,14 +25395,14 @@ async function placeInAnotherModel() {
             $('#placeInWindowDialog').close();
             try {
                 await window.componentFiles.placeInWindow(windowId, currentProjectPath);
-                $('#statusText').textContent = windowId === null ? `${name} opened for placing in a new window` : `${name} sent to ${label}: place it there`;
+                $('#statusText').textContent = windowId === null ? t('dialogs.placeInWindow.openedNew', { name }) : t('dialogs.placeInWindow.sent', { name, window: label });
             } catch (error) {
                 $('#statusText').textContent = friendlyError(error);
             }
         });
         return button;
     };
-    $('#placeInWindowChoices').replaceChildren(...windows.map((item) => choice(item.name, 'An open model', item.id)), choice('A new window', 'An empty model, with it placed', null));
+    $('#placeInWindowChoices').replaceChildren(...windows.map((item) => choice(item.name, t('dialogs.placeInWindow.openModel'), item.id)), choice(t('dialogs.placeInWindow.newWindow'), t('dialogs.placeInWindow.newWindowDetail'), null));
     $('#placeInWindowDialog').showModal();
 }
 
@@ -25446,26 +25442,24 @@ async function openTemplateDialog(mode) {
     const mine = (await window.componentLibrary.list()).filter((template) => template.source === 'user');
     const creating = mode.kind === 'create';
     const filing = mode.kind === 'section';
-    $('#templateDialogKicker').textContent = creating ? 'Selected nodes' : 'My library';
-    $('#templateDialogTitle').textContent = creating ? 'Save to my library' : filing ? 'Rename section' : 'Edit component';
-    $('#templateDialogHint').textContent = creating
-        ? 'The selected nodes and the relationships between them are kept with their programs and the parameters they link to, ready to place in any model.'
-        : filing ? 'Every component in this section, and in any section inside it, is filed under the new name.'
-            : 'Change how this component is named, described and filed. The nodes and relationships in it stay as saved.';
+    $('#templateDialogKicker').textContent = creating ? t('dialogs.template.templateDialogKicker') : t('library.mine');
+    $('#templateDialogTitle').textContent = creating ? t('dialogs.template.templateDialogTitle') : filing ? t('dialogs.template.renameSection') : t('canvas.componentLink.componentLinkEdit');
+    $('#templateDialogHint').textContent = creating ? t('dialogs.template.templateDialogHint')
+        : filing ? t('dialogs.template.renameHint') : t('dialogs.template.editHint');
     $$('[data-template-field="name"], [data-template-field="description"]').forEach((field) => { field.hidden = filing; });
-    $('#templateSectionLabel').textContent = filing ? 'Section name' : 'Section';
+    $('#templateSectionLabel').textContent = filing ? t('dialogs.template.sectionName') : t('dialogs.template.templateSectionLabel');
     const firstSelected = model.nodes.find((node) => selectedNodeIds.has(node.id));
     const savingSubsystem = creating && mode.subsystemId != null ? subsystemById(mode.subsystemId) : null;
     if (savingSubsystem) {
-        $('#templateDialogKicker').textContent = 'Selected subsystem';
-        $('#templateDialogHint').textContent = 'The subsystem is saved as a component, with its ports and exposed parameters, to place in any model. Placed from the library, it stays linked to it unless placed as a copy.';
+        $('#templateDialogKicker').textContent = t('dialogs.template.subsystemKicker');
+        $('#templateDialogHint').textContent = t('dialogs.template.subsystemHint');
     }
     if (mode.project) {
         const ports = currentRootPorts();
-        $('#templateDialogKicker').textContent = 'This model';
-        $('#templateDialogHint').textContent = `The whole model is kept as a component, with its ${countText(ports.length, 'port')} (${portCountText(ports)}) and its exposed parameters, to place in any model. Placed from the library, it stays linked to it unless placed as a copy.`;
+        $('#templateDialogKicker').textContent = t('dialogs.template.modelKicker');
+        $('#templateDialogHint').textContent = t('dialogs.template.modelHint', { ports: countText(ports.length, 'port'), counts: portCountText(ports) });
     }
-    $('#templateName').value = mode.project ? componentBlockName() : savingSubsystem ? savingSubsystem.name : creating ? (selectedNodeIds.size === 1 ? firstSelected?.title ?? '' : 'My component') : filing ? '' : mode.template.name;
+    $('#templateName').value = mode.project ? componentBlockName() : savingSubsystem ? savingSubsystem.name : creating ? (selectedNodeIds.size === 1 ? firstSelected?.title ?? '' : t('dialogs.template.defaultName')) : filing ? '' : mode.template.name;
     $('#templateDescription').value = creating || filing ? '' : mode.template.description ?? '';
     $('#templateSection').value = sectionPathText(filing ? mode.path : creating ? [] : mode.template.section ?? []);
     $('#templateSectionChoices').replaceChildren(...sectionPaths(mine).map((path) => {
@@ -25473,7 +25467,7 @@ async function openTemplateDialog(mode) {
         option.value = sectionPathText(path);
         return option;
     }));
-    $('#templateSubmit').textContent = creating ? 'Save' : 'Save changes';
+    $('#templateSubmit').textContent = creating ? t('common.save') : t('dialogs.template.saveChanges');
     $('#templateDialogError').textContent = '';
     $('#templateDialog').showModal();
     (filing ? $('#templateSection') : $('#templateName')).select();
@@ -25491,7 +25485,7 @@ async function submitTemplateDialog() {
         const saved = await window.componentLibrary.saveUser(template);
         const ports = template.document.component.ports?.length ?? 0;
         const parameters = (template.document.sharedParameters ?? []).filter((shared) => shared.exposed).length;
-        $('#statusText').textContent = `Saved this model to my library as “${saved.name}”, a component with ${countText(ports, 'port')} and ${countText(parameters, 'parameter')}`;
+        $('#statusText').textContent = t('dialogs.template.savedModel', { name: saved.name, ports: countText(ports, 'port'), parameters: countText(parameters, 'parameter') });
     } else if (mode.kind === 'create' && mode.subsystemId != null) {
         syncComponents();
         const takenIds = (await window.componentLibrary.list()).map((template) => template.id);
@@ -25500,13 +25494,13 @@ async function submitTemplateDialog() {
         const saved = await window.componentLibrary.saveUser(template);
         const ports = template.document.component.ports?.length ?? 0;
         const parameters = (template.document.sharedParameters ?? []).filter((shared) => shared.exposed).length;
-        $('#statusText').textContent = `Saved “${saved.name}” to my library as a component with ${countText(ports, 'port')} and ${countText(parameters, 'parameter')}`;
+        $('#statusText').textContent = t('dialogs.template.savedComponent', { name: saved.name, ports: countText(ports, 'port'), parameters: countText(parameters, 'parameter') });
         tutorialLibraryComponents.add(saved.name);
     } else if (mode.kind === 'create') {
         const takenIds = (await window.componentLibrary.list()).map((template) => template.id);
         const template = buildUserTemplate({ document: serializeProjectDocument(), selectedNodeIds: [...selectedNodeIds], name, description, section, takenIds });
         const saved = await window.componentLibrary.saveUser(template);
-        $('#statusText').textContent = `Saved “${saved.name}” to my library`;
+        $('#statusText').textContent = t('dialogs.template.saved', { name: saved.name });
     } else if (mode.kind === 'edit') {
         await window.componentLibrary.updateUser(mode.template.id, { name, description, section });
     } else {
@@ -25515,7 +25509,7 @@ async function submitTemplateDialog() {
 }
 
 async function deleteUserTemplate(template) {
-    if (!window.confirm(`Delete “${template.name}” from your library? This cannot be undone.`)) return;
+    if (!window.confirm(t('dialogs.template.confirmDelete', { name: template.name }))) return;
     try {
         await window.componentLibrary.removeUser(template.id);
         await refreshComponentLibrary();

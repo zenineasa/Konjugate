@@ -5,7 +5,7 @@
 // is checked and cleaned in src/ownership.mjs; this file only moves it between that form and the page.
 
 import { licenseChoices, normalizeOwnership, suggestsEncryption } from '../ownership.mjs';
-import { formatDateTime } from '../i18n.mjs';
+import { formatDateTime, t, translateTree } from '../i18n.mjs';
 
 const fieldNames = ['title', 'description', 'owner', 'copyright', 'contact', 'derivedFrom', 'revision', 'publicNotice'];
 
@@ -17,10 +17,15 @@ const scopeFields = {
     save: ['owner', 'copyright', 'license', 'contact', 'confidential', 'publicNotice']
 };
 
+// A license's name as shown: those that are words translated, the SPDX identifiers as they are.
+const licenseWords = { 'all-rights-reserved': 'dialogs.ownership.allRightsReserved', '0BSD': 'dialogs.ownership.zeroBsd', custom: 'dialogs.ownership.customLicense' };
+const licenseLabel = (choice) => (licenseWords[choice.id] ? t(licenseWords[choice.id]) : choice.label);
+
 function buildFields(host, scope) {
     host.replaceChildren(document.getElementById('ownershipFields').content.cloneNode(true));
+    translateTree(host);
     const select = host.querySelector('select[name="license"]');
-    select.append(new Option('None chosen', ''), ...licenseChoices.map((choice) => new Option(choice.label, choice.id)));
+    select.append(new Option(t('dialogs.ownership.noLicense'), ''), ...licenseChoices.map((choice) => new Option(licenseLabel(choice), choice.id)));
     const allowed = scopeFields[scope];
     if (allowed) {
         host.querySelectorAll('[name]').forEach((control) => {
@@ -110,11 +115,11 @@ export function editProjectProperties({ block, someoneElses = false }) {
     document.getElementById('ownershipMakeMine').hidden = !someoneElses;
     document.getElementById('ownershipError').textContent = '';
     const times = [
-        block?.firstSavedAt ? `First saved ${formatTime(block.firstSavedAt)}` : null,
-        block?.lastSavedAt ? `last saved ${formatTime(block.lastSavedAt)}` : null,
-        block?.savedWith ? `with Konjugate ${block.savedWith}` : null
+        block?.firstSavedAt ? t('dialogs.ownership.firstSaved', { time: formatTime(block.firstSavedAt) }) : null,
+        block?.lastSavedAt ? t('dialogs.ownership.lastSaved', { time: formatTime(block.lastSavedAt) }) : null,
+        block?.savedWith ? t('dialogs.ownership.savedWith', { version: block.savedWith }) : null
     ].filter(Boolean).join(' · ');
-    document.getElementById('ownershipSaveTimes').textContent = times ? `${times}. Konjugate keeps these itself, from this computer's clock.` : '';
+    document.getElementById('ownershipSaveTimes').textContent = times ? t('dialogs.ownership.saveTimes', { times }) : '';
     return openDialog(dialog, {
         submit: () => ({ block: applyFields(block, host) }),
         cancel: document.getElementById('ownershipCancel'),

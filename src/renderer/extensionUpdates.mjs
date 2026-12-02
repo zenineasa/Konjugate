@@ -5,7 +5,14 @@
 // to report what happened. The check itself is main.mjs's packageCheckUpdates; the buttons are the
 // dialog's.
 
-export const installedTypeLabels = { addon: 'Add-on', plugin: 'Plugin', fmu: 'FMU' };
+import { formatList, joinList, t } from '../i18n.mjs';
+
+// Read when shown, so they are in the language in use.
+export const installedTypeLabels = {
+    get addon() { return t('dialogs.extensions.type.addon'); },
+    get plugin() { return t('dialogs.extensions.type.plugin'); },
+    fmu: 'FMU'
+};
 
 // The installed entries that have a newer release, in the order they are listed. `updateInfoFor` is the
 // dialog's own lookup of a package's update (or null).
@@ -26,9 +33,8 @@ export function describeOutdated(outdated, { namesShown = 3 } = {}) {
     const names = outdated.map((entry) => entry.name);
     const shown = names.slice(0, namesShown);
     const hidden = names.length - shown.length;
-    const list = hidden > 0 ? `${shown.join(', ')} and ${hidden} more`
-        : shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}` : shown[0];
-    return `${outdated.length} update${outdated.length === 1 ? '' : 's'} available: ${list}`;
+    const list = hidden > 0 ? t('dialogs.extensions.andMore', { names: joinList(shown), count: hidden }) : formatList(shown);
+    return t('dialogs.extensions.updatesAvailable', { count: outdated.length, list });
 }
 
 // A registry entry is installed whole, so a bundle with two outdated packages is one install, not two.
@@ -50,12 +56,10 @@ export function summarizeUpdateAll(outcomes) {
     const stale = installed.filter((result) => result.version !== result.latestVersion);
     const label = (result) => `${result.packageId} ${result.version}`;
     const sentences = [];
-    if (updated.length) sentences.push(`Updated ${updated.map(label).join(', ')}.`);
-    if (stale.length) {
-        sentences.push(`${stale.map(label).join(', ')} ${stale.length === 1 ? 'is' : 'are'} still at ${stale.length === 1 ? 'that version' : 'those versions'} although a newer release is tagged: the publisher needs to rebuild the release with the package version bumped to match its tag.`);
-    }
-    failed.forEach((outcome) => sentences.push(`Could not update ${outcome.prefix}: ${outcome.error}`));
-    if (updated.length) sentences.push('Restart Konjugate to activate them.');
+    if (updated.length) sentences.push(t('dialogs.extensions.updatedAll', { names: joinList(updated.map(label)) }));
+    if (stale.length) sentences.push(t('dialogs.extensions.stillAt', { names: joinList(stale.map(label)), count: stale.length }));
+    failed.forEach((outcome) => sentences.push(t('dialogs.extensions.couldNotUpdate', { name: outcome.prefix, error: outcome.error })));
+    if (updated.length) sentences.push(t('dialogs.extensions.restartThem'));
     return {
         message: sentences.join(' '),
         severity: failed.length ? 'error' : stale.length ? 'warning' : null,
@@ -72,20 +76,20 @@ export function summarizeUpdateAll(outcomes) {
 // "1.5.0 needs Konjugate 1.2.0" -- null when there is nothing useful to say (an unusable release is not worth mentioning).
 export function heldBackText(heldBack) {
     if (!heldBack) return null;
-    if (heldBack.reason === 'app-version' && heldBack.required) return `${heldBack.version} needs Konjugate ${heldBack.required}`;
-    if (heldBack.reason === 'api-version') return `${heldBack.version} needs a newer Konjugate`;
+    if (heldBack.reason === 'app-version' && heldBack.required) return t('dialogs.extensions.needsVersion', { version: heldBack.version, required: heldBack.required });
+    if (heldBack.reason === 'api-version') return t('dialogs.extensions.needsNewer', { version: heldBack.version });
     return null;
 }
 
 export function incompatibleText(incompatible) {
-    return incompatible ? `Needs Konjugate ${incompatible.required} or later; this is Konjugate ${incompatible.running}.` : null;
+    return incompatible ? t('dialogs.extensions.needsLater', { required: incompatible.required, running: incompatible.running }) : null;
 }
 
 // The sentence to add to an install or update notice when the newest release was passed over for an earlier one that this
 // Konjugate can use. `results` are the install results; each may carry `heldBack`. Empty when nothing was held back.
 export function heldBackSentence(results) {
     const text = heldBackText(results.find((result) => result.heldBack)?.heldBack);
-    return text ? `The newest release, ${text}, so an earlier release was installed.` : '';
+    return text ? t('dialogs.extensions.heldBackInstalled', { heldBack: text }) : '';
 }
 
 // The installed packages this Konjugate cannot load, in list order.

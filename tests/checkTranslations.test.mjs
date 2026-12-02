@@ -7,7 +7,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { checkTranslations, reportTable, signOff } from '../scripts/checkTranslations.mjs';
+import { checkTranslations, duplicateKeys, reportTable, signOff } from '../scripts/checkTranslations.mjs';
 import { englishHash } from '../src/i18n.mjs';
 
 test('the catalogs in src/locales/ have no errors', async () => {
@@ -35,7 +35,7 @@ test('the check finds each kind of mistake in a catalog', async () => {
             node: 'Add a node',
             broken: 'Fine in English'
         },
-        'locales/en.context.json': { gone: 'A note for no key' },
+        'locales/en.context.json': '{"gone": "A note for no key", "name": "A greeting", "name": "The same note kept twice"}',
         'locales/glossary.json': { terms: [{ term: 'node', fr: 'nœud' }] },
         'locales/fr.json': {
             count: '{count, plural, one {# état} other {# états}}',
@@ -55,6 +55,7 @@ test('the check finds each kind of mistake in a catalog', async () => {
         expect('fr.json: broken:');
         expect('fr.json: extra is not in en.json');
         expect('en.context.json: gone is not in en.json');
+        expect('en.context.json: name appears more than once');
         expect('fr.json: name leaves out {name}');
         expect('fr.json: name has {nom}');
         expect("fr.json: count's {count, plural} has no many case");
@@ -65,6 +66,12 @@ test('the check finds each kind of mistake in a catalog', async () => {
     } finally {
         await rm(directory, { recursive: true, force: true });
     }
+});
+
+test('a key named twice in one object is found, at any depth, and the same key in two objects is not', () => {
+    assert.deepEqual(duplicateKeys('{"a": "x", "b": {"a": 1, "c": [ {"a": 2}, {"a": 3} ]}, "a": "y"}'), ['a']);
+    assert.deepEqual(duplicateKeys('{"say \\"hi\\"": "a: b", "say \\"hi\\"": "again", "list": ["k", "k"]}'), ['say "hi"']);
+    assert.deepEqual(duplicateKeys('{"a": {"b": 1, "b": 2}}'), ['b']);
 });
 
 test('a sign-off records the English each message was reviewed against, and a changed English makes it stale', async () => {

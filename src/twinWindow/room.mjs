@@ -1624,7 +1624,7 @@ function cycleEvents(cycle, stats) {
         if (correction.applied === null && Number.isFinite(correction.late)) {
             addEvent('lean', t('twin.room.event.tooLate', { what, late: formatSpan(correction.late) }), t('twin.room.event.rerunTakes', { took: correction.seconds < 1 ? t('twin.room.event.aSecond') : formatSpan(Math.ceil(correction.seconds)) }), cycle.now,
                 [{ label: t('twin.room.event.applyAnyway'), run: () => applyLate() }]);
-        } else if (correction.applied === null && /record/.test(correction.reason ?? '')) addEvent('lean', t('twin.room.event.notApplied', { what, reason: correction.reason }), '', cycle.now);
+        } else if (correction.applied === null && correction.recordLost) addEvent('lean', t('twin.room.event.notApplied', { what, reason: correction.reason }), '', cycle.now);
         else if (correction.applied === null) addEvent('lean', t('twin.room.event.usedFromHere', { what }), t('twin.room.event.membersNotRerun', { reason: correction.reason }), cycle.now);
         else if (correction.reason) addEvent('lean', t('twin.room.event.rerunFrom', { what, time: dataTime(correction.from) }), t('twin.room.event.restartedBefore'), cycle.now);
         else addEvent('info', correction.applied === 'rebuilt' ? t('twin.room.event.rerunFrom', { what, time: dataTime(correction.from) }) : t('twin.room.event.correctedFromHere', { what }), t('twin.room.event.movesKeepRecord'), cycle.now);

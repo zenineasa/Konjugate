@@ -20,9 +20,7 @@
     "src/componentTemplate.mjs": 50,
     "src/components.mjs": 21,
     "src/dataLog.mjs": 19,
-    "src/dataLogFit.mjs": 4,
     "src/dataLogFollower.mjs": 1,
-    "src/dataLogReplay.mjs": 10,
     "src/edgeGroups.mjs": 2,
     "src/engineAdapter.mjs": 15,
     "src/engineProtocol.mjs": 35,
@@ -52,7 +50,6 @@
     "src/launcherRuns.mjs": 13,
     "src/launcherSession.mjs": 2,
     "src/librarySections.mjs": 7,
-    "src/liveTwinHost.mjs": 11,
     "src/localModels.mjs": 11,
     "src/loggerCsv.mjs": 15,
     "src/main.mjs": 17,
@@ -176,6 +173,5 @@
     "src/webRegistry.mjs": 6,
     "src/webRegistryMirror.mjs": 2,
     "src/welcomeFeed.mjs": 21,
-    "src/welcomeStateStore.mjs": 1,
-    "src/windowSession.mjs": 26
+    "src/welcomeStateStore.mjs": 1
 }

@@ -27,15 +27,15 @@ function readingSpacing(readings) {
 const seconds = (value) => (value < 60 ? `${Number(value.toFixed(3))} s` : `${Math.round(value)} s`);
 
 export function fitPlanFromLog(document, log, mapping, { from = null, to = null, timeStep }) {
-    if (!(timeStep > 0)) throw new ReplayError('The calibration step must be a positive number of seconds.');
+    if (!(timeStep > 0)) throw new ReplayError('dataLogReplay.calibrationStep');
     const plan = replayPlan(document, log, mapping, { timeStep, anchor: true, from, to });
     const states = new Map(plan.document.nodes.flatMap((node) => node.states ?? []).map((state) => [state.id, state]));
     const span = plan.configuration.targetTime;
     const steps = Math.floor(span / timeStep + 1e-9);
-    if (steps < 2) throw new ReplayError('The stretch is too short to calibrate on: it needs at least two steps.');
+    if (steps < 2) throw new ReplayError('dataLogReplay.stretchTooShort');
     const columns = plan.outputs.map((output) => {
         const symbol = states.get(output.stateId)?.symbol;
-        if (!symbol) throw new ReplayError(`The state for ${output.signal} is no longer in the model.`);
+        if (!symbol) throw new ReplayError('dataLogReplay.stateGone', { signal: output.signal });
         const grid = [];
         let reading = 0;
         // Empty grid steps in a row that may be filled: three steps, or three of the readings' spacings when those are longer.
@@ -62,7 +62,7 @@ export function fitPlanFromLog(document, log, mapping, { from = null, to = null,
             while (end <= steps && grid[end] === null) end += 1;
             const before = index - 1;
             if ((before < 0 && end > steps) || end - index > fillable) {
-                throw new ReplayError(`${output.signal} has no readings from ${seconds(Math.max(0, before) * timeStep)} to ${seconds(end * timeStep)} into the stretch: calibrate on a stretch without a gap that long.`);
+                throw new ReplayError('dataLogReplay.gap', { signal: output.signal, from: seconds(Math.max(0, before) * timeStep), to: seconds(end * timeStep) });
             }
             for (let fill = index; fill < end; fill += 1) {
                 grid[fill] = before < 0 ? grid[end] : end > steps ? grid[before]

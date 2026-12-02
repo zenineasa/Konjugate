@@ -20,7 +20,7 @@
 // reaches neither the live session nor its record.
 
 import { EngineSession, EngineSessionError } from './engineSession.mjs';
-import { LocalizedError, t } from './i18n.mjs';
+import { joinList, LocalizedError, messagePart, t } from './i18n.mjs';
 import { followableStates, forecastChoices, heldAt, pastChoices, projectInput, projectionError } from './inputForecast.mjs';
 import { followedStateIds, statesWithoutSensor, timingProblem } from './twinSetup.mjs';
 import { interpolate, ReplayError } from './dataLogReplay.mjs';
@@ -182,7 +182,7 @@ export class WindowSession {
         if (!(Number.isInteger(members) && members >= 4 && members <= 1000)) throw new LocalizedError('twin.session.members');
         this.estimator = { members, seed: estimator.seed ?? 1, drift: estimator.drift ?? {}, spread: estimator.spread ?? {}, parameters: [...new Set(estimator.parameters ?? [])], inputUncertainty: estimator.inputUncertainty !== false };
         for (const [signal, setting] of Object.entries(inputForecasts)) {
-            if (!forecastChoices.includes(setting?.choice)) throw new Error(`How ${signal} is carried into the forecast is one of ${forecastChoices.join(', ')}.`);
+            if (!forecastChoices.includes(setting?.choice)) throw new LocalizedError('twin.session.forecastChoice', { signal, choices: joinList(forecastChoices) });
             if (setting.choice !== 'model') continue;
             // A state it may not follow (one written before the engineer's view offered only those it may) is refused in words, before
             // the engine is asked anything.
@@ -238,7 +238,7 @@ export class WindowSession {
     // What is followed, changed while the twin runs: the engine is started again from the latest move, as after a failure, so the moves
     // after it are those it would have made anyway. Its past is what each move kept of it from then on.
     async setFollow(follow) {
-        if (follow !== null && !(Array.isArray(follow) && follow.every((id) => Number.isSafeInteger(id)))) throw new Error('What is followed is a list of state ids, or none chosen.');
+        if (follow !== null && !(Array.isArray(follow) && follow.every((id) => Number.isSafeInteger(id)))) throw new LocalizedError('twin.session.followList');
         let refused = null;
         this.#queue = this.#queue.then(async () => {
             const before = { follow: this.follow, followedStateIds: this.followedStateIds, inferredStateIds: this.inferredStateIds };
@@ -272,7 +272,7 @@ export class WindowSession {
     // The warning, changed while the twin runs: from the next move on (how fast the model may drift, a multiple of each measured
     // signal's tolerance an hour, or null).
     setAlert(alertAt) {
-        if (alertAt !== null && !(alertAt > 0)) throw new Error('The warning is a positive multiple of the tolerance an hour, or none.');
+        if (alertAt !== null && !(alertAt > 0)) throw new LocalizedError('twin.session.alertAt');
         this.alertAt = alertAt;
     }
 
@@ -300,7 +300,7 @@ export class WindowSession {
 
     // Takes observations as they arrive; the cycles they make due are run in order, one after another.
     push(observations) {
-        if (this.#closed) throw new Error('The session is closed.');
+        if (this.#closed) throw new LocalizedError('twin.session.closed');
         if (this.#failure) return;
         for (const observation of observations) {
             const readings = this.#readings.get(observation.signal);
@@ -504,7 +504,7 @@ export class WindowSession {
         const start = estimating ? this.#ensemble.anchor : skipping ? logged?.time : this.#anchor(index);
         // What came from before what is held and was not brought back is said as the rest is.
         const notHeld = this.#veryLate.filter((reading) => !reading.said);
-        const lost = notHeld.filter((reading) => reading.lost).map(({ signal, time }) => ({ signal, time, applied: null, reason: 'the record of what it needs could not be read' }));
+        const lost = notHeld.filter((reading) => reading.lost).map(({ signal, time }) => ({ signal, time, applied: null, recordLost: true, reason: t('twin.reason.recordLost') }));
         if (lost.length) this.#veryLate = this.#veryLate.filter((reading) => !reading.lost);
         for (const { signal, time, lost: gone } of notHeld) {
             if (gone) continue;
@@ -523,7 +523,7 @@ export class WindowSession {
         if (estimating) {
             this.#veryLate = []; // It never runs its past again, so they are not applied later either.
             plan.records = plan.records.map((record) => (record.time < start - 1e-9
-                ? { signal: record.signal, time: record.time, applied: null, reason: 'before the estimator\'s last analysis, which is not run again' } : record));
+                ? { signal: record.signal, time: record.time, applied: null, reason: t('twin.reason.beforeAnalysis') } : record));
             return plan;
         }
         if (this.#applyLate || this.#appliesFrom(earliest, start)) {
@@ -533,7 +533,7 @@ export class WindowSession {
             // Later than is applied: the engine has the reading for what it runs from here, and the twin goes on from where it is.
             this.#declined = Math.min(this.#declined ?? Infinity, earliest);
             plan.records = plan.records.map((record) => (record.time < start - 1e-9
-                ? { signal: record.signal, time: record.time, applied: null, reason: 'later than it applies readings', late: this.#anchor(index) + this.window - record.time, seconds: this.#secondsToRunFrom(record.time, start) } : record));
+                ? { signal: record.signal, time: record.time, applied: null, reason: t('twin.reason.tooLate'), late: this.#anchor(index) + this.window - record.time, seconds: this.#secondsToRunFrom(record.time, start) } : record));
             return plan;
         }
         if (again !== null && !plan.records.some((record) => record.time <= again)) plan.records.push({ signal: this.inputs[0].signal, time: again });
@@ -544,7 +544,7 @@ export class WindowSession {
         plan.origin = origin;
         plan.resendFrom = origin.time;
         plan.records = plan.records.map((record) => (record.time < origin.time - 1e-9
-            ? { signal: record.signal, time: record.time, applied: 'rebuilt', from: origin.time, reason: 'from the earliest state the twin can run again from: before it, the twin ran on the reading as it was' }
+            ? { signal: record.signal, time: record.time, applied: 'rebuilt', from: origin.time, reason: t('twin.reason.rebuiltBefore') }
             : { signal: record.signal, time: record.time, applied: 'rebuilt', from: origin.time }));
         return plan;
     }
@@ -572,7 +572,7 @@ export class WindowSession {
             // From the model: nothing projected here. The engine has the input follow the state past now, which starts there from the
             // input's last reading; what it did is read back from the run (#followed), to draw and to score.
             const projection = setting.choice === 'model'
-                ? { choice: 'model', using: 'model', reason: 'the model\'s own controller, from the input\'s last reading', samples: [], follow: setting.state }
+                ? { choice: 'model', using: 'model', reason: t('twin.reason.modelController'), samples: [], follow: setting.state }
                 : projectInput(readings, { choice: 'hold', ...setting }, context);
             chosen[entry.signal] = { ...projection, parameterId: entry.parameterId, limits, last };
             const scored = [...pastChoices, ...(setting.plan ? ['plan'] : [])];
@@ -699,7 +699,7 @@ export class WindowSession {
         for (const entry of this.outputs) {
             const measured = this.#measurementAt(entry.signal, anchor, now);
             if (measured === null) {
-                corrections[entry.signal] = { applied: null, reason: 'no reading at the anchor' };
+                corrections[entry.signal] = { applied: null, reason: t('twin.reason.noReadingAtAnchor') };
                 continue;
             }
             const predicted = previous ? interpolate(this.#modelSeries(previous, entry.signal), anchor) : NaN;
@@ -708,7 +708,7 @@ export class WindowSession {
             if (Number.isFinite(predicted)) jumps[entry.signal] = { predicted, measured, jump: predicted - measured, over: anchor - previous.anchor };
             const gain = this.corrections[entry.signal]?.gain ?? 1;
             if (computed.has(entry.stateId)) {
-                corrections[entry.signal] = { applied: null, reason: 'computed by the model from other states: compared, not set' };
+                corrections[entry.signal] = { applied: null, reason: t('twin.reason.computed') };
                 continue;
             }
             // The first move starts every measured state at its reading, whatever the gain: there is no prediction yet to correct.
@@ -969,12 +969,12 @@ export class WindowSession {
     #startEnsemble(cycle) {
         const stateIds = this.#engine.stateIds;
         const computed = new Set(this.#engine.algebraicStateIds);
-        if (cycle.restored.providerStates.length) throw new ReplayError('A node program here keeps a state of its own, which the estimator cannot spread into an ensemble yet.');
+        if (cycle.restored.providerStates.length) throw new ReplayError('twin.replay.programStateEnsemble');
         for (const entry of this.estimated) {
             const given = this.corrections[entry.signal].noise;
             const read = readingNoise(this.#goodReadings(entry.signal, cycle.now).map((reading) => reading.value));
             const noise = given ?? (read > 0 ? read : (this.tolerances[entry.signal] > 0 ? this.tolerances[entry.signal] / 2 : null));
-            if (!(noise > 0)) throw new ReplayError(`The noise of ${entry.signal}'s readings could not be read from them: say what it is.`);
+            if (!(noise > 0)) throw new ReplayError('twin.replay.noiseUnknown', { signal: entry.signal });
             this.#noise[entry.signal] = noise;
         }
         const values = [...cycle.restored.values, ...this.estimatedParameters.map((parameter) => parameter.value)];
@@ -1075,7 +1075,7 @@ export class WindowSession {
             const readings = observations.filter((candidate) => candidate.signal === entry.signal).length;
             corrections[entry.signal] = readings
                 ? { estimate: true, noise: this.#noise[entry.signal], readings, applied: mean[stateIds.indexOf(entry.stateId)] }
-                : { estimate: true, applied: null, reason: 'no reading since the last move' };
+                : { estimate: true, applied: null, reason: t('twin.reason.noReadingSinceMove') };
         }
         return { mean, through, throughParameters };
     }
@@ -1351,8 +1351,8 @@ export class WindowSession {
     // take in where it starts, as nothing better is known. The fit is run by the caller; applyRefit takes what it found.
     refitPlan({ timeStep = this.timeStep } = {}) {
         const cycle = this.cycles.at(-1);
-        if (!cycle) throw new ReplayError('There is no window to refit before the first move.');
-        if (cycle.restored.providerStates.length) throw new ReplayError('A node program here keeps a state of its own, which a refit cannot start from yet.');
+        if (!cycle) throw new ReplayError('twin.replay.noWindow');
+        if (cycle.restored.providerStates.length) throw new ReplayError('twin.replay.programStateRefit');
         const document = structuredClone(this.document);
         const stateIds = this.#engine.stateIds;
         for (const state of document.nodes.flatMap((node) => node.states ?? [])) {
@@ -1371,7 +1371,7 @@ export class WindowSession {
                 ...(node.sourceTerms ?? []).flatMap((term) => (term.parameters ?? []).filter((parameter) => parameter.tuning).map((parameter) => ({ kind: 'parameter', id: parameter.id })))
             ])
         ];
-        if (!tunable.length) throw new ReplayError('Mark the parameters, or the initial values of states the data does not reach, as tunable (with bounds) first.');
+        if (!tunable.length) throw new ReplayError('twin.replay.markTunable');
         return { ...plan, anchor: cycle.anchor, now: cycle.now, cycle: cycle.index, tunable };
     }
 
@@ -1385,7 +1385,7 @@ export class WindowSession {
         let takesEffect = null;
         this.#queue = this.#queue.then(async () => {
             const target = this.cycles.find((candidate) => candidate.index === cycle);
-            if (!target) throw new ReplayError('The move this refit was planned on is not one this twin made.');
+            if (!target) throw new ReplayError('twin.replay.refitMoveUnknown');
             const document = structuredClone(this.document);
             const parameters = [
                 ...(document.sharedParameters ?? []),
@@ -1395,20 +1395,20 @@ export class WindowSession {
             const stateIdsInModel = new Set(document.nodes.flatMap((node) => (node.states ?? []).map((state) => state.id)));
             const states = {};
             for (const { parameterId, value } of fitted) {
-                if (!Number.isFinite(value)) throw new ReplayError(`The refit found no finite value for ${parameterId}.`);
+                if (!Number.isFinite(value)) throw new ReplayError('twin.replay.notFinite', { id: String(parameterId) });
                 if (stateIdsInModel.has(parameterId)) {
                     states[parameterId] = value;
                     continue;
                 }
                 const parameter = parameters.find((candidate) => candidate.id === parameterId);
-                if (!parameter) throw new ReplayError(`Parameter ${parameterId} is not in the twin.`);
+                if (!parameter) throw new ReplayError('twin.replay.parameterMissing', { id: String(parameterId) });
                 parameter.value = value;
             }
             const stateIds = this.#engine.stateIds;
             const values = [...target.restored.values];
             for (const [stateId, value] of Object.entries(states)) {
                 const position = stateIds.indexOf(Number(stateId));
-                if (position < 0) throw new ReplayError(`State ${stateId} is not in the twin.`);
+                if (position < 0) throw new ReplayError('twin.replay.stateMissing', { id: String(stateId) });
                 values[position] = value;
             }
             const before = this.document;
@@ -1416,7 +1416,7 @@ export class WindowSession {
             const from = { time: target.restored.time, values, providerStates: target.restored.providerStates, ...(target.restored.programMemory ? { programMemory: target.restored.programMemory } : {}) };
             try {
                 await this.#restart(this.#nextCycle, from);
-                if (JSON.stringify(this.#engine.stateIds) !== JSON.stringify(stateIds)) throw new ReplayError('A refit changes values only, not the model\'s states.');
+                if (JSON.stringify(this.#engine.stateIds) !== JSON.stringify(stateIds)) throw new ReplayError('twin.replay.valuesOnly');
             } catch (error) {
                 // The twin goes on with the model it had.
                 this.document = before;
@@ -1445,14 +1445,16 @@ export class WindowSession {
         let outcome = null;
         this.#queue = this.#queue.then(async () => {
             const target = this.cycles.at(-1);
-            if (!target) throw new ReplayError('The twin has made no move to apply a change from yet.');
+            if (!target) throw new ReplayError('twin.replay.noMoveYet');
             const states = new Map(document.nodes.flatMap((node) => (node.states ?? []).map((state) => [state.id, state])));
             const shared = new Set((document.sharedParameters ?? []).map((parameter) => parameter.id));
             const lost = [
-                ...this.outputs.filter((entry) => !states.has(entry.stateId)).map((entry) => `${entry.signal} is compared with a state the change removes`),
-                ...this.inputs.filter((entry) => !shared.has(entry.parameterId)).map((entry) => `${entry.signal} drives a shared parameter the change removes`)
+                ...this.outputs.filter((entry) => !states.has(entry.stateId)).map((entry) => messagePart('twin.replay.lostOutput', { signal: entry.signal })),
+                ...this.inputs.filter((entry) => !shared.has(entry.parameterId)).map((entry) => messagePart('twin.replay.lostInput', { signal: entry.signal }))
             ];
-            if (lost.length) throw new ReplayError(`The change was not applied: ${lost.join('; ')}. Fix the mapping in the setup first.`);
+            // One part after another, each said in the language of the message they are in.
+            const listed = (parts) => (parts.length === 1 ? parts[0] : messagePart('twin.replay.list', { first: listed(parts.slice(0, -1)), last: parts.at(-1) }));
+            if (lost.length) throw new ReplayError('twin.replay.mappingLost', { lost: listed(lost) });
             const before = { document: this.document, estimatedParameters: this.estimatedParameters, inferredStateIds: this.inferredStateIds };
             const oldIds = this.#engine.stateIds;
             const providerStates = target.restored.providerStates.filter((entry) => document.nodes.some((node) => node.id === entry.nodeId));
@@ -1484,7 +1486,7 @@ export class WindowSession {
                 // The twin goes on with the model it had.
                 Object.assign(this, before);
                 await this.#restart(this.#nextCycle).catch(() => {});
-                throw error instanceof ReplayError ? error : new ReplayError(`The change was not applied: ${error.message}`);
+                throw error instanceof ReplayError ? error : new ReplayError('twin.replay.notApplied', { reason: error?.key ? messagePart(error.key, error.values ?? {}) : error.message });
             }
         }).catch((error) => { refused = error; });
         await this.idle();
@@ -1579,7 +1581,7 @@ export class Sandbox {
     // Sets an input from now on, in the sandbox only.
     async setInput(signal, value) {
         const entry = this.#session.inputs.find((candidate) => candidate.signal === signal);
-        if (!entry) throw new Error(`${signal} is not an input of this twin.`);
+        if (!entry) throw new LocalizedError('twin.session.notAnInput', { signal });
         await this.#engine.appendInputs(entry.parameterId, [{ time: this.time, value }], this.time);
         this.tried.push({ time: this.time, signal, value });
     }

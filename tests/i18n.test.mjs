@@ -252,3 +252,25 @@ test('why an FMU file cannot be added is said in the person\'s language, with wh
         setLanguage('en');
     }
 });
+
+test('why a twin cannot replay, refit or take a change is said in the person\'s language, each part of a list with it', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const { ReplayError, replayPlan } = await import('../src/dataLogReplay.mjs');
+    const german = JSON.parse(await readFile(new URL('../src/locales/de.json', import.meta.url), 'utf8'));
+    const listed = messagePart('twin.replay.list', { first: messagePart('twin.replay.lostOutput', { signal: 'T' }), last: messagePart('twin.replay.lostInput', { signal: 'heater' }) });
+    const refused = new ReplayError('twin.replay.mappingLost', { lost: listed });
+    assert.equal(refused.message, 'The change was not applied: T is compared with a state the change removes; heater drives a shared parameter the change removes. Fix the mapping in the setup first.');
+    let unmapped;
+    try { replayPlan({ nodes: [], edges: [] }, { observations: [] }, [], { timeStep: 1 }); } catch (error) { unmapped = error; }
+    assert.ok(unmapped instanceof ReplayError);
+    assert.equal(unmapped.message, 'Map at least one measured signal to a state, so there is something to compare.');
+    try {
+        setLanguage('de', german);
+        assert.equal(localizedMessage(new Error(`Error invoking remote method 'twinApplyModel': Error: ${errorForWindow(refused).message}`)),
+            'Die Änderung wurde nicht angewandt: T wird mit einem Zustand verglichen, den die Änderung entfernt; heater treibt einen gemeinsamen Parameter an, den die Änderung entfernt. Korrigieren Sie zuerst die Zuordnung in der Einrichtung.');
+        assert.equal(localizedMessage(unmapped), 'Ordnen Sie mindestens ein gemessenes Signal einem Zustand zu, damit es etwas zu vergleichen gibt.');
+        assert.equal(t('twin.room.event.membersNotRerun', { reason: t('twin.reason.noReadingSinceMove') }), 'Die Mitglieder des Schätzers werden über die Vergangenheit nicht neu gerechnet (kein Messwert seit dem letzten Schritt).');
+    } finally {
+        setLanguage('en');
+    }
+});

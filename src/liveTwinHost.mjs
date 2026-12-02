@@ -26,6 +26,7 @@ import { followPush } from './pushSource.mjs';
 import { TwinRecord } from './twinRecord.mjs';
 import { defaultAlertRate, timingFromReadings } from './twinSetup.mjs';
 import { WindowSession } from './windowSession.mjs';
+import { LocalizedError, localizedMessage, t } from './i18n.mjs';
 
 // What a window needs of a cycle, kept small: the jumps, the comparison in the window, the forecast and the trend.
 // A series cut down to at most `most` points, its first and last kept: enough to draw, light enough to send at every move.
@@ -144,7 +145,7 @@ export class LiveTwin {
         const begin = (timing) => {
             this.record = recording ? new TwinRecord({
                 ...recording, signals: (settings.mapping ?? []).map(({ signal }) => signal),
-                onFailure: (message) => this.#onEvent({ type: 'note', message: `The twin's record ended: ${message} The twin runs on, and plots of long ago show less.` })
+                onFailure: (message) => this.#onEvent({ type: 'note', message: t('liveTwin.recordEnded', { reason: message }) })
             }) : null;
             this.#session = new WindowSession({
                 record: this.record,
@@ -205,7 +206,7 @@ export class LiveTwin {
             }
         };
         if (!['file', 'recording', 'mqtt', 'opcua', 'push'].includes(source.kind)) {
-            throw new Error('A live twin reads a followed file, a recording, an MQTT broker, an OPC UA server or the push service.');
+            throw new LocalizedError('liveTwin.sourceKinds');
         }
         if (['mqtt', 'opcua', 'push'].includes(source.kind)) this.recordedTo = source.recordTo ?? null;
         this.#startSource(source, { onHeader, onObservations });
@@ -256,7 +257,7 @@ export class LiveTwin {
             this.#source.sampling?.then((intervals) => {
                 const slowest = Math.max(...Object.values(intervals).filter((interval) => interval > 0));
                 if (!this.#stopped && Number.isFinite(slowest)) {
-                    this.#onEvent({ type: 'note', message: `The server samples these tags every ${slowest} ms or faster: a change quicker than that is not seen by any client.` });
+                    this.#onEvent({ type: 'note', message: t('liveTwin.serverSampling', { interval: String(slowest) }) });
                 }
             });
         }
@@ -277,7 +278,7 @@ export class LiveTwin {
     #fail(error) {
         if (this.#stopped) return;
         try {
-            this.#onEvent({ type: 'error', message: error.message });
+            this.#onEvent({ type: 'error', message: localizedMessage(error) });
         } finally {
             this.stop().catch(() => {});
         }
@@ -305,21 +306,21 @@ export class LiveTwin {
 
     // A refit over the latest window (src/windowSession.mjs, refitPlan): the plan for the engine's fit, which the window runs.
     refitPlan() {
-        if (!this.#session) throw new Error('The live twin has not started yet.');
+        if (!this.#session) throw new LocalizedError('liveTwin.notStarted');
         const { document, csv, anchor, now, cycle, tunable } = this.#session.refitPlan();
         return { document, csv, anchor, now, cycle, tunable };
     }
 
     // What the fit found, for the twin to run on from the move the refit was planned on.
     async applyRefit(values, cycle) {
-        if (!this.#session) throw new Error('The live twin has not started yet.');
+        if (!this.#session) throw new LocalizedError('liveTwin.notStarted');
         // When the twin takes the new values: where its record starts with them.
         return this.#session.applyRefit({ values, cycle });
     }
 
     // A changed model, applied from the latest move (src/windowSession.mjs, applyModel): what was carried across, added, removed.
     async applyModel(document) {
-        if (!this.#session) throw new Error('The live twin has not started yet.');
+        if (!this.#session) throw new LocalizedError('liveTwin.notStarted');
         return this.#session.applyModel(document);
     }
 
@@ -332,7 +333,7 @@ export class LiveTwin {
     // and the past of each, a point a move, so that one followed only now is drawn from before (docs/proposals/twinFollowedStates.md,
     // "Follow more here").
     async setFollow(follow) {
-        if (!this.#session) throw new Error('The live twin has not started yet.');
+        if (!this.#session) throw new LocalizedError('liveTwin.notStarted');
         const followed = await this.#session.setFollow(follow);
         return { followed, past: this.#session.pastOf(followed) };
     }
@@ -345,27 +346,27 @@ export class LiveTwin {
 
     // The warning changed while the twin runs: a multiple of the first measured signal's tolerance, or null for none.
     setAlert(alertAt) {
-        if (!this.#session) throw new Error('The live twin has not started yet.');
+        if (!this.#session) throw new LocalizedError('liveTwin.notStarted');
         this.#session.setAlert(alertAt);
         return true;
     }
 
     // A sandbox from the last cycle's now; one at a time.
     async detach() {
-        if (!this.#session) throw new Error('The live twin has not started yet.');
+        if (!this.#session) throw new LocalizedError('liveTwin.notStarted');
         await this.closeSandbox();
         this.#sandbox = await this.#session.detach();
         return { time: this.#sandbox.time, inputs: this.#session.inputs.map((entry) => entry.signal), startInputs: this.#sandbox.startInputs };
     }
 
     async sandboxSetInput(signal, value) {
-        if (!this.#sandbox) throw new Error('There is no sandbox open.');
+        if (!this.#sandbox) throw new LocalizedError('liveTwin.noSandbox');
         await this.#sandbox.setInput(signal, value);
         return { time: this.#sandbox.time };
     }
 
     async sandboxRunFor(seconds) {
-        if (!this.#sandbox) throw new Error('There is no sandbox open.');
+        if (!this.#sandbox) throw new LocalizedError('liveTwin.noSandbox');
         const series = await this.#sandbox.runFor(seconds);
         return { time: this.#sandbox.time, series, tried: this.#sandbox.tried };
     }

@@ -14,10 +14,13 @@
 // Log times are seconds on the log's clock; the run starts at the log's first time, so simulation time is log time minus that start.
 
 import { formatDuration } from './renderer/tuningProgress.mjs';
+import { LocalizedError } from './i18n.mjs';
 
-export class ReplayError extends Error {
-    constructor(message) {
-        super(message);
+// Why a log cannot be replayed, calibrated on or followed by a twin, said in the person's language wherever it is shown
+// (src/i18n.mjs LocalizedError).
+export class ReplayError extends LocalizedError {
+    constructor(key, values = {}) {
+        super(key, values);
         this.name = 'ReplayError';
     }
 }
@@ -98,10 +101,10 @@ export function replayTimeStep(modelStep, observations, mapping) {
 // `from` and `to` (log seconds) replay a stretch of the log: the run starts at `from`, with each input at the last reading it had
 // by then and each measured state at its first reading from then on.
 export function replayPlan(document, log, mapping, { timeStep, anchor = true, from = null, to = null }) {
-    if (!(timeStep > 0)) throw new ReplayError('The time step must be a positive number of seconds.');
+    if (!(timeStep > 0)) throw new ReplayError('dataLogReplay.timeStep');
     const inputs = mapping.filter((entry) => entry.role === 'input' && entry.parameterId !== null);
     const outputs = mapping.filter((entry) => entry.role === 'output' && entry.stateId !== null);
-    if (!outputs.length) throw new ReplayError('Map at least one measured signal to a state, so there is something to compare.');
+    if (!outputs.length) throw new ReplayError('dataLogReplay.mapOutput');
     const within = (list, role) => {
         if (from === null && to === null) return list;
         const upper = to ?? Infinity;
@@ -118,32 +121,31 @@ export function replayPlan(document, log, mapping, { timeStep, anchor = true, fr
         start = Math.min(start, list[0].time);
         end = Math.max(end, list.at(-1).time);
     }
-    if (!Number.isFinite(start)) throw new ReplayError(from === null ? 'The mapped signals have no readings yet.' : 'The mapped signals have no readings in that stretch.');
+    if (!Number.isFinite(start)) throw new ReplayError(from === null ? 'dataLogReplay.noReadingsYet' : 'dataLogReplay.noReadingsInStretch');
     if (from !== null) start = from;
     if (to !== null) end = Math.min(end, to);
     // With a stretch chosen, an input held from before it can still count as a reading: past the end of the recording, the stretch
     // is what has nothing in it, not the log.
     if (!(end > start)) {
-        throw new ReplayError(from === null && to === null ? 'The log covers no time yet: it needs readings at two different times.'
-            : 'The mapped signals have no readings in that stretch.');
+        throw new ReplayError(from === null && to === null ? 'dataLogReplay.noTimeYet' : 'dataLogReplay.noReadingsInStretch');
     }
 
     const run = structuredClone(document);
     for (const entry of inputs) {
         const parameter = (run.sharedParameters ?? []).find((candidate) => candidate.id === entry.parameterId);
-        if (!parameter) throw new ReplayError(`The shared parameter for ${entry.signal} is no longer in the model.`);
+        if (!parameter) throw new ReplayError('dataLogReplay.parameterGone', { signal: entry.signal });
         const samples = readings.get(entry.signal).filter((reading) => reading.quality !== 'bad').map((reading) => [reading.time - start, reading.value]);
-        if (!samples.length) throw new ReplayError(`${entry.signal} has no good readings to drive the model with.`);
+        if (!samples.length) throw new ReplayError('dataLogReplay.noGoodInput', { signal: entry.signal });
         parameter.schedule = { interpolation: 'hold', samples };
         delete parameter.tuning; // a parameter that follows a schedule is not also fitted
     }
     const compared = outputs.map((entry) => {
         const all = readings.get(entry.signal);
         const good = all.filter((reading) => reading.quality !== 'bad');
-        if (!good.length) throw new ReplayError(`${entry.signal} has no good readings to compare with.`);
+        if (!good.length) throw new ReplayError('dataLogReplay.noGoodOutput', { signal: entry.signal });
         if (anchor) {
             const state = run.nodes.flatMap((node) => node.states ?? []).find((candidate) => candidate.id === entry.stateId);
-            if (!state) throw new ReplayError(`The state for ${entry.signal} is no longer in the model.`);
+            if (!state) throw new ReplayError('dataLogReplay.stateGone', { signal: entry.signal });
             state.initialValue = good[0].value;
             // A measured state starts at its reading, so its initial value is not fitted: that is for the states the data does not reach.
             delete state.tuning;
@@ -197,12 +199,12 @@ export function defaultTolerance(readings) {
 // How the model agreed with one output's readings. `minimumOut` is how many readings in a row must disagree before the model counts
 // as out of step, so that one stray reading within the noise does not.
 export function compareReplay(readings, samples, { tolerance, minimumOut = 3 }) {
-    if (!(tolerance > 0)) throw new ReplayError('The tolerance must be a positive number.');
+    if (!(tolerance > 0)) throw new ReplayError('dataLogReplay.tolerance');
     const rows = readings.map((reading) => {
         const simulated = interpolate(samples, reading.time);
         return { time: reading.time, measured: reading.value, simulated, error: simulated - reading.value };
     }).filter((row) => Number.isFinite(row.simulated));
-    if (!rows.length) throw new ReplayError('The run produced no values at the times of the readings.');
+    if (!rows.length) throw new ReplayError('dataLogReplay.noValues');
     const outside = rows.map((row) => Math.abs(row.error) > tolerance);
     const stretches = [];
     let stray = 0; // readings outside the tolerance in runs too short to count, taken as noise

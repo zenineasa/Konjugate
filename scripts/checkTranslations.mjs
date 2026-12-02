@@ -6,6 +6,7 @@
 //
 // - a catalog that is not a flat object of strings, or a message that does not parse (src/i18n.mjs parseMessage);
 // - a key in a language that English does not have, or a note in en.context.json for no key;
+// - a key named twice in one object of any file there (JSON.parse would keep the last and say nothing);
 // - a translation whose arguments, or their kinds, differ from the English (a {count, plural} must stay one);
 // - a plural without every case Intl.PluralRules gives that language (Japanese has only other, French one, many, other);
 // - a message translating a glossary term otherwise than its language's decided word;
@@ -25,6 +26,37 @@ import { fileURLToPath } from 'node:url';
 import { englishHash, messageArguments, parseMessage } from '../src/i18n.mjs';
 
 const rootDirectory = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+// The keys a JSON text names twice within one object, at any depth. JSON.parse keeps the last and says nothing, so a key merged
+// in twice (a note kept in two places, one of them stale) would go unseen.
+export function duplicateKeys(text) {
+    const duplicates = [];
+    const objects = []; // for each object open, the keys it has named; null for an array
+    let index = 0;
+    while (index < text.length) {
+        const character = text[index];
+        if (character === '"') {
+            let end = index + 1;
+            while (end < text.length && text[end] !== '"') end += text[end] === '\\' ? 2 : 1;
+            const literal = text.slice(index, end + 1);
+            index = end + 1;
+            let after = index;
+            while (/\s/.test(text[after] ?? '')) after += 1;
+            const keys = objects.at(-1);
+            if (text[after] === ':' && keys) {
+                const key = JSON.parse(literal);
+                if (keys.has(key)) duplicates.push(key);
+                keys.add(key);
+            }
+            continue;
+        }
+        if (character === '{') objects.push(new Set());
+        else if (character === '[') objects.push(null);
+        else if (character === '}' || character === ']') objects.pop();
+        index += 1;
+    }
+    return duplicates;
+}
 
 const readJson = async (path, fallback = undefined) => {
     try {
@@ -94,8 +126,12 @@ export async function checkTranslations({ localesDirectory = join(rootDirectory,
     const context = await readJson(join(localesDirectory, 'en.context.json'), {});
     const glossary = await readJson(join(localesDirectory, 'glossary.json'), { terms: [] });
 
+    for (const name of (await readdir(localesDirectory)).filter((entry) => entry.endsWith('.json'))) {
+        for (const key of duplicateKeys(await readFile(join(localesDirectory, name), 'utf8'))) errors.push(`${name}: ${key} appears more than once.`);
+    }
+
     const catalogs = new Map();
-    const files = (await readdir(localesDirectory)).filter((name) => /^[A-Za-z]{2,3}(-[A-Za-z0-9]+)*\.json$/.test(name) && !['languages.json', 'glossary.json'].includes(name));
+    const files =(await readdir(localesDirectory)).filter((name) => /^[A-Za-z]{2,3}(-[A-Za-z0-9]+)*\.json$/.test(name) && !['languages.json', 'glossary.json'].includes(name));
     for (const name of files) {
         const code = name.slice(0, -'.json'.length);
         catalogs.set(code, await readJson(join(localesDirectory, name)));

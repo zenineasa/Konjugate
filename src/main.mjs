@@ -91,7 +91,7 @@ import { controllerFocus } from './inputFocus.mjs';
 import { publicNoticeOf, stampProjectContent } from './ownership.mjs';
 import { keepAddonData, requestAddonData } from './projectAddonData.mjs';
 import { normalizeShapeLibraryEntry, uploadedShapeEntry, uploadedShapeFileName, uploadedShapeFormat } from './shapeLibraryCatalog.mjs';
-import { errorForWindow, formatDateTime, languageEntry, t, useLanguage } from './i18n.mjs';
+import { errorForWindow, formatDateTime, languageEntry, LocalizedError, t, useLanguage } from './i18n.mjs';
 import { languageArgument, resolveLanguage, withoutLanguageArgument } from './languageChoice.mjs';
 
 // A handler's LocalizedError reaches its window with its key and values, for the window to show it in the person's language
@@ -524,7 +524,7 @@ async function openExampleGuide(projectWindow, id) {
         if (!pluginExample.guide) return false;
         return openGuideWindow(projectWindow, { id, title: pluginExample.name, markdown: await readFile(pluginExample.guide, 'utf8'), kind: 'example' });
     }
-    if (!(await exampleFiles()).includes(id)) throw new Error('That example is not available.');
+    if (!(await exampleFiles()).includes(id)) throw new LocalizedError('main.error.exampleUnavailable');
     const guideName = `${exampleIdFromFileName(id)}.md`;
     const markdown = await readFile(join(examplesDir, guideName), 'utf8');
     // An example with tutorials says so at the top of its guide (docs/proposals/tutorials.md).
@@ -1095,7 +1095,7 @@ ipcMain.handle('twinOpenWindow', (event, payload) => {
 // The twin window's setup, handed to the project window that owns it, to be kept with the project.
 ipcMain.handle('twinSaveSetup', (event, setup) => {
     const projectWindow = projectWindowForAuxSender(event, 'twinWindow');
-    if (!projectWindow) throw new Error('This twin\'s project window has closed.');
+    if (!projectWindow) throw new LocalizedError('main.error.twinProjectClosed');
     projectWindow.webContents.send('twinSetupChanged', setup);
     return true;
 });
@@ -1116,7 +1116,7 @@ function askProjectWindow(projectWindow, action, payload = null, { waits = false
 const projectOnlyRequests = new Set(['twinModel']);
 ipcMain.handle('twinAskProject', (event, action, payload) => {
     const projectWindow = projectWindowForAuxSender(event, 'twinWindow');
-    if (!projectWindow || projectWindow.isDestroyed()) throw new Error('This twin\'s project window has closed.');
+    if (!projectWindow || projectWindow.isDestroyed()) throw new LocalizedError('main.error.twinProjectClosed');
     if (projectOnlyRequests.has(action)) throw new Error(`The twin window cannot ask for ${action}.`);
     if (action === 'showInModel' || action === 'pickStates') {
         if (projectWindow.isMinimized()) projectWindow.restore();
@@ -1143,14 +1143,14 @@ ipcMain.on('twinReply', (event, id, result, error) => {
 // last told it; when the model has changed since, the mapping is checked again, and a mapped state or input that has gone is said.
 async function modelForTwin(event, { revision = null, mapping = [] } = {}) {
     const projectWindow = projectWindowForAuxSender(event, 'twinWindow');
-    if (!projectWindow || projectWindow.isDestroyed()) throw new Error('This twin\'s project window has closed.');
+    if (!projectWindow || projectWindow.isDestroyed()) throw new LocalizedError('main.error.twinProjectClosed');
     const answer = await askProjectWindow(projectWindow, 'twinModel');
     const document = JSON.parse(answer.text);
     if (revision !== null && answer.revision !== revision) {
         const states = new Set((document.nodes ?? []).flatMap((node) => (node.states ?? []).map((state) => state.id)));
         const shared = new Set((document.sharedParameters ?? []).map((parameter) => parameter.id));
         const gone = mapping.filter((entry) => (entry.role === 'output' ? !states.has(entry.stateId) : entry.role === 'input' && entry.parameterId !== null && !shared.has(entry.parameterId)));
-        if (gone.length) throw new Error(`The model changed in the project window just now, and ${gone.length === 1 ? 'a state or input a signal is matched to is' : `${gone.length} states or inputs signals are matched to are`} no longer in it. Check the mapping, and start again.`);
+        if (gone.length) throw new LocalizedError('main.error.mappingGone', { count: gone.length });
     }
     return document;
 }
@@ -1531,9 +1531,9 @@ ipcMain.handle('addonInvokeCommand', async (event, { addonId, commandId, context
     if (!addonRegistry.size) await discoverAddons();
     const addon = addonRegistry.get(addonId);
     const contribution = addon?.manifest.contributes?.toolstrip?.find((item) => item.commandId === commandId);
-    if (!addon || !contribution) throw new Error('That add-on command is unavailable.');
+    if (!addon || !contribution) throw new LocalizedError('main.error.addonCommandUnavailable');
     if ((await extensionStateStore.list()).includes(packageKey('addon', addon.manifest.addonId, addon.manifest.version))) {
-        throw new Error('This add-on is disabled.');
+        throw new LocalizedError('main.error.addonDisabled');
     }
     if (!(contribution.contexts ?? []).every((context) => contexts[context])) throw new Error('The add-on command requires unavailable context.');
     if (addon.manifest.kind === 'resultVisualizer') {
@@ -1699,7 +1699,7 @@ ipcMain.handle('visualizerRequestPacing', async (event, pacing) => {
         throw new Error('The visualizer does not have permission to control pacing.');
     }
     const job = activeEngineJobs.get(state.visualizerSession.engineJobId);
-    if (!job) throw new Error('The simulation is no longer running.');
+    if (!job) throw new LocalizedError('main.error.simulationNotRunning');
     return job.setPacing(pacing);
 });
 
@@ -1903,7 +1903,7 @@ ipcMain.handle('projectLoadExample', async (_event, id) => {
     const pluginExample = (await discoverPluginExamples()).get(id);
     if (pluginExample) return { ...await decodeProjectForRenderer(await readFile(pluginExample.entry)), suggestedFilename: id };
     // A model a tutorial starts from beside the examples (examples/dataSources/, say) is opened as an example is: only those listed.
-    if (!(await exampleFiles()).includes(id) && !tutorialModelFiles.includes(id)) throw new Error('That example is not available.');
+    if (!(await exampleFiles()).includes(id) && !tutorialModelFiles.includes(id)) throw new LocalizedError('main.error.exampleUnavailable');
     return { ...await decodeProjectForRenderer(await readFile(join(examplesDir, id))), suggestedFilename: basename(id) };
 });
 
@@ -1912,7 +1912,7 @@ ipcMain.handle('projectLoadExample', async (_event, id) => {
 // can then choose it in the app the way they would choose their own data. "Skip this step" reads it instead, to load it for them.
 ipcMain.handle('projectDownloadTutorialData', async (event, fileName) => {
     requireProjectWindow(event, 'Only a project window can download a tutorial\'s data.');
-    if (!tutorialDataFiles.includes(fileName)) throw new Error('That file is not part of a tutorial.');
+    if (!tutorialDataFiles.includes(fileName)) throw new LocalizedError('main.error.notTutorialFile');
     const folder = app.getPath('downloads');
     await mkdir(folder, { recursive: true });
     const name = basename(fileName);
@@ -1928,18 +1928,18 @@ ipcMain.handle('projectDownloadTutorialData', async (event, fileName) => {
             if (error.code !== 'EEXIST') throw error;
         }
     }
-    throw new Error('The Downloads folder has too many copies of that file already.');
+    throw new LocalizedError('main.error.tooManyCopies');
 });
 // Where an FMU a tutorial puts in the library is (examples/tutorialFmus/; only those the shipped tutorials list), for Add › FMU's own
 // path to install it as any FMU is installed (packageAddFmu).
 ipcMain.handle('tutorialFmuPath', async (event, fileName) => {
     requireProjectWindow(event, 'Only a project window can add a tutorial\'s FMU.');
-    if (!tutorialFmuFiles.includes(fileName)) throw new Error('That FMU is not part of a tutorial.');
+    if (!tutorialFmuFiles.includes(fileName)) throw new LocalizedError('main.error.notTutorialFmu');
     return join(examplesDir, fileName);
 });
 ipcMain.handle('projectLoadTutorialData', async (event, fileName) => {
     requireProjectWindow(event, 'Only a project window can read a tutorial\'s data.');
-    if (!tutorialDataFiles.includes(fileName)) throw new Error('That file is not part of a tutorial.');
+    if (!tutorialDataFiles.includes(fileName)) throw new LocalizedError('main.error.notTutorialFile');
     return readFile(join(examplesDir, fileName), 'utf8');
 });
 
@@ -2093,7 +2093,7 @@ ipcMain.handle('componentLibraryRemoveUser', async (_event, id) => userComponent
 
 ipcMain.handle('shapeLibraryLoad', async (_event, id) => {
     const shape = (await shapeLibraryManifest()).find((candidate) => candidate.id === id);
-    if (!shape) throw new Error('That shape is not available.');
+    if (!shape) throw new LocalizedError('main.error.shapeUnavailable');
     const baseDir = shape.source === 'user' ? userShapesDir : shapesDir;
     return { ...shape, data: await readFile(join(baseDir, shape.file)) };
 });
@@ -2109,7 +2109,7 @@ ipcMain.handle('projectOpen', async (event) => {
     });
     if (result.canceled) return null;
     const [path] = result.filePaths;
-    if (!path.toLowerCase().endsWith('.kjt')) throw new Error('Only .kjt project files are supported.');
+    if (!path.toLowerCase().endsWith('.kjt')) throw new LocalizedError('main.error.onlyKjt');
     return readProjectFilePayload(path);
 });
 
@@ -2129,7 +2129,7 @@ ipcMain.handle('packageInstall', async (event) => {
     if (lowerPath.endsWith('.fmu')) return { fmu: true };
 
     const extension = lowerPath.endsWith('.kja') ? '.kja' : lowerPath.endsWith('.kjp') ? '.kjp' : null;
-    if (!extension) throw new Error('Only .kja add-ons, .kjp plugins and .fmu files can be installed.');
+    if (!extension) throw new LocalizedError('main.error.installableFiles');
     const archive = await readFile(path);
     // Refused before the review dialog if this Konjugate cannot run it (needs a newer Konjugate, or a newer add-on/plugin API).
     const inspected = inspectPackageArchive(archive, { extension, appVersion: app.getVersion() });
@@ -2373,7 +2373,7 @@ ipcMain.handle('packageFmuLibrary', () => fmuLibrary());
 // Removed only when, asked again now, no open model uses it; its builds from sources go with it (uninstallFmu).
 ipcMain.handle('packageRemoveFmu', async (_event, { guid, version }) => {
     const row = (await fmuLibrary()).find((candidate) => candidate.guid === guid && candidate.version === version);
-    if (!row) throw new Error('That FMU is not in your library.');
+    if (!row) throw new LocalizedError('main.error.fmuNotInLibrary');
     if (!row.removable) {
         throw new Error(fmuRemovalRefusal(row));
     }
@@ -2382,7 +2382,7 @@ ipcMain.handle('packageRemoveFmu', async (_event, { guid, version }) => {
 });
 
 ipcMain.handle('packageSetEnabled', async (_event, { packageType, packageId, version, enabled }) => {
-    if (packageType === 'fmu') throw new Error('An FMU is not switched off on its own: switch off the node that uses it.');
+    if (packageType === 'fmu') throw new LocalizedError('main.error.fmuNotSwitchedOff');
     await extensionStateStore.setEnabled(packageKey(packageType, packageId, version), enabled);
     await discoverAddons();
     await discoverComponentLibrary();
@@ -2676,7 +2676,7 @@ ipcMain.handle('packageCheckUpdates', async (_event, { force = false } = {}) => 
 });
 
 ipcMain.handle('projectUnlock', async (_event, { path, password }) => {
-    if (!pendingEncryptedPaths.has(path)) throw new Error('Select the encrypted project again.');
+    if (!pendingEncryptedPaths.has(path)) throw new LocalizedError('main.error.selectEncryptedAgain');
     const project = await decodeProjectForRenderer(await readFile(path), { password });
     pendingEncryptedPaths.delete(path);
     return { path, fileName: basename(path), encrypted: true, ...project };
@@ -2721,7 +2721,7 @@ ipcMain.handle('projectSave', async (event, { path: existingPath, content, sugge
     const resolvedBranches = [];
     for (const { jobId, ...branchMetadata } of resultBranches ?? []) {
         const stored = jobId ? completedEngineResults.get(jobId) : null;
-        if (jobId && !stored?.path) throw new Error('The simulation results are no longer available.');
+        if (jobId && !stored?.path) throw new LocalizedError('main.error.resultsGone');
         if (!stored) continue;
         resolvedBranches.push({ buffer: await resultForProject(stored.path, await engineOptions()), ...branchMetadata });
     }
@@ -2747,7 +2747,7 @@ ipcMain.handle('projectSave', async (event, { path: existingPath, content, sugge
     });
     const verification = await decodeProjectBundle(bytes, { password });
     if (verification.content !== content || Boolean(verification.result) !== Boolean(resolvedBranches.length) || verification.attachments.length !== attachments.length) {
-        throw new Error('The saved project could not be verified.');
+        throw new LocalizedError('main.error.projectNotVerified');
     }
     await atomicWriteFile(path, bytes);
     announceComponentFileChanged(path);
@@ -2764,7 +2764,7 @@ ipcMain.handle('projectSave', async (event, { path: existingPath, content, sugge
 const pendingEncryptedComponents = new Set();
 
 async function readComponentFile(path, { password = null } = {}) {
-    if (!path || !path.toLowerCase().endsWith('.kjt')) throw new Error('A component file is a .kjt file.');
+    if (!path || !path.toLowerCase().endsWith('.kjt')) throw new LocalizedError('main.error.componentIsKjt');
     let bytes;
     try {
         bytes = await readFile(path);
@@ -2805,7 +2805,7 @@ ipcMain.handle('componentOpen', async (event) => {
 });
 
 ipcMain.handle('componentUnlock', async (_event, { path, password }) => {
-    if (!pendingEncryptedComponents.has(path)) throw new Error('Choose the encrypted component again.');
+    if (!pendingEncryptedComponents.has(path)) throw new LocalizedError('main.error.chooseEncryptedComponentAgain');
     const component = await readComponentFile(path, { password });
     pendingEncryptedComponents.delete(path);
     return component;
@@ -2845,7 +2845,7 @@ ipcMain.handle('componentSave', async (event, { suggestedFilename, content, path
     if (!path.toLowerCase().endsWith('.kjt')) path += '.kjt';
     const bytes = await encodeProjectFile(content, { publicNotice: publicNoticeOf(content) });
     const verification = await decodeProjectBundle(bytes);
-    if (verification.content !== content) throw new Error('The saved component could not be verified.');
+    if (verification.content !== content) throw new LocalizedError('main.error.componentNotVerified');
     await atomicWriteFile(path, bytes);
     announceComponentFileChanged(path);
     return { path, fileName: basename(path), sha256: createHash('sha256').update(content).digest('hex'), savedAt: (await stat(path)).mtime.toISOString() };
@@ -2888,14 +2888,14 @@ ipcMain.handle('projectOtherWindows', async (event) => {
 
 ipcMain.handle('componentPlaceInWindow', async (event, { windowId, path }) => {
     requireProjectWindow(event);
-    if (typeof path !== 'string' || !path.toLowerCase().endsWith('.kjt')) throw new Error('A component file is a .kjt file.');
+    if (typeof path !== 'string' || !path.toLowerCase().endsWith('.kjt')) throw new LocalizedError('main.error.componentIsKjt');
     await access(path);
     if (windowId === null) {
         createProjectWindow(Promise.resolve({ placeComponent: { path } }));
         return true;
     }
     const target = [...projectWindows].find((window) => window.id === windowId && !window.isDestroyed());
-    if (!target) throw new Error('That window has been closed.');
+    if (!target) throw new LocalizedError('main.error.windowClosed');
     if (target.isMinimized()) target.restore();
     target.show();
     target.focus();
@@ -2905,7 +2905,7 @@ ipcMain.handle('componentPlaceInWindow', async (event, { windowId, path }) => {
 
 // A linked component edited in a window of its own, as a project.
 ipcMain.handle('componentEditInWindow', async (_event, { path }) => {
-    if (!path || !path.toLowerCase().endsWith('.kjt')) throw new Error('A component file is a .kjt file.');
+    if (!path || !path.toLowerCase().endsWith('.kjt')) throw new LocalizedError('main.error.componentIsKjt');
     await access(path);
     openOrFocusProjectFile(path);
     return true;
@@ -3792,12 +3792,12 @@ ipcMain.handle('assistantHistoryFork', async (event, id, turnId, options) => {
 ipcMain.handle('assistantForkInNewWindow', async (event, { conversationId, snapshot = null, prompt = '', regenerate = null } = {}) => {
     requireProjectWindow(event);
     await assistantHistory.get(conversationId);
-    if (snapshot !== null && !/^[0-9a-f]{64}$/.test(snapshot)) throw new Error('That checkpoint does not exist.');
+    if (snapshot !== null && !/^[0-9a-f]{64}$/.test(snapshot)) throw new LocalizedError('main.error.checkpointMissing');
     // A fork made to ask a turn again names that turn; the new window reads it from the history.
     let again = null;
     if (regenerate) {
         const source = await assistantHistory.get(String(regenerate.conversationId ?? ''));
-        if (!source.turns.some((turn) => turn.id === regenerate.turnId)) throw new Error('That turn is no longer kept.');
+        if (!source.turns.some((turn) => turn.id === regenerate.turnId)) throw new LocalizedError('main.error.turnGone');
         again = { conversationId: source.id, turnId: regenerate.turnId, note: typeof regenerate.note === 'string' ? regenerate.note.slice(0, 1000) : '' };
     }
     createProjectWindow(Promise.resolve({ assistantFork: { conversationId, snapshot, prompt: typeof prompt === 'string' ? prompt.slice(0, 8000) : '', regenerate: again } }));
@@ -3923,7 +3923,7 @@ const maximumReferenceCharacters = 60_000;
 function requestWithReference(request, reference) {
     if (reference === undefined || reference === null) return request;
     const body = JSON.stringify({ summary: String(reference.summary ?? '').slice(0, 500), assumptions: Array.isArray(reference.assumptions) ? reference.assumptions.filter((item) => typeof item === 'string').slice(0, 20) : [], operations: Array.isArray(reference.operations) ? reference.operations : [] });
-    if (body.length > maximumReferenceCharacters) throw new Error('That proposal is too large to refer to. Ask about a smaller one, or describe the change.');
+    if (body.length > maximumReferenceCharacters) throw new LocalizedError('main.error.proposalTooLarge');
     return `${request}\n\nREFERENCE PROPOSAL: an earlier proposal the person wants this request to draw on, possibly made for another model. Adapt it to the current model context: refer to the entities the model context has, by their own ids, and use temporary refs for anything new. Do not copy an id from it that the model context does not have.\n${body}`;
 }
 
@@ -3932,16 +3932,16 @@ function requestWithAlternatives(request, alternatives) {
     if (alternatives === undefined || alternatives === null) return request;
     const earlier = Array.isArray(alternatives.earlier) ? alternatives.earlier.filter((item) => item && typeof item === 'object').slice(-5) : [];
     const note = typeof alternatives.note === 'string' ? alternatives.note.slice(0, 1000) : '';
-    if (!earlier.length) throw new Error('Another answer needs the earlier proposal.');
+    if (!earlier.length) throw new LocalizedError('main.error.needsEarlierProposal');
     const text = alternativesPrompt({ earlier, note });
-    if (text.length > maximumReferenceCharacters) throw new Error('The earlier proposals are too large to send again. Edit the request instead.');
+    if (text.length > maximumReferenceCharacters) throw new LocalizedError('main.error.earlierTooLarge');
     return `${request}${text}`;
 }
 
 ipcMain.handle('aiGenerateProposal', async (event, { requestUuid, configurationUuid, request, context, history, repair, reference, alternatives, account, model }) => {
     requireProjectWindow(event);
     if (typeof requestUuid !== 'string' || requestUuid.length > 100) throw new Error('A valid AI request identifier is required.');
-    if (typeof request !== 'string' || !request.trim() || request.length > 8000) throw new Error('The AI request must contain between 1 and 8,000 characters.');
+    if (typeof request !== 'string' || !request.trim() || request.length > 8000) throw new LocalizedError('main.error.requestLength');
     if (!context || typeof context !== 'object' || JSON.stringify(context).length > 1_000_000) throw new Error('The model context is invalid or too large.');
     if (history !== undefined) {
         const validHistory = Array.isArray(history) && history.length <= 5 &&
@@ -4411,7 +4411,7 @@ if (process.argv.includes('--interaction-test') && process.env.KONJUGATE_INTERAC
 }
 const liveTwinFor = (event) => {
     const twin = liveTwins.get(event.sender.id);
-    if (!twin) throw new Error('There is no live twin running.');
+    if (!twin) throw new LocalizedError('main.error.noTwinRunning');
     return twin;
 };
 // Where what an MQTT broker sends is recorded: a `recordings` folder beside the project when it has been saved, otherwise the app's
@@ -4428,7 +4428,7 @@ async function recordingPathFor(source, projectPath) {
 // The recordings this app made, which a window may open again or show in their folder; no other path is read this way.
 const madeRecordings = new Set();
 const madeRecording = (path) => {
-    if (!madeRecordings.has(path)) throw new Error('That is not a recording this live twin made.');
+    if (!madeRecordings.has(path)) throw new LocalizedError('main.error.notThisTwinsRecording');
     return path;
 };
 ipcMain.handle('liveTwinReadRecording', async (_event, path) => readFile(madeRecording(path), 'utf8'));
@@ -4544,7 +4544,7 @@ ipcMain.handle('liveTwinStart', async (event, settings, source, projectPath = nu
     }
     await liveTwins.get(owner.id)?.stop();
     await closeTwinRecord(owner.id);
-    if (source.kind === 'push' && !pushServiceHost().state().listening) throw new Error('The push service is not listening: start it in Settings › Push service.');
+    if (source.kind === 'push' && !pushServiceHost().state().listening) throw new LocalizedError('main.error.pushNotListening');
     if (source.kind === 'push') source = { kind: 'push', signals: source.signals, hub: pushServiceHost().hub, recordTo: await recordingPathFor(source, projectPath) };
     if (source.kind === 'mqtt' || source.kind === 'opcua') source = { ...source, recordTo: await recordingPathFor(source, projectPath), ...(source.kind === 'opcua' ? { pkiFolder: opcUaPkiFolder() } : {}) };
     const recordFolder = source.recordTo ? null : await mkdtemp(join(tmpdir(), 'konjugateTwin-'));
@@ -4572,7 +4572,7 @@ ipcMain.handle('liveTwinDetach', async (event) => liveTwinFor(event).detach());
 ipcMain.handle('liveTwinRefit', async (event) => {
     const plan = liveTwinFor(event).refitPlan();
     const result = await runFit(event.sender, JSON.stringify(plan.document), plan.csv, { backend: 'nlopt-bobyqa', maxIterations: 400 });
-    if (!result.available) throw new Error('The native fitting engine is unavailable.');
+    if (!result.available) throw new LocalizedError('main.error.fittingUnavailable');
     const values = result.report.finalParameters;
     return { anchor: plan.anchor, now: plan.now, cycle: plan.cycle, tunable: plan.tunable, values, rows: describeRefit(plan.document, values) };
 });
@@ -4621,7 +4621,7 @@ ipcMain.handle('engineStart', async (event, content, configuration) => {
     // part into this one's, so the result holds the whole run. Only a result this window's own runs left is accepted.
     const { continuesJobId, ...runConfiguration } = configuration ?? {};
     const continued = continuesJobId ? completedEngineResults.get(continuesJobId) : null;
-    if (continuesJobId && !continued?.path) throw new Error('The run to extend is no longer available.');
+    if (continuesJobId && !continued?.path) throw new LocalizedError('main.error.runToExtendGone');
     if (continued) runConfiguration.continuesResultPath = continued.path;
     execution = await startEngineRun(content, runConfiguration, await engineOptions(), {
         retainResult: true,

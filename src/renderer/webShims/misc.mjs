@@ -13,6 +13,7 @@
 // browser equivalent yet. Python providers (phase 4) are real -- see providerToolchains below and
 // providerEditor.mjs.
 
+import { LocalizedError } from '../../i18n.mjs';
 import { threads, version } from './buildInfo.mjs';
 import { pluginComponentTemplates } from './packages.mjs';
 import { isPhoneLayout, onPhoneLayoutChange } from '../phoneLayout.mjs';
@@ -144,7 +145,7 @@ export const tutorials = {
     },
     loadData: async (fileName) => {
         const response = await fetch(new URL(`../../examples/${fileName.split('/').map(encodeURIComponent).join('/')}`, import.meta.url));
-        if (!response.ok) throw new Error('That file is not part of a tutorial.');
+        if (!response.ok) throw new LocalizedError('main.error.notTutorialFile');
         return response.text();
     },
     // Downloaded as the browser downloads any file: to the Downloads folder, unless the browser is set to ask.
@@ -296,14 +297,14 @@ export const shapeLibrary = {
     list: () => shapeLibraryManifest(),
     load: async (id) => {
         const shape = (await shapeLibraryManifest()).find((candidate) => candidate.id === id);
-        if (!shape) throw new Error('That shape is not available.');
+        if (!shape) throw new LocalizedError('main.error.shapeUnavailable');
         if (shape.source === 'user') {
             const kept = await userShapeRequest('readonly', (store) => store.get(shape.file));
-            if (!kept) throw new Error('That shape is not available.');
+            if (!kept) throw new LocalizedError('main.error.shapeUnavailable');
             return { ...shape, data: new Uint8Array(kept.data) };
         }
         const response = await fetch(new URL(`../../assets/shapes/${shape.file}`, import.meta.url));
-        if (!response.ok) throw new Error('That shape is not available.');
+        if (!response.ok) throw new LocalizedError('main.error.shapeUnavailable');
         return { ...shape, data: new Uint8Array(await response.arrayBuffer()) };
     },
     saveUpload: async (fileName, data) => {

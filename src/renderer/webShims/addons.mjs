@@ -7,6 +7,7 @@
 // visualizer) or webLauncherBridge.mjs (a launcher), which check the permissions the person approved. The desktop's windows and preloads
 // (main.mjs, addonPreload.cjs, launcherHost.mjs, launcherPreload.cjs) are the model for what it can ask.
 
+import { LocalizedError } from '../../i18n.mjs';
 import { createVisualizerSession, publicToolstripContributions } from '../../addonHost.mjs';
 import { createVisualizerBridge } from '../../webAddonBridge.mjs';
 import { fetchAllowedFromPage } from '../../webFetch.mjs';
@@ -309,7 +310,7 @@ export const addons = {
     invokeCommand: async (addonId, commandId, contexts = {}) => {
         const store = await packageStore();
         const entry = (await store.runnableAddons()).find((item) => item.packageId === addonId);
-        if (!entry?.manifest.contributes?.toolstrip?.some((item) => item.commandId === commandId)) throw new Error('That add-on command is unavailable.');
+        if (!entry?.manifest.contributes?.toolstrip?.some((item) => item.commandId === commandId)) throw new LocalizedError('main.error.addonCommandUnavailable');
         if (entry.manifest.kind === 'launcher') await openLauncher(store, entry);
         else await openVisualizer(store, entry, contexts);
         return { addonId, commandId };

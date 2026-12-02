@@ -5,6 +5,7 @@
 // where not); a link to a file cannot be followed by path in a browser, so `read` and `resolve` say so and a linked
 // component is updated by choosing its file again ("Update from file…").
 
+import { LocalizedError } from '../../i18n.mjs';
 import { publicNoticeOf } from '../../ownership.mjs';
 import { decodeProjectContent, encodeProjectContent, inspectProjectContent } from '../../browserProjectCodec.mjs';
 
@@ -68,7 +69,7 @@ async function open() {
 
 async function unlock(path, password) {
     const file = encrypted.get(path);
-    if (!file) throw new Error('Choose the encrypted component again.');
+    if (!file) throw new LocalizedError('main.error.chooseEncryptedComponentAgain');
     encrypted.delete(path);
     return fromBytes(file.bytes, file.fileName, file.savedAt, password);
 }

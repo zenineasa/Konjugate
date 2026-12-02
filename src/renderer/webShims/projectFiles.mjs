@@ -10,6 +10,7 @@
 // directory-listing capability of its own). Package/FMU/toolchain-dependent operations
 // (exportFmu, mergeFmus) are honestly unavailable, matching webEdition.md's existing stance.
 
+import { LocalizedError } from '../../i18n.mjs';
 import { decodeResultFile } from '../../engineProtocol.mjs';
 import { pluginExampleBytes, pluginExampleEntries, pluginExampleGuide } from './packages.mjs';
 import { showGuidePanel } from './guidePanel.mjs';
@@ -191,7 +192,7 @@ async function loadExample(id) {
     const pluginBytes = await pluginExampleBytes(id, bundledIds);
     if (pluginBytes) return { ...await fileFromBytes(pluginBytes, id), suggestedFilename: id };
     const response = await fetch(new URL(`../../examples/${id}`, import.meta.url));
-    if (!response.ok) throw new Error('That example is not available.');
+    if (!response.ok) throw new LocalizedError('main.error.exampleUnavailable');
     const file = await fileFromBytes(new Uint8Array(await response.arrayBuffer()), id);
     // A tutorial's model beside the examples (dataSources/labVessel.kjt) takes its own file name.
     return { ...file, suggestedFilename: id.split('/').at(-1) };

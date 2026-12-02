@@ -134,8 +134,10 @@ async function open() {
 async function unlock(path, password) {
     const pending = pendingEncryptedFiles.get(path);
     if (!pending) throw new BrowserProjectFileError('projectFile.selectAgain', {}, 'INVALID_STATE');
+    // Kept until the password opens it, so a wrong one can be tried again, as on the desktop.
+    const file = await fileFromBytes(pending.bytes, pending.fileName, pending.handle, password);
     pendingEncryptedFiles.delete(path);
-    return fileFromBytes(pending.bytes, pending.fileName, pending.handle, password);
+    return file;
 }
 
 async function save(path, content, suggestedFilename, password, resultBranches) {

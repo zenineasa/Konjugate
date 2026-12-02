@@ -5407,6 +5407,39 @@ export async function runInteractionTests(driver) {
         }
     }, { skip: !driver.capabilities.multiWindow && 'opens its own project window through an OS-style file open; no web-edition equivalent' });
 
+    // The web edition's Open: an encrypted file asks for its password, and a wrong one can be put right (it was once dropped with the
+    // first wrong password, so the right one was then refused too).
+    await run('in the web edition an encrypted project asks again after a wrong password, and opens with the right one', async () => {
+        const project = {
+            format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], edges: [],
+            nodes: [{ id: 1, name: 'Locked', position: [0, 0, 0], appearance: { type: 'primitive', shape: 'box', color: '#888888' }, states: [{ id: 2, name: 'X', symbol: 'x', initialValue: 1, unit: '' }] }]
+        };
+        const bytes = await encodeProjectFile(JSON.stringify(project), { password: 'rightPassword1', scryptCost: 2 ** 14 });
+        await evaluate(window, `window.__debugProject.load(${JSON.stringify({ ...project, nodes: [] })}, 'Empty.kjt')`);
+        await evaluate(window, `(() => {
+            const file = new File([new Uint8Array(${JSON.stringify([...bytes])})], 'locked.kjt');
+            window.__savedOpenFilePicker = window.showOpenFilePicker;
+            window.showOpenFilePicker = async () => [{ kind: 'file', name: file.name, getFile: async () => file }];
+        })()`);
+        const answer = (password) => evaluate(window, `(() => {
+            const field = document.querySelector('#projectPassword');
+            field.value = ${JSON.stringify(password)};
+            field.dispatchEvent(new Event('input', { bubbles: true }));
+            document.querySelector('#passwordDialog form').requestSubmit();
+        })()`);
+        try {
+            await evaluate(window, `document.querySelector('#loadButton').click()`);
+            await waitFor(window, `document.querySelector('#passwordDialog').open`, 'Opening an encrypted project did not ask for its password.');
+            await answer('wrongPassword1');
+            await waitFor(window, `document.querySelector('#passwordDialog').open && document.querySelector('#passwordError').textContent !== ''`, 'A wrong password was not refused.', 30000);
+            await answer('rightPassword1');
+            await waitFor(window, `!document.querySelector('#passwordDialog').open && [...document.querySelectorAll('.node-label-container')].some((label) => label.textContent.includes('Locked'))`,
+                'The right password, after a wrong one, did not open the project.', 30000);
+        } finally {
+            await evaluate(window, `(() => { if (document.querySelector('#passwordDialog').open) document.querySelector('#passwordCancel').click(); window.showOpenFilePicker = window.__savedOpenFilePicker; })()`);
+        }
+    }, { skip: driver.capabilities.multiWindow && 'the web edition\'s Open; the desktop\'s is the scenario above' });
+
     await run('project title editing applies camel case filenames', async () => {
         const rename = () => evaluate(window, `(() => { document.querySelector('.documentTitle').click(); const input = document.querySelector('.documentTitleInput'); input.value = 'My Test Model'; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         // An earlier test saved this project, so renaming it saves it under the new name: the save dialog is answered with a file

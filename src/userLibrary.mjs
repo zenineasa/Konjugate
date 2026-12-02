@@ -7,7 +7,7 @@
 
 import { fragmentTemplateProblems, validateComponentTemplate } from './componentTemplate.mjs';
 import { createGraphFragment } from './graphClipboard.mjs';
-import { LocalizedError } from './i18n.mjs';
+import { LocalizedError, t } from './i18n.mjs';
 import { sectionPathProblem } from './librarySections.mjs';
 
 // The selection cannot be stored, and why, each reason a sentence that says what to change.
@@ -36,8 +36,8 @@ function referenceDescriber(document) {
     const nodes = new Map((document.nodes ?? []).map((node) => [node.id, node]));
     const states = new Map((document.nodes ?? []).flatMap((node) => (node.states ?? []).map((state) => [state.id, { state, node }])));
     return (key, id) => {
-        if (key === 'nodeId' && nodes.has(id)) return `the node "${nodes.get(id).name}"`;
-        if (key === 'stateId' && states.has(id)) return `the state "${states.get(id).state.name}" of the node "${states.get(id).node.name}"`;
+        if (key === 'nodeId' && nodes.has(id)) return t('library.reference.node', { name: nodes.get(id).name });
+        if (key === 'stateId' && states.has(id)) return t('library.reference.state', { state: states.get(id).state.name, node: states.get(id).node.name });
         return `${key.replace(/Id$/, '')} ${id}`;
     };
 }
@@ -110,7 +110,7 @@ export function changeUserTemplate(template, { name = template.name, description
     delete rest.section;
     delete rest.description;
     if (document) {
-        if (template.kind !== 'component') throw new Error('Only a component\'s document can be replaced.');
+        if (template.kind !== 'component') throw new LocalizedError('library.error.onlyComponentDocument');
         rest.document = { ...structuredClone(document), component: { ...(document.component ?? {}), name: title } };
         rest.savedAt = new Date().toISOString();
     }

@@ -5,6 +5,8 @@
 // step with the templates, so there is nothing to drift. Renaming or moving a section is rewriting the path on the
 // templates inside it.
 
+import { LocalizedError, t } from './i18n.mjs';
+
 export const maximumSectionDepth = 4;
 export const maximumSectionNameLength = 60;
 
@@ -19,12 +21,12 @@ export function parseSectionPath(text) {
 export const sectionPathText = (path) => path.join(' / ');
 
 export function sectionPathProblem(path) {
-    if (!Array.isArray(path)) return 'A section must be a list of names.';
-    if (path.length > maximumSectionDepth) return `A section can be nested at most ${maximumSectionDepth} deep.`;
+    if (!Array.isArray(path)) return t('library.section.list');
+    if (path.length > maximumSectionDepth) return t('library.section.depth', { depth: maximumSectionDepth });
     for (const name of path) {
-        if (typeof name !== 'string' || !name.trim() || name !== name.trim()) return 'Every section name must be text without leading or trailing spaces.';
-        if (name.length > maximumSectionNameLength) return `A section name can be at most ${maximumSectionNameLength} characters.`;
-        if (name.includes('/')) return 'A section name cannot contain "/".';
+        if (typeof name !== 'string' || !name.trim() || name !== name.trim()) return t('library.section.spaces');
+        if (name.length > maximumSectionNameLength) return t('library.section.length', { limit: maximumSectionNameLength });
+        if (name.includes('/')) return t('library.section.slash');
     }
     return null;
 }
@@ -75,10 +77,10 @@ export function sectionPaths(templates) {
 
 // What moving (or renaming) the section `from` to `to` does: the templates in it or below it, each with its new path.
 export function moveSection(templates, from, to) {
-    if (!from.length) throw new Error('The top level cannot be moved.');
+    if (!from.length) throw new LocalizedError('library.section.topLevel');
     const problem = sectionPathProblem(to);
     if (problem) throw new Error(problem);
-    if (isSectionWithin(to, from) && to.length >= from.length && !sameSection(to, from)) throw new Error('A section cannot be moved into itself.');
+    if (isSectionWithin(to, from) && to.length >= from.length && !sameSection(to, from)) throw new LocalizedError('library.section.intoItself');
     return templates.filter((template) => isSectionWithin(template.section ?? [], from))
         .map((template) => ({ id: template.id, section: [...to, ...template.section.slice(from.length)] }));
 }

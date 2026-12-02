@@ -9,13 +9,14 @@
 // and everything that decides what is allowed is here, so the two cannot disagree.
 
 import { validateComponentTemplate } from './componentTemplate.mjs';
+import { LocalizedError } from './i18n.mjs';
 import { moveSection, sectionPathProblem } from './librarySections.mjs';
 import { changeUserTemplate, userTemplateId } from './userLibrary.mjs';
 
 export function createUserLibraryStore({ readAll, write, remove, otherTemplateIds }) {
     const find = async (id) => {
         const template = (await readAll()).find((candidate) => candidate.id === id);
-        if (!template) throw new Error('That template is not in your library.');
+        if (!template) throw new LocalizedError('library.error.notInLibrary');
         return template;
     };
     return {
@@ -23,7 +24,7 @@ export function createUserLibraryStore({ readAll, write, remove, otherTemplateId
         async save(template) {
             const valid = validateComponentTemplate(template);
             // A selection of nodes and relationships (an assembly), or one subsystem saved as a component.
-            if (!['fragment', 'component'].includes(valid.kind)) throw new Error('Only a selection of nodes and relationships, or a subsystem, can be saved to the library.');
+            if (!['fragment', 'component'].includes(valid.kind)) throw new LocalizedError('library.error.onlySelectionOrSubsystem');
             // A component placed from the library links to the entry by id and to what it held by its savedAt.
             if (valid.kind === 'component') valid.savedAt = new Date().toISOString();
             const taken = new Set([...await otherTemplateIds(), ...(await readAll()).map((saved) => saved.id)]);

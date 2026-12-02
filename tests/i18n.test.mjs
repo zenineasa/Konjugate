@@ -312,3 +312,24 @@ test('why a package cannot be installed, and the web edition\'s review of it, ar
         setLanguage('en');
     }
 });
+
+test('why a template or a library section cannot be used is said in the person\'s language, with who it is about', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const { fragmentTemplateProblems, validateComponentTemplate } = await import('../src/componentTemplate.mjs');
+    const { sectionPathProblem } = await import('../src/librarySections.mjs');
+    const german = JSON.parse(await readFile(new URL('../src/locales/de.json', import.meta.url), 'utf8'));
+    const fragment = { nodes: [{ id: 1, name: 'Tank', states: [], implementation: { kind: 'fmu' } }], edges: [], sharedParameters: [] };
+    let refused;
+    try { validateComponentTemplate({ kind: 'bundle', id: 'pair', name: 'Pair', domains: ['custom'], endpoints: [{ id: 'a', label: 'A' }] }); } catch (error) { refused = error; }
+    assert.deepEqual(fragmentTemplateProblems(fragment), ['Node "Tank" has a program that is not inline cpp or python source.']);
+    assert.equal(refused.message, 'A bundle needs at least two endpoints.');
+    assert.equal(sectionPathProblem(['Pumps/Valves']), 'A section name cannot contain "/".');
+    try {
+        setLanguage('de', german);
+        assert.deepEqual(fragmentTemplateProblems(fragment), ['Der Knoten „Tank“ hat ein Programm, das kein eingebetteter cpp- oder python-Quelltext ist.']);
+        assert.equal(localizedMessage(refused), 'Ein Bündel braucht mindestens zwei Endpunkte.');
+        assert.equal(sectionPathProblem(['Pumps/Valves']), 'Ein Abschnittsname darf kein „/“ enthalten.');
+    } finally {
+        setLanguage('en');
+    }
+});

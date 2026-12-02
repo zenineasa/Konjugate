@@ -1,0 +1,8 @@
+{
+    "engine.noResult": "Die Simulations-Engine hat kein Ergebnis geliefert.",
+    "engine.resultUnreadable": "Das Ergebnis der Simulations-Engine konnte nicht gelesen werden: {reason}",
+    "engineUnavailable.fitting": "Die native Anpassungs-Engine ist nicht verfügbar.",
+    "engineUnavailable.inference": "Die native Inferenz-Engine ist nicht verfügbar.",
+    "engineUnavailable.simulation": "Die native Simulations-Engine ist nicht verfügbar.",
+    "engineUnavailable.validation": "Die native Prüf-Engine ist nicht verfügbar."
+}

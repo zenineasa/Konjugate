@@ -1,13 +1,12 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 // The windows' HTML keeps its English beside each key (data-i18n, data-i18n-attr), so a page reads right before
-// translateTree runs and in English: that English must be the catalog's (src/locales/en.json), or the two drift apart.
+// translateTree runs and in English: that English must be the catalog's (src/locales/en/), or the two drift apart.
 
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import english from '../src/locales/en.json' with { type: 'json' };
-import { englishText } from '../src/i18n.mjs';
+import { english, englishText } from '../src/i18n.mjs';
 
 const pages = ['src/renderer/index.html', 'src/exampleGuide/index.html', 'src/twinWindow/index.html', 'src/providerEditor/index.html'];
 const entities = { amp: '&', lt: '<', gt: '>', quot: '"', nbsp: ' ', hellip: '…', rarr: '→', middot: '·', apos: '\'' };

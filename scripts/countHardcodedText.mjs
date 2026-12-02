@@ -10,14 +10,14 @@
 // error, thrown, or returned. A line saying `i18n-ignore` is not counted (for text that is not for a person to read, with why).
 //
 // tests/i18nHardcodedText.test.mjs fails when a file's count rises above tests/i18nHardcodedText.baseline.json: new
-// text goes into src/locales/en.json and through t(). Moving text out lowers a count; then
+// text goes into src/locales/en/<area>.json and through t(). Moving text out lowers a count; then
 //   node scripts/countHardcodedText.mjs --update
 // writes the lower counts as the new baseline, so they cannot rise again. Without --update it prints the counts.
 
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import english from '../src/locales/en.json' with { type: 'json' };
+import { english } from '../src/i18n.mjs';
 
 const rootDirectory = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const baselinePath = join(rootDirectory, 'tests', 'i18nHardcodedText.baseline.json');

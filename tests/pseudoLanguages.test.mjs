@@ -6,10 +6,9 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { formatList, formatNumber, formatMessage, languageEntry, loadCatalog, messageArguments, parseMessage, setLanguage, t, useLanguage } from '../src/i18n.mjs';
+import { english, formatList, formatNumber, formatMessage, languageEntry, loadCatalog, messageArguments, parseMessage, setLanguage, t, useLanguage } from '../src/i18n.mjs';
 import { languageArgument, pickerLanguages, resolveLanguage } from '../src/languageChoice.mjs';
 import { pseudoMessage } from '../src/pseudoLanguages.mjs';
-import english from '../src/locales/en.json' with { type: 'json' };
 import { pseudoSummary, softAssert } from './interactionLanguage.mjs';
 
 const argumentsOf = (message) => [...messageArguments(parseMessage(message)).entries()].sort(([a], [b]) => a.localeCompare(b));

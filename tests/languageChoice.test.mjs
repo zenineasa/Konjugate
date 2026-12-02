@@ -5,9 +5,8 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { englishHash, loadCatalog, setLanguage, shownMessages, t, translateTree, useLanguage } from '../src/i18n.mjs';
+import { english, englishHash, loadCatalog, setLanguage, shownMessages, t, translateTree, useLanguage } from '../src/i18n.mjs';
 import { languageArgument, pickerLanguages, pickerName, resolveLanguage, withoutLanguageArgument } from '../src/languageChoice.mjs';
-import english from '../src/locales/en.json' with { type: 'json' };
 
 test('--lang=de or --lang de asks for a language the app has; anything else is no language', () => {
     assert.equal(languageArgument(['app', '--lang=de']), 'de');

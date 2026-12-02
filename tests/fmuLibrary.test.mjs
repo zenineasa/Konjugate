@@ -66,7 +66,7 @@ test('Settings › Providers lists the library from every open window\'s answer,
 
 test('an FMU node\'s card says which version of the library it uses', async () => {
     const renderer = await read('src/renderer/renderer.mjs');
-    const english = JSON.parse(await read('src/locales/en.json'));
+    const { english } = await import('../src/i18n.mjs');
     assert.match(renderer, /t\('cards\.node\.fmu\.libraryVersion', \{ version: implementation\.fmuVersion \}\)/);
     assert.equal(english['cards.node.fmu.libraryVersion'], 'In your library as version {version}');
 });

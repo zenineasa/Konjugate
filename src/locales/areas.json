@@ -1,0 +1,185 @@
+{
+    "areas": [
+        {
+            "name": "app",
+            "about": "The frame of every window, words shared across the app, the welcome, first steps, the tour, notices and the phone menu.",
+            "prefixes": [
+                "frame",
+                "common",
+                "counts",
+                "language",
+                "numberField",
+                "welcome",
+                "firstSteps",
+                "tour",
+                "guide",
+                "phoneMenu",
+                "notices",
+                "main",
+                "dialog"
+            ]
+        },
+        {
+            "name": "canvas",
+            "about": "The canvas and its toolstrip.",
+            "prefixes": [
+                "canvas",
+                "toolstrip"
+            ]
+        },
+        {
+            "name": "cards",
+            "about": "The cards of nodes, relationships and components, and their ports.",
+            "prefixes": [
+                "cards",
+                "cardEdit",
+                "ports",
+                "components",
+                "boxPorts",
+                "ratesAndUpdates",
+                "programPortUnits"
+            ]
+        },
+        {
+            "name": "library",
+            "about": "The component library and component templates.",
+            "prefixes": [
+                "library",
+                "componentTemplate"
+            ]
+        },
+        {
+            "name": "dialogs",
+            "about": "The dialogs.",
+            "prefixes": [
+                "dialogs"
+            ]
+        },
+        {
+            "name": "run",
+            "about": "The Run dialog, why a run failed, and parameter schedules.",
+            "prefixes": [
+                "run",
+                "runFailure",
+                "parameterSchedule"
+            ]
+        },
+        {
+            "name": "results",
+            "about": "The results.",
+            "prefixes": [
+                "results"
+            ]
+        },
+        {
+            "name": "tuning",
+            "about": "Parameter tuning, causal inference and objectives.",
+            "prefixes": [
+                "tuning",
+                "causal",
+                "objective"
+            ]
+        },
+        {
+            "name": "twin",
+            "about": "Digital twins: setting them up, live twins, data logs, input forecasts and CSV import.",
+            "prefixes": [
+                "twin",
+                "twinPick",
+                "liveTwin",
+                "dataLogReplay",
+                "inputForecast",
+                "csvImport"
+            ]
+        },
+        {
+            "name": "assistant",
+            "about": "The assistant, signing in, and vendor tools.",
+            "prefixes": [
+                "assistant",
+                "signIn",
+                "vendorTools"
+            ]
+        },
+        {
+            "name": "settings",
+            "about": "The Settings pages.",
+            "prefixes": [
+                "settings"
+            ]
+        },
+        {
+            "name": "code",
+            "about": "The code editor, node programs and code export.",
+            "prefixes": [
+                "codeEditor",
+                "nodeProgram",
+                "programConversion",
+                "codeExport"
+            ]
+        },
+        {
+            "name": "fmi",
+            "about": "FMUs: adding, building, exporting and replacing them.",
+            "prefixes": [
+                "fmiResolver",
+                "fmuPackage",
+                "fmuBuild",
+                "fmiModelDescription",
+                "fmiBinary",
+                "fmuLibrary",
+                "fmiExport",
+                "fmuReplacement",
+                "fmuInterface"
+            ]
+        },
+        {
+            "name": "extensions",
+            "about": "Extension packages, web add-ons and toolbox launchers.",
+            "prefixes": [
+                "packages",
+                "webAddons",
+                "launcher"
+            ]
+        },
+        {
+            "name": "controls",
+            "about": "Controllers and steering.",
+            "prefixes": [
+                "controls",
+                "steering"
+            ]
+        },
+        {
+            "name": "web",
+            "about": "The web edition.",
+            "prefixes": [
+                "web",
+                "webEdition",
+                "webOffline"
+            ]
+        },
+        {
+            "name": "engine",
+            "about": "The simulation engine.",
+            "prefixes": [
+                "engine",
+                "engineUnavailable"
+            ]
+        },
+        {
+            "name": "tutorials",
+            "about": "The tutorials.",
+            "prefixes": [
+                "tutorials"
+            ]
+        },
+        {
+            "name": "examples",
+            "about": "The examples.",
+            "prefixes": [
+                "examples"
+            ]
+        }
+    ]
+}

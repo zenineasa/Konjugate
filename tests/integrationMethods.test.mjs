@@ -163,12 +163,10 @@ test('the method guide is one source: docs/choosingAMethod.md is written from it
     for (const name of ['Euler, node by node', 'Semi-implicit', 'Verlet', 'Runge–Kutta 4', 'Adaptive', 'Rosenbrock', 'BDF']) assert.ok(named.includes(name), `The guide names ${name}.`);
 });
 
-test('the Run dialog shows the methods, solvers, Jacobians and guide by id, and src/locales/en.json says what this module says', async () => {
-    const { readFile } = await import('node:fs/promises');
-    const { join } = await import('node:path');
+test('the Run dialog shows the methods, solvers, Jacobians and guide by id, and English (src/locales/en/) says what this module says', async () => {
     const { adaptiveSolvers, methodGuide, stiffJacobians, stiffSolvers } = await import('../src/integrationMethods.mjs');
-    const english = JSON.parse(await readFile(join(import.meta.dirname, '..', 'src', 'locales', 'en.json'), 'utf8'));
-    const says = (key, text) => assert.equal(english[key], text, `${key} in src/locales/en.json says what src/integrationMethods.mjs says.`);
+    const { english } = await import('../src/i18n.mjs');
+    const says = (key, text) => assert.equal(english[key], text, `${key} in English (src/locales/en/) says what src/integrationMethods.mjs says.`);
     const groups = { methods: integrationMethods.filter((method) => method.offered !== false), adaptiveSolvers, stiffSolvers, jacobians: stiffJacobians };
     for (const [group, items] of Object.entries(groups)) {
         for (const item of items) {

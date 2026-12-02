@@ -5,13 +5,19 @@
 // each language stands. Errors fail `npm test` (tests/checkTranslations.test.mjs) and this script's exit code:
 //
 // - a catalog that is not a flat object of strings, or a message that does not parse (src/i18n.mjs parseMessage);
-// - a key in a language that English does not have, or a note in en.context.json for no key;
-// - a key named twice in one object of any file there (JSON.parse would keep the last and say nothing);
+// - a key in a language that English does not have, or a note in en/<area>.context.json for no key;
+// - a key named twice in one object of any file there (JSON.parse would keep the last and say nothing), or in two of a
+//   language's area files;
+// - a key in an area file other than its prefix's (src/locales/areas.json), a language without a file for every area, a file
+//   for no area, or areas.json and src/i18n.mjs's imports naming different areas;
 // - a translation whose arguments, or their kinds, differ from the English (a {count, plural} must stay one);
 // - a plural without every case Intl.PluralRules gives that language (Japanese has only other, French one, many, other);
 // - a message translating a glossary term otherwise than its language's decided word;
 // - a key used in code (t('…'), new LocalizedError('…'), data-i18n) that English does not have;
 // - a language in languages.json without a catalog, or a catalog not in languages.json.
+//
+// Each language's catalog is the folder src/locales/<code>/, one file per area (<area>.json), English's notes for translators
+// beside its messages (en/<area>.context.json).
 //
 // Reported, not failing: per language, the keys missing (shown in English), unreviewed (drafted, not yet read by its
 // reviewer), stale (reviewed against an English since changed) and reviewed. A key is reviewed when <code>.sources.json
@@ -23,7 +29,7 @@
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { englishHash, messageArguments, parseMessage } from '../src/i18n.mjs';
+import { catalogAreas, englishHash, messageArguments, parseMessage } from '../src/i18n.mjs';
 
 const rootDirectory = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -66,6 +72,50 @@ const readJson = async (path, fallback = undefined) => {
         throw error;
     }
 };
+
+const isLanguageCode = (name) => /^[A-Za-z]{2,3}(-[A-Za-z0-9]+)*$/.test(name);
+
+// A language's catalog: its area files (<code>/<area>.json, or with `suffix` '.context' English's notes) merged, the file each
+// key came from, and the errors found putting them together.
+export async function readCatalog(localesDirectory, code, { suffix = '' } = {}) {
+    const errors = [];
+    const { areas } = await readJson(join(localesDirectory, 'areas.json'));
+    const areaOf = new Map(areas.flatMap((area) => area.prefixes.map((prefix) => [prefix, area.name])));
+    const messages = {};
+    const files = new Map();
+    let names = [];
+    try {
+        names = (await readdir(join(localesDirectory, code))).filter((name) => name.endsWith('.json'));
+    } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+    }
+    for (const area of areas) {
+        const name = `${area.name}${suffix}.json`;
+        const file = `${code}/${name}`;
+        if (!names.includes(name)) {
+            if (!suffix) errors.push(`${code} has no ${file} (every language has a file for each area in areas.json).`);
+            continue;
+        }
+        const text = await readFile(join(localesDirectory, code, name), 'utf8');
+        for (const key of duplicateKeys(text)) errors.push(`${file}: ${key} appears more than once.`);
+        const catalog = JSON.parse(text);
+        if (!catalog || typeof catalog !== 'object' || Array.isArray(catalog)) {
+            errors.push(`${file} is not an object of messages.`);
+            continue;
+        }
+        for (const [key, value] of Object.entries(catalog)) {
+            if (files.has(key)) errors.push(`${file}: ${key} is in ${files.get(key)} too.`);
+            const belongs = areaOf.get(key.split('.')[0]);
+            if (belongs !== area.name) {
+                errors.push(belongs ? `${file}: ${key} belongs in ${code}/${belongs}${suffix}.json, by its prefix.`
+                    : `${file}: ${key}'s prefix ${key.split('.')[0]} is no area's (add it to an area in areas.json).`);
+            }
+            messages[key] = value;
+            files.set(key, file);
+        }
+    }
+    return { messages, files, errors };
+}
 
 // Keys the code names literally. A key built at run time cannot be checked here.
 const keyUses = [
@@ -119,47 +169,64 @@ function glossaryWord(entry, code) {
     return decided === 'keep' ? entry.term : decided;
 }
 
-export async function checkTranslations({ localesDirectory = join(rootDirectory, 'src', 'locales'), sourceDirectory = join(rootDirectory, 'src') } = {}) {
+// `importedAreas`: the areas src/i18n.mjs imports English from, which areas.json must name in the same order (null skips this,
+// for a catalog that is not the app's).
+export async function checkTranslations({ localesDirectory = join(rootDirectory, 'src', 'locales'), sourceDirectory = join(rootDirectory, 'src'), importedAreas = catalogAreas } = {}) {
     const errors = [];
     const { languages } = await readJson(join(localesDirectory, 'languages.json'));
-    const english = await readJson(join(localesDirectory, 'en.json'));
-    const context = await readJson(join(localesDirectory, 'en.context.json'), {});
     const glossary = await readJson(join(localesDirectory, 'glossary.json'), { terms: [] });
-
-    for (const name of (await readdir(localesDirectory)).filter((entry) => entry.endsWith('.json'))) {
-        for (const key of duplicateKeys(await readFile(join(localesDirectory, name), 'utf8'))) errors.push(`${name}: ${key} appears more than once.`);
+    for (const name of ['languages.json', 'glossary.json', 'areas.json']) {
+        const text = await readFile(join(localesDirectory, name), 'utf8').catch(() => '');
+        for (const key of duplicateKeys(text)) errors.push(`${name}: ${key} appears more than once.`);
     }
+    const { areas } = await readJson(join(localesDirectory, 'areas.json'));
+    const areaNames = areas.map((area) => area.name);
+    if (importedAreas && areaNames.join() !== importedAreas.join()) errors.push(`areas.json names the areas ${areaNames.join(', ')}; src/i18n.mjs imports ${importedAreas.join(', ')}.`);
+    const prefixes = areas.flatMap((area) => area.prefixes);
+    for (const prefix of new Set(prefixes.filter((prefix, index) => prefixes.indexOf(prefix) !== index))) errors.push(`areas.json gives the prefix ${prefix} to more than one area.`);
 
     const catalogs = new Map();
-    const files =(await readdir(localesDirectory)).filter((name) => /^[A-Za-z]{2,3}(-[A-Za-z0-9]+)*\.json$/.test(name) && !['languages.json', 'glossary.json'].includes(name));
-    for (const name of files) {
-        const code = name.slice(0, -'.json'.length);
-        catalogs.set(code, await readJson(join(localesDirectory, name)));
-        if (!languages.some((language) => language.code === code)) errors.push(`${name} is a catalog for a language languages.json does not list.`);
+    const fileOf = new Map(); // `${code}\u0000${key}` → the file it is in, for saying where an error is
+    const entries = await readdir(localesDirectory, { withFileTypes: true });
+    for (const entry of entries) {
+        if (entry.isDirectory()) {
+            if (!isLanguageCode(entry.name)) { errors.push(`${entry.name}/ is no language's catalog.`); continue; }
+            const code = entry.name;
+            const { messages, files, errors: found } = await readCatalog(localesDirectory, code);
+            errors.push(...found);
+            catalogs.set(code, messages);
+            for (const [key, file] of files) fileOf.set(`${code}\u0000${key}`, file);
+            const known = new Set(areaNames.flatMap((name) => [`${name}.json`, ...(code === 'en' ? [`${name}.context.json`] : [])]));
+            for (const name of await readdir(join(localesDirectory, code))) {
+                if (!known.has(name)) errors.push(`${code}/${name} is no area's file (areas.json lists the areas).`);
+            }
+            if (!languages.some((language) => language.code === code)) errors.push(`${code}/ is a catalog for a language languages.json does not list.`);
+        } else if (!['languages.json', 'glossary.json', 'areas.json'].includes(entry.name) && !/^[A-Za-z]{2,3}(-[A-Za-z0-9]+)*\.sources\.json$/.test(entry.name)) {
+            errors.push(`${entry.name} is not where a catalog goes: a language's messages are in <code>/<area>.json.`);
+        }
     }
     for (const language of languages) {
-        if (!catalogs.has(language.code)) errors.push(`languages.json lists ${language.code}, which has no ${language.code}.json.`);
+        if (!catalogs.has(language.code)) errors.push(`languages.json lists ${language.code}, which has no catalog ${language.code}/.`);
     }
+    const english = catalogs.get('en') ?? {};
+    const { messages: context, files: contextFiles, errors: contextErrors } = await readCatalog(localesDirectory, 'en', { suffix: '.context' });
+    errors.push(...contextErrors);
+    const where = (code, key) => fileOf.get(`${code}\u0000${key}`) ?? `${code}/`;
 
     const parsed = new Map();
     for (const [code, catalog] of catalogs) {
-        if (!catalog || typeof catalog !== 'object' || Array.isArray(catalog)) {
-            errors.push(`${code}.json is not an object of messages.`);
-            catalogs.set(code, {});
-            continue;
-        }
         for (const [key, text] of Object.entries(catalog)) {
-            if (typeof text !== 'string') { errors.push(`${code}.json: ${key} is not a string.`); continue; }
-            if (code !== 'en' && !Object.hasOwn(english, key)) errors.push(`${code}.json: ${key} is not in en.json.`);
+            if (typeof text !== 'string') { errors.push(`${where(code, key)}: ${key} is not a string.`); continue; }
+            if (code !== 'en' && !Object.hasOwn(english, key)) errors.push(`${where(code, key)}: ${key} is not in English.`);
             try {
                 parsed.set(`${code}\u0000${key}`, parseMessage(text));
             } catch (error) {
-                errors.push(`${code}.json: ${key}: ${error.message}`);
+                errors.push(`${where(code, key)}: ${key}: ${error.message}`);
             }
         }
     }
     for (const key of Object.keys(context)) {
-        if (!Object.hasOwn(english, key)) errors.push(`en.context.json: ${key} is not in en.json.`);
+        if (!Object.hasOwn(english, key)) errors.push(`${contextFiles.get(key)}: ${key} is a note for no English message.`);
     }
 
     for (const [code, catalog] of catalogs) {
@@ -173,20 +240,20 @@ export async function checkTranslations({ localesDirectory = join(rootDirectory,
                 const own = messageArguments(parts);
                 const expected = messageArguments(source);
                 for (const [name, kinds] of expected) {
-                    if (!own.has(name)) errors.push(`${code}.json: ${key} leaves out {${name}}.`);
-                    else if (!sameKinds(own.get(name), kinds)) errors.push(`${code}.json: ${key} uses {${name}} as ${[...own.get(name)].join(', ')}, the English as ${[...kinds].join(', ')}.`);
+                    if (!own.has(name)) errors.push(`${where(code, key)}: ${key} leaves out {${name}}.`);
+                    else if (!sameKinds(own.get(name), kinds)) errors.push(`${where(code, key)}: ${key} uses {${name}} as ${[...own.get(name)].join(', ')}, the English as ${[...kinds].join(', ')}.`);
                 }
                 for (const name of own.keys()) {
-                    if (!expected.has(name)) errors.push(`${code}.json: ${key} has {${name}}, which the English does not.`);
+                    if (!expected.has(name)) errors.push(`${where(code, key)}: ${key} has {${name}}, which the English does not.`);
                 }
                 // The elements a message places (<0>…</0>, src/i18n.mjs): each the English places, once.
                 const placed = (message) => [...message.matchAll(/<(\d+)>[\s\S]*?<\/\1>/g)].map((match) => match[1]).sort().join(', ');
-                if (placed(text) !== placed(english[key])) errors.push(`${code}.json: ${key} places <${placed(text) || 'none'}>, the English <${placed(english[key]) || 'none'}>.`);
+                if (placed(text) !== placed(english[key])) errors.push(`${where(code, key)}: ${key} places <${placed(text) || 'none'}>, the English <${placed(english[key]) || 'none'}>.`);
             }
             for (const plural of pluralCases(parts)) {
                 const needed = plural.kind === 'plural' ? categories : ordinalCategories;
                 const lacking = needed.filter((category) => !Object.hasOwn(plural.options, category));
-                if (lacking.length) errors.push(`${code}.json: ${key}'s {${plural.name}, ${plural.kind}} has no ${lacking.join(', ')} case.`);
+                if (lacking.length) errors.push(`${where(code, key)}: ${key}'s {${plural.name}, ${plural.kind}} has no ${lacking.join(', ')} case.`);
             }
             if (code !== 'en' && typeof english[key] === 'string') {
                 for (const entry of glossary.terms ?? []) {
@@ -194,7 +261,7 @@ export async function checkTranslations({ localesDirectory = join(rootDirectory,
                     if (!word) continue;
                     const inEnglish = new RegExp(`\\b${entry.term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i').test(english[key]);
                     if (inEnglish && !text.toLocaleLowerCase(code).includes(word.toLocaleLowerCase(code))) {
-                        errors.push(`${code}.json: ${key} translates "${entry.term}" without the glossary's "${word}".`);
+                        errors.push(`${where(code, key)}: ${key} translates "${entry.term}" without the glossary's "${word}".`);
                     }
                 }
             }
@@ -202,7 +269,7 @@ export async function checkTranslations({ localesDirectory = join(rootDirectory,
     }
 
     for (const [key, file] of await usedKeys(sourceDirectory)) {
-        if (!Object.hasOwn(english, key)) errors.push(`${file} uses the key ${key}, which en.json does not have.`);
+        if (!Object.hasOwn(english, key)) errors.push(`${file} uses the key ${key}, which English does not have.`);
     }
 
     const report = [];
@@ -218,7 +285,7 @@ export async function checkTranslations({ localesDirectory = join(rootDirectory,
             else row.reviewed.push(key);
         }
         for (const key of Object.keys(sources)) {
-            if (typeof catalog[key] !== 'string') errors.push(`${language.code}.sources.json: ${key} is not in ${language.code}.json.`);
+            if (typeof catalog[key] !== 'string') errors.push(`${language.code}.sources.json: ${key} is not in ${language.code}/.`);
         }
         report.push(row);
     }
@@ -227,8 +294,8 @@ export async function checkTranslations({ localesDirectory = join(rootDirectory,
 
 // Records every message `code` has as reviewed against the English of today.
 export async function signOff(code, { localesDirectory = join(rootDirectory, 'src', 'locales') } = {}) {
-    const english = await readJson(join(localesDirectory, 'en.json'));
-    const catalog = await readJson(join(localesDirectory, `${code}.json`));
+    const { messages: english } = await readCatalog(localesDirectory, 'en');
+    const { messages: catalog } = await readCatalog(localesDirectory, code);
     const sources = Object.fromEntries(Object.keys(catalog).filter((key) => typeof english[key] === 'string').sort().map((key) => [key, englishHash(english[key])]));
     await writeFile(join(localesDirectory, `${code}.sources.json`), `${JSON.stringify(sources, null, 4)}\n`);
     return Object.keys(sources).length;

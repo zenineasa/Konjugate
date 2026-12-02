@@ -1,8 +1,9 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
-// The app's words in the person's language (docs/proposals/i18n.md). Messages are kept in one catalog per language,
-// src/locales/<code>.json, each a flat object from a key to an ICU MessageFormat message; English is the source, and a key
-// a language does not have yet shows its English. No DOM and no Node, so the same module serves every window, the main
+// The app's words in the person's language (docs/proposals/i18n.md). Messages are kept in one catalog per language, split
+// by area into src/locales/<code>/<area>.json (the areas and the key prefixes each holds: src/locales/areas.json), each a flat
+// object from a key to an ICU MessageFormat message; a language's catalog is its area files merged. English is the source,
+// and a key a language does not have yet shows its English. No DOM and no Node, so the same module serves every window, the main
 // process, the web edition, workers and the tests.
 //
 // The formatter is Konjugate's own, for the part of ICU MessageFormat the catalogs use: {name}; {name, number} with
@@ -11,10 +12,55 @@
 // refused by parseMessage, and scripts/checkTranslations.mjs parses every message, so a catalog never holds what this
 // cannot format.
 
-import english from './locales/en.json' with { type: 'json' };
+import englishApp from './locales/en/app.json' with { type: 'json' };
+import englishCanvas from './locales/en/canvas.json' with { type: 'json' };
+import englishCards from './locales/en/cards.json' with { type: 'json' };
+import englishLibrary from './locales/en/library.json' with { type: 'json' };
+import englishDialogs from './locales/en/dialogs.json' with { type: 'json' };
+import englishRun from './locales/en/run.json' with { type: 'json' };
+import englishResults from './locales/en/results.json' with { type: 'json' };
+import englishTuning from './locales/en/tuning.json' with { type: 'json' };
+import englishTwin from './locales/en/twin.json' with { type: 'json' };
+import englishAssistant from './locales/en/assistant.json' with { type: 'json' };
+import englishSettings from './locales/en/settings.json' with { type: 'json' };
+import englishCode from './locales/en/code.json' with { type: 'json' };
+import englishFmi from './locales/en/fmi.json' with { type: 'json' };
+import englishExtensions from './locales/en/extensions.json' with { type: 'json' };
+import englishControls from './locales/en/controls.json' with { type: 'json' };
+import englishWeb from './locales/en/web.json' with { type: 'json' };
+import englishEngine from './locales/en/engine.json' with { type: 'json' };
+import englishTutorials from './locales/en/tutorials.json' with { type: 'json' };
+import englishExamples from './locales/en/examples.json' with { type: 'json' };
 import languageList from './locales/languages.json' with { type: 'json' };
 import { createMd5 } from './md5.mjs';
 import { pseudoCatalog, pseudoLanguages } from './pseudoLanguages.mjs';
+
+// The areas a catalog is split into, each one file (src/locales/areas.json says which key prefixes each holds; a key's prefix
+// names its area, so scripts/checkTranslations.mjs finds a key in the wrong file, and these imports must list every area).
+const englishAreas = {
+    app: englishApp,
+    canvas: englishCanvas,
+    cards: englishCards,
+    library: englishLibrary,
+    dialogs: englishDialogs,
+    run: englishRun,
+    results: englishResults,
+    tuning: englishTuning,
+    twin: englishTwin,
+    assistant: englishAssistant,
+    settings: englishSettings,
+    code: englishCode,
+    fmi: englishFmi,
+    extensions: englishExtensions,
+    controls: englishControls,
+    web: englishWeb,
+    engine: englishEngine,
+    tutorials: englishTutorials,
+    examples: englishExamples
+};
+export const catalogAreas = Object.freeze(Object.keys(englishAreas));
+// English, the source: every area's messages in one object.
+export const english = Object.freeze(Object.assign({}, ...Object.values(englishAreas)));
 
 // The languages the app has, in the order the picker lists them: { code, name (in itself), englishName, reviewed }. A
 // language not yet reviewed (translated by an agent, not yet checked by a person) is offered too, labelled unreviewed.
@@ -63,18 +109,19 @@ export function t(key, values = {}) {
     return key;
 }
 
-// A language's catalog, and what of it its reviewer has signed off (<code>.sources.json: for each key, the fingerprint of the
-// English it was reviewed against). The same dynamic import serves Node, Electron's windows and the web edition.
+// A language's catalog, its area files fetched together and merged, and what of it its reviewer has signed off
+// (<code>.sources.json: for each key, the fingerprint of the English it was reviewed against). The same dynamic import serves
+// Node, Electron's windows and the web edition.
 export async function loadCatalog(code) {
     if (code === sourceLanguage) return { messages: english, sources: {} };
     const entry = languageEntry(code);
     if (!entry) throw new Error(`Konjugate has no language '${code}'.`);
     if (entry.pseudo) return { messages: pseudoCatalog(code, english), sources: {} };
-    const [messages, sources] = await Promise.all([
-        import(`./locales/${code}.json`, { with: { type: 'json' } }).then((module) => module.default),
-        import(`./locales/${code}.sources.json`, { with: { type: 'json' } }).then((module) => module.default).catch(() => ({}))
+    const [sources, ...areas] = await Promise.all([
+        import(`./locales/${code}.sources.json`, { with: { type: 'json' } }).then((module) => module.default).catch(() => ({})),
+        ...catalogAreas.map((area) => import(`./locales/${code}/${area}.json`, { with: { type: 'json' } }).then((module) => module.default))
     ]);
-    return { messages, sources };
+    return { messages: Object.assign({}, ...areas), sources };
 }
 
 export const englishHash = (text) => createMd5().update(new TextEncoder().encode(text)).digest();

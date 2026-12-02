@@ -11,7 +11,7 @@ import { programSdkNames } from '../src/programSdkNames.mjs';
 import { integrationMethods } from '../src/integrationMethods.mjs';
 import { reasoningCostNote } from '../src/suggestedLocalModels.mjs';
 
-const english = JSON.parse(await readFile(new URL('../src/locales/en.json', import.meta.url), 'utf8'));
+const { english } = await import('../src/i18n.mjs');
 
 test('each sign-in description in the catalog is the provider\'s own', async () => {
     const source = await readFile(new URL('../src/aiRemoteProviders.mjs', import.meta.url), 'utf8');

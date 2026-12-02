@@ -16,9 +16,10 @@ Konjugate's own words are kept in one catalog per language in `src/locales/`, En
 
 | File | What it is |
 | --- | --- |
-| `src/locales/en.json` | Every message in English, by key. The source; translations follow it. |
-| `src/locales/en.context.json` | A note for a key whose English alone is unclear: where it appears, what must stay as it is. |
-| `src/locales/<code>.json` | The same keys in one language (`de.json` is German). A key it does not have is shown in English. |
+| `src/locales/en/<area>.json` | Every message in English, by key, one file per area of the app (`en/cards.json`, `en/run.json`, …). The source; translations follow it. |
+| `src/locales/en/<area>.context.json` | A note for a key whose English alone is unclear: where it appears, what must stay as it is. |
+| `src/locales/<code>/<area>.json` | The same keys in one language, in the same files (`de/cards.json` is the cards in German). A key it does not have is shown in English. |
+| `src/locales/areas.json` | The areas and the key prefixes each holds: a key's first part names its file, so `cards.node.title` is in `cards.json`. |
 | `src/locales/<code>.sources.json` | What has been reviewed: for each key, a fingerprint of the English it was reviewed against. Written by the sign-off below, never by hand. |
 | `src/locales/languages.json` | Each language's code, its name in itself, its name in English, and `reviewed`, which is false until a person has signed the language off; until then the picker marks it unreviewed. |
 | `src/locales/glossary.json` | Konjugate's own terms (node, relationship, state, Rate, Update, settle, …), what each means, and the word each language uses. |
@@ -60,7 +61,7 @@ node scripts/checkTranslations.mjs           # a table per language, and any err
 node scripts/checkTranslations.mjs --keys    # also the keys missing and stale, by name
 ```
 
-Errors stop the tests (`npm test` runs the same check): a message that does not parse, a translation that drops or adds a `{value}`, a plural without your language's cases, a key English does not have, a glossary word not kept. The table counts, for each language, the messages reviewed, not yet reviewed (drafted), stale (reviewed against an English that has since changed) and missing (shown in English).
+Errors stop the tests (`npm test` runs the same check): a message that does not parse, a translation that drops or adds a `{value}`, a plural without your language's cases, a key English does not have, a glossary word not kept, a key in a file other than its area's or in two files. The table counts, for each language, the messages reviewed, not yet reviewed (drafted), stale (reviewed against an English that has since changed) and missing (shown in English).
 
 ## Skimming and signing off
 

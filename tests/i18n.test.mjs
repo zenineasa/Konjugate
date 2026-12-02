@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
     LocalizedError, currentLanguage, englishText, errorForWindow, formatDate, formatDateTime, formatList, formatMessage, formatNumber, formatTime, languageEntry,
-    languages, localizedMessage, matchLanguage, messageArguments, messagePart, parseMessage, parseNumberInput, setLanguage, t
+    languages, loadCatalog, localizedMessage, matchLanguage, messageArguments, messagePart, parseMessage, parseNumberInput, setLanguage, t
 } from '../src/i18n.mjs';
 import { numberFieldText } from '../src/renderer/numberFields.mjs';
 
@@ -167,11 +167,10 @@ test('a message part is said in the language of the message it is part of, and t
 });
 
 test('a CSV file\'s rows, the twin\'s timing and merging FMUs say what is wrong in the person\'s language', async () => {
-    const { readFile } = await import('node:fs/promises');
     const { parseCsv } = await import('../src/csvImport.mjs');
     const { timingProblem } = await import('../src/twinSetup.mjs');
     const { mergeFmuPackages } = await import('../src/fmiExport.mjs');
-    const german = JSON.parse(await readFile(new URL('../src/locales/de.json', import.meta.url), 'utf8'));
+    const { messages: german } = await loadCatalog('de');
     let unreadable;
     try { parseCsv('time,x\n0,1\n1,oops'); } catch (error) { unreadable = error; }
     assert.equal(unreadable.key, 'csvImport.notNumber');
@@ -192,10 +191,9 @@ test('a CSV file\'s rows, the twin\'s timing and merging FMUs say what is wrong 
 });
 
 test('why an FMU\'s binaries cannot run here is said in the person\'s language, the binaries refused within it', async () => {
-    const { readFile } = await import('node:fs/promises');
     const { chooseFmuBinary, describeChosenBinary } = await import('../src/fmiBinary.mjs');
     const { FmiResolutionError } = await import('../src/fmiResolver.mjs');
-    const german = JSON.parse(await readFile(new URL('../src/locales/de.json', import.meta.url), 'utf8'));
+    const { messages: german } = await loadCatalog('de');
     // An Intel-only Mach-O binary, and a universal one for Intel's two processors: neither runs on Apple Silicon.
     const machO = (cpu) => {
         const bytes = new Uint8Array(8);
@@ -232,10 +230,9 @@ test('why an FMU\'s binaries cannot run here is said in the person\'s language, 
 });
 
 test('why an FMU file cannot be added is said in the person\'s language, with what it wraps', async () => {
-    const { readFile } = await import('node:fs/promises');
     const { strToU8, zipSync } = await import('fflate');
     const { FmuPackageError, inspectFmuArchive } = await import('../src/fmuPackage.mjs');
-    const german = JSON.parse(await readFile(new URL('../src/locales/de.json', import.meta.url), 'utf8'));
+    const { messages: german } = await loadCatalog('de');
     const modelExchangeOnly = zipSync({ 'modelDescription.xml': strToU8('<fmiModelDescription fmiVersion="2.0" guid="g" modelName="M"><ModelExchange modelIdentifier="M"/></fmiModelDescription>') });
     let refused;
     try { inspectFmuArchive(modelExchangeOnly); } catch (error) { refused = error; }
@@ -254,9 +251,8 @@ test('why an FMU file cannot be added is said in the person\'s language, with wh
 });
 
 test('why a twin cannot replay, refit or take a change is said in the person\'s language, each part of a list with it', async () => {
-    const { readFile } = await import('node:fs/promises');
     const { ReplayError, replayPlan } = await import('../src/dataLogReplay.mjs');
-    const german = JSON.parse(await readFile(new URL('../src/locales/de.json', import.meta.url), 'utf8'));
+    const { messages: german } = await loadCatalog('de');
     const listed = messagePart('twin.replay.list', { first: messagePart('twin.replay.lostOutput', { signal: 'T' }), last: messagePart('twin.replay.lostInput', { signal: 'heater' }) });
     const refused = new ReplayError('twin.replay.mappingLost', { lost: listed });
     assert.equal(refused.message, 'The change was not applied: T is compared with a state the change removes; heater drives a shared parameter the change removes. Fix the mapping in the setup first.');
@@ -276,9 +272,8 @@ test('why a twin cannot replay, refit or take a change is said in the person\'s 
 });
 
 test('why a port cannot be declared or its test signal is not used is said in the person\'s language', async () => {
-    const { readFile } = await import('node:fs/promises');
     const { declareRootPort, rootPortSignalUsable } = await import('../src/components.mjs');
-    const german = JSON.parse(await readFile(new URL('../src/locales/de.json', import.meta.url), 'utf8'));
+    const { messages: german } = await loadCatalog('de');
     let refused;
     try { declareRootPort({ nodes: [], edges: [] }, { stateId: 7 }); } catch (error) { refused = error; }
     assert.equal(refused.message, 'A port must be a state of the project.');
@@ -294,9 +289,8 @@ test('why a port cannot be declared or its test signal is not used is said in th
 });
 
 test('why a package cannot be installed, and the web edition\'s review of it, are said in the person\'s language', async () => {
-    const { readFile } = await import('node:fs/promises');
     const { PackageArchiveError, validatePackageManifest } = await import('../src/packageInspection.mjs');
-    const german = JSON.parse(await readFile(new URL('../src/locales/de.json', import.meta.url), 'utf8'));
+    const { messages: german } = await loadCatalog('de');
     let refused;
     try { validatePackageManifest({ format: 'other' }); } catch (error) { refused = error; }
     assert.ok(refused instanceof PackageArchiveError);
@@ -314,10 +308,9 @@ test('why a package cannot be installed, and the web edition\'s review of it, ar
 });
 
 test('why a template or a library section cannot be used is said in the person\'s language, with who it is about', async () => {
-    const { readFile } = await import('node:fs/promises');
     const { fragmentTemplateProblems, validateComponentTemplate } = await import('../src/componentTemplate.mjs');
     const { sectionPathProblem } = await import('../src/librarySections.mjs');
-    const german = JSON.parse(await readFile(new URL('../src/locales/de.json', import.meta.url), 'utf8'));
+    const { messages: german } = await loadCatalog('de');
     const fragment = { nodes: [{ id: 1, name: 'Tank', states: [], implementation: { kind: 'fmu' } }], edges: [], sharedParameters: [] };
     let refused;
     try { validateComponentTemplate({ kind: 'bundle', id: 'pair', name: 'Pair', domains: ['custom'], endpoints: [{ id: 'a', label: 'A' }] }); } catch (error) { refused = error; }
@@ -335,9 +328,8 @@ test('why a template or a library section cannot be used is said in the person\'
 });
 
 test('the web edition\'s offline button, its errors and a list joined with "or" are said in the person\'s language', async () => {
-    const { readFile } = await import('node:fs/promises');
     const { offlineButtonState } = await import('../src/renderer/webShims/offline.mjs');
-    const german = JSON.parse(await readFile(new URL('../src/locales/de.json', import.meta.url), 'utf8'));
+    const { messages: german } = await loadCatalog('de');
     const refused = new LocalizedError('webEdition.fmuDesktopOnly');
     assert.equal(offlineButtonState({ state: 'saving', done: 5, total: 20 }).label, 'Saving for offline use… 25%');
     assert.equal(t('cards.parameters.summary', { count: 3, shared: 1 }), '3 parameters · 1 shared');

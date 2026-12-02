@@ -10347,7 +10347,7 @@ for (const selector of ['#runGlobalTimeStep', '#runOutputInterval', '#runTargetT
 // The Run dialog's Method (docs/proposals/integrators.md): its line under the choice, Steps per global step for Runge–Kutta 4,
 // what the global step means for it, and, under a whole-model method, what will be stepped on its own or held, by name.
 // The methods', solvers' and Jacobians' names and lines in the reader's language, by id: src/integrationMethods.mjs keeps the English,
-// which docs/choosingAMethod.md and the result's summary are written from (a test checks src/locales/en.json says the same).
+// which docs/choosingAMethod.md and the result's summary are written from (a test checks the English catalog says the same).
 const methodText = (group, id, field) => t(`run.${group}.${id}.${field}`);
 // Any method's name, the Run dialog's or one it picks for you (Stiff (BDF)), as errors and notes say it.
 const methodName = (id) => t(`codeExport.method.${id}`);

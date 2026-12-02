@@ -3,8 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import english from '../src/locales/en.json' with { type: 'json' };
-import { t } from '../src/i18n.mjs';
+import { english, t } from '../src/i18n.mjs';
 import {
     categoriesOf, exampleCategoryDescription, exampleCategoryName, exampleDomains, examplesInCategory, exampleTopics, searchExamples
 } from '../src/exampleCategories.mjs';

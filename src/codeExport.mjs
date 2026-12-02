@@ -32,6 +32,7 @@ import { bdfCpp, bdfPython, dormandPrince54Cpp, dormandPrince54Python, tsit5Cpp,
 import { programSourceVersion } from './providerTemplate.mjs';
 import { programSdkCpp, programSdkPython } from './programSdkSources.mjs';
 import { parseUnit } from './units.mjs';
+import { LocalizedError, messagePart } from './i18n.mjs';
 
 // The Rosenbrock methods, Rodas4 and Rodas5P: the same machinery (Jacobian, linear algebra, controller, events), their steps apart.
 const isRosenbrock = (method) => method === 'rodas4' || method === 'rodas5p';
@@ -286,10 +287,8 @@ function latchConditions(model) {
 // reproduce its numerics, without needing any of its parallel-execution/checkpoint machinery. ----
 
 // How proceeding is said when code export cannot write a node's Updates (FMI review #3): what to switch, and that it changes timing.
-const toSettle = (node) => `To export it, set "${node}"'s Updates to "Settle within the step" (its Numerics tab): its Updates then read each other within `
-    + 'the step instead of as they were at its start, which changes when they see each other\'s new values, so its numbers can differ from this run\'s.';
-const toOncePerStep = (node) => `To export it, set "${node}"'s Updates to "Once per step" (its Numerics tab), the default: its Updates then read each other `
-    + 'as they were at the step\'s start, which changes when they see each other\'s new values, so its numbers can differ from this run\'s.';
+const toSettle = (node) => messagePart('codeExport.toSettle', { node });
+const toOncePerStep = (node) => messagePart('codeExport.toOncePerStep', { node });
 
 // A model that says its kinds, as code export writes it (docs/proposals/ratesAndUpdates.md): every Update's terms set its value; a node
 // that settles its Updates within the step is written as a file that says no kind runs (each node settling, in its own block); a node
@@ -322,7 +321,7 @@ function exportKinds(nodes, edges) {
             term.setsValue = true;
             const reads = (term.expressionModel?.bindings ?? []).some((binding) => binding.kind === 'state' && Number(binding.stateId) === Number(stateId));
             if (reads && settles) {
-                throw new Error(`State "${names.get(Number(stateId))}" reads itself in a node that settles its Updates within the step, which code export cannot write yet. ${toOncePerStep(node.name)}`);
+                throw new LocalizedError('codeExport.readsItself', { state: names.get(Number(stateId)), then: toOncePerStep(node.name) });
             }
         }
         for (const state of node.states ?? []) delete state.kind;
@@ -335,7 +334,7 @@ function exportKinds(nodes, edges) {
         const single = terms.find((term) => term.type === 'relationship' && term.outputIndex === undefined && !term.off);
         if (single && node?.updates === 'settle') {
             const edge = edges.find((candidate) => candidate.id === single.edgeId);
-            throw new Error(`Relationship "${edge?.name ?? single.edgeId}" sets the value of "${names.get(stateId)}" with a single equation, in a node that settles its Updates within the step, which code export cannot write yet. ${toOncePerStep(node.name)}`);
+            throw new LocalizedError('codeExport.singleEquationSets', { name: edge?.name ?? single.edgeId, state: names.get(stateId), then: toOncePerStep(node.name) });
         }
     }
     return { nodes: copies, onceNodeIds, settleUpdateIds };
@@ -393,7 +392,7 @@ export function buildModel(sourceDocument, options = {}) {
         for (const term of plan.node.sourceTerms ?? []) {
             const programmable = term.implementation != null;
             (term.setsValue === true ? (plan.updatesOncePerStep ? plan.oncePerStep : plan.algebraic) : plan.contributions).push(buildContribution({
-                entityLabel: `source term on node "${plan.node.name}"`, ownerPlan: plan, alwaysLocal: true,
+                entityLabel: `source term on node "${plan.node.name}"`, entity: messagePart('codeExport.entity.sourceTerm', { node: plan.node.name }), ownerPlan: plan, alwaysLocal: true,
                 algebraic: term.setsValue === true,
                 bindings: programmable ? term.implementation.bindings : term.expressionModel.bindings,
                 outputStateId: programmable ? term.implementation.output.stateId : term.expressionModel.output.stateId,
@@ -414,21 +413,21 @@ export function buildModel(sourceDocument, options = {}) {
         // export or FMU export (which builds the same model): refused by name, saying how to proceed and what that changes. One that
         // gives only rates settles nothing, and is written as any other.
         if (programSettlesUpdates(node, updateStateIds)) {
-            throw new Error(`Node "${node.name}"'s program settles its values within the step, which code export cannot write yet. To export it, set its program's values to "A step after what they read" (its Numerics tab): they are then worked out from the step's start and set after it, so their numbers can differ from this run's.`);
+            throw new LocalizedError('codeExport.programSettles', { node: node.name });
         }
         if (!options.wholeModel && node.numerics?.integration === 'semiImplicit') {
-            throw new Error(`Node "${node.name}" is integrated semi-implicitly, which code export cannot write yet.`);
+            throw new LocalizedError('codeExport.semiImplicit', { node: node.name });
         }
     }
     for (const edge of document.edges ?? []) {
         if (edge.enabled === false) continue;
         if (Array.isArray(edge.equationModel?.outputs)) {
-            throw new Error(`Relationship "${edge.name}" sets several states with its equations, which code export cannot write yet.`);
+            throw new LocalizedError('codeExport.setsSeveralStates', { name: edge.name });
         }
         if (disabledNodeIds.has(edge.source.nodeId) || disabledNodeIds.has(edge.target.nodeId)) continue;
         const programmable = edge.implementation != null;
         if (programmable && Array.isArray(edge.implementation.outputs)) {
-            throw new Error(`The relationship "${edge.name}" is a program with several outputs, which code export cannot write yet -- export blocked.`);
+            throw new LocalizedError('codeExport.relationshipSeveralOutputs', { name: edge.name });
         }
         const outputRole = programmable ? edge.implementation.output.role : edge.equationModel.output.role;
         const outputStateId = programmable ? edge.implementation.output.stateId : edge.equationModel.output.stateId;
@@ -442,7 +441,7 @@ export function buildModel(sourceDocument, options = {}) {
         const setsValue = (stateId) => saidKinds && updateStateIds.has(Number(stateId));
         if (outputPlan) {
             (setsValue(outputStateId) ? outputPlan.oncePerStep : outputPlan.contributions).push(buildContribution({
-                entityLabel: `relationship "${edge.name}"`, ownerPlan: outputPlan, alwaysLocal: false, algebraic: setsValue(outputStateId),
+                entityLabel: `relationship "${edge.name}"`, entity: messagePart('codeExport.entity.relationship', { name: edge.name }), ownerPlan: outputPlan, alwaysLocal: false, algebraic: setsValue(outputStateId),
                 bindings, outputStateId, mathJson, implementation: edge.implementation ?? null, negate: false,
                 parameters: edge.parameters ?? [], identifierField, owner
             }, stateRecord, schedules));
@@ -459,10 +458,10 @@ export function buildModel(sourceDocument, options = {}) {
                 }
                 if (otherStateId == null) throw new Error(`Bidirectional relationship "${edge.name}" has an endpoint with no states.`);
                 if (setsValue(otherStateId) && !otherPlan.updatesOncePerStep) {
-                    throw new Error(`Relationship "${edge.name}" sets the value of "${otherNode.name}"'s Update at its far end, in a node that settles its Updates within the step, which code export cannot write yet. ${toOncePerStep(otherNode.name)}`);
+                    throw new LocalizedError('codeExport.farEndUpdate', { name: edge.name, node: otherNode.name, then: toOncePerStep(otherNode.name) });
                 }
                 (setsValue(otherStateId) ? otherPlan.oncePerStep : otherPlan.contributions).push(buildContribution({
-                    entityLabel: `relationship "${edge.name}"`, ownerPlan: otherPlan, alwaysLocal: false, algebraic: setsValue(otherStateId),
+                    entityLabel: `relationship "${edge.name}"`, entity: messagePart('codeExport.entity.relationship', { name: edge.name }), ownerPlan: otherPlan, alwaysLocal: false, algebraic: setsValue(otherStateId),
                     bindings, outputStateId: otherStateId, mathJson, implementation: edge.implementation ?? null, negate: true,
                     parameters: edge.parameters ?? [], identifierField, owner
                 }, stateRecord, schedules));
@@ -488,13 +487,13 @@ function oncePerStepPlan(nodePlans, stateRecord, settleUpdateIds, options) {
     if (!tasks.length) return null;
     const first = tasks[0].plan.node.name;
     if (options.wholeModel) {
-        throw new Error(`Node "${first}" works its Updates out once per step, which code export writes under Euler, node by node only, so far: choose it in the Run settings, or set its Updates to "Settle within the step" (its Numerics tab), which changes when its Updates see each other's new values, so its numbers can differ from this run's.`);
+        throw new LocalizedError('codeExport.oncePerStepOnlyEuler', { node: first });
     }
     const program = tasks.find((task) => task.implementation);
-    if (program) throw new Error(`The ${program.entityLabel} is a program setting an Update that is worked out once per step, which code export cannot write yet. ${toSettle(program.plan.node.name)}`);
+    if (program) throw new LocalizedError('codeExport.programSetsOncePerStep', { entity: program.entity, then: toSettle(program.plan.node.name) });
     const version2 = nodePlans.find((plan) => [...plan.contributions, ...plan.algebraic, ...(plan.nodeProvider ? [plan.nodeProvider] : [])]
         .some((task) => task.implementation?.providerApiVersion === 2));
-    if (version2) throw new Error(`Node "${first}" works its Updates out once per step beside a program in the current format (on "${version2.node.name}"), which code export cannot write yet. ${toSettle(first)}`);
+    if (version2) throw new LocalizedError('codeExport.oncePerStepBesideProgram', { node: first, programNode: version2.node.name, then: toSettle(first) });
     for (const task of tasks) {
         task.symbols = new Map([...task.symbols].map(([key, value]) => [key, value.globalIndex !== undefined ? { ...value, text: `read[${value.globalIndex}]` } : value]));
         task.outputGlobalIndex = stateRecord.get(task.outputStateId).globalIndex;
@@ -658,7 +657,7 @@ function orderAlgebraicTasks(plan) {
     const done = new Set();
     const visit = (task) => {
         if (done.has(task)) return;
-        if (visiting.has(task)) throw new Error(`Algebraic (setsValue) source terms on node "${plan.node.name}" depend on each other in a cycle.`);
+        if (visiting.has(task)) throw new LocalizedError('codeExport.algebraicCycle', { node: plan.node.name });
         visiting.add(task);
         for (const stateId of task.boundStateIds) {
             const dependency = byOutput.get(stateId);
@@ -675,13 +674,13 @@ function orderAlgebraicTasks(plan) {
 // A parameter's stored schedule as a table: { hold, times, values }, checked as the engine checks it.
 function compileStoredSchedule(parameter) {
     const { interpolation = 'linear', samples } = parameter.schedule;
-    if (interpolation !== 'linear' && interpolation !== 'hold') throw new Error(`Parameter "${parameter.name ?? parameter.symbol}" has a schedule whose interpolation is neither linear nor hold.`);
-    if (!Array.isArray(samples) || !samples.length) throw new Error(`Parameter "${parameter.name ?? parameter.symbol}" has a schedule with no samples.`);
+    if (interpolation !== 'linear' && interpolation !== 'hold') throw new LocalizedError('codeExport.scheduleInterpolation', { parameter: parameter.name ?? parameter.symbol });
+    if (!Array.isArray(samples) || !samples.length) throw new LocalizedError('codeExport.scheduleEmpty', { parameter: parameter.name ?? parameter.symbol });
     const times = [];
     const values = [];
     for (const sample of samples) {
         if (!Array.isArray(sample) || sample.length !== 2 || !sample.every(Number.isFinite) || (times.length && !(sample[0] > times.at(-1)))) {
-            throw new Error(`Parameter "${parameter.name ?? parameter.symbol}" has a schedule whose samples are not finite [time, value] pairs in increasing time.`);
+            throw new LocalizedError('codeExport.scheduleSamples', { parameter: parameter.name ?? parameter.symbol });
         }
         times.push(sample[0]);
         values.push(sample[1]);
@@ -762,7 +761,7 @@ function parameterSymbol(parameter, time, schedules) {
 }
 
 function buildContribution(spec, stateRecord, schedules) {
-    const { entityLabel, ownerPlan, alwaysLocal, algebraic = false, bindings, outputStateId, mathJson, implementation, negate, parameters, identifierField, owner } = spec;
+    const { entityLabel, entity, ownerPlan, alwaysLocal, algebraic = false, bindings, outputStateId, mathJson, implementation, negate, parameters, identifierField, owner } = spec;
     const outputLocalIndex = ownerPlan.localIndexByStateId.get(outputStateId);
     if (outputLocalIndex === undefined) throw new Error(`The ${entityLabel} targets a state that is not on its own node.`);
     const symbols = new Map();
@@ -797,7 +796,7 @@ function buildContribution(spec, stateRecord, schedules) {
     // A program's bindings to states, by key: what Stiff's Jacobian structure reads (narrowed by its declared dependencies).
     const stateBindings = (bindings ?? []).filter((binding) => binding.kind === 'state' || binding.kind === undefined)
         .map((binding) => ({ key: binding[identifierField], stateId: binding.stateId }));
-    return { entityLabel, outputStateId, outputLocalIndex, negate, symbols, mathJson, implementation, boundStateIds, algebraic, stateBindings,
+    return { entityLabel, entity, outputStateId, outputLocalIndex, negate, symbols, mathJson, implementation, boundStateIds, algebraic, stateBindings,
         outputUnit: stateRecord.get(outputStateId)?.state.unit ?? '', programOwner: implementation ? owner : null, plan: ownerPlan };
 }
 
@@ -833,7 +832,7 @@ function buildNodeProvider(plan, stateRecord, schedules, updateStateIds = new Se
     });
     const stateBindings = (implementation.bindings ?? []).filter((binding) => binding.kind !== 'parameter' && binding.kind !== 'time')
         .map((binding) => ({ key: binding.key, stateId: binding.stateId }));
-    return { entityLabel: `computational-node provider on node "${plan.node.name}"`, implementation, symbols, outputs, plan, stateBindings,
+    return { entityLabel: `computational-node provider on node "${plan.node.name}"`, entity: messagePart('codeExport.entity.nodeProvider', { node: plan.node.name }), implementation, symbols, outputs, plan, stateBindings,
         programOwner: { id: plan.node.id, text: `node ${plan.node.name}`, seed: implementation.seed ?? 0 } };
 }
 
@@ -846,7 +845,7 @@ export function collectProviders(model, kind) {
         if (!owner.implementation) return;
         const providerKind = owner.implementation.kind;
         if (providerKind === 'plugin') {
-            throw new Error(`The ${owner.entityLabel} references an installed plugin provider, which has no embeddable source -- export cannot include it.`);
+            throw new LocalizedError('codeExport.pluginProvider', { entity: owner.entity });
         }
         if (providerKind !== 'cpp' && providerKind !== 'python') {
             throw new Error(`The ${owner.entityLabel} has an unrecognized provider kind "${providerKind}".`);
@@ -856,12 +855,12 @@ export function collectProviders(model, kind) {
         if (programSourceVersion(providerKind, owner.implementation.source) === 2) {
             const declared = programDeclarations(providerKind, owner.implementation.source);
             if (!nodeProgram && (declared.node || declared.outputs.length !== 1)) {
-                throw new Error(`The program of the ${owner.entityLabel} has several outputs, which code export cannot write yet -- export blocked.`);
+                throw new LocalizedError('codeExport.programSeveralOutputs', { entity: owner.entity });
             }
             owner.program = declared;
         }
         if (providerKind !== kind) {
-            throw new Error(`The ${owner.entityLabel} is implemented in ${providerKind === 'cpp' ? 'C++' : 'Python'}, but export to ${kind === 'cpp' ? 'C++' : 'Python'} was requested -- export blocked. Provider source is never auto-translated between languages.`);
+            throw new LocalizedError('codeExport.otherLanguage', { entity: owner.entity, language: providerKind === 'cpp' ? 'C++' : 'Python', requested: kind === 'cpp' ? 'C++' : 'Python' });
         }
         // The far end of a two-way relationship written as a program in the current format is the same program, one instance.
         if (owner.program && owner.negate) return;
@@ -871,9 +870,9 @@ export function collectProviders(model, kind) {
         for (const contribution of [...plan.algebraic, ...plan.contributions]) visit(contribution);
         if (plan.nodeProvider) {
             const current = programSourceVersion(plan.nodeProvider.implementation.kind, plan.nodeProvider.implementation.source) === 2;
-            if (kind === 'cpp' && !current) throw new Error(`The computational-node provider on node "${plan.node.name}" has no C++ equivalent in the engine -- export to C++ is blocked for this model.`);
+            if (kind === 'cpp' && !current) throw new LocalizedError('codeExport.noCppEquivalent', { node: plan.node.name });
             visit(plan.nodeProvider, true);
-            if (current && plan.verletKicked) throw new Error(`Node "${plan.node.name}" is integrated with Verlet and has a program of its own, which code export cannot write yet -- export blocked.`);
+            if (current && plan.verletKicked) throw new LocalizedError('codeExport.verletProgram', { node: plan.node.name });
         }
     }
     return providers;
@@ -895,7 +894,7 @@ const parallelismModes = ['serial', 'openmp', 'stdThread', 'mpi'];
 // export (C++, Python and an FMU). A switched-off FMU node is not run, and does not stop the export.
 export function refuseFmuNodes(document) {
     const node = (document.nodes ?? []).find((item) => item.enabled !== false && item.implementation?.kind === 'fmi');
-    if (node) throw new Error(`Node "${node.name}" runs an FMU, and a model with an FMU node cannot be exported yet: export blocked. Switch the node off to export the rest of the model.`);
+    if (node) throw new LocalizedError('codeExport.fmuNode', { node: node.name });
 }
 
 export function generateStandaloneProgram(document, kind, options = {}) {
@@ -906,12 +905,12 @@ export function generateStandaloneProgram(document, kind, options = {}) {
         throw new Error(`Unknown parallelism option "${parallelism}" -- expected one of ${parallelismModes.join(', ')}.`);
     }
     if (kind === 'python' && parallelism !== 'serial' && parallelism !== 'mpi') {
-        throw new Error(`"${parallelism}" has no meaningful Python equivalent -- Python threads are GIL-bound and would not actually run this CPU-bound loop in parallel. Only "serial" and "mpi" are available for a Python export.`);
+        throw new LocalizedError('codeExport.pythonParallelism', { parallelism });
     }
     const runConfiguration = (document.runConfigurations ?? []).find((item) => item.id === document.activeRunConfigurationId) ?? document.runConfigurations?.[0];
     // The run configuration's method, refused by name when this version does not know it.
     const method = methodOf(runConfiguration);
-    if (!integrationMethod(method)) throw new Error(`The run configuration's method “${method}” is not one this version of Konjugate can export.`);
+    if (!integrationMethod(method)) throw new LocalizedError('codeExport.unknownMethod', { method });
     const wholeModel = method !== 'nodeByNode';
     const model = buildModel(document, { wholeModel });
     const providers = collectProviders(model, kind);
@@ -920,21 +919,21 @@ export function generateStandaloneProgram(document, kind, options = {}) {
     const currentFormat = providers.find((provider) => provider.program);
     for (const { task } of programEntries(model)) {
         if ((isRosenbrock(method) || method === 'bdf') && task.program.ownJacobian) {
-            throw new Error(`The program of the ${task.entityLabel} gives its own Jacobian, which Stiff uses and code export cannot write yet -- export blocked.`);
+            throw new LocalizedError('codeExport.ownJacobian', { entity: task.entity });
         }
         if (task.algebraic && task.program.clock) {
-            throw new Error(`The program of the ${task.entityLabel} sets a value and has a clock, which code export cannot write yet -- export blocked.`);
+            throw new LocalizedError('codeExport.valueAndClock', { entity: task.entity });
         }
     }
     // A program that remembers is advanced between its node's substeps and at the end of each global step, and under a whole-model method
     // a refusal rejects the step: the export writes these to run in one thread.
     if (currentFormat && parallelism !== 'serial' && (wholeModel || programsRemember(model))) {
         const { task } = programEntries(model).find(({ task: entry, node }) => wholeModel || entry.program.keepsMemory || entry.program.ownInitialize || node);
-        throw new Error(`The program of the ${task.entityLabel} is in the current program format, which code export writes to run in one thread${wholeModel ? ` under ${integrationMethod(method).name}` : ' when it remembers something, has a clock or sets an Update'}: choose "serial".`);
+        throw new LocalizedError('codeExport.oneThread', { entity: task.entity, why: wholeModel ? messagePart('codeExport.oneThread.under', { method: messagePart(`codeExport.method.${method}`) }) : messagePart('codeExport.oneThread.when') });
     }
     if (wholeModel) {
         const nodeProvider = model.nodePlans.find((plan) => plan.nodeProvider && !plan.nodeProvider.program);
-        if (nodeProvider) throw new Error(`Node "${nodeProvider.node.name}" is a program of its own, which code export cannot write under ${integrationMethod(method).name} yet.`);
+        if (nodeProvider) throw new LocalizedError('codeExport.nodeProgramUnder', { node: nodeProvider.node.name, method: messagePart(`codeExport.method.${method}`) });
     }
     const globalTimeStep = runConfiguration?.globalTimeStep ?? 0.01;
     const outputInterval = runConfiguration?.outputInterval ?? globalTimeStep;
@@ -2835,7 +2834,7 @@ function programCall(task, declared, language, stateUnit, rate) {
     const literal = (value) => doubleLiteral(value);
     const values = declared.inputs.map((port) => {
         if (!task.symbols.has(port.key)) {
-            if (port.default === undefined) throw new Error(`Input ‘${port.key}’ of the program of the ${task.entityLabel} is not bound to anything and has no default -- export blocked.`);
+            if (port.default === undefined) throw new LocalizedError('codeExport.unboundInput', { input: port.key, entity: task.entity });
             return literal(port.default);
         }
         const conversion = portConversion(task.symbols.get(port.key).unit, port.unit, false, `Input ‘${port.key}’ of the program of the ${task.entityLabel}`);
@@ -2895,7 +2894,7 @@ function nodeProgramCall(task, language) {
     const { values } = programCall(task, task.program, language, '', false);
     const outputs = task.outputs.map((output) => {
         const index = task.program.outputs.findIndex((port) => port.key === output.key);
-        if (index < 0) throw new Error(`The program of the ${task.entityLabel} has no output ‘${output.key}’ -- export blocked.`);
+        if (index < 0) throw new LocalizedError('codeExport.noOutput', { entity: task.entity, output: output.key });
         const rate = !output.setsValue;
         const conversion = portConversion(task.program.outputs[index].unit, rate ? perSecondUnit(output.unit) : output.unit, rate,
             `Output ‘${output.key}’ of the program of the ${task.entityLabel}`);

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
     LocalizedError, currentLanguage, englishText, errorForWindow, formatDate, formatDateTime, formatMessage, formatNumber, formatTime, languageEntry,
-    languages, localizedMessage, matchLanguage, messageArguments, parseMessage, parseNumberInput, setLanguage, t
+    languages, localizedMessage, matchLanguage, messageArguments, messagePart, parseMessage, parseNumberInput, setLanguage, t
 } from '../src/i18n.mjs';
 import { numberFieldText } from '../src/renderer/numberFields.mjs';
 
@@ -151,4 +151,17 @@ test('a number pasted into a field keeps its dot or has its comma made one; anyt
     assert.equal(numberFieldText('-0,001'), '-0.001');
     assert.equal(numberFieldText('1.000,5'), null);
     assert.equal(numberFieldText('1,000,000'), null);
+});
+
+test('a message part is said in the language of the message it is part of, and travels with an error to a window', () => {
+    const error = new LocalizedError('codeExport.programSeveralOutputs', { entity: messagePart('codeExport.entity.relationship', { name: 'Heat loss' }) });
+    assert.equal(error.message, 'The program of the relationship "Heat loss" has several outputs, which code export cannot write yet -- export blocked.', 'its own message is all English');
+    try {
+        setLanguage('de', { 'codeExport.programSeveralOutputs': '{entity}: Das Programm hat mehrere Ausgänge.', 'codeExport.entity.relationship': 'Beziehung „{name}“' });
+        assert.equal(localizedMessage(error), 'Beziehung „Heat loss“: Das Programm hat mehrere Ausgänge.');
+        const arrived = new Error(`Error invoking remote method 'export': Error: ${errorForWindow(error).message}`);
+        assert.equal(localizedMessage(arrived), 'Beziehung „Heat loss“: Das Programm hat mehrere Ausgänge.');
+    } finally {
+        setLanguage('en');
+    }
 });

@@ -40,7 +40,22 @@ const intlLocale = () => languageEntry(current.code)?.intl ?? current.code;
 
 // The message for `key` in the current language, else in English, formatted with `values`. A key in no catalog gives the
 // key itself, so a gap is visible in development and never blank.
+// A value that is itself a message (made by messagePart), said in the same language as the message it is part of: an error
+// that names "the relationship “Heat loss”" says it in German to a German reader and in English in its own message. Plain
+// data, so it travels with a LocalizedError to a window.
+export const messagePart = (key, values = {}) => ({ messageKey: key, values });
+function withParts(values, say) {
+    let resolved = values;
+    for (const [name, value] of Object.entries(values ?? {})) {
+        if (!value || typeof value !== 'object' || typeof value.messageKey !== 'string') continue;
+        if (resolved === values) resolved = { ...values };
+        resolved[name] = say(value.messageKey, value.values ?? {});
+    }
+    return resolved;
+}
+
 export function t(key, values = {}) {
+    values = withParts(values, t);
     const own = current.messages[key];
     if (typeof own === 'string') return formatParsed(parsedFor(current.code, key, own), values, intlLocale());
     const source = english[key];
@@ -127,6 +142,7 @@ function setOwnText(element, text) {
 // The English of `key`, whatever language is in use: for what Konjugate writes for itself (logs, bug reports) and for an
 // error's own message.
 export function englishText(key, values = {}) {
+    values = withParts(values, englishText);
     const source = english[key];
     return typeof source === 'string' ? formatParsed(parsedFor(sourceLanguage, key, source), values, sourceLanguage) : key;
 }

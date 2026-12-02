@@ -17,6 +17,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
+import { LocalizedError } from './i18n.mjs';
 import { bodyLength, checkedDetails, connectTimeoutMilliseconds, maximumRedirects, maximumStoredFileBytes, partialLifeMilliseconds, safeName, validId } from './storedFiles.mjs';
 
 export { bodyLength, maximumStoredFileBytes };
@@ -32,9 +33,9 @@ export function addonFilesDirectory(userData, addonId) {
 
 // An address the store may download from: https, a host the add-on declares, no user name or password.
 function checkAddress(address, allowed) {
-    if (address.protocol !== 'https:') throw new Error('Only https addresses can be downloaded.');
-    if (address.username || address.password) throw new Error('An address with a user name or password cannot be downloaded.');
-    if (!allowed.has(address.hostname.toLowerCase())) throw new Error(`This window may not download from ${address.hostname}. It may reach: ${[...allowed].join(', ')}.`);
+    if (address.protocol !== 'https:') throw new LocalizedError('launcher.download.httpsOnly');
+    if (address.username || address.password) throw new LocalizedError('launcher.download.credentials');
+    if (!allowed.has(address.hostname.toLowerCase())) throw new LocalizedError('launcher.download.hostNotAllowed', { host: address.hostname, hosts: [...allowed].join(', ') });
 }
 
 export function createFileStore({ directory, now = () => Date.now() }) {
@@ -82,7 +83,7 @@ export function createFileStore({ directory, now = () => Date.now() }) {
         // Brings in a file from the user's disk, as a copy: { path, details } → the entry, marked as the user's own.
         async putCopy({ path, details = {} }) {
             const { size } = await stat(path);
-            if (size > maximumStoredFileBytes) throw new Error(`${basename(path)} is larger than the ${maximumStoredFileBytes / 1024 / 1024} MB a stored file may be.`);
+            if (size > maximumStoredFileBytes) throw new LocalizedError('launcher.download.fileTooLarge', { file: basename(path), size: maximumStoredFileBytes / 1024 / 1024 });
             await mkdir(directory, { recursive: true });
             const id = entryId();
             await copyFile(path, paths(id).data);
@@ -91,7 +92,7 @@ export function createFileStore({ directory, now = () => Date.now() }) {
         // Downloads one address at a time: the same asked for twice at once is refused.
         async download(options) {
             const key = partialKey(options.url);
-            if (active.has(key)) throw new Error('That file is already being downloaded.');
+            if (active.has(key)) throw new LocalizedError('launcher.download.alreadyDownloading');
             active.add(key);
             try { return await this.downloadKept(options); } finally { active.delete(key); }
         },
@@ -108,7 +109,7 @@ export function createFileStore({ directory, now = () => Date.now() }) {
         async downloadKept({ url, name = null, server = null, hosts, checksumUrl = null, onProgress = null, signal = null, fetchImpl = globalThis.fetch, userAgent = 'Konjugate', details = {}, fresh = false }) {
             const allowed = new Set((hosts ?? []).map((host) => host.toLowerCase()));
             let first;
-            try { first = new URL(url); } catch { throw new Error('That is not a web address.'); }
+            try { first = new URL(url); } catch { throw new LocalizedError('launcher.download.notAddress'); }
             // The address asked for, followed through its redirects: { response, current }.
             const open = async (start, extra = {}) => {
                 let current = start;
@@ -119,13 +120,13 @@ export function createFileStore({ directory, now = () => Date.now() }) {
                     try {
                         response = await fetchImpl(current.href, { redirect: 'manual', headers: { 'User-Agent': userAgent, Accept: '*/*', ...extra }, signal: signal ? AbortSignal.any([signal, connect]) : connect });
                     } catch (error) {
-                        if (signal?.aborted) throw new Error('The download was cancelled.');
-                        throw new Error(error.name === 'TimeoutError' ? `${current.hostname} did not answer within ${connectTimeoutMilliseconds / 1000} seconds.` : `Could not reach ${current.hostname}. Check the connection.`);
+                        if (signal?.aborted) throw new LocalizedError('launcher.download.cancelled');
+                        throw error.name === 'TimeoutError' ? new LocalizedError('launcher.download.noAnswer', { host: current.hostname, seconds: connectTimeoutMilliseconds / 1000 }) : new LocalizedError('launcher.download.unreachable', { host: current.hostname });
                     }
                     if (![301, 302, 303, 307, 308].includes(response.status)) return { response, current };
-                    if (hop >= maximumRedirects) throw new Error(`${current.hostname} redirected too many times.`);
+                    if (hop >= maximumRedirects) throw new LocalizedError('launcher.download.tooManyRedirects', { host: current.hostname });
                     const location = response.headers.get('location');
-                    if (!location) throw new Error(`${current.hostname} redirected without saying where.`);
+                    if (!location) throw new LocalizedError('launcher.download.redirectNowhere', { host: current.hostname });
                     current = new URL(location, current);
                 }
             };
@@ -144,7 +145,7 @@ export function createFileStore({ directory, now = () => Date.now() }) {
                     if (status === 206 && range && Number(range[1]) === kept.bytes) from = kept.bytes;
                     else if (status === 200) from = 0;
                     else if (status === 206 || [404, 410, 416].includes(status)) { await opened.response.body?.cancel(); opened = null; }
-                    else if (!opened.response.ok) throw new Error(`${opened.current.hostname} answered ${status}.`);
+                    else if (!opened.response.ok) throw new LocalizedError('launcher.download.answered', { host: opened.current.hostname, status });
                     else { await opened.response.body?.cancel(); opened = null; }
                 }
                 // The file is gone from where it was (the dated name moved on), unusable, or the server would not say.
@@ -152,11 +153,11 @@ export function createFileStore({ directory, now = () => Date.now() }) {
             }
             if (!opened) opened = await open(first);
             const { response, current } = opened;
-            if (!response.ok) throw new Error(`${current.hostname} answered ${response.status}.`);
+            if (!response.ok) throw new LocalizedError('launcher.download.answered', { host: current.hostname, status: response.status });
             const range = /^bytes \d+-\d+\/(\d+)$/.exec(response.headers.get('content-range') ?? '');
             const length = bodyLength(response);
             const total = from && range ? Number(range[1]) : (length ? from + length : null);
-            if (total && total > maximumStoredFileBytes) throw new Error(`The file is larger than the ${maximumStoredFileBytes / 1024 / 1024} MB a stored file may be.`);
+            if (total && total > maximumStoredFileBytes) throw new LocalizedError('launcher.download.downloadTooLarge', { size: maximumStoredFileBytes / 1024 / 1024 });
             const part = paths(key).part;
             const md5 = createHash('md5');
             if (from) {
@@ -170,31 +171,31 @@ export function createFileStore({ directory, now = () => Date.now() }) {
             try {
                 const reader = response.body.getReader();
                 for (;;) {
-                    if (signal?.aborted) throw new Error('The download was cancelled.');
+                    if (signal?.aborted) throw new LocalizedError('launcher.download.cancelled');
                     const { done: finished, value } = await reader.read();
                     if (finished) break;
                     done += value.length;
-                    if (done > maximumStoredFileBytes) { keep = false; throw new Error(`The file is larger than the ${maximumStoredFileBytes / 1024 / 1024} MB a stored file may be.`); }
+                    if (done > maximumStoredFileBytes) { keep = false; throw new LocalizedError('launcher.download.downloadTooLarge', { size: maximumStoredFileBytes / 1024 / 1024 }); }
                     md5.update(value);
                     if (!out.write(value)) await new Promise((resolve) => out.once('drain', resolve));
                     onProgress?.({ done, total, resumedFrom: from });
                 }
                 await new Promise((resolve, reject) => { out.end((error) => (error ? reject(error) : resolve())); });
-                if (total && done !== total) throw new Error(`The download stopped at ${done} of ${total} bytes.`);
+                if (total && done !== total) throw new LocalizedError('launcher.download.stopped', { done, total });
                 // The sum the server publishes beside the file: a file that does not match it is not kept.
                 if (checksumUrl) {
                     const published = await this.fetchText({ url: checksumUrl, hosts, fetchImpl, userAgent });
                     const expected = /^[0-9a-f]{32}/i.exec(published.trim())?.[0]?.toLowerCase();
                     const actual = md5.digest('hex');
-                    if (!expected) throw new Error('The checksum published beside the file could not be read.');
-                    if (expected !== actual) { keep = false; throw new Error('The file downloaded does not match the checksum published beside it: it was not kept. Try again.'); }
+                    if (!expected) throw new LocalizedError('launcher.download.noChecksum');
+                    if (expected !== actual) { keep = false; throw new LocalizedError('launcher.download.checksumMismatch'); }
                 }
             } catch (error) {
                 // What arrived stays for a later try, written out first, unless it is known to be no use.
                 if (keep) await new Promise((resolve) => { out.end(resolve); });
                 else out.destroy();
                 if (!keep) await discardPartialFiles(key);
-                if (signal?.aborted) throw new Error('The download was cancelled.');
+                if (signal?.aborted) throw new LocalizedError('launcher.download.cancelled');
                 throw error;
             }
             const id = entryId();
@@ -229,20 +230,20 @@ export function createFileStore({ directory, now = () => Date.now() }) {
         async size({ url, hosts, fetchImpl = globalThis.fetch, userAgent = 'Konjugate' }) {
             const allowed = new Set((hosts ?? []).map((host) => host.toLowerCase()));
             let current;
-            try { current = new URL(url); } catch { throw new Error('That is not a web address.'); }
+            try { current = new URL(url); } catch { throw new LocalizedError('launcher.download.notAddress'); }
             for (let hop = 0; hop <= maximumRedirects; hop += 1) {
                 checkAddress(current, allowed);
                 let response;
                 try {
                     response = await fetchImpl(current.href, { method: 'HEAD', redirect: 'manual', headers: { 'User-Agent': userAgent }, signal: AbortSignal.timeout(connectTimeoutMilliseconds) });
                 } catch {
-                    throw new Error(`Could not reach ${current.hostname}. Check the connection.`);
+                    throw new LocalizedError('launcher.download.unreachable', { host: current.hostname });
                 }
                 if ([301, 302, 303, 307, 308].includes(response.status)) { current = new URL(response.headers.get('location'), current); continue; }
-                if (!response.ok) throw new Error(`${current.hostname} answered ${response.status}.`);
+                if (!response.ok) throw new LocalizedError('launcher.download.answered', { host: current.hostname, status: response.status });
                 return bodyLength(response);
             }
-            throw new Error(`${current.hostname} redirected too many times.`);
+            throw new LocalizedError('launcher.download.tooManyRedirects', { host: current.hostname });
         },
         // A small text from an allowed address (a checksum), following redirects as a download does.
         async fetchText({ url, hosts, fetchImpl = globalThis.fetch, userAgent = 'Konjugate' }) {
@@ -252,15 +253,15 @@ export function createFileStore({ directory, now = () => Date.now() }) {
                 checkAddress(current, allowed);
                 const response = await fetchImpl(current.href, { redirect: 'manual', headers: { 'User-Agent': userAgent }, signal: AbortSignal.timeout(connectTimeoutMilliseconds) });
                 if ([301, 302, 303, 307, 308].includes(response.status)) { current = new URL(response.headers.get('location'), current); continue; }
-                if (!response.ok) throw new Error(`${current.hostname} answered ${response.status}.`);
+                if (!response.ok) throw new LocalizedError('launcher.download.answered', { host: current.hostname, status: response.status });
                 return response.text();
             }
-            throw new Error(`${current.hostname} redirected too many times.`);
+            throw new LocalizedError('launcher.download.tooManyRedirects', { host: current.hostname });
         },
         // Adds an add-on's details to an entry (merged with those it has).
         async describe(id, details) {
             const entry = validId(id) ? await readMeta(id) : null;
-            if (!entry) throw new Error('No such stored file.');
+            if (!entry) throw new LocalizedError('launcher.download.noSuchFile');
             const updated = { ...entry, details: checkedDetails({ ...entry.details, ...checkedDetails(details) }) };
             await writeMeta(updated);
             return updated;

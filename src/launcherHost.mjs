@@ -21,6 +21,7 @@ import { keepAddonData, requestAddonData } from './projectAddonData.mjs';
 import { applyOverrides, baselineRunTime, checkForkTime, checkRunLength, composeBranchSamples, ensureBaseline, extractSeries, nearestCheckpoint, resolveInterventions, resultsToCsv, runManifest } from './launcherRuns.mjs';
 import { binaryChoice, maximumBinaryInputBytes, maximumBinaryTotalBytes, storedFileKinds } from './launcherFiles.mjs';
 import { attachAddonData, buildSessionEntry, sessionInputs as sessionInputsWith } from './launcherSession.mjs';
+import { localizedMessage } from './i18n.mjs';
 import { addressAllowed, checkAddress, checkedDerived, checkedImporterResult, checkedProgress, decodeText, fetchTimeoutMilliseconds, importerInputs, maximumDerivedFiles, maximumFetchBytes, maximumFetchedTextBytes, maximumImporterDataBytes, maximumInputBytes, maximumOptionsBytes, safeFileName } from './launcherImport.mjs';
 // Re-exported so what imported them from here still can.
 export { addressAllowed, checkedDerived, checkedProgress, decodeText, importerInputs, safeFileName };
@@ -278,7 +279,7 @@ export function registerLauncherHandlers(deps) {
         try {
             return { ok: true, ...await handler(launcherContext(event), request, event) };
         } catch (error) {
-            return { ok: false, message: error.message };
+            return { ok: false, message: localizedMessage(error) };
         }
     };
     const releaseRuns = async (workspace) => {

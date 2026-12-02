@@ -8,13 +8,15 @@
 // way -- with a fake fetchImpl, no real network access, no Electron.
 
 import { unzipSync } from 'fflate';
-import { localizedMessage } from './i18n.mjs';
+import { LocalizedError, localizedMessage, messagePart } from './i18n.mjs';
 import { compareVersions, isNewerPackageVersion, isPrerelease } from './versionCompare.mjs';
 import { buildNamespaceRegistry, installPackageArchive, packageCompatibility, PackageArchiveError, readPackageCompatibilityFacts, registryImagePathPattern, registryScreenshotPathPattern, verifyPackageArchive } from './packageArchive.mjs';
 
-export class RegistryClientError extends Error {
-    constructor(message, code) {
-        super(message);
+// A key and its values (src/locales, packages.registry.*): the message is the English, and localizedMessage says it in the
+// person's language.
+export class RegistryClientError extends LocalizedError {
+    constructor(key, values, code) {
+        super(key, values);
         this.name = 'RegistryClientError';
         this.code = code;
     }
@@ -46,28 +48,28 @@ export async function fetchRemoteRegistry({
         const response = await fetchImpl(registryUrl);
         if (!response.ok) {
             if (response.status === 404) return { prefixes: {} };
-            throw new RegistryClientError(`Could not fetch registry from ${registryUrl} (HTTP ${response.status}).`, 'FETCH_FAILED');
+            throw new RegistryClientError('packages.registry.fetchFailed', { address: registryUrl, status: response.status }, 'FETCH_FAILED');
         }
         const data = await response.json();
         if (data && typeof data === 'object' && data.prefixes) return data;
         if (Array.isArray(data)) return buildNamespaceRegistry(data);
-        throw new RegistryClientError('The remote registry URL returned an unrecognized format.', 'INVALID_REGISTRY_FORMAT');
+        throw new RegistryClientError('packages.registry.unrecognizedFormat', {}, 'INVALID_REGISTRY_FORMAT');
     }
     const listingUrl = `https://api.github.com/repos/${owner}/${repo}/contents/registry?ref=${encodeURIComponent(ref)}`;
     const listingResponse = await fetchImpl(listingUrl, { headers: { Accept: 'application/vnd.github+json' } });
     if (!listingResponse.ok) {
         if (listingResponse.status === 404) return { prefixes: {} };
         if (listingResponse.status === 403) {
-            throw new RegistryClientError('GitHub API rate limit exceeded while listing the registry.', 'RATE_LIMITED');
+            throw new RegistryClientError('packages.registry.rateLimited', {}, 'RATE_LIMITED');
         }
-        throw new RegistryClientError(`Could not list the registry (HTTP ${listingResponse.status}).`, 'LISTING_FAILED');
+        throw new RegistryClientError('packages.registry.listingFailed', { status: listingResponse.status }, 'LISTING_FAILED');
     }
     const listing = await listingResponse.json();
-    if (!Array.isArray(listing)) throw new RegistryClientError('Registry listing is not a valid directory.', 'LISTING_FAILED');
+    if (!Array.isArray(listing)) throw new RegistryClientError('packages.registry.listingInvalid', {}, 'LISTING_FAILED');
     const jsonFiles = listing.filter((item) => item.type === 'file' && item.name.endsWith('.json'));
     const files = await Promise.all(jsonFiles.map(async (file) => {
         const contentResponse = await fetchImpl(file.download_url);
-        if (!contentResponse.ok) throw new RegistryClientError(`Could not fetch registry entry "${file.name}" (HTTP ${contentResponse.status}).`, 'FETCH_FAILED');
+        if (!contentResponse.ok) throw new RegistryClientError('packages.registry.entryFetchFailed', { entry: file.name, status: contentResponse.status }, 'FETCH_FAILED');
         return { name: file.name, text: await contentResponse.text() };
     }));
     // A malformed entry throws PackageArchiveError here and is allowed to propagate -- a broken
@@ -87,21 +89,21 @@ export async function fetchRemoteRegistry({
 // `release` names one release tag to install instead (rolling back, or choosing a version); it must be compatible too.
 // Without appVersion the entry's downloadUrl is downloaded as before and nothing is judged.
 export async function installFromRegistryEntry(entry, { namespaces, directory, overwrite = true, fetchImpl = fetch, appVersion = null, release = null, factsCache = null, includePrereleases = false } = {}) {
-    if (typeof entry?.downloadUrl !== 'string' || !entry.downloadUrl) throw new RegistryClientError('This registry entry has no downloadUrl.', 'NO_DOWNLOAD_URL');
-    if (!Array.isArray(entry.packages) || !entry.packages.length) throw new RegistryClientError('This registry entry lists no packages.', 'NO_PACKAGES');
+    if (typeof entry?.downloadUrl !== 'string' || !entry.downloadUrl) throw new RegistryClientError('packages.registry.noDownloadUrl', {}, 'NO_DOWNLOAD_URL');
+    if (!Array.isArray(entry.packages) || !entry.packages.length) throw new RegistryClientError('packages.registry.noPackages', {}, 'NO_PACKAGES');
     const { archiveBytes, heldBack } = await fetchEntryArchive(entry, { fetchImpl, appVersion, release, factsCache, includePrereleases });
     let zipEntries;
     try {
         zipEntries = unzipSync(archiveBytes);
     } catch (error) {
-        throw new RegistryClientError(`The downloaded file is not a valid zip: ${error.message}`, 'INVALID_DOWNLOAD');
+        throw new RegistryClientError('packages.registry.notZip', { reason: error.message }, 'INVALID_DOWNLOAD');
     }
     const matches = matchDeclaredPackages(entry, archiveBytes, zipEntries);
     const results = [];
     for (const declared of entry.packages) {
         const extension = declared.packageType === 'addon' ? '.kja' : '.kjp';
         const match = matches.get(declared.packageId);
-        if (!match) throw new RegistryClientError(`The download does not contain the declared package "${declared.packageId}".`, 'PACKAGE_MISSING');
+        if (!match) throw new RegistryClientError('packages.registry.packageMissing', { package: declared.packageId }, 'PACKAGE_MISSING');
         const bytes = match;
         const verification = verifyPackageArchive(bytes, { namespaces });
         // A registry install is always "this is the version to have" -- installing a newer release of
@@ -150,44 +152,45 @@ export function matchDeclaredPackages(entry, archiveBytes, zipEntries) {
 
 async function downloadBytes(url, fetchImpl) {
     const response = await fetchImpl(url);
-    if (!response.ok) throw new RegistryClientError(`Could not download ${url} (HTTP ${response.status}).`, 'DOWNLOAD_FAILED');
+    if (!response.ok) throw new RegistryClientError('packages.registry.downloadFailed', { address: url, status: response.status }, 'DOWNLOAD_FAILED');
     return new Uint8Array(await response.arrayBuffer());
 }
 
 export async function fetchEntryArchive(entry, { fetchImpl, appVersion, release, factsCache, includePrereleases }) {
     const plain = async () => ({ archiveBytes: await downloadBytes(entry.downloadUrl, fetchImpl), heldBack: null });
     if (!appVersion) {
-        if (release) throw new RegistryClientError('Choosing a release needs the Konjugate version to check it against.', 'NO_APP_VERSION');
+        if (release) throw new RegistryClientError('packages.registry.noAppVersion', {}, 'NO_APP_VERSION');
         return plain();
     }
     if (release) {
         const listing = await listGithubReleases(entry.downloadUrl, { fetchImpl, includePrereleases: true });
         const chosen = listing?.find((candidate) => candidate.tag === release || candidate.version === String(release).replace(/^v/, ''));
         const asset = chosen && releaseAsset(chosen, entry.downloadUrl);
-        if (!asset) throw new RegistryClientError(`There is no release "${release}" with ${assetNameFromDownloadUrl(entry.downloadUrl)} to install.`, 'RELEASE_NOT_FOUND');
+        if (!asset) throw new RegistryClientError('packages.registry.releaseNotFound', { release, file: assetNameFromDownloadUrl(entry.downloadUrl) }, 'RELEASE_NOT_FOUND');
         const archiveBytes = await downloadBytes(asset.url, fetchImpl);
         const verdict = assessFacts(readReleaseFacts(entry, archiveBytes), appVersion);
-        if (!verdict.compatible) throw new RegistryClientError(incompatibleMessage(entry, chosen.version, verdict, appVersion), 'INCOMPATIBLE_RELEASE');
+        if (!verdict.compatible) throw new RegistryClientError('packages.registry.incompatible', { reason: incompatibleMessage(entry, chosen.version, verdict, appVersion) }, 'INCOMPATIBLE_RELEASE');
         return { archiveBytes, heldBack: null };
     }
     const selection = await selectCompatibleRelease(entry, { appVersion, fetchImpl, factsCache, includePrereleases });
     if (!selection) return plain();   // not a GitHub releases address, or the release list could not be read: the entry's own download, judged at install
     if (!selection.chosen) {
         const newest = selection.skipped[0];
-        throw new RegistryClientError(newest
-            ? `No recent release of ${entry.title ?? 'this package'} works with Konjugate ${appVersion}. ${incompatibleMessage(entry, newest.version, newest, appVersion)}`
-            : `${entry.title ?? 'This package'} has no release with ${assetNameFromDownloadUrl(entry.downloadUrl)} to install.`, 'NO_COMPATIBLE_RELEASE');
+        throw newest
+            ? new RegistryClientError('packages.registry.noRecentRelease', { name: entry.title ?? null, appVersion, reason: incompatibleMessage(entry, newest.version, newest, appVersion) }, 'NO_COMPATIBLE_RELEASE')
+            : new RegistryClientError('packages.registry.noReleaseWithFile', { name: entry.title ?? null, file: assetNameFromDownloadUrl(entry.downloadUrl) }, 'NO_COMPATIBLE_RELEASE');
     }
     const { release: chosen, bytes } = selection.chosen;
     const heldBack = selection.skipped.length && selection.newest && selection.newest.version !== chosen.version ? { version: selection.skipped[0].version, required: selection.skipped[0].required ?? null, reason: selection.skipped[0].reason } : null;
     return { archiveBytes: bytes ?? await downloadBytes(releaseAsset(chosen, entry.downloadUrl).url, fetchImpl), heldBack };
 }
 
+// Why a release does not suit this Konjugate, as a message part for an error or a sentence.
 function incompatibleMessage(entry, version, verdict, appVersion) {
-    const name = entry.title ?? 'This package';
-    if (verdict.reason === 'api-version') return `${name} ${version} uses add-on or plugin API version ${verdict.required}, which Konjugate ${appVersion} does not support.`;
-    if (verdict.reason === 'invalid') return `${name} ${version} is not a valid package.`;
-    return `${name} ${version} needs Konjugate ${verdict.required} or later; this is Konjugate ${appVersion}.`;
+    const name = entry.title ?? null;
+    if (verdict.reason === 'api-version') return messagePart('packages.registry.apiVersion', { name, version, required: verdict.required, appVersion });
+    if (verdict.reason === 'invalid') return messagePart('packages.registry.invalidRelease', { name, version });
+    return messagePart('packages.registry.needsNewer', { name, version, required: verdict.required, appVersion });
 }
 
 // ---- Entry images (see the image field in docs/registry.md)
@@ -234,9 +237,9 @@ export const registryImageMaxBytes = 512 * 1024;
 // registryImageMaxBytes. Shared by bundled images read from disk and downloaded ones, so both pass
 // the same checks. Throws RegistryClientError otherwise.
 export function identifyRegistryImage(bytes, source = 'The image') {
-    if (bytes.byteLength > registryImageMaxBytes) throw new RegistryClientError(`${source} is larger than ${registryImageMaxBytes / 1024} KB.`, 'IMAGE_TOO_LARGE');
+    if (bytes.byteLength > registryImageMaxBytes) throw new RegistryClientError('packages.registry.imageTooLarge', { image: source, size: registryImageMaxBytes / 1024 }, 'IMAGE_TOO_LARGE');
     const signature = registryImageSignatures.find((candidate) => candidate.matches(bytes));
-    if (!signature) throw new RegistryClientError(`${source} is not a PNG, JPEG or WebP image.`, 'INVALID_IMAGE');
+    if (!signature) throw new RegistryClientError('packages.registry.notImage', { image: source }, 'INVALID_IMAGE');
     return signature.mimeType;
 }
 
@@ -245,9 +248,9 @@ export function identifyRegistryImage(bytes, source = 'The image') {
 // identifyRegistryImage rejects.
 export async function fetchRegistryImage(entry, { fetchImpl = fetch, ...location } = {}) {
     const url = registryImageUrl(entry, location);
-    if (!url) throw new RegistryClientError('This registry entry has no image.', 'NO_IMAGE');
+    if (!url) throw new RegistryClientError('packages.registry.noImage', {}, 'NO_IMAGE');
     const response = await fetchImpl(url);
-    if (!response.ok) throw new RegistryClientError(`Could not download ${url} (HTTP ${response.status}).`, 'DOWNLOAD_FAILED');
+    if (!response.ok) throw new RegistryClientError('packages.registry.downloadFailed', { address: url, status: response.status }, 'DOWNLOAD_FAILED');
     const bytes = new Uint8Array(await response.arrayBuffer());
     return { mimeType: identifyRegistryImage(bytes, url), bytes };
 }
@@ -256,9 +259,9 @@ export async function fetchRegistryImage(entry, { fetchImpl = fetch, ...location
 // entry's image (same formats, same size limit).
 export async function fetchRegistryScreenshot(entry, index, { fetchImpl = fetch, ...location } = {}) {
     const url = registryScreenshotUrl(entry, index, location);
-    if (!url) throw new RegistryClientError('This registry entry has no such screenshot.', 'NO_IMAGE');
+    if (!url) throw new RegistryClientError('packages.registry.noScreenshot', {}, 'NO_IMAGE');
     const response = await fetchImpl(url);
-    if (!response.ok) throw new RegistryClientError(`Could not download ${url} (HTTP ${response.status}).`, 'DOWNLOAD_FAILED');
+    if (!response.ok) throw new RegistryClientError('packages.registry.downloadFailed', { address: url, status: response.status }, 'DOWNLOAD_FAILED');
     const bytes = new Uint8Array(await response.arrayBuffer());
     return { mimeType: identifyRegistryImage(bytes, url), bytes };
 }
@@ -369,13 +372,13 @@ function readReleaseFacts(entry, archiveBytes) {
     try {
         zipEntries = unzipSync(archiveBytes);
     } catch (error) {
-        return { invalid: true, reason: `not a valid zip: ${error.message}` };
+        return { invalid: true, reason: `not a valid zip: ${error.message}` }; // i18n-ignore: kept with the facts, never shown (the verdict says invalid)
     }
     const matches = matchDeclaredPackages(entry, archiveBytes, zipEntries);
     let minimumKonjugateVersion = null, unsupportedApiVersion = null;
     for (const declared of entry.packages) {
         const bytes = matches.get(declared.packageId);
-        if (!bytes) return { invalid: true, reason: `missing package ${declared.packageId}` };
+        if (!bytes) return { invalid: true, reason: `missing package ${declared.packageId}` }; // i18n-ignore: kept with the facts, never shown (the verdict says invalid)
         try {
             const facts = readPackageCompatibilityFacts(bytes, { extension: declared.packageType === 'addon' ? '.kja' : '.kjp' });
             const required = facts.packageManifest.minimumKonjugateVersion ?? null;

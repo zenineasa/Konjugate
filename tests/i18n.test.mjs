@@ -409,3 +409,27 @@ test('why a project file cannot be opened is said in the person\'s language, on 
         setLanguage('en');
     }
 });
+
+test('why an extension cannot be listed, installed or downloaded is said in the person\'s language', async () => {
+    const { installFromRegistryEntry, RegistryClientError } = await import('../src/registryClient.mjs');
+    const { messages: german } = await loadCatalog('de');
+    let noPackages;
+    try { await installFromRegistryEntry({ downloadUrl: 'https://example.com/a.zip', packages: [] }, { fetchImpl: async () => { throw new Error('no network in this test'); } }); } catch (error) { noPackages = error; }
+    assert.ok(noPackages instanceof RegistryClientError);
+    assert.equal(noPackages.code, 'NO_PACKAGES');
+    assert.equal(noPackages.message, 'This registry entry lists no packages.');
+    const tooOld = new RegistryClientError('packages.registry.noRecentRelease', {
+        name: null, appVersion: '2.2.0', reason: messagePart('packages.registry.needsNewer', { name: null, version: '1.2.0', required: '2.3.0', appVersion: '2.2.0' })
+    }, 'NO_COMPATIBLE_RELEASE');
+    assert.equal(tooOld.message, 'No recent release of this package works with Konjugate 2.2.0. This package 1.2.0 needs Konjugate 2.3.0 or later; this is Konjugate 2.2.0.');
+    const answered = new LocalizedError('launcher.download.answered', { host: 'example.com', status: 404 });
+    try {
+        setLanguage('de', german);
+        assert.equal(localizedMessage(noPackages), 'Dieser Verzeichniseintrag nennt keine Pakete.');
+        assert.equal(localizedMessage(new Error(`Error invoking remote method 'installRegistryEntry': Error: ${errorForWindow(tooOld).message}`)),
+            'Keine aktuelle Version von diesem Paket funktioniert mit Konjugate 2.2.0. Dieses Paket 1.2.0 braucht Konjugate 2.3.0 oder neuer; dies ist Konjugate 2.2.0.');
+        assert.equal(localizedMessage(answered), 'example.com antwortete mit 404.');
+    } finally {
+        setLanguage('en');
+    }
+});

@@ -1,5 +1,4 @@
 {
-    "src/addonFileStore.mjs": 26,
     "src/addonHost.mjs": 36,
     "src/addonSettingsStore.mjs": 3,
     "src/aiConfigurationStore.mjs": 16,
@@ -67,7 +66,6 @@
     "src/pushService.mjs": 7,
     "src/pushServiceHost.mjs": 1,
     "src/ratesAndUpdates.mjs": 2,
-    "src/registryClient.mjs": 25,
     "src/relationshipEquations.mjs": 5,
     "src/renderer/addonFrame.html": 1,
     "src/renderer/connectionsPanel.mjs": 1,

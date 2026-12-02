@@ -15,6 +15,7 @@ import { addressAllowed, checkedProgress, decodeText, importerInputs, maximumFet
 import { binaryChoice, maximumBinaryInputBytes, storedFileKinds } from './launcherFiles.mjs';
 import { applyOverrides, baselineRunTime, checkForkTime, checkRunLength, composeBranchSamples, ensureBaseline, extractSeries, resolveInterventions, resultsToCsv, runManifest } from './launcherRuns.mjs';
 import { attachAddonData, buildSessionEntry, sessionInputs } from './launcherSession.mjs';
+import { localizedMessage } from './i18n.mjs';
 import { runScenarioFork } from './webLauncherRuns.mjs';
 
 // Of the permissions a launcher may ask for (addonHost.mjs), the ones this slice can honour, and the optional behaviours it can offer.
@@ -489,7 +490,7 @@ export function createLauncherBridge({ manifest, host }) {
                 if (typeof method !== 'string' || !Object.hasOwn(handlers, method)) throw new Error(`Unknown method: ${String(method).slice(0, 60)}.`);
                 return { ok: true, ...await handlers[method](params && typeof params === 'object' ? params : {}) };
             } catch (error) {
-                return { ok: false, message: String(error?.message ?? error).slice(0, 400) };
+                return { ok: false, message: localizedMessage(error).slice(0, 400) };
             }
         }
     };

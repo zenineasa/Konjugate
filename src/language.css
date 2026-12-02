@@ -7,12 +7,14 @@
 /* A window whose body sets its own font (the twin's) is given the stack there too. */
 :root:lang(zh-Hans), :root:lang(zh-Hans) body { font-family: Inter, "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", "Noto Sans SC", sans-serif; }
 :root:lang(ja), :root:lang(ja) body { font-family: Inter, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", Meiryo, "Noto Sans CJK JP", "Source Han Sans JP", "Noto Sans JP", sans-serif; }
-:root:lang(ko) { font-family: Inter, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", "Noto Sans KR", sans-serif; }
+:root:lang(ko), :root:lang(ko) body { font-family: Inter, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", "Source Han Sans KR", "Noto Sans KR", sans-serif; }
 
 /* Han and kana have no italic or bold of their own to fake: no synthetic slant or weight. Japanese keeps its strict line-breaking rules
    (no small kana or prolonged sound mark at a line's start). */
 :root:lang(zh-Hans), :root:lang(ja), :root:lang(ko) { font-synthesis: none; }
 :root:lang(ja) { line-break: strict; }
+/* Korean puts spaces between words and breaks a line only there, never inside a word; a word longer than its line still wraps. */
+:root:lang(ko) { word-break: keep-all; overflow-wrap: break-word; }
 
 /* The picker: a button naming the language, its list, Restart now once a change waits, and a line saying when it applies. A language no
    person has yet checked has a small "unreviewed" set low beside its name. */

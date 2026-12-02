@@ -5,6 +5,7 @@
         { "code": "pt-BR", "name": "Português do Brasil", "englishName": "Brazilian Portuguese", "reviewed": false },
         { "code": "zh-Hans", "name": "简体中文", "englishName": "Simplified Chinese", "reviewed": false },
         { "code": "ja", "name": "日本語", "englishName": "Japanese", "reviewed": false },
-        { "code": "es", "name": "Español", "englishName": "Spanish", "reviewed": false }
+        { "code": "es", "name": "Español", "englishName": "Spanish", "reviewed": false },
+        { "code": "ko", "name": "한국어", "englishName": "Korean", "reviewed": false }
     ]
 }

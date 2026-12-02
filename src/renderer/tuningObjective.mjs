@@ -4,6 +4,8 @@
 // the expression may use, worked out from the project, and the small text edits the summary buttons make. The engine reads the
 // expression (engine/include/fittingObjective.hpp); this only decides what the names are and what they stand for. Pure functions.
 
+import { t } from '../i18n.mjs';
+
 const upperFirst = (text) => (text ? `${text[0].toUpperCase()}${text.slice(1)}` : text);
 const camel = (text) => {
     const words = String(text ?? '').split(/[^A-Za-z0-9]+/).filter(Boolean);
@@ -102,8 +104,8 @@ export function constraintRows(rows) {
             const report = row.report.trim();
             const bound = String(row.limit ?? '').trim();
             if (!report && !bound) continue;
-            if (!report) return { error: `Limit ${index + 1} needs the name of a number the program reports.`, constraints: [] };
-            if (!bound || !Number.isFinite(Number(bound))) return { error: `Limit ${index + 1} needs a number to stay within.`, constraints: [] };
+            if (!report) return { error: t('tuning.limitError.needsReport', { number: index + 1 }), constraints: [] };
+            if (!bound || !Number.isFinite(Number(bound))) return { error: t('tuning.limitError.needsNumber', { number: index + 1 }), constraints: [] };
             constraints.push({ report, relation: row.relation === '>=' ? '>=' : '<=', limit: Number(bound) });
             continue;
         }
@@ -112,9 +114,9 @@ export function constraintRows(rows) {
         const written = String(row.latex ?? '').trim() !== '' || expression !== '';
         if (!written && !limit) continue;
         if (!expression) {
-            return { error: written ? `Limit ${index + 1}: ${row.problem || 'the formula cannot be read.'}` : `Limit ${index + 1} needs something to limit, for example the max of a state.`, constraints: [] };
+            return { error: written ? t('tuning.limitError.problem', { number: index + 1, problem: row.problem || t('tuning.limitError.unreadable') }) : t('tuning.limitError.needsWhat', { number: index + 1 }), constraints: [] };
         }
-        if (!limit || !Number.isFinite(Number(limit))) return { error: `Limit ${index + 1} needs a number to stay within.`, constraints: [] };
+        if (!limit || !Number.isFinite(Number(limit))) return { error: t('tuning.limitError.needsNumber', { number: index + 1 }), constraints: [] };
         constraints.push({ expression, latex: String(row.latex ?? ''), relation: row.relation === '>=' ? '>=' : '<=', limit: Number(limit) });
     }
     return { error: '', constraints };
@@ -127,8 +129,8 @@ export function reportedNames(source) {
 
 // Why a run length and step cannot be used, or '' when they can.
 export function runSettingsError(targetTime, timeStep) {
-    if (!(targetTime > 0) || !Number.isFinite(targetTime)) return 'Enter how long each simulation runs, in seconds, above zero.';
-    if (!(timeStep > 0) || !Number.isFinite(timeStep)) return 'Enter a time step above zero, in seconds.';
-    if (timeStep > targetTime) return 'The time step is longer than the run.';
+    if (!(targetTime > 0) || !Number.isFinite(targetTime)) return t('tuning.settingsError.runTime');
+    if (!(timeStep > 0) || !Number.isFinite(timeStep)) return t('tuning.settingsError.timeStep');
+    if (timeStep > targetTime) return t('tuning.settingsError.stepLonger');
     return '';
 }

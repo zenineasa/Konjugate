@@ -8,6 +8,7 @@
 
 import { EquationEditor } from './equationEditor.mjs';
 import { latexToObjectiveText, objectiveNameLatex } from '../objectiveText.mjs';
+import { t } from '../i18n.mjs';
 
 export class ObjectiveEditor extends EquationEditor {
     #names = [];
@@ -40,7 +41,7 @@ export class ObjectiveEditor extends EquationEditor {
     }
 
     get kindLabel() {
-        return 'Valid objective';
+        return t('tuning.validObjective');
     }
 
     // The objective in the engine's text, once the formula reads; null before that.
@@ -102,6 +103,6 @@ export class ObjectiveEditor extends EquationEditor {
 // A limit is written the same way: a number from the run to keep at most, or at least, some value.
 export class LimitEditor extends ObjectiveEditor {
     get kindLabel() {
-        return 'Valid limit';
+        return t('tuning.validLimit');
     }
 }

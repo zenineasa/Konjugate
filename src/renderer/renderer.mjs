@@ -12954,7 +12954,7 @@ function renderCausalInferenceMapping() {
         label.textContent = entry.columnName;
         row.append(label);
         const select = document.createElement('select');
-        select.append(new Option(`Create node “${entry.suggestedSymbol ?? suggestSymbol(entry.columnName)}”`, causalMappingCreateValue));
+        select.append(new Option(t('causal.createNode', { name: entry.suggestedSymbol ?? suggestSymbol(entry.columnName) }), causalMappingCreateValue));
         nodesForMapping.forEach((node) => {
             const modelNode = model.nodes.find((candidate) => candidate.id === node.id);
             node.states.forEach((state) => {
@@ -13045,14 +13045,10 @@ function renderCausalInferenceInputs() {
         const supersededEdgeCount = (causalInferenceState.candidates ?? [])
             .filter((candidate) => candidate.targetColumn === entry.columnName && candidate.accepted).length;
         const supersedesSelfTerm = (causalInferenceState.selfTerms ?? []).some((term) => term.targetColumn === entry.columnName);
-        const supersedes = [
-            supersededEdgeCount ? `${supersededEdgeCount} relationship${supersededEdgeCount === 1 ? '' : 's'}` : null,
-            supersedesSelfTerm ? 'its self term' : null
-        ].filter(Boolean).join(' and ');
-        if (supersedes) {
+        if (supersededEdgeCount || supersedesSelfTerm) {
             const meta = document.createElement('span');
             meta.className = 'causalInferenceCandidateMeta';
-            meta.textContent = `replaces ${supersedes}`;
+            meta.textContent = t('causal.replaces', { count: supersededEdgeCount, selfTerm: String(supersedesSelfTerm) });
             main.append(meta);
         }
         row.append(checkbox, main);
@@ -13067,7 +13063,7 @@ function renderCausalInferenceCandidates() {
     if (!causalInferenceState.candidates.length) {
         const empty = document.createElement('p');
         empty.className = 'builderHint';
-        empty.textContent = 'No candidate relationships were found.';
+        empty.textContent = t('causal.noneFound');
         container.append(empty);
         updateCommitCausalInferenceEnabled();
         return;
@@ -13096,14 +13092,14 @@ function renderCausalInferenceCandidates() {
         main.textContent = `${candidate.sourceColumn} → ${candidate.targetColumn}`;
         const meta = document.createElement('span');
         meta.className = 'causalInferenceCandidateMeta';
-        meta.textContent = supersededByInput ? 'replaced by input replay' : ((candidate.provenance === 'correlationOnly'
-            ? `score ${candidate.score.toFixed(2)}`
-            : `lag ${candidate.lag} · score ${candidate.score.toFixed(2)}`)
-            + (candidate.interaction ? ' · includes interaction term' : ''));
+        meta.textContent = supersededByInput ? t('causal.replacedByInput') : ((candidate.provenance === 'correlationOnly'
+            ? t('causal.score', { score: localizedNumber(candidate.score, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) })
+            : t('causal.lagScore', { lag: candidate.lag, score: localizedNumber(candidate.score, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }))
+            + (candidate.interaction ? t('causal.withInteraction') : ''));
         main.append(meta);
         const tag = document.createElement('span');
         tag.className = `causalInferenceCandidateTag ${candidate.provenance}`;
-        tag.textContent = candidate.provenance === 'correlationOnly' ? 'Correlation-only' : 'Lagged';
+        tag.textContent = candidate.provenance === 'correlationOnly' ? t('causal.tagCorrelationOnly') : t('causal.tagLagged');
         row.append(checkbox, main, tag);
         container.append(row);
     });
@@ -13137,14 +13133,14 @@ function renderCausalInferenceSelfTerms() {
         });
         const main = document.createElement('span');
         main.className = 'causalInferenceCandidateMain';
-        main.textContent = `${term.targetColumn} (self)`;
+        main.textContent = t('causal.selfRow', { column: term.targetColumn });
         const meta = document.createElement('span');
         meta.className = 'causalInferenceCandidateMeta';
-        meta.textContent = supersededByInput ? 'replaced by input replay' : `rate ${formatFittedNumber(term.rate)}`;
+        meta.textContent = supersededByInput ? t('causal.replacedByInput') : t('causal.rate', { rate: formatFittedNumber(term.rate) });
         main.append(meta);
         const tag = document.createElement('span');
         tag.className = 'causalInferenceCandidateTag continuousLagged';
-        tag.textContent = 'Self';
+        tag.textContent = t('causal.tagSelf');
         row.append(checkbox, main, tag);
         container.append(row);
     });
@@ -13341,8 +13337,8 @@ async function commitCausalInference() {
         status.className = 'equationDiagnostics';
         status.textContent = validation.available
             ? (validation.report.issues.filter((issue) => issue.severity === 'error').map((issue) => issue.message).join(' ')
-                || 'The native validator rejected this import.')
-            : 'The native validation engine is unavailable.';
+                || t('causal.validatorRejected'))
+            : t('engineUnavailable.validation');
         return;
     }
 
@@ -13366,7 +13362,7 @@ async function loadCausalInferenceCsv(content) {
             candidates: null
         };
         status.className = 'equationDiagnostics valid';
-        status.textContent = `Parsed ${parsed.columnNames.length} column${parsed.columnNames.length === 1 ? '' : 's'}, ${parsed.rows.length} rows.`;
+        status.textContent = t('causal.parsed', { columns: parsed.columnNames.length, rows: parsed.rows.length });
         $('#causalInferenceMappingSection').hidden = false;
         $('#causalInferenceCandidatesSection').hidden = true;
         $('#causalInferenceCandidateRows').replaceChildren();
@@ -13436,7 +13432,7 @@ $('#runCausalInference').addEventListener('click', async () => {
     const status = $('#causalInferenceStatus');
     button.disabled = true;
     status.className = 'equationDiagnostics';
-    status.textContent = 'Running inference…';
+    status.textContent = t('causal.running');
     try {
         // No candidateLags override -- the engine's own default (and only accepted value) is
         // {1}: every fitted coefficient becomes a continuous-time rate (rate = coefficient/Δt),
@@ -13447,7 +13443,7 @@ $('#runCausalInference').addEventListener('click', async () => {
             includeInteractionTerms: $('#causalInferenceIncludeInteractionTerms').checked
         };
         const result = await window.engine.infer(causalInferenceState.csvContent, config);
-        if (!result.available) throw new Error('The native inference engine is unavailable.');
+        if (!result.available) throw new Error(t('engineUnavailable.inference'));
         causalInferenceState.candidates = result.report.edges.map((edge) => ({ ...edge, accepted: true }));
         causalInferenceState.selfTerms = (result.report.selfTerms ?? []).map((term) => ({ ...term, accepted: true }));
         // One entry per mapped column, every column eligible -- see the comment above
@@ -13455,8 +13451,7 @@ $('#runCausalInference').addEventListener('click', async () => {
         causalInferenceState.inputs = causalInferenceState.mapping.map((entry) => ({ columnName: entry.columnName, accepted: false }));
         const selfTermCount = causalInferenceState.selfTerms.length;
         status.className = 'equationDiagnostics valid';
-        status.textContent = `Found ${causalInferenceState.candidates.length} candidate relationship${causalInferenceState.candidates.length === 1 ? '' : 's'}`
-            + (selfTermCount ? ` and ${selfTermCount} self term${selfTermCount === 1 ? '' : 's'}.` : '.');
+        status.textContent = t('causal.found', { count: causalInferenceState.candidates.length, selfTerms: selfTermCount });
         $('#causalInferenceCandidatesSection').hidden = false;
         $('#commitCausalInference').hidden = false;
         renderCausalInferenceCandidates();
@@ -13492,17 +13487,19 @@ let parameterTuningReplay = null;
 // optimizerBackendIds there, the actual set this compiled binary supports), read once and cached
 // below, so a build that adds or drops an algorithm doesn't silently drift out of sync with what
 // this dropdown offers. An id with no entry here just falls back to showing its raw id.
+// Each optimizer by its name and the kind it is, the kind said in the reader's language.
 const PARAMETER_TUNING_BACKEND_LABELS = {
-    'nlopt-bobyqa': 'BOBYQA (derivative-free)',
-    'nlopt-cobyla': 'COBYLA (derivative-free)',
-    'nlopt-neldermead': 'Nelder-Mead (derivative-free)',
-    'nlopt-praxis': 'PRAXIS (derivative-free)',
-    'nlopt-sbplx': 'Subplex (derivative-free)',
-    'nlopt-isres': 'ISRES (derivative-free, global)',
-    'nlopt-slsqp': 'SLSQP (gradient-based)',
-    'nlopt-mma': 'MMA (gradient-based)',
-    'nlopt-ccsaq': 'CCSAQ (gradient-based)'
+    'nlopt-bobyqa': ['BOBYQA', 'derivativeFree'],
+    'nlopt-cobyla': ['COBYLA', 'derivativeFree'],
+    'nlopt-neldermead': ['Nelder-Mead', 'derivativeFree'],
+    'nlopt-praxis': ['PRAXIS', 'derivativeFree'],
+    'nlopt-sbplx': ['Subplex', 'derivativeFree'],
+    'nlopt-isres': ['ISRES', 'derivativeFreeGlobal'],
+    'nlopt-slsqp': ['SLSQP', 'gradientBased'],
+    'nlopt-mma': ['MMA', 'gradientBased'],
+    'nlopt-ccsaq': ['CCSAQ', 'gradientBased']
 };
+const parameterTuningBackendLabel = (id) => (PARAMETER_TUNING_BACKEND_LABELS[id] ? t(`tuning.optimizerKind.${PARAMETER_TUNING_BACKEND_LABELS[id][1]}`, { name: PARAMETER_TUNING_BACKEND_LABELS[id][0] }) : id);
 
 // Caches the in-flight/resolved promise itself (not just its value) so concurrent calls before
 // the first capabilities() round-trip finishes all await the same request rather than each
@@ -13527,7 +13524,7 @@ function findTunableParametersInModel() {
     for (const shared of document.sharedParameters ?? []) {
         if (shared.tuning) {
             found.push({
-                ownerName: 'Shared', parameterId: shared.id,
+                ownerName: t('tuning.shared'), parameterId: shared.id,
                 name: shared.name, symbol: shared.symbol, value: shared.value, tuning: shared.tuning
             });
         }
@@ -13547,7 +13544,7 @@ function findTunableParametersInModel() {
         for (const state of node.states ?? []) {
             if (state.tuning) {
                 found.push({
-                    kind: 'state', nodeId: node.id, ownerName: `${node.name} · initial value`, parameterId: state.id,
+                    kind: 'state', nodeId: node.id, ownerName: t('tuning.initialValueOf', { node: node.name }), parameterId: state.id,
                     name: state.name, symbol: state.symbol, value: state.initialValue, tuning: state.tuning
                 });
             }
@@ -13556,7 +13553,7 @@ function findTunableParametersInModel() {
             for (const parameter of term.parameters ?? []) {
                 if (parameter.tuning) {
                     found.push({
-                        nodeId: node.id, sourceTermId: term.id, ownerName: `${node.name} · own part`, parameterId: parameter.id,
+                        nodeId: node.id, sourceTermId: term.id, ownerName: t('tuning.ownPartOf', { node: node.name }), parameterId: parameter.id,
                         name: parameter.name, symbol: parameter.symbol, value: parameter.value, tuning: parameter.tuning
                     });
                 }
@@ -13582,7 +13579,7 @@ function resetParameterTuning() {
     if (!$('#parameterTuningBackend').options.length) {
         loadParameterTuningBackendIds().then((ids) => {
             if ($('#parameterTuningBackend').options.length) return; // a concurrent call already populated it
-            ids.forEach((id) => $('#parameterTuningBackend').append(new Option(PARAMETER_TUNING_BACKEND_LABELS[id] ?? id, id)));
+            ids.forEach((id) => $('#parameterTuningBackend').append(new Option(parameterTuningBackendLabel(id), id)));
         });
     }
     $('#parameterTuningProgressSection').hidden = true;
@@ -13611,9 +13608,9 @@ function resetParameterTuning() {
 let parameterTuningGoal = 'data';
 
 const parameterTuningGoalHints = {
-    data: 'Fit this model\'s tunable parameters against measured data. Mark a parameter "Tunable" with bounds in its relationship\'s editor first, then import a CSV of measured signals here.',
-    objective: 'Find the parameter values that make an objective you write as small or as large as it can be. Mark a parameter "Tunable" with bounds in its relationship\'s editor first. Measured data is optional: add a CSV if the objective compares the model with it.',
-    replay: 'Run the model on what a recording says was done to the real system, and see how long it stays in step with what was measured. Choose a Konjugate data log (see "Connecting a data source" in the documentation). Nothing in the model is changed.'
+    data: 'tuning.parameterTuningGoalHint',
+    objective: 'tuning.goalHintObjective',
+    replay: 'tuning.goalHintReplay'
 };
 
 function setParameterTuningGoalUi(goal) {
@@ -13621,14 +13618,14 @@ function setParameterTuningGoalUi(goal) {
     $('#parameterTuningGoalData').setAttribute('aria-pressed', String(goal === 'data'));
     $('#parameterTuningGoalObjective').setAttribute('aria-pressed', String(goal === 'objective'));
     $('#parameterTuningGoalReplay').setAttribute('aria-pressed', String(goal === 'replay'));
-    $('#parameterTuningGoalHint').textContent = parameterTuningGoalHints[goal];
-    $('#parameterTuningFileLabel').textContent = { data: '↥ Choose CSV file', objective: '↥ Add measured data (optional)', replay: '↥ Choose data log' }[goal];
+    $('#parameterTuningGoalHint').textContent = t(parameterTuningGoalHints[goal]);
+    $('#parameterTuningFileLabel').textContent = t({ data: 'tuning.parameterTuningFileLabel', objective: 'tuning.fileLabelObjective', replay: 'tuning.fileLabelReplay' }[goal]);
     $('#parameterTuningObjectiveSection').hidden = goal !== 'objective';
     $('#parameterTuningParametersSection').hidden = goal === 'replay';
     $('#parameterTuningObjectiveStatus').textContent = '';
 }
 
-const parameterTuningObjectiveWord = () => (parameterTuningGoal === 'objective' ? 'objective' : 'loss');
+const parameterTuningObjectiveWord = () => (parameterTuningGoal === 'objective' ? t('tuning.word.objective') : t('tuning.word.loss'));
 
 // The objective and each limit are one ObjectiveEditor (objectiveEditor.mjs), the equation editor edges use. The name and summary
 // buttons edit whichever of them was last in use; the Visual / LaTeX buttons switch all of them together.
@@ -13659,25 +13656,25 @@ function addParameterTuningConstraintRow({ latex = '', relation = '<=', limit = 
     // With an objective program, a limit can be a number the program reports in place of a formula.
     const kindSelect = document.createElement('select');
     kindSelect.dataset.field = 'limitKind';
-    kindSelect.setAttribute('aria-label', 'What is limited');
-    kindSelect.append(new Option('A formula of the run', 'formula'), new Option('A number the program reports', 'report'));
+    kindSelect.setAttribute('aria-label', t('tuning.limit.kindLabel'));
+    kindSelect.append(new Option(t('tuning.limit.formula'), 'formula'), new Option(t('tuning.limit.report'), 'report'));
     kindSelect.value = report !== null ? 'report' : 'formula';
     const reportInput = document.createElement('input');
     reportInput.type = 'text';
     reportInput.dataset.field = 'report';
     reportInput.spellcheck = false;
-    reportInput.placeholder = 'its name, as run.report gives it';
+    reportInput.placeholder = t('tuning.limit.reportPlaceholder');
     reportInput.setAttribute('list', 'parameterTuningReportNames');
-    reportInput.setAttribute('aria-label', 'The name of the number the program reports');
+    reportInput.setAttribute('aria-label', t('tuning.limit.reportLabel'));
     reportInput.value = report ?? '';
     const mathField = document.createElement('math-field');
     mathField.className = 'equationMathField';
-    mathField.setAttribute('aria-label', 'What to limit');
+    mathField.setAttribute('aria-label', t('tuning.limit.whatLabel'));
     const source = document.createElement('textarea');
     source.className = 'equationSource';
     source.rows = 2;
     source.spellcheck = false;
-    source.setAttribute('aria-label', 'What to limit, as LaTeX');
+    source.setAttribute('aria-label', t('tuning.limit.whatLatexLabel'));
     const diagnostics = document.createElement('div');
     diagnostics.className = 'equationDiagnostics';
     diagnostics.setAttribute('role', 'status');
@@ -13685,20 +13682,20 @@ function addParameterTuningConstraintRow({ latex = '', relation = '<=', limit = 
     bound.className = 'parameterTuningConstraintBound';
     const relationSelect = document.createElement('select');
     relationSelect.dataset.field = 'relation';
-    relationSelect.setAttribute('aria-label', 'Stay at most or at least');
-    relationSelect.append(new Option('stays at most', '<='), new Option('stays at least', '>='));
+    relationSelect.setAttribute('aria-label', t('tuning.limit.relationLabel'));
+    relationSelect.append(new Option(t('tuning.limit.atMost'), '<='), new Option(t('tuning.limit.atLeast'), '>='));
     relationSelect.value = relation;
     const limitInput = document.createElement('input');
     limitInput.dataset.field = 'limit';
     limitInput.type = 'number';
     limitInput.step = 'any';
-    limitInput.placeholder = 'limit';
+    limitInput.placeholder = t('tuning.limit.placeholder');
     limitInput.value = String(limit);
-    limitInput.setAttribute('aria-label', 'The limit');
+    limitInput.setAttribute('aria-label', t('tuning.limit.valueLabel'));
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.textContent = '×';
-    remove.title = 'Remove this limit';
+    remove.title = t('tuning.limit.remove');
     bound.append(relationSelect, limitInput, remove);
     row.append(kindSelect, reportInput, mathField, source, diagnostics, bound);
     $('#parameterTuningConstraintRows').append(row);
@@ -13756,21 +13753,21 @@ const parameterTuningConstraintInputs = () => parameterTuningLimits.map((limit) 
 
 $('#parameterTuningSummaryButtons').replaceChildren();
 new ReferenceChips($('#parameterTuningSummaryButtons')).render(objectiveSummaries.map((summary) => ({
-    label: summary.label, title: summary.title, onClick: () => activeParameterTuningEditor().insertSummary(summary)
+    label: summary.id === 'integral' ? t('tuning.summaryLabel.integral') : summary.label, title: t(`tuning.summary.${summary.id}`), onClick: () => activeParameterTuningEditor().insertSummary(summary)
 })));
 
 function refreshParameterTuningObjectiveButtons() {
     const vocabulary = parameterTuningState.vocabulary;
     const chips = (selector, entries) => {
         const container = $(selector);
-        if (!entries.length) container.textContent = 'None';
+        if (!entries.length) container.textContent = t('tuning.none');
         else new ReferenceChips(container).render(entries.map((entry) => ({
-            label: entry.label, title: `Insert ${entry.label}`, onClick: () => activeParameterTuningEditor().insertName(entry.name)
+            label: entry.label, title: t('tuning.insert', { name: entry.label }), onClick: () => activeParameterTuningEditor().insertName(entry.name)
         })));
     };
     chips('#parameterTuningStateChips', vocabulary.states);
-    chips('#parameterTuningParameterChips', vocabulary.parameters.map((parameter) => ({ ...parameter, label: parameter.tunable ? `${parameter.label} (tuned)` : parameter.label })));
-    chips('#parameterTuningMeasuredChips', vocabulary.measured.map((column) => ({ ...column, label: `${column.label} (measured)` })));
+    chips('#parameterTuningParameterChips', vocabulary.parameters.map((parameter) => ({ ...parameter, label: parameter.tunable ? t('tuning.tunedChip', { name: parameter.label }) : parameter.label })));
+    chips('#parameterTuningMeasuredChips', vocabulary.measured.map((column) => ({ ...column, label: t('tuning.measuredChip', { name: column.label }) })));
     if (parameterTuningProgram.language) renderParameterTuningProgramBindings();
     $('#parameterTuningMeasuredPicker').hidden = !vocabulary.measured.length;
     const names = vocabulary.variables.map((variable) => variable.name);
@@ -13785,7 +13782,7 @@ function objectiveNameLabels(vocabulary) {
     return new Map([
         ...vocabulary.states.map((state) => [state.name, state.label]),
         ...vocabulary.parameters.map((parameter) => [parameter.name, parameter.label]),
-        ...vocabulary.measured.map((column) => [column.name, `measured ${column.label}`])
+        ...vocabulary.measured.map((column) => [column.name, t('tuning.measuredName', { name: column.label })])
     ]);
 }
 
@@ -13799,7 +13796,7 @@ function startParameterTuningObjective() {
     $('#parameterTuningTimeStep').value = String(configuration?.globalTimeStep ?? 1);
     parameterTuningObjective.load('');
     // As an edge builder does: the line under an empty formula says what is wanted, before anything is typed.
-    parameterTuningObjective.showVerdict(false, 'Enter an objective: one number from the run, using the buttons below.');
+    parameterTuningObjective.showVerdict(false, t('tuning.enterObjective'));
     setParameterTuningObjectiveKind('expression');
     $('#parameterTuningProgramSource').value = '';
     parameterTuningProgram.bindings = [];
@@ -13847,8 +13844,8 @@ function applySavedTuningSetup() {
         setParameterTuningGoalUi('replay');
         status.className = 'equationDiagnostics';
         status.textContent = setup.replay?.logFileName
-            ? `Last time this replayed ${setup.replay.logFileName}: choose it again to continue, mapped as it was.`
-            : 'Choose a data log to replay.';
+            ? t('tuning.restore.replayed', { fileName: setup.replay.logFileName })
+            : t('tuning.restore.chooseLog');
         return;
     }
     if (setup.goal === 'objective' && setup.objective) {
@@ -13869,11 +13866,11 @@ function applySavedTuningSetup() {
         (setup.objective.constraints ?? []).forEach((constraint) => addParameterTuningConstraintRow(constraint));
         status.className = 'equationDiagnostics valid';
         status.textContent = setup.csvFileName
-            ? `Set up as last time. It used measured data from ${setup.csvFileName}: add it again if the objective names its columns.`
-            : 'Set up as last time.';
+            ? t('tuning.restore.setUpWithData', { fileName: setup.csvFileName })
+            : t('tuning.restore.setUp');
     } else if (setup.csvFileName) {
         status.className = 'equationDiagnostics';
-        status.textContent = `Last time this used ${setup.csvFileName}: choose it again to continue.`;
+        status.textContent = t('tuning.restore.used', { fileName: setup.csvFileName });
     }
 }
 
@@ -14220,7 +14217,7 @@ function editMeasuredDataAsObjective() {
     refreshParameterTuningRunnable();
     const status = $('#parameterTuningStatus');
     status.className = 'equationDiagnostics valid';
-    status.textContent = `The fit to ${matched.length === 1 ? 'its column' : `its ${matched.length} columns`} is written as an objective below: the mean squared difference between each state and its column. Change it as you like.`;
+    status.textContent = t('tuning.fitAsObjective', { count: matched.length });
 }
 $('#parameterTuningEditAsObjective').addEventListener('click', () => editMeasuredDataAsObjective());
 
@@ -14229,7 +14226,7 @@ $('#parameterTuningEditAsObjective').addEventListener('click', () => editMeasure
 // saves a trip to them. Live parameters are adjusted during a run, not fitted before it, and a parameter that only reads a shared one is
 // tuned through the shared one.
 function parameterTuningRowLabel(entry) {
-    return entry.kind === 'shared' ? `Shared · ${entry.parameter.name}` : `${entry.ownerLabel} · ${entry.parameter.name}`;
+    return entry.kind === 'shared' ? `${t('tuning.shared')} · ${entry.parameter.name}` : `${entry.ownerLabel} · ${entry.parameter.name}`;
 }
 
 function syncParameterTuningTunables() {
@@ -14245,18 +14242,18 @@ function syncParameterTuningTunables() {
 // wrong, and a limit that is written but cannot be read counts the same. A limit left empty is ignored.
 function parameterTuningNotReady() {
     if (!parameterTuningState) return '';
-    if (!parameterTuningState.tunableParameters.length) return 'Tick Tune on at least one parameter to run.';
+    if (!parameterTuningState.tunableParameters.length) return t('tuning.notReady.tickTune');
     if (parameterTuningState.goal !== 'objective') return '';
     if (parameterTuningProgram.language) {
-        if (!window.engine.programObjectives) return 'An objective written as a program needs the desktop app.';
-        if (!$('#parameterTuningProgramSource').value.trim()) return 'Write the objective program, or start from one of the templates.';
+        if (!window.engine.programObjectives) return t('tuning.notReady.desktopOnly');
+        if (!$('#parameterTuningProgramSource').value.trim()) return t('tuning.notReady.writeProgram');
         const problem = programBindingsProblem(parameterTuningProgram.bindings);
         if (problem) return problem;
-        if (parameterTuningLimits.some((limit) => !limitIsReported(limit) && limit.editor.latex.trim() && !limit.editor.valid)) return 'A limit cannot be read yet: the line under it says why.';
+        if (parameterTuningLimits.some((limit) => !limitIsReported(limit) && limit.editor.latex.trim() && !limit.editor.valid)) return t('tuning.notReady.limitUnreadable');
         return '';
     }
-    if (!parameterTuningObjective.valid) return parameterTuningObjective.latex.trim() ? 'The objective cannot be run yet: the line under it says why.' : 'Write an objective to run.';
-    if (parameterTuningLimits.some((limit) => limit.editor.latex.trim() && !limit.editor.valid)) return 'A limit cannot be read yet: the line under it says why.';
+    if (!parameterTuningObjective.valid) return parameterTuningObjective.latex.trim() ? t('tuning.notReady.objectiveUnreadable') : t('tuning.notReady.writeObjective');
+    if (parameterTuningLimits.some((limit) => limit.editor.latex.trim() && !limit.editor.valid)) return t('tuning.notReady.limitUnreadable');
     return '';
 }
 
@@ -14275,7 +14272,7 @@ function renderParameterTuningParameters() {
     const locked = Boolean(parameterTuningRun) || Boolean(parameterTuningState?.report) || Boolean(activeResult);
     const entries = collectParameterRows().filter((entry) => entry.kind !== 'nodeProvider' && Number.isFinite(Number(entry.parameter.value)));
     if (!entries.length) {
-        container.textContent = 'This model has no parameters to tune.';
+        container.textContent = t('tuning.noParameters');
         return;
     }
     entries.forEach((entry) => {
@@ -14293,9 +14290,9 @@ function renderParameterTuningParameters() {
         checkbox.disabled = locked || live;
         const name = document.createElement('span');
         name.textContent = parameterTuningRowLabel(entry);
-        name.title = live ? 'A live parameter is adjusted during a run, not tuned beforehand.' : '';
+        name.title = live ? t('tuning.liveNotTuned') : '';
         const current = document.createElement('small');
-        current.textContent = `now ${parameter.value}${parameter.unit ? ` ${parameter.unit}` : ''}`;
+        current.textContent = t('tuning.now', { value: `${parameter.value}${parameter.unit ? ` ${parameter.unit}` : ''}` });
         tune.append(checkbox, name, current);
         row.append(tune);
         const bounds = document.createElement('div');
@@ -14358,7 +14355,7 @@ function loadParameterTuningMeasuredColumns(content) {
     const status = $('#parameterTuningStatus');
     try {
         const parsed = parseCsv(content);
-        if (parsed.rows.length < 2) throw new Error('The CSV needs at least two rows.');
+        if (parsed.rows.length < 2) throw new Error(t('tuning.csvTwoRows'));
         const timeStep = parsed.rows[1].time - parsed.rows[0].time;
         parameterTuningState.csvContent = content;
         parameterTuningState.measuredColumns = parsed.columnNames;
@@ -14367,7 +14364,7 @@ function loadParameterTuningMeasuredColumns(content) {
             $('#parameterTuningTimeStep').value = String(timeStep);
         $('#parameterTuningRunTime').value = String(timeStep * (parsed.rows.length - 1));
         status.className = 'equationDiagnostics valid';
-        status.textContent = `Added ${parsed.columnNames.length} measured column${parsed.columnNames.length === 1 ? '' : 's'} (${parsed.rows.length} rows). Each simulation now runs for the data's ${formatDuration(timeStep * (parsed.rows.length - 1))} at its ${formatDuration(timeStep)} step, so the rows line up with the simulation.`;
+        status.textContent = t('tuning.addedMeasured', { count: parsed.columnNames.length, rows: parsed.rows.length, span: formatDuration(timeStep * (parsed.rows.length - 1)), step: formatDuration(timeStep) });
     } catch (error) {
         status.className = 'equationDiagnostics';
         status.textContent = error.message;
@@ -14383,7 +14380,7 @@ async function loadParameterTuningCsv(content, fileName = '') {
             resetParameterTuning();
             setParameterTuningGoalUi('replay');
         }
-        loadParameterTuningReplay(content, fileName, moved ? 'This is a data log, so it is replayed: fitting to a data log is not built yet. ' : '');
+        loadParameterTuningReplay(content, fileName, moved ? t('tuning.logIsReplayed') : '');
         return;
     }
     if (parameterTuningGoal === 'objective') {
@@ -14398,13 +14395,12 @@ async function loadParameterTuningCsv(content, fileName = '') {
         const mapping = mapColumnsToNodes(parsed.columnNames, existingNodesForMapping()).filter((entry) => !entry.createNew);
         if (!mapping.length) {
             status.className = 'equationDiagnostics';
-            status.textContent = 'None of the CSV columns matched an existing state by name.';
+            status.textContent = t('tuning.noColumnsMatched');
             return;
         }
         parameterTuningState = { csvContent: content, mapping, tunableParameters: findTunableParametersInModel(), report: null };
         status.className = 'equationDiagnostics valid';
-        status.textContent = `Parsed ${parsed.columnNames.length} column${parsed.columnNames.length === 1 ? '' : 's'}, ${parsed.rows.length} rows. `
-            + `Matched ${mapping.length} to existing states.`;
+        status.textContent = t('tuning.parsedMatched', { columns: parsed.columnNames.length, rows: parsed.rows.length, matched: mapping.length });
         renderParameterTuningMapping();
         renderParameterTuningParameters();
         $('#parameterTuningMappingSection').hidden = false;
@@ -14461,7 +14457,7 @@ function loadParameterTuningReplay(content, fileName, note = '') {
         log = readDataLog(content);
     } catch (error) {
         status.className = 'equationDiagnostics';
-        status.textContent = `${note}${fileName ? `${fileName} ` : 'The file '}cannot be read as a data log. ${error.message}`;
+        status.textContent = `${note}${fileName ? t('tuning.notALogNamed', { fileName, error: error.message }) : t('tuning.notALog', { error: error.message })}`;
         return;
     }
     openParameterTuningReplay(log, { content, fileName, note });
@@ -14491,10 +14487,10 @@ function openParameterTuningReplay(log, { content = null, fileName = '', note = 
     const matched = mapping.filter((entry) => (entry.role === 'input' ? entry.parameterId : entry.stateId) !== null).length;
     const inputs = mapping.filter((entry) => entry.role === 'input');
     status.className = 'equationDiagnostics valid';
-    status.textContent = `${note}${log.header.signals.length} signal${log.header.signals.length === 1 ? '' : 's'}`
-        + `, ${log.observations.length} readings over ${formatDuration(span)}${log.header.source ? `, from ${log.header.source}` : ''}`
-        + `. Matched ${matched} of ${mapping.length} by name; change any below.`
-        + (inputs.length && !targets.parameters.length ? ' The model has no shared parameters, so its inputs cannot follow the log: make a parameter shared to drive it from a recording.' : '');
+    status.textContent = `${note}${log.header.source
+        ? t('tuning.replay.readFrom', { signals: log.header.signals.length, readings: log.observations.length, span: formatDuration(span), source: log.header.source, matched, total: mapping.length })
+        : t('tuning.replay.read', { signals: log.header.signals.length, readings: log.observations.length, span: formatDuration(span), matched, total: mapping.length })}`
+        + (inputs.length && !targets.parameters.length ? t('tuning.replay.noShared') : '');
     renderParameterTuningReplayRows();
     $('#parameterTuningReplaySection').hidden = false;
     $('#runParameterTuningReplay').hidden = false;
@@ -14507,7 +14503,7 @@ function refreshParameterTuningReplayRunnable() {
     const button = $('#runParameterTuningReplay');
     const compared = replay?.mapping.some((entry) => entry.role === 'output' && entry.stateId !== null);
     button.disabled = !replay || replay.running || !compared;
-    button.title = replay && !compared ? 'Map at least one measured signal to a state' : '';
+    button.title = replay && !compared ? t('tuning.replay.needMeasured') : '';
 }
 
 function renderParameterTuningReplayRows() {
@@ -14520,12 +14516,12 @@ function renderParameterTuningReplayRows() {
         const name = document.createElement('span');
         name.textContent = `${entry.signal}${entry.unit ? ` [${entry.unit}]` : ''}`;
         const role = document.createElement('small');
-        role.textContent = entry.role === 'input' ? 'input' : 'measured';
+        role.textContent = entry.role === 'input' ? t('twin.tabs.input') : t('tuning.replay.measuredTag');
         name.append(role);
         const select = document.createElement('select');
         select.dataset.field = 'target';
-        select.setAttribute('aria-label', `What ${entry.signal} ${entry.role === 'input' ? 'drives' : 'is compared with'}`);
-        select.append(new Option(entry.role === 'input' ? 'Drives nothing' : 'Not compared', ''));
+        select.setAttribute('aria-label', t('tuning.replay.mapLabel', { signal: entry.signal, role: entry.role === 'input' ? 'input' : 'output' }));
+        select.append(new Option(entry.role === 'input' ? t('tuning.replay.drivesNothing') : t('tuning.replay.notCompared'), ''));
         const choices = entry.role === 'input'
             ? replay.targets.parameters.map((parameter) => new Option(`${parameter.label}${parameter.unit ? ` (${parameter.unit})` : ''}`, String(parameter.parameterId)))
             : replay.targets.states.map((state) => new Option(`${state.label}${state.unit ? ` (${state.unit})` : ''}`, String(state.stateId)));
@@ -14535,7 +14531,7 @@ function renderParameterTuningReplayRows() {
             const value = select.value === '' ? null : Number(select.value);
             if (entry.role === 'input') entry.parameterId = value;
             else entry.stateId = value;
-            clearParameterTuningReplayOutcome('The mapping changed: replay again to compare.');
+            clearParameterTuningReplayOutcome(t('tuning.replay.mappingChanged'));
             refreshParameterTuningReplayRunnable();
         });
         row.append(name, select);
@@ -14543,14 +14539,14 @@ function renderParameterTuningReplayRows() {
             const tolerance = document.createElement('label');
             tolerance.className = 'parameterTuningReplayTolerance';
             const text = document.createElement('span');
-            text.textContent = 'agrees within ±';
+            text.textContent = t('tuning.replay.agreesWithin');
             const input = document.createElement('input');
             input.type = 'number';
             input.min = '0';
             input.step = 'any';
             input.dataset.field = 'tolerance';
             input.value = String(replay.tolerances.get(entry.signal));
-            input.setAttribute('aria-label', `How close the model must be to ${entry.signal} to agree`);
+            input.setAttribute('aria-label', t('tuning.replay.toleranceLabel', { signal: entry.signal }));
             const unit = document.createElement('span');
             unit.textContent = entry.unit;
             input.addEventListener('change', () => {
@@ -14600,20 +14596,21 @@ async function runParameterTuningReplay() {
     replay.running = true;
     refreshParameterTuningReplayRunnable();
     rememberReplaySetup();
-    status.textContent = `Replaying ${formatDuration(plan.configuration.targetTime)} of the recording…`;
+    status.textContent = t('tuning.replay.replaying', { span: formatDuration(plan.configuration.targetTime) });
     try {
         const run = await window.engine.run(JSON.stringify(plan.document), plan.configuration);
         if (parameterTuningReplay !== replay) return; // the card was reset while it ran
-        if (!run.available) throw new Error('The native simulation engine is unavailable.');
+        if (!run.available) throw new Error(t('engineUnavailable.simulation'));
         replay.lastRun = { plan, series: resultSeriesForStateIds(run.result, plan.outputs.map((output) => output.stateId)) };
         status.className = 'equationDiagnostics valid';
-        status.textContent = `Replayed ${formatDuration(plan.configuration.targetTime)} at a ${formatDuration(plan.configuration.globalTimeStep)} step`
-            + `${plan.inputs.length ? `, driven by ${plan.inputs.join(', ')}` : ', with no input driving it'}.`;
+        status.textContent = plan.inputs.length
+            ? t('tuning.replay.replayedDriven', { span: formatDuration(plan.configuration.targetTime), step: formatDuration(plan.configuration.globalTimeStep), inputs: plan.inputs.join(', ') })
+            : t('tuning.replay.replayedUndriven', { span: formatDuration(plan.configuration.targetTime), step: formatDuration(plan.configuration.globalTimeStep) });
         await renderParameterTuningReplayOutcome();
     } catch (error) {
         if (parameterTuningReplay !== replay) return;
         status.className = 'equationDiagnostics';
-        status.textContent = `The replay could not run: ${error.message.replace(/^(Error invoking remote method '[^']*': )?(Error: )?ENGINE_FAILURE: /, '')}`;
+        status.textContent = t('tuning.replay.failed', { error: error.message.replace(/^(Error invoking remote method '[^']*': )?(Error: )?ENGINE_FAILURE: /, '') });
     } finally {
         replay.running = false;
         if (parameterTuningReplay === replay) refreshParameterTuningReplayRunnable();
@@ -14736,7 +14733,7 @@ function describeLoggerFile(content, fileName) {
         described = describeLoggerCsv(content);
     } catch (error) {
         $('#parameterTuningStatus').className = 'equationDiagnostics';
-        $('#parameterTuningStatus').textContent = `${fileName || 'The file'} is neither a Konjugate data log nor a table Konjugate can read: ${error.message}`;
+        $('#parameterTuningStatus').textContent = fileName ? t('tuning.logger.unreadableNamed', { fileName, error: error.message }) : t('tuning.logger.unreadable', { error: error.message });
         return;
     }
     loggerFile = { content, fileName, described };
@@ -14758,24 +14755,24 @@ function describeLoggerFile(content, fileName) {
         label.append(sample);
         const use = document.createElement('select');
         use.dataset.field = 'use';
-        use.setAttribute('aria-label', `What ${column.name} is`);
-        use.append(new Option('Not used', ''), new Option('Time', 'time'), new Option('Input (what was done)', 'input'), new Option('Measured', 'output'));
+        use.setAttribute('aria-label', t('tuning.logger.useLabel', { column: column.name }));
+        use.append(new Option(t('twin.setup.mapping.notUsed'), ''), new Option(t('tuning.logger.time'), 'time'), new Option(t('tuning.logger.input'), 'input'), new Option(t('twin.room.measured'), 'output'));
         use.value = isTime ? 'time' : kept?.role ?? '';
         const field = (name, placeholder, value, width = '') => {
             const input = document.createElement('input');
             input.dataset.field = name;
             input.placeholder = placeholder;
             input.value = value ?? '';
-            input.setAttribute('aria-label', `${placeholder} for ${column.name}`);
+            input.setAttribute('aria-label', t('tuning.logger.fieldLabel', { field: placeholder, column: column.name }));
             if (width) input.style.width = width;
             return input;
         };
         const unitGuess = /\(([^)]*)\)|\[([^\]]*)\]/.exec(column.name);
-        const name = field('name', 'signal name', kept?.name ?? suggestSymbol(column.name.replace(/[([].*$/, '').trim() || column.name));
-        const unit = field('unit', 'unit', kept?.unit ?? (unitGuess?.[1] ?? unitGuess?.[2] ?? ''));
-        const scale = field('scale', '× scale', kept?.scale ?? '');
-        const offset = field('offset', '+ offset', kept?.offset ?? '');
-        const values = field('values', column.texts.length ? column.texts.map((text) => `${text}=…`).join(', ') : 'word=value, …',
+        const name = field('name', t('tuning.logger.signalName'), kept?.name ?? suggestSymbol(column.name.replace(/[([].*$/, '').trim() || column.name));
+        const unit = field('unit', t('tuning.logger.unit'), kept?.unit ?? (unitGuess?.[1] ?? unitGuess?.[2] ?? ''));
+        const scale = field('scale', t('tuning.logger.scale'), kept?.scale ?? '');
+        const offset = field('offset', t('tuning.logger.offset'), kept?.offset ?? '');
+        const values = field('values', column.texts.length ? column.texts.map((text) => `${text}=…`).join(', ') : t('tuning.logger.wordValue'),
             kept?.values ? Object.entries(kept.values).map(([word, value]) => `${word}=${value}`).join(', ') : '');
         values.hidden = !column.texts.length;
         const details = document.createElement('div');
@@ -14789,7 +14786,7 @@ function describeLoggerFile(content, fileName) {
     }));
     $('#parameterTuningLoggerSection').hidden = false;
     $('#parameterTuningStatus').className = 'equationDiagnostics';
-    $('#parameterTuningStatus').textContent = `${fileName || 'This file'} is not a Konjugate data log, but another logger's table. Say below how to read it${saved ? ' (filled in as it was read last time)' : ''}.`;
+    $('#parameterTuningStatus').textContent = t(fileName ? 'tuning.logger.otherTableNamed' : 'tuning.logger.otherTable', { fileName, saved: String(Boolean(saved)) });
     status.textContent = '';
 }
 
@@ -14809,8 +14806,8 @@ function loggerSettingsFromCard() {
         if (Object.keys(values).length) signal.values = values;
         signals.push(signal);
     }
-    if (!timeColumns.length) return { error: 'Choose the column (or the date and time columns) that hold the time.' };
-    if (!signals.length) return { error: 'Choose at least one column to read as an input or a measured signal.' };
+    if (!timeColumns.length) return { error: t('tuning.logger.chooseTime') };
+    if (!signals.length) return { error: t('tuning.logger.chooseSignal') };
     return {
         settings: {
             delimiter: $('#loggerDelimiter').value === 'tab' ? '\t' : $('#loggerDelimiter').value, decimal: $('#loggerDecimal').value,
@@ -14838,12 +14835,12 @@ function readLoggerFile() {
     }
     const { notes } = log;
     const told = [
-        `${notes.rows} rows read`,
-        notes.missing ? `${notes.missing} failed reading${notes.missing === 1 ? '' : 's'} left out` : '',
-        notes.repeatedHeaders ? `the header written again ${notes.repeatedHeaders === 1 ? 'once' : `${notes.repeatedHeaders} times`} (a restart?) skipped` : '',
-        notes.gaps.length ? `${notes.gaps.length} gap${notes.gaps.length === 1 ? '' : 's'} in the readings (${notes.gaps.map((gap) => `${formatDuration(gap.from)} to ${formatDuration(gap.to)}`).join(', ')})` : '',
-        notes.clockChanges ? `the clocks changed ${notes.clockChanges === 1 ? 'once' : `${notes.clockChanges} times`} and the times were kept in order` : '',
-        notes.skippedClockGap ? `${notes.skippedClockGap} reading${notes.skippedClockGap === 1 ? '' : 's'} at a time the clocks skipped left out` : ''
+        t('tuning.logger.notes.rows', { count: notes.rows }),
+        notes.missing ? t('tuning.logger.notes.missing', { count: notes.missing }) : '',
+        notes.repeatedHeaders ? t('tuning.logger.notes.repeatedHeaders', { count: notes.repeatedHeaders }) : '',
+        notes.gaps.length ? t('tuning.logger.notes.gaps', { count: notes.gaps.length, spans: notes.gaps.map((gap) => t('tuning.logger.notes.gap', { from: formatDuration(gap.from), to: formatDuration(gap.to) })).join(', ') }) : '',
+        notes.clockChanges ? t('tuning.logger.notes.clockChanges', { count: notes.clockChanges }) : '',
+        notes.skippedClockGap ? t('tuning.logger.notes.skippedClockGap', { count: notes.skippedClockGap }) : ''
     ].filter(Boolean);
     const fileName = loggerFile.fileName;
     const content = loggerFile.content;
@@ -14854,7 +14851,7 @@ function readLoggerFile() {
     loggerFile = { content, fileName, described: loggerFile.described, path };
     $('#parameterTuningLoggerSection').hidden = false;
     status.className = 'equationDiagnostics valid';
-    status.textContent = `Read: ${told.join('; ')}.`;
+    status.textContent = t('tuning.logger.read', { notes: told.join('; ') });
 }
 $('#loggerRead').addEventListener('click', () => readLoggerFile());
 
@@ -14870,7 +14867,7 @@ async function calibrateOnStretch() {
     const tunable = findTunableParametersInModel();
     status.className = 'equationDiagnostics';
     if (!tunable.length) {
-        status.textContent = 'Mark the parameters to calibrate as Tunable (with bounds) first, in their editors or under Parameters to tune.';
+        status.textContent = t('tuning.calibrate.markTunable');
         return;
     }
     let plan;
@@ -14883,23 +14880,23 @@ async function calibrateOnStretch() {
     $('#replayCalibrateRun').disabled = true;
     $('#replayCalibrateApply').hidden = true;
     $('#replayCalibrateRows').replaceChildren();
-    status.textContent = `Calibrating on ${formatDuration(plan.steps * Number($('#replayCalibrateStep').value))} of the log, against ${plan.outputs.join(', ')}…`;
+    status.textContent = t('tuning.calibrate.running', { span: formatDuration(plan.steps * Number($('#replayCalibrateStep').value)), outputs: plan.outputs.join(', ') });
     try {
         const result = await window.engine.fit(JSON.stringify(plan.document), plan.csv, { backend: $('#parameterTuningBackend').value || 'nlopt-bobyqa', maxIterations: 400 });
-        if (!result.available) throw new Error('The native fitting engine is unavailable.');
+        if (!result.available) throw new Error(t('engineUnavailable.fitting'));
         replayCalibration = { report: result.report, tunable };
-        const label = (parameterId) => { const parameter = tunable.find((entry) => entry.parameterId === parameterId); return parameter ? `${parameter.edgeName ?? parameter.ownerName} · ${parameter.name}` : `Parameter ${parameterId}`; };
+        const label = (parameterId) => { const parameter = tunable.find((entry) => entry.parameterId === parameterId); return parameter ? `${parameter.edgeName ?? parameter.ownerName} · ${parameter.name}` : t('tuning.parameterN', { id: parameterId }); };
         $('#replayCalibrateRows').replaceChildren(...result.report.finalParameters.map((entry) => {
             const row = document.createElement('div');
             const before = tunable.find((parameter) => parameter.parameterId === entry.parameterId)?.value;
-            row.textContent = `${label(entry.parameterId)}: ${before} → ${entry.value === null ? 'not finite' : Number(entry.value).toPrecision(6)}`;
+            row.textContent = `${label(entry.parameterId)}: ${before} → ${entry.value === null ? t('tuning.notFinite') : Number(entry.value).toPrecision(6)}`;
             return row;
         }));
         status.className = 'equationDiagnostics valid';
-        status.textContent = `${parameterTuningEndText(result.report)} Replay a later stretch to check it before you apply it.`;
+        status.textContent = `${parameterTuningEndText(result.report)} ${t('tuning.calibrate.replayLater')}`;
         $('#replayCalibrateApply').hidden = false;
     } catch (error) {
-        status.textContent = `The calibration could not run: ${error.message.replace(/^(Error invoking remote method '[^']*': )?(Error: )?ENGINE_FAILURE: /, '')}`;
+        status.textContent = t('tuning.calibrate.failed', { error: error.message.replace(/^(Error invoking remote method '[^']*': )?(Error: )?ENGINE_FAILURE: /, '') });
     } finally {
         $('#replayCalibrateRun').disabled = false;
     }
@@ -14910,7 +14907,7 @@ async function applyCalibration() {
     const outcome = await applyFittedValues(replayCalibration.report.finalParameters.map((entry) => ({ parameterId: entry.parameterId, value: entry.value })));
     const status = $('#replayCalibrateStatus');
     status.className = outcome.applied ? 'equationDiagnostics valid' : 'equationDiagnostics';
-    status.textContent = outcome.applied ? 'Calibrated values applied (Undo takes them back). Replay or run the live twin again to see the model as it is now.' : outcome.message;
+    status.textContent = outcome.applied ? t('tuning.calibrate.applied') : outcome.message;
     if (outcome.applied) {
         $('#replayCalibrateApply').hidden = true;
         replayCalibration = null;
@@ -14931,7 +14928,7 @@ function setParameterTuningObjectiveKind(kind) {
     $('#parameterTuningProgramPart').hidden = !parameterTuningProgram.language;
     $('#parameterTuningExpressionPart').hidden = Boolean(parameterTuningProgram.language);
     $('#parameterTuningProgramStatus').textContent = parameterTuningProgram.language && !window.engine.programObjectives
-        ? 'An objective written as a program runs only in the desktop app: a web page cannot start a program of its own.' : '';
+        ? t('tuning.program.desktopOnly') : '';
     renderParameterTuningProgramBindings();
     refreshParameterTuningRunnable();
 }
@@ -14961,17 +14958,17 @@ function renderParameterTuningProgramBindings() {
         const key = document.createElement('input');
         key.value = binding.key;
         key.dataset.field = 'key';
-        key.setAttribute('aria-label', 'Key');
+        key.setAttribute('aria-label', t('tuning.program.key'));
         key.addEventListener('change', () => { binding.key = key.value.trim(); refreshParameterTuningRunnable(); });
         const target = document.createElement('select');
         target.dataset.field = 'target';
-        target.setAttribute('aria-label', `What ${binding.key || 'this key'} reads`);
-        target.append(new Option('Choose…', ''));
+        target.setAttribute('aria-label', binding.key ? t('tuning.program.keyReads', { key: binding.key }) : t('tuning.program.thisKeyReads'));
+        target.append(new Option(t('cards.node.program.choose'), ''));
         for (const group of ['States', 'Tuned parameters', 'Measured']) {
             const options = targets.filter((item) => item.group === group);
             if (!options.length) continue;
             const optgroup = document.createElement('optgroup');
-            optgroup.label = group;
+            optgroup.label = t({ States: 'tuning.states', 'Tuned parameters': 'tuning.program.tunedParameters', Measured: 'twin.room.measured' }[group]);
             optgroup.append(...options.map((item) => new Option(item.label, item.value)));
             target.append(optgroup);
         }
@@ -14986,7 +14983,7 @@ function renderParameterTuningProgramBindings() {
         const remove = document.createElement('button');
         remove.type = 'button';
         remove.textContent = '×';
-        remove.title = 'Remove this key';
+        remove.title = t('tuning.program.removeKey');
         remove.addEventListener('click', () => {
             // The row's own entry, which its key and target edit in place: the list may have been replaced (a template) since it was drawn.
             const at = parameterTuningProgram.bindings.indexOf(binding);
@@ -15011,7 +15008,7 @@ $('#addParameterTuningProgramBinding').addEventListener('click', () => {
 // A template replaces the program and its keys; each key starts bound to the first thing of its kind, to be changed.
 function applyParameterTuningProgramTemplate(id) {
     if (!parameterTuningProgram.language) return;
-    if ($('#parameterTuningProgramSource').value.trim() && !window.confirm('Replace the objective program with this template?')) return;
+    if ($('#parameterTuningProgramSource').value.trim() && !window.confirm(t('tuning.program.replaceConfirm'))) return;
     const template = objectiveTemplate(id, parameterTuningProgram.language);
     const targets = parameterTuningProgramTargets();
     $('#parameterTuningProgramSource').value = template.source;
@@ -15023,14 +15020,14 @@ function applyParameterTuningProgramTemplate(id) {
     refreshParameterTuningRunnable();
 }
 new ReferenceChips($('#parameterTuningProgramTemplates')).render(objectiveTemplateIds.map((id) => ({
-    label: objectiveTemplate(id, 'python').label, title: 'Start from this program', onClick: () => applyParameterTuningProgramTemplate(id)
+    label: t(`tuning.program.template.${id}`), title: t('tuning.program.startFrom'), onClick: () => applyParameterTuningProgramTemplate(id)
 })));
 $('#parameterTuningProgramSource').addEventListener('input', () => refreshParameterTuningRunnable());
 $('#parameterTuningProgramEditor').addEventListener('click', () => {
     if (!parameterTuningProgram.language) return;
     providerEditTarget = { type: 'objective' };
     window.providerEditor.openWindow({
-        target: providerEditTarget, source: $('#parameterTuningProgramSource').value, kind: parameterTuningProgram.language, title: 'Tuning objective',
+        target: providerEditTarget, source: $('#parameterTuningProgramSource').value, kind: parameterTuningProgram.language, title: t('tuning.program.editorTitle'),
         // The editor for an objective (docs/proposals/codeEditor.md, "Tuning objectives"): its keys in Ports, and Test on one trial.
         purpose: 'objective', objectivePorts: objectivePorts(parameterTuningProgram.bindings, parameterTuningProgramTargets())
     });
@@ -15074,7 +15071,7 @@ function renderParameterTuningReview() {
         const main = document.createElement('span');
         main.className = 'causalInferenceCandidateMain';
         main.textContent = `${parameter.edgeName ?? parameter.ownerName} · ${parameter.symbol}: ${parameter.value} → `
-            + (isFinite_ ? Number(entry.value).toPrecision(6) : 'not finite (fit diverged, cannot apply)');
+            + (isFinite_ ? Number(entry.value).toPrecision(6) : t('tuning.review.diverged'));
         row.append(checkbox, main);
         container.append(row);
     });
@@ -15119,18 +15116,18 @@ async function renderParameterTuningComparison() {
         // diverged for at least one parameter; applying it and re-simulating would either poison
         // the whole comparison run or just fail less clearly than saying so up front.
         if (parameterTuningState.report.finalParameters.some((entry) => entry.value === null)) {
-            throw new Error('At least one fitted value did not converge to a finite number.');
+            throw new Error(t('tuning.review.notConverged'));
         }
-        status.textContent = 'Running the fitted model to compare against measured data…';
+        status.textContent = t('tuning.review.comparing');
         const parsed = parseCsv(parameterTuningState.csvContent);
-        if (parsed.rows.length < 2) throw new Error('Not enough measured rows to compare.');
+        if (parsed.rows.length < 2) throw new Error(t('tuning.review.tooFewRows'));
         const timeStep = parsed.rows[1].time - parsed.rows[0].time;
         const targetTime = timeStep * (parsed.rows.length - 1);
 
         const document_ = documentWithFittedValues();
 
         const runResult = await window.engine.run(JSON.stringify(document_), { globalTimeStep: timeStep, outputInterval: timeStep, targetTime });
-        if (!runResult.available) throw new Error('The native simulation engine is unavailable.');
+        if (!runResult.available) throw new Error(t('engineUnavailable.simulation'));
 
         const simulatedByState = resultSeriesForStateIds(runResult.result, parameterTuningState.mapping.map((entry) => entry.stateId));
         const times = parsed.rows.map((row) => row.time);
@@ -15148,7 +15145,7 @@ async function renderParameterTuningComparison() {
             };
         }).filter((entry) => entry.simulated.every(Number.isFinite));
 
-        if (!entries.length) throw new Error('Could not align the simulated result with the measured data.');
+        if (!entries.length) throw new Error(t('tuning.review.cannotAlign'));
         // Unhidden *before* rendering, not after: Plotly.newPlot() measures the container's actual
         // clientWidth/clientHeight at render time to size itself, even with responsive: true. A
         // still-hidden ([hidden] { display: none; }) element measures 0x0, so Plotly silently
@@ -15162,7 +15159,7 @@ async function renderParameterTuningComparison() {
         status.textContent = '';
     } catch (error) {
         status.className = 'equationDiagnostics';
-        status.textContent = `Measured-vs-simulated comparison unavailable: ${error.message}`;
+        status.textContent = t('tuning.review.comparisonUnavailable', { error: error.message });
     }
 }
 
@@ -15177,7 +15174,7 @@ window.engine.onFitProgress?.((batch) => {
 
 const parameterTuningParameterLabel = (parameterId) => {
     const parameter = parameterTuningState?.tunableParameters.find((candidate) => candidate.parameterId === parameterId);
-    return parameter ? `${parameter.edgeName ?? parameter.ownerName} · ${parameter.symbol}` : `Parameter ${parameterId}`;
+    return parameter ? `${parameter.edgeName ?? parameter.ownerName} · ${parameter.symbol}` : t('tuning.parameterN', { id: parameterId });
 };
 
 async function drawParameterTuningPlot(run) {
@@ -15189,12 +15186,12 @@ async function drawParameterTuningPlot(run) {
     const log = $('#parameterTuningLogScale').checked && [...attempts.y, ...best.y].every((value) => value > 0);
     const axis = { gridcolor: plotColors.grid, zerolinecolor: plotColors.zeroLine, automargin: true };
     await globalThis.Plotly.react(element, [
-        { type: 'scatter', mode: 'markers', name: 'Each simulation', x: attempts.x, y: attempts.y, marker: { size: 4, color: 'rgba(57,135,229,.55)' }, hovertemplate: `Simulation %{x}<br>${parameterTuningObjectiveWord()} %{y:.4g}<extra></extra>` },
-        { type: 'scatter', mode: 'lines', name: 'Best so far', x: best.x, y: best.y, line: { width: 2, color: '#42c9bc', shape: 'hv' }, hovertemplate: 'Best after %{x}: %{y:.4g}<extra></extra>' }
+        { type: 'scatter', mode: 'markers', name: t('tuning.plot.each'), x: attempts.x, y: attempts.y, marker: { size: 4, color: 'rgba(57,135,229,.55)' }, hovertemplate: `${t('tuning.plot.simulationN', { x: '%{x}' })}<br>${parameterTuningObjectiveWord()} %{y:.4g}<extra></extra>` },
+        { type: 'scatter', mode: 'lines', name: t('tuning.plot.best'), x: best.x, y: best.y, line: { width: 2, color: '#42c9bc', shape: 'hv' }, hovertemplate: `${t('tuning.plot.bestAfter', { x: '%{x}', y: '%{y:.4g}' })}<extra></extra>` }
     ], {
         autosize: true, margin: { l: 48, r: 12, t: 8, b: 32 }, paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: plotColors.plotBackground,
         font: { color: plotColors.label, family: 'system-ui, sans-serif', size: 9 }, showlegend: true, legend: { orientation: 'h', x: 0, y: 1.12, yanchor: 'bottom' },
-        xaxis: { ...axis, title: { text: 'Simulation', standoff: 4 } }, yaxis: { ...axis, type: log ? 'log' : 'linear', title: { text: parameterTuningGoal === 'objective' ? 'Objective' : 'Loss', standoff: 4 } }
+        xaxis: { ...axis, title: { text: t('tuning.plot.simulation'), standoff: 4 } }, yaxis: { ...axis, type: log ? 'log' : 'linear', title: { text: parameterTuningGoal === 'objective' ? t('tuning.objective') : t('tuning.plot.loss'), standoff: 4 } }
     }, { responsive: true, displaylogo: false, modeBarButtonsToRemove: ['lasso2d', 'select2d'] });
     run.lastDrawAt = Date.now();
     run.lastDrawnBest = run.events.at(-1).bestLoss;
@@ -15208,14 +15205,14 @@ function updateParameterTuningProgress() {
     if (!summary) return;
     run.parameterIds ??= run.events[0].parameterIds;
     const estimate = estimateText(run.events, run.limits);
-    $('#parameterTuningEstimate').textContent = summary.remainingSeconds !== null ? `${estimate} About ${formatDuration(summary.remainingSeconds)} left.` : estimate;
+    $('#parameterTuningEstimate').textContent = summary.remainingSeconds !== null ? `${estimate} ${t('tuning.run.left', { span: formatDuration(summary.remainingSeconds) })}` : estimate;
     $('#parameterTuningStats').hidden = false;
     $('#parameterTuningStatSimulations').textContent = String(summary.simulations);
     $('#parameterTuningStatElapsed').textContent = formatDuration(summary.elapsedSeconds);
     $('#parameterTuningStatRate').textContent = `${summary.simulationsPerSecond >= 10 ? Math.round(summary.simulationsPerSecond) : summary.simulationsPerSecond.toFixed(1)}/s`;
     $('#parameterTuningStatBest').textContent = formatLoss(summary.bestLoss);
     $('#parameterTuningStatStart').textContent = formatLoss(summary.baselineLoss);
-    $('#parameterTuningStatImprovement').previousElementSibling.textContent = run.limits.maximize ? 'Higher by' : 'Lower by';
+    $('#parameterTuningStatImprovement').previousElementSibling.textContent = run.limits.maximize ? t('tuning.higherBy') : t('tuning.lowerBy');
     $('#parameterTuningStatImprovement').textContent = summary.improvement === null ? '—' : `${(summary.improvement * 100).toFixed(summary.improvement >= 0.1 ? 0 : 1)}%`;
     $('#parameterTuningProgressBar').hidden = summary.progress === null;
     if (summary.progress !== null) $('#parameterTuningProgressBar').value = summary.progress;
@@ -15233,7 +15230,7 @@ function updateParameterTuningProgress() {
         warning.textContent = text;
         return warning;
     }));
-    $('#parameterTuningChipText').textContent = `Tuning · ${summary.simulations} · best ${formatLoss(summary.bestLoss)}`;
+    $('#parameterTuningChipText').textContent = t('tuning.chip', { count: summary.simulations, best: formatLoss(summary.bestLoss) });
     const sinceDraw = Date.now() - (run.lastDrawAt ?? 0);
     if (run.lastDrawAt === undefined || (run.events.at(-1).bestLoss < run.lastDrawnBest && sinceDraw >= 250) || sinceDraw >= 1000) drawParameterTuningPlot(run);
 }
@@ -15242,11 +15239,11 @@ function setParameterTuningRunning(running) {
     $('#parameterTuningRunActions').hidden = !running;
     $('#stopParameterTuning').disabled = false;
     $('#applyBestParameterTuning').disabled = false;
-    $('#stopParameterTuning').textContent = 'Stop and use best so far';
-    $('#cancelParameterTuning').textContent = running ? 'Discard' : 'Cancel';
-    $('#cancelParameterTuning').title = running ? 'End the search and keep nothing' : '';
+    $('#stopParameterTuning').textContent = t('tuning.stopParameterTuning');
+    $('#cancelParameterTuning').textContent = running ? t('tuning.discard') : t('common.cancel');
+    $('#cancelParameterTuning').title = running ? t('tuning.discardTitle') : '';
     $('#parameterTuningChip').hidden = !running;
-    $('#parameterTuningProgressTitle').textContent = running ? 'Fitting…' : 'Fit';
+    $('#parameterTuningProgressTitle').textContent = running ? t('tuning.parameterTuningProgressTitle') : t('tuning.fit');
 }
 
 // Asks the engine to end the search now; the fit then finishes normally, reporting the best values it simulated.
@@ -15257,7 +15254,7 @@ async function stopParameterTuning({ applyWhenDone = false } = {}) {
     run.applyWhenDone = applyWhenDone;
     $('#stopParameterTuning').disabled = true;
     $('#applyBestParameterTuning').disabled = true;
-    $('#stopParameterTuning').textContent = 'Stopping…';
+    $('#stopParameterTuning').textContent = t('tuning.stopping');
     await window.engine.stopFit();
 }
 $('#stopParameterTuning').addEventListener('click', () => stopParameterTuning());
@@ -15270,13 +15267,13 @@ $('#parameterTuningChip').addEventListener('click', () => {
 
 const parameterTuningEndText = (report) => {
     const word = parameterTuningObjectiveWord();
-    const finalLossText = report.finalLoss === null ? 'not finite' : formatLoss(report.finalLoss);
-    const took = `${report.evaluations} simulations in ${formatDuration(report.elapsedSeconds)}`;
-    if (report.terminationReason === 'stoppedByUser') return `Stopped: using the best found, ${word} ${finalLossText} (${took}).`;
-    if (report.terminationReason === 'maxTimeReached') return `Time limit reached: using the best found, ${word} ${finalLossText} (${took}).`;
+    const finalLossText = report.finalLoss === null ? t('tuning.notFinite') : formatLoss(report.finalLoss);
+    const took = t('tuning.end.took', { count: report.evaluations, span: formatDuration(report.elapsedSeconds) });
+    if (report.terminationReason === 'stoppedByUser') return t('tuning.end.stopped', { word, value: finalLossText, took });
+    if (report.terminationReason === 'maxTimeReached') return t('tuning.end.timeLimit', { word, value: finalLossText, took });
     // finalLoss is JSON `null` (not a number) when the fit diverged to a non-finite value --
     // Number(null) silently coerces to 0, which would misleadingly read as a perfect fit.
-    return `${report.converged ? 'Converged' : 'Did not fully converge'} (${report.terminationReason}), final ${word} ${finalLossText} (${took}).`;
+    return t('tuning.end.finished', { converged: String(Boolean(report.converged)), reason: report.terminationReason, word, value: finalLossText, took });
 };
 
 $('#runParameterTuning').addEventListener('click', async () => {
@@ -15304,7 +15301,7 @@ $('#runParameterTuning').addEventListener('click', async () => {
             direction: $('#parameterTuningDirection').value, targetTime, timeStep, variables: parameterTuningState.vocabulary.variables, constraints: limits.constraints,
             program: { language: parameterTuningProgram.language, source: $('#parameterTuningProgramSource').value, bindings: parameterTuningProgram.bindings }
         });
-        $('#parameterTuningEstimate').textContent = parameterTuningProgram.language === 'cpp' ? 'Preparing the objective (compiling the program)…' : '';
+        $('#parameterTuningEstimate').textContent = parameterTuningProgram.language === 'cpp' ? t('tuning.run.compiling') : '';
     } else if (parameterTuningState.goal === 'objective') {
         const objectiveStatus = $('#parameterTuningObjectiveStatus');
         const latex = parameterTuningObjective.latex;
@@ -15312,7 +15309,7 @@ $('#runParameterTuning').addEventListener('click', async () => {
         const expression = verdict.valid ? parameterTuningObjective.text : '';
         const targetTime = Number($('#parameterTuningRunTime').value);
         const timeStep = Number($('#parameterTuningTimeStep').value);
-        const problem = !latex.trim() ? 'Write an objective first, for example the final value of a state.' : !verdict.valid ? verdict.errors.join(' ') : runSettingsError(targetTime, timeStep);
+        const problem = !latex.trim() ? t('tuning.run.writeObjectiveFirst') : !verdict.valid ? verdict.errors.join(' ') : runSettingsError(targetTime, timeStep);
         objectiveStatus.className = 'equationDiagnostics';
         objectiveStatus.textContent = problem;
         if (problem) return;
@@ -15339,10 +15336,10 @@ $('#runParameterTuning').addEventListener('click', async () => {
     $('#parameterTuningReviewSection').hidden = true;
     $('#commitParameterTuning').hidden = true;
     $('#commitParameterTuning').disabled = true;
-    $('#parameterTuningEstimate').textContent = 'Timing one simulation with the starting values…';
+    $('#parameterTuningEstimate').textContent = t('tuning.run.timing');
     // Which way better goes is known now, not only once progress arrives: a fit quicker than the first batch of progress would
     // otherwise keep the label of the run before it.
-    $('#parameterTuningStatImprovement').previousElementSibling.textContent = run.limits.maximize ? 'Higher by' : 'Lower by';
+    $('#parameterTuningStatImprovement').previousElementSibling.textContent = run.limits.maximize ? t('tuning.higherBy') : t('tuning.lowerBy');
     $('#parameterTuningStats').hidden = true;
     $('#parameterTuningBestValues').replaceChildren();
     $('#parameterTuningWarnings').replaceChildren();
@@ -15362,7 +15359,7 @@ $('#runParameterTuning').addEventListener('click', async () => {
             parameterTuningRun = null;
             setParameterTuningRunning(false);
         }
-        if (!result.available) throw new Error('The native fitting engine is unavailable.');
+        if (!result.available) throw new Error(t('engineUnavailable.fitting'));
         parameterTuningState.report = result.report;
         progress.textContent = parameterTuningEndText(result.report);
         $('#parameterTuningEstimate').textContent = '';
@@ -15374,7 +15371,7 @@ $('#runParameterTuning').addEventListener('click', async () => {
         // A person who is somewhere else while a long fit runs is told when it is done.
         if (!document.hasFocus() && globalThis.Notification) {
             try {
-                const show = () => new Notification('Parameter tuning finished', { body: progress.textContent });
+                const show = () => new Notification(t('tuning.run.finishedNotification'), { body: progress.textContent });
                 if (Notification.permission === 'granted') show();
                 else if (Notification.permission !== 'denied') Notification.requestPermission().then((permission) => { if (permission === 'granted') show(); });
             } catch { /* notifications are a courtesy */ }
@@ -15413,9 +15410,10 @@ async function renderParameterTuningObjectiveOutcome(run, objective) {
     // event's value counts that penalty: a maximised water temperature of 358 K past its limit would read as a negative number).
     // An engine from before it reports no such value (absent, not 0): the first event's value is all there is then.
     const start = typeof report.startObjective === 'number' && Number.isFinite(report.startObjective) ? report.startObjective : first;
-    const direction = objective.direction === 'maximise' ? 'Maximised' : 'Minimised';
-    const tuned = last === null ? 'not finite' : formatLoss(last);
-    status.textContent = `${direction} objective: ${formatLoss(start)} at the starting values${report.startViolation > 0 ? `, which break a limit by ${formatShare(report.startViolation)}` : ''}, ${tuned} with the tuned ones.`;
+    const tuned = last === null ? t('tuning.notFinite') : formatLoss(last);
+    status.textContent = report.startViolation > 0
+        ? t('tuning.outcome.breaking', { direction: objective.direction === 'maximise' ? 'max' : 'min', start: formatLoss(start), by: formatShare(report.startViolation), tuned })
+        : t('tuning.outcome.plain', { direction: objective.direction === 'maximise' ? 'max' : 'min', start: formatLoss(start), tuned });
     // A limit's unit: that of the one state it names, when it names one.
     const unitOf = (index) => {
         const named = parameterTuningState.vocabulary.states.filter((state) => new RegExp(`\\b${state.name}\\b`).test(objective.constraints[index]?.expression ?? ''));
@@ -15429,11 +15427,11 @@ async function renderParameterTuningObjectiveOutcome(run, objective) {
         const mentioned = parameterTuningState.vocabulary.states.filter((state) => new RegExp(`\\b${state.name}\\b`).test(objective.expression));
         const stateIds = mentioned.map((state) => parameterTuningState.vocabulary.variables.find((variable) => variable.name === state.name).id);
         if (!stateIds.length) return;
-        status.textContent = `${summary} Running the model before and after for the plot…`;
+        status.textContent = `${summary} ${t('tuning.outcome.plotting')}`;
         const configuration = { globalTimeStep: objective.timeStep, outputInterval: objective.timeStep, targetTime: objective.targetTime };
         const before = await window.engine.run(JSON.stringify(serializeProjectDocument()), configuration);
         const after = await window.engine.run(JSON.stringify(documentWithFittedValues()), configuration);
-        if (!before.available || !after.available) throw new Error('The native simulation engine is unavailable.');
+        if (!before.available || !after.available) throw new Error(t('engineUnavailable.simulation'));
         const beforeSeries = resultSeriesForStateIds(before.result, stateIds);
         const afterSeries = resultSeriesForStateIds(after.result, stateIds);
         const entries = mentioned.map((state, index) => {
@@ -15452,7 +15450,7 @@ async function renderParameterTuningObjectiveOutcome(run, objective) {
         plotElement.hidden = false;
         await renderBeforeAfterComparison(plotElement, entries);
     } catch (error) {
-        status.textContent = `${summary} The before-and-after plot is unavailable: ${error.message}`;
+        status.textContent = `${summary} ${t('tuning.outcome.plotUnavailable', { error: error.message })}`;
     }
 }
 
@@ -15466,7 +15464,7 @@ async function applyFittedValues(values) {
         .map((entry) => (current.find((parameter) => parameter.parameterId === entry.parameterId).kind === 'state'
             ? { kind: 'updateState', stateRef: entry.parameterId, initialValue: entry.value }
             : { kind: 'updateParameter', parameterRef: entry.parameterId, value: entry.value }));
-    if (!operations.length) return { applied: false, unchanged: true, message: 'The fitted values already match the model.' };
+    if (!operations.length) return { applied: false, unchanged: true, message: t('tuning.review.alreadyMatch') };
     let prepared;
     try {
         prepared = buildAssistantProposal(baseDocument, { proposalVersion: 1, operations });
@@ -15479,8 +15477,8 @@ async function applyFittedValues(values) {
         return {
             applied: false,
             message: validation.available
-                ? (validation.report.issues.filter((issue) => issue.severity === 'error').map((issue) => issue.message).join(' ') || 'The native validator rejected these fitted values.')
-                : 'The native validation engine is unavailable.'
+                ? (validation.report.issues.filter((issue) => issue.severity === 'error').map((issue) => issue.message).join(' ') || t('tuning.review.validatorRejected'))
+                : t('engineUnavailable.validation')
         };
     }
     const before = baseDocument;
@@ -15488,7 +15486,7 @@ async function applyFittedValues(values) {
     try {
         replaceModelContents(after);
     } catch (error) {
-        return { applied: false, message: `Could not apply the fitted parameters: ${error.message}` };
+        return { applied: false, message: t('tuning.review.applyFailed', { error: error.message }) };
     }
     recordHistory({ undo: () => replaceModelContents(before), redo: () => replaceModelContents(after) });
     return { applied: true, message: '' };
@@ -15499,7 +15497,7 @@ async function commitParameterTuning() {
     const status = $('#parameterTuningReviewStatus');
     const acceptedRows = $$('#parameterTuningReviewRows input[type=checkbox]:checked');
     if (!acceptedRows.length) {
-        status.textContent = 'Select at least one fitted value to apply.';
+        status.textContent = t('tuning.review.selectOne');
         return;
     }
     const outcome = await applyFittedValues(acceptedRows.map((checkbox) => {
@@ -15512,7 +15510,7 @@ async function commitParameterTuning() {
     }
     resetParameterTuning();
     $('#parameterTuning').classList.add('hidden');
-    $('#statusText').textContent = 'Fitted parameters applied. Use Save As to keep this as a new project -- the original is untouched until you do.';
+    $('#statusText').textContent = t('tuning.review.applied');
 }
 
 // While a fit runs this is Discard: the search is ended and nothing is kept (Stop and use best so far is the way to keep it).

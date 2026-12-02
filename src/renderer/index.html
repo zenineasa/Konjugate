@@ -1464,215 +1464,215 @@
         </div>
 
         <div id="causalInference" class="contextCard editorCard causalInference hidden">
-            <header><div><span class="contextKicker">Analysis</span><strong>Causal inference</strong></div><button data-close-card type="button">×</button></header>
-            <div class="resultReadOnlyNotice" data-result-readonly hidden><strong>Results mode · Model locked</strong><span>Close results to make changes.</span></div>
+            <header><div><span class="contextKicker" data-i18n="causal.analysis">Analysis</span><strong data-i18n="toolstrip.causalInferenceButton">Causal inference</strong></div><button data-close-card type="button">×</button></header>
+            <div class="resultReadOnlyNotice" data-result-readonly hidden><strong data-i18n="cards.edge.resultsModeModelLocked">Results mode · Model locked</strong><span data-i18n="cards.edge.closeResultsToMake">Close results to make changes.</span></div>
             <section>
-                <p class="builderHint">Import a CSV of multivariate time-series data -- a numeric, evenly spaced time column, then one column per variable -- and propose candidate directed relationships from it.</p>
+                <p class="builderHint" data-i18n="causal.importACsvOf">Import a CSV of multivariate time-series data -- a numeric, evenly spaced time column, then one column per variable -- and propose candidate directed relationships from it.</p>
                 <label id="causalInferenceFileChooser" class="geometrySourceButton">
                     <input id="causalInferenceFile" type="file" accept=".csv">
-                    <span>↥ Choose CSV file</span>
+                    <span data-i18n="causal.chooseCsvFile">↥ Choose CSV file</span>
                 </label>
                 <div id="causalInferenceStatus" class="equationDiagnostics" role="status"></div>
             </section>
             <section id="causalInferenceMappingSection" hidden>
-                <h3>Column mapping</h3>
-                <p class="builderHint">Each column is matched to an existing node's state by exact name, or creates a new node.</p>
+                <h3 data-i18n="causal.columnMapping">Column mapping</h3>
+                <p class="builderHint" data-i18n="causal.eachColumnIsMatched">Each column is matched to an existing node's state by exact name, or creates a new node.</p>
                 <div id="causalInferenceMappingRows"></div>
-                <label class="editorField"><span>Nonlinearity</span><select id="causalInferenceDegreeMode">
-                    <option value="linear" selected>Linear only</option>
-                    <option value="fixed">Allow curvature up to degree…</option>
-                    <option value="auto">Let the tool decide, up to degree…</option>
+                <label class="editorField"><span data-i18n="causal.nonlinearity">Nonlinearity</span><select id="causalInferenceDegreeMode">
+                    <option value="linear" selected data-i18n="causal.linearOnly">Linear only</option>
+                    <option value="fixed" data-i18n="causal.allowCurvatureUpTo">Allow curvature up to degree…</option>
+                    <option value="auto" data-i18n="causal.letTheToolDecide">Let the tool decide, up to degree…</option>
                 </select></label>
-                <label class="editorField" id="causalInferenceDegreeValueField" hidden><span>Degree</span><input id="causalInferenceDegreeValue" type="number" min="2" max="6" value="3"></label>
+                <label class="editorField" id="causalInferenceDegreeValueField" hidden><span data-i18n="causal.degree">Degree</span><input id="causalInferenceDegreeValue" type="number" min="2" max="6" value="3"></label>
                 <div class="checkboxFieldRow">
-                    <label class="editorField checkboxField"><input id="causalInferenceIncludeInteractionTerms" type="checkbox"><span>Also test for interaction effects between related variables</span></label>
-                    <button id="causalInferenceInteractionHelpButton" class="helpButton" type="button" aria-label="What does this do?" data-tooltip="What does this do?">?</button>
+                    <label class="editorField checkboxField"><input id="causalInferenceIncludeInteractionTerms" type="checkbox"><span data-i18n="causal.alsoTestForInteraction">Also test for interaction effects between related variables</span></label>
+                    <button id="causalInferenceInteractionHelpButton" class="helpButton" type="button" aria-label="What does this do?" data-tooltip="What does this do?" data-i18n-attr="aria-label:causal.causalInferenceInteractionHelpButtonLabel;data-tooltip:causal.causalInferenceInteractionHelpButtonLabel">?</button>
                 </div>
-                <p class="builderHint">Fitted equations are calibrated to this CSV's own sampling interval. Results may drift if the project's own time step is set much finer than that.</p>
+                <p class="builderHint" data-i18n="causal.fittedEquationsAreCalibrated">Fitted equations are calibrated to this CSV's own sampling interval. Results may drift if the project's own time step is set much finer than that.</p>
             </section>
             <section id="causalInferenceCandidatesSection" hidden>
-                <h3>Candidate relationships</h3>
-                <p class="builderHint">One row per proposed one-way relationship. <strong>Lagged</strong> means the source's past value predicts the target; <strong>correlation-only</strong> means the two are related but no clear direction was found.</p>
+                <h3 data-i18n="causal.candidateRelationships">Candidate relationships</h3>
+                <p class="builderHint" data-i18n="causal.candidatesHint">One row per proposed one-way relationship. <strong>Lagged</strong> means the source's past value predicts the target; <strong>correlation-only</strong> means the two are related but no clear direction was found.</p>
                 <div id="causalInferenceCandidateRows"></div>
                 <div id="causalInferenceSelfTermSection" hidden>
-                    <h3>Self terms</h3>
-                    <p class="builderHint">Each target's own recovered persistence/decay rate, applied to the node's own state rather than as a relationship between two nodes.</p>
+                    <h3 data-i18n="causal.selfTerms">Self terms</h3>
+                    <p class="builderHint" data-i18n="causal.eachTargetSOwn">Each target's own recovered persistence/decay rate, applied to the node's own state rather than as a relationship between two nodes.</p>
                     <div id="causalInferenceSelfTermRows"></div>
                 </div>
                 <div id="causalInferenceInputSection" hidden>
-                    <h3>Inputs</h3>
-                    <p class="builderHint">Check any column that should replay its own recorded values exactly instead of being explained by a fitted equation -- driven by a generated C++ provider, exact at any simulation step size. This replaces whatever candidate relationships or self term would otherwise target that column. Most useful for a column nothing else predicts (its only alternative is a self term that settles toward equilibrium rather than reproducing the real fluctuation, or -- if not even that -- staying frozen at its initial value for the entire run), but any column can be replayed this way, for instance to hold it to ground truth while the rest of the model runs on the fitted equations.</p>
+                    <h3 data-i18n="cards.node.inputs">Inputs</h3>
+                    <p class="builderHint" data-i18n="causal.checkAnyColumnThat">Check any column that should replay its own recorded values exactly instead of being explained by a fitted equation -- driven by a generated C++ provider, exact at any simulation step size. This replaces whatever candidate relationships or self term would otherwise target that column. Most useful for a column nothing else predicts (its only alternative is a self term that settles toward equilibrium rather than reproducing the real fluctuation, or -- if not even that -- staying frozen at its initial value for the entire run), but any column can be replayed this way, for instance to hold it to ground truth while the rest of the model runs on the fitted equations.</p>
                     <div id="causalInferenceInputRows"></div>
                 </div>
             </section>
             <footer>
-                <button id="cancelCausalInference" type="button">Cancel</button>
-                <button id="runCausalInference" type="button" disabled hidden>Run inference</button>
-                <button id="commitCausalInference" class="doneButton" type="button" disabled hidden>Import selected</button>
+                <button id="cancelCausalInference" type="button" data-i18n="common.cancel">Cancel</button>
+                <button id="runCausalInference" type="button" disabled hidden data-i18n="causal.runCausalInference">Run inference</button>
+                <button id="commitCausalInference" class="doneButton" type="button" disabled hidden data-i18n="causal.commitCausalInference">Import selected</button>
             </footer>
         </div>
 
         <div id="parameterTuning" class="contextCard editorCard parameterTuning hidden">
-            <header><div><span id="parameterTuningKicker" class="contextKicker">Analysis</span><strong id="parameterTuningTitle">Parameter tuning</strong></div><button data-close-card type="button">×</button></header>
-            <div class="resultReadOnlyNotice" data-result-readonly hidden><strong>Results mode · Model locked</strong><span>Close results to make changes.</span></div>
+            <header><div><span id="parameterTuningKicker" class="contextKicker" data-i18n="tuning.parameterTuningKicker">Analysis</span><strong id="parameterTuningTitle" data-i18n="toolstrip.parameterTuningButton">Parameter tuning</strong></div><button data-close-card type="button">×</button></header>
+            <div class="resultReadOnlyNotice" data-result-readonly hidden><strong data-i18n="cards.edge.resultsModeModelLocked">Results mode · Model locked</strong><span data-i18n="cards.edge.closeResultsToMake">Close results to make changes.</span></div>
             <section>
-                <div id="parameterTuningGoal" class="parameterTuningGoal" role="group" aria-label="What to tune for">
-                    <button id="parameterTuningGoalData" type="button" aria-pressed="true">Match measured data</button>
-                    <button id="parameterTuningGoalObjective" type="button" aria-pressed="false">Optimise an objective</button>
-                    <button id="parameterTuningGoalReplay" type="button" aria-pressed="false">Replay a data log</button>
+                <div id="parameterTuningGoal" class="parameterTuningGoal" role="group" aria-label="What to tune for" data-i18n-attr="aria-label:tuning.parameterTuningGoal">
+                    <button id="parameterTuningGoalData" type="button" aria-pressed="true" data-i18n="tuning.parameterTuningGoalData">Match measured data</button>
+                    <button id="parameterTuningGoalObjective" type="button" aria-pressed="false" data-i18n="tuning.parameterTuningGoalObjective">Optimise an objective</button>
+                    <button id="parameterTuningGoalReplay" type="button" aria-pressed="false" data-i18n="tuning.parameterTuningGoalReplay">Replay a data log</button>
                 </div>
-                <p id="parameterTuningGoalHint" class="builderHint">Fit this model's tunable parameters against measured data. Mark a parameter "Tunable" with bounds in its relationship's editor first, then import a CSV of measured signals here.</p>
+                <p id="parameterTuningGoalHint" class="builderHint" data-i18n="tuning.parameterTuningGoalHint">Fit this model's tunable parameters against measured data. Mark a parameter "Tunable" with bounds in its relationship's editor first, then import a CSV of measured signals here.</p>
                 <!-- Tuning runs with the model's own method (docs/proposals/integrators.md, decision 8); under Adaptive or Stiff it says what that means. -->
-                <p id="parameterTuningMethodNote" class="builderHint" hidden>This model is run with <span id="parameterTuningMethodName">Adaptive</span> (<button id="parameterTuningRunSettings" class="helpFeedbackLink" type="button">Run settings ›</button>), and so is every trial: each chooses its own steps, so a small change to a parameter can change the steps taken and make the fit's error a little rough. If the fit struggles to settle, use a tighter tolerance or Runge–Kutta 4.</p>
+                <p id="parameterTuningMethodNote" class="builderHint" data-i18n="tuning.methodNote" hidden>This model is run with <span id="parameterTuningMethodName">Adaptive</span> (<button id="parameterTuningRunSettings" class="helpFeedbackLink" type="button">Run settings ›</button>), and so is every trial: each chooses its own steps, so a small change to a parameter can change the steps taken and make the fit's error a little rough. If the fit struggles to settle, use a tighter tolerance or Runge–Kutta 4.</p>
                 <label id="parameterTuningFileChooser" class="geometrySourceButton">
                     <input id="parameterTuningFile" type="file" accept=".csv">
-                    <span id="parameterTuningFileLabel">↥ Choose CSV file</span>
+                    <span id="parameterTuningFileLabel" data-i18n="tuning.parameterTuningFileLabel">↥ Choose CSV file</span>
                 </label>
                 <div id="parameterTuningStatus" class="equationDiagnostics" role="status"></div>
             </section>
             <section id="parameterTuningLoggerSection" hidden>
-                <h3>Reading another logger's file</h3>
-                <p class="builderHint">Say once how to read it: which column holds the time and how it is written, the time zone it was written in (the clocks changing is taken care of), and for each column you want, whether it is an input or measured, its name as the model calls it, its unit, and how to turn the logger's numbers or words into the model's (a scale and an offset: °C to K is an offset of 273.15; a percentage of a 3 kW heater to watts is a scale of 30). The settings are kept with the project.</p>
+                <h3 data-i18n="tuning.readingAnotherLoggerS">Reading another logger's file</h3>
+                <p class="builderHint" data-i18n="tuning.sayOnceHowTo">Say once how to read it: which column holds the time and how it is written, the time zone it was written in (the clocks changing is taken care of), and for each column you want, whether it is an input or measured, its name as the model calls it, its unit, and how to turn the logger's numbers or words into the model's (a scale and an offset: °C to K is an offset of 273.15; a percentage of a 3 kW heater to watts is a scale of 30). The settings are kept with the project.</p>
                 <div class="liveTwinFields">
-                    <label class="editorField"><span>Cells separated by</span><select id="loggerDelimiter"><option value=";">Semicolons</option><option value=",">Commas</option><option value="tab">Tabs</option></select></label>
-                    <label class="editorField"><span>Decimal mark</span><select id="loggerDecimal"><option value=",">Comma</option><option value=".">Point</option></select></label>
-                    <label class="editorField"><span>Time written as</span><input id="loggerTimeFormat" type="text" spellcheck="false" placeholder="DD.MM.YYYY HH:mm:ss"></label>
-                    <label class="editorField"><span>Time zone</span><input id="loggerTimeZone" type="text" spellcheck="false" placeholder="Europe/Berlin, UTC or +01:00"></label>
+                    <label class="editorField"><span data-i18n="tuning.cellsSeparatedBy">Cells separated by</span><select id="loggerDelimiter"><option value=";" data-i18n="tuning.semicolons">Semicolons</option><option value="," data-i18n="tuning.commas">Commas</option><option value="tab" data-i18n="tuning.tabs">Tabs</option></select></label>
+                    <label class="editorField"><span data-i18n="tuning.decimalMark">Decimal mark</span><select id="loggerDecimal"><option value="," data-i18n="tuning.comma">Comma</option><option value="." data-i18n="tuning.point">Point</option></select></label>
+                    <label class="editorField"><span data-i18n="tuning.timeWrittenAs">Time written as</span><input id="loggerTimeFormat" type="text" spellcheck="false" placeholder="DD.MM.YYYY HH:mm:ss" data-i18n-attr="placeholder:tuning.loggerTimeFormat"></label>
+                    <label class="editorField"><span data-i18n="twin.engineer.forecast.zone">Time zone</span><input id="loggerTimeZone" type="text" spellcheck="false" placeholder="Europe/Berlin, UTC or +01:00" data-i18n-attr="placeholder:tuning.loggerTimeZone"></label>
                 </div>
                 <div id="loggerColumns"></div>
-                <div class="liveTwinActions"><button id="loggerRead" type="button" class="doneButton">Read the file</button></div>
+                <div class="liveTwinActions"><button id="loggerRead" type="button" class="doneButton" data-i18n="tuning.loggerRead">Read the file</button></div>
                 <div id="loggerStatus" class="equationDiagnostics" role="status"></div>
             </section>
             <div id="parameterTuningObjectiveSection" hidden>
             <section>
                 <div class="parameterTuningObjectiveChoice">
-                    <label class="editorField"><span>Goal</span><select id="parameterTuningDirection"><option value="minimise">Minimise</option><option value="maximise">Maximise</option></select></label>
-                    <div class="editorField"><span>Written as</span><div id="parameterTuningObjectiveKind" class="parameterTuningGoal" role="group" aria-label="How the objective is written">
-                        <button type="button" data-objective-kind="expression" aria-pressed="true">Expression</button>
+                    <label class="editorField"><span data-i18n="tuning.goal">Goal</span><select id="parameterTuningDirection"><option value="minimise" data-i18n="tuning.minimise">Minimise</option><option value="maximise" data-i18n="tuning.maximise">Maximise</option></select></label>
+                    <div class="editorField"><span data-i18n="cards.sourceTerm.writtenAs">Written as</span><div id="parameterTuningObjectiveKind" class="parameterTuningGoal" role="group" aria-label="How the objective is written" data-i18n-attr="aria-label:tuning.parameterTuningObjectiveKind">
+                        <button type="button" data-objective-kind="expression" aria-pressed="true" data-i18n="tuning.expression">Expression</button>
                         <button type="button" data-objective-kind="cpp" aria-pressed="false">C++</button>
-                        <button type="button" data-objective-kind="python" aria-pressed="false">Python</button>
+                        <button type="button" data-objective-kind="python" aria-pressed="false" data-i18n="cards.edge.python">Python</button>
                     </div></div>
                 </div>
                 <div id="parameterTuningProgramPart" hidden>
-                    <h3>Objective program</h3>
-                    <p class="builderHint">A program is given each trial's whole run and returns the number the search makes as small or as large as it can: a settling time, an overshoot, anything a formula cannot say. Bind each key it reads to a state, a tuned parameter or a measured column. It runs in its own process, started once for the whole tuning; a crash or a hang fails only that trial.</p>
-                    <div class="referencePicker"><span>Start from</span><div id="parameterTuningProgramTemplates"></div></div>
-                    <h4 class="parameterTuningProgramHeading">Keys it reads <button id="addParameterTuningProgramBinding" type="button" title="Add a key">＋</button></h4>
+                    <h3 data-i18n="tuning.objectiveProgram">Objective program</h3>
+                    <p class="builderHint" data-i18n="tuning.aProgramIsGiven">A program is given each trial's whole run and returns the number the search makes as small or as large as it can: a settling time, an overshoot, anything a formula cannot say. Bind each key it reads to a state, a tuned parameter or a measured column. It runs in its own process, started once for the whole tuning; a crash or a hang fails only that trial.</p>
+                    <div class="referencePicker"><span data-i18n="tuning.startFrom">Start from</span><div id="parameterTuningProgramTemplates"></div></div>
+                    <h4 class="parameterTuningProgramHeading" data-i18n="tuning.keysItReads">Keys it reads <button id="addParameterTuningProgramBinding" type="button" title="Add a key" data-i18n-attr="title:tuning.addParameterTuningProgramBindingTitle">＋</button></h4>
                     <div id="parameterTuningProgramBindings"></div>
-                    <textarea id="parameterTuningProgramSource" class="parameterTuningProgramSource" rows="12" spellcheck="false" aria-label="The objective program"></textarea>
-                    <div class="liveTwinActions"><button id="parameterTuningProgramEditor" type="button">Open code editor</button></div>
+                    <textarea id="parameterTuningProgramSource" class="parameterTuningProgramSource" rows="12" spellcheck="false" aria-label="The objective program" data-i18n-attr="aria-label:tuning.parameterTuningProgramSource"></textarea>
+                    <div class="liveTwinActions"><button id="parameterTuningProgramEditor" type="button" data-i18n="tuning.parameterTuningProgramEditor">Open code editor</button></div>
                     <div id="parameterTuningProgramStatus" class="equationDiagnostics" role="status"></div>
                 </div>
                 <div id="parameterTuningExpressionPart">
-                <div class="equationHeading"><h3>Objective</h3><div class="equationModes"><button class="active" data-objective-equation-mode="visual" type="button">Visual</button><button data-objective-equation-mode="latex" type="button">LaTeX</button></div></div>
-                <p class="builderHint">One number the search makes as small or as large as it can. A state changes over the run, so put it in a summary: final value, max, min, mean, or its total over time.</p>
-                <math-field id="parameterTuningMathField" class="equationMathField" aria-label="Objective"></math-field>
-                <textarea id="parameterTuningObjective" class="equationSource" rows="3" spellcheck="false" placeholder="Choose the buttons below, or enter LaTeX" hidden></textarea>
+                <div class="equationHeading"><h3 data-i18n="tuning.objective">Objective</h3><div class="equationModes"><button class="active" data-objective-equation-mode="visual" type="button" data-i18n="cards.edge.visual">Visual</button><button data-objective-equation-mode="latex" type="button" data-i18n="cards.edge.latex">LaTeX</button></div></div>
+                <p class="builderHint" data-i18n="tuning.oneNumberTheSearch">One number the search makes as small or as large as it can. A state changes over the run, so put it in a summary: final value, max, min, mean, or its total over time.</p>
+                <math-field id="parameterTuningMathField" class="equationMathField" aria-label="Objective" data-i18n-attr="aria-label:tuning.objective"></math-field>
+                <textarea id="parameterTuningObjective" class="equationSource" rows="3" spellcheck="false" placeholder="Choose the buttons below, or enter LaTeX" hidden data-i18n-attr="placeholder:tuning.parameterTuningObjective"></textarea>
                 <div id="parameterTuningObjectiveDiagnostics" class="equationDiagnostics" role="status"></div>
                 </div>
-                <div class="referencePicker"><span>Summaries over the run</span><div id="parameterTuningSummaryButtons"></div></div>
-                <div class="referencePicker"><span>States</span><div id="parameterTuningStateChips"></div></div>
-                <div class="referencePicker"><span>Parameters</span><div id="parameterTuningParameterChips"></div></div>
-                <div id="parameterTuningMeasuredPicker" class="referencePicker" hidden><span>Measured data</span><div id="parameterTuningMeasuredChips"></div></div>
+                <div class="referencePicker"><span data-i18n="tuning.summariesOverTheRun">Summaries over the run</span><div id="parameterTuningSummaryButtons"></div></div>
+                <div class="referencePicker"><span data-i18n="tuning.states">States</span><div id="parameterTuningStateChips"></div></div>
+                <div class="referencePicker"><span data-i18n="cards.edge.parameters">Parameters</span><div id="parameterTuningParameterChips"></div></div>
+                <div id="parameterTuningMeasuredPicker" class="referencePicker" hidden><span data-i18n="tuning.measuredData">Measured data</span><div id="parameterTuningMeasuredChips"></div></div>
             </section>
             <section class="parameterTuningConstraints">
-                <h3>Limits <button id="addParameterTuningConstraint" type="button" title="Add a limit">＋</button></h3>
-                <p class="builderHint">Keep a number from the run within a bound. Breaking one is penalised, so the search settles inside it when it can.</p>
+                <h3 data-i18n="tuning.limits">Limits <button id="addParameterTuningConstraint" type="button" title="Add a limit" data-i18n-attr="title:tuning.addParameterTuningConstraintTitle">＋</button></h3>
+                <p class="builderHint" data-i18n="tuning.keepANumberFrom">Keep a number from the run within a bound. Breaking one is penalised, so the search settles inside it when it can.</p>
                 <div id="parameterTuningConstraintRows"></div>
                 <datalist id="parameterTuningReportNames"></datalist>
             </section>
             <section>
-                <h3>Each trial</h3>
-                <p class="builderHint">Every set of values the search tries is one simulation of this length.</p>
+                <h3 data-i18n="tuning.eachTrial">Each trial</h3>
+                <p class="builderHint" data-i18n="tuning.everySetOfValues">Every set of values the search tries is one simulation of this length.</p>
                 <div class="liveTwinFields">
-                    <label class="editorField"><span>Runs for (s)</span><input id="parameterTuningRunTime" type="number" min="0" step="any" value="1" aria-label="Each simulation runs for (s)"></label>
-                    <label class="editorField"><span>Time step (s)</span><input id="parameterTuningTimeStep" type="number" min="0" step="any" value="1"></label>
+                    <label class="editorField"><span data-i18n="tuning.runsForS">Runs for (s)</span><input id="parameterTuningRunTime" type="number" min="0" step="any" value="1" aria-label="Each simulation runs for (s)" data-i18n-attr="aria-label:tuning.parameterTuningRunTime"></label>
+                    <label class="editorField"><span data-i18n="twin.room.timeStepS">Time step (s)</span><input id="parameterTuningTimeStep" type="number" min="0" step="any" value="1"></label>
                 </div>
                 <div id="parameterTuningObjectiveStatus" class="equationDiagnostics" role="status"></div>
             </section>
             </div>
             <section id="parameterTuningMappingSection" hidden>
-                <h3>Column mapping</h3>
-                <p class="builderHint">Each column is matched to an existing state by exact name -- read-only for now; rename a CSV column or a state's symbol/name to change a match.</p>
+                <h3 data-i18n="tuning.columnMapping">Column mapping</h3>
+                <p class="builderHint" data-i18n="tuning.eachColumnIsMatched">Each column is matched to an existing state by exact name -- read-only for now; rename a CSV column or a state's symbol/name to change a match.</p>
                 <div id="parameterTuningMappingRows"></div>
-                <div class="liveTwinActions"><button id="parameterTuningEditAsObjective" type="button" hidden title="Write this fit as an objective you can change: the squared difference between each matched state and its column, averaged over the run">Edit as an objective…</button></div>
+                <div class="liveTwinActions"><button id="parameterTuningEditAsObjective" type="button" hidden title="Write this fit as an objective you can change: the squared difference between each matched state and its column, averaged over the run" data-i18n="tuning.parameterTuningEditAsObjective" data-i18n-attr="title:tuning.parameterTuningEditAsObjectiveTitle">Edit as an objective…</button></div>
             </section>
             <section id="parameterTuningReplaySection" hidden>
-                <h3>Signals</h3>
-                <p class="builderHint">Each input drives the shared parameter it is mapped to, held between readings. Each measured signal is compared with the state it is mapped to; the model then runs on its own for the whole recording, and a reading agrees when the model is within the tolerance of it.</p>
+                <h3 data-i18n="twin.tabs.signals">Signals</h3>
+                <p class="builderHint" data-i18n="tuning.eachInputDrivesThe">Each input drives the shared parameter it is mapped to, held between readings. Each measured signal is compared with the state it is mapped to; the model then runs on its own for the whole recording, and a reading agrees when the model is within the tolerance of it.</p>
                 <div id="parameterTuningReplayRows"></div>
-                <label class="editorField"><span>Time step (s)</span><input id="parameterTuningReplayTimeStep" type="number" min="0" step="any"></label>
+                <label class="editorField"><span data-i18n="twin.room.timeStepS">Time step (s)</span><input id="parameterTuningReplayTimeStep" type="number" min="0" step="any"></label>
                 <div class="liveTwinFields">
-                    <label class="editorField"><span>From (hours into the log)</span><input id="parameterTuningReplayFrom" type="number" min="0" step="any" placeholder="the start"></label>
-                    <label class="editorField"><span>To (hours)</span><input id="parameterTuningReplayTo" type="number" min="0" step="any" placeholder="the end"></label>
+                    <label class="editorField"><span data-i18n="tuning.fromHoursIntoThe">From (hours into the log)</span><input id="parameterTuningReplayFrom" type="number" min="0" step="any" placeholder="the start" data-i18n-attr="placeholder:tuning.parameterTuningReplayFrom"></label>
+                    <label class="editorField"><span data-i18n="tuning.toHours">To (hours)</span><input id="parameterTuningReplayTo" type="number" min="0" step="any" placeholder="the end" data-i18n-attr="placeholder:tuning.parameterTuningReplayTo"></label>
                 </div>
-                <label class="parameterTuningLogToggle"><input id="parameterTuningReplayAnchor" type="checkbox" checked><span>Start each measured state at its first reading</span></label>
+                <label class="parameterTuningLogToggle"><input id="parameterTuningReplayAnchor" type="checkbox" checked><span data-i18n="tuning.startEachMeasuredState">Start each measured state at its first reading</span></label>
                 <div id="parameterTuningReplayStatus" class="equationDiagnostics" role="status"></div>
                 <div id="parameterTuningReplayResults" class="parameterTuningReplayResults" role="status"></div>
-                <div id="parameterTuningReplayPlot" class="parameterTuningComparisonPlot" role="img" aria-label="Measured signals against the replayed model, and how far apart they are" hidden></div>
+                <div id="parameterTuningReplayPlot" class="parameterTuningComparisonPlot" role="img" aria-label="Measured signals against the replayed model, and how far apart they are" hidden data-i18n-attr="aria-label:tuning.parameterTuningReplayPlot"></div>
                 <div id="replayCalibrate" class="liveTwin">
-                    <h3>Calibrate on a stretch</h3>
-                    <p class="builderHint">Fit the model's tunable parameters so that, driven by what the log says was done, it matches what was measured over a stretch you choose. Choose one without long gaps, and keep a later stretch to replay the result on before you apply it.</p>
+                    <h3 data-i18n="tuning.calibrateOnAStretch">Calibrate on a stretch</h3>
+                    <p class="builderHint" data-i18n="tuning.fitTheModelS">Fit the model's tunable parameters so that, driven by what the log says was done, it matches what was measured over a stretch you choose. Choose one without long gaps, and keep a later stretch to replay the result on before you apply it.</p>
                     <div class="liveTwinFields">
-                        <label class="editorField"><span>From (hours)</span><input id="replayCalibrateFrom" type="number" min="0" step="any" placeholder="the start"></label>
-                        <label class="editorField"><span>To (hours)</span><input id="replayCalibrateTo" type="number" min="0" step="any" placeholder="the end"></label>
-                        <label class="editorField"><span>Step (s)</span><input id="replayCalibrateStep" type="number" min="0" step="any" value="30"></label>
+                        <label class="editorField"><span data-i18n="tuning.fromHours">From (hours)</span><input id="replayCalibrateFrom" type="number" min="0" step="any" placeholder="the start" data-i18n-attr="placeholder:tuning.parameterTuningReplayFrom"></label>
+                        <label class="editorField"><span data-i18n="tuning.toHours">To (hours)</span><input id="replayCalibrateTo" type="number" min="0" step="any" placeholder="the end" data-i18n-attr="placeholder:tuning.parameterTuningReplayTo"></label>
+                        <label class="editorField"><span data-i18n="tuning.stepS">Step (s)</span><input id="replayCalibrateStep" type="number" min="0" step="any" value="30"></label>
                     </div>
-                    <div class="liveTwinActions"><button id="replayCalibrateRun" type="button">Calibrate</button><button id="replayCalibrateApply" type="button" class="doneButton" hidden>Apply calibrated values</button></div>
+                    <div class="liveTwinActions"><button id="replayCalibrateRun" type="button" data-i18n="tuning.replayCalibrateRun">Calibrate</button><button id="replayCalibrateApply" type="button" class="doneButton" hidden data-i18n="tuning.replayCalibrateApply">Apply calibrated values</button></div>
                     <div id="replayCalibrateStatus" class="equationDiagnostics" role="status"></div>
                     <div id="replayCalibrateRows" class="parameterTuningBestValues"></div>
                 </div>
                 <div class="liveTwin">
-                    <h3>As a live twin</h3>
-                    <p class="builderHint">To keep the model in step with this log as it arrives, with a forecast and a warning when the real system drifts, open the live twin: it has a window of its own, with this log one click away.</p>
-                    <div class="liveTwinActions"><button id="replayLiveTwin" type="button">Open the live twin</button></div>
+                    <h3 data-i18n="tuning.asALiveTwin">As a live twin</h3>
+                    <p class="builderHint" data-i18n="tuning.toKeepTheModel">To keep the model in step with this log as it arrives, with a forecast and a warning when the real system drifts, open the live twin: it has a window of its own, with this log one click away.</p>
+                    <div class="liveTwinActions"><button id="replayLiveTwin" type="button" data-i18n="tuning.replayLiveTwin">Open the live twin</button></div>
                 </div>
             </section>
             <section id="parameterTuningParametersSection" hidden>
-                <h3>Parameters to tune</h3>
-                <p class="builderHint">Tick Tune on each parameter the search may change, and give the range it may search within. The value it has now is where the search starts.</p>
+                <h3 data-i18n="tuning.parametersToTune">Parameters to tune</h3>
+                <p class="builderHint" data-i18n="tuning.tickTuneOnEach">Tick Tune on each parameter the search may change, and give the range it may search within. The value it has now is where the search starts.</p>
                 <div id="parameterTuningParameterRows"></div>
                 <div id="parameterTuningTuneHint" class="equationDiagnostics" role="status"></div>
-                <label class="editorField"><span>Optimizer</span><select id="parameterTuningBackend"></select></label>
+                <label class="editorField"><span data-i18n="tuning.optimizer">Optimizer</span><select id="parameterTuningBackend"></select></label>
                 <div class="liveTwinFields">
-                    <label class="editorField"><span>Simulations (at most)</span><input id="parameterTuningMaxSimulations" type="number" min="1" step="1" value="200"></label>
-                    <label class="editorField"><span>Time limit (minutes)</span><input id="parameterTuningMaxMinutes" type="number" min="0" step="any" placeholder="No limit" aria-label="Time limit (minutes, optional)"></label>
+                    <label class="editorField"><span data-i18n="tuning.simulationsAtMost">Simulations (at most)</span><input id="parameterTuningMaxSimulations" type="number" min="1" step="1" value="200"></label>
+                    <label class="editorField"><span data-i18n="tuning.timeLimitMinutes">Time limit (minutes)</span><input id="parameterTuningMaxMinutes" type="number" min="0" step="any" placeholder="No limit" aria-label="Time limit (minutes, optional)" data-i18n-attr="placeholder:tuning.parameterTuningMaxMinutes;aria-label:tuning.parameterTuningMaxMinutesLabel"></label>
                 </div>
             </section>
             <section id="parameterTuningProgressSection" hidden>
-                <h3 id="parameterTuningProgressTitle">Fitting…</h3>
+                <h3 id="parameterTuningProgressTitle" data-i18n="tuning.parameterTuningProgressTitle">Fitting…</h3>
                 <p id="parameterTuningEstimate" class="builderHint"></p>
-                <div id="parameterTuningConvergencePlot" class="parameterTuningConvergencePlot" role="img" aria-label="Loss of each simulation, and the best so far" hidden></div>
-                <label class="parameterTuningLogToggle" id="parameterTuningLogField" hidden><input id="parameterTuningLogScale" type="checkbox"><span>Log scale</span></label>
+                <div id="parameterTuningConvergencePlot" class="parameterTuningConvergencePlot" role="img" aria-label="Loss of each simulation, and the best so far" hidden data-i18n-attr="aria-label:tuning.parameterTuningConvergencePlot"></div>
+                <label class="parameterTuningLogToggle" id="parameterTuningLogField" hidden><input id="parameterTuningLogScale" type="checkbox"><span data-i18n="tuning.logScale">Log scale</span></label>
                 <dl id="parameterTuningStats" class="parameterTuningStats" hidden>
-                    <div><dt>Simulations</dt><dd id="parameterTuningStatSimulations">0</dd></div>
-                    <div><dt>Elapsed</dt><dd id="parameterTuningStatElapsed">—</dd></div>
-                    <div><dt>Rate</dt><dd id="parameterTuningStatRate">—</dd></div>
-                    <div><dt>Best</dt><dd id="parameterTuningStatBest">—</dd></div>
-                    <div><dt>Started at</dt><dd id="parameterTuningStatStart">—</dd></div>
-                    <div><dt>Lower by</dt><dd id="parameterTuningStatImprovement">—</dd></div>
+                    <div><dt data-i18n="tuning.simulations">Simulations</dt><dd id="parameterTuningStatSimulations">0</dd></div>
+                    <div><dt data-i18n="tuning.elapsed">Elapsed</dt><dd id="parameterTuningStatElapsed">—</dd></div>
+                    <div><dt data-i18n="tuning.rate">Rate</dt><dd id="parameterTuningStatRate">—</dd></div>
+                    <div><dt data-i18n="tuning.best">Best</dt><dd id="parameterTuningStatBest">—</dd></div>
+                    <div><dt data-i18n="tuning.startedAt">Started at</dt><dd id="parameterTuningStatStart">—</dd></div>
+                    <div><dt data-i18n="tuning.lowerBy">Lower by</dt><dd id="parameterTuningStatImprovement">—</dd></div>
                 </dl>
                 <progress id="parameterTuningProgressBar" max="1" value="0" hidden></progress>
                 <div id="parameterTuningBestValues" class="parameterTuningBestValues"></div>
                 <div id="parameterTuningWarnings" class="parameterTuningWarnings" role="status"></div>
                 <div id="parameterTuningProgress" class="equationDiagnostics" role="status"></div>
                 <div id="parameterTuningRunActions" class="parameterTuningRunActions" hidden>
-                    <button id="stopParameterTuning" type="button" title="End the search now and use the best values found so far">Stop and use best so far</button>
-                    <button id="applyBestParameterTuning" type="button" title="End the search now and apply the best values found so far to the model">Apply best so far</button>
+                    <button id="stopParameterTuning" type="button" title="End the search now and use the best values found so far" data-i18n="tuning.stopParameterTuning" data-i18n-attr="title:tuning.stopParameterTuningTitle">Stop and use best so far</button>
+                    <button id="applyBestParameterTuning" type="button" title="End the search now and apply the best values found so far to the model" data-i18n="tuning.applyBestParameterTuning" data-i18n-attr="title:tuning.applyBestParameterTuningTitle">Apply best so far</button>
                 </div>
             </section>
             <section id="parameterTuningReviewSection" hidden>
-                <h3>Review fitted values</h3>
+                <h3 data-i18n="tuning.reviewFittedValues">Review fitted values</h3>
                 <div id="parameterTuningReviewStatus" class="equationDiagnostics" role="status"></div>
                 <div id="parameterTuningReviewRows"></div>
                 <div id="parameterTuningComparisonStatus" class="equationDiagnostics" role="status"></div>
-                <div id="parameterTuningComparisonPlot" class="parameterTuningComparisonPlot" role="img" aria-label="Measured versus simulated signals with the fitted parameters, and residuals" hidden></div>
+                <div id="parameterTuningComparisonPlot" class="parameterTuningComparisonPlot" role="img" aria-label="Measured versus simulated signals with the fitted parameters, and residuals" hidden data-i18n-attr="aria-label:tuning.parameterTuningComparisonPlot"></div>
             </section>
             <footer>
-                <button id="cancelParameterTuning" type="button">Cancel</button>
-                <button id="runParameterTuning" type="button" disabled hidden>Run fit</button>
-                <button id="runParameterTuningReplay" type="button" disabled hidden>Replay</button>
-                <button id="commitParameterTuning" class="doneButton" type="button" disabled hidden>Apply fitted values</button>
+                <button id="cancelParameterTuning" type="button" data-i18n="common.cancel">Cancel</button>
+                <button id="runParameterTuning" type="button" disabled hidden data-i18n="tuning.runParameterTuning">Run fit</button>
+                <button id="runParameterTuningReplay" type="button" disabled hidden data-i18n="tuning.runParameterTuningReplay">Replay</button>
+                <button id="commitParameterTuning" class="doneButton" type="button" disabled hidden data-i18n="tuning.commitParameterTuning">Apply fitted values</button>
             </footer>
         </div>
 

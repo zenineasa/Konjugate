@@ -4,6 +4,8 @@
 // warnings and the convergence plot, all worked out from the progress events the engine sends (one per simulation; see
 // FittingProgressEvent in protocol/engineProtocol.proto). Pure functions, so they are checked without a window.
 
+import { t } from '../i18n.mjs';
+
 export const noImprovementWindow = 50;
 
 // "850 ms", "12.4 s", "2 min 40 s", "1 h 05 min": as short as is still readable at that size.
@@ -52,14 +54,15 @@ export function limitOutcomeText(report, constraints = [], unitOf = () => '') {
             const { tolerance, decimals } = limitTolerance(outcome.limit);
             const unit = unitOf(index) ? ` ${unitOf(index)}` : '';
             const excess = outcome.atMost ? outcome.reached - outcome.limit : outcome.limit - outcome.reached;
-            const reached = Number.isFinite(outcome.reached) ? `${outcome.reached.toFixed(decimals)}${unit}` : 'not finite';
-            const verdict = Number.isFinite(excess) && excess <= tolerance ? 'holds' : `does not hold, ${outcome.atMost ? 'over' : 'under'} by ${Number.isFinite(excess) ? `${excess.toFixed(decimals)}${unit}` : 'an amount that is not finite'}`;
-            return ` Limit${limits.length > 1 ? ` ${index + 1}` : ''}: stays ${outcome.atMost ? 'at most' : 'at least'} ${formatLoss(outcome.limit)}${unit} (±${tolerance.toFixed(decimals)}): ${verdict}, at ${reached}.`;
+            const reached = Number.isFinite(outcome.reached) ? `${outcome.reached.toFixed(decimals)}${unit}` : t('tuning.notFinite');
+            const verdict = Number.isFinite(excess) && excess <= tolerance ? t('tuning.limitOutcome.holds')
+                : t('tuning.limitOutcome.doesNotHold', { side: outcome.atMost ? 'over' : 'under', by: Number.isFinite(excess) ? `${excess.toFixed(decimals)}${unit}` : t('tuning.limitOutcome.notFiniteAmount') });
+            return ` ${t('tuning.limitOutcome.line', { number: limits.length > 1 ? String(index + 1) : 'only', bound: outcome.atMost ? 'atMost' : 'atLeast', limit: `${formatLoss(outcome.limit)}${unit}`, tolerance: tolerance.toFixed(decimals), verdict, reached })}`;
         }).join('');
     }
     const violation = report?.finalViolation ?? 0;
-    if (!(violation > 0)) return constraints.length === 1 ? ' The limit holds.' : ' All limits hold.';
-    return ` Not every limit holds: the best values pass one by up to ${formatShare(violation)}.`;
+    if (!(violation > 0)) return ` ${t('tuning.limitOutcome.allHold', { count: constraints.length })}`;
+    return ` ${t('tuning.limitOutcome.notAll', { share: formatShare(violation) })}`;
 }
 
 // The cost of one simulation is how long the starting values took, which the engine reports as the first event. `limits` are what the
@@ -68,18 +71,15 @@ export function estimateText(events, { simulations = null, seconds = null } = {}
     const first = events[0];
     if (!first?.baseline) return '';
     const each = first.elapsedSeconds;
-    let text = `One simulation takes ${formatDuration(each)}`;
+    const one = formatDuration(each);
     if (simulations > 0) {
         const total = each * simulations;
-        text += seconds > 0 && seconds < total
-            ? `, so ${simulations} simulations would take ${formatDuration(total)}; your ${formatDuration(seconds)} limit ends it first.`
-            : `, so up to ${simulations} simulations is about ${formatDuration(total)}.`;
-    } else if (seconds > 0) {
-        text += `, so about ${Math.max(1, Math.round(seconds / Math.max(each, 1e-9)))} simulations fit in your ${formatDuration(seconds)} limit.`;
-    } else {
-        text += '.';
+        return seconds > 0 && seconds < total
+            ? t('tuning.estimate.timeLimitFirst', { one, count: simulations, total: formatDuration(total), limit: formatDuration(seconds) })
+            : t('tuning.estimate.upTo', { one, count: simulations, total: formatDuration(total) });
     }
-    return text;
+    if (seconds > 0) return t('tuning.estimate.fitIn', { one, count: Math.max(1, Math.round(seconds / Math.max(each, 1e-9))), limit: formatDuration(seconds) });
+    return t('tuning.estimate.one', { one });
 }
 
 // Everything the numbers beside the plot need.
@@ -125,13 +125,13 @@ export function tuningWarnings(summary) {
     if (!summary) return [];
     const warnings = [];
     if (summary.failedTrials > 0) {
-        warnings.push(`${summary.failedTrials} simulation${summary.failedTrials === 1 ? '' : 's'} failed: the model was unstable or errored with those values. They count as the worst result and the search goes on.`);
+        warnings.push(t('tuning.warning.failed', { count: summary.failedTrials }));
     }
     if (summary.bestViolation > 0) {
-        warnings.push(`The best so far still breaks a limit by ${formatShare(summary.bestViolation)}. Breaking one is penalised, so the search is working to bring it back inside.`);
+        warnings.push(t('tuning.warning.breaksLimit', { share: formatShare(summary.bestViolation) }));
     }
     if (summary.sinceImprovement >= noImprovementWindow) {
-        warnings.push(`No improvement in the last ${summary.sinceImprovement} simulations. It may have found the best it can: you can stop and use the best so far.`);
+        warnings.push(t('tuning.warning.noImprovement', { count: summary.sinceImprovement }));
     }
     return warnings;
 }

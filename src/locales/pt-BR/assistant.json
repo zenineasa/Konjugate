@@ -24,7 +24,7 @@
     "assistant.assistantHistoryView": "Histórico de conversas",
     "assistant.assistantModel": "Modelo a que o assistente pergunta",
     "assistant.assistantModelChoice": "Modelo",
-    "assistant.assistantPanelTitle": "Descreva uma alteração no modelo",
+    "assistant.assistantPanelTitle": "Descreva uma alteração",
     "assistant.assistantPlanMeters": "Os limites do seu plano",
     "assistant.assistantProgressQuiet": "Nada chegou do modelo ainda.",
     "assistant.assistantPrompt": "Adicione um contorno ambiente a 293.15 K e ligue-o à bateria com uma condutância de 10 W/K.",

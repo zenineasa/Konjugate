@@ -1,13 +1,13 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
-
-import { t } from '../i18n.mjs';
 // "Optimise towards a goal" (docs/proposals/tutorials.md), starting from the Tank Calibration example: Parameter tuning searching for the
 // parameter values that maximise a number from the run (the water's final temperature) instead of matching data, then the same search
 // held to a limit (the water may never pass 340 K). Left alone, the search would drive both parameters to their lower bounds, since a
 // smaller thermal mass warms faster and a smaller loss coefficient leaks less heat; but the example's guessed values already take the
 // water to about 355 K, past the limit, so the search raises both (a larger heat capacity, a larger heat loss) until the hottest the water
 // gets is the limit, and ends inside it: with this example and these settings, 362,649 J/K and 14.93 W/K, the water at 339.97 K.
+
+import { t } from '../i18n.mjs';
 
 export const optimiseObjectiveValues = Object.freeze({
     state: 'Water tank · Water temperature',

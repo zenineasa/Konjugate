@@ -1,4 +1,5 @@
 {
+    "tutorials.equationsThatDoMore.value.celsius": "The name the tutorial asks the person to give the new state in degrees Celsius. Keep (°C).",
     "tutorials.firstModel.value.block": "The name the first tutorial asks the person to type for the node it warms. Keep its first letter B: the relationship's card shortens it to B (temperature_B). The check also takes the English name.",
     "tutorials.firstModel.value.heater": "The name the first tutorial asks the person to type for the hot node. Keep its first letter H: the relationship's card shortens it to H, which the equation the tutorial asks for (temperature_H) uses. The check also takes the English name.",
     "tutorials.firstModel.value.heaterInSentence": "The same heater inside a sentence (\"Define the heater\"): lower case in English, as a noun is written in your language.",
@@ -7,6 +8,10 @@
     "tutorials.left": "\"Tutorials\" is the menu the tutorials are in.",
     "tutorials.optimiseObjective.addLimit.text": "\"max\" is a summary button's short name, kept as it is in every language.",
     "tutorials.optimiseObjective.writeObjective.text": "\"final\" is a summary button's short name, kept as it is in every language; {state} is the name the objective editor gives the state.",
+    "tutorials.organiseModel.value.subsystem": "The name the tutorial asks the person to give the subsystem the three bodies are folded into. The check also takes the English name.",
+    "tutorials.reuseComponent.value.link": "The name of the relationship between the two copies, when the tutorial's skip makes it.",
+    "tutorials.reuseComponent.value.port": "The name the tutorial asks the person to give the component's port. The check also takes the English name.",
+    "tutorials.reuseComponent.value.subsystem": "The name the tutorial asks the person to give the subsystem made of the two bodies; its second copy is shown as this name followed by 2. The check also takes the English name.",
     "tutorials.start.example": "{example} is the example's name as the Examples dialog shows it, which is not translated.",
     "tutorials.start.model": "{model} is the name of a model beside the examples, which is not translated."
 }

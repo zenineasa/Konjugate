@@ -572,7 +572,7 @@ test('the FMUs a tutorial puts in the library are shipped beside the examples, w
 
 // docs/proposals/i18n.md, stage 4: a tutorial's words are catalog messages, looked up when shown, so a step reads in the person's language.
 // The tutorials whose words are in the catalog so far (stage 4 moves them in parts).
-const inTheCatalog = ['firstModel', 'calibrateTank', 'optimiseObjective'];
+const inTheCatalog = ['firstModel', 'calibrateTank', 'optimiseObjective', 'buildFromComponents', 'organiseModel', 'reuseComponent', 'equationsThatDoMore'];
 const shownFields = ['title', 'text', 'nextLabel', 'fillLabel', 'desktopText', 'webText'];
 
 test('a tutorial in the catalog says every word through it, looked up when shown', () => {
@@ -624,4 +624,17 @@ test('in German, the first tutorial asks for German names and takes the German o
     assert.equal(step('addEdge').target(labels), '#heaterLabel', 'A node named in English is found by that name.');
     assert.equal(step('secondNode').target(ui({ nodeEditorFor: 'Heater' })), '#addButton', 'The heater\'s card open, under its English name, is not the second node\'s.');
     assert.equal(step('plotBlock').done({ ui: ui({ plotsSeen: ['Block'] }) }), true);
+});
+
+test('in German, the reuse tutorial asks for German names and takes the German or the English', async (context) => {
+    context.after(() => useLanguage('en'));
+    await useLanguage('de', { unreviewed: true });
+    const reuse = tutorialById('reuseComponent');
+    const stepOf = (id) => reuse.steps.find((candidate) => candidate.id === id);
+    assert.match(stepOf('fold').text, /nennen Sie es „Paar“/);
+    assert.deepEqual(stepOf('openCard').names, ['Paar', 'Pair']);
+    for (const name of ['Paar', 'Pair']) assert.equal(stepOf('openCard').done({ document: {}, ui: ui({ subsystemCardFor: name }) }), true, `the subsystem's card is found as ${name}`);
+    const withPort = (name) => ({ nodes: [], edges: [], subsystems: [{ id: 's1', name: 'Paar', definitionId: 'd1', parentSubsystemId: null }], subsystemDefinitions: [{ id: 'd1', document: { component: { ports: [{ name }] } } }] });
+    for (const name of ['Auslass', 'Outlet']) assert.equal(stepOf('port').done({ document: withPort(name), ui: ui() }), true, `the port is taken named ${name}`);
+    assert.equal(stepOf('port').done({ document: withPort('Eingang'), ui: ui() }), false, 'Another name is not the one asked for.');
 });

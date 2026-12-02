@@ -19114,6 +19114,9 @@ async function moveTourNodeApart(node) {
         moveTourNode(node, new THREE.Vector3(pixelsPerUnit > 4 ? Math.min(pixels / pixelsPerUnit, 10) : 2, 0, 0));
     }
 }
+// Whether `name` is what a tutorial step's `field` names: a name it asks the person to type comes with the names it takes
+// (`names` for `name`, `subsystemNames` for `subsystem`: in their language or in English, src/tutorials/steps.mjs's acceptedNames).
+const stepNamed = (step, field) => (name) => (step[field === 'name' ? 'names' : `${field}Names`] ?? [step[field]]).includes(name);
 // The name a first-model node asked for has on the canvas: the English one, if that is what was typed, else the person's language's.
 const tourNodeNamed = (asked) => firstModelNames(asked).findLast((name) => model.nodes.some((node) => !node.deleted && node.title === name)) ?? asked.name;
 // A node's object by its name, as the canvas shows it.
@@ -20224,18 +20227,18 @@ const tour = createTour({
             await waitUntil(() => model.subsystems.some((subsystem) => !subsystem.deleted), 3000);
         },
         enterSubsystem: async (step) => {
-            const subsystem = model.subsystems.find((candidate) => !candidate.deleted && candidate.name === step.name);
+            const subsystem = model.subsystems.find((candidate) => !candidate.deleted && stepNamed(step, 'name')(candidate.name));
             if (subsystem) enterSubsystem(subsystem.id);
         },
         leaveSubsystem: async () => { if (activeSubsystemId !== null) enterSubsystem(null); },
         // The components tutorial's steps, each through the card's own controls.
         openSubsystemCard: async (step) => {
-            const subsystem = model.subsystems.find((candidate) => !candidate.deleted && candidate.name === step.name && candidate.parentSubsystemId == null);
+            const subsystem = model.subsystems.find((candidate) => !candidate.deleted && stepNamed(step, 'name')(candidate.name) && candidate.parentSubsystemId == null);
             if (activeSubsystemId !== null) enterSubsystem(null);
             if (subsystem) { selectSubsystem(subsystem.id); openSubsystemEditor(subsystem.id); }
         },
         declarePort: async (step) => {
-            const subsystem = model.subsystems.find((candidate) => !candidate.deleted && candidate.name === step.subsystem && candidate.parentSubsystemId == null);
+            const subsystem = model.subsystems.find((candidate) => !candidate.deleted && stepNamed(step, 'subsystem')(candidate.name) && candidate.parentSubsystemId == null);
             if (!subsystem) return;
             selectSubsystem(subsystem.id);
             openSubsystemEditor(subsystem.id);
@@ -20245,14 +20248,14 @@ const tour = createTour({
             applyDocumentChange((document) => declarePort(document, subsystem.id, { stateId: state.id, name: step.name }), 'Port named');
         },
         exposeParameter: async (step) => {
-            const subsystem = model.subsystems.find((candidate) => !candidate.deleted && candidate.name === step.subsystem && candidate.parentSubsystemId == null);
+            const subsystem = model.subsystems.find((candidate) => !candidate.deleted && stepNamed(step, 'subsystem')(candidate.name) && candidate.parentSubsystemId == null);
             if (!subsystem) return;
             const choice = exposableParameters(serializeProjectDocument(), subsystem.id).find((item) => item.label.includes(`(${step.symbol})`));
             if (choice) applyDocumentChange((document) => exposeParameter(document, subsystem.id, typeof choice.target === 'number' ? choice.target : { ...choice.target, newId: allocateModelEntityId() }), t('cards.subsystem.undo.parameterExposed'));
             openSubsystemEditor(subsystem.id);
         },
         placeAnotherInstance: async (step) => {
-            const subsystem = model.subsystems.find((candidate) => !candidate.deleted && candidate.name === step.subsystem && candidate.parentSubsystemId == null);
+            const subsystem = model.subsystems.find((candidate) => !candidate.deleted && stepNamed(step, 'subsystem')(candidate.name) && candidate.parentSubsystemId == null);
             if (!subsystem) return;
             selectSubsystem(subsystem.id);
             openSubsystemEditor(subsystem.id);
@@ -20293,7 +20296,7 @@ const tour = createTour({
             }, `${step.name} connects the two`);
         },
         placeFromLibrary: async (step) => {
-            const template = (await window.componentLibrary.list()).find((item) => item.source === 'user' && item.kind === 'component' && item.name === step.subsystem);
+            const template = (await window.componentLibrary.list()).find((item) => item.source === 'user' && item.kind === 'component' && stepNamed(step, 'subsystem')(item.name));
             if (!template) return;
             if (!$('#componentPlaceDialog').open) applyComponentLibraryTemplate(template);
             await waitUntil(() => $('#componentPlaceDialog').open, 3000);
@@ -20305,7 +20308,7 @@ const tour = createTour({
             await waitUntil(() => !simulationRunning, 60000);
             if (activeResult) await closeResultPlayback({ confirm: false });
             if (activeSubsystemId !== null) enterSubsystem(null);
-            const subsystem = model.subsystems.find((candidate) => !candidate.deleted && candidate.name === step.subsystem && candidate.parentSubsystemId == null);
+            const subsystem = model.subsystems.find((candidate) => !candidate.deleted && stepNamed(step, 'subsystem')(candidate.name) && candidate.parentSubsystemId == null);
             if (!subsystem) return;
             selectSubsystem(subsystem.id);
             if (!$('#templateDialog').open) {
@@ -20313,7 +20316,7 @@ const tour = createTour({
                 await waitUntil(() => $('#templateDialog').open, 3000);
             }
             $('#templateSubmit').click();
-            await waitUntil(() => tutorialLibraryComponents.has(step.subsystem) || !$('#templateDialog').open, 8000);
+            await waitUntil(() => [...tutorialLibraryComponents].some(stepNamed(step, 'subsystem')) || !$('#templateDialog').open, 8000);
         },
         closeResults: async () => {
             document.querySelectorAll('.contextCard.editorCard:not(.hidden) > header [data-close-card]').forEach((button) => button.click());

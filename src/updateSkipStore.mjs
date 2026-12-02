@@ -11,7 +11,7 @@ export const updateSkipStoreVersion = 1;
 // check knows lives in memory only. A missing, unreadable or malformed file simply means "nothing
 // skipped" -- losing it costs the person one badge, never a failure.
 export function createUpdateSkipStore({ directory, uuidFactory = randomUUID } = {}) {
-    if (!directory) throw new Error('The update skip store requires a directory.');
+    if (!directory) throw new Error('The update skip store requires a directory.'); // i18n-ignore: a store made without its folder: a bug
     const path = join(directory, 'updateSkipped.json');
 
     return {
@@ -27,7 +27,7 @@ export function createUpdateSkipStore({ directory, uuidFactory = randomUUID } = 
 
         // A version string, or null to clear. Written atomically, like the other stores here.
         async set(version) {
-            if (version !== null && (typeof version !== 'string' || version === '')) throw new Error('A skipped version must be a non-empty string, or null to clear it.');
+            if (version !== null && (typeof version !== 'string' || version === '')) throw new Error('A skipped version must be a non-empty string, or null to clear it.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
             await mkdir(directory, { recursive: true });
             const temporaryPath = `${path}.${uuidFactory()}.tmp`;
             await writeFile(temporaryPath, JSON.stringify({ version: updateSkipStoreVersion, skippedVersion: version }), { mode: 0o600 });

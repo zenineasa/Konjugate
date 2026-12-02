@@ -193,7 +193,7 @@ export function makeOwnershipMine(block, defaults) {
 // A license in words, for a file header or an FMU's modelDescription: its SPDX id, "All rights reserved", or the custom text or address.
 export function licenseText(license) {
     if (!license?.id) return '';
-    if (license.id === 'all-rights-reserved') return 'All rights reserved';
+    if (license.id === 'all-rights-reserved') return 'All rights reserved'; // i18n-ignore: written into file headers and FMU descriptions, which stay English
     if (license.id === 'custom') return license.text ?? license.url ?? 'Custom license';
     return license.id;
 }

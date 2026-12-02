@@ -1641,7 +1641,7 @@ const writtenComparisons = { Less: '<', LessEqual: '\\le ', Greater: '>', Greate
 const left = (text) => `\\left(${text}\\right)`;
 
 function numberText(value) {
-    if (!Number.isFinite(value)) throw new Error(`${value} cannot be written as LaTeX.`);
+    if (!Number.isFinite(value)) throw new Error(`${value} cannot be written as LaTeX.`); // i18n-ignore: an internal check: a bug if a person ever meets it
     if (Object.is(value, -0)) return '-0';
     const magnitude = Math.abs(value);
     let text = String(magnitude);
@@ -1654,7 +1654,7 @@ function numberText(value) {
 
 // How a name is written: one letter bare, anything longer as \mathrm{…}.
 export function nameLatex(name) {
-    if (!/^[A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9]+)*$/.test(name)) throw new Error(`${name} cannot be written as a name.`);
+    if (!/^[A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9]+)*$/.test(name)) throw new Error(`${name} cannot be written as a name.`); // i18n-ignore: an internal check: a bug if a person ever meets it
     return name.length === 1 ? name : `\\mathrm{${name}}`;
 }
 
@@ -1665,7 +1665,7 @@ const negativeNumber = (expression) => typeof expression === 'number' && (expres
 export function writeLatex(expression, spell = nameLatex) {
     if (typeof expression === 'number') return numberText(expression);
     if (typeof expression === 'string') return expression === 'True' ? '\\text{otherwise}' : spell(expression);
-    if (!Array.isArray(expression) || typeof expression[0] !== 'string') throw new Error('An expression is a number, a name or an operation.');
+    if (!Array.isArray(expression) || typeof expression[0] !== 'string') throw new Error('An expression is a number, a name or an operation.'); // i18n-ignore: an internal check: a bug if a person ever meets it
     const [operator, ...operands] = expression;
     const write = (operand) => writeLatex(operand, spell);
     const subtrahend = (operand) => {
@@ -1712,7 +1712,7 @@ export function writeLatex(expression, spell = nameLatex) {
         for (let index = 0; index < operands.length; index += 2) rows.push(`${write(operands[index + 1])}&${write(operands[index])}`);
         return `\\begin{cases}${rows.join('\\\\')}\\end{cases}`;
     }
-    default: throw new Error(`The operation ${operator} cannot be written as LaTeX.`);
+    default: throw new Error(`The operation ${operator} cannot be written as LaTeX.`); // i18n-ignore: an internal check: a bug if a person ever meets it
     }
 }
 

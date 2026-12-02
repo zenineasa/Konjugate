@@ -905,8 +905,8 @@ function hideCursor() {
     cursorTime = null;
     $('#trendCursor').hidden = true;
     $('#trendColumn').classList.remove('pointing');
-    for (const tile of twin?.tiles ?? []) if (tile.element) $('.value', tile.element).textContent = $('.value', tile.element).dataset.latest ?? '—';
-    for (const input of twin?.inputs ?? []) if (input.element) $('.latest', input.element).textContent = $('.latest', input.element).dataset.latest ?? '—';
+    for (const tile of twin?.tiles ?? []) if (tile.element) $('.value', tile.element).textContent = $('.value', tile.element).dataset.latest ?? '—'; // i18n-ignore: a reading or a dash, no words
+    for (const input of twin?.inputs ?? []) if (input.element) $('.latest', input.element).textContent = $('.latest', input.element).dataset.latest ?? '—'; // i18n-ignore: a reading or a dash, no words
 }
 
 // ---- Inputs and what the twin infers ---------------------------------------------------------------------------------------------
@@ -939,7 +939,7 @@ function drawInputs(cycle, time = visibleTime(cycle)) {
         const readings = withOlder(input.signal, input.readings, time).filter(([at]) => at <= cycle.now + 1e-9).map(([at, value]) => [at, shownAs.at(value)]);
         const unit = shownAs.unit ? ` ${shownAs.unit}` : '';
         $('.latest', input.element).dataset.latest = readings.length ? `${shown(readings.at(-1)[1])}${unit}` : t('twin.room.nothingReceived');
-        if (!cursorTime) $('.latest', input.element).textContent = $('.latest', input.element).dataset.latest;
+        if (!cursorTime) $('.latest', input.element).textContent = $('.latest', input.element).dataset.latest; // i18n-ignore: a reading, no words
         input.drawn = { readings, unit };
         // What was tried in the sandbox (while following now): the value it started from, each change and when, held to where it has run.
         const sandbox = twin.view === null ? twin.sandbox : null;

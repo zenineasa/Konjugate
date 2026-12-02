@@ -63,7 +63,7 @@ export function withTutorialCompleted(state, id) {
 // and the last version whose "What's new" was shown. It stays on this computer and identifies no one. Updates are applied one after another, so two changes made close together cannot
 // overwrite each other.
 export function createWelcomeStateStore({ directory, uuidFactory = randomUUID } = {}) {
-    if (!directory) throw new Error('The Welcome state store requires a directory.');
+    if (!directory) throw new Error('The Welcome state store requires a directory.'); // i18n-ignore: a store made without its folder: a bug
     const path = join(directory, 'welcomeState.json');
     let queue = Promise.resolve();
 

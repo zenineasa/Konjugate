@@ -390,7 +390,7 @@ export class ConnectionsPanel {
         const groups = ['Try', 'JSON', 'Protobuf', 'gRPC'];
         const sections = [
             ...examples.map((example) => ({ ...example, group: example.id === 'rig' ? 'Try' : ['python', 'javascript', 'curl'].includes(example.id) ? 'JSON' : example.id === 'protobuf' ? 'Protobuf' : 'gRPC' })),
-            { id: 'proto', title: 'pushReadings.proto', code: this.#proto || t('settings.push.protoUnread'), group: 'Protobuf' }
+            { id: 'proto', title: 'pushReadings.proto', code: this.#proto || t('settings.push.protoUnread'), group: 'Protobuf' } // i18n-ignore: a file's name and a format's name
         ].map((section, index) => ({ section, index }))
             .sort((a, b) => groups.indexOf(a.section.group) - groups.indexOf(b.section.group) || a.index - b.index)
             .map(({ section }) => section);

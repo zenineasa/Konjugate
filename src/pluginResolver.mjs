@@ -9,7 +9,7 @@ export { PluginResolutionError };
 
 function safeRelativePath(value, field) {
     if (typeof value !== 'string' || !value || value.startsWith('/') || value.includes('\\') || value.split('/').some((segment) => segment === '..' || segment === '.')) {
-        throw new PluginResolutionError(`Plugin ${field} must be a safe relative path.`, 'PLUGIN_MANIFEST_INVALID');
+        throw new PluginResolutionError(`Plugin ${field} must be a safe relative path.`, 'PLUGIN_MANIFEST_INVALID'); // i18n-ignore: for the plugin's author (docs/proposals/i18n.md: author-facing messages stay English)
     }
     return value;
 }
@@ -18,16 +18,16 @@ async function readJson(path, description) {
     try {
         return JSON.parse(await readFile(path, 'utf8'));
     } catch (error) {
-        throw new PluginResolutionError(`Could not read ${description}: ${error.message}`, 'PLUGIN_MANIFEST_INVALID');
+        throw new PluginResolutionError(`Could not read ${description}: ${error.message}`, 'PLUGIN_MANIFEST_INVALID'); // i18n-ignore: for the plugin's author (docs/proposals/i18n.md: author-facing messages stay English)
     }
 }
 
 async function resolvePluginSource(implementation, pluginDirectory, disabledPluginKeys, incompatiblePluginKeys = {}) {
-    if (!pluginDirectory) throw new PluginResolutionError('Plugin execution requires an installed plugin directory.', 'PLUGIN_DIRECTORY_MISSING');
+    if (!pluginDirectory) throw new PluginResolutionError('Plugin execution requires an installed plugin directory.', 'PLUGIN_DIRECTORY_MISSING'); // i18n-ignore: an internal check: a bug if a person ever meets it
     const pluginId = implementation.pluginId;
     const version = implementation.pluginVersion;
     if (typeof pluginId !== 'string' || typeof version !== 'string' || !pluginIdPattern.test(pluginId) || !pluginVersionPattern.test(version)) {
-        throw new PluginResolutionError('A plugin implementation requires pluginId and pluginVersion.', 'PLUGIN_REFERENCE_INVALID');
+        throw new PluginResolutionError('A plugin implementation requires pluginId and pluginVersion.', 'PLUGIN_REFERENCE_INVALID'); // i18n-ignore: for the plugin's author (docs/proposals/i18n.md: author-facing messages stay English)
     }
     if (disabledPluginKeys.includes(packageKey('plugin', pluginId, version))) {
         throw new PluginResolutionError(`Plugin ${pluginId} is disabled. Enable it from Extensions before running this model.`, 'PLUGIN_DISABLED');
@@ -39,11 +39,11 @@ async function resolvePluginSource(implementation, pluginDirectory, disabledPlug
     }
     const pluginRoot = resolve(pluginDirectory, 'plugins', pluginId, version);
     if (!pluginRoot.startsWith(`${resolve(pluginDirectory, 'plugins')}${sep}`)) {
-        throw new PluginResolutionError('The plugin reference path is unsafe.', 'PLUGIN_REFERENCE_INVALID');
+        throw new PluginResolutionError('The plugin reference path is unsafe.', 'PLUGIN_REFERENCE_INVALID'); // i18n-ignore: for the plugin's author (docs/proposals/i18n.md: author-facing messages stay English)
     }
     const manifest = await readJson(resolve(pluginRoot, 'plugin.json'), `plugin ${pluginId} manifest`);
     if (manifest.pluginId !== pluginId || manifest.version !== version || manifest.apiVersion !== 1) {
-        throw new PluginResolutionError('The installed plugin identity or API version does not match the model reference.', 'PLUGIN_REFERENCE_INVALID');
+        throw new PluginResolutionError('The installed plugin identity or API version does not match the model reference.', 'PLUGIN_REFERENCE_INVALID'); // i18n-ignore: for the plugin's author (docs/proposals/i18n.md: author-facing messages stay English)
     }
     const contribution = (manifest.contributes ?? []).find((item) => item.providerId === implementation.providerId);
     if (!contribution || !['cpp', 'python'].includes(contribution.runtime) || contribution.apiVersion !== 1) {
@@ -51,7 +51,7 @@ async function resolvePluginSource(implementation, pluginDirectory, disabledPlug
     }
     const entry = safeRelativePath(contribution.entry, 'entry');
     const sourcePath = resolve(pluginRoot, entry);
-    if (!sourcePath.startsWith(`${pluginRoot}${sep}`)) throw new PluginResolutionError('The plugin entry path is unsafe.', 'PLUGIN_MANIFEST_INVALID');
+    if (!sourcePath.startsWith(`${pluginRoot}${sep}`)) throw new PluginResolutionError('The plugin entry path is unsafe.', 'PLUGIN_MANIFEST_INVALID'); // i18n-ignore: for the plugin's author (docs/proposals/i18n.md: author-facing messages stay English)
     try {
         await access(sourcePath);
     } catch {

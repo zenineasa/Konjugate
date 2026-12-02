@@ -72,7 +72,7 @@ function pythonTemplate(inputKeys, outputKey, title) {
         ? inputKeys.map((key) => `                ScalarPort("${key}", "${key}", ""),`).join('\n')
         : '                # No bindings declared yet — add one below, then insert this template again.';
     const readLines = (inputKeys.length ? inputKeys : ['key']).map((key) => `        #   ${key} = inputs["${key}"]`).join('\n');
-    return `from konjugate import (
+    return /* i18n-ignore: generated code, which stays English */ `from konjugate import (
     EvaluationContext,
     InputView,
     OutputCollector,
@@ -145,7 +145,7 @@ function cppDoubleLiteral(value) {
  */
 export function replayProviderSource(columnName, pairs, title) {
     if (!Array.isArray(pairs) || pairs.length < 2) {
-        throw new Error(`replayProviderSource needs at least 2 recorded samples for "${columnName}", got ${pairs?.length ?? 0}.`);
+        throw new Error(`replayProviderSource needs at least 2 recorded samples for "${columnName}", got ${pairs?.length ?? 0}.`); // i18n-ignore: for the code calling it (misuse of an API), not for a person
     }
     const { name, className } = providerIdentity(title || columnName);
     const times = pairs.map((pair) => cppDoubleLiteral(pair.time)).join(', ');
@@ -210,7 +210,7 @@ export function olderNodeProviderSource(kind, inputs = [], outputs = [], title =
     const { id, name, className } = providerIdentity(title || 'Node');
     if (kind === 'python') {
         const ports = (keys) => keys.map((key) => `                ScalarPort("${key}", "${key}", ""),`).join('\n') || '                # None declared yet.';
-        return `from konjugate import NodeProvider, NodeProviderDescription, ScalarPort
+        return /* i18n-ignore: generated code, which stays English */ `from konjugate import NodeProvider, NodeProviderDescription, ScalarPort
 
 
 class ${className}(NodeProvider):
@@ -348,7 +348,7 @@ function relationshipTemplateV2(kind, inputKeys, outputKey, title) {
     if (kind === 'python') {
         const ports = inputKeys.map((key) => pythonPort(key, 'Input()'));
         const out = pythonPort(output, 'Output()');
-        return `from konjugate.v2 import Input, Output, Relationship
+        return /* i18n-ignore: generated code, which stays English */ `from konjugate.v2 import Input, Output, Relationship
 
 
 class ${className}(Relationship):
@@ -405,7 +405,7 @@ function nodeTemplateV2(kind, inputKeys, boundOutputKeys, title) {
     if (kind === 'python') {
         const ports = inputKeys.map((key) => pythonPort(key, 'Input()'));
         const outs = outputKeys.map((key) => pythonPort(key, 'Output()'));
-        return `from konjugate.v2 import Input, Node, Output
+        return /* i18n-ignore: generated code, which stays English */ `from konjugate.v2 import Input, Node, Output
 
 
 class ${className}(Node):
@@ -487,7 +487,7 @@ export function sampledControllerSource(kind, inputs = [], outputs = [], title =
     if (kind === 'python') {
         const ports = declaredInputs.map((key) => pythonPort(key, 'Input()'));
         const outs = declaredOutputs.map((key) => pythonPort(key, 'Output()'));
-        return `from konjugate.v2 import Clock, Input, Memory, Node, Output, Random
+        return /* i18n-ignore: generated code, which stays English */ `from konjugate.v2 import Clock, Input, Memory, Node, Output, Random
 
 
 class ${className}(Node):

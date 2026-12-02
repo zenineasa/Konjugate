@@ -34,7 +34,7 @@ let sources = {
 };
 
 export function setPythonProviderSources(replacement) {
-    if (pyodidePromise) throw new Error('Pyodide is already loaded: its sources can only be set before it is first used.');
+    if (pyodidePromise) throw new Error('Pyodide is already loaded: its sources can only be set before it is first used.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
     sources = { ...sources, ...replacement };
 }
 
@@ -102,7 +102,7 @@ export async function installPythonProviderBridge(Module) {
                 return bridge.created_json();
             }
             const bridge = bridgesByProcessKey.get(request.processKey);
-            if (!bridge) throw new Error(`No Python provider bridge for '${request.processKey}'.`);
+            if (!bridge) throw new Error(`No Python provider bridge for '${request.processKey}'.`); // i18n-ignore: an internal check: a bug if a person ever meets it
             const responseJson = bridge.dispatch_json(requestJson);
             if (request.kind === 'shutdown') {
                 bridgesByProcessKey.delete(request.processKey);

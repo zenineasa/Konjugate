@@ -43,14 +43,14 @@ const helpers = {
     },
     async readPackageJson(relativePath) {
         const target = resolve(root, relativePath);
-        if (isAbsolute(relativePath) || !target.startsWith(`${root}${sep}`) || !target.endsWith('.json')) throw new Error('An importer may read only JSON files inside its own package.');
+        if (isAbsolute(relativePath) || !target.startsWith(`${root}${sep}`) || !target.endsWith('.json')) throw new Error('An importer may read only JSON files inside its own package.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
         return JSON.parse(await readFile(target, 'utf8'));
     }
 };
 
 try {
     const module = await import(pathToFileURL(join(root, entry)).href);
-    if (typeof module.default !== 'function') throw new Error('An importer must export a default function.');
+    if (typeof module.default !== 'function') throw new Error('An importer must export a default function.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
     parentPort.postMessage({ ok: true, result: await module.default({ files, helpers, options }) });
 } catch (error) {
     parentPort.postMessage({ ok: false, message: error.message });

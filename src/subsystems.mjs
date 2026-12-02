@@ -16,12 +16,12 @@ export function hydrateSubsystems(document, registerId) {
     });
     subsystems.forEach((subsystem) => {
         if (subsystem.parentSubsystemId !== null && !subsystemIds.has(subsystem.parentSubsystemId)) {
-            throw new Error(`Subsystem “${subsystem.name}” references a missing parent subsystem.`);
+            throw new Error(`Subsystem “${subsystem.name}” references a missing parent subsystem.`); // i18n-ignore: the model passed validation before this: a bug if a person ever meets it
         }
     });
     document.nodes.forEach((node) => {
         if (node.subsystemId !== undefined && node.subsystemId !== null && !subsystemIds.has(node.subsystemId)) {
-            throw new Error(`Node “${node.name ?? node.id}” references a missing subsystem.`);
+            throw new Error(`Node “${node.name ?? node.id}” references a missing subsystem.`); // i18n-ignore: the model passed validation before this: a bug if a person ever meets it
         }
     });
     return subsystems;

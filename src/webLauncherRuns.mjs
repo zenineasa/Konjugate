@@ -21,7 +21,7 @@ const scheduleCommand = (change, checkpoint) => {
 // { forkTime, child } where child is the forked run's decoded result.
 export async function runScenarioFork({ host, document, contentText, config, scenario, interventions, baseline }) {
     const checkpoint = nearestCheckpoint(baseline.result.checkpoints, scenario.forkAt);
-    if (!checkpoint) throw new Error('The baseline kept no checkpoint to fork from.');
+    if (!checkpoint) throw new Error('The baseline kept no checkpoint to fork from.'); // i18n-ignore: an internal check: a bug if a person ever meets it
     const forkConfig = { ...config, targetTime: scenario.runTime, startCheckpoint: structuredClone(checkpoint) };
     if (host.canSendCommands) {
         // Held before its first step, so every change is in place when the first step is taken.

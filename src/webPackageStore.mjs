@@ -356,7 +356,7 @@ export function createPackageStore({ storage, appVersion, onAddonRemoved = null 
     async function resolveProvider(implementation) {
         const { pluginId, pluginVersion: pluginVersionOfReference, providerId } = implementation;
         if (typeof pluginId !== 'string' || typeof pluginVersionOfReference !== 'string' || !pluginIdPattern.test(pluginId) || !pluginVersionPattern.test(pluginVersionOfReference)) {
-            throw new PluginResolutionError('A plugin implementation requires pluginId and pluginVersion.', 'PLUGIN_REFERENCE_INVALID');
+            throw new PluginResolutionError('A plugin implementation requires pluginId and pluginVersion.', 'PLUGIN_REFERENCE_INVALID'); // i18n-ignore: for the plugin's author (docs/proposals/i18n.md: author-facing messages stay English)
         }
         const entry = (await list()).find((item) => item.packageType === 'plugin' && item.packageId === pluginId && item.version === pluginVersionOfReference);
         if (!entry) {

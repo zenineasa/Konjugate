@@ -24,7 +24,7 @@ export async function fetchMirrorIndex({ fetchImpl = fetch, base }) {
     if (response.status === 404) return { registry: { prefixes: {} }, mirror: {}, stale: false };
     if (!response.ok) throw new WebRegistryError(`Could not read the registry (HTTP ${response.status}).`, 'FETCH_FAILED');
     const data = await response.json();
-    if (data?.format !== 'konjugate-web-registry' || typeof data.prefixes !== 'object' || data.prefixes === null) throw new WebRegistryError('The registry is not in a format this version can read.', 'INVALID_REGISTRY_FORMAT');
+    if (data?.format !== 'konjugate-web-registry' || typeof data.prefixes !== 'object' || data.prefixes === null) throw new WebRegistryError('The registry is not in a format this version can read.', 'INVALID_REGISTRY_FORMAT'); // i18n-ignore: the registry's own format check: a broken registry, not something a person can act on
     return { registry: { prefixes: data.prefixes }, mirror: data.mirror ?? {}, stale: false };
 }
 
@@ -35,7 +35,7 @@ export async function fetchMirroredPackages(prefix, index, { fetchImpl = fetch, 
     if (!mirrored?.length) throw new WebRegistryError('This package is not available from the web edition\'s registry yet. Install it from a file instead.', 'NOT_MIRRORED');
     const results = [];
     for (const declared of mirrored) {
-        if (/(^|\/)\.\.(\/|$)|^\/|:/.test(declared.file)) throw new WebRegistryError('The registry names a file outside itself.', 'INVALID_REGISTRY_FORMAT');
+        if (/(^|\/)\.\.(\/|$)|^\/|:/.test(declared.file)) throw new WebRegistryError('The registry names a file outside itself.', 'INVALID_REGISTRY_FORMAT'); // i18n-ignore: the registry's own format check: a broken registry, not something a person can act on
         const response = await fetchImpl(new URL(declared.file, base));
         if (!response.ok) throw new WebRegistryError(`Could not download ${declared.packageId} (HTTP ${response.status}).`, 'DOWNLOAD_FAILED');
         const bytes = new Uint8Array(await response.arrayBuffer());

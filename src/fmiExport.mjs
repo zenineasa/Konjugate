@@ -47,7 +47,7 @@ function scalarVariablesXml(variables) {
 export const fmiVersions = ['2.0', '3.0'];
 
 function checkedFmiVersion(fmiVersion) {
-    if (!fmiVersions.includes(fmiVersion)) throw new Error(`Konjugate exports FMI 2.0 or FMI 3.0 FMUs, not FMI ${fmiVersion}.`);
+    if (!fmiVersions.includes(fmiVersion)) throw new Error(`Konjugate exports FMI 2.0 or FMI 3.0 FMUs, not FMI ${fmiVersion}.`); // i18n-ignore: the app offers only FMI 2.0 and 3.0: a bug if a person ever meets it
     return fmiVersion;
 }
 

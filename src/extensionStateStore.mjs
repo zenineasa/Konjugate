@@ -15,7 +15,7 @@ function validState(candidate) {
 // install/uninstall, toggling this never adds or removes files, so consumers (discoverAddons's
 // callers, discoverComponentLibrary, pluginResolver.mjs) can honor it live without a restart.
 export function createExtensionStateStore({ directory, defaultDisabled = [], uuidFactory = randomUUID } = {}) {
-    if (!directory) throw new Error('Extension state storage requires a directory.');
+    if (!directory) throw new Error('Extension state storage requires a directory.'); // i18n-ignore: a store made without its folder: a bug
     const settingsPath = join(directory, 'extensionState.json');
     let state = null;
 

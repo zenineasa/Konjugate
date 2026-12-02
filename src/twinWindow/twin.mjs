@@ -517,7 +517,7 @@ function renderFollow() {
 }
 $('#followChange').addEventListener('click', () => {
     $('#followPicker').hidden = !$('#followPicker').hidden;
-    $('#followChange').textContent = $('#followPicker').hidden ? t('twin.setup.followChange') : t('twin.setup.hideList');
+    $('#followChange').textContent = $('#followPicker').hidden ? t('twin.setup.followChange') : t('twin.setup.hideList'); // i18n-ignore: from t()
     renderFollow();
 });
 // While the twin runs: the engine starts again from the latest move with the states chosen, and the choice is kept with the setup.

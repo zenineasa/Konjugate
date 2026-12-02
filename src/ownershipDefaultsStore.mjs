@@ -12,7 +12,7 @@ import { normalizeOwnershipDefaults } from './ownership.mjs';
 export const ownershipDefaultsFile = (userData) => join(userData, 'ownershipDefaults.json');
 
 export function createOwnershipDefaultsStore({ userData, uuidFactory = randomUUID }) {
-    if (!userData) throw new Error('Ownership defaults need a directory.');
+    if (!userData) throw new Error('Ownership defaults need a directory.'); // i18n-ignore: a store made without its folder: a bug
     const path = ownershipDefaultsFile(userData);
     return Object.freeze({
         // The defaults last kept: an object holding only what was set, empty when none were.

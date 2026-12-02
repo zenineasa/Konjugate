@@ -23,7 +23,7 @@ export function snapshotDefinition(definition, excludedKeys) {
     const snapshot = {};
     for (const [key, value] of Object.entries(definition)) {
         if (excludedKeys.has(key)) continue;
-        if (snapshotReservedKeys.has(key)) throw new Error(`A definition cannot have a field named "${key}": a snapshot reserves it.`);
+        if (snapshotReservedKeys.has(key)) throw new Error(`A definition cannot have a field named "${key}": a snapshot reserves it.`); // i18n-ignore: an internal check: a bug if a person ever meets it
         snapshot[key] = structuredClone(value);
     }
     return snapshot;

@@ -23,7 +23,7 @@ export class PushRefusal extends Error {
 
 export const refusalAnswer = (error) => (error instanceof PushRefusal
     ? { status: error.status, taken: 0, reason: error.reason }
-    : { status: 500, taken: 0, reason: `The readings could not be taken: ${error?.message ?? error}` });
+    : { status: 500, taken: 0, reason: `The readings could not be taken: ${error?.message ?? error}` }); // i18n-ignore: an answer to a script sending readings, for its author
 
 // The key from an Authorization header's value ("Bearer <key>"), or null.
 export const bearerKey = (header) => {

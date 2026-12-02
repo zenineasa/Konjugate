@@ -115,7 +115,7 @@ export function hydrateEdgeGroups(document, registerId) {
         const memberNodeIds = Array.isArray(group.memberNodeIds) ? group.memberNodeIds.map(Number) : [];
         memberNodeIds.forEach((nodeId) => {
             if (!nodeIds.has(nodeId)) {
-                throw new Error(`The relationship group “${group.name ?? group.id}” references a missing node.`);
+                throw new Error(`The relationship group “${group.name ?? group.id}” references a missing node.`); // i18n-ignore: the model passed validation before this: a bug if a person ever meets it
             }
         });
         const parameters = Array.isArray(group.definition?.parameters)
@@ -145,7 +145,7 @@ export function hydrateEdgeGroups(document, registerId) {
     });
     document.edges.forEach((edge) => {
         if (edge.groupId != null && !groupIds.has(edge.groupId)) {
-            throw new Error(`The relationship “${edge.name ?? edge.id}” references a missing relationship group.`);
+            throw new Error(`The relationship “${edge.name ?? edge.id}” references a missing relationship group.`); // i18n-ignore: the model passed validation before this: a bug if a person ever meets it
         }
     });
     return groups;

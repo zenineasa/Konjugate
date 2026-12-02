@@ -28,7 +28,7 @@ export function binaryChoice(chosen, role) {
 export function storedFileKinds(accept) {
     if (accept === undefined || accept === null) return { filters: [], check: () => {} };
     if (!Array.isArray(accept) || !accept.length || accept.length > 8 || !accept.every((ending) => typeof ending === 'string' && /^[a-z0-9]{1,12}(\.[a-z0-9]{1,12}){0,2}$/i.test(ending))) {
-        throw new Error('A window names the files it keeps as up to 8 endings, such as ["osm.pbf"].');
+        throw new Error('A window names the files it keeps as up to 8 endings, such as ["osm.pbf"].'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
     }
     const endings = accept.map((ending) => `.${ending.toLowerCase()}`);
     const named = endings.length === 1 ? endings[0] : `${endings.slice(0, -1).join(', ')} or ${endings.at(-1)}`;

@@ -67,7 +67,7 @@ let sources = {
 };
 
 export function setCppProviderSources(replacement) {
-    if (sandboxPromise) throw new Error('The C++ toolchain is already loaded: its sources can only be set before it is first used.');
+    if (sandboxPromise) throw new Error('The C++ toolchain is already loaded: its sources can only be set before it is first used.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
     sources = { ...sources, ...replacement };
 }
 
@@ -178,7 +178,7 @@ function wasiImports(memoryHolder) {
                 crypto.getRandomValues(new Uint8Array(memoryHolder.memory.buffer, ptr, len));
                 return 0;
             },
-            proc_exit: (code) => { throw new Error(`A web C++ provider unexpectedly called exit(${code}).`); },
+            proc_exit: (code) => { throw new Error(`A web C++ provider unexpectedly called exit(${code}).`); }, // i18n-ignore: an internal check: a bug if a person ever meets it
             sched_yield: () => 0
         },
         wasix_32v1: {
@@ -190,7 +190,7 @@ function wasiImports(memoryHolder) {
             // pretending to synchronize.
             callback_signal: () => {},
             thread_signal: () => {},
-            futex_wait: () => { throw new Error('Unexpected futex_wait in a single-threaded web C++ provider.'); },
+            futex_wait: () => { throw new Error('Unexpected futex_wait in a single-threaded web C++ provider.'); }, // i18n-ignore: an internal check: a bug if a person ever meets it
             futex_wake: () => 0,
             futex_wake_all: () => 0
         }
@@ -229,7 +229,7 @@ export function installCppProviderBridge(Module) {
         // WebAssembly JS API.
         const compiledModule = resolvedModulesBySource.get(source);
         if (!compiledModule) {
-            throw new Error(`Web C++ provider '${processKey}' has not finished compiling (ensureCppProvidersReady() must compile every provider source before callMain() runs).`);
+            throw new Error(`Web C++ provider '${processKey}' has not finished compiling (ensureCppProvidersReady() must compile every provider source before callMain() runs).`); // i18n-ignore: an internal check: a bug if a person ever meets it
         }
         const memoryHolder = {};
         const instance = new WebAssembly.Instance(compiledModule, wasiImports(memoryHolder));
@@ -248,7 +248,7 @@ export function installCppProviderBridge(Module) {
 
     Module.dispatchCppProviderBridge = (processKey, requestBytes) => {
         const entry = instancesByProcessKey.get(processKey);
-        if (!entry) throw new Error(`No web C++ provider instance for '${processKey}'.`);
+        if (!entry) throw new Error(`No web C++ provider instance for '${processKey}'.`); // i18n-ignore: an internal check: a bug if a person ever meets it
         if (entry.pendingFailure) {
             const failure = entry.pendingFailure;
             entry.pendingFailure = null;

@@ -45,9 +45,9 @@ const liveRunSupported = typeof SharedArrayBuffer !== 'undefined' && typeof Atom
 function normalizePacing(pacing = {}) {
     const mode = pacing.mode ?? 'fastest';
     const ratio = mode === 'realTime' ? 1 : Number(pacing.simulationSecondsPerWallSecond ?? 1);
-    if (!['fastest', 'realTime', 'limitedRatio'].includes(mode)) throw new Error('Unsupported simulation pacing mode.');
+    if (!['fastest', 'realTime', 'limitedRatio'].includes(mode)) throw new Error('Unsupported simulation pacing mode.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
     if (mode === 'limitedRatio' && (!(ratio > 0) || !Number.isFinite(ratio))) {
-        throw new Error('Limited simulation pacing requires a finite positive ratio.');
+        throw new Error('Limited simulation pacing requires a finite positive ratio.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
     }
     return { mode, simulationSecondsPerWallSecond: ratio };
 }
@@ -187,7 +187,7 @@ export async function setWebEngineLivePacing(jobId, pacing) {
 export async function setWebEngineLiveExecutionState(jobId, executionState, { applyAt } = {}) {
     const job = liveJobs.get(jobId);
     if (!job) throw new Error("Pausing or stopping a run isn't available in the web edition's batch-run mode.");
-    if (!['running', 'paused', 'stopped'].includes(executionState)) throw new Error('Unsupported execution state.');
+    if (!['running', 'paused', 'stopped'].includes(executionState)) throw new Error('Unsupported execution state.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
     sendLiveCommand(job, { type: 'setRunState', state: executionState, ...heldUntil(applyAt) });
     return executionState;
 }
@@ -195,9 +195,9 @@ export async function setWebEngineLiveExecutionState(jobId, executionState, { ap
 export async function setWebEngineLiveParameterValue(jobId, parameterId, value, { applyAt } = {}) {
     const job = liveJobs.get(jobId);
     if (!job) throw new Error("Live parameter control isn't available in the web edition's batch-run mode.");
-    if (!job.liveParameterIds.has(parameterId)) throw new Error('That parameter is not available for live control.');
+    if (!job.liveParameterIds.has(parameterId)) throw new Error('That parameter is not available for live control.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
     const numericValue = Number(value);
-    if (!Number.isFinite(numericValue)) throw new Error('A live parameter value must be finite.');
+    if (!Number.isFinite(numericValue)) throw new Error('A live parameter value must be finite.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
     sendLiveCommand(job, { type: 'setParameterValue', parameterId, value: numericValue, ...heldUntil(applyAt) });
     return { parameterId, value: numericValue };
 }
@@ -207,7 +207,7 @@ export async function setWebEngineLiveParameterValue(jobId, parameterId, value, 
 export async function scheduleWebEngineLiveParameterValue(jobId, parameterId, schedule, { applyAt } = {}) {
     const job = liveJobs.get(jobId);
     if (!job) throw new Error("Live parameter control isn't available in the web edition's batch-run mode.");
-    if (!job.liveParameterIds.has(parameterId)) throw new Error('That parameter is not available for live control.');
+    if (!job.liveParameterIds.has(parameterId)) throw new Error('That parameter is not available for live control.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
     sendLiveCommand(job, { ...parameterScheduleCommand(parameterId, schedule), ...heldUntil(applyAt) });
     return { parameterId, ...schedule };
 }

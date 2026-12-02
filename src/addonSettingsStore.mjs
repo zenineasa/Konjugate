@@ -18,7 +18,7 @@ export function addonSettingsPath(userData, addonId) {
 }
 
 export function createAddonSettingsStore({ userData, uuidFactory = randomUUID }) {
-    if (!userData) throw new Error('Add-on settings need a directory.');
+    if (!userData) throw new Error('Add-on settings need a directory.'); // i18n-ignore: a store made without its folder: a bug
     return Object.freeze({
         // The settings the add-on last kept, or null when it has kept none (or they cannot be read).
         async get(addonId) {
@@ -36,8 +36,8 @@ export function createAddonSettingsStore({ userData, uuidFactory = randomUUID })
                 return;
             }
             const text = JSON.stringify({ version: 1, settings });
-            if (text === undefined) throw new Error('Add-on settings must be JSON.');
-            if (Buffer.byteLength(text) > maximumAddonSettingsBytes) throw new Error(`An add-on's settings may be at most ${maximumAddonSettingsBytes / 1024} KB.`);
+            if (text === undefined) throw new Error('Add-on settings must be JSON.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+            if (Buffer.byteLength(text) > maximumAddonSettingsBytes) throw new Error(`An add-on's settings may be at most ${maximumAddonSettingsBytes / 1024} KB.`); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
             await mkdir(join(userData, 'addonSettings'), { recursive: true });
             const temporaryPath = `${path}.${uuidFactory()}.tmp`;
             await writeFile(temporaryPath, text, { mode: 0o600 });

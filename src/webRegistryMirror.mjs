@@ -28,7 +28,7 @@ export async function buildRegistryMirror({ registry, readAsset, appVersion, fet
         for (const path of assets) {
             const bytes = await readAsset(path);
             if (bytes) files.set(`${mirrorDirectory}/${path}`, bytes);
-            else problems.push(`${prefix}: ${path} is not in the registry directory.`);
+            else problems.push(`${prefix}: ${path} is not in the registry directory.`); // i18n-ignore: for the developer building the web edition
         }
         if (!mirrorPackages || typeof entry.downloadUrl !== 'string' || !Array.isArray(entry.packages)) continue;
         try {
@@ -37,7 +37,7 @@ export async function buildRegistryMirror({ registry, readAsset, appVersion, fet
             const mirrored = [];
             for (const declared of entry.packages) {
                 const bytes = matches.get(declared.packageId);
-                if (!bytes) throw new Error(`the download does not contain "${declared.packageId}".`);
+                if (!bytes) throw new Error(`the download does not contain "${declared.packageId}".`); // i18n-ignore: for the developer building the web edition
                 const extension = packageExtensions[declared.packageType];
                 const { packageManifest } = inspectPackageArchive(bytes, { extension });
                 const file = `packages/${prefix}/${packageManifest.packageId}-${packageManifest.version}${extension}`;

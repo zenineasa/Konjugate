@@ -99,7 +99,7 @@ export class PushServiceHost {
     // Starts listening: on the loopback address, or with `network`, on every interface, encrypted. Answers the state once it
     // listens, or throws why it could not.
     async start({ port = defaultPushPort, grpcPort = port === 0 ? 0 : port + 1, network = false } = {}) {
-        if (this.#child) throw new Error('The push service is already listening.');
+        if (this.#child) throw new Error('The push service is already listening.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
         this.#failure = null;
         let tls = null;
         if (network) {

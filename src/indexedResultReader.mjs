@@ -9,7 +9,7 @@ import { countBefore, countUpTo } from './readingSeries.mjs';
 async function readExactly(handle, length, position) {
     const buffer = Buffer.allocUnsafe(length);
     const { bytesRead } = await handle.read(buffer, 0, length, position);
-    if (bytesRead !== length) throw new Error('The KJR result file is truncated.');
+    if (bytesRead !== length) throw new Error('The KJR result file is truncated.'); // i18n-ignore: the result file's own format check: a damaged file or a bug
     return buffer;
 }
 
@@ -32,40 +32,40 @@ export async function openIndexedResult(path, { cache = new ColumnCache(64 * 102
     const handle = await open(path, 'r');
     try {
         const { size } = await handle.stat();
-        if (size < 16) throw new Error('Unsupported KJR result format.');
+        if (size < 16) throw new Error('Unsupported KJR result format.'); // i18n-ignore: the result file's own format check: a damaged file or a bug
         const prefix = await readExactly(handle, 8, 0);
-        if (!prefix.subarray(0, 4).equals(Buffer.from([0x4b, 0x4a, 0x52, 0x02]))) throw new Error('Unsupported KJR result format.');
+        if (!prefix.subarray(0, 4).equals(Buffer.from([0x4b, 0x4a, 0x52, 0x02]))) throw new Error('Unsupported KJR result format.'); // i18n-ignore: the result file's own format check: a damaged file or a bug
         const footer = await readExactly(handle, 8, size - 8);
-        if (!footer.subarray(4).equals(Buffer.from('KJIX'))) throw new Error('The KJR result index footer is missing.');
+        if (!footer.subarray(4).equals(Buffer.from('KJIX'))) throw new Error('The KJR result index footer is missing.'); // i18n-ignore: the result file's own format check: a damaged file or a bug
         const headerLength = prefix.readUInt32BE(4);
         const indexLength = footer.readUInt32BE(0);
         const indexStart = size - 8 - indexLength;
         const headerEnd = 8 + headerLength;
-        if (headerEnd > indexStart) throw new Error('The KJR result section lengths are invalid.');
+        if (headerEnd > indexStart) throw new Error('The KJR result section lengths are invalid.'); // i18n-ignore: the result file's own format check: a damaged file or a bug
         const { header, checkpoints } = readHeader(await readExactly(handle, headerLength, 8));
         const checkpointAt = async (position) => decodeCheckpointPayload(await readExactly(handle, checkpoints.lengths[position], checkpoints.offsets[position]), header.stateIds);
         const index = decodeResultIndexPayload(await readExactly(handle, indexLength, indexStart));
         if (header.resultVersion !== 2 || header.metadata?.resultVersion !== 2 || index.resultVersion !== 2) {
-            throw new Error(`Unsupported KJR result version ${header.resultVersion}.`);
+            throw new Error(`Unsupported KJR result version ${header.resultVersion}.`); // i18n-ignore: the result file's own format check: a damaged file or a bug
         }
         let expectedOffset = headerEnd;
         for (const entry of index.batches) {
-            if (entry.offset !== expectedOffset || entry.offset + 4 + entry.length > indexStart) throw new Error('The KJR result batch index is invalid.');
+            if (entry.offset !== expectedOffset || entry.offset + 4 + entry.length > indexStart) throw new Error('The KJR result batch index is invalid.'); // i18n-ignore: the result file's own format check: a damaged file or a bug
             expectedOffset = entry.offset + 4 + entry.length;
         }
         if (expectedOffset !== indexStart || index.batches.reduce((total, entry) => total + entry.sampleCount, 0) !== index.sampleCount) {
-            throw new Error('The KJR result sample index is incomplete.');
+            throw new Error('The KJR result sample index is incomplete.'); // i18n-ignore: the result file's own format check: a damaged file or a bug
         }
         const lastCheckpoint = checkpoints.times.length ? await checkpointAt(checkpoints.times.length - 1) : null;
         const owner = cache.owner();
         const partCount = header.parts?.length ?? 0;
         const readBatch = (entry) => cache.get(owner, entry.offset, async () => {
             const frame = await readExactly(handle, entry.length + 4, entry.offset);
-            if (frame.readUInt32BE(0) !== entry.length) throw new Error('The KJR result batch length is invalid.');
+            if (frame.readUInt32BE(0) !== entry.length) throw new Error('The KJR result batch length is invalid.'); // i18n-ignore: the result file's own format check: a damaged file or a bug
             const batch = decodeSampleBatchNumbers(frame.subarray(4));
             if (batch.times.length !== entry.sampleCount || batch.times[0] !== entry.startTime || batch.times.at(-1) !== entry.endTime ||
                 batch.stateCount !== header.stateIds.length || batch.values.length !== batch.times.length * batch.stateCount) {
-                throw new Error('A KJR sample batch is inconsistent with its index.');
+                throw new Error('A KJR sample batch is inconsistent with its index.'); // i18n-ignore: the result file's own format check: a damaged file or a bug
             }
             return batch;
         });

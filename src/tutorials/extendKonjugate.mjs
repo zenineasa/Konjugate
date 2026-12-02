@@ -9,7 +9,7 @@ import { t } from '../i18n.mjs';
 
 export const extendKonjugateValues = Object.freeze({
     prefix: 'konjugate.resultPlotViewer',
-    title: 'Results Analysis',
+    title: 'Results Analysis', // i18n-ignore: an add-on's name
     runSeconds: 10
 });
 const values = extendKonjugateValues;

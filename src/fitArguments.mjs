@@ -12,7 +12,7 @@ export function fitArguments({ inputPath, csvPath, reportPath, objectivePath = n
     if (config.maxIterations !== undefined) args.push('--max-iterations', String(config.maxIterations));
     if (config.maxSeconds > 0) args.push('--max-seconds', String(config.maxSeconds));
     if (config.objective) {
-        if (!objectivePath) throw new Error('A fit with an objective needs somewhere to write the objective.');
+        if (!objectivePath) throw new Error('A fit with an objective needs somewhere to write the objective.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
         args.push('--objective-file', objectivePath);
     }
     return args;

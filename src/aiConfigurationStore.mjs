@@ -28,11 +28,11 @@ function publicConfiguration(configuration) {
 }
 
 function normalizeConfiguration(input, existing, uuidFactory) {
-    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new AIConfigurationError('A model configuration is required.');
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new AIConfigurationError('A model configuration is required.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
     const name = typeof input.name === 'string' ? input.name.trim() : '';
     const provider = typeof input.provider === 'string' ? input.provider.trim() : '';
     if (!name) throw new AIConfigurationError('Configuration name is required.');
-    if (!providerPattern.test(provider)) throw new AIConfigurationError('Provider must be a lower camel case identifier.');
+    if (!providerPattern.test(provider)) throw new AIConfigurationError('Provider must be a lower camel case identifier.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
     const timeoutSeconds = input.timeoutSeconds ?? existing?.timeoutSeconds ?? 60;
     if (!Number.isFinite(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 600) {
         throw new AIConfigurationError('Timeout must be between 1 and 600 seconds.');
@@ -40,7 +40,7 @@ function normalizeConfiguration(input, existing, uuidFactory) {
     const endpoint = typeof input.endpoint === 'string' ? input.endpoint.trim() : '';
     const model = typeof input.model === 'string' ? input.model.trim() : '';
     const uuid = existing?.uuid ?? input.uuid ?? uuidFactory();
-    if (!uuidPattern.test(uuid)) throw new AIConfigurationError('Configuration UUID is invalid.');
+    if (!uuidPattern.test(uuid)) throw new AIConfigurationError('Configuration UUID is invalid.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
     // Whether the model reasons before it answers: true, false, or null for the model's own default. Only providers
     // that can be told send it (Ollama's `think`).
     const think = input.think === true || input.think === false ? input.think : null;
@@ -106,7 +106,7 @@ export function unreadableCredentialMessage(platform = process.platform) {
 }
 
 export function createAIConfigurationStore({ directory, credentialVault, uuidFactory = randomUUID, platform = process.platform } = {}) {
-    if (!directory || !credentialVault) throw new AIConfigurationError('Configuration storage requires a directory and credential vault.');
+    if (!directory || !credentialVault) throw new AIConfigurationError('Configuration storage requires a directory and credential vault.'); // i18n-ignore: a store made without its folder: a bug
     const configurationPath = join(directory, 'configurations.json');
     const credentialsDirectory = join(directory, 'credentials');
     let state = null;
@@ -171,10 +171,10 @@ export function createAIConfigurationStore({ directory, credentialVault, uuidFac
         // chosen, and `confidential`, the one confidential projects use. `account` null forgets that choice.
         async setToolAccountChoice(provider, kind, account) {
             await initialize();
-            if (!providerPattern.test(provider ?? '') || !['last', 'confidential', 'model'].includes(kind)) throw new AIConfigurationError('That account choice is not one Konjugate keeps.');
+            if (!providerPattern.test(provider ?? '') || !['last', 'confidential', 'model'].includes(kind)) throw new AIConfigurationError('That account choice is not one Konjugate keeps.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
             // `model`: the vendor tool's model chosen in the panel (Claude's 'fable', 'opus'…), in place of the configuration's.
             const pattern = kind === 'model' ? toolModelPattern : toolAccountPattern;
-            if (account !== null && !pattern.test(account ?? '')) throw new AIConfigurationError(kind === 'model' ? 'That model name is not one Konjugate can pass on.' : 'That account is not one Konjugate keeps.');
+            if (account !== null && !pattern.test(account ?? '')) throw new AIConfigurationError(kind === 'model' ? 'That model name is not one Konjugate can pass on.' : 'That account is not one Konjugate keeps.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
             const choices = { ...(state.toolAccountChoices ?? {}) };
             const forProvider = { ...(choices[provider] ?? {}) };
             if (account === null) delete forProvider[kind];

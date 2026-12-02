@@ -85,7 +85,7 @@ export class PushService {
     // port. tls: { certificate, key } in PEM, for HTTPS, secure WebSockets and gRPC over TLS; required for any host but the loopback.
     // Answers the status.
     async start({ host = '127.0.0.1', port = defaultPushPort, grpcPort = port === 0 ? 0 : port + 1, tls = null } = {}) {
-        if (this.#listening) throw new Error('The push service is already listening.');
+        if (this.#listening) throw new Error('The push service is already listening.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
         if (!isLoopback(host) && !tls) throw new Error('The push service listens on the network only encrypted: a key sent in the clear could be read by anyone on it.');
         this.#stopping = false;
         const handle = (request, response) => { this.#handleHttp(request, response).catch(() => response.destroy()); };
@@ -177,15 +177,15 @@ export class PushService {
         };
         if (this.#stopping) return send(jsonPushCodec, { status: 503, taken: 0, reason: stoppedReason });
         const path = new URL(request.url, 'http://localhost').pathname;
-        if (path !== '/v1/readings') return send(jsonPushCodec, { status: 404, taken: 0, reason: 'Readings are sent to POST /v1/readings, or streamed to /v1/stream as a WebSocket.' });
-        if (request.method !== 'POST') return send(jsonPushCodec, { status: 405, taken: 0, reason: 'Readings are sent with POST.' });
+        if (path !== '/v1/readings') return send(jsonPushCodec, { status: 404, taken: 0, reason: 'Readings are sent to POST /v1/readings, or streamed to /v1/stream as a WebSocket.' }); // i18n-ignore: an answer to a script sending readings, for its author
+        if (request.method !== 'POST') return send(jsonPushCodec, { status: 405, taken: 0, reason: 'Readings are sent with POST.' }); // i18n-ignore: an answer to a script sending readings, for its author
         const codec = codecForContentType(request.headers['content-type']);
-        if (!codec) return send(jsonPushCodec, { status: 415, taken: 0, reason: 'Send readings as application/json or application/x-protobuf.' });
+        if (!codec) return send(jsonPushCodec, { status: 415, taken: 0, reason: 'Send readings as application/json or application/x-protobuf.' }); // i18n-ignore: an answer to a script sending readings, for its author
         const chunks = [];
         let size = 0;
         for await (const chunk of request) {
             size += chunk.length;
-            if (size > maximumMessageBytes) return send(codec, { status: 413, taken: 0, reason: 'A message is at most 1 MB: send the readings in several.' });
+            if (size > maximumMessageBytes) return send(codec, { status: 413, taken: 0, reason: 'A message is at most 1 MB: send the readings in several.' }); // i18n-ignore: an answer to a script sending readings, for its author
             chunks.push(chunk);
         }
         try {

@@ -12,7 +12,7 @@ const maximumSessionInputBytes = 64 * 1024 * 1024;
 // on any machine without fetching or choosing anything again. Throws a message a user can act on.
 export function buildSessionEntry({ addon, window, inputs, savedAt = new Date().toISOString() }) {
     const windowText = JSON.stringify(window ?? null);
-    if (windowText.length > maximumSessionWindowBytes) throw new Error('The window\'s session is larger than the host keeps.');
+    if (windowText.length > maximumSessionWindowBytes) throw new Error('The window\'s session is larger than the host keeps.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
     // A binary input is not kept: what was derived from it is.
     const kept = inputs.filter((input) => !input.binary).map(({ role, name, text, encoding, url, retrievedAt, sha256: hash, bytes, sample, source }) => ({
         role, name, text, encoding: encoding ?? 'utf-8', sha256: hash, bytes, ...(url ? { url, retrievedAt } : {}), ...(sample ? { sample: true } : {}),

@@ -36,7 +36,7 @@ export async function openGrowingResult(path, { cache = new ColumnCache(64 * 102
     };
     const readExactly = async (length, position) => {
         const buffer = await readUpTo(length, position);
-        if (buffer.length !== length) throw new Error('The KJR result file is truncated.');
+        if (buffer.length !== length) throw new Error('The KJR result file is truncated.'); // i18n-ignore: the result file's own format check: a damaged file or a bug
         return buffer;
     };
     // A frame whole, its checksum right; null where the file has none (cut short, still being written, or spoiled).
@@ -48,11 +48,11 @@ export async function openGrowingResult(path, { cache = new ColumnCache(64 * 102
         return { kind: String.fromCharCode(head[0]), stream: head.readUInt16LE(2), payload };
     };
     try {
-        if ((await readUpTo(4, 0)).toString('latin1') !== 'KJR\x03') throw new Error('Unsupported KJR result format.');
+        if ((await readUpTo(4, 0)).toString('latin1') !== 'KJR\x03') throw new Error('Unsupported KJR result format.'); // i18n-ignore: the result file's own format check: a damaged file or a bug
         const first = await readFrame(4);
-        if (first?.kind !== 'H') throw new Error('The KJR result has a header that cannot be read.');
+        if (first?.kind !== 'H') throw new Error('The KJR result has a header that cannot be read.'); // i18n-ignore: the result file's own format check: a damaged file or a bug
         const header = decodeResultRunHeader(first.payload);
-        if (header.resultVersion !== 3) throw new Error(`Unsupported KJR result version ${header.resultVersion}.`);
+        if (header.resultVersion !== 3) throw new Error(`Unsupported KJR result version ${header.resultVersion}.`); // i18n-ignore: the result file's own format check: a damaged file or a bug
         const stateCount = header.stateIds.length;
         const columnCount = stateCount + header.parts.length;
 

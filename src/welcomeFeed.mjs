@@ -51,24 +51,24 @@ function videoPresentation(item) {
 }
 
 function pinnedItemProblem(raw) {
-    if (!raw || typeof raw !== 'object') return 'is not an object';
-    if (typeof raw.id !== 'string' || !idPattern.test(raw.id)) return 'needs an id of letters, digits and dashes (at most 64 characters)';
-    if (!kinds.includes(raw.kind)) return `needs a kind of ${kinds.join(', ')}`;
-    if (!text(raw.title, 120)) return 'needs a title of at most 120 characters';
+    if (!raw || typeof raw !== 'object') return 'is not an object'; // i18n-ignore: for the welcome feed's author; logged, never shown
+    if (typeof raw.id !== 'string' || !idPattern.test(raw.id)) return 'needs an id of letters, digits and dashes (at most 64 characters)'; // i18n-ignore: for the welcome feed's author; logged, never shown
+    if (!kinds.includes(raw.kind)) return `needs a kind of ${kinds.join(', ')}`; // i18n-ignore: for the welcome feed's author; logged, never shown
+    if (!text(raw.title, 120)) return 'needs a title of at most 120 characters'; // i18n-ignore: for the welcome feed's author; logged, never shown
     if (raw.text !== undefined && !text(raw.text, 400)) return 'text, if present, must be 1 to 400 characters';
-    if (!httpsUrl(raw.url)) return 'needs an https url';
-    if (raw.kind === 'video' && !youtubeWatchPattern.test(raw.url) && !youtubePlaylistPattern.test(raw.url)) return 'a video item needs a plain YouTube watch link, or a YouTube playlist link with a thumbnailVideoId';
-    if (raw.kind === 'video' && youtubePlaylistPattern.test(raw.url) && !videoIdPattern.test(raw.thumbnailVideoId ?? '')) return 'a playlist item needs a thumbnailVideoId, the 11-character id of one of its videos';
-    if (raw.thumbnailVideoId !== undefined && (raw.kind !== 'video' || !videoIdPattern.test(raw.thumbnailVideoId))) return 'thumbnailVideoId, if present, must be an 11-character YouTube video id on a video item';
+    if (!httpsUrl(raw.url)) return 'needs an https url'; // i18n-ignore: for the welcome feed's author; logged, never shown
+    if (raw.kind === 'video' && !youtubeWatchPattern.test(raw.url) && !youtubePlaylistPattern.test(raw.url)) return 'a video item needs a plain YouTube watch link, or a YouTube playlist link with a thumbnailVideoId'; // i18n-ignore: for the welcome feed's author; logged, never shown
+    if (raw.kind === 'video' && youtubePlaylistPattern.test(raw.url) && !videoIdPattern.test(raw.thumbnailVideoId ?? '')) return 'a playlist item needs a thumbnailVideoId, the 11-character id of one of its videos'; // i18n-ignore: for the welcome feed's author; logged, never shown
+    if (raw.thumbnailVideoId !== undefined && (raw.kind !== 'video' || !videoIdPattern.test(raw.thumbnailVideoId))) return 'thumbnailVideoId, if present, must be an 11-character YouTube video id on a video item'; // i18n-ignore: for the welcome feed's author; logged, never shown
     if (raw.image !== undefined && (typeof raw.image !== 'string' || !imagePathPattern.test(raw.image) || raw.image.includes('..'))) {
-        return 'image, if present, must be a file in welcome/images/, e.g. "welcome/images/example.webp"';
+        return 'image, if present, must be a file in welcome/images/, e.g. "welcome/images/example.webp"'; // i18n-ignore: for the welcome feed's author; logged, never shown
     }
     for (const field of ['startsAt', 'endsAt']) {
-        if (raw[field] !== undefined && Number.isNaN(instant(raw[field]))) return `${field}, if present, must be an ISO date such as 2026-11-01 or 2026-11-01T09:00:00Z`;
+        if (raw[field] !== undefined && Number.isNaN(instant(raw[field]))) return `${field}, if present, must be an ISO date such as 2026-11-01 or 2026-11-01T09:00:00Z`; // i18n-ignore: for the welcome feed's author; logged, never shown
     }
-    if (raw.startsAt !== undefined && raw.endsAt !== undefined && instant(raw.endsAt) <= instant(raw.startsAt)) return 'endsAt must be after startsAt';
-    if (raw.maxLaunches !== undefined && !(Number.isInteger(raw.maxLaunches) && raw.maxLaunches > 0)) return 'maxLaunches, if present, must be a positive whole number';
-    if (raw.priority !== undefined && !Number.isInteger(raw.priority)) return 'priority, if present, must be a whole number';
+    if (raw.startsAt !== undefined && raw.endsAt !== undefined && instant(raw.endsAt) <= instant(raw.startsAt)) return 'endsAt must be after startsAt'; // i18n-ignore: for the welcome feed's author; logged, never shown
+    if (raw.maxLaunches !== undefined && !(Number.isInteger(raw.maxLaunches) && raw.maxLaunches > 0)) return 'maxLaunches, if present, must be a positive whole number'; // i18n-ignore: for the welcome feed's author; logged, never shown
+    if (raw.priority !== undefined && !Number.isInteger(raw.priority)) return 'priority, if present, must be a whole number'; // i18n-ignore: for the welcome feed's author; logged, never shown
     return null;
 }
 
@@ -87,8 +87,8 @@ export function parseWelcomeFeed(raw) {
     (Array.isArray(raw.featured) ? raw.featured : []).forEach((item, index) => {
         const problem = pinnedItemProblem(item);
         if (problem) return problems.push(`featured[${index}] ${problem}.`);
-        if (ids.has(item.id)) return problems.push(`featured[${index}] repeats the id "${item.id}".`);
-        if (pinned.length >= maxPinnedItems) return problems.push(`featured[${index}] is past the limit of ${maxPinnedItems} items.`);
+        if (ids.has(item.id)) return problems.push(`featured[${index}] repeats the id "${item.id}".`); // i18n-ignore: for the welcome feed's author; logged, never shown
+        if (pinned.length >= maxPinnedItems) return problems.push(`featured[${index}] is past the limit of ${maxPinnedItems} items.`); // i18n-ignore: for the welcome feed's author; logged, never shown
         ids.add(item.id);
         pinned.push({
             id: item.id, kind: item.kind, title: item.title.trim(), text: item.text === undefined ? null : item.text.trim(),
@@ -100,11 +100,11 @@ export function parseWelcomeFeed(raw) {
     const videos = [];
     const videoIds = new Set();
     (Array.isArray(raw.moreToWatch) ? raw.moreToWatch : []).forEach((item, index) => {
-        if (!item || typeof item.videoId !== 'string' || !videoIdPattern.test(item.videoId)) return problems.push(`moreToWatch[${index}] needs an 11-character YouTube videoId.`);
-        if (!text(item.title, 120)) return problems.push(`moreToWatch[${index}] needs a title of at most 120 characters.`);
+        if (!item || typeof item.videoId !== 'string' || !videoIdPattern.test(item.videoId)) return problems.push(`moreToWatch[${index}] needs an 11-character YouTube videoId.`); // i18n-ignore: for the welcome feed's author; logged, never shown
+        if (!text(item.title, 120)) return problems.push(`moreToWatch[${index}] needs a title of at most 120 characters.`); // i18n-ignore: for the welcome feed's author; logged, never shown
         if (item.text !== undefined && !text(item.text, 400)) return problems.push(`moreToWatch[${index}] text, if present, must be 1 to 400 characters.`);
-        if (videoIds.has(item.videoId)) return problems.push(`moreToWatch[${index}] repeats the video "${item.videoId}".`);
-        if (videos.length >= maxVideos) return problems.push(`moreToWatch[${index}] is past the limit of ${maxVideos} items.`);
+        if (videoIds.has(item.videoId)) return problems.push(`moreToWatch[${index}] repeats the video "${item.videoId}".`); // i18n-ignore: for the welcome feed's author; logged, never shown
+        if (videos.length >= maxVideos) return problems.push(`moreToWatch[${index}] is past the limit of ${maxVideos} items.`); // i18n-ignore: for the welcome feed's author; logged, never shown
         videoIds.add(item.videoId);
         videos.push({ videoId: item.videoId, title: item.title.trim(), text: item.text === undefined ? null : item.text.trim() });
     });
@@ -178,8 +178,8 @@ export function welcomeImageUrl(imagePath, feedUrl = welcomeFeedUrl()) {
 // The raw feed JSON, or a thrown error (no network, a bad status, too large, not JSON).
 export async function fetchWelcomeFeed({ fetchImpl = fetch, url = welcomeFeedUrl() } = {}) {
     const response = await fetchImpl(url, { signal: AbortSignal.timeout(8000) });
-    if (!response.ok) throw new Error(`The feed returned ${response.status}`);
+    if (!response.ok) throw new Error(`The feed returned ${response.status}`); // i18n-ignore: for the welcome feed's author; logged, never shown
     const body = await response.text();
-    if (body.length > maxFeedBytes) throw new Error('The feed is larger than 64 KB');
+    if (body.length > maxFeedBytes) throw new Error('The feed is larger than 64 KB'); // i18n-ignore: for the welcome feed's author; logged, never shown
     return JSON.parse(body);
 }

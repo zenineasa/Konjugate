@@ -144,7 +144,7 @@ async function serve(keys, flags, { out, err, untilStop, now, cwd, statusEveryMi
         status = await service.start({ port, grpcPort, ...(tls ? { host: '0.0.0.0', tls } : {}) });
     } catch (error) {
         await writer.close();
-        throw new Error(`Could not listen: ${error.message}`);
+        throw new Error(`Could not listen: ${error.message}`); // i18n-ignore: the command-line tool's, which speaks English
     }
     if (tls) {
         const at = networkAddresses().ips.filter((ip) => !ip.includes(':'));

@@ -89,7 +89,7 @@ function cleanTurn(input = {}) {
 const searchText = (conversation) => [conversation.title, ...conversation.turns.flatMap((turn) => [turn.request, turn.outcome.text])].join('\n').toLocaleLowerCase();
 
 export function createAssistantHistory({ directory, uuidFactory = randomUUID, now = Date.now } = {}) {
-    if (!directory) throw new AssistantHistoryError('The assistant history needs a folder.');
+    if (!directory) throw new AssistantHistoryError('The assistant history needs a folder.'); // i18n-ignore: a store made without its folder: a bug
     const folderOf = (id) => {
         if (typeof id !== 'string' || !idPattern.test(id)) throw new AssistantHistoryError('That conversation does not exist.', 'conversationNotFound');
         return join(directory, id);

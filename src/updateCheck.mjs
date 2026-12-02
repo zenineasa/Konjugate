@@ -24,7 +24,7 @@ export async function fetchLatestRelease({ fetchImpl = fetch } = {}) {
         headers: { Accept: 'application/vnd.github+json' },
         signal: AbortSignal.timeout(8000)
     });
-    if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
+    if (!response.ok) throw new Error(`GitHub returned ${response.status}`); // i18n-ignore: logged when the check for a new version fails, never shown
     const release = await response.json();
     return {
         version: typeof release.tag_name === 'string' ? release.tag_name.replace(/^v/, '') : null,

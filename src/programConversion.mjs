@@ -319,12 +319,12 @@ function convertPython(source) {
     for (const [index, line] of body.split('\n').entries()) {
         const indent = /^\s*/.exec(line)[0];
         if (/\bself\s*\.\s*\w+\s*([-+*/]?=)(?!=)/.test(code[index])) {
-            lines.push(`${indent}# Konjugate: this attribute changes in evaluate(): declare it as memory (Memory) and change it in advance(), or make it`);
-            lines.push(`${indent}# a state of the node that an output drives if it changes continuously.`);
+            lines.push(`${indent}# Konjugate: this attribute changes in evaluate(): declare it as memory (Memory) and change it in advance(), or make it`); // i18n-ignore: generated code, which stays English
+            lines.push(`${indent}# a state of the node that an output drives if it changes continuously.`); // i18n-ignore: generated code, which stays English
             impure = true;
         }
         if (new RegExp(`\\b${contextName}\\s*\\.\\s*step_size\\b`).test(code[index])) {
-            lines.push(`${indent}# Konjugate: evaluate() is given no step size: code that steps something belongs in advance(), which is given the`);
+            lines.push(`${indent}# Konjugate: evaluate() is given no step size: code that steps something belongs in advance(), which is given the`); // i18n-ignore: generated code, which stays English
             lines.push(`${indent}# accepted step's size (step.size).`);
             impure = true;
         }

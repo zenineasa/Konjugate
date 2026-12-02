@@ -99,7 +99,7 @@ export const objectiveTemplateIds = Object.keys(templates);
 
 export function objectiveTemplate(id, language) {
     const template = templates[id];
-    if (!template) throw new Error(`There is no objective template "${id}".`);
+    if (!template) throw new Error(`There is no objective template "${id}".`); // i18n-ignore: for the code calling it (misuse of an API), not for a person
     return { label: template.label, keys: template.keys.map((key) => ({ ...key })), source: language === 'cpp' ? template.cpp : template.python };
 }
 

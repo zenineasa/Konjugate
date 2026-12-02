@@ -136,28 +136,28 @@ export function scheduleSummary(schedule) {
 // not given, so the command is carried out at once.
 export function heldUntil(applyAt) {
     if (applyAt === undefined || applyAt === null) return {};
-    if (!Number.isFinite(applyAt) || applyAt < 0) throw new Error('A change can only be held until a time that is a finite, non-negative number.');
+    if (!Number.isFinite(applyAt) || applyAt < 0) throw new Error('A change can only be held until a time that is a finite, non-negative number.'); // i18n-ignore: the model passed validation before this: a bug if a person ever meets it
     return applyAt > 0 ? { applyAt } : {};
 }
 
 // The engine command that starts a schedule on a live parameter during a run, checked first: the same for the desktop's engine process
 // (src/engineAdapter.mjs) and the web edition's (src/webEngineLiveShim.mjs), so a schedule one refuses the other refuses too.
 export function parameterScheduleCommand(parameterId, schedule) {
-    if (!(schedule?.mode in scheduleModeNumbers)) throw new Error('Unsupported parameter schedule mode.');
+    if (!(schedule?.mode in scheduleModeNumbers)) throw new Error('Unsupported parameter schedule mode.'); // i18n-ignore: the model passed validation before this: a bug if a person ever meets it
     const startTime = Number(schedule.startTime ?? 0);
     const duration = Number(schedule.duration ?? 0);
     const targetValue = Number(schedule.targetValue ?? 0);
     const baseValue = Number(schedule.baseValue ?? 0);
     if (![startTime, duration, targetValue, baseValue].every(Number.isFinite)) {
-        throw new Error('A parameter schedule requires finite numeric fields.');
+        throw new Error('A parameter schedule requires finite numeric fields.'); // i18n-ignore: the model passed validation before this: a bug if a person ever meets it
     }
     const samples = schedule.mode === 'piecewise' ? (schedule.samples ?? []).map((sample) => ({
         time: Number(sample.time), value: Number(sample.value)
     })) : undefined;
     if (schedule.mode === 'piecewise') {
-        if (samples.length < 2) throw new Error('A piecewise parameter schedule requires at least two samples.');
+        if (samples.length < 2) throw new Error('A piecewise parameter schedule requires at least two samples.'); // i18n-ignore: the model passed validation before this: a bug if a person ever meets it
         if (!samples.every((sample) => Number.isFinite(sample.time) && Number.isFinite(sample.value))) {
-            throw new Error('A piecewise parameter schedule requires finite numeric samples.');
+            throw new Error('A piecewise parameter schedule requires finite numeric samples.'); // i18n-ignore: the model passed validation before this: a bug if a person ever meets it
         }
     }
     const waveform = schedule.mode === 'waveform' ? schedule.waveform : undefined;

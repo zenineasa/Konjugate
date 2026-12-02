@@ -54,7 +54,7 @@ export function pushStdinBytes(ring, bytes) {
         const writePos = Atomics.load(control, 1);
         const nextWritePos = (writePos + 1) % data.length;
         if (nextWritePos === Atomics.load(control, 0)) {
-            throw new Error('The live-run control buffer is full.');
+            throw new Error('The live-run control buffer is full.'); // i18n-ignore: an internal check: a bug if a person ever meets it
         }
         data[writePos] = byte;
         Atomics.store(control, 1, nextWritePos);

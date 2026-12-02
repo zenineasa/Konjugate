@@ -79,11 +79,11 @@ function readVarint(buffer, offset) {
         if (!(byte & 0x80)) return { value, offset };
         shift += 7;
     }
-    throw new Error('Invalid Protobuf varint.');
+    throw new Error('Invalid Protobuf varint.'); // i18n-ignore: the engine protocol's own check: a bug if a person ever meets it
 }
 
 function encodeVarint(value) {
-    if (!Number.isSafeInteger(value) || value < 0) throw new Error('A Protobuf varint must be a non-negative safe integer.');
+    if (!Number.isSafeInteger(value) || value < 0) throw new Error('A Protobuf varint must be a non-negative safe integer.'); // i18n-ignore: the engine protocol's own check: a bug if a person ever meets it
     const bytes = [];
     do {
         const byte = value % 128;
@@ -102,22 +102,22 @@ function encodedMessageField(number, payload) {
 }
 
 function encodedDoubleField(number, value) {
-    if (!Number.isFinite(value)) throw new Error('A Protobuf double must be finite.');
+    if (!Number.isFinite(value)) throw new Error('A Protobuf double must be finite.'); // i18n-ignore: the engine protocol's own check: a bug if a person ever meets it
     const payload = new Uint8Array(8);
     writeDoubleLE(payload, 0, value);
     return encodedField(number, 1, payload);
 }
 
 export function encodeEngineCommand(sequence, command) {
-    if (!Number.isSafeInteger(sequence) || sequence <= 0) throw new Error('Engine command sequences must be positive safe integers.');
+    if (!Number.isSafeInteger(sequence) || sequence <= 0) throw new Error('Engine command sequences must be positive safe integers.'); // i18n-ignore: the engine protocol's own check: a bug if a person ever meets it
     let payload;
     let payloadField;
     if (command.type === 'setPacing') {
         const modes = { fastest: 1, realTime: 2, limitedRatio: 3 };
         const mode = modes[command.pacing?.mode];
-        if (!mode) throw new Error('Unsupported simulation pacing mode.');
+        if (!mode) throw new Error('Unsupported simulation pacing mode.'); // i18n-ignore: the engine protocol's own check: a bug if a person ever meets it
         const ratio = command.pacing.mode === 'realTime' ? 1 : Number(command.pacing.simulationSecondsPerWallSecond ?? 1);
-        if (!(ratio > 0) || !Number.isFinite(ratio)) throw new Error('Simulation pacing requires a finite positive ratio.');
+        if (!(ratio > 0) || !Number.isFinite(ratio)) throw new Error('Simulation pacing requires a finite positive ratio.'); // i18n-ignore: the engine protocol's own check: a bug if a person ever meets it
         payload = concatBytes([
             encodedField(1, 0, encodeVarint(mode)),
             encodedDoubleField(2, ratio)
@@ -126,12 +126,12 @@ export function encodeEngineCommand(sequence, command) {
     } else if (command.type === 'setRunState') {
         const states = { running: 1, paused: 2, stopped: 3 };
         const state = states[command.state];
-        if (!state) throw new Error('Unsupported execution state.');
+        if (!state) throw new Error('Unsupported execution state.'); // i18n-ignore: the engine protocol's own check: a bug if a person ever meets it
         payload = encodedField(1, 0, encodeVarint(state));
         payloadField = 4;
     } else if (command.type === 'setParameterValue') {
         if (!Number.isSafeInteger(command.parameterId) || command.parameterId <= 0) {
-            throw new Error('A live parameter requires a positive safe integer identifier.');
+            throw new Error('A live parameter requires a positive safe integer identifier.'); // i18n-ignore: the engine protocol's own check: a bug if a person ever meets it
         }
         payload = concatBytes([
             encodedField(1, 0, encodeVarint(command.parameterId)),
@@ -140,10 +140,10 @@ export function encodeEngineCommand(sequence, command) {
         payloadField = 5;
     } else if (command.type === 'scheduleParameterValue') {
         if (!Number.isSafeInteger(command.parameterId) || command.parameterId <= 0) {
-            throw new Error('A parameter schedule requires a positive safe integer identifier.');
+            throw new Error('A parameter schedule requires a positive safe integer identifier.'); // i18n-ignore: the engine protocol's own check: a bug if a person ever meets it
         }
         const mode = scheduleModeNumbers[command.mode];
-        if (!mode) throw new Error('Unsupported parameter schedule mode.');
+        if (!mode) throw new Error('Unsupported parameter schedule mode.'); // i18n-ignore: the engine protocol's own check: a bug if a person ever meets it
         const waveform = command.mode === 'waveform' ? command.waveform : null;
         if (command.mode === 'waveform') {
             const problem = waveformProblem(waveform);
@@ -151,7 +151,7 @@ export function encodeEngineCommand(sequence, command) {
         }
         const samples = command.mode === 'piecewise' ? (command.samples ?? []) : [];
         if (command.mode === 'piecewise' && samples.length < 2) {
-            throw new Error('A piecewise parameter schedule requires at least two samples.');
+            throw new Error('A piecewise parameter schedule requires at least two samples.'); // i18n-ignore: the engine protocol's own check: a bug if a person ever meets it
         }
         payload = concatBytes([
             encodedField(1, 0, encodeVarint(command.parameterId)),
@@ -179,7 +179,7 @@ export function encodeEngineCommand(sequence, command) {
             ...(command.recordStream ? [encodedField(3, 0, encodeVarint(command.recordStream))] : [])]);
         payloadField = 7;
     } else if (command.type === 'appendInputSamples') {
-        if (!Number.isSafeInteger(command.parameterId) || command.parameterId <= 0) throw new Error('An input requires a positive safe integer parameter identifier.');
+        if (!Number.isSafeInteger(command.parameterId) || command.parameterId <= 0) throw new Error('An input requires a positive safe integer parameter identifier.'); // i18n-ignore: the engine protocol's own check: a bug if a person ever meets it
         payload = concatBytes([
             encodedField(1, 0, encodeVarint(command.parameterId)),
             ...(command.samples ?? []).map((sample) => encodedMessageField(2, concatBytes([
@@ -205,7 +205,7 @@ export function encodeEngineCommand(sequence, command) {
     } else if (command.type === 'restoreState') {
         const values = new Uint8Array(8 * command.values.length);
         command.values.forEach((value, index) => {
-            if (!Number.isFinite(value)) throw new Error('A state to restore must be finite.');
+            if (!Number.isFinite(value)) throw new Error('A state to restore must be finite.'); // i18n-ignore: the engine protocol's own check: a bug if a person ever meets it
             writeDoubleLE(values, 8 * index, value);
         });
         payload = concatBytes([
@@ -243,7 +243,7 @@ export function encodeEngineCommand(sequence, command) {
         payload = command.finish ? encodedField(1, 0, encodeVarint(1)) : new Uint8Array();
         payloadField = 16;
     } else {
-        throw new Error('Unsupported engine command.');
+        throw new Error('Unsupported engine command.'); // i18n-ignore: the engine protocol's own check: a bug if a person ever meets it
     }
     const message = concatBytes([
         encodedField(1, 0, encodeVarint(1)),
@@ -253,7 +253,7 @@ export function encodeEngineCommand(sequence, command) {
         // Held by the run until it reaches this time (EngineCommand.apply_at); left out, it is carried out at once.
         ...(command.applyAt > 0 ? [encodedDoubleField(13, command.applyAt)] : [])
     ]);
-    if (message.length > 1024 * 1024) throw new Error('The engine command frame is too large.');
+    if (message.length > 1024 * 1024) throw new Error('The engine command frame is too large.'); // i18n-ignore: the engine protocol's own check: a bug if a person ever meets it
     const frame = new Uint8Array(message.length + 4);
     writeUInt32BE(frame, 0, message.length);
     frame.set(message, 4);
@@ -273,28 +273,28 @@ function fields(buffer) {
             offset = item.offset;
             result.push({ number, wireType, value: item.value });
         } else if (wireType === 1) {
-            if (offset + 8 > buffer.length) throw new Error('Truncated Protobuf fixed64 field.');
+            if (offset + 8 > buffer.length) throw new Error('Truncated Protobuf fixed64 field.'); // i18n-ignore: the engine protocol's own check: a bug if a person ever meets it
             result.push({ number, wireType, value: buffer.subarray(offset, offset + 8) });
             offset += 8;
         } else if (wireType === 2) {
             const length = readVarint(buffer, offset);
             offset = length.offset;
-            if (offset + length.value > buffer.length) throw new Error('Truncated Protobuf length-delimited field.');
+            if (offset + length.value > buffer.length) throw new Error('Truncated Protobuf length-delimited field.'); // i18n-ignore: the engine protocol's own check: a bug if a person ever meets it
             result.push({ number, wireType, value: buffer.subarray(offset, offset + length.value) });
             offset += length.value;
         } else if (wireType === 5) {
-            if (offset + 4 > buffer.length) throw new Error('Truncated Protobuf fixed32 field.');
+            if (offset + 4 > buffer.length) throw new Error('Truncated Protobuf fixed32 field.'); // i18n-ignore: the engine protocol's own check: a bug if a person ever meets it
             result.push({ number, wireType, value: buffer.subarray(offset, offset + 4) });
             offset += 4;
         } else {
-            throw new Error(`Unsupported Protobuf wire type ${wireType}.`);
+            throw new Error(`Unsupported Protobuf wire type ${wireType}.`); // i18n-ignore: the engine protocol's own check: a bug if a person ever meets it
         }
     }
     return result;
 }
 
 function packedDoubles(buffer) {
-    if (buffer.length % 8) throw new Error('A packed double field has an invalid length.');
+    if (buffer.length % 8) throw new Error('A packed double field has an invalid length.'); // i18n-ignore: the engine protocol's own check: a bug if a person ever meets it
     const values = [];
     for (let offset = 0; offset < buffer.length; offset += 8) values.push(readDoubleLE(buffer, offset));
     return values;
@@ -304,7 +304,7 @@ function decodedStateTable(buffer) {
     return fields(buffer).filter((item) => item.number === 1 && item.wireType === 2).map((item) => {
         const identifier = fields(item.value).find((value) => value.number === 1 && value.wireType === 0);
         if (!Number.isSafeInteger(identifier?.value) || identifier.value <= 0) {
-            throw new Error('The engine returned an invalid state identifier.');
+            throw new Error('The engine returned an invalid state identifier.'); // i18n-ignore: the engine protocol's own check: a bug if a person ever meets it
         }
         return identifier.value;
     });
@@ -376,7 +376,7 @@ function readBigVarint(buffer, offset) {
         if (!(byte & 0x80)) return { value, offset };
         shift += 7n;
     }
-    throw new Error('Invalid Protobuf varint.');
+    throw new Error('Invalid Protobuf varint.'); // i18n-ignore: the engine protocol's own check: a bug if a person ever meets it
 }
 
 function decodedProgramMemoryField(buffer) {
@@ -421,7 +421,7 @@ function decodedProgramMemoryField(buffer) {
         } else if (wireType === 5) {
             offset += 4;
         } else {
-            throw new Error(`Unsupported Protobuf wire type ${wireType}.`);
+            throw new Error(`Unsupported Protobuf wire type ${wireType}.`); // i18n-ignore: the engine protocol's own check: a bug if a person ever meets it
         }
     }
     if (reals.length) field.reals = reals;
@@ -530,7 +530,7 @@ export function decodeCheckpointPayload(buffer, stateIds) {
             (checkpoint.settledFrom ??= []).push(decodedSettledFrom(item.value));
         }
     }
-    if (checkpoint.values.length !== stateIds.length) throw new Error('A KJR checkpoint has an inconsistent state vector.');
+    if (checkpoint.values.length !== stateIds.length) throw new Error('A KJR checkpoint has an inconsistent state vector.'); // i18n-ignore: the result file's own format check: a damaged file or a bug
     const { uuid, time, solver, values, providerStates, programMemory, settledFrom } = checkpoint;
     return {
         uuid, time, solver,
@@ -641,7 +641,7 @@ export function decodeResultHeaderPayload(buffer) {
 export function decodeSampleBatchNumbers(buffer) {
     const batch = { times: new Float64Array(), values: new Float64Array(), partValues: new Float64Array(), stateCount: 0, partCount: 0 };
     const doubles = (known, bytes) => {
-        if (bytes.length % 8) throw new Error('A packed double field has an invalid length.');
+        if (bytes.length % 8) throw new Error('A packed double field has an invalid length.'); // i18n-ignore: the result file's own format check: a damaged file or a bug
         const values = new Float64Array(known.length + bytes.length / 8);
         values.set(known);
         new Uint8Array(values.buffer, known.byteLength).set(bytes);
@@ -660,7 +660,7 @@ export function decodeSampleBatchNumbers(buffer) {
 export function decodeSampleBatchPayload(buffer, stateIds) {
     const batch = decodedSampleBatch(buffer);
     if (batch.stateCount !== stateIds.length || batch.values.length !== batch.times.length * stateIds.length) {
-        throw new Error('A KJR sample batch has inconsistent dimensions.');
+        throw new Error('A KJR sample batch has inconsistent dimensions.'); // i18n-ignore: the result file's own format check: a damaged file or a bug
     }
     return batch.times.map((time, sampleIndex) => {
         const parts = sampleParts(batch, sampleIndex);
@@ -710,14 +710,14 @@ function decodedStabilityFinding(buffer) {
 // asks for one (openIndexedResult's readCheckpoint).
 export function decodeResultFile(buffer, { startTime = -Infinity, endTime = Infinity, maximumSamples = Infinity, nearestTime = null, checkpoints = 'all' } = {}) {
     if (buffer.length < 16 || !equalBytes(buffer.subarray(0, 4), new Uint8Array([0x4b, 0x4a, 0x52, 0x02]))) {
-        throw new Error('Unsupported KJR result format.');
+        throw new Error('Unsupported KJR result format.'); // i18n-ignore: the result file's own format check: a damaged file or a bug
     }
-    if (!equalBytes(buffer.subarray(-4), new TextEncoder().encode('KJIX'))) throw new Error('The KJR result index footer is missing.');
+    if (!equalBytes(buffer.subarray(-4), new TextEncoder().encode('KJIX'))) throw new Error('The KJR result index footer is missing.'); // i18n-ignore: the result file's own format check: a damaged file or a bug
     const headerLength = readUInt32BE(buffer, 4);
     const headerEnd = 8 + headerLength;
     const indexLength = readUInt32BE(buffer, buffer.length - 8);
     const indexStart = buffer.length - 8 - indexLength;
-    if (headerEnd > indexStart) throw new Error('The KJR result section lengths are invalid.');
+    if (headerEnd > indexStart) throw new Error('The KJR result section lengths are invalid.'); // i18n-ignore: the result file's own format check: a damaged file or a bug
     let resultVersion = 0;
     let metadata = null;
     let stateIds = [];
@@ -757,16 +757,16 @@ export function decodeResultFile(buffer, { startTime = -Infinity, endTime = Infi
         }
     }
     if (resultVersion !== 2 || indexVersion !== 2 || metadata?.resultVersion !== 2) {
-        throw new Error(`Unsupported KJR result version ${resultVersion}.`);
+        throw new Error(`Unsupported KJR result version ${resultVersion}.`); // i18n-ignore: the result file's own format check: a damaged file or a bug
     }
     let expectedOffset = headerEnd;
     for (const entry of batches) {
         if (entry.offset !== expectedOffset || entry.offset + 4 + entry.length > indexStart ||
-            readUInt32BE(buffer, entry.offset) !== entry.length) throw new Error('The KJR result batch index is invalid.');
+            readUInt32BE(buffer, entry.offset) !== entry.length) throw new Error('The KJR result batch index is invalid.'); // i18n-ignore: the result file's own format check: a damaged file or a bug
         expectedOffset = entry.offset + 4 + entry.length;
     }
     if (expectedOffset !== indexStart || batches.reduce((total, entry) => total + entry.sampleCount, 0) !== sampleCount) {
-        throw new Error('The KJR result sample index is incomplete.');
+        throw new Error('The KJR result sample index is incomplete.'); // i18n-ignore: the result file's own format check: a damaged file or a bug
     }
     let selectedBatches = batches.filter((entry) => entry.endTime >= startTime && entry.startTime <= endTime);
     if (Number.isFinite(nearestTime) && batches.length) {
@@ -788,7 +788,7 @@ export function decodeResultFile(buffer, { startTime = -Infinity, endTime = Infi
         if (batch.stateCount !== stateIds.length || batch.times.length !== entry.sampleCount ||
             batch.values.length !== batch.times.length * stateIds.length ||
             batch.times[0] !== entry.startTime || batch.times.at(-1) !== entry.endTime) {
-            throw new Error('A KJR sample batch is inconsistent with its index.');
+            throw new Error('A KJR sample batch is inconsistent with its index.'); // i18n-ignore: the result file's own format check: a damaged file or a bug
         }
         batch.times.forEach((time, sampleIndex) => {
             const inRange = Number.isFinite(nearestTime) || (time >= startTime && time <= endTime);
@@ -934,7 +934,7 @@ export function decodeEngineEvent(buffer) {
             event.runFailure = runFailure;
         }
     }
-    if (event.protocolVersion !== 1) throw new Error(`Unsupported engine protocol version ${event.protocolVersion}.`);
+    if (event.protocolVersion !== 1) throw new Error(`Unsupported engine protocol version ${event.protocolVersion}.`); // i18n-ignore: the engine protocol's own check: a bug if a person ever meets it
     return event;
 }
 
@@ -955,7 +955,7 @@ export class FramedEngineEventDecoder {
                 offset += headerBytes;
                 if (this.#headerOffset < 4) break;
                 const length = readUInt32BE(this.#header, 0);
-                if (length > 64 * 1024 * 1024) throw new Error('The engine protocol frame is too large.');
+                if (length > 64 * 1024 * 1024) throw new Error('The engine protocol frame is too large.'); // i18n-ignore: the engine protocol's own check: a bug if a person ever meets it
                 this.#payload = new Uint8Array(length);
                 this.#payloadOffset = 0;
             }

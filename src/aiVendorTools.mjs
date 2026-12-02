@@ -315,7 +315,7 @@ function claudeCodeProvider({ runner, configDirectory = null, accountsDirectory 
                 return { account: account ?? (several ? null : defaultToolAccount) };
             }
             const id = uuidFactory();
-            if (!accountIdPattern.test(id)) throw new Error('An account id must be a UUID.');
+            if (!accountIdPattern.test(id)) throw new Error('An account id must be a UUID.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
             const folder = join(accountsDirectory, id);
             await mkdir(folder, { recursive: true, mode: 0o700 });
             await writeFile(join(folder, accountFile), JSON.stringify({ createdAt: Date.now() }), { mode: 0o600 });
@@ -558,7 +558,7 @@ function copilotProvider({ runner, accountsDirectory = null, uuidFactory = rando
             }
             const kept = await accounts();
             const id = uuidFactory();
-            if (!accountIdPattern.test(id)) throw new Error('An account id must be a UUID.');
+            if (!accountIdPattern.test(id)) throw new Error('An account id must be a UUID.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
             const folder = join(accountsDirectory, id);
             await mkdir(folder, { recursive: true, mode: 0o700 });
             await writeFile(join(folder, accountFile), JSON.stringify({ createdAt: Date.now() }), { mode: 0o600 });
@@ -863,7 +863,7 @@ function antigravityProvider({ runner, modelsFile = null }) {
 // `copilotAccountsDirectory`: where Konjugate's own GitHub Copilot accounts are kept, one COPILOT_HOME each.
 // `antigravityModelsFile`: where the models the Antigravity CLI listed last are kept.
 export function createVendorToolProviders({ runner = createVendorToolRunner(), operationSchema, claudeConfigDirectory = null, claudeAccountsDirectory = null, copilotAccountsDirectory = null, antigravityModelsFile = null, uuidFactory } = {}) {
-    if (!operationSchema) throw new Error('Vendor tool providers require an operation schema.');
+    if (!operationSchema) throw new Error('Vendor tool providers require an operation schema.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
     return [
         claudeCodeProvider({ runner, configDirectory: claudeConfigDirectory, accountsDirectory: claudeAccountsDirectory, ...(uuidFactory ? { uuidFactory } : {}) }),
         copilotProvider({ runner, accountsDirectory: copilotAccountsDirectory, ...(uuidFactory ? { uuidFactory } : {}) }),

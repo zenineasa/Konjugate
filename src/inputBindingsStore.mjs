@@ -12,7 +12,7 @@ import { normalizeInputBindings } from './inputBindings.mjs';
 export const inputBindingsFile = (userData) => join(userData, 'inputBindings.json');
 
 export function createInputBindingsStore({ userData, uuidFactory = randomUUID }) {
-    if (!userData) throw new Error('Controller bindings need a directory.');
+    if (!userData) throw new Error('Controller bindings need a directory.'); // i18n-ignore: a store made without its folder: a bug
     const path = inputBindingsFile(userData);
     return Object.freeze({
         async get() {

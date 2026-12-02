@@ -368,7 +368,7 @@ const timingUnitOf = (stride) => (stride < 60 ? 1 : stride < 3600 ? 60 : 3600);
 function showTimingUnit(factor) {
     $('#timingUnit').value = String(factor);
     $('#timingUnit').dataset.factor = String(factor);
-    for (const name of $$('.timingUnitName')) name.textContent = { 1: 's', 60: 'min', 3600: 'h' }[factor];
+    for (const name of $$('.timingUnitName')) name.textContent = { 1: 's', 60: 'min', 3600: 'h' }[factor]; // i18n-ignore: unit symbols
 }
 
 // The twin's timing as it runs, in the form (the timing chosen from a live source's first readings arrives while it may be open).

@@ -41,7 +41,7 @@ export function enhanceSelect(select, { describe = () => ({}), placeholder = t('
     const button = element('button', { type: 'button', className: 'pickerButton' });
     button.setAttribute('aria-haspopup', 'listbox');
     button.setAttribute('aria-expanded', 'false');
-    button.setAttribute('aria-label', select.getAttribute('aria-label') ?? placeholder);
+    button.setAttribute('aria-label', select.getAttribute('aria-label') ?? placeholder); // i18n-ignore: copies a label already in the language
     select.after(button);
     const refresh = () => {
         const chosen = select.selectedOptions[0];

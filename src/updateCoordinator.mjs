@@ -12,7 +12,7 @@ export function createUpdateCoordinator({
     source, running, platform = process.platform, appImagePath,
     fetchLatest = fetchLatestRelease, skipStore, now = Date.now, onChange = () => {}
 }) {
-    if (!skipStore) throw new Error('The update coordinator requires a skip store.');
+    if (!skipStore) throw new Error('The update coordinator requires a skip store.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
     const command = updateCommand(source, { appImagePath });
     let latest = null; // { version, url } for a release that is newer-or-equal and has an installer here
     let lastSuccess = null;
@@ -98,7 +98,7 @@ export function createUpdateCoordinator({
         },
 
         async skip(version) {
-            if (typeof version !== 'string' || version === '') throw new Error('A version to skip is required.');
+            if (typeof version !== 'string' || version === '') throw new Error('A version to skip is required.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
             skipped = version;
             await skipStore.set(version);
             announceIfChanged();

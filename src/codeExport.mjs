@@ -224,13 +224,13 @@ export function emitExpression(node, symbols, operators) {
     if ('boolean' in node) return operators[node.boolean ? 'True' : 'False'];
     if ('symbol' in node) {
         const resolved = symbols.get(node.symbol);
-        if (!resolved) throw new Error(`Unknown executable symbol: ${node.symbol}.`);
+        if (!resolved) throw new Error(`Unknown executable symbol: ${node.symbol}.`); // i18n-ignore: the model passed validation before this: a bug if a person ever meets it
         return resolved;
     }
     const emitter = operators[node.op];
-    if (!emitter) throw new Error(`Unsupported executable operation: ${node.op}.`);
+    if (!emitter) throw new Error(`Unsupported executable operation: ${node.op}.`); // i18n-ignore: the model passed validation before this: a bug if a person ever meets it
     const minimum = minimumArgumentCounts[node.op] ?? 0;
-    if (node.args.length < minimum) throw new Error(`An expression is missing an argument for ${node.op}.`);
+    if (node.args.length < minimum) throw new Error(`An expression is missing an argument for ${node.op}.`); // i18n-ignore: the model passed validation before this: a bug if a person ever meets it
     return emitter(node.args.map((argument) => emitExpression(argument, symbols, operators)), node.args);
 }
 
@@ -456,7 +456,7 @@ export function buildModel(sourceDocument, options = {}) {
                 if (otherStateId == null || !otherNode.states.some((state) => state.id === otherStateId)) {
                     otherStateId = otherNode.states[0]?.id;
                 }
-                if (otherStateId == null) throw new Error(`Bidirectional relationship "${edge.name}" has an endpoint with no states.`);
+                if (otherStateId == null) throw new Error(`Bidirectional relationship "${edge.name}" has an endpoint with no states.`); // i18n-ignore: the model passed validation before this: a bug if a person ever meets it
                 if (setsValue(otherStateId) && !otherPlan.updatesOncePerStep) {
                     throw new LocalizedError('codeExport.farEndUpdate', { name: edge.name, node: otherNode.name, then: toOncePerStep(otherNode.name) });
                 }
@@ -507,7 +507,7 @@ function oncePerStepPlan(nodePlans, stateRecord, settleUpdateIds, options) {
 // rate reads a state listed before it, and the rest, counting only states with a rate and only what equations read (a program term
 // is held through the substep). Per state, true for the first part. A rate reading its own part is refused in the engine's words.
 function verletParts(plan) {
-    if (plan.nodeProvider) throw new Error('A node with a computational-node provider is integrated explicitly.');
+    if (plan.nodeProvider) throw new Error('A node with a computational-node provider is integrated explicitly.'); // i18n-ignore: the model passed validation before this: a bug if a person ever meets it
     const states = plan.node.states;
     const count = states.length;
     const hasRate = new Array(count).fill(false);
@@ -763,7 +763,7 @@ function parameterSymbol(parameter, time, schedules) {
 function buildContribution(spec, stateRecord, schedules) {
     const { entityLabel, entity, ownerPlan, alwaysLocal, algebraic = false, bindings, outputStateId, mathJson, implementation, negate, parameters, identifierField, owner } = spec;
     const outputLocalIndex = ownerPlan.localIndexByStateId.get(outputStateId);
-    if (outputLocalIndex === undefined) throw new Error(`The ${entityLabel} targets a state that is not on its own node.`);
+    if (outputLocalIndex === undefined) throw new Error(`The ${entityLabel} targets a state that is not on its own node.`); // i18n-ignore: the model passed validation before this: a bug if a person ever meets it
     const symbols = new Map();
     for (const binding of bindings ?? []) {
         const key = binding[identifierField];
@@ -775,11 +775,11 @@ function buildContribution(spec, stateRecord, schedules) {
         }
         if (binding.kind === 'parameter') {
             const parameter = (parameters ?? []).find((item) => item.id === binding.parameterId);
-            if (!parameter) throw new Error(`The ${entityLabel} has an unresolved parameter binding.`);
+            if (!parameter) throw new Error(`The ${entityLabel} has an unresolved parameter binding.`); // i18n-ignore: the model passed validation before this: a bug if a person ever meets it
             symbols.set(key, { ...parameterSymbol(parameter, algebraic ? 'algebraic' : 'start', schedules), unit: parameter.unit ?? '' });
         } else {
             const record = stateRecord.get(binding.stateId);
-            if (!record) throw new Error(`The ${entityLabel} references a disabled or missing state.`);
+            if (!record) throw new Error(`The ${entityLabel} references a disabled or missing state.`); // i18n-ignore: the model passed validation before this: a bug if a person ever meets it
             const isLocal = alwaysLocal || binding.nodeId === ownerPlan.node.id;
             // `globalIndex`: the state's place in the program's state vector, which the stiff methods' exact Jacobian differentiates by.
             symbols.set(key, isLocal
@@ -806,7 +806,7 @@ function buildNodeProvider(plan, stateRecord, schedules, updateStateIds = new Se
     for (const binding of implementation.bindings ?? []) {
         // A shared parameter, baked into the binding by resolveSharedParameters, read at the substep's start.
         if (binding.kind === 'parameter') {
-            if (!binding.parameter) throw new Error(`The computational-node provider on node "${plan.node.name}" binds a parameter that is not a shared one.`);
+            if (!binding.parameter) throw new Error(`The computational-node provider on node "${plan.node.name}" binds a parameter that is not a shared one.`); // i18n-ignore: the model passed validation before this: a bug if a person ever meets it
             symbols.set(binding.key, { ...parameterSymbol(binding.parameter, 'start', schedules), unit: binding.parameter.unit ?? '' });
             continue;
         }
@@ -815,7 +815,7 @@ function buildNodeProvider(plan, stateRecord, schedules, updateStateIds = new Se
             continue;
         }
         const record = stateRecord.get(binding.stateId);
-        if (!record) throw new Error(`The computational-node provider on node "${plan.node.name}" references a disabled or missing state.`);
+        if (!record) throw new Error(`The computational-node provider on node "${plan.node.name}" references a disabled or missing state.`); // i18n-ignore: the model passed validation before this: a bug if a person ever meets it
         // Its own node's state as the node advances, another node's from the step's snapshot, as the engine reads them.
         const localIndex = plan.localIndexByStateId.get(binding.stateId);
         symbols.set(binding.key, localIndex !== undefined
@@ -824,7 +824,7 @@ function buildNodeProvider(plan, stateRecord, schedules, updateStateIds = new Se
     }
     const outputs = (implementation.outputs ?? []).map((output) => {
         const localIndex = plan.localIndexByStateId.get(output.stateId);
-        if (localIndex === undefined) throw new Error(`A computational-node provider output on node "${plan.node.name}" targets a state not on this node.`);
+        if (localIndex === undefined) throw new Error(`A computational-node provider output on node "${plan.node.name}" targets a state not on this node.`); // i18n-ignore: the model passed validation before this: a bug if a person ever meets it
         // A program in the current format sets an Update state (the file's kind, or setsValue) at the update instant.
         const update = implementation.providerApiVersion === 2 && updateStateIds.has(Number(output.stateId));
         return { key: output.key, localIndex, setsValue: output.setsValue === true || update, unit: stateRecord.get(output.stateId)?.state.unit ?? '',
@@ -848,7 +848,7 @@ export function collectProviders(model, kind) {
             throw new LocalizedError('codeExport.pluginProvider', { entity: owner.entity });
         }
         if (providerKind !== 'cpp' && providerKind !== 'python') {
-            throw new Error(`The ${owner.entityLabel} has an unrecognized provider kind "${providerKind}".`);
+            throw new Error(`The ${owner.entityLabel} has an unrecognized provider kind "${providerKind}".`); // i18n-ignore: the model passed validation before this: a bug if a person ever meets it
         }
         // A program in the current program format (version 2): one instance, kept as the engine keeps it (programEntries), converted
         // at its ports. A term's program has one output; a node's program may have several.
@@ -898,11 +898,11 @@ export function refuseFmuNodes(document) {
 }
 
 export function generateStandaloneProgram(document, kind, options = {}) {
-    if (kind !== 'cpp' && kind !== 'python') throw new Error(`Unknown export kind "${kind}" -- expected "cpp" or "python".`);
+    if (kind !== 'cpp' && kind !== 'python') throw new Error(`Unknown export kind "${kind}" -- expected "cpp" or "python".`); // i18n-ignore: for the code calling it (misuse of an API), not for a person
     refuseFmuNodes(document);
     const parallelism = options.parallelism ?? 'serial';
     if (!parallelismModes.includes(parallelism)) {
-        throw new Error(`Unknown parallelism option "${parallelism}" -- expected one of ${parallelismModes.join(', ')}.`);
+        throw new Error(`Unknown parallelism option "${parallelism}" -- expected one of ${parallelismModes.join(', ')}.`); // i18n-ignore: for the code calling it (misuse of an API), not for a person
     }
     if (kind === 'python' && parallelism !== 'serial' && parallelism !== 'mpi') {
         throw new LocalizedError('codeExport.pythonParallelism', { parallelism });
@@ -1069,7 +1069,7 @@ function pythonRunInstructionLines(parallelism, marker) {
 
 function runInstructions(kind, meta, marker) {
     const lines = kind === 'cpp' ? cppRunInstructionLines(meta.parallelism ?? 'serial', marker) : pythonRunInstructionLines(meta.parallelism ?? 'serial', marker);
-    lines.push(
+    lines.push( // i18n-ignore: generated code, which stays English
         `${marker}Optional flags on either platform: --target-time <seconds> (default ${doubleLiteral(meta.defaultTargetTime)}), --output <path> (default results.csv)`
     );
     return lines.join('\n');
@@ -1517,7 +1517,7 @@ function exactJacobianOf(model, stageReads, jacobianMethod) {
     }
     const entryOf = (row, column) => {
         const found = rows[row].indexOf(column);
-        if (found < 0) throw new Error('A derivative falls outside the Jacobian\'s pattern.');
+        if (found < 0) throw new Error('A derivative falls outside the Jacobian\'s pattern.'); // i18n-ignore: an internal check: a bug if a person ever meets it
         return rowStart[row] + found;
     };
     // No column the equations alone reach: finite differences throughout, as the engine then takes them (it sets up no exact columns).
@@ -2232,7 +2232,7 @@ function emitPythonAlgebraicTask(task, info) {
     } else {
         lines.push(`        algebraic_value = ${emitExpression(compileExpressionNode(task.mathJson), symbolTexts(task.symbols, 'python'), pythonOperators)}`);
     }
-    lines.push(
+    lines.push( // i18n-ignore: generated code, which stays English
         '        if not math.isfinite(algebraic_value): raise RuntimeError("An algebraic source term produced a non-finite value.")',
         `        state[${task.outputLocalIndex}] = algebraic_value`
     );

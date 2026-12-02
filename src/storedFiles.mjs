@@ -16,9 +16,9 @@ export const safeName = (name) => String(name ?? '').replace(/[^\p{L}\p{N} .&()_
 // What an add-on adds to an entry, kept as it is but small: plain JSON, at most 16 KB.
 export function checkedDetails(details) {
     if (details === undefined || details === null) return {};
-    if (typeof details !== 'object' || Array.isArray(details)) throw new Error('A stored file\'s details must be an object.');
+    if (typeof details !== 'object' || Array.isArray(details)) throw new Error('A stored file\'s details must be an object.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
     const text = JSON.stringify(details);
-    if (text.length > maximumDetailsBytes) throw new Error('A stored file\'s details are larger than the 16 KB they may be.');
+    if (text.length > maximumDetailsBytes) throw new Error('A stored file\'s details are larger than the 16 KB they may be.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
     return JSON.parse(text);
 }
 

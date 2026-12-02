@@ -35,7 +35,7 @@ function normalizeState(candidate) {
 // run inline relationship/source-term providers. Kept outside the project file (like the
 // AI configuration store) because a path only makes sense on the machine that resolved it.
 export function createProviderToolchainStore({ directory, uuidFactory = randomUUID } = {}) {
-    if (!directory) throw new Error('Provider toolchain storage requires a directory.');
+    if (!directory) throw new Error('Provider toolchain storage requires a directory.'); // i18n-ignore: a store made without its folder: a bug
     const settingsPath = join(directory, 'toolchains.json');
     let state = null;
 
@@ -72,7 +72,7 @@ export function createProviderToolchainStore({ directory, uuidFactory = randomUU
             if (kind === 'executionMode') {
                 const trimmed = (value ?? '').trim();
                 if (!providerExecutionModes.includes(trimmed)) {
-                    throw new Error(`Unsupported provider execution mode: "${trimmed}".`);
+                    throw new Error(`Unsupported provider execution mode: "${trimmed}".`); // i18n-ignore: for the code calling it (misuse of an API), not for a person
                 }
                 state.executionMode = trimmed;
             } else {

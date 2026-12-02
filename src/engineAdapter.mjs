@@ -314,9 +314,9 @@ export async function runWithEngine(content, configuration, options) {
 export function normalizePacing(pacing = {}) {
     const mode = pacing.mode ?? 'fastest';
     const ratio = mode === 'realTime' ? 1 : Number(pacing.simulationSecondsPerWallSecond ?? 1);
-    if (!['fastest', 'realTime', 'limitedRatio'].includes(mode)) throw new Error('Unsupported simulation pacing mode.');
+    if (!['fastest', 'realTime', 'limitedRatio'].includes(mode)) throw new Error('Unsupported simulation pacing mode.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
     if (mode === 'limitedRatio' && (!(ratio > 0) || !Number.isFinite(ratio))) {
-        throw new Error('Limited simulation pacing requires a finite positive ratio.');
+        throw new Error('Limited simulation pacing requires a finite positive ratio.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
     }
     return { mode, simulationSecondsPerWallSecond: ratio };
 }
@@ -485,7 +485,7 @@ export async function startEngineRun(content, configuration, options, { onUpdate
                 if (event.sampleBatch) {
                     const { times, stateCount, values } = event.sampleBatch;
                     if (stateCount !== protocolStateIds.length || values.length !== times.length * stateCount) {
-                        throw new Error('The engine returned an inconsistent Protobuf sample batch.');
+                        throw new Error('The engine returned an inconsistent Protobuf sample batch.'); // i18n-ignore: the engine protocol's own check: a bug if a person ever meets it
                     }
                     latestSamples = times.map((time, sampleIndex) => ({
                         time,
@@ -682,7 +682,7 @@ export async function startEngineRun(content, configuration, options, { onUpdate
         // `applyAt`: carried out when the run reaches that time, as a held parameter change is (a pause held until a time stops the
         // run at exactly that step, however fast it goes).
         setExecutionState: async (executionState, { applyAt } = {}) => {
-            if (!['running', 'paused', 'stopped'].includes(executionState)) throw new Error('Unsupported execution state.');
+            if (!['running', 'paused', 'stopped'].includes(executionState)) throw new Error('Unsupported execution state.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
             await sendCommand({ type: 'setRunState', state: executionState, ...heldUntil(applyAt) });
             if (executionState === 'stopped' && applyAt === undefined) await closeCommandStream();
             return executionState;
@@ -690,8 +690,8 @@ export async function startEngineRun(content, configuration, options, { onUpdate
         // `applyAt`: hold the change until the run reaches that time (a run's record sent back to repeat it); otherwise at once.
         setParameterValue: async (parameterId, parameterValue, { applyAt } = {}) => {
             const value = Number(parameterValue);
-            if (!liveParameterIds.has(parameterId)) throw new Error('That parameter is not available for live control.');
-            if (!Number.isFinite(value)) throw new Error('A live parameter value must be finite.');
+            if (!liveParameterIds.has(parameterId)) throw new Error('That parameter is not available for live control.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
+            if (!Number.isFinite(value)) throw new Error('A live parameter value must be finite.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
             await sendCommand({ type: 'setParameterValue', parameterId, value, ...heldUntil(applyAt) });
             return { parameterId, value };
         },
@@ -700,7 +700,7 @@ export async function startEngineRun(content, configuration, options, { onUpdate
         // schedule list, not replacing the previous value outright. samples is only meaningful
         // (and required, at least two) for mode "piecewise".
         scheduleParameterValue: async (parameterId, schedule, { applyAt } = {}) => {
-            if (!liveParameterIds.has(parameterId)) throw new Error('That parameter is not available for live control.');
+            if (!liveParameterIds.has(parameterId)) throw new Error('That parameter is not available for live control.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
             await sendCommand({ ...parameterScheduleCommand(parameterId, schedule), ...heldUntil(applyAt) });
             return { parameterId, ...schedule };
         },

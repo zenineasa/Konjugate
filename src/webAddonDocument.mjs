@@ -88,7 +88,7 @@ export function packagePath(reference, fromDirectory) {
     for (const part of (bare.startsWith('/') ? bare.slice(1) : `${fromDirectory}${bare}`).split('/')) {
         if (!part || part === '.') continue;
         if (part === '..') {
-            if (!parts.length) throw new Error(`The add-on's page refers to ${reference}, which is outside the package.`);
+            if (!parts.length) throw new Error(`The add-on's page refers to ${reference}, which is outside the package.`); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
             parts.pop();
         } else {
             parts.push(part);
@@ -116,7 +116,7 @@ export async function buildAddonDocument({ entry, readFile, apiSource = frameApi
         const path = packagePath(reference, fromDirectory);
         if (path === null) return null;
         const bytes = await readFile(path);
-        if (!bytes) throw new Error(`The add-on's page refers to ${reference}, which is not in the package.`);
+        if (!bytes) throw new Error(`The add-on's page refers to ${reference}, which is not in the package.`); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
         return { path, bytes };
     };
     const attribute = (tag, name) => tag.match(new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i'))?.slice(1).find((value) => value !== undefined);
@@ -136,7 +136,7 @@ export async function buildAddonDocument({ entry, readFile, apiSource = frameApi
     });
 
     const entryBytes = await readFile(entry);
-    if (!entryBytes) throw new Error(`The add-on's page ${entry} is not in the package.`);
+    if (!entryBytes) throw new Error(`The add-on's page ${entry} is not in the package.`); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
     const base = directoryOf(entry);
     let html = decoder.decode(entryBytes);
 

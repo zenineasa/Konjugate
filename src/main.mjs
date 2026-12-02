@@ -385,7 +385,7 @@ function createProjectWindow(pendingFileOpen) {
         minHeight: 480,
         frame: false,
         backgroundColor: '#08111f',
-        title: 'Konjugate',
+        title: 'Konjugate', // i18n-ignore: the app's name
         icon: appIconPath,
         webPreferences: {
             preload: join(currentDir, 'preload.mjs'),
@@ -779,7 +779,7 @@ async function openWelcomeWindow(projectWindow, { automatic = false } = {}) {
 
     const initialHighlight = await chooseHighlight(cachedFeed);
     await openGuideWindow(projectWindow, {
-        title: 'Konjugate',
+        title: 'Konjugate', // i18n-ignore: the app's name
         version,
         markdown,
         kind: 'welcome',

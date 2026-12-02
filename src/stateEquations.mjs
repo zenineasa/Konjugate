@@ -3,8 +3,36 @@
 // A state's equation as a person reads it (docs/proposals/unifiedEntityEditors.md): the short names nodes go by in each
 // other's equations, a relationship's part written in its reader's names, states nothing changes folded into one line,
 // and several own parts on one state made one. No DOM, so `npm test` runs it; what is stored is never changed by reading.
+//
+// A name is renamed where the LaTeX reader (src/latexReader.mjs) reads it, so a letter inside a longer name, a function or a \text is
+// never taken for one, and the rest of the formula stays as it was typed. Text the reader cannot read (half typed) is renamed by its
+// spelling instead, as the closest thing to right.
+
+import { readLatex, renameNames } from './latexReader.mjs';
 
 const symbolLatex = (symbol) => (String(symbol).length === 1 ? String(symbol) : `\\mathrm{${symbol}}`);
+const scopeOf = (...lists) => lists.flat().filter((item) => item && typeof item.symbol === 'string' && item.symbol).map((item) => ({ symbol: item.symbol }));
+
+// The name a piece of LaTeX written in a name's place reads as: y_{\mathrm{A}} is y_A, \omega is omega, e is e.
+function nameOf(latex) {
+    const text = String(latex).trim();
+    if (/^[A-Za-z]$/.test(text)) return text;
+    const read = readLatex(text, [], { locate: true });
+    if (typeof read.mathJson === 'string') return read.mathJson;
+    return read.names?.length === 1 ? read.names[0].name : null;
+}
+
+// `latex` with the names in `replacements` (name → the LaTeX written in its place) rewritten, read with `scope` (each { symbol }) in
+// scope; by spelling where it cannot be read.
+function renameWith(latex, replacements, scope) {
+    const renames = new Map();
+    for (const [symbol, written] of replacements) {
+        const name = nameOf(written);
+        if (name === null) return renameSymbolsTextually(latex, replacements);
+        renames.set(symbol, { name, latex: written });
+    }
+    return renameNames(latex, renames, scope) ?? renameSymbolsTextually(latex, replacements);
+}
 const nodeName = (node) => node.name ?? node.title ?? '';
 
 // A node's short name from its name: a last word that is one letter or a number (Ground pivot A → A, Pump 2 → 2), else the
@@ -39,11 +67,16 @@ export function shortNames(nodes) {
     return names;
 }
 
-// LaTeX with the symbols in `replacements` (symbol → LaTeX) written their new way, wherever written as \mathrm{…},
-// \operatorname{…} or \text{…}, or bare when one letter long.
-export function renameSymbols(latex, replacements) {
+// LaTeX with the symbols in `replacements` (symbol → LaTeX) written their new way, wherever the reader reads them, with `bindings`
+// (each { symbol }) the other names in scope: which letters make one name and which several depends on them.
+export function renameSymbols(latex, replacements, bindings = []) {
     if (!latex || !replacements.size) return latex ?? '';
-    // One pass, token by token: a named symbol whole, a command kept, a lone letter renamed only when it is a symbol.
+    return renameWith(String(latex), replacements, scopeOf(bindings));
+}
+
+// By spelling, for text the reader cannot read: wherever written as \mathrm{…}, \operatorname{…} or \text{…}, or bare when one letter
+// long. One pass, token by token: a named symbol whole, a command kept, a lone letter renamed only when it is a symbol.
+function renameSymbolsTextually(latex, replacements) {
     return String(latex).replace(/\\(mathrm|operatorname|text)\{([^{}]*)\}|(\\[A-Za-z]+)|([A-Za-z])/g, (whole, _command, symbol, command, letter) => {
         if (symbol !== undefined) return replacements.get(symbol) ?? whole;
         if (command !== undefined) return whole;
@@ -72,7 +105,7 @@ export function relationshipLatexInReaderNames(latex, bindings, edge, nodes, rea
         replacements.set(binding.symbol, stateInReaderNames(state.symbol, nodeId, reader, names));
     }
     for (const [symbol, shown] of displaySymbols(parameters)) replacements.set(symbol, shown);
-    return renameSymbols(latex, replacements);
+    return renameSymbols(latex, replacements, scopeOf(bindings, parameters));
 }
 
 // A parameter's display symbol, by its symbol, for each parameter that has one (ω for angularVelocity).
@@ -80,9 +113,22 @@ export function displaySymbols(parameters) {
     return new Map((parameters ?? []).filter((parameter) => typeof parameter.displaySymbol === 'string' && parameter.displaySymbol.trim()).map((parameter) => [parameter.symbol, parameter.displaySymbol.trim()]));
 }
 
-// LaTeX with each parameter's display symbol written back as its symbol (\omega → \mathrm{angularVelocity}): a command
-// not followed by a letter, or the display symbol exactly as written, wherever it stands on its own.
-export function displaySymbolsToStored(latex, parameters) {
+// LaTeX with each parameter's display symbol written back as its symbol (\omega → \mathrm{angularVelocity}), wherever the reader
+// reads it, with `bindings` the other names in scope.
+export function displaySymbolsToStored(latex, parameters, bindings = []) {
+    const shown = new Map();
+    for (const [symbol, display] of displaySymbols(parameters)) {
+        const name = nameOf(display);
+        if (name === null) return displaySymbolsToStoredTextually(latex, parameters);
+        if (name !== symbol) shown.set(name, { name: symbol, latex: symbolLatex(symbol) });
+    }
+    if (!shown.size || !String(latex ?? '').trim()) return String(latex ?? '');
+    return renameNames(String(latex), shown, scopeOf(bindings, parameters)) ?? displaySymbolsToStoredTextually(latex, parameters);
+}
+
+// By spelling, for text the reader cannot read: a command not followed by a letter, or the display symbol exactly as written,
+// wherever it stands on its own.
+function displaySymbolsToStoredTextually(latex, parameters) {
     let stored = String(latex ?? '');
     for (const [symbol, shown] of displaySymbols(parameters)) {
         const escaped = shown.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -147,7 +193,7 @@ export function mergeOwnParts(terms) {
             const symbol = renamed.get(binding.symbol) ?? binding.symbol;
             if (!bindings.some((existing) => existing.symbol === symbol)) bindings.push({ ...structuredClone(binding), symbol });
         }
-        const latex = renameSymbols(String(term.latex ?? '').trim(), renames);
+        const latex = renameSymbols(String(term.latex ?? '').trim(), renames, scopeOf(term.bindings, term.parameters));
         if (!latex || latex === '0') continue;
         pieces.push(terms.length > 1 && /[+-]/.test(latex.replace(/^[+-]/, '')) ? `\\left(${latex}\\right)` : latex);
     }
@@ -158,6 +204,32 @@ export function mergeOwnParts(terms) {
 // names its bindings give (targetY − sourceY), so what is stored never changes form. Each state reference is matched however
 // it is written -- y_B, y_{B}, \mathrm{y}_{\mathrm{B}} -- and a bare one only when it is the reader node's own (reader not null).
 export function readerLatexToStored(latex, bindings, edge, nodes, reader, names, parameters = []) {
+    const nodesById = new Map(nodes.map((node) => [node.id, node]));
+    const endId = (role) => (typeof edge[role] === 'object' && edge[role] !== null ? edge[role].nodeId : edge[role]);
+    // Each state as the reader names it (y, y_A), and each display symbol (omega), to the name it is stored by.
+    const renames = new Map();
+    for (const binding of bindings ?? []) {
+        if (binding.kind !== 'state' || !binding.symbol) continue;
+        const nodeId = binding.nodeId ?? endId(binding.role);
+        const state = nodesById.get(nodeId)?.states?.find((candidate) => Number(candidate.id) === Number(binding.stateId));
+        if (!state) continue;
+        const shown = nodeId === reader ? state.symbol : `${state.symbol}_${names.get(nodeId) ?? ''}`;
+        if (shown !== binding.symbol) renames.set(shown, { name: binding.symbol, latex: `\\mathrm{${binding.symbol}}` });
+    }
+    let readable = true;
+    for (const [symbol, display] of displaySymbols(parameters)) {
+        const name = nameOf(display);
+        if (name === null) readable = false;
+        else if (name !== symbol && !renames.has(name)) renames.set(name, { name: symbol, latex: symbolLatex(symbol) });
+    }
+    const scope = scopeOf((bindings ?? []).filter((binding) => binding.kind !== 'state'), parameters);
+    const read = readable && String(latex ?? '').trim() ? renameNames(String(latex), renames, scope) : null;
+    return read ?? readerLatexToStoredTextually(latex, bindings, edge, nodes, reader, names, parameters);
+}
+
+// By spelling, for text the reader cannot read: each state reference matched however it is written -- y_B, y_{B},
+// \mathrm{y}_{\mathrm{B}} -- and a bare one only when it is the reader node's own (reader not null).
+function readerLatexToStoredTextually(latex, bindings, edge, nodes, reader, names, parameters) {
     const nodesById = new Map(nodes.map((node) => [node.id, node]));
     const endId = (role) => (typeof edge[role] === 'object' && edge[role] !== null ? edge[role].nodeId : edge[role]);
     const stored = new Map();
@@ -171,7 +243,7 @@ export function readerLatexToStored(latex, bindings, edge, nodes, reader, names,
     const symbol = String.raw`(?:\\(?:mathrm|operatorname|text)\{([A-Za-z][A-Za-z0-9]*)\}|([A-Za-z]))`;
     const subscript = String.raw`(?:\{\s*(?:\\(?:mathrm|text)\{([A-Za-z0-9]+)\}|([A-Za-z0-9]+))\s*\}|([A-Za-z0-9]))`;
     const pattern = new RegExp(String.raw`(\\[A-Za-z]+(?![A-Za-z]))(?<!\\(?:mathrm|operatorname|text))|${symbol}(?:\s*_\s*${subscript})?`, 'g');
-    return displaySymbolsToStored(latex, parameters).replace(pattern, (whole, command, named, letter, braced, bracedPlain, single) => {
+    return displaySymbolsToStoredTextually(latex, parameters).replace(pattern, (whole, command, named, letter, braced, bracedPlain, single) => {
         if (command) return whole;
         const name = named ?? letter;
         const short = braced ?? bracedPlain ?? single ?? '';

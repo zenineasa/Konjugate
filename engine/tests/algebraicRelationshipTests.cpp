@@ -297,6 +297,29 @@ void inverseTrigonometricAndHyperbolicFunctionsEvaluate() {
     require(value(R"json(["Arsinh", -2.5])json") == std::asinh(-2.5), "Arsinh.");
     require(value(R"json(["Arcosh", 2.5])json") == std::acosh(2.5), "Arcosh.");
     require(value(R"json(["Artanh", 0.6])json") == std::atanh(0.6), "Artanh.");
+    // The functions the reader gives besides: some compiled into the operations above, each to the last bit of how it is written there.
+    require(value(R"json(["Sec", 0.3])json") == 1 / std::cos(0.3), "Sec is 1 / cos.");
+    require(value(R"json(["Csc", 0.3])json") == 1 / std::sin(0.3), "Csc is 1 / sin.");
+    require(value(R"json(["Cot", 0.3])json") == std::cos(0.3) / std::sin(0.3), "Cot is cos / sin.");
+    require(value(R"json(["Log", 100])json") == std::log(100.0), "Log of one argument is the natural logarithm.");
+    require(value(R"json(["Log", 100, 10])json") == std::log(100.0) / std::log(10.0), "Log of two is to the base of the second.");
+    require(value(R"json(["Log", 8, 2])json") == 3, "Log of 8 to the base 2 is 3.");
+    require(value(R"json(["Max", 1, 7, 3])json") == 7 && value(R"json(["Max", 1, 3, 7, 2])json") == 7, "Max of more than two.");
+    require(value(R"json(["Min", 4, -2, 3])json") == -2, "Min of more than two.");
+    require(value(R"json(["Sign", -2.5])json") == -1 && value(R"json(["Sign", 0.1])json") == 1 && value(R"json(["Sign", 0])json") == 0, "Sign.");
+    require(value(R"json(["Floor", -2.5])json") == -3 && value(R"json(["Ceil", -2.5])json") == -2, "Floor and Ceil.");
+    require(value(R"json(["Erf", 0.5])json") == std::erf(0.5), "Erf.");
+}
+
+// What the validator refuses of them: a Log of none or three, a Max of one, a Sec of two.
+void malformedFunctionsAreRefused() {
+    for (const std::string mathJson : {R"json(["Log"])json", R"json(["Log", 1, 2, 3])json", R"json(["Max", 1])json", R"json(["Min", 1])json",
+                                       R"json(["Sec", 1, 2])json", R"json(["Sign"])json", R"json(["Erf", 1, 2])json"}) {
+        const auto document = parse(std::string(R"json({"format": "konjugate", "version": 1, "nodes": [)json") + chainNodes + R"json(], "edges": [
+            {"id": 5, "name": "F", "directionality": "directed", "source": {"nodeId": 1}, "target": {"nodeId": 2}, "parameters": [],
+             "equationModel": {"bindings": [], "outputs": [{"role": "target", "stateId": 21, "mathJson": )json" + mathJson + R"json(, "setsValue": true}]}}]})json");
+        require(!konjugate::validateModel(document).valid, "The validator should refuse " + mathJson + ".");
+    }
 }
 
 // A definition is worked out only when an equation needs it: one read only in a branch not taken is not. B.y = c, c a
@@ -500,6 +523,7 @@ int main() {
         theValidatorCatchesMalformedRelationshipsWithSeveralEquations();
         aSemiImplicitNodeUpdatesEachStateFromTheOnesUpdatedBeforeIt();
         inverseTrigonometricAndHyperbolicFunctionsEvaluate();
+        malformedFunctionsAreRefused();
         aRelationshipsLaterEquationReadsWhatAnotherSettledSinceItsFirst();
         aDefinitionReadOnlyInABranchNotTakenIsNotWorkedOut();
         outputsAreOrderedByStatesTheirDefinitionsReadOnceEach();

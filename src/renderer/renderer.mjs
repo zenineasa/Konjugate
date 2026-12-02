@@ -3488,7 +3488,7 @@ function partChip(entry, node, equations, names, { reader = node.userData.id, st
             body = escapeHtml(`its own ${programLanguage(term.implementation.kind)} program`);
         } else {
             const renames = new Map([...definition.states.map((state) => [state.symbol, stateInReaderNames(state.symbol, definition.id, reader, names)]), ...displaySymbols(term?.parameters)]);
-            const latex = renameSymbols(termLatex(entry, equations), renames);
+            const latex = renameSymbols(termLatex(entry, equations), renames, term ? sourceTermExpressionBindingCandidates(definition, term) : []);
             const shown = signedPart(latex);
             sign = shown.sign;
             body = latexMarkup(shown.latex);
@@ -3603,7 +3603,8 @@ function ownPartField(node, state, ownEquations, help) {
         }
     });
     const parameters = ownEquations.flatMap((term) => term.parameters ?? []);
-    mathField.value = latex === '0' && !ownEquations.length ? '' : renameSymbols(latex, displaySymbols(parameters));
+    mathField.value = latex === '0' && !ownEquations.length ? '' : renameSymbols(latex, displaySymbols(parameters),
+        sourceTermExpressionBindingCandidates(node.userData.definition, { parameters }));
     source.value = mathField.value;
     const definition = node.userData.definition;
     editor.renderReferences(sourceTermExpressionBindingCandidates(definition, ownEquations[0] ?? { parameters: [] }));
@@ -3640,7 +3641,7 @@ function previewOwnPart(node, stateId, latex, editor) {
         definition.sourceTerms = definition.sourceTerms.filter((candidate) => !others.has(candidate.id));
     }
     // Typed with a parameter's display symbol (\\omega), stored by its symbol.
-    latex = displaySymbolsToStored(latex, term.parameters);
+    latex = displaySymbolsToStored(latex, term.parameters, sourceTermExpressionBindingCandidates(definition, term));
     term.expressionModel = normalizeSourceTermExpressionModel(definition, term, { ...(term.expressionModel ?? {}), latex, output: { stateId } });
     term.expression = latex;
     editor?.diagnose(sourceTermExpressionBindingCandidates(definition, term), latex);
@@ -13163,12 +13164,10 @@ function signedTermLatex(value, symbolLatex) {
     return value < 0 ? `- ${term}` : `+ ${term}`;
 }
 
-// Generates LaTeX text, not a hand-built mathJson tree -- validateEquationLatex()/ComputeEngine
-// already parses programmatically-interpolated numeric literals (decimals, negatives,
-// scientific notation) with no special-casing, and every symbol reference here is one of
-// reconcileEquationBindings()'s own auto-generated role-prefixed names (e.g. "sourceTemperature"),
-// which are always multi-letter by construction and so never trip the \mathrm{} single-letter
-// "_upright" parsing quirk documented in docs/proposals/causalInference.md. candidate.terms is one
+// Generates LaTeX text, not a hand-built mathJson tree -- validateEquationLatex() (src/latexReader.mjs)
+// reads interpolated numeric literals (decimals, and e-notation such as 1.5e-7) as numbers, and every
+// symbol reference here is one of reconcileEquationBindings()'s own auto-generated role-prefixed names
+// (e.g. "sourceTemperature"), written \mathrm{...} as latexForBinding writes it. candidate.terms is one
 // entry per fitted polynomial degree (always at least a degree-1 entry); degree 1 renders as the
 // bare source symbol, degree >= 2 as the symbol raised to that power -- Power is already a
 // supported mathJson primitive, so no equation-engine changes are needed for this.
@@ -13202,12 +13201,8 @@ function latexForFittedEdge(candidate, sourceStateSymbol, targetStateSymbol) {
 // prefixed synthesized symbols), and there's no intercept (see SelfTerm's doc comment in
 // causalInference.hpp for why: extending self-terms with their own intercept share would mean
 // propagating or fixing a pre-existing gap in how the discrete path already splits intercepts,
-// out of scope here). Needs the same \mathrm{} wrapping latexForFittedEdge uses for a multi-letter
-// symbol -- a bare multi-letter LaTeX token like "componentTemperature" parses as implicit
-// multiplication of single-letter variables (c*o*m*p*o*n*e*n*t...) unless wrapped -- but NOT for a
-// single-letter one: ComputeEngine's \mathrm{} handling parses \mathrm{k} to the symbol
-// "k_upright", not "k" (see latexForBinding in equationModel.mjs for the same reasoning), while a
-// bare single letter needs no wrapping and parses straight to itself.
+// out of scope here). The symbol is written as latexForBinding writes any name: a single letter bare,
+// a longer name as \mathrm{...}.
 function latexForSelfTerm(selfTerm, targetStateSymbol) {
     const symbol = targetStateSymbol.length === 1 ? targetStateSymbol : `\\mathrm{${targetStateSymbol}}`;
     return signedTermLatex(selfTerm.rate, symbol).replace(/^\+ /, '');

@@ -97,6 +97,24 @@ test('a reference goes in at the cursor of the field that is showing, unless edi
     assert.equal(mathField.value, 'aX+b', 'the typed insertion also reached the other field');
 });
 
+test('a reference put right after a name written \\mathrm{…} is multiplied by it, with \\cdot between, as MathLive would join the two', () => {
+    const { editor, source, latex } = make();
+    latex.click();
+    source.value = '\\mathrm{gain}';
+    source.selectionStart = source.selectionEnd = source.value.length;
+    editor.insertBinding({ kind: 'parameter', symbol: 'rate' });
+    assert.equal(source.value, '\\mathrm{gain}\\cdot \\mathrm{rate}');
+    // After an operator, or a one-letter name, as it is.
+    source.value = '\\mathrm{gain}+';
+    source.selectionStart = source.selectionEnd = source.value.length;
+    editor.insertBinding({ kind: 'parameter', symbol: 'rate' });
+    assert.equal(source.value, '\\mathrm{gain}+\\mathrm{rate}');
+    source.value = '\\mathrm{gain}';
+    source.selectionStart = source.selectionEnd = source.value.length;
+    editor.insertBinding({ kind: 'parameter', symbol: 'k' });
+    assert.equal(source.value, '\\mathrm{gain}k');
+});
+
 test('diagnosing says what is wrong, or that it is valid, and returns the verdict', () => {
     const { editor, diagnostics } = make();
     const bindings = [{ kind: 'parameter', symbol: 'k', label: 'k' }];
@@ -148,8 +166,8 @@ const wait = () => new Promise((resolve) => setTimeout(resolve, 5));
 test('an objective is checked as one: summaries are allowed, and the engine text is kept', () => {
     const { editor, diagnostics } = makeObjective();
     assert.equal(editor.diagnose([], '\\max\\left(\\mathrm{tank}\\right)+k').valid, true);
-    assert.equal(editor.text, 'k + max(tank)', 'the parser puts a sum in its own order');
-    assert.equal(diagnostics.textContent, 'Valid objective: k, plus the highest tank reached in the run', 'it says what it computes');
+    assert.equal(editor.text, 'max(tank) + k', 'a sum keeps the order it is written in');
+    assert.equal(diagnostics.textContent, 'Valid objective: the highest tank reached in the run, plus k', 'it says what it computes');
     editor.setNames(['tank', 'k'], new Map([['tank', 'Water tank · Temperature']]));
     editor.diagnose([], '\\max\\left(\\mathrm{tank}\\right)');
     assert.equal(diagnostics.textContent, 'Valid objective: the highest Water tank · Temperature reached in the run', 'names are called as their chips are');

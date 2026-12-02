@@ -50,6 +50,12 @@ enum class ExpressionOperation {
     inverseHyperbolicSine,
     inverseHyperbolicCosine,
     inverseHyperbolicTangent,
+    // MathJSON Sign (-1, 0 or 1; zero and NaN as they are), Floor, Ceil and Erf (the error function). Sec, Csc, Cot, Log with
+    // a base and Max and Min of more than two are compiled into the operations above.
+    sign,
+    floor,
+    ceiling,
+    errorFunction,
     minimum,
     maximum,
     // Piecewise support: MathJSON "Which" (LaTeX \begin{cases}) plus the comparisons and logic
@@ -77,7 +83,7 @@ enum class ExpressionOperation {
 enum class InstructionCode : std::uint8_t {
     literal, symbol, state, resolved, definition, add, multiply, negate, divide, power, squareRoot, absolute, exponential, logarithm, sine, cosine, tangent,
     arcsine, arccosine, arctangent, arctangent2, hyperbolicTangent, hyperbolicSine, hyperbolicCosine, inverseHyperbolicSine,
-    inverseHyperbolicCosine, inverseHyperbolicTangent, minimum, maximum, compare, logicalNot,
+    inverseHyperbolicCosine, inverseHyperbolicTangent, sign, floor, ceiling, errorFunction, minimum, maximum, compare, logicalNot,
     jump, jumpIfZero, jumpIfNonzero, pop, fail
 };
 

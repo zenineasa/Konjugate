@@ -7,6 +7,7 @@
 // relationship a toolbox wrote stays as it was until the user edits it. Pure functions of their arguments.
 
 import { latexForBinding, mathJsonToLatex, reconcileEquationBindings, validateEquationLatex } from './equationModel.mjs';
+import { renameNames } from './latexReader.mjs';
 
 export const definitionSymbolPattern = /^[a-z][A-Za-z0-9]*$/;
 
@@ -168,18 +169,22 @@ export function moved(list, index, offset) {
 
 
 // Renames definition `index` to `symbol` (changing `equationModel` in place), and every later definition and equation
-// that reads it to read the new name: each such item's LaTeX rewritten (its own, or written from its MathJSON where a
-// toolbox gave only that), its MathJSON dropped so the LaTeX counts. Items that do not read it are left as they were.
+// that reads it to read the new name: each such item's LaTeX rewritten where the reader reads the name (its own LaTeX, or
+// written from its MathJSON where a toolbox gave only that), its MathJSON dropped so the LaTeX counts. Items that do not
+// read it are left as they were; one that cannot be read is renamed by spelling.
 export function renameDefinition(equationModel, index, symbol) {
     const previous = equationModel.definitions[index]?.symbol;
     if (!previous || symbol === previous) return;
     const spelled = (name) => latexForBinding({ symbol: name });
     const pattern = new RegExp(spelled(previous).replace(/[\\{}]/g, '\\$&') + (previous.length === 1 ? '(?![A-Za-z0-9])' : ''), 'g');
+    // What an item may read: the bindings and the definitions (the one renamed under its old name).
+    const scope = [...(equationModel.bindings ?? []), ...equationModel.definitions].filter((item) => item?.symbol).map((item) => ({ symbol: item.symbol }));
+    const renames = new Map([[previous, { name: symbol, latex: spelled(symbol) }]]);
     equationModel.definitions[index].symbol = symbol;
     const rename = (item) => {
         const current = equationLatex(item);
         if (!current) return;
-        const latex = current.replace(pattern, spelled(symbol));
+        const latex = renameNames(current, renames, scope) ?? current.replace(pattern, spelled(symbol));
         if (latex !== current) { item.latex = latex; delete item.mathJson; }
     };
     equationModel.definitions.slice(index + 1).forEach(rename);

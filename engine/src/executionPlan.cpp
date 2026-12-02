@@ -46,6 +46,9 @@ bool readsAsFiniteNumber(const std::string& input, double& result) {
     return true;
 }
 
+// -1, 0 or 1 by the sign of x; zero (of either sign) and NaN are returned as they are, so a NaN is not hidden.
+double signOf(double x) { return x > 0 ? 1.0 : x < 0 ? -1.0 : x; }
+
 ExpressionOperation operationFromName(const std::string& name) {
     if (name == "Add") return ExpressionOperation::add;
     if (name == "Multiply") return ExpressionOperation::multiply;
@@ -69,6 +72,10 @@ ExpressionOperation operationFromName(const std::string& name) {
     if (name == "Arsinh") return ExpressionOperation::inverseHyperbolicSine;
     if (name == "Arcosh") return ExpressionOperation::inverseHyperbolicCosine;
     if (name == "Artanh") return ExpressionOperation::inverseHyperbolicTangent;
+    if (name == "Sign") return ExpressionOperation::sign;
+    if (name == "Floor") return ExpressionOperation::floor;
+    if (name == "Ceil") return ExpressionOperation::ceiling;
+    if (name == "Erf") return ExpressionOperation::errorFunction;
     if (name == "Min") return ExpressionOperation::minimum;
     if (name == "Max") return ExpressionOperation::maximum;
     if (name == "Which") return ExpressionOperation::conditional;
@@ -106,9 +113,45 @@ CompiledExpression compileExpression(const boost::property_tree::ptree& tree) {
     }
     auto item = tree.begin();
     if (item == tree.end()) throw std::runtime_error("Expression array is empty.");
+    const auto name = item->second.data();
+    std::vector<CompiledExpression> arguments;
+    for (++item; item != tree.end(); ++item) arguments.push_back(compileExpression(item->second));
+    // The operations written in terms of others: each argument is still worked out once per use, in the order written.
+    const auto node = [](ExpressionOperation operation, std::vector<CompiledExpression> operands) {
+        CompiledExpression result;
+        result.operation = operation;
+        result.arguments = std::move(operands);
+        return result;
+    };
+    const auto one = [] {
+        CompiledExpression result;
+        result.operation = ExpressionOperation::literal;
+        result.literal = 1.0;
+        return result;
+    };
+    const auto needs = [&](std::size_t count) {
+        if (arguments.size() != count) throw std::runtime_error("Unsupported or malformed executable operation: " + name + ".");
+    };
+    if (name == "Sec") { needs(1); return node(ExpressionOperation::divide, {one(), node(ExpressionOperation::cosine, {arguments[0]})}); }
+    if (name == "Csc") { needs(1); return node(ExpressionOperation::divide, {one(), node(ExpressionOperation::sine, {arguments[0]})}); }
+    if (name == "Cot") {
+        needs(1);
+        return node(ExpressionOperation::divide, {node(ExpressionOperation::cosine, {arguments[0]}), node(ExpressionOperation::sine, {arguments[0]})});
+    }
+    // Log of one argument is the natural logarithm; of two, the logarithm of the first to the base of the second.
+    if (name == "Log" && arguments.size() == 2) {
+        return node(ExpressionOperation::divide, {node(ExpressionOperation::logarithm, {arguments[0]}), node(ExpressionOperation::logarithm, {arguments[1]})});
+    }
+    // Max and Min of more than two, from the left: max(max(a, b), c).
+    if ((name == "Max" || name == "Min") && arguments.size() > 2) {
+        const auto operation = name == "Max" ? ExpressionOperation::maximum : ExpressionOperation::minimum;
+        auto result = node(operation, {arguments[0], arguments[1]});
+        for (std::size_t index = 2; index < arguments.size(); ++index) result = node(operation, {std::move(result), arguments[index]});
+        return result;
+    }
     CompiledExpression expression;
-    expression.operation = operationFromName(item->second.data());
-    for (++item; item != tree.end(); ++item) expression.arguments.push_back(compileExpression(item->second));
+    expression.operation = operationFromName(name);
+    expression.arguments = std::move(arguments);
     return expression;
 }
 
@@ -409,6 +452,10 @@ double evaluateWith(const CompiledExpression& expression, Read& read) {
         case ExpressionOperation::inverseHyperbolicSine: return std::asinh(argument(0));
         case ExpressionOperation::inverseHyperbolicCosine: return std::acosh(argument(0));
         case ExpressionOperation::inverseHyperbolicTangent: return std::atanh(argument(0));
+        case ExpressionOperation::sign: return signOf(argument(0));
+        case ExpressionOperation::floor: return std::floor(argument(0));
+        case ExpressionOperation::ceiling: return std::ceil(argument(0));
+        case ExpressionOperation::errorFunction: return std::erf(argument(0));
         case ExpressionOperation::minimum: return std::min(argument(0), argument(1));
         case ExpressionOperation::maximum: return std::max(argument(0), argument(1));
         case ExpressionOperation::conditional: {
@@ -539,6 +586,10 @@ struct ProgramWriter {
             case ExpressionOperation::inverseHyperbolicSine: unary(expression, InstructionCode::inverseHyperbolicSine); return;
             case ExpressionOperation::inverseHyperbolicCosine: unary(expression, InstructionCode::inverseHyperbolicCosine); return;
             case ExpressionOperation::inverseHyperbolicTangent: unary(expression, InstructionCode::inverseHyperbolicTangent); return;
+            case ExpressionOperation::sign: unary(expression, InstructionCode::sign); return;
+            case ExpressionOperation::floor: unary(expression, InstructionCode::floor); return;
+            case ExpressionOperation::ceiling: unary(expression, InstructionCode::ceiling); return;
+            case ExpressionOperation::errorFunction: unary(expression, InstructionCode::errorFunction); return;
             case ExpressionOperation::minimum: binary(expression, InstructionCode::minimum); return;
             case ExpressionOperation::maximum: binary(expression, InstructionCode::maximum); return;
             case ExpressionOperation::conditional: {
@@ -689,6 +740,10 @@ double runProgram(const ExpressionProgram& program, Read& read) {
             case InstructionCode::inverseHyperbolicSine: stack[top - 1] = std::asinh(stack[top - 1]); break;
             case InstructionCode::inverseHyperbolicCosine: stack[top - 1] = std::acosh(stack[top - 1]); break;
             case InstructionCode::inverseHyperbolicTangent: stack[top - 1] = std::atanh(stack[top - 1]); break;
+            case InstructionCode::sign: stack[top - 1] = signOf(stack[top - 1]); break;
+            case InstructionCode::floor: stack[top - 1] = std::floor(stack[top - 1]); break;
+            case InstructionCode::ceiling: stack[top - 1] = std::ceil(stack[top - 1]); break;
+            case InstructionCode::errorFunction: stack[top - 1] = std::erf(stack[top - 1]); break;
             case InstructionCode::minimum: --top; stack[top - 1] = std::min(stack[top - 1], stack[top]); break;
             case InstructionCode::maximum: --top; stack[top - 1] = std::max(stack[top - 1], stack[top]); break;
             case InstructionCode::compare: {

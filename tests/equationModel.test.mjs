@@ -56,7 +56,7 @@ test('parses bound LaTeX into MathJSON', () => {
 test('rejects unknown symbols and unsupported assignments', () => {
     const bindings = reconcileEquationBindings([], source, target, [parameter]);
     assert.match(validateEquationLatex('mystery+1', bindings).errors.join(' '), /Unknown/);
-    assert.match(validateEquationLatex('x=2', bindings).errors.join(' '), /Unsupported/);
+    assert.match(validateEquationLatex('x=2', bindings).errors.join(' '), /Write only the right-hand side/);
 });
 
 test('accepts a cases expression and rejects comparisons outside its conditions', () => {
@@ -104,7 +104,7 @@ test('the hyperbolic functions and their inverses are read in each common spelli
             assert.equal(validation.valid, true, `${latex}: ${validation.errors.join(' ')}`);
             assert.deepEqual(validation.mathJson, [head, 'x'], latex);
         }
-        // Written back as LaTeX the parser, the engine's text check and MathLive all read.
+        // Written back as LaTeX the reader and MathLive both read.
         assert.deepEqual(validateEquationLatex(mathJsonToLatex([head, 'x']), bindings).mathJson, [head, 'x'], head);
     }
     assert.equal(mathJsonToLatex(['Artanh', 'x']), String.raw`\operatorname{artanh}\left(x\right)`);
@@ -123,10 +123,12 @@ function evaluateMathJson(expression, values) {
     const functions = {
         Add: () => v.reduce((a, b) => a + b, 0), Multiply: () => v.reduce((a, b) => a * b, 1), Negate: () => -v[0], Subtract: () => v[0] - v[1],
         Divide: () => v[0] / v[1], Power: () => v[0] ** v[1], Sqrt: () => Math.sqrt(v[0]), Root: () => v[0] ** (1 / v[1]), Abs: () => Math.abs(v[0]),
-        Exp: () => Math.exp(v[0]), Ln: () => Math.log(v[0]), Log: () => Math.log10(v[0]), Sin: () => Math.sin(v[0]), Cos: () => Math.cos(v[0]),
+        Exp: () => Math.exp(v[0]), Ln: () => Math.log(v[0]),
+        // As the engine runs it: the natural logarithm, or to the base given second.
+        Log: () => (v.length === 2 ? Math.log(v[0]) / Math.log(v[1]) : Math.log(v[0])), Sin: () => Math.sin(v[0]), Cos: () => Math.cos(v[0]),
         Tan: () => Math.tan(v[0]), Arcsin: () => Math.asin(v[0]), Arccos: () => Math.acos(v[0]), Arctan: () => Math.atan(v[0]),
         Arctan2: () => Math.atan2(v[0], v[1]), Tanh: () => Math.tanh(v[0]), Sinh: () => Math.sinh(v[0]), Cosh: () => Math.cosh(v[0]),
-        Arsinh: () => Math.asinh(v[0]), Arcosh: () => Math.acosh(v[0]), Artanh: () => Math.atanh(v[0]), Min: () => Math.min(v[0], v[1]), Max: () => Math.max(v[0], v[1]),
+        Arsinh: () => Math.asinh(v[0]), Arcosh: () => Math.acosh(v[0]), Artanh: () => Math.atanh(v[0]), Min: () => Math.min(...v), Max: () => Math.max(...v),
         Less: () => v[0] < v[1], LessEqual: () => v[0] <= v[1], Greater: () => v[0] > v[1], GreaterEqual: () => v[0] >= v[1],
         Equal: () => v[0] === v[1], NotEqual: () => v[0] !== v[1], And: () => v.every(Boolean), Or: () => v.some(Boolean), Not: () => !v[0]
     };
@@ -152,7 +154,6 @@ test('every executable expression is written as LaTeX that reads back as the sam
         if (kind < 0.3) return [pick(unary), number(depth - 1)];
         if (kind < 0.55) {
             const operator = pick(binary);
-            // Zero to the power zero has no value; the parser folds it to "not a number" wherever it appears.
             const base = number(depth - 1);
             return [operator, operator === 'Power' && base === 0 ? 2 : base, number(depth - 1)];
         }
@@ -174,8 +175,7 @@ test('every executable expression is written as LaTeX that reads back as the sam
         assert.equal(validation.valid, true, `${JSON.stringify(expression)} as ${latex}: ${validation.errors.join(' ')}`);
         for (const values of samples) {
             const expected = evaluateMathJson(expression, values);
-            // The parser folds a product with zero to zero and a division by zero to infinity, which differ only where the
-            // original is not a finite number.
+            // Where the original is not a finite number there is nothing to compare.
             if (!Number.isFinite(expected)) continue;
             const actual = evaluateMathJson(validation.mathJson, values);
             assert.ok(same(expected, actual), `${JSON.stringify(expression)} as ${latex} reads back as ${JSON.stringify(validation.mathJson)}: ${expected} then ${actual}.`);

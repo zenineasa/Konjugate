@@ -42,9 +42,12 @@ const numericLiteralPattern = /^-?\d+(\.\d+)?([eE]-?\d+)?$/;
 
 const minimumArgumentCounts = {
     Negate: 1, Divide: 2, Power: 2, Sqrt: 1, Abs: 1, Exp: 1, Ln: 1, Log: 1, Sin: 1, Cos: 1, Tan: 1, Arcsin: 1, Arccos: 1, Arctan: 1, Arctan2: 2, Sinh: 1, Cosh: 1, Tanh: 1,
-    Arsinh: 1, Arcosh: 1, Artanh: 1, Min: 2, Max: 2,
+    Arsinh: 1, Arcosh: 1, Artanh: 1, Min: 2, Max: 2, Sec: 1, Csc: 1, Cot: 1, Sign: 1, Floor: 1, Ceil: 1, Erf: 1,
     Which: 2, Less: 2, LessEqual: 2, Greater: 2, GreaterEqual: 2, Equal: 2, NotEqual: 2, And: 2, Or: 2, Not: 1
 };
+
+// Max and Min of more than two from the left, max(max(a, b), c), as the engine works them out.
+const folded = (name) => (args) => args.slice(1).reduce((result, argument) => `${name}(${result}, ${argument})`, args[0]);
 
 // Chained comparisons (0 < x < 1) hold only when every adjacent pair does, matching the engine.
 function chainedComparison(symbol, joiner) {
@@ -74,7 +77,8 @@ export const cppOperators = {
     Abs: (args) => `std::abs(${args[0]})`,
     Exp: (args) => `std::exp(${args[0]})`,
     Ln: (args) => `std::log(${args[0]})`,
-    Log: (args) => `std::log(${args[0]})`,
+    // The natural logarithm, or to the base given second, as the engine works it out.
+    Log: (args) => (args.length === 2 ? `(std::log(${args[0]}) / std::log(${args[1]}))` : `std::log(${args[0]})`),
     Sin: (args) => `std::sin(${args[0]})`,
     Cos: (args) => `std::cos(${args[0]})`,
     Tan: (args) => `std::tan(${args[0]})`,
@@ -88,8 +92,16 @@ export const cppOperators = {
     Arsinh: (args) => `std::asinh(${args[0]})`,
     Arcosh: (args) => `std::acosh(${args[0]})`,
     Artanh: (args) => `std::atanh(${args[0]})`,
-    Min: (args) => `std::min(${args[0]}, ${args[1]})`,
-    Max: (args) => `std::max(${args[0]}, ${args[1]})`,
+    Min: folded('std::min'),
+    Max: folded('std::max'),
+    Sec: (args) => `(1.0 / std::cos(${args[0]}))`,
+    Csc: (args) => `(1.0 / std::sin(${args[0]}))`,
+    Cot: (args) => `(std::cos(${args[0]}) / std::sin(${args[0]}))`,
+    // Zero and NaN as they are, as the engine's sign.
+    Sign: (args) => `([](double v) { return v > 0 ? 1.0 : v < 0 ? -1.0 : v; })(${args[0]})`,
+    Floor: (args) => `std::floor(${args[0]})`,
+    Ceil: (args) => `std::ceil(${args[0]})`,
+    Erf: (args) => `std::erf(${args[0]})`,
     Which: whichEmitter((condition, value, otherwise) => `(${condition} ? ${value} : ${otherwise})`, 'std::nan("")'),
     Less: chainedComparison('<', '&&'),
     LessEqual: chainedComparison('<=', '&&'),
@@ -104,7 +116,7 @@ export const cppOperators = {
     False: 'false'
 };
 
-// math.pow/math.sqrt/math.log (and math.asin/math.acos/math.acosh/math.atanh) raise ValueError on inputs where
+// math.pow/math.sqrt/math.log (and math.asin/math.acos/math.acosh/math.atanh, math.floor/math.ceil) raise ValueError on inputs where
 // std::pow/std::sqrt/std::log would return NaN (e.g. sqrt of a negative number) instead of propagating a non-finite
 // value the same way -- an acceptable, documented divergence (docs/codeExport.md) rather than a wrong-physics
 // bug, since both forms fail loudly rather than silently continuing with bad data.
@@ -118,7 +130,7 @@ const pythonOperators = {
     Abs: (args) => `abs(${args[0]})`,
     Exp: (args) => `math.exp(${args[0]})`,
     Ln: (args) => `math.log(${args[0]})`,
-    Log: (args) => `math.log(${args[0]})`,
+    Log: (args) => (args.length === 2 ? `(math.log(${args[0]}) / math.log(${args[1]}))` : `math.log(${args[0]})`),
     Sin: (args) => `math.sin(${args[0]})`,
     Cos: (args) => `math.cos(${args[0]})`,
     Tan: (args) => `math.tan(${args[0]})`,
@@ -132,8 +144,16 @@ const pythonOperators = {
     Arsinh: (args) => `math.asinh(${args[0]})`,
     Arcosh: (args) => `math.acosh(${args[0]})`,
     Artanh: (args) => `math.atanh(${args[0]})`,
-    Min: (args) => `min(${args[0]}, ${args[1]})`,
-    Max: (args) => `max(${args[0]}, ${args[1]})`,
+    Min: folded('min'),
+    Max: folded('max'),
+    Sec: (args) => `(1.0 / math.cos(${args[0]}))`,
+    Csc: (args) => `(1.0 / math.sin(${args[0]}))`,
+    Cot: (args) => `(math.cos(${args[0]}) / math.sin(${args[0]}))`,
+    Sign: (args) => `(lambda v: 1.0 if v > 0 else (-1.0 if v < 0 else v))(${args[0]})`,
+    // math.floor and math.ceil give an int (and raise on NaN and infinity, as math.sqrt does on a negative number).
+    Floor: (args) => `float(math.floor(${args[0]}))`,
+    Ceil: (args) => `float(math.ceil(${args[0]}))`,
+    Erf: (args) => `math.erf(${args[0]})`,
     Which: whichEmitter((condition, value, otherwise) => `(${value} if ${condition} else ${otherwise})`, "float('nan')"),
     Less: chainedComparison('<', 'and'),
     LessEqual: chainedComparison('<=', 'and'),

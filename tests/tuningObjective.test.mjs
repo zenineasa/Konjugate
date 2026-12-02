@@ -54,8 +54,8 @@ test('matching measured data is written as an objective: the mean squared differ
     const latex = measuredDataObjectiveLatex([{ columnName: 'tankTemperature', stateId: 2 }, { columnName: 'air', stateId: 4 }, { columnName: 'gone', stateId: 99 }], vocabulary, objectiveNameLatex);
     const result = latexToObjectiveText(latex, vocabulary.variables.map((variable) => variable.name));
     assert.ok(result.valid, result.errors.join(' '));
-    assert.equal(result.text, 'mean(((ambientAirTemperature + (-measuredAir)) ^ 2)) + mean((((-measuredTankTemperature) + waterTankTankTemperature) ^ 2))', 'a pair that no longer exists is left out');
-    assert.equal(result.sentence, 'the average of the squared difference between ambientAirTemperature and measuredAir over the run, plus the average of the squared difference between waterTankTankTemperature and measuredTankTemperature over the run');
+    assert.equal(result.text, 'mean(((waterTankTankTemperature + (-measuredTankTemperature)) ^ 2)) + mean(((ambientAirTemperature + (-measuredAir)) ^ 2))', 'a pair that no longer exists is left out');
+    assert.equal(result.sentence, 'the average of the squared difference between waterTankTankTemperature and measuredTankTemperature over the run, plus the average of the squared difference between ambientAirTemperature and measuredAir over the run');
     assert.equal(measuredDataObjectiveLatex([], vocabulary, objectiveNameLatex), null, 'nothing matched, nothing to write');
 });
 

@@ -254,11 +254,6 @@ std::string firstStateIdOf(const std::unordered_map<std::string, const boost::pr
     return value(states->begin()->second, "id");
 }
 
-std::string upperFirst(std::string input) {
-    if (!input.empty()) input[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(input[0])));
-    return input;
-}
-
 bool numericToken(const std::string& token) {
     if (token.empty()) return false;
     char* end = nullptr;
@@ -294,11 +289,15 @@ void validateTypedMathJson(const boost::property_tree::ptree& expression,
     }
     const auto operation = items.front()->data();
     const auto arguments = items.size() - 1;
-    static const std::set<std::string> unary = {"Abs", "Arccos", "Arcosh", "Arcsin", "Arctan", "Arsinh", "Artanh", "Cos", "Cosh", "Exp",
-                                                "Ln", "Log", "Negate", "Sin", "Sinh", "Sqrt", "Tan", "Tanh"};
-    static const std::set<std::string> binary = {"Arctan2", "Divide", "Max", "Min", "Power"};
+    static const std::set<std::string> unary = {"Abs", "Arccos", "Arcosh", "Arcsin", "Arctan", "Arsinh", "Artanh", "Ceil", "Cos", "Cosh", "Cot",
+                                                "Csc", "Erf", "Exp", "Floor", "Ln", "Negate", "Sec", "Sign", "Sin", "Sinh", "Sqrt", "Tan", "Tanh"};
+    static const std::set<std::string> binary = {"Arctan2", "Divide", "Power"};
+    // Log: the natural logarithm of one argument, or of the first to the base of the second. Max and Min: of two or more.
+    const bool logarithm = operation == "Log";
+    const bool extremum = operation == "Max" || operation == "Min";
     static const std::set<std::string> comparisons = {"Less", "LessEqual", "Greater", "GreaterEqual", "Equal", "NotEqual"};
-    const bool numericOperation = unary.contains(operation) || binary.contains(operation) || operation == "Add" || operation == "Multiply" || operation == "Which";
+    const bool numericOperation = unary.contains(operation) || binary.contains(operation) || logarithm || extremum || operation == "Add" ||
+                                  operation == "Multiply" || operation == "Which";
     const bool booleanOperation = comparisons.contains(operation) || operation == "And" || operation == "Or" || operation == "Not";
     if (!numericOperation && !booleanOperation) {
         errors.push_back("Unsupported or malformed executable operation: " + operation + ".");
@@ -314,6 +313,7 @@ void validateTypedMathJson(const boost::property_tree::ptree& expression,
     }
     const bool malformed =
         (unary.contains(operation) && arguments != 1) || (binary.contains(operation) && arguments != 2) ||
+        (logarithm && arguments != 1 && arguments != 2) || (extremum && arguments < 2) ||
         ((operation == "Add" || operation == "Multiply") && arguments < 2) ||
         (operation == "Which" && (arguments < 2 || arguments % 2 != 0)) ||
         (operation == "NotEqual" && arguments != 2) ||
@@ -353,15 +353,20 @@ void collectMathJsonSymbols(const boost::property_tree::ptree& expression, std::
     }
 }
 
+// Whether an expression is there: the app writes null where its reader could not read the LaTeX, which the JSON reader gives as the
+// leaf "null" -- a name only when something binds that name.
+template <typename Optional>
+bool hasMathJson(const Optional& expression, const std::set<std::string>& symbols) {
+    return expression && !(expression->empty() && expression->data() == "null" && !symbols.contains("null"));
+}
+
 void validateMathJson(const boost::property_tree::ptree& expression,
                       const std::set<std::string>& symbols,
                       std::vector<std::string>& errors) {
     validateTypedMathJson(expression, symbols, errors, false);
 }
 
-std::vector<std::string> equationErrors(const boost::property_tree::ptree& edge,
-                                        const boost::property_tree::ptree& sourceNode,
-                                        const boost::property_tree::ptree& targetNode) {
+std::vector<std::string> equationErrors(const boost::property_tree::ptree& edge) {
     const auto latex = value(edge, "equationModel.latex").empty() ? value(edge, "equation") : value(edge, "equationModel.latex");
     std::vector<std::string> errors;
     int braces = 0;
@@ -375,19 +380,9 @@ std::vector<std::string> equationErrors(const boost::property_tree::ptree& edge,
     const bool hasCases = latex.find("\\begin{cases}") != std::string::npos;
     if (!hasCases && latex.find('=') != std::string::npos) errors.push_back("Assignments are not supported in relationship expressions.");
 
-    std::set<std::string> knownSymbols;
-    const auto addStates = [&](const boost::property_tree::ptree& node, const std::string& role) {
-        if (const auto states = node.get_child_optional("states")) for (const auto& item : *states) {
-            knownSymbols.insert(role + upperFirst(value(item.second, "symbol")));
-        }
-    };
-    addStates(sourceNode, "source");
-    addStates(targetNode, "target");
-    if (const auto parameters = edge.get_child_optional("parameters")) for (const auto& item : *parameters) knownSymbols.insert(value(item.second, "symbol"));
-    if (const auto bindings = edge.get_child_optional("equationModel.bindings")) for (const auto& item : *bindings) knownSymbols.insert(value(item.second, "symbol"));
-
-    const auto textErrors = latexTextErrors(latex, knownSymbols);
-    errors.insert(errors.end(), textErrors.begin(), textErrors.end());
+    // The LaTeX is not read again here: the app's reader (src/latexReader.mjs) wrote the MathJSON from it, and the MathJSON, which is
+    // what runs, is checked against the bindings by validateMathJson. A second reading of the text with rules of its own once refused
+    // \tanh while its MathJSON ran.
     return errors;
 }
 }
@@ -421,7 +416,7 @@ void validateAlgebraicRelationship(ValidationResult& result, const boost::proper
         const auto symbol = value(definition, "symbol");
         std::vector<std::string> errors;
         const auto mathJson = definition.get_child_optional("mathJson");
-        if (!mathJson) errors.push_back("Its expression is missing.");
+        if (!hasMathJson(mathJson, symbols)) errors.push_back("Its expression is missing.");
         else validateMathJson(*mathJson, symbols, errors);
         if (!isDefinitionSymbol(symbol) || !symbols.insert(symbol).second) {
             errors.push_back("A definition needs a name of its own (letters and digits).");
@@ -447,7 +442,7 @@ void validateAlgebraicRelationship(ValidationResult& result, const boost::proper
         }
         std::vector<std::string> errors;
         const auto mathJson = output.get_child_optional("mathJson");
-        if (!mathJson) errors.push_back("Equation requires a valid executable expression.");
+        if (!hasMathJson(mathJson, symbols)) errors.push_back("Equation requires a valid executable expression.");
         else validateMathJson(*mathJson, symbols, errors);
         if (!errors.empty()) add(result, "edgeEquationInvalid", "error", errors.front(), "edge", id, "equation");
         relationshipStateIds.insert(stateId);
@@ -1004,7 +999,9 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
             if (!stateSymbols[id].contains(state)) add(result, "sourceStateMissing", "error", "A node's own part lands on a state that no longer exists.", "node", id, "sourceTerms");
             if (value(term, "expression").empty()) add(result, "sourceExpressionEmpty", "error", "A node's own part needs an equation.", "node", id, "sourceTerms");
             const auto mathJson = term.get_child_optional("expressionModel.mathJson");
-            if (!mathJson) add(result, "sourceExpressionInvalid", "error", "A node's own part needs an equation that can be worked out.", "node", id, "sourceTerms");
+            std::set<std::string> termSymbols;
+            if (const auto bindings = term.get_child_optional("expressionModel.bindings")) for (const auto& binding : *bindings) termSymbols.insert(value(binding.second, "symbol"));
+            if (!hasMathJson(mathJson, termSymbols)) add(result, "sourceExpressionInvalid", "error", "A node's own part needs an equation that can be worked out.", "node", id, "sourceTerms");
             else {
                 std::set<std::string> executableSymbols;
                 if (const auto bindings = term.get_child_optional("expressionModel.bindings")) {
@@ -1358,16 +1355,15 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
         const auto latex = value(edge, "equationModel.latex").empty() ? value(edge, "equation") : value(edge, "equationModel.latex");
         if (latex.empty()) add(result, "edgeEquationEmpty", "error", "Relationship requires an equation.", "edge", id, "equation");
         else if (nodesById.contains(sourceNode) && nodesById.contains(targetNode)) {
-            auto errors = equationErrors(edge, *nodesById[sourceNode], *nodesById[targetNode]);
+            auto errors = equationErrors(edge);
             const auto mathJson = edge.get_child_optional("equationModel.mathJson");
-            if (!mathJson) errors.push_back("Equation requires a valid executable expression.");
-            else {
-                std::set<std::string> executableSymbols;
-                if (const auto bindings = edge.get_child_optional("equationModel.bindings")) {
-                    for (const auto& binding : *bindings) executableSymbols.insert(value(binding.second, "symbol"));
-                }
-                validateMathJson(*mathJson, executableSymbols, errors);
+            std::set<std::string> executableSymbols;
+            if (const auto bindings = edge.get_child_optional("equationModel.bindings")) {
+                for (const auto& binding : *bindings) executableSymbols.insert(value(binding.second, "symbol"));
             }
+            // Named by its LaTeX, as the equation's own diagnostics in the app say what of it could not be read.
+            if (!hasMathJson(mathJson, executableSymbols)) errors.push_back("Equation requires a valid executable expression: " + latex + " could not be read.");
+            else validateMathJson(*mathJson, executableSymbols, errors);
             if (!errors.empty()) {
                 std::ostringstream message;
                 for (std::size_t index = 0; index < errors.size(); ++index) message << (index ? " " : "") << errors[index];

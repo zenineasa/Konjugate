@@ -504,7 +504,17 @@ test('code export writes atan2 and the other inverse functions, and refuses what
         assert.equal(emitExpression(compileExpressionNode([head, 'x']), symbols, cppOperators), `std::${cpp}(x)`);
         assert.throws(() => emitExpression(compileExpressionNode([head]), symbols, cppOperators), /missing an argument/, `${head} needs its argument.`);
     }
-    const semi = singleNodeSourceTermModel();
+    // The functions the engine compiles into others are written as it works them out.
+    const cpp = (mathJson) => emitExpression(compileExpressionNode(mathJson), new Map([['y', 'y'], ['x', 'x'], ['z', 'z']]), cppOperators);
+    assert.equal(cpp(['Log', 'x', 10]), '(std::log(x) / std::log(10.0))');
+    assert.equal(cpp(['Log', 'x']), 'std::log(x)');
+    assert.equal(cpp(['Max', 'x', 'y', 'z']), 'std::max(std::max(x, y), z)');
+    assert.equal(cpp(['Min', 'x', 'y']), 'std::min(x, y)');
+    assert.equal(cpp(['Cot', 'x']), '(std::cos(x) / std::sin(x))');
+    assert.equal(cpp(['Floor', 'x']), 'std::floor(x)');
+    assert.equal(cpp(['Erf', 'x']), 'std::erf(x)');
+    assert.match(cpp(['Sign', 'x']), /\? 1\.0 : v < 0 \? -1\.0 : v/);
+        const semi = singleNodeSourceTermModel();
     semi.nodes[0].numerics = { substepsPerGlobalStep: 1, integration: 'semiImplicit' };
     assert.throws(() => generateStandaloneProgram(semi, 'python'), /integrated semi-implicitly, which code export cannot write yet/);
     const several = singleNodeSourceTermModel();

@@ -9,6 +9,17 @@ import assert from 'node:assert/strict';
 import { compileExpressionNode } from '../src/codeExport.mjs';
 import { differentiateNode } from '../src/expressionDerivative.mjs';
 
+// The error function by its Taylor series, ample for the small arguments below.
+function erf(x) {
+    let term = x;
+    let total = x;
+    for (let n = 1; n < 60; n += 1) {
+        term *= -x * x / n;
+        total += term / (2 * n + 1);
+    }
+    return 2 / Math.sqrt(Math.PI) * total;
+}
+
 // The value of a compiled node, as the engine evaluates it (True is 1, a Which takes its first branch that holds).
 function evaluate(node, values) {
     if ('literal' in node) return node.literal;
@@ -24,7 +35,15 @@ function evaluate(node, values) {
         case 'Sqrt': return Math.sqrt(a[0]());
         case 'Abs': return Math.abs(a[0]());
         case 'Exp': return Math.exp(a[0]());
-        case 'Ln': case 'Log': return Math.log(a[0]());
+        case 'Ln': return Math.log(a[0]());
+        case 'Log': return a.length === 2 ? Math.log(a[0]()) / Math.log(a[1]()) : Math.log(a[0]());
+        case 'Sec': return 1 / Math.cos(a[0]());
+        case 'Csc': return 1 / Math.sin(a[0]());
+        case 'Cot': return Math.cos(a[0]()) / Math.sin(a[0]());
+        case 'Sign': return Math.sign(a[0]());
+        case 'Floor': return Math.floor(a[0]());
+        case 'Ceil': return Math.ceil(a[0]());
+        case 'Erf': return erf(a[0]());
         case 'Sin': return Math.sin(a[0]());
         case 'Cos': return Math.cos(a[0]());
         case 'Tan': return Math.tan(a[0]());
@@ -38,8 +57,8 @@ function evaluate(node, values) {
         case 'Arsinh': return Math.asinh(a[0]());
         case 'Arcosh': return Math.acosh(a[0]());
         case 'Artanh': return Math.atanh(a[0]());
-        case 'Min': { const [x, y] = [a[0](), a[1]()]; return y < x ? y : x; }
-        case 'Max': { const [x, y] = [a[0](), a[1]()]; return x < y ? y : x; }
+        case 'Min': return a.slice(1).reduce((x, value) => { const y = value(); return y < x ? y : x; }, a[0]());
+        case 'Max': return a.slice(1).reduce((x, value) => { const y = value(); return x < y ? y : x; }, a[0]());
         case 'Less': return a[0]() < a[1]() ? 1 : 0;
         case 'Greater': return a[0]() > a[1]() ? 1 : 0;
         case 'Which': {
@@ -64,6 +83,11 @@ const cases = {
     hyperbolic: ['Add', ['Tanh', ['Multiply', 'x', 'y']], ['Sinh', ['Multiply', '2', 'x']], ['Cosh', ['Negate', 'y']]],
     inverseHyperbolic: ['Add', ['Arsinh', ['Multiply', '3', 'x']], ['Arcosh', ['Add', '1.5', 'y']], ['Artanh', ['Multiply', 'x', 'y']]],
     extremes: ['Add', ['Min', 'x', 'y'], ['Max', ['Multiply', '2', 'x'], 'y']],
+    manyExtremes: ['Add', ['Max', 'x', 'y', ['Multiply', '0.5', 'x']], ['Min', 'x', ['Multiply', '2', 'y'], '1']],
+    reciprocalTrigonometry: ['Add', ['Sec', ['Multiply', '0.5', 'x']], ['Csc', ['Add', '1', 'y']], ['Cot', ['Add', 'x', '1']]],
+    logarithmToABase: ['Log', ['Add', '2', 'x'], ['Add', '3', 'y']],
+    steps: ['Add', ['Multiply', ['Sign', ['Add', 'x', '-0.5']], 'y'], ['Floor', ['Multiply', '3', 'x']], ['Ceil', 'y']],
+    errorFunction: ['Multiply', ['Erf', ['Multiply', 'x', 'y']], 'x'],
     piecewise: ['Which', ['Greater', 'x', '0.5'], ['Multiply', '-3', 'x', 'y'], 'True', ['Power', 'y', '2']]
 };
 

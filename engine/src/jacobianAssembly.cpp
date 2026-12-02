@@ -200,6 +200,18 @@ std::optional<CompiledExpression> differentiateExpression(const CompiledExpressi
             const auto& u = arguments.at(0);
             return node(Operation::divide, {*du, node(Operation::add, {literal(1.0), node(Operation::negate, {node(Operation::multiply, {u, u})})})});
         }
+        case Operation::sign:
+        case Operation::floor:
+        case Operation::ceiling:
+            // Flat between its jumps.
+            return std::nullopt;
+        case Operation::errorFunction: {
+            // erf' = 2 / sqrt(pi) exp(-u u)
+            const auto du = derive(0);
+            if (!du) return std::nullopt;
+            const auto& u = arguments.at(0);
+            return times({literal(1.1283791670955126), node(Operation::exponential, {node(Operation::negate, {node(Operation::multiply, {u, u})})})}, *du);
+        }
         case Operation::minimum:
         case Operation::maximum: {
             // min(a, b) is b when b < a, else a; max(a, b) is b when a < b, else a: the derivative of the side taken.

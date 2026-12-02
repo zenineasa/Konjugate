@@ -297,11 +297,14 @@ const invalid = decodeValidationReport(await readFile(report));
 assert.equal(invalid.valid, false);
 assert.ok(invalid.issues.some((issue) => issue.code === 'stateSymbolInvalid'));
 
+// The engine checks the MathJSON, which is what runs (the app's reader writes it from the LaTeX): one reading a name nothing binds is
+// refused, by name.
 const invalidEquation = JSON.parse(example);
 invalidEquation.edges[0].equation = 'randomCharacters';
 invalidEquation.edges[0].equationModel = {
     ...invalidEquation.edges[0].equationModel,
-    latex: 'randomCharacters'
+    latex: '\\mathrm{randomCharacters}',
+    mathJson: 'randomCharacters'
 };
 await writeFile(input, await encodeProjectFile(JSON.stringify(invalidEquation)));
 assert.equal(await run(executable, ['validate', input, '--report', report]), 2);

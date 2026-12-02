@@ -187,8 +187,24 @@ export class EquationEditor {
         }
     }
 
+    // A name put right after another written \mathrm{…} is multiplied by it, with \cdot between: MathLive would join
+    // \mathrm{flow}\mathrm{rate} into the one name flowrate.
     insertBinding(binding) {
-        this.insert(latexForBinding(binding));
+        const latex = latexForBinding(binding);
+        const afterName = /\\mathrm\{[^{}]*\}\s*$/.test(this.textBeforeCursor());
+        this.insert(afterName && latex.startsWith('\\mathrm{') ? `\\cdot ${latex}` : latex);
+    }
+
+    // The LaTeX before the cursor (or the selection) of whichever field is showing.
+    textBeforeCursor() {
+        if (this.mathField.hidden) return String(this.source.value ?? '').slice(0, this.source.selectionStart ?? 0);
+        try {
+            const range = this.mathField.selection?.ranges?.[0];
+            const start = range ? Math.min(range[0], range[1]) : this.mathField.position;
+            return typeof this.mathField.getValue === 'function' && Number.isInteger(start) ? this.mathField.getValue(0, start, 'latex') : '';
+        } catch {
+            return '';
+        }
     }
 
     // What is checked about a formula; a subclass changes it (the tuning objective is checked differently from an equation).

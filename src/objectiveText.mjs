@@ -1,11 +1,11 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 // A tuning objective written in the equation editor is LaTeX, like every other formula, and the engine reads it as text
-// (engine/include/fittingObjective.hpp). This is the one place the two meet: the LaTeX is parsed with the same parser and checked with
-// the same function as an equation, then its MathJSON is written out as the engine's text. What the text means (and whether it is a
+// (engine/include/fittingObjective.hpp). This is the one place the two meet: the LaTeX is read by the same reader as an equation
+// (src/latexReader.mjs, which reads a run's summaries when asked to), then its MathJSON is written out as the engine's text. What the text means (and whether it is a
 // single number at all) is decided by the engine alone, so this only translates and never judges.
 //
-// How a summary over the run is written in the editor, each being something the parser already reads:
+// How a summary over the run is written in the editor:
 //   the value at the end   \lim_{t\to T}\left(x\right)   (what x approaches as t reaches the end of the run, T)
 //   the highest / lowest   \max\left(x\right)   \min\left(x\right)
 //   the average            \operatorname{mean}\left(x\right)
@@ -21,7 +21,6 @@ export const objectiveSummaries = Object.freeze([
     { id: 'integral', label: '∫ over the run', title: 'The total over the run: the value added up over time, in its unit times seconds', template: '\\int_{0}^{T}#@\\,dt', text: 'integral' }
 ]);
 
-const objectiveOperators = ['Limit', 'Mean', 'Integrate', 'Function', 'Block', 'Limits'];
 const functionNames = { Sqrt: 'sqrt', Abs: 'abs', Exp: 'exp', Ln: 'ln', Sin: 'sin', Cos: 'cos', Tan: 'tan' };
 const binaryOperators = { Add: '+', Multiply: '*' };
 
@@ -50,22 +49,9 @@ function write(expression, names) {
         if (operands.length !== 1) throw new ObjectiveTextError(`${operator === 'Max' ? 'max' : 'min'} over a run takes one expression: the highest or lowest value of it reached.`);
         return `${operator === 'Max' ? 'max' : 'min'}(${write(operands[0], names)})`;
     case 'Mean': return `mean(${write(operands[0], names)})`;
-    case 'Limit': {
-        const [body, approaches] = operands;
-        const wrapped = Array.isArray(body) && body[0] === 'Function' && Array.isArray(body[1]) && body[1][0] === 'Block';
-        if (approaches !== 'T' || !wrapped) throw new ObjectiveTextError('A limit in an objective is the value at the end of the run: use the final button, which has t approach T.');
-        return `final(${write(body[1][1], names)})`;
-    }
-    case 'Integrate': {
-        const [body, limits] = operands;
-        // The parser wraps a body in a function of t, except a lone symbol, which it leaves as it is.
-        const wrapped = Array.isArray(body) && body[0] === 'Function' && Array.isArray(body[1]) && body[1][0] === 'Block';
-        const bodyExpression = wrapped ? body[1][1] : body;
-        if (!Array.isArray(limits) || limits[0] !== 'Limits' || limits[2] !== 0 || limits[3] !== 'T' || bodyExpression === undefined) {
-            throw new ObjectiveTextError('An integral in an objective goes from 0 to T, the end of the run: use the ∫ over the run button.');
-        }
-        return `integral(${write(bodyExpression, names)})`;
-    }
+    // The reader gives a limit as t reaches T as Final, and an integral from 0 to T as Integrate, and refuses any other.
+    case 'Final': return `final(${write(operands[0], names)})`;
+    case 'Integrate': return `integral(${write(operands[0], names)})`;
     default: throw new ObjectiveTextError(`${operator} cannot be used in an objective.`);
     }
 }
@@ -73,14 +59,13 @@ function write(expression, names) {
 // What an objective computes, in words (docs/proposals/tuningEditorsAndPrograms.md, "What the objective looks like in it"): "the total
 // over the run of the squared difference between Water tank · Temperature and 320, plus 0.1 × k²". Written from the same MathJSON the
 // engine's text is written from, after that has succeeded, so it describes exactly what will be run; `labels` maps a name to how people
-// call it. Sums read left to right as the parser orders them, and an argument that is itself a sum is put in brackets, so "the total
+// call it. Sums read left to right as the reader orders them, and an argument that is itself a sum is put in brackets, so "the total
 // over the run of (a plus b)" and "the total over the run of a, plus b" cannot be confused.
 const superscripts = { 2: '²', 3: '³' };
 const numberWords = (value) => (Number.isInteger(value) ? String(value) : String(Number(value.toPrecision(6))));
 const isNegative = (expression) => (typeof expression === 'number' && expression < 0) || (Array.isArray(expression) && expression[0] === 'Negate');
 const positive = (expression) => (typeof expression === 'number' ? -expression : expression[1]);
 const isSimple = (expression) => typeof expression === 'number' || typeof expression === 'string';
-const unwrapped = (body) => (Array.isArray(body) && body[0] === 'Function' && Array.isArray(body[1]) && body[1][0] === 'Block' ? body[1][1] : body);
 
 function describe(expression, labels) {
     if (typeof expression === 'number') return expression < 0 ? `minus ${numberWords(-expression)}` : numberWords(expression);
@@ -108,7 +93,7 @@ function describe(expression, labels) {
     case 'Negate': return `minus ${argument(operands[0])}`;
     case 'Power': {
         const [base, exponent] = operands;
-        // (a − b)², whichever order the parser put the two in.
+        // (a − b)², whichever order they were written in.
         if (exponent === 2 && Array.isArray(base) && base[0] === 'Add' && base.length === 3 && isNegative(base[1]) !== isNegative(base[2])) {
             const [added, taken] = isNegative(base[2]) ? [base[1], base[2]] : [base[2], base[1]];
             return `the squared difference between ${argument(added)} and ${argument(positive(taken))}`;
@@ -128,8 +113,8 @@ function describe(expression, labels) {
     case 'Max': return `the highest ${argument(operands[0])} reached in the run`;
     case 'Min': return `the lowest ${argument(operands[0])} reached in the run`;
     case 'Mean': return `the average of ${argument(operands[0])} over the run`;
-    case 'Limit': return `${argument(unwrapped(operands[0]))} at the end of the run`;
-    case 'Integrate': return `the total over the run of ${argument(unwrapped(operands[0]))}`;
+    case 'Final': return `${argument(operands[0])} at the end of the run`;
+    case 'Integrate': return `the total over the run of ${argument(operands[0])}`;
     default: return operator;
     }
 }
@@ -150,7 +135,7 @@ function withoutOuterBrackets(text) {
 // may use; `labels`, a Map from a name to how people call it, is for the sentence only.
 export function latexToObjectiveText(latex, names, labels = new Map()) {
     const known = new Set(names);
-    const validation = validateEquationLatex(latex, names.map((symbol) => ({ symbol })), { extraOperators: objectiveOperators, extraSymbols: ['T', 't'], numbersOnly: true });
+    const validation = validateEquationLatex(latex, names.map((symbol) => ({ symbol })), { extraSymbols: ['T', 't'], objective: true });
     if (!validation.valid) return { valid: false, text: null, errors: validation.errors };
     try {
         const text = write(validation.mathJson, known);

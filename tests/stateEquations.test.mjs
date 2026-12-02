@@ -33,6 +33,26 @@ test('renaming leaves commands and longer words alone', () => {
     assert.equal(renameSymbols(String.raw`k\cdot x+\mathrm{kx}`, new Map([['x', 'y_{A}'], ['k', '\\kappa']])), String.raw`\kappa\cdot y_{A}+\mathrm{kx}`);
 });
 
+test('renaming goes by what the reader reads: a longer name in scope, a function and a \\text keep their letters, and the rest stays as typed', async () => {
+    const { displaySymbolsToStored, readerLatexToStored } = await import('../src/stateEquations.mjs');
+    const scope = (...symbols) => symbols.map((symbol) => ({ symbol }));
+    // temperature is a name in scope: its t is not the time's t.
+    assert.equal(renameSymbols(String.raw`temperature-t`, new Map([['t', String.raw`\mathrm{time}`]]), scope('temperature', 't')), String.raw`temperature-\mathrm{time}`);
+    // \exp and \text{otherwise} have no x or t in them; a/b stays a/b.
+    assert.equal(renameSymbols(String.raw`\exp(x)/2+\begin{cases}x&x>0\\0&\text{otherwise}\end{cases}`, new Map([['x', 'y_{\\mathrm{A}}']]), scope('x')),
+        String.raw`\exp(y_{\mathrm{A}})/2+\begin{cases}y_{\mathrm{A}}&y_{\mathrm{A}}>0\\0&\text{otherwise}\end{cases}`);
+    // A display symbol written back where it stands, in a script with braces.
+    const parameters = [{ symbol: 'angularVelocity', displaySymbol: '\\omega' }];
+    assert.equal(displaySymbolsToStored(String.raw`e^{-\omega t}+x^\omega`, parameters, scope('t', 'x')), String.raw`e^{-\mathrm{angularVelocity} t}+x^{\mathrm{angularVelocity}}`);
+    // Typed in a reader's names with \frac and spacing: only the names change.
+    const nodes = [{ id: 26, states: [{ id: 1, symbol: 'y' }] }, { id: 27, states: [{ id: 2, symbol: 'y' }] }];
+    const edge = { source: 26, target: 27 };
+    const bindings = [{ kind: 'state', role: 'source', nodeId: 26, stateId: 1, symbol: 'sourceY' }, { kind: 'state', role: 'target', nodeId: 27, stateId: 2, symbol: 'targetY' },
+        { kind: 'parameter', symbol: 'k' }];
+    const names = new Map([[26, 'A'], [27, 'B']]);
+    assert.equal(readerLatexToStored(String.raw`k\,\frac{y_B - y_{A}}{2}`, bindings, edge, nodes, null, names), String.raw`k\,\frac{\mathrm{targetY} - \mathrm{sourceY}}{2}`);
+});
+
 test('states nothing changes fold while they come together with one start value and unit, and their names read as one', () => {
     const states = [
         { id: 1, label: 'X position', initialValue: 1, unit: 'm' },

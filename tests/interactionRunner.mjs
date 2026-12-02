@@ -7076,12 +7076,9 @@ export async function runInteractionTests(driver) {
         // (tests/engine/duringRunStabilityMonitoring.mjs and friends), which deliberately sit just
         // past a specific boundary to test the boundary itself, this test only needs "definitely,
         // robustly unstable" -- so it doesn't need to match a particular rate against a particular
-        // run-configuration timestep at all. The state is named "level", not the shorter "x": a
-        // single-letter symbol wrapped in \mathrm{} (how insertSourceTermBinding() -- and every
-        // "click a reference chip" flow in this editor -- represents ANY inserted symbol) trips a
-        // MathLive/ComputeEngine parsing quirk specific to single-letter symbols ("Unknown symbol:
-        // x_upright", confirmed by hand while writing this test) that a multi-character symbol
-        // like "level" (or the existing suite's own "sourceBias"/"sourceGain") does not.
+        // run-configuration timestep at all. The state is named "level", a name of several letters
+        // like the suite's own "sourceBias"/"sourceGain", written \mathrm{level} when its chip is
+        // clicked.
         await makeNode(diagnosticWindow, 'Growth', { name: 'Level', symbol: 'level', value: '1', unit: '' });
         await waitFor(diagnosticWindow, `!document.querySelector('#nodeEditor').classList.contains('hidden')`, 'Growth node editor did not open after creation.');
 

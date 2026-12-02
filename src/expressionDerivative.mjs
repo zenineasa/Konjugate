@@ -32,9 +32,23 @@ function times(factors, derivative) {
 
 const orZero = (expression) => expression ?? literal(0);
 
+// The operations the engine compiles into others (compileExpression in engine/src/executionPlan.cpp), as it compiles them: their
+// derivative is the derivative of that.
+function engineForm(expression) {
+    const { op, args } = expression;
+    if (op === 'Sec') return node('Divide', [literal(1), node('Cos', [args[0]])]);
+    if (op === 'Csc') return node('Divide', [literal(1), node('Sin', [args[0]])]);
+    if (op === 'Cot') return node('Divide', [node('Cos', [args[0]]), node('Sin', [args[0]])]);
+    if (op === 'Log' && args.length === 2) return node('Divide', [node('Ln', [args[0]]), node('Ln', [args[1]])]);
+    if ((op === 'Max' || op === 'Min') && args.length > 2) return args.slice(2).reduce((result, argument) => node(op, [result, argument]), node(op, args.slice(0, 2)));
+    return null;
+}
+
 export function differentiateNode(expression, symbol) {
     if ('literal' in expression || 'boolean' in expression) return null;
     if ('symbol' in expression) return expression.symbol === symbol ? literal(1) : null;
+    const rewritten = engineForm(expression);
+    if (rewritten) return differentiateNode(rewritten, symbol);
     const args = expression.args;
     const derive = (index) => differentiateNode(args[index], symbol);
     switch (expression.op) {
@@ -152,6 +166,18 @@ export function differentiateNode(expression, symbol) {
             if (!du) return null;
             const u = args[0];
             return node('Divide', [du, node('Add', [literal(1), node('Negate', [node('Multiply', [u, u])])])]);
+        }
+        case 'Sign':
+        case 'Floor':
+        case 'Ceil':
+            // Flat between its jumps.
+            return null;
+        case 'Erf': {
+            // erf' = 2 / sqrt(pi) exp(-u u)
+            const du = derive(0);
+            if (!du) return null;
+            const u = args[0];
+            return times([literal(1.1283791670955126), node('Exp', [node('Negate', [node('Multiply', [u, u])])])], du);
         }
         case 'Min':
         case 'Max': {

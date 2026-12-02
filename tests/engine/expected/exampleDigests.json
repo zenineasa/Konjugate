@@ -26,6 +26,12 @@
             "examples": [
                 "papers/climateTippingCascade.kjt"
             ]
+        },
+        {
+            "recordedWith": "the engine built from d03e1a95 (its engine last changed in bdc65a9a), not a release: the v1.4.15 engine has no Adaptive method (Dormand\u2013Prince, added in 66afcf5c)",
+            "examples": [
+                "papers/quadrupleTank.kjt"
+            ]
         }
     ],
     "configuration": {
@@ -45,6 +51,7 @@
         "heatedWaterTank.kjt": "06ede4a50042916dcf8cdf0573f9ba33d6c21c8cd0a80b67e394c5c9f9c283a5",
         "papers/climateTippingCascade.kjt": "4e3ace5320a620452ebf29e5abf50260a9aacc474af885f2abb17789af75c7d7",
         "papers/phantomTrafficJam.kjt": "38a281b7888902465bee9b97147eda77e1093fbafcd3be7faa1ce9138ecef6aa",
+        "papers/quadrupleTank.kjt": "81106e4c7aeaf35a587c87b593015650c392e24d1cf951aca3664acabbf27038",
         "pidController/HeatedRoom.kjt": "4f14393dad9c1033390275dd61570b0253ecb69b8f778daef0aea393b4e9c9b2",
         "pidController/HeatedRoomPid.kjt": "4684e8a4ac85791930c1f0a5bf8325af65970a12f08d951ed99212ed716aa7a2",
         "positionControlledJoint.kjt": "d7ef96230ecc0dda4f4738aa8a08c69d6d77d5de9027cf1bcc46d9b87f06e652",

@@ -1,21 +1,20 @@
 {
     "copyright": "Copyright © 2026 Zenin Easa Panthakkalakath",
     "examples": [
-        { "id": "singleJointActuator", "domains": ["electrical", "mechanical"] },
-        { "id": "twoLinkArm", "domains": ["electrical", "mechanical"] },
-        { "id": "articulatedRoboticArm", "domains": ["robotics", "mechanical", "electrical"] },
-        { "id": "wheeledRobotDrivetrain", "domains": ["electrical", "mechanical"] },
-        { "id": "batteryPoweredJoint", "domains": ["electrical", "mechanical", "thermal"] },
-        { "id": "positionControlledJoint", "domains": ["electrical", "mechanical"] },
-        { "id": "fourBarLinkage", "domains": ["mechanical"] },
-        { "id": "thermalManagement", "domains": ["thermal", "electrical"] },
-        { "id": "pumpSuctionHydraulics", "domains": ["fluid"] },
-        { "id": "heatedWaterTank", "domains": ["thermal"] },
-        { "id": "tankCalibration", "domains": ["thermal"] },
-        { "id": "springMassDamper", "domains": ["mechanical"] },
-        { "id": "twoRoomBuilding", "domains": ["thermal"] },
-        { "id": "thermalEquilibrium", "domains": ["thermal"] },
-        { "id": "excavator", "domains": ["mechanical", "robotics"] }
+        { "id": "singleJointActuator", "domains": ["electrical", "mechanical", "robotics"], "topics": ["firstSteps", "builtFromComponents"] },
+        { "id": "twoLinkArm", "domains": ["electrical", "mechanical", "robotics"], "topics": ["builtFromComponents"] },
+        { "id": "articulatedRoboticArm", "domains": ["robotics", "mechanical", "electrical"], "topics": ["builtFromComponents"] },
+        { "id": "wheeledRobotDrivetrain", "domains": ["electrical", "mechanical", "robotics"], "topics": ["builtFromComponents"] },
+        { "id": "batteryPoweredJoint", "domains": ["electrical", "mechanical", "thermal"], "topics": ["builtFromComponents"] },
+        { "id": "positionControlledJoint", "domains": ["electrical", "mechanical", "robotics", "control"], "topics": ["driveItLive"] },
+        { "id": "fourBarLinkage", "domains": ["mechanical"], "topics": ["builtFromComponents", "driveItLive"] },
+        { "id": "thermalManagement", "domains": ["thermal", "electrical"], "topics": [] },
+        { "id": "pumpSuctionHydraulics", "domains": ["fluid"], "topics": ["digitalTwin", "programs"] },
+        { "id": "heatedWaterTank", "domains": ["thermal"], "topics": ["firstSteps"] },
+        { "id": "tankCalibration", "domains": ["thermal"], "topics": ["dataCalibration", "programs"] },
+        { "id": "springMassDamper", "domains": ["mechanical"], "topics": ["firstSteps"] },
+        { "id": "twoRoomBuilding", "domains": ["thermal"], "topics": [] },
+        { "id": "thermalEquilibrium", "domains": ["thermal"], "topics": ["firstSteps"] },
+        { "id": "excavator", "domains": ["mechanical", "robotics", "control"], "topics": ["driveItLive"] }
     ]
 }
-

@@ -323,9 +323,15 @@
             <span class="contextKicker" data-i18n="dialogs.examples.bundledProjects">Bundled projects</span>
             <strong data-i18n="dialogs.examples.examples">Examples</strong>
             <input id="examplesExplorerSearch" type="search" placeholder="Search examples…" autocomplete="off" data-i18n-attr="placeholder:dialogs.examples.examplesExplorerSearch">
-            <div id="examplesExplorerDomains" class="shapeLibraryDomains"></div>
+            <!-- Chips filter every example, whichever category is open: a domain chip and a topic chip together mean both. -->
+            <div id="examplesExplorerDomains" class="shapeLibraryDomains" role="group" aria-label="Filter by domain or topic" data-i18n-attr="aria-label:dialogs.examples.examplesExplorerChips"></div>
             <div class="examplesExplorerBody">
                 <div class="examplesExplorerBrowse">
+                    <nav id="examplesExplorerNav" class="examplesExplorerNav" aria-label="Where you are in the examples" data-i18n-attr="aria-label:examples.breadcrumb" hidden>
+                        <button id="examplesExplorerBack" type="button" data-i18n="examples.back">Back</button>
+                        <ol id="examplesExplorerBreadcrumb" class="examplesExplorerBreadcrumb"></ol>
+                    </nav>
+                    <p id="examplesExplorerCategoryDescription" class="examplesExplorerCategoryDescription" hidden></p>
                     <div id="examplesExplorerResults" class="examplesExplorerResults"></div>
                     <p id="examplesExplorerEmpty" class="emptyEditorState" hidden data-i18n="dialogs.examples.examplesExplorerEmpty">No examples match your search.</p>
                 </div>

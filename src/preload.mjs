@@ -117,6 +117,8 @@ contextBridge.exposeInMainWorld('projectFiles', {
     listExamples: () => ipcRenderer.invoke('projectListExamples'),
     loadExample: (id) => ipcRenderer.invoke('projectLoadExample', id),
     openExampleGuide: (id) => ipcRenderer.invoke('projectOpenExampleGuide', id),
+    // The Welcome window's Try an example: main asks this window to open its Examples explorer, on a category or where it was.
+    onOpenExamples: (callback) => ipcRenderer.on('examplesOpen', (_event, category) => callback(category)),
     openCausalInferenceInteractionHelp: () => ipcRenderer.invoke('projectOpenCausalInferenceInteractionHelp'),
     open: () => ipcRenderer.invoke('projectOpen'),
     pendingOpen: () => ipcRenderer.invoke('projectPendingOpen'),

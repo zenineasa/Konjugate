@@ -205,7 +205,7 @@ export async function pluginExampleEntries(takenIds) {
     for (const example of (await store.pluginExamples(takenIds)).values()) {
         const thumbnail = example.thumbnail ? await store.readFile(example.packageEntry, example.thumbnail) : null;
         entries.push({
-            id: example.id, label: example.name, suggestedFilename: example.id, domains: example.domains, description: example.description,
+            id: example.id, label: example.name, suggestedFilename: example.id, domains: example.domains, topics: example.topics ?? [], description: example.description,
             thumbnailUrl: thumbnail ? dataUrl(thumbnail, /\.jpe?g$/i.test(example.thumbnail) ? 'image/jpeg' : /\.webp$/i.test(example.thumbnail) ? 'image/webp' : 'image/png') : null,
             source: { pluginId: example.pluginId, pluginVersion: example.pluginVersion }
         });

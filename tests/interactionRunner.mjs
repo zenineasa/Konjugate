@@ -254,6 +254,13 @@ async function openStateFields(window, symbol) {
 }
 
 // The own part's parameters on a state, on the open node's Parameters tab.
+// The Examples explorer opens on its category tiles, or where it was last left; this shows every example, A to Z, from either,
+// once the explorer has opened (its first open reads the list of examples first).
+const showEveryExample = `(async () => {
+    for (let wait = 0; wait < 400 && !document.querySelector('#examplesExplorerDialog').open; wait += 1) await new Promise((resolve) => setTimeout(resolve, 25));
+    if (!document.querySelector('#examplesExplorerNav').hidden) document.querySelector('#examplesExplorerBack').click();
+    document.querySelector('.examplesCategoryTile[data-facet="all"]').click();
+})()`;
 const ownParameterGroup = (symbol) => `document.querySelector('#nodeEditorParameters .ownParameterGroup[data-symbol="${symbol}"]')`;
 const ownParameterRow = (symbol) => `${ownParameterGroup(symbol)}.querySelector('.editorParameterRow')`;
 
@@ -662,6 +669,39 @@ export async function runInteractionTests(driver) {
     await run('examples explorer loads a project copy', async () => {
         await evaluate(window, `document.querySelector('#exampleButton').click()`);
         await waitFor(window, `document.querySelector('#examplesExplorerDialog').open`, 'Examples explorer did not open.');
+        // It opens on its categories: a tile per domain and per topic an example is in, each saying how many, and one for them all.
+        await waitFor(window, `document.querySelectorAll('.examplesCategoryTile').length > 0`, 'The explorer did not show its category tiles.');
+        await evaluate(window, `(() => { if (!document.querySelector('#examplesExplorerNav').hidden) document.querySelector('#examplesExplorerBack').click(); })()`);
+        const tiles = await evaluate(window, `[...document.querySelectorAll('.examplesCategoryTile')].map((tile) => ({ facet: tile.dataset.facet, id: tile.dataset.category, count: tile.querySelector('.examplesCategoryCount').textContent }))`);
+        assert.ok(tiles.some((tile) => tile.facet === 'domains' && tile.id === 'thermal'), 'Thermal has a tile.');
+        assert.ok(tiles.some((tile) => tile.facet === 'topics' && tile.id === 'firstSteps'), 'First steps has a tile.');
+        assert.ok(!tiles.some((tile) => tile.id === 'fmi'), 'A topic no example has shows no tile.');
+        assert.equal(tiles.at(-1).facet, 'all');
+        assert.equal(await evaluate(window, `document.querySelectorAll('#examplesExplorerResults .examplesExplorerItem').length`), 0, 'The first screen shows categories, not examples.');
+        // A tile opens its category: the breadcrumb says where, and Back returns to the tiles.
+        await evaluate(window, `document.querySelector('.examplesCategoryTile[data-facet="topics"][data-category="firstSteps"]').click()`);
+        await waitFor(window, `!document.querySelector('#examplesExplorerNav').hidden && document.querySelectorAll('#examplesExplorerBreadcrumb li').length === 2`, 'The category did not show a breadcrumb.');
+        const firstSteps = await evaluate(window, `[...document.querySelectorAll('.examplesExplorerItem b')].map((title) => title.textContent)`);
+        assert.ok(firstSteps.includes('Spring Mass Damper') && !firstSteps.includes('Excavator'), `First steps shows its examples alone: ${firstSteps}`);
+        await evaluate(window, `document.querySelector('#examplesExplorerBack').click()`);
+        await waitFor(window, `document.querySelector('#examplesExplorerNav').hidden && document.querySelectorAll('.examplesCategoryTile').length > 0`, 'Back did not return to the category tiles.');
+        // An example is under every category it has; Alt+Left goes back too.
+        await evaluate(window, `document.querySelector('.examplesCategoryTile[data-facet="domains"][data-category="electrical"]').click()`);
+        await waitFor(window, `[...document.querySelectorAll('.examplesExplorerItem b')].some((title) => title.textContent === 'Thermal Management')`, 'Thermal Management is not under Electrical.');
+        await evaluate(window, `document.querySelector('#examplesExplorerSearch').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true, bubbles: true }))`);
+        await waitFor(window, `document.querySelector('#examplesExplorerNav').hidden`, 'Alt+Left did not go back.');
+        // Search looks across every category from wherever the explorer is.
+        await evaluate(window, `document.querySelector('.examplesCategoryTile[data-facet="domains"][data-category="fluid"]').click()`);
+        await evaluate(window, `(() => { const search = document.querySelector('#examplesExplorerSearch'); search.value = 'excavator'; search.dispatchEvent(new Event('input')); })()`);
+        await waitFor(window, `[...document.querySelectorAll('.examplesExplorerItem b')].map((title) => title.textContent).join() === 'Excavator'`, 'Search did not look across every category.');
+        await evaluate(window, `(() => { const search = document.querySelector('#examplesExplorerSearch'); search.value = ''; search.dispatchEvent(new Event('input')); })()`);
+        await waitFor(window, `!document.querySelector('#examplesExplorerNav').hidden && [...document.querySelectorAll('.examplesExplorerItem b')].map((title) => title.textContent).join() === 'Pump Suction Hydraulics'`, 'Clearing the search did not return to the category.');
+        // Chips filter across everything as well: a domain and a topic together mean both.
+        await evaluate(window, `document.querySelector('#examplesExplorerDomains [data-facet="domains"][data-value="thermal"]').click()`);
+        await evaluate(window, `document.querySelector('#examplesExplorerDomains [data-facet="topics"][data-value="dataCalibration"]').click()`);
+        await waitFor(window, `[...document.querySelectorAll('.examplesExplorerItem b')].map((title) => title.textContent).join() === 'Tank Calibration'`, 'The chips did not filter across every example.');
+        await evaluate(window, `document.querySelectorAll('#examplesExplorerDomains button.active').forEach((chip) => chip.click())`);
+        await evaluate(window, showEveryExample);
         // Seen once in a full run and not since (2026-11-16): the explorer open, but without this example. What it showed is said.
         await waitFor(window, `Boolean([...document.querySelectorAll('.examplesExplorerItem')].find((item) => item.querySelector('b').textContent === 'Thermal Management'))`, 'Examples explorer did not populate.').catch(async (error) => {
             const shown = await evaluate(window, `({ examples: [...document.querySelectorAll('.examplesExplorerItem b')].map((title) => title.textContent), search: document.querySelector('#examplesExplorerSearch').value, domain: document.querySelector('#examplesExplorerDomains .active')?.textContent ?? null })`);
@@ -872,6 +912,7 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `document.querySelector('.modelStatus').textContent.includes('1 node') && window.__debugTour.blockers().dirty`, 'Adding a node did not change the project.');
         const openSpringMassDamper = async () => {
             await evaluate(window, `document.querySelector('#exampleButton').click()`);
+            await evaluate(window, showEveryExample);
             await waitFor(window, `Boolean([...document.querySelectorAll('.examplesExplorerItem')].find((item) => item.querySelector('b').textContent === 'Spring Mass Damper'))`, 'Examples explorer did not populate.');
             await evaluate(window, `[...document.querySelectorAll('.examplesExplorerItem')].find((item) => item.querySelector('b').textContent === 'Spring Mass Damper').click()`);
             await evaluate(window, `document.querySelector('#examplesExplorerLoad').click()`);
@@ -959,6 +1000,19 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `document.querySelector('#tutorialsDialog').open`, 'See all tutorials did not open the Tutorials list.');
         assert.equal(await welcomeWindow.isDestroyed(), true, 'The Welcome window closed for the list.');
         await evaluate(window, `document.querySelector('#tutorialsClose').click()`);
+
+        // Try an example: a tile per category, with how many; a tile opens the Examples dialog on it, in the project window.
+        welcomeWindow = await openWelcome();
+        const categories = await evaluate(welcomeWindow, `[...document.querySelectorAll('[data-open-examples]:not([data-open-examples="all"])')].map((tile) => ({ facet: tile.dataset.openExamples, id: tile.dataset.category, count: tile.querySelector('.exampleCategoryCount')?.textContent }))`);
+        assert.ok(categories.some((tile) => tile.facet === 'domains' && tile.id === 'mechanical') && categories.some((tile) => tile.facet === 'topics' && tile.id === 'firstSteps'), `The example categories are there: ${JSON.stringify(categories)}.`);
+        assert.ok(categories.every((tile) => tile.count), 'Every category says how many examples it has.');
+        assert.ok(await evaluate(welcomeWindow, `Boolean(document.querySelector('[data-open-examples="all"]'))`), 'Every example is one click away.');
+        await evaluate(welcomeWindow, `setTimeout(() => document.querySelector('[data-open-examples="domains"][data-category="thermal"]').click(), 0)`);
+        await waitFor(window, `document.querySelector('#examplesExplorerDialog').open && !document.querySelector('#examplesExplorerNav').hidden`, 'A category tile did not open the Examples dialog on it.');
+        assert.equal(await welcomeWindow.isDestroyed(), true, 'The Welcome window closed for the examples.');
+        const thermal = await evaluate(window, `[...document.querySelectorAll('.examplesExplorerItem b')].map((title) => title.textContent)`);
+        assert.ok(thermal.includes('Heated Water Tank') && !thermal.includes('Excavator'), `The dialog shows Thermal's examples: ${thermal}.`);
+        await evaluate(window, `document.querySelector('#examplesExplorerCancel').click()`);
         // Left as the scenarios around it expect it: the example the first scenario loaded.
         await freshExample();
     }, { skip: !driver.capabilities.multiWindow && 'the Welcome page is a window of its own on the desktop only' });
@@ -6982,6 +7036,7 @@ export async function runInteractionTests(driver) {
 
         await evaluate(diagnosticWindow, `document.querySelector('#exampleButton').click()`);
         await waitFor(diagnosticWindow, `document.querySelector('#examplesExplorerDialog').open`, 'Examples explorer did not open in the diagnostic window.');
+        await evaluate(diagnosticWindow, showEveryExample);
         await waitFor(diagnosticWindow, `Boolean([...document.querySelectorAll('.examplesExplorerItem')].find((item) => item.querySelector('b').textContent === 'Thermal Management'))`, 'Examples explorer did not populate in the diagnostic window.');
         await evaluate(diagnosticWindow, `[...document.querySelectorAll('.examplesExplorerItem')].find((item) => item.querySelector('b').textContent === 'Thermal Management').click()`);
         await evaluate(diagnosticWindow, `document.querySelector('#examplesExplorerLoad').click()`);
@@ -10059,6 +10114,8 @@ export async function runInteractionTests(driver) {
         await waitFor(exampleWindow, `document.querySelector('.documentTitle')`, 'The example window did not finish loading.');
         await evaluate(exampleWindow, `document.querySelector('#exampleButton').click()`);
         await waitFor(exampleWindow, `document.querySelector('#examplesExplorerDialog').open`, 'Examples explorer did not open.');
+        await waitFor(exampleWindow, `document.querySelector('.examplesCategoryTile[data-facet="domains"][data-category="showcase"]')`, 'An add-on example\'s own domain has no tile.');
+        await evaluate(exampleWindow, showEveryExample);
         const labels = `[...document.querySelectorAll('.examplesExplorerItem b')].map((item) => item.textContent)`;
         await waitFor(exampleWindow, `${labels}.includes('Plugin tank')`, 'The plugin example did not appear in the Examples dialog.');
         const listed = await evaluate(exampleWindow, labels);
@@ -16031,13 +16088,15 @@ class Heater(Node):
         await clean();
         const before = driver.allHandles();
         await evaluate(window, `document.querySelector('#exampleButton').click()`);
+        await evaluate(window, showEveryExample);
         await waitFor(window, `Boolean([...document.querySelectorAll('.examplesExplorerItem')].find((item) => item.querySelector('b').textContent === 'Tank Calibration'))`, 'Examples explorer did not populate.');
         await evaluate(window, `[...document.querySelectorAll('.examplesExplorerItem')].find((item) => item.querySelector('b').textContent === 'Tank Calibration').click()`);
         await waitFor(window, `document.querySelector('#examplesExplorerDetailTitle').textContent === 'Tank Calibration'`, 'The example was not selected.');
         await evaluate(window, `document.querySelector('#examplesExplorerLoad').click()`);
         if (!driver.capabilities.multiWindow) {
             // The web edition's guide panel, in the page: the same cards, and its button starts the tutorial here.
-            await waitFor(window, `!document.querySelector('#guidePanel')?.hidden && Boolean(document.querySelector('#guidePanel [data-start-tutorial]'))`, 'The guide did not offer its tutorial.');
+            // Waited for by its own cards: the guide of an example opened before (a scenario run just before this one) may still be showing.
+            await waitFor(window, `!document.querySelector('#guidePanel')?.hidden && [...document.querySelectorAll('#guidePanel .tourCard strong')].some((title) => title.textContent === 'Calibrate a model against measured data')`, 'The guide did not offer its tutorial.');
             assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#guidePanel .tourCard strong')].map((title) => title.textContent)`), ['Calibrate a model against measured data', 'Optimise towards a goal'], 'The guide offers every tutorial on its example.');
             await evaluate(window, `document.querySelector('#guidePanel [data-start-tutorial]').click()`);
             await waitFor(window, `window.__debugTour.tutorial() === 'calibrateTank'`, 'The guide did not start its tutorial.');
@@ -16131,6 +16190,7 @@ class Heater(Node):
         await evaluate(window, `document.querySelector('#examplesExplorerCancel').click()`);
         await waitFor(window, `!document.querySelector('#examplesExplorerDialog').open && !${cardHidden}`, 'Cancelling the Examples dialog retired the card.');
         await evaluate(window, `document.querySelector('#emptyCanvasExample').click()`);
+        await evaluate(window, showEveryExample);
         await waitFor(window, `Boolean([...document.querySelectorAll('.examplesExplorerItem')].find((item) => item.querySelector('b').textContent === 'Spring Mass Damper'))`, 'Examples explorer did not populate.');
         await evaluate(window, `[...document.querySelectorAll('.examplesExplorerItem')].find((item) => item.querySelector('b').textContent === 'Spring Mass Damper').click()`);
         await evaluate(window, `document.querySelector('#examplesExplorerLoad').click()`);
@@ -16150,6 +16210,7 @@ class Heater(Node):
         const keptRecord = `new Promise((resolve) => { const request = indexedDB.open('konjugate.autosave', 1); request.onupgradeneeded = () => request.result.createObjectStore('projects'); request.onsuccess = () => { const get = request.result.transaction('projects').objectStore('projects').get('current'); get.onsuccess = () => { resolve(get.result ? { fileName: get.result.fileName, exampleId: get.result.exampleId ?? null } : null); request.result.close(); }; }; request.onerror = () => resolve('unavailable'); })`;
         await waitFor(window, `${keptRecord}.then((kept) => kept === null)`, 'An empty project still left a project kept in the browser.');
         await evaluate(window, `document.querySelector('#exampleButton').click()`);
+        await evaluate(window, showEveryExample);
         await waitFor(window, `Boolean([...document.querySelectorAll('.examplesExplorerItem')].find((item) => item.querySelector('b').textContent === 'Spring Mass Damper'))`, 'Examples explorer did not populate.');
         await evaluate(window, `[...document.querySelectorAll('.examplesExplorerItem')].find((item) => item.querySelector('b').textContent === 'Spring Mass Damper').click()`);
         await evaluate(window, `document.querySelector('#examplesExplorerLoad').click()`);

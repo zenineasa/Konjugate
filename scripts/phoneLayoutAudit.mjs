@@ -120,6 +120,9 @@ const click = (selector) => async (page) => { await page.evaluate((query) => doc
 
 async function loadExample(page) {
     await page.evaluate(() => document.querySelector('#exampleButton').click());
+    // The explorer opens on its category tiles: every example is behind the last one.
+    await page.waitForFunction(() => document.querySelector('#examplesExplorerDialog')?.open && document.querySelector('.examplesCategoryTile[data-facet="all"]'));
+    await page.evaluate(() => document.querySelector('.examplesCategoryTile[data-facet="all"]').click());
     await page.waitForFunction(() => document.querySelector('#examplesExplorerDialog')?.open
         && [...document.querySelectorAll('.examplesExplorerItem')].some((item) => item.querySelector('b').textContent === 'Thermal Management'));
     await page.evaluate(() => [...document.querySelectorAll('.examplesExplorerItem')].find((item) => item.querySelector('b').textContent === 'Thermal Management').click());

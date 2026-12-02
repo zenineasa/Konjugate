@@ -14,6 +14,7 @@ test('conditional sections slot into their place, with Learn by doing between th
         ['heading', 'status', 'recommended', 'whatsNew', 'highlight', 'learn', 'watch', 'blog', 'community', 'footer']);
     assert.deepEqual(welcomeSectionOrder({ hasHighlight: true }), ['heading', 'status', 'highlight', 'learn', 'community', 'footer']);
     assert.deepEqual(welcomeSectionOrder({ hasPosts: true }), ['heading', 'status', 'learn', 'blog', 'community', 'footer']);
+    assert.deepEqual(welcomeSectionOrder({ hasExamples: true, hasVideos: true }), ['heading', 'status', 'learn', 'examples', 'watch', 'community', 'footer']);
 });
 
 test('whatever else appears, Learn by doing is always there, after the highlight and before the videos', () => {

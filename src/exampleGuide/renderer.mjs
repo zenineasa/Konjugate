@@ -7,6 +7,7 @@ import { convertLatexToMarkup } from '../../node_modules/mathlive/mathlive.min.m
 import { guideKindSuffix } from './guideKind.mjs';
 import { describeCheckedAt, describeUpdateStatus } from '../updatePanel.mjs';
 import { highlightLabel, watchLibrary, welcomeLinks, welcomeSectionOrder } from '../welcomeModel.mjs';
+import { exampleCategoryDescription, exampleCategoryName } from '../exampleCategories.mjs';
 import { escapeHtml, guideTutorialSection, renderGuideMarkdown } from './markdownHtml.mjs';
 
 const renderMarkdown = (markdown) => renderGuideMarkdown(markdown, convertLatexToMarkup);
@@ -105,6 +106,24 @@ function renderLearn() {
         <p class="onRampMore">${progress}<button type="button" class="linkButton" data-open-tutorials>${escapeHtml(t('welcome.learn.seeAll', { total }))}</button></p>`;
 }
 
+// Try an example: a tile for every category an example is in, with how many, each opening the project window's Examples
+// explorer on it; and every example one click away.
+function renderExamples() {
+    const { categories, total } = welcome.examples;
+    const tiles = categories.map(({ facet, id, count }) => {
+        const description = exampleCategoryDescription(t, facet, id);
+        return `<button type="button" class="exampleCategoryCard" data-open-examples="${escapeHtml(facet)}" data-category="${escapeHtml(id)}">
+            <strong>${escapeHtml(exampleCategoryName(t, facet, id))}</strong>
+            <span class="exampleCategoryCount">${escapeHtml(t('examples.count', { count }))}</span>
+            ${description ? `<span class="exampleCategoryDescription">${escapeHtml(description)}</span>` : ''}
+        </button>`;
+    }).join('');
+    return `<h2>${escapeHtml(t('welcome.examples.title'))}</h2>
+        <p class="sectionIntro">${escapeHtml(t('welcome.examples.intro'))}</p>
+        <div class="exampleCategoryCards">${tiles}</div>
+        <p class="onRampMore"><button type="button" class="linkButton" data-open-examples="all">${escapeHtml(t('welcome.examples.seeAll', { total }))}</button></p>`;
+}
+
 // Watch: every video, newest first, the highlighted one aside; the On-Ramp series is one card for its playlist.
 function renderWatch() {
     const { shown, hidden } = watchLibrary({ videos: welcome.videos, onRamp: welcome.onRamp, highlightedVideoId: welcome.highlight?.videoId ?? null }, { expanded: welcome.watchExpanded });
@@ -136,6 +155,7 @@ const sectionRenderers = {
     whatsNew: () => renderWhatsNew(welcome.whatsNew),
     highlight: () => renderHighlight(welcome.highlight),
     learn: renderLearn,
+    examples: renderExamples,
     watch: renderWatch,
     blog: () => `<h2>${escapeHtml(t('welcome.blog.title'))}</h2><div class="cardGrid">${welcome.posts.map((post) => renderCard(post)).join('')}</div>`,
     community: renderCommunity,
@@ -146,7 +166,7 @@ function renderWelcome({ resetScroll = false } = {}) {
     const content = document.querySelector('#content');
     const scroll = content.scrollTop;
     const order = welcomeSectionOrder({
-        hasRecommended: welcome.recommendedAddons.length > 0, hasWhatsNew: Boolean(welcome.whatsNew), hasHighlight: Boolean(welcome.highlight),
+        hasRecommended: welcome.recommendedAddons.length > 0, hasWhatsNew: Boolean(welcome.whatsNew), hasHighlight: Boolean(welcome.highlight), hasExamples: Boolean(welcome.examples?.categories.length),
         hasVideos: welcome.videos.length > 0 || Boolean(welcome.onRamp?.playlistUrl), hasPosts: welcome.posts.length > 0
     });
     content.innerHTML = order.map((section) => sectionRenderers[section]()).join('');
@@ -177,6 +197,8 @@ function wireWelcome() {
     });
     content.querySelectorAll('[data-start-tutorial]').forEach((button) => button.addEventListener('click', () => window.exampleGuide.startTutorial(button.dataset.startTutorial)));
     content.querySelector('[data-open-tutorials]')?.addEventListener('click', () => window.exampleGuide.openTutorials());
+    content.querySelectorAll('[data-open-examples]').forEach((button) => button.addEventListener('click', () => window.exampleGuide.openExamples(
+        button.dataset.openExamples === 'all' ? { facet: 'all' } : { facet: button.dataset.openExamples, id: button.dataset.category })));
     content.querySelectorAll('[data-highlight-open]').forEach((target) => target.addEventListener('click', (event) => window.exampleGuide.openHighlight(event.currentTarget.dataset.highlightOpen)));
     content.querySelector('[data-help-feedback]')?.addEventListener('click', () => window.exampleGuide.openHelpFeedback());
     content.querySelector('#restartKonjugate')?.addEventListener('click', () => window.exampleGuide.restart());
@@ -283,6 +305,7 @@ window.exampleGuide.onContent((payload) => {
             generation: payload.generation, version: payload.version, markdown,
             onRamp: payload.onRamp, openedEpisodes: payload.openedEpisodes ?? [], watchExpanded: false,
             learn: payload.learn ?? { suggested: [], total: 0, completed: 0 },
+            examples: payload.examples ?? null,
             whatsNew: payload.whatsNew ?? null, highlight: payload.highlight ?? null, videos: payload.videos ?? [], posts: payload.posts ?? [],
             recommendedAddons: payload.recommendedAddons ?? [], recommendedStatus: { phase: 'idle', text: '' }
         };

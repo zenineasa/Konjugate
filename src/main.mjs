@@ -77,6 +77,7 @@ import { buildInstalledFmu, buildLog, buildsKept, fmuWithThisComputersBinary, re
 import { findCCompiler } from './fmuSourceBuild.mjs';
 import { createExtensionStateStore } from './extensionStateStore.mjs';
 import { exampleCatalogEntry, exampleIdFromFileName, exampleLabel } from './exampleCatalog.mjs';
+import { categoriesOf, exampleFacets } from './exampleCategories.mjs';
 import { validateComponentTemplate } from './componentTemplate.mjs';
 import { createUserLibraryStore } from './userLibraryStore.mjs';
 import { describeIntervention, parameterChangeEntries } from './parameterHistory.mjs';
@@ -715,6 +716,12 @@ async function resolveHighlightImage(item) {
 }
 
 // Learn by doing: the next tutorials this person has not completed, with what each needs to be shown and started.
+// Try an example: every category an example is in, each with how many, for the Welcome window's tiles (src/exampleCategories.mjs).
+async function welcomeExamples() {
+    const examples = await listExamples();
+    return { total: examples.length, categories: exampleFacets.flatMap((facet) => categoriesOf(examples, facet).map((category) => ({ facet, id: category.id, count: category.examples.length }))) };
+}
+
 function welcomeLearn(completed) {
     const { suggested, total, completed: done } = suggestedTutorials(groupTutorials(), completed);
     return { total, completed: done, suggested: suggested.map(({ id, title, summary, minutes, areaTitle }) => ({ id, title, summary, minutes, areaTitle })) };
@@ -767,6 +774,7 @@ async function openWelcomeWindow(projectWindow, { automatic = false } = {}) {
         onRamp,
         openedEpisodes: state.openedEpisodes,
         learn: welcomeLearn(state.tutorialsCompleted),
+        examples: await welcomeExamples().catch((error) => { console.warn('Welcome examples:', error.message); return null; }),
         whatsNew: whatsNewForThisRun,
         highlight: highlightPayload(initialHighlight),
         videos: cachedFeed.videos,
@@ -881,6 +889,19 @@ ipcMain.handle('welcomeOpenHighlight', async (_event, id) => {
     if (!item) return false;
     shell.openExternal(item.url);
     if (item.kind === 'video' && !item.playlist && item.thumbnailVideoId) await rememberVideoOpened(item.thumbnailVideoId);
+    return true;
+});
+// Try an example: the Examples explorer, in the project window the Welcome window belongs to, on the category chosen (or where it
+// was, for "See all examples").
+ipcMain.handle('welcomeOpenExamples', (event, category) => {
+    const guideWindow = BrowserWindow.fromWebContents(event.sender);
+    const projectWindow = [...projectWindows].find((window) => projectWindowState.get(window)?.exampleGuideWindow === guideWindow);
+    if (!projectWindow || projectWindow.isDestroyed()) return false;
+    const facet = category?.facet;
+    const chosen = exampleFacets.includes(facet) && typeof category.id === 'string' ? { facet, id: category.id } : facet === 'all' ? { facet: 'all' } : null;
+    guideWindow.close();
+    projectWindow.webContents.send('examplesOpen', chosen);
+    projectWindow.focus();
     return true;
 });
 // Learn by doing's "See all tutorials": the Tutorials list, in the project window the Welcome window belongs to.
@@ -1828,7 +1849,7 @@ async function discoverPluginExamples() {
                         }
                         await access(entry);
                         found.set(id, {
-                            id, entry, guide, name: contribution.name, domains: contribution.domains ?? [],
+                            id, entry, guide, name: contribution.name, domains: contribution.domains ?? [], topics: contribution.topics ?? [],
                             description: contribution.description ?? '',
                             thumbnailUrl: thumbnail && existsSync(thumbnail) ? pathToFileURL(thumbnail).href : null,
                             source: { pluginId: manifest.pluginId, pluginVersion: manifest.version }
@@ -1845,7 +1866,9 @@ async function discoverPluginExamples() {
     return found;
 }
 
-ipcMain.handle('projectListExamples', async () => {
+// The bundled examples, then those the installed plugins add: the Examples explorer's list, and what the Welcome window's
+// categories count.
+async function listExamples() {
     const manifest = await examplesManifest();
     const bundledEntries = await Promise.all((await exampleFiles()).map(async (fileName) => {
         const stem = exampleIdFromFileName(fileName);
@@ -1856,11 +1879,12 @@ ipcMain.handle('projectListExamples', async () => {
         };
     }));
     const pluginEntries = [...(await discoverPluginExamples()).values()].map((example) => ({
-        id: example.id, label: example.name, suggestedFilename: example.id, domains: example.domains,
+        id: example.id, label: example.name, suggestedFilename: example.id, domains: example.domains, topics: example.topics,
         description: example.description, thumbnailUrl: example.thumbnailUrl, source: example.source
     }));
     return [...bundledEntries, ...pluginEntries];
-});
+}
+ipcMain.handle('projectListExamples', () => listExamples());
 
 ipcMain.handle('projectLoadExample', async (_event, id) => {
     const pluginExample = (await discoverPluginExamples()).get(id);

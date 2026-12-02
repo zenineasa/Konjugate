@@ -227,7 +227,29 @@ input, select, textarea { user-select: text; }
 .examplesExplorerDialog { width: 760px; }
 .examplesExplorerDialog #examplesExplorerSearch { box-sizing: border-box; width: 100%; height: 30px; padding: 0 9px; color: #aab9c1; background: #0a151d; border: 1px solid #2b3d48; border-radius: 4px; outline: 0; font-size: 9px; }
 .examplesExplorerBody { display: grid; grid-template-columns: 1fr 240px; gap: 14px; margin-top: 10px; }
-.examplesExplorerBrowse { min-width: 0; }
+/* The browse column holds the fixed height (see the note below): the breadcrumb bar, when a category is open, takes its share
+   and the results scroll in the rest, so the dialog keeps its size between the category tiles and a category. */
+.examplesExplorerBrowse { display: flex; flex-direction: column; gap: 6px; min-width: 0; height: 380px; }
+.examplesExplorerNav { display: flex; align-items: center; gap: 8px; }
+.examplesExplorerNav[hidden], .examplesExplorerCategoryDescription[hidden] { display: none; }
+#examplesExplorerBack { height: 22px; padding: 0 9px; color: #aab9c1; background: #0f1c24; border: 1px solid #263b45; border-radius: 4px; font-size: 8px; }
+#examplesExplorerBack::before { content: "‹ "; }
+#examplesExplorerBack:hover { border-color: #47736f; }
+.examplesExplorerBreadcrumb { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; color: #d8e4e9; font-size: 9px; }
+.examplesExplorerBreadcrumb li + li::before { content: "›"; margin-right: 4px; color: #5e747d; }
+.examplesExplorerBreadcrumb button { padding: 0; color: var(--accent, #42c9bc); background: none; border: 0; font-size: inherit; }
+.examplesExplorerBreadcrumb button:hover { text-decoration: underline; }
+.examplesExplorerCategoryDescription { margin: 0; color: #8199a3; font-size: 8px; line-height: 1.5; }
+.examplesExplorerFacetHeading { grid-column: 1 / -1; margin: 6px 0 0; color: #5e747d; font-size: 7px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; }
+.examplesExplorerFacetHeading:first-child { margin-top: 0; }
+.examplesCategoryTile { display: grid; grid-template-columns: 64px 1fr; align-items: center; gap: 8px; padding: 6px; text-align: left; color: #aab9c1; background: #0a151d; border: 1px solid #2b3d48; border-radius: 5px; }
+.examplesCategoryTile:hover { background: rgb(66 201 188 / 6%); border-color: #47736f; }
+.examplesCategoryThumb { display: block; width: 64px; aspect-ratio: 16 / 10; object-fit: cover; background: #060d12; border-radius: 3px; }
+.examplesCategoryText { display: grid; gap: 2px; min-width: 0; }
+.examplesCategoryText b { color: #d8e4e9; font-size: 9px; }
+.examplesCategoryCount { color: var(--accent, #42c9bc); font-size: 7px; }
+.examplesCategoryText small { overflow: hidden; color: #8199a3; font-size: 7px; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
+.filterChipDivider { width: 1px; margin: 2px 3px; background: #263b45; }
 /* A fixed height (not just a cap) on both the results grid and its detail-pane sibling below, so
    the dialog itself -- sized to its content, being a <dialog> -- doesn't grow or shrink as the
    list's item count or the detail pane's content (empty/Installed/Discover) changes between tabs,
@@ -236,7 +258,7 @@ input, select, textarea { user-select: text; }
    space when there are few items (a 4-item list turning each item into a mostly-empty ~95px
    block), and re-packs them tighter as more items arrive -- exactly backwards from a stable list,
    where each item's height should come from its own content and stay put as the count changes. */
-.examplesExplorerResults { display: grid; grid-template-columns: repeat(2, 1fr); align-content: start; gap: 8px; height: 380px; overflow-y: auto; }
+.examplesExplorerResults { display: grid; flex: 1; grid-template-columns: repeat(2, 1fr); align-content: start; gap: 8px; min-height: 0; overflow-y: auto; }
 .examplesExplorerItem { display: grid; align-content: start; gap: 6px; padding: 8px; text-align: left; color: #aab9c1; background: #0a151d; border: 1px solid #2b3d48; border-radius: 5px; }
 .examplesExplorerItem:hover { background: rgb(66 201 188 / 6%); border-color: #47736f; }
 .examplesExplorerItem.selected { background: rgb(66 201 188 / 10%); border-color: var(--accent, #42c9bc); }
@@ -2204,7 +2226,9 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
     /* The trial notice sits where a docked card begins, so it steps aside while one is open. */
     body:has(#canvas > :is(.contextCard.editorCard, .assistantPanel):not(.hidden):not([hidden])) .webEditionBanner { display: none; }
     .examplesExplorerBody { grid-template-columns: 1fr; }
-    .examplesExplorerResults { height: 300px; }
+    .examplesExplorerBrowse { height: 300px; }
+    #examplesExplorerBack, .examplesExplorerBreadcrumb button { min-height: 32px; }
+    .examplesExplorerResults.examplesExplorerCategories { grid-template-columns: 1fr; }
     .examplesExplorerDetail { height: auto; min-height: 120px; }
     .tourFloating button { height: 40px; }
 

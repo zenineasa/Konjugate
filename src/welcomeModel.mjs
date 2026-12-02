@@ -21,8 +21,9 @@ export const releaseNotesUrl = (version) => `https://github.com/zenineasa/Konjug
 
 // The sections of the page, top to bottom. The heading, the status line, Learn by doing, Community & help and the
 // footer are always there; the rest appear only when they have something to show. Learn by doing comes before the
-// videos: a tutorial ends with a model the person built, a video with one they watched being built.
-export function welcomeSectionOrder({ hasRecommended = false, hasWhatsNew = false, hasHighlight = false, hasVideos = false, hasPosts = false } = {}) {
+// videos: a tutorial ends with a model the person built, a video with one they watched being built. Try an example
+// follows it: a ready-made model to open is the next shortest way to something that runs.
+export function welcomeSectionOrder({ hasRecommended = false, hasWhatsNew = false, hasHighlight = false, hasExamples = false, hasVideos = false, hasPosts = false } = {}) {
     return [
         'heading',
         'status',
@@ -30,6 +31,7 @@ export function welcomeSectionOrder({ hasRecommended = false, hasWhatsNew = fals
         hasWhatsNew && 'whatsNew',
         hasHighlight && 'highlight',
         'learn',
+        hasExamples && 'examples',
         hasVideos && 'watch',
         hasPosts && 'blog',
         'community',

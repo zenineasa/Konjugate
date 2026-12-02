@@ -11,6 +11,9 @@ const nodeCount = `document.querySelectorAll('.node-label-container').length`;
 
 async function openExample(window, waitFor, title) {
     await window.evaluate(`document.querySelector('#exampleButton').click()`);
+    // The explorer opens on its category tiles (or where it was left): every example is one tile away.
+    await waitFor(window, `document.querySelector('#examplesExplorerDialog').open && (!document.querySelector('#examplesExplorerNav').hidden || document.querySelector('.examplesCategoryTile[data-facet="all"]'))`, 'The examples did not open.');
+    await window.evaluate(`(() => { if (!document.querySelector('#examplesExplorerNav').hidden) document.querySelector('#examplesExplorerBack').click(); document.querySelector('.examplesCategoryTile[data-facet="all"]').click(); })()`);
     await waitFor(window, `Boolean([...document.querySelectorAll('.examplesExplorerItem')].find((item) => item.querySelector('b').textContent === ${JSON.stringify(title)}))`, 'The examples did not show.');
     await window.evaluate(`[...document.querySelectorAll('.examplesExplorerItem')].find((item) => item.querySelector('b').textContent === ${JSON.stringify(title)}).click()`);
     await window.evaluate(`document.querySelector('#examplesExplorerLoad').click()`);

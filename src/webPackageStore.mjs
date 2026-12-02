@@ -339,7 +339,7 @@ export function createPackageStore({ storage, appVersion, onAddonRemoved = null 
                     continue;
                 }
                 found.set(id, {
-                    id, name: contribution.name, domains: contribution.domains ?? [], description: contribution.description ?? '',
+                    id, name: contribution.name, domains: contribution.domains ?? [], topics: contribution.topics ?? [], description: contribution.description ?? '',
                     entry: contribution.entry, guide: contribution.guide ?? null, thumbnail: contribution.thumbnail ?? null,
                     pluginId: entry.packageId, pluginVersion: entry.version, packageEntry: entry
                 });

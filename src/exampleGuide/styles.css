@@ -75,6 +75,13 @@ main { flex: 1 1 auto; overflow-y: auto; padding: 34px max(22px, calc((100% - 76
 .tutorialCard p { flex: 1; margin: 0; color: #a9bcc5; font-size: 13px; }
 .tutorialCard button { align-self: flex-start; height: 30px; margin-top: 4px; padding: 0 16px; color: #061412; background: #42c9bc; border: 1px solid #42c9bc; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; }
 .tutorialCard button:hover, .tutorialCard button:focus-visible { background: #74ddd3; border-color: #74ddd3; }
+.exampleCategoryCards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 14px 0 10px; }
+@media (max-width: 760px) { .exampleCategoryCards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.exampleCategoryCard { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; color: inherit; text-align: left; background: rgb(66 201 188 / 5%); border: 1px solid #24484a; border-radius: 7px; font: inherit; cursor: pointer; }
+.exampleCategoryCard:hover, .exampleCategoryCard:focus-visible { background: rgb(66 201 188 / 12%); border-color: #42c9bc; }
+.exampleCategoryCard strong { color: #e3eef2; font-size: 13px; }
+.exampleCategoryCount { color: #74ddd3; font-size: 11px; font-weight: 700; }
+.exampleCategoryDescription { color: #a9bcc5; font-size: 12px; }
 .whatsNew h2 { margin: 0 0 6px; padding-top: 0; border-top: 0; }
 .whatsNew ul { margin: 6px 0; }
 .highlight { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; }

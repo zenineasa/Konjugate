@@ -35,6 +35,8 @@ export async function generateExampleThumbnails(window) {
         for (const id of exampleIds) {
             await evaluate(window, `document.querySelector('#exampleButton').click()`);
             await waitFor(window, `document.querySelector('#examplesExplorerDialog').open`, `Examples explorer did not open for ${id}.`);
+            // It opens on its category tiles, or on every example where the last load left it.
+            await evaluate(window, `(() => { if (document.querySelector('#examplesExplorerNav').hidden) document.querySelector('.examplesCategoryTile[data-facet="all"]').click(); })()`);
             await evaluate(window, `[...document.querySelectorAll('.examplesExplorerItem')].find((item) => item.dataset.exampleId === ${JSON.stringify(id)}).click()`);
             await evaluate(window, `document.querySelector('#examplesExplorerLoad').click()`);
             await waitFor(window, `!document.querySelector('#examplesExplorerDialog').open`, `Examples explorer did not close after loading ${id}.`);

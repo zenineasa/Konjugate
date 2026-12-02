@@ -30,10 +30,11 @@ From top to bottom, with conditional parts only when they apply:
 3. **What's new in this version** — shown once per version, on the first launch after an update: two or three lines and a link to the release notes.
 4. **The highlight** — one video, a different one each launch, so someone who never scrolls still meets every video in time; or a pinned announcement while it lasts (below).
 5. **Learn by doing** — the next three in-app tutorials this person has not done, and the whole list one click away (below). Always there.
-6. **Watch** — every video, newest first, with the On-Ramp series as one card for its playlist (below).
-7. **Recent from the blog.**
-8. **Community & help:** the WhatsApp community, Documentation, and **Help & feedback**, which closes the Welcome window and opens the Help & feedback dialog in the project window (the same one the button at the bottom of the left rail opens). The dialog offers two ways to report a problem, both with the report's sections and the system details (Konjugate version, operating system, install source, Electron and Chromium versions) already filled in so a report does not start with "which version?": by email, where it shows info@konjugate.com and the message in a text box with buttons to copy the address and to copy everything (no mailto: link, since most people have no mail program set up for one), and on GitHub, which opens the new-issue page with the details in its URL parameters.
-9. **A footer:** one line about Konjugate, then "Mozilla Public License 2.0 · © 2026 Zenin Easa Panthakkalakath". The three "About" paragraphs shrink to that one line; the full text stays in the ReadMe.
+6. **Try an example** — a tile for each category of examples, with how many it has, and every example one click away (below).
+7. **Watch** — every video, newest first, with the On-Ramp series as one card for its playlist (below).
+8. **Recent from the blog.**
+9. **Community & help:** the WhatsApp community, Documentation, and **Help & feedback**, which closes the Welcome window and opens the Help & feedback dialog in the project window (the same one the button at the bottom of the left rail opens). The dialog offers two ways to report a problem, both with the report's sections and the system details (Konjugate version, operating system, install source, Electron and Chromium versions) already filled in so a report does not start with "which version?": by email, where it shows info@konjugate.com and the message in a text box with buttons to copy the address and to copy everything (no mailto: link, since most people have no mail program set up for one), and on GitHub, which opens the new-issue page with the details in its URL parameters.
+10. **A footer:** one line about Konjugate, then "Mozilla Public License 2.0 · © 2026 Zenin Easa Panthakkalakath". The three "About" paragraphs shrink to that one line; the full text stays in the ReadMe.
 
 ## Learn by doing
 
@@ -43,6 +44,14 @@ The tutorials run inside Konjugate ([tutorials.md](tutorials.md)): the person bu
 - **Start** closes the Welcome window and starts that tutorial in the project window it belongs to, as an example guide's "Take the tutorial" does.
 - **"See all N tutorials"** closes the Welcome window and opens the Tutorials list in the project window, with "k of N done" beside it once any are.
 - **Always present.** When every tutorial is done the section says so, and the list is still a click away.
+
+## Try an example
+
+A ready-made model is the next shortest way, after a tutorial, to something that runs. The section shows the Examples dialog's own categories (`src/exampleCategories.mjs`): a tile for each domain and each topic an example is in, with its name, how many examples it has and one line on what it is, the bundled examples and those of installed add-ons alike.
+
+- **A tile** closes the Welcome window and opens the Examples dialog in the project window it belongs to, on that category.
+- **"See all N examples"** opens it on every example, A to Z.
+- The tiles are text alone: the page shows no local pictures (its content security policy allows none), and the dialog shows each example's.
 
 ## The highlight and the Watch library
 

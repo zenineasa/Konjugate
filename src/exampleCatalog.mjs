@@ -36,6 +36,7 @@ export async function exampleCatalogEntry(examplesDirectory, fileName, manifest)
         label: exampleLabel(fileName),
         suggestedFilename: fileName,
         domains: manifest.get(stem)?.domains ?? [],
+        topics: manifest.get(stem)?.topics ?? [],
         description: await exampleDescription(examplesDirectory, stem)
     };
 }

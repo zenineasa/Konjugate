@@ -91,6 +91,7 @@ A plugin can also contribute a ready-made example model, which appears in the Ex
     "apiVersion": 1,
     "name": "Building heat loss",
     "domains": ["thermal"],
+    "topics": ["firstSteps"],
     "description": "A heated room losing heat through its walls.",
     "entry": "examples/buildingHeatLoss.kjt",
     "guide": "examples/buildingHeatLoss.md",
@@ -98,7 +99,7 @@ A plugin can also contribute a ready-made example model, which appears in the Ex
 }
 ```
 
-`exampleId`, `name` and an `entry` ending in `.kjt` are required; `guide` (Markdown, opened in the example guide window) and `thumbnail` are optional, and every path must stay inside the package. It loads as an unsaved copy behind the usual unsaved-work confirmation. An example whose files are missing or escape the package, or whose id matches a bundled example, is skipped with a warning, and a disabled plugin's examples are not listed. See [Launcher add-ons](proposals/launcherAddons.md) for how examples fit a larger plan for package starting points.
+`exampleId`, `name` and an `entry` ending in `.kjt` are required; `guide` (Markdown, opened in the example guide window), `thumbnail`, `domains` and `topics` are optional, and every path must stay inside the package. It loads as an unsaved copy behind the usual unsaved-work confirmation. An example whose files are missing or escape the package, or whose id matches a bundled example, is skipped with a warning, and a disabled plugin's examples are not listed. The Examples dialog opens on a tile for each category, and the example is listed under every one it names: `domains` are the physics it models, in the component library's words (`mechanical`, `thermal`, `electrical`, `robotics`, `control`, `fluid`, `transport`), and `topics` are what it shows (`firstSteps`, `builtFromComponents`, `driveItLive`, `dataCalibration`, `digitalTwin`, `programs`, `fmi`, `papers`; see `src/exampleCategories.mjs`). A word of the plugin's own gets a tile of its own, named after the word. See [Launcher add-ons](proposals/launcherAddons.md) for how examples fit a larger plan for package starting points.
 
 Generate the example package from the repository root with:
 

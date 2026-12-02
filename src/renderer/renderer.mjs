@@ -44,6 +44,7 @@ import { firstModelValues } from '../tutorials/firstModel.mjs';
 import { fmuRoundTripValues } from '../tutorials/fmuRoundTrip.mjs';
 import { controllerFromAnotherToolValues } from '../tutorials/controllerFromAnotherTool.mjs';
 import { groupTutorials, searchTutorials, tutorialById, tutorialStartLabel } from '../tutorials/index.mjs';
+import { categoriesOf, exampleCategoryDescription, exampleCategoryName, exampleFacets, examplesInCategory, searchExamples } from '../exampleCategories.mjs';
 import { stepText } from '../tutorials/steps.mjs';
 import { bugReportEmailPlaceholder, formatBugReportEmailBlock } from '../bugReport.mjs';
 import { changedParameterIds, describeIntervention, parameterChangeEntries } from '../parameterHistory.mjs';
@@ -6287,7 +6288,7 @@ let shapeLibraryTarget = null;
 let shapeLibraryDomain = 'all';
 
 // A domain's name as shown: Konjugate's own domains translated, a plugin's own written as it names it.
-const knownDomains = new Set(['mechanical', 'electrical', 'robotics', 'thermal', 'fluid', 'structural', 'control', 'examples', 'custom', 'userUploaded']);
+const knownDomains = new Set(['mechanical', 'electrical', 'robotics', 'thermal', 'fluid', 'structural', 'control', 'transport', 'examples', 'custom', 'userUploaded']);
 function domainLabel(domain) {
     if (knownDomains.has(domain)) return t(`library.domain.${domain}`);
     return `${domain.charAt(0).toUpperCase()}${domain.slice(1)}`;
@@ -6733,19 +6734,7 @@ function renderComponentLibraryChips() {
         return button;
     }));
     const domains = [...new Set(componentLibraryEntries.filter((template) => template.source !== 'user').flatMap((template) => template.domains))].sort();
-    $('#componentLibraryDomainChips').replaceChildren(...domains.map((domain) => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.textContent = domainLabel(domain);
-        button.classList.toggle('active', componentLibraryDomains.has(domain));
-        button.addEventListener('click', () => {
-            if (componentLibraryDomains.has(domain)) componentLibraryDomains.delete(domain);
-            else componentLibraryDomains.add(domain);
-            button.classList.toggle('active', componentLibraryDomains.has(domain));
-            renderComponentLibraryResults();
-        });
-        return button;
-    }));
+    renderFilterChips($('#componentLibraryDomainChips'), domains.map((domain) => ['domains', domain]), () => componentLibraryDomains, (_facet, domain) => domainLabel(domain), renderComponentLibraryResults);
 }
 
 async function openComponentLibraryPanel({ type = 'all' } = {}) {
@@ -20943,30 +20932,130 @@ function requestProjectPassword({
 }
 
 let examplesExplorerEntries = null;
-let examplesExplorerDomain = 'all';
+// Where the explorer is: null for its first screen of category tiles, { facet: 'all' } for every example, or the category
+// { facet: 'domains' | 'topics', id } open. Kept between opens in this window, so the explorer reopens where it was.
+let examplesExplorerCategory = null;
+// The chips chosen, by facet (src/exampleCategories.mjs searchExamples).
+let examplesExplorerChosen = { domains: new Set(), topics: new Set() };
 let examplesExplorerSelectedId = null;
 
-function renderExamplesExplorerResults() {
-    const query = $('#examplesExplorerSearch').value.trim().toLowerCase();
-    const matches = examplesExplorerEntries.filter((example) => {
-        if (examplesExplorerDomain !== 'all' && !example.domains.includes(examplesExplorerDomain)) return false;
-        if (!query) return true;
-        const haystack = [example.label, example.description, ...example.domains].join(' ').toLowerCase();
-        return haystack.includes(query);
-    });
-    $('#examplesExplorerResults').replaceChildren(...matches.map((example) => {
+// A category's name and one-line description, in the person's language. A domain is named as the component library names it.
+function exampleCategoryLabel(facet, id) {
+    return facet === 'domains' ? domainLabel(id) : exampleCategoryName(t, facet, id);
+}
+const exampleCategoryText = (facet, id) => exampleCategoryDescription(t, facet, id);
+
+// Chips that each toggle a value in `chosen`, shared by the component library and the Examples explorer. `values` are
+// [facet, id] pairs; a null in it draws a divider.
+function renderFilterChips(container, values, chosen, labelOf, onChange) {
+    container.replaceChildren(...values.map((value) => {
+        if (!value) {
+            const divider = document.createElement('span');
+            divider.className = 'filterChipDivider';
+            return divider;
+        }
+        const [facet, id] = value;
         const button = document.createElement('button');
         button.type = 'button';
-        button.className = 'examplesExplorerItem';
-        button.dataset.exampleId = example.id;
-        button.classList.toggle('selected', example.id === examplesExplorerSelectedId);
-        const thumb = example.thumbnailUrl
-            ? `<img class="examplesExplorerThumb" src="${escapeHtml(example.thumbnailUrl)}" alt="">`
-            : `<span class="examplesExplorerThumbPlaceholder">${escapeHtml(t('dialogs.noPreview'))}</span>`;
-        button.innerHTML = `${thumb}<b>${escapeHtml(example.label)}</b>`;
+        button.textContent = labelOf(facet, id);
+        button.dataset.facet = facet;
+        button.dataset.value = id;
+        button.classList.toggle('active', chosen(facet).has(id));
+        button.addEventListener('click', () => {
+            const set = chosen(facet);
+            if (set.has(id)) set.delete(id);
+            else set.add(id);
+            button.classList.toggle('active', set.has(id));
+            onChange();
+        });
         return button;
     }));
-    $('#examplesExplorerEmpty').hidden = matches.length > 0;
+}
+
+function exampleTile(example) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'examplesExplorerItem';
+    button.dataset.exampleId = example.id;
+    button.classList.toggle('selected', example.id === examplesExplorerSelectedId);
+    const thumb = example.thumbnailUrl
+        ? `<img class="examplesExplorerThumb" src="${escapeHtml(example.thumbnailUrl)}" alt="">`
+        : `<span class="examplesExplorerThumbPlaceholder">${escapeHtml(t('dialogs.noPreview'))}</span>`;
+    button.innerHTML = `${thumb}<b>${escapeHtml(example.label)}</b>`;
+    return button;
+}
+
+// A category's tile on the first screen: the picture of its first example that has one, its name, how many examples it has,
+// and what it is.
+function exampleCategoryTile(facet, id, examples) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'examplesCategoryTile';
+    button.dataset.facet = facet;
+    button.dataset.category = id;
+    const picture = examples.find((example) => example.thumbnailUrl)?.thumbnailUrl;
+    const description = exampleCategoryText(facet, id);
+    button.innerHTML = `${picture ? `<img class="examplesCategoryThumb" src="${escapeHtml(picture)}" alt="">` : '<span class="examplesCategoryThumb"></span>'}
+        <span class="examplesCategoryText"><b>${escapeHtml(exampleCategoryLabel(facet, id))}</b>
+        <span class="examplesCategoryCount">${escapeHtml(t('examples.count', { count: examples.length }))}</span>
+        ${description ? `<small>${escapeHtml(description)}</small>` : ''}</span>`;
+    return button;
+}
+
+function exampleFacetHeading(text) {
+    const heading = document.createElement('h3');
+    heading.className = 'examplesExplorerFacetHeading';
+    heading.textContent = text;
+    return heading;
+}
+
+function examplesExplorerFiltering() {
+    return Boolean($('#examplesExplorerSearch').value.trim()) || exampleFacets.some((facet) => examplesExplorerChosen[facet].size);
+}
+
+function renderExamplesExplorerResults() {
+    const entries = examplesExplorerEntries;
+    const filtering = examplesExplorerFiltering();
+    const category = examplesExplorerCategory;
+    let children;
+    let empty = false;
+    if (filtering) {
+        // Search and chips look across every example, wherever the explorer is.
+        const matches = searchExamples(entries, { query: $('#examplesExplorerSearch').value, chosen: examplesExplorerChosen, labelOf: exampleCategoryLabel });
+        children = matches.map(exampleTile);
+        empty = !matches.length;
+    } else if (category) {
+        children = examplesInCategory(entries, category).sort((a, b) => (category.facet === 'all' ? a.label.localeCompare(b.label) : 0)).map(exampleTile);
+    } else {
+        children = [
+            ...exampleFacets.flatMap((facet) => {
+                const categories = categoriesOf(entries, facet);
+                return categories.length ? [exampleFacetHeading(t(`examples.${facet}`)), ...categories.map((entry) => exampleCategoryTile(facet, entry.id, entry.examples))] : [];
+            }),
+            exampleCategoryTile('all', 'all', entries)
+        ];
+    }
+    const results = $('#examplesExplorerResults');
+    results.classList.toggle('examplesExplorerCategories', !filtering && !category);
+    results.replaceChildren(...children);
+    $('#examplesExplorerEmpty').hidden = !empty;
+    // Where the explorer is: a breadcrumb back to the first screen, while a category is open and nothing filters.
+    const showNav = !filtering && Boolean(category);
+    $('#examplesExplorerNav').hidden = !showNav;
+    $('#examplesExplorerCategoryDescription').hidden = !showNav;
+    if (showNav) {
+        const root = document.createElement('li');
+        const rootButton = document.createElement('button');
+        rootButton.type = 'button';
+        rootButton.dataset.examplesHome = '';
+        rootButton.textContent = t('dialogs.examples.examples');
+        root.append(rootButton);
+        const here = document.createElement('li');
+        here.setAttribute('aria-current', 'page');
+        here.textContent = exampleCategoryLabel(category.facet, category.id);
+        $('#examplesExplorerBreadcrumb').replaceChildren(root, here);
+        $('#examplesExplorerCategoryDescription').textContent = exampleCategoryText(category.facet, category.id);
+    }
 }
 
 function renderExamplesExplorerDetail() {
@@ -20981,7 +21070,19 @@ function renderExamplesExplorerDetail() {
     $('#examplesExplorerDetailDescription').textContent = example.description || t('dialogs.noDescription');
 }
 
-async function openExamplesExplorer() {
+function showExamplesCategory(category) {
+    examplesExplorerCategory = category;
+    renderExamplesExplorerResults();
+    $('#examplesExplorerResults').scrollTop = 0;
+}
+
+function renderExamplesExplorerChips() {
+    const values = exampleFacets.flatMap((facet, index) => [...(index ? [null] : []), ...categoriesOf(examplesExplorerEntries, facet).map((entry) => [facet, entry.id])]);
+    renderFilterChips($('#examplesExplorerDomains'), values, (facet) => examplesExplorerChosen[facet], exampleCategoryLabel, renderExamplesExplorerResults);
+}
+
+// Opens the explorer where it was last left, or on `category` ({ facet, id }, as the Welcome window's tiles ask).
+async function openExamplesExplorer({ category } = {}) {
     if (!examplesExplorerEntries) {
         try {
             examplesExplorerEntries = await window.projectFiles.listExamples();
@@ -20991,25 +21092,16 @@ async function openExamplesExplorer() {
             return;
         }
     }
-    examplesExplorerDomain = 'all';
+    if (category !== undefined) examplesExplorerCategory = category;
+    // A category no example is in any more (its add-on removed) is not reopened.
+    if (examplesExplorerCategory && examplesExplorerCategory.facet !== 'all' && !examplesInCategory(examplesExplorerEntries, examplesExplorerCategory).length) examplesExplorerCategory = null;
+    examplesExplorerChosen = { domains: new Set(), topics: new Set() };
     examplesExplorerSelectedId = null;
     $('#examplesExplorerSearch').value = '';
-    const domains = ['all', ...new Set(examplesExplorerEntries.flatMap((example) => example.domains))];
-    $('#examplesExplorerDomains').replaceChildren(...domains.map((domain) => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.textContent = domain === 'all' ? t('library.type.all') : domainLabel(domain);
-        button.classList.toggle('active', domain === examplesExplorerDomain);
-        button.addEventListener('click', () => {
-            examplesExplorerDomain = domain;
-            $$('#examplesExplorerDomains button').forEach((chip) => chip.classList.toggle('active', chip === button));
-            renderExamplesExplorerResults();
-        });
-        return button;
-    }));
+    renderExamplesExplorerChips();
     renderExamplesExplorerResults();
     renderExamplesExplorerDetail();
-    $('#examplesExplorerDialog').showModal();
+    if (!$('#examplesExplorerDialog').open) $('#examplesExplorerDialog').showModal();
     $('#examplesExplorerSearch').focus();
 }
 
@@ -22046,6 +22138,7 @@ async function openTutorialsDialog() {
 }
 $('#tutorialsButton').addEventListener('click', openTutorialsDialog);
 window.tutorials?.onOpenList?.(() => openTutorialsDialog());
+window.projectFiles.onOpenExamples?.((category) => openExamplesExplorer(category ? { category } : {}));
 $('#tutorialsClose').addEventListener('click', () => $('#tutorialsDialog').close());
 $('#tutorialsSearch').addEventListener('input', renderTutorialsList);
 // Enter in the search field would submit the dialog's form, which closes it.
@@ -22126,14 +22219,41 @@ window.addEventListener('pointerdown', (event) => {
         $('#diagnosticsPanel').classList.add('hidden');
     }
 });
-$('#exampleButton').addEventListener('click', openExamplesExplorer);
+$('#exampleButton').addEventListener('click', () => openExamplesExplorer());
 $('#examplesExplorerSearch').addEventListener('input', renderExamplesExplorerResults);
 $('#examplesExplorerResults').addEventListener('click', (event) => {
+    const tile = event.target.closest('.examplesCategoryTile');
+    if (tile) {
+        showExamplesCategory(tile.dataset.facet === 'all' ? { facet: 'all' } : { facet: tile.dataset.facet, id: tile.dataset.category });
+        return;
+    }
     const button = event.target.closest('[data-example-id]');
     if (!button) return;
+    // Enter on the example already chosen opens it, as a double click does.
+    if (event.detail === 0 && button.dataset.exampleId === examplesExplorerSelectedId) {
+        loadExample(examplesExplorerSelectedId);
+        return;
+    }
     examplesExplorerSelectedId = button.dataset.exampleId;
     $$('#examplesExplorerResults .examplesExplorerItem').forEach((item) => item.classList.toggle('selected', item === button));
     renderExamplesExplorerDetail();
+});
+$('#examplesExplorerResults').addEventListener('dblclick', (event) => {
+    const button = event.target.closest('[data-example-id]');
+    if (button) loadExample(button.dataset.exampleId);
+});
+$('#examplesExplorerBack').addEventListener('click', () => showExamplesCategory(null));
+$('#examplesExplorerBreadcrumb').addEventListener('click', (event) => {
+    if (event.target.closest('[data-examples-home]')) showExamplesCategory(null);
+});
+// Back by keyboard: Alt+Left anywhere in the explorer, or Backspace in an empty search box.
+$('#examplesExplorerDialog').addEventListener('keydown', (event) => {
+    if (!examplesExplorerCategory || examplesExplorerFiltering()) return;
+    const backspace = event.key === 'Backspace' && event.target === $('#examplesExplorerSearch');
+    if ((event.key === 'ArrowLeft' && event.altKey) || backspace) {
+        event.preventDefault();
+        showExamplesCategory(null);
+    }
 });
 $('#examplesExplorerLoad').addEventListener('click', () => {
     if (examplesExplorerSelectedId) loadExample(examplesExplorerSelectedId);
@@ -25934,7 +26054,7 @@ initializeAddonRailContributions();
 checkPendingProjectOpen().finally(() => launchFileChecked()).then(restoreBrowserAutosave);
 openAssistantOnLaunch().catch((error) => console.warn('[assistant] opening at start:', error));
 $('#emptyCanvasTutorial').addEventListener('click', () => startTutorial('firstModel'));
-$('#emptyCanvasExample').addEventListener('click', openExamplesExplorer);
+$('#emptyCanvasExample').addEventListener('click', () => openExamplesExplorer());
 $('#emptyCanvasLater').addEventListener('click', () => retireFirstSteps({ later: true }));
 $('#emptyCanvasClose').addEventListener('click', () => retireFirstSteps({ later: true }));
 $('#emptyCanvasDismiss').addEventListener('click', () => retireFirstSteps());

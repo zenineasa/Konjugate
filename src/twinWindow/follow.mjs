@@ -6,6 +6,7 @@
 
 import { followedStateIds, followThreshold, statesWithoutSensorIn } from '../twinSetup.mjs';
 import { $ } from './common.mjs';
+import { formatList, formatNumber, t } from '../i18n.mjs';
 
 // The most rows a list draws at once; the rest are found by searching.
 const mostRows = 200;
@@ -19,30 +20,24 @@ export function followCandidates(outline, candidates, rows, groupOf = () => '') 
         inputs: mapped.filter((row) => row.role === 'input' && row.target.kind === 'parameter').map((row) => row.target.id)
     });
     const byId = new Map(candidates.filter((candidate) => candidate.kind === 'state').map((candidate) => [candidate.id, candidate]));
-    return ids.map((id) => ({ id, label: byId.get(id)?.label ?? `State ${id}`, unit: byId.get(id)?.unit ?? '', group: byId.get(id) ? groupOf(byId.get(id)) : '' }));
+    return ids.map((id) => ({ id, label: byId.get(id)?.label ?? t('twin.follow.stateN', { id }), unit: byId.get(id)?.unit ?? '', group: byId.get(id) ? groupOf(byId.get(id)) : '' }));
 }
 
 // In words: what is followed of those that may be.
 export function followSummary(candidates, follow) {
     const count = candidates.length;
-    if (!count) return 'Every state has a sensor: there is nothing else to follow.';
+    if (!count) return t('twin.follow.nothing');
     const followedIds = followedStateIds(candidates.map((candidate) => candidate.id), follow);
     const followed = followedIds.length;
     // Up to three states without a sensor are named, which says more than a count.
     if (count <= 3) {
-        const names = candidates.filter((candidate) => followedIds.includes(candidate.id)).map((candidate) => candidate.label);
-        const listed = names.length <= 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
-        if (!followed) return `${count === 1 ? 'The one state' : `The ${count} states`} without a sensor ${count === 1 ? 'is' : 'are'} not followed.`;
-        return `${listed} ${followed === 1 ? 'is' : 'are'} followed${followed < count ? `, of the ${count} states without a sensor` : ''}.`;
+        const names = formatList(candidates.filter((candidate) => followedIds.includes(candidate.id)).map((candidate) => candidate.label));
+        if (!followed) return t('twin.follow.fewNotFollowed', { count });
+        return followed < count ? t('twin.follow.fewFollowedOf', { followed, names, count }) : t('twin.follow.fewFollowed', { followed, names });
     }
-    const states = (number) => `${number.toLocaleString('en')} state${number === 1 ? '' : 's'}`;
-    if (!Array.isArray(follow)) {
-        return count <= followThreshold
-            ? (count === 1 ? 'The one state without a sensor is followed.' : `All ${states(count)} without a sensor are followed.`)
-            : `${states(count)} have no sensor. None is followed yet: add the few you want to see, or none.`;
-    }
-    if (followed === count) return count === 1 ? 'The one state without a sensor is followed.' : `All ${states(count)} without a sensor are followed.`;
-    return followed ? `${states(followed)} of ${count.toLocaleString('en')} without a sensor followed.` : `${states(count)} have no sensor; none is followed.`;
+    if (!Array.isArray(follow)) return count <= followThreshold ? t('twin.follow.allFollowed', { count }) : t('twin.follow.noneYet', { count });
+    if (followed === count) return t('twin.follow.allFollowed', { count });
+    return followed ? t('twin.follow.someFollowed', { followed, count: formatNumber(count) }) : t('twin.follow.noneFollowed', { count });
 }
 
 // A list to choose from, searched by name: each state a row with a box. `chosen` a Set of ids, changed in place; `onChange` told after.
@@ -71,13 +66,13 @@ export function followPicker({ search, rows, count, all, none, canvas = null }, 
             if (candidate.unit) label.append(Object.assign(document.createElement('small'), { textContent: candidate.unit }));
             return [...heading, label];
         });
-        if (matching.length > mostRows) items.push(Object.assign(document.createElement('p'), { className: 'status', textContent: `${(matching.length - mostRows).toLocaleString('en')} more: search to find them.` }));
-        if (!matching.length) items.push(Object.assign(document.createElement('p'), { className: 'status', textContent: 'No state without a sensor matches.' }));
+        if (matching.length > mostRows) items.push(Object.assign(document.createElement('p'), { className: 'status', textContent: t('twin.follow.more', { count: formatNumber(matching.length - mostRows) }) }));
+        if (!matching.length) items.push(Object.assign(document.createElement('p'), { className: 'status', textContent: t('twin.follow.noMatch') }));
         rows.replaceChildren(...items);
         say();
         return matching;
     };
-    const say = () => { count.textContent = `${chosen.size.toLocaleString('en')} of ${candidates.length.toLocaleString('en')} followed`; };
+    const say = () => { count.textContent = t('twin.follow.count', { chosen: formatNumber(chosen.size), total: formatNumber(candidates.length) }); };
     search.oninput = render;
     all.onclick = () => {
         for (const candidate of render()) chosen.add(candidate.id);
@@ -113,25 +108,25 @@ export function openFollowDialog({ candidates, follow, apply, pickOnCanvas = nul
     $('#followDialogSearch').value = '';
     $('#followDialogStatus').textContent = '';
     const scope = { ids: near ? new Set(near.ids) : null };
-    $('#followDialogTitle').textContent = near ? `Follow more of ${near.name}` : 'What else to follow';
+    $('#followDialogTitle').textContent = near ? t('twin.follow.moreOf', { name: near.name }) : t('twin.follow.whatElse');
     $('#followDialogNear').hidden = !near;
-    if (near) $('#followDialogNear span').textContent = `${near.name}'s states without a sensor`;
+    if (near) $('#followDialogNear span').textContent = t('twin.follow.nearStates', { name: near.name });
     const picker = followPicker({ search: $('#followDialogSearch'), rows: $('#followDialogRows'), count: $('#followDialogCount'), all: $('#followDialogAll'), none: $('#followDialogNone'), canvas: $('#followDialogCanvas') }, { candidates, chosen, pickOnCanvas, scope });
     $('#followDialogEvery').onclick = () => {
         scope.ids = null;
         $('#followDialogNear').hidden = true;
-        $('#followDialogTitle').textContent = 'What else to follow';
+        $('#followDialogTitle').textContent = t('twin.follow.whatElse');
         picker.render();
         $('#followDialogSearch').focus();
     };
     $('#followDialogApply').onclick = async () => {
         $('#followDialogApply').disabled = true;
-        $('#followDialogStatus').textContent = 'Starting the twin\'s engine again from the latest move…';
+        $('#followDialogStatus').textContent = t('twin.follow.restarting');
         try {
             await apply(candidates.map((candidate) => candidate.id).filter((id) => chosen.has(id)));
             dialog.close();
         } catch (error) {
-            $('#followDialogStatus').textContent = `It was not changed: ${error.message}`;
+            $('#followDialogStatus').textContent = t('twin.follow.notChanged', { error: error.message });
         } finally {
             $('#followDialogApply').disabled = false;
         }

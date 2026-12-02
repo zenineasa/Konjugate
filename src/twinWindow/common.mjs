@@ -4,7 +4,7 @@
 // reading the model the twin runs.
 
 import { plotColorProperties, plotColors } from '../plotColors.mjs';
-import { formatTime } from '../i18n.mjs';
+import { formatTime, t } from '../i18n.mjs';
 
 export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -19,15 +19,15 @@ export const dataClock = (seconds) => (Math.abs(seconds) < 60 ? `${Number(second
 // A span as the timing message gives it: milliseconds under a second, then seconds, minutes, hours.
 export const formatSpan = (seconds) => (seconds < 1 ? `${Number((seconds * 1000).toPrecision(3))} ms` : seconds < 60 ? `${Number(seconds.toPrecision(3))} s`
     : seconds < 3600 ? `${Number((seconds / 60).toPrecision(3))} min` : `${Number((seconds / 3600).toPrecision(3))} h`);
-export const timingText = ({ window, stride }) => `a ${formatSpan(window)} window, moving every ${formatSpan(stride)}`;
+export const timingText = ({ window, stride }) => t('twin.common.timing', { window: formatSpan(window), stride: formatSpan(stride) });
 // How fast the model drifts is said per the unit of time that suits the span it is judged over (src/windowSession.mjs, trendSpan): an
 // hour for a tank's or a vessel's, a minute, a second for a motor's half minute. `seconds` is that unit, `word` how it reads after a
 // rate ("0.48 °C an hour").
-export const rateUnit = (trendSpan) => (trendSpan >= 3600 ? { seconds: 3600, word: 'an hour' }
-    : trendSpan >= 60 ? { seconds: 60, word: 'a minute' } : { seconds: 1, word: 'a second' });
+export const rateUnit = (trendSpan) => (trendSpan >= 3600 ? { seconds: 3600, word: t('twin.common.perHour') }
+    : trendSpan >= 60 ? { seconds: 60, word: t('twin.common.perMinute') } : { seconds: 1, word: t('twin.common.perSecond') });
 // The span the drift is judged over, as the room says it: "the last hour", "the last 30 s".
-export const spanText = (trendSpan) => (Math.abs(trendSpan - 3600) < 1e-9 ? 'the last hour' : `the last ${formatSpan(trendSpan)}`);
-export const dataTime = (seconds) => `at ${dataClock(seconds)} of data`;
+export const spanText = (trendSpan) => (Math.abs(trendSpan - 3600) < 1e-9 ? t('twin.common.lastHour') : t('twin.common.lastSpan', { span: formatSpan(trendSpan) }));
+export const dataTime = (seconds) => t('twin.common.dataTime', { time: dataClock(seconds) });
 export const plural = (count, word, many = `${word}s`) => `${count} ${count === 1 ? word : many}`;
 
 export function element(tag, properties = {}, ...children) {
@@ -103,8 +103,8 @@ export function trendOf(points, span = 3600) {
     const values = points.map(([, value]) => value);
     const range = Math.max(...values) - Math.min(...values);
     const size = Math.max(Math.abs(points.at(-1)[1]), range);
-    if (!(size > 0) || Math.abs(change) <= Math.max(scatter, 0.1 * range, trendFloor(points))) return { word: 'steady', kind: 'steady', perHour, change, span };
-    return { word: change > 0 ? 'rising' : 'falling', kind: change > 0 ? 'rising' : 'falling', perHour, change, span };
+    if (!(size > 0) || Math.abs(change) <= Math.max(scatter, 0.1 * range, trendFloor(points))) return { word: t('twin.common.trend.steady'), kind: 'steady', perHour, change, span };
+    return { word: t(`twin.common.trend.${change > 0 ? 'rising' : 'falling'}`), kind: change > 0 ? 'rising' : 'falling', perHour, change, span };
 }
 
 // A change made at once within the last `span` seconds of data (an hour by default; the twin's window), as an input or a heater's heat
@@ -133,10 +133,10 @@ export function stepOf(points, span = 3600) {
 // How long ago a time in the data was, in words: "just now", "20 s ago", "12 min ago", "1 h ago", "1.5 h ago". "Just now" is under a
 // sixtieth of the twin's time scale (`span`, its window): a minute for a tank's hour, a tenth of a second for a motor's five seconds.
 export function ago(seconds, span = 3600) {
-    if (seconds < span / 60) return 'just now';
-    if (seconds < 60) return `${Math.round(seconds)} s ago`;
-    if (seconds < 3570) return `${Math.round(seconds / 60)} min ago`;
-    return `${Number((seconds / 3600).toFixed(1))} h ago`;
+    if (seconds < span / 60) return t('twin.common.justNow');
+    if (seconds < 60) return t('twin.common.ago', { span: `${Math.round(seconds)} s` });
+    if (seconds < 3570) return t('twin.common.ago', { span: `${Math.round(seconds / 60)} min` });
+    return t('twin.common.ago', { span: `${Number((seconds / 3600).toFixed(1))} h` });
 }
 
 // The plots' colours for what is drawn in HTML (swatches, the legend, an input's edge).

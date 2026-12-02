@@ -143,6 +143,9 @@ export async function checkTranslations({ localesDirectory = join(rootDirectory,
                 for (const name of own.keys()) {
                     if (!expected.has(name)) errors.push(`${code}.json: ${key} has {${name}}, which the English does not.`);
                 }
+                // The elements a message places (<0>…</0>, src/i18n.mjs): each the English places, once.
+                const placed = (message) => [...message.matchAll(/<(\d+)>[\s\S]*?<\/\1>/g)].map((match) => match[1]).sort().join(', ');
+                if (placed(text) !== placed(english[key])) errors.push(`${code}.json: ${key} places <${placed(text) || 'none'}>, the English <${placed(english[key]) || 'none'}>.`);
             }
             for (const plural of pluralCases(parts)) {
                 const needed = plural.kind === 'plural' ? categories : ordinalCategories;

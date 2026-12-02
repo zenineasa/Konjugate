@@ -28,6 +28,7 @@ import { draggableCard } from '../dragCard.mjs';
 import { eventFromText } from '../twinEventText.mjs';
 import { enhanceSelect } from './picker.mjs';
 import { installNumberFields } from '../renderer/numberFields.mjs';
+import { formatNumber, t } from '../i18n.mjs';
 
 // A comma typed in a number field is a decimal point, in every language (numberFields.mjs).
 installNumberFields(window);
@@ -96,7 +97,7 @@ applyInterfaceSize();
 // The button says what it will do, as the project window's and the example guide's do.
 window.windowControls.onMaximizedChange((maximized) => {
     $('#maximize').textContent = maximized ? '❐' : '□';
-    $('#maximize').ariaLabel = maximized ? 'Restore' : 'Maximize';
+    $('#maximize').ariaLabel = maximized ? t('twin.titleBar.restoreLabel') : t('twin.titleBar.maximizeLabel');
 });
 
 // ---- Step 1: the model ---------------------------------------------------------------------------------------------------------
@@ -118,14 +119,14 @@ function renderModel() {
     };
     const summary = $('#modelSummary');
     summary.replaceChildren(
-        Object.assign(document.createElement('span'), { className: 'hint', textContent: `${states.length} state${states.length === 1 ? '' : 's'} to compare with sensors:` }),
+        Object.assign(document.createElement('span'), { className: 'hint', textContent: t('twin.setup.statesToCompare', { count: states.length }) }),
         ...states.map(chip),
-        ...(parameters.length ? [Object.assign(document.createElement('span'), { className: 'hint', textContent: ` and ${parameters.length} shared parameter${parameters.length === 1 ? '' : 's'} to drive with inputs:` }), ...parameters.map(chip)] : [])
+        ...(parameters.length ? [Object.assign(document.createElement('span'), { className: 'hint', textContent: t('twin.setup.parametersToDrive', { count: parameters.length }) }), ...parameters.map(chip)] : [])
     );
     // A large model: its counts and a search, not a chip for every state (docs/proposals/twinFollowedStates.md, "From the user's side").
     if (state.candidates.length > largeModel) {
-        const search = Object.assign(document.createElement('input'), { type: 'search', placeholder: 'Find a state or shared parameter', className: 'modelSearch' });
-        search.setAttribute('aria-label', 'Find a state or shared parameter');
+        const search = Object.assign(document.createElement('input'), { type: 'search', placeholder: t('twin.setup.modelSearch'), className: 'modelSearch' });
+        search.setAttribute('aria-label', t('twin.setup.modelSearch'));
         const found = Object.assign(document.createElement('div'), { className: 'modelFound' });
         const show = () => {
             const words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -134,15 +135,14 @@ function renderModel() {
                 return;
             }
             const matching = state.candidates.filter((candidate) => words.every((word) => `${candidate.label} ${candidate.symbol ?? ''} ${candidate.unit ?? ''} ${whereIs(candidate)}`.toLowerCase().includes(word)));
-            found.replaceChildren(...matching.slice(0, 60).map(chip), ...(matching.length > 60 ? [Object.assign(document.createElement('span'), { className: 'hint', textContent: ` and ${(matching.length - 60).toLocaleString('en')} more` })] : []),
-                ...(matching.length ? [] : [Object.assign(document.createElement('span'), { className: 'hint', textContent: 'Nothing matches.' })]));
+            found.replaceChildren(...matching.slice(0, 60).map(chip), ...(matching.length > 60 ? [Object.assign(document.createElement('span'), { className: 'hint', textContent: t('twin.setup.andMore', { count: matching.length - 60 }) })] : []),
+                ...(matching.length ? [] : [Object.assign(document.createElement('span'), { className: 'hint', textContent: t('twin.setup.nothingMatches') })]));
         };
         search.addEventListener('input', show);
-        const count = (number, word) => `${number.toLocaleString('en')} ${word}${number === 1 ? '' : 's'}`;
-        summary.replaceChildren(Object.assign(document.createElement('p'), { className: 'modelCounts', textContent: `${count(states.length, 'state')} to compare with sensors, ${count(parameters.length, 'shared parameter')} to drive with inputs.` }), search, found);
+        summary.replaceChildren(Object.assign(document.createElement('p'), { className: 'modelCounts', textContent: t('twin.setup.modelCounts', { states: states.length, parameters: parameters.length }) }), search, found);
     }
     // Guidance, not a fault: a twin is often opened before its model is built (a tutorial does exactly that), so this reads as the next step.
-    if (!states.length) summary.replaceChildren(Object.assign(document.createElement('p'), { className: 'status modelEmpty', textContent: 'No states yet, so there is nothing to compare with readings. Add a node with a state in the project window, or see a demonstration (the link under the sources below).' }));
+    if (!states.length) summary.replaceChildren(Object.assign(document.createElement('p'), { className: 'status modelEmpty', textContent: t('twin.setup.noStates') }));
 }
 
 // ---- Step 2: the source --------------------------------------------------------------------------------------------------------
@@ -170,13 +170,14 @@ function offerLog(content, { fileName, path = null, speed = '600', demo = false 
         if (!log) return;
     }
     state.log = { content, header: log.header, observations: log.observations, fileName, path, speed, demo, logger };
-    $('#fileName').textContent = demo ? `${fileName} (a demonstration recording)` : fileName;
+    $('#fileName').textContent = demo ? t('twin.setup.source.demoFile', { fileName }) : fileName;
     state.source = { kind: 'file', fileName };
     const values = (name) => log.observations.filter((observation) => observation.signal === name && observation.quality !== 'bad').slice(0, 60).map((observation) => observation.value);
     offerSignals(log.header.signals.map((signal) => ({ id: signal.name, name: signal.name, unit: signal.unit, role: signal.role, values: values(signal.name) })));
     sourceStatus(logger
-        ? `${fileName} is another logger's table: ${log.header.signals.length} columns of numbers, ${log.observations.length} readings${log.otherLogger}. Say below what each is.`
-        : `${log.header.signals.length} signals in ${fileName}, ${log.observations.length} readings${log.header.source ? `, from ${log.header.source}` : ''}.`, 'good');
+        ? t('twin.setup.source.otherLogger', { fileName, columns: log.header.signals.length, readings: log.observations.length, left: log.otherLogger })
+        : log.header.source ? t('twin.setup.source.logFrom', { signals: log.header.signals.length, fileName, readings: log.observations.length, source: log.header.source })
+            : t('twin.setup.source.log', { signals: log.header.signals.length, fileName, readings: log.observations.length }), 'good');
 }
 
 // Another logger's table (src/loggerCsv.mjs): its separator, decimal mark and time column found as they seem to be, and every column
@@ -186,11 +187,11 @@ function readOtherLogger(content, fileName, why) {
     try {
         described = describeLoggerCsv(content);
     } catch (error) {
-        sourceStatus(`${fileName} is neither a Konjugate data log (${why}) nor a table Konjugate can read: ${cleanError(error)}`, 'warning');
+        sourceStatus(t('twin.setup.source.unreadable', { fileName, why, error: cleanError(error) }), 'warning');
         return null;
     }
     if (!described.time) {
-        sourceStatus(`${fileName} is another logger's table, but no column of dates and times was found in it. Open it in the tuning card's "Replay a data log", which asks how to read it.`, 'warning');
+        sourceStatus(t('twin.setup.source.noTimeColumn', { fileName }), 'warning');
         return null;
     }
     const columns = described.columns.filter((column) => column.numeric && !described.time.columns.includes(column.name));
@@ -202,10 +203,10 @@ function readOtherLogger(content, fileName, why) {
         const log = readLoggerCsv(content, { ...base, signals });
         const left = described.columns.length - columns.length - described.time.columns.length;
         log.header.signals = log.header.signals.map((signal) => ({ ...signal, role: undefined }));
-        log.otherLogger = left > 0 ? `; ${left} column${left === 1 ? '' : 's'} of words left out` : '';
+        log.otherLogger = left > 0 ? t('twin.setup.source.wordsLeftOut', { count: left }) : '';
         return { log, logger: { base, columns: Object.fromEntries(signals.map((signal) => [signal.name, signal.column])) } };
     } catch (error) {
-        sourceStatus(`${fileName} is another logger's table, but it could not be read as it seems to be: ${cleanError(error)}. Open it in the tuning card's "Replay a data log", which asks how to read it.`, 'warning');
+        sourceStatus(t('twin.setup.source.notAsItSeems', { fileName, error: cleanError(error) }), 'warning');
         return null;
     }
 }
@@ -226,13 +227,18 @@ $('#fileSpeed').addEventListener('change', () => { if (state.log) state.log.spee
 const demoMarkers = { house: 'Living room · Air temperature', motor: 'Motor · Speed' };
 const demoModelOpen = (variant) => state.candidates.some((candidate) => candidate.label === (demoMarkers[variant] ?? 'Water tank · Water temperature'));
 
+// The log's signals matched to the model open now, as the source's status says once its model is open.
+const matchedText = () => (state.context?.projectName
+    ? t('twin.setup.source.matched', { count: state.log.header.signals.length, fileName: state.log.fileName, project: state.context.projectName })
+    : t('twin.setup.source.matchedModel', { count: state.log.header.signals.length, fileName: state.log.fileName }));
+
 // A demonstration whose readings are matched goes into the control room, unless it is there to show the mapping.
 function continueDemo() {
     const variant = state.demoPending;
     if (!variant || !demoModelOpen(variant)) return;
     state.demoPending = null;
     // Its model is open and the readings matched to it: the note that it was being opened goes, however the model came.
-    if (state.log) sourceStatus(`${state.log.header.signals.length} signals in ${state.log.fileName}, matched to ${state.context?.projectName || 'the model'}.`, 'good');
+    if (state.log) sourceStatus(matchedText(), 'good');
     if (variant !== 'plant' && state.rows.some((row) => row.target && row.role === 'output')) startTwin();
 }
 
@@ -242,7 +248,7 @@ $('#moreMenu').addEventListener('click', (event) => {
     event.stopPropagation();
     const running = Boolean(currentTwin()?.running);
     openTileMenu($('#moreMenu'), [
-        { label: 'Demonstrations…', disabled: running, title: running ? 'Stop the twin first: a demonstration starts from the setup' : '', run: () => $('#demosDialog').showModal() }
+        { label: t('twin.setup.demosMenu'), disabled: running, title: running ? t('twin.setup.demosStopFirst') : '', run: () => $('#demosDialog').showModal() }
     ]);
 });
 $('#openDemos').addEventListener('click', () => $('#demosDialog').showModal());
@@ -274,64 +280,64 @@ for (const button of $$('[data-demo]')) {
             // next take would start partly fixed. Should the project decline (unsaved work kept), the button does it again, or it
             // carries on with the model as it is.
             const whose = { house: 'house', motor: 'motor' }[variant] ?? 'rig';
-            const open = Object.assign(document.createElement('button'), { type: 'button', textContent: `Open the ${whose}'s model` });
+            const open = Object.assign(document.createElement('button'), { type: 'button', textContent: t('twin.setup.demo.openModel', { whose }) });
             open.addEventListener('click', () => api.openDemoModel(variant));
             if (demoModelOpen(variant)) {
-                sourceStatus(`Opening the ${whose}'s model again as it ships, so the demonstration starts from its own values…`, 'warning');
-                const asItIs = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Carry on with the model as it is' });
+                sourceStatus(t('twin.setup.demo.reopening', { whose }), 'warning');
+                const asItIs = Object.assign(document.createElement('button'), { type: 'button', textContent: t('twin.setup.demo.asItIs') });
                 asItIs.addEventListener('click', () => continueDemo());
                 $('#sourceStatus').append(' ', open, ' ', asItIs);
             } else {
-                sourceStatus(`These are the simulated ${whose}'s readings: opening the ${whose}'s model in the project window to compare them with…`, 'warning');
+                sourceStatus(t('twin.setup.demo.opening', { whose }), 'warning');
                 $('#sourceStatus').append(' ', open);
             }
             await api.openDemoModel(variant);
         } catch (error) {
             state.demoPending = null;
-            sourceStatus(`The demonstration could not be opened: ${cleanError(error)}`, 'warning');
+            sourceStatus(t('twin.setup.demo.failed', { error: cleanError(error) }), 'warning');
         }
     });
 }
 
 $('#mqttListen').addEventListener('click', async () => {
     const url = $('#mqttUrl').value.trim();
-    sourceStatus(`Listening to ${url}…`);
+    sourceStatus(t('twin.setup.source.listening', { url }));
     try {
         const heard = await api.liveTwin.listen(url, 3);
         state.source = { kind: 'mqtt', url };
         state.log = null;
         offerSignals(heard.filter((topic) => topic.numeric).map((topic) => ({ id: topic.topic, name: topic.topic, unit: '', values: [topic.value] })));
-        sourceStatus(heard.length ? `Heard ${heard.length} topic${heard.length === 1 ? '' : 's'}${heard.some((topic) => !topic.numeric) ? `; those that are not numbers are left out` : ''}.` : 'Nothing was heard in 3 seconds. Is anything publishing to this broker?', heard.length ? 'good' : 'warning');
+        sourceStatus(heard.length ? t('twin.setup.source.heard', { count: heard.length, words: String(heard.some((topic) => !topic.numeric)) }) : t('twin.setup.source.heardNothing'), heard.length ? 'good' : 'warning');
     } catch (error) {
         // Said in full by the source when it is about reaching the broker (it names the address); else what went wrong in listening.
-        sourceStatus(cleanError(error).includes(url) ? cleanError(error) : `Could not listen to ${url}: ${cleanError(error)}`, 'warning');
+        sourceStatus(cleanError(error).includes(url) ? cleanError(error) : t('twin.setup.source.listenFailed', { url, error: cleanError(error) }), 'warning');
     }
 });
 
 async function browseOpcUa(trustServer = false) {
     const url = $('#opcuaUrl').value.trim();
     const security = $('#opcuaSecurity').value;
-    sourceStatus(`Browsing ${url}…`);
+    sourceStatus(t('twin.setup.source.browsing', { url }));
     try {
         const answer = await api.liveTwin.browseOpcUa(url, security, trustServer);
         if (answer.untrusted) {
             sourceStatus(answer.message, 'warning');
-            if (window.confirm(`${answer.message}\n\nTrust this server's certificate?`)) return browseOpcUa(true);
+            if (window.confirm(`${answer.message}\n\n${t('twin.setup.source.trustCertificate')}`)) return browseOpcUa(true);
             return;
         }
         state.source = { kind: 'opcua', url, security, trustServer };
         state.log = null;
         offerSignals(answer.tags.filter((tag) => tag.numeric).map((tag) => ({ id: tag.nodeId, name: tag.path, unit: tag.unit, range: tag.range, values: tag.value === null ? [] : [Number(tag.value)] })));
-        sourceStatus(`Found ${answer.tags.length} tag${answer.tags.length === 1 ? '' : 's'}.`, 'good');
+        sourceStatus(t('twin.setup.source.foundTags', { count: answer.tags.length }), 'good');
     } catch (error) {
-        sourceStatus(cleanError(error).includes(url) ? cleanError(error) : `Could not browse ${url}: ${cleanError(error)}`, 'warning');
+        sourceStatus(cleanError(error).includes(url) ? cleanError(error) : t('twin.setup.source.browseFailed', { url, error: cleanError(error) }), 'warning');
     }
 }
 $('#opcuaBrowse').addEventListener('click', () => browseOpcUa(false));
 
 async function refreshPushState() {
     const service = await api.pushService.state();
-    $('#pushState').textContent = service.listening ? `The push service is listening${service.encrypted ? ' on the network, encrypted' : ''}.` : 'The push service is not listening: start it in Settings › Push service (in the project window), and make a key for each script.';
+    $('#pushState').textContent = service.listening ? t('twin.setup.source.pushListening', { encrypted: String(Boolean(service.encrypted)) }) : t('twin.setup.source.pushNotListening');
 }
 $('#pushConnections').addEventListener('click', () => api.openConnections());
 $('#pushRefresh').addEventListener('click', async () => {
@@ -340,7 +346,7 @@ $('#pushRefresh').addEventListener('click', async () => {
     state.source = { kind: 'push' };
     state.log = null;
     offerSignals(names.map((name) => ({ id: name, name, unit: '', values: [] })));
-    sourceStatus(names.length ? `${names.length} signal${names.length === 1 ? '' : 's'} the keys may send.` : 'No key may send anything yet: make one in Settings › Push service.', names.length ? 'good' : 'warning');
+    sourceStatus(names.length ? t('twin.setup.source.pushSignals', { count: names.length }) : t('twin.setup.source.noKeys'), names.length ? 'good' : 'warning');
 });
 
 // ---- Step 3: the mapping -------------------------------------------------------------------------------------------------------
@@ -399,9 +405,9 @@ const subsystemsOf = (candidate) => whereIs(candidate).split(' › ').slice(0, -
 
 // Where a model quantity is, for the picker's groups: a state under its subsystems and node, a shared parameter under Shared parameters.
 function whereIs(candidate) {
-    if (candidate.kind !== 'state') return 'Shared parameters';
+    if (candidate.kind !== 'state') return t('twin.setup.sharedParameters');
     const place = placeOf(candidate.id);
-    return [...(place?.path ?? []), place?.node ?? 'Model'].join(' › ');
+    return [...(place?.path ?? []), place?.node ?? t('twin.setup.model')].join(' › ');
 }
 // A state's node and subsystems, from the outline (src/twinOutline.mjs), looked up by its id.
 let places = { outline: null, byId: new Map() };
@@ -417,9 +423,9 @@ function renderSteps() {
         stepModel: () => {
             const states = state.candidates.filter((candidate) => candidate.kind === 'state').length;
             const parameters = state.candidates.length - states;
-            return [true, `${states.toLocaleString('en')} state${states === 1 ? '' : 's'}, ${parameters.toLocaleString('en')} shared parameter${parameters === 1 ? '' : 's'}`];
+            return [true, t('twin.setup.stepModelSaid', { states, parameters })];
         },
-        stepSource: () => [Boolean(state.source && state.signals.length), state.source ? ($('#sourceStatus').textContent || 'Chosen') : 'Not chosen yet'],
+        stepSource: () => [Boolean(state.source && state.signals.length), state.source ? ($('#sourceStatus').textContent || t('twin.setup.chosen')) : t('twin.setup.notChosen')],
         stepMapping: () => [!$('#openRoom').disabled, $('#mappingCount').textContent],
         stepFollow: () => [!$('#stepFollow').hidden, $('#followSummary').textContent],
         stepTabs: () => [!$('#stepTabs').hidden, $('#tabsSummary').textContent]
@@ -511,7 +517,7 @@ function renderFollow() {
 }
 $('#followChange').addEventListener('click', () => {
     $('#followPicker').hidden = !$('#followPicker').hidden;
-    $('#followChange').textContent = $('#followPicker').hidden ? 'Choose…' : 'Hide the list';
+    $('#followChange').textContent = $('#followPicker').hidden ? t('twin.setup.followChange') : t('twin.setup.hideList');
     renderFollow();
 });
 // While the twin runs: the engine starts again from the latest move with the states chosen, and the choice is kept with the setup.
@@ -520,7 +526,7 @@ function followNear(stateId) {
     const nodeId = placeOf(stateId)?.nodeId;
     const near = state.context.outline.states.filter((entry) => entry.nodeId === nodeId).map((entry) => entry.id);
     const candidates = followCandidates(state.context.outline, state.candidates, state.rows, subsystemsOf);
-    return { name: placeOf(stateId)?.node ?? 'the node', ids: candidates.filter((candidate) => near.includes(candidate.id)).map((candidate) => candidate.id) };
+    return { name: placeOf(stateId)?.node ?? t('twin.setup.theNode'), ids: candidates.filter((candidate) => near.includes(candidate.id)).map((candidate) => candidate.id) };
 }
 function openRoomFollow(near = null) {
     openFollowDialog({
@@ -530,7 +536,7 @@ function openRoomFollow(near = null) {
             if (currentTwin()?.running) addPast((await api.liveTwin.setFollow(ids))?.past ?? {});
             state.follow = ids;
             await saveSetup(currentSetup());
-            addEvent('info', 'What the twin follows changed', followSummary(followCandidates(state.context.outline, state.candidates, state.rows, subsystemsOf), ids));
+            addEvent('info', t('twin.setup.followChanged'), followSummary(followCandidates(state.context.outline, state.candidates, state.rows, subsystemsOf), ids));
         }
     });
 }
@@ -551,13 +557,13 @@ function renderRows() {
         const signal = document.createElement('div');
         signal.className = 'signal';
         signal.append(Object.assign(document.createElement('strong'), { textContent: row.signal.name }),
-            Object.assign(document.createElement('small'), { textContent: `${shown(row.signal.values?.at(-1))}${row.signal.unit ? ` ${row.signal.unit}` : ''}${row.signal.range ? `, ${shown(row.signal.range.low)} to ${shown(row.signal.range.high)}` : ''}${row.signal.role ? ` · declared ${row.signal.role === 'input' ? 'an input' : 'measured'}` : ''}` }),
+            Object.assign(document.createElement('small'), { textContent: `${shown(row.signal.values?.at(-1))}${row.signal.unit ? ` ${row.signal.unit}` : ''}${row.signal.range ? t('twin.setup.mapping.range', { low: shown(row.signal.range.low), high: shown(row.signal.range.high) }) : ''}${row.signal.role ? t('twin.setup.mapping.declared', { role: row.signal.role }) : ''}` }),
             sparkline(row.signal.values ?? []));
         // Its role.
         const role = document.createElement('select');
         role.dataset.field = 'role';
-        role.setAttribute('aria-label', `What ${row.signal.name} is`);
-        role.append(new Option('Not used', ''), new Option('Input', 'input'), new Option('Measured', 'output'));
+        role.setAttribute('aria-label', t('twin.setup.mapping.roleLabel', { name: row.signal.name }));
+        role.append(new Option(t('twin.setup.mapping.notUsed'), ''), new Option(t('twin.room.input'), 'input'), new Option(t('twin.room.measured'), 'output'));
         role.value = row.role ?? '';
         role.addEventListener('change', () => {
             row.role = role.value || null;
@@ -570,9 +576,9 @@ function renderRows() {
         // What it maps to: the model's quantities for its role, the suggestion's alternatives first.
         const target = document.createElement('select');
         target.dataset.field = 'target';
-        target.setAttribute('aria-label', `What ${row.signal.name} maps to`);
+        target.setAttribute('aria-label', t('twin.setup.mapping.targetLabel', { name: row.signal.name }));
         target.disabled = !row.role;
-        target.append(new Option(row.role ? 'Choose…' : '—', ''));
+        target.append(new Option(row.role ? t('twin.setup.followChange') : '—', ''));
         for (const candidate of state.candidates.filter((item) => item.role === row.role)) {
             target.append(new Option(`${candidate.label.replace(/^Shared · /, '')}${candidate.unit ? ` (${candidate.unit})` : ''}`, `${candidate.kind}:${candidate.id}`));
         }
@@ -594,14 +600,14 @@ function renderRows() {
         } else {
             const said = row.conversion
                 ? `${row.conversion.from ?? row.signal.unit} → ${row.conversion.to ?? row.target.unit}${row.conversion.note ? ` (${row.conversion.note})` : ''}`
-                : row.signal.unit && row.target.unit ? `both in ${row.target.unit}` : 'no conversion';
+                : row.signal.unit && row.target.unit ? t('twin.setup.mapping.bothIn', { unit: row.target.unit }) : t('twin.setup.mapping.noConversion');
             conversion.append(Object.assign(document.createElement('span'), { textContent: said }));
             const numbers = document.createElement('div');
             numbers.className = 'numbers';
             const scale = Object.assign(document.createElement('input'), { type: 'number', step: 'any', value: String(row.conversion?.scale ?? 1) });
-            scale.setAttribute('aria-label', `Scale for ${row.signal.name}`);
+            scale.setAttribute('aria-label', t('twin.setup.mapping.scaleLabel', { name: row.signal.name }));
             const offset = Object.assign(document.createElement('input'), { type: 'number', step: 'any', value: String(row.conversion?.offset ?? 0) });
-            offset.setAttribute('aria-label', `Offset for ${row.signal.name}`);
+            offset.setAttribute('aria-label', t('twin.setup.mapping.offsetLabel', { name: row.signal.name }));
             const change = () => {
                 const nextScale = Number(scale.value);
                 const nextOffset = Number(offset.value);
@@ -617,13 +623,13 @@ function renderRows() {
         const why = document.createElement('div');
         why.className = 'why';
         if (row.kept && !usingSuggestion) {
-            why.append(Object.assign(document.createElement('small'), { textContent: 'as set up last time' }));
+            why.append(Object.assign(document.createElement('small'), { textContent: t('twin.setup.mapping.asLastTime') }));
         } else if (suggestion.target) {
             const badge = Object.assign(document.createElement('span'), { className: `confidence ${suggestion.confidence >= confident ? 'high' : suggestion.confidence >= 0.5 ? 'medium' : 'low'}`, textContent: `${Math.round(suggestion.confidence * 100)}%` });
-            why.append(badge, document.createTextNode(usingSuggestion ? 'suggested' : `suggests ${suggestion.target.label.replace(/^Shared · /, '')}`),
+            why.append(badge, document.createTextNode(usingSuggestion ? t('twin.setup.mapping.suggested') : t('twin.setup.mapping.suggests', { name: suggestion.target.label.replace(/^Shared · /, '') })),
                 Object.assign(document.createElement('small'), { textContent: suggestion.reasons.join('; ') }));
             if (!usingSuggestion) {
-                const use = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Use' });
+                const use = Object.assign(document.createElement('button'), { type: 'button', textContent: t('twin.setup.mapping.use') });
                 use.addEventListener('click', () => {
                     applySuggestion(row);
                     renderRows();
@@ -638,7 +644,7 @@ function renderRows() {
         // that cannot match marked.
         const suggested = new Map([suggestion, ...(suggestion.alternatives ?? [])].filter((entry) => entry?.target).map((entry) => [`${entry.target.kind}:${entry.target.id}`, entry]));
         enhanceSelect(target, {
-            placeholder: row.role ? 'Choose…' : '—', searchLabel: 'Find by node, name, symbol or unit',
+            placeholder: row.role ? t('twin.setup.followChange') : '—', searchLabel: t('twin.setup.mapping.findTarget'),
             describe: (option) => {
                 const [kind, id] = option.value.split(':');
                 const candidate = state.candidates.find((item) => item.kind === kind && item.id === Number(id));
@@ -649,7 +655,7 @@ function renderRows() {
                     words: candidate ? `${candidate.words?.join(' ') ?? ''} ${candidate.symbol ?? ''} ${candidate.unit ?? ''}` : '',
                     suggested: Boolean(offered),
                     reason: offered ? `${Math.round(offered.confidence * 100)}%${offered.reasons?.length ? `, ${offered.reasons.join(', ')}` : ''}` : '',
-                    warning: unitCheck?.error ? `${candidate.unit} cannot be ${row.signal.unit}` : ''
+                    warning: unitCheck?.error ? t('twin.setup.mapping.unitMismatch', { to: candidate.unit, from: row.signal.unit }) : ''
                 };
             }
         });
@@ -659,11 +665,11 @@ function renderRows() {
     const measured = mapped.filter((row) => row.role === 'output');
     const waiting = state.rows.filter((row) => row.suggestion.target && !row.target);
     $('#useAllSuggestions').hidden = waiting.length === 0;
-    $('#useAllSuggestions').textContent = `Use every suggestion (${waiting.length})`;
-    $('#mappingCount').textContent = `${mapped.length} of ${state.rows.length} signals mapped: ${measured.length} measured, ${mapped.length - measured.length} input${mapped.length - measured.length === 1 ? '' : 's'}.`;
+    $('#useAllSuggestions').textContent = t('twin.setup.mapping.useAll', { count: waiting.length });
+    $('#mappingCount').textContent = t('twin.setup.mapping.count', { mapped: mapped.length, total: state.rows.length, measured: measured.length, inputs: mapped.length - measured.length });
     $('#openRoom').disabled = measured.length === 0;
     $('#setupStatus').className = 'status';
-    $('#setupStatus').textContent = measured.length ? '' : 'Map at least one measured signal to a state, so there is something to compare.';
+    $('#setupStatus').textContent = measured.length ? '' : t('twin.setup.mapping.needOne');
     renderFollow();
     renderTabsStep();
 }
@@ -679,8 +685,8 @@ function renderTabsStep() {
     const tabs = setup ? tabsFor(setup) : null;
     $('#stepTabs').hidden = $('#stepMapping').hidden || (measured <= tabsAbove && !tabs);
     $('#tabsSummary').textContent = tabs
-        ? `${tabs.length} tab${tabs.length === 1 ? '' : 's'}: ${tabs.map((tab) => tab.name).join(', ')}. The room opens at the Overview.`
-        : 'One column, no tabs.';
+        ? t('twin.setup.tabsSummary', { count: tabs.length, names: tabs.map((tab) => tab.name).join(', ') })
+        : t('twin.setup.oneColumn');
 }
 $('#stepTabsArrange').addEventListener('click', async () => {
     const setup = currentSetup();
@@ -792,7 +798,7 @@ function buildRun(setup) {
     if (problem) {
         const fallback = timingProblem({ ...timing, timeStep }) ? { ...defaultTiming({ timeStep: 60 }), timeStep: 60 } : { ...timing, timeStep };
         live = { ...live, ...fallback, trendSpan: saved.trendSpan ?? fallback.trendSpan };
-        state.timingReset = `The timing kept with the setup could not run (${problem.replace(/\.$/, '')}), so the twin uses the default: ${timingText(fallback)}.`;
+        state.timingReset = t('twin.setup.timingReset', { problem: problem.replace(/\.$/, ''), timing: timingText(fallback) });
     } else state.timingReset = null;
     // With no span kept, the drift is judged over the default for the time between moves the twin runs with (one kept, not the readings').
     if (!(saved.trendSpan > 0)) live = { ...live, trendSpan: defaultTrendSpan(live.stride) };
@@ -804,7 +810,7 @@ function buildRun(setup) {
     // kept, the twin waits for its first few readings and chooses from their spacing, as it does from a log's, and says so.
     const fromReadings = !state.log && !problem && !('window' in (setup.live ?? {})) ? { step: !('timeStep' in (setup.live ?? {})) } : null;
     // A default that is not the usual hour, said, so a person knows where it came from and where to change it.
-    state.timingChosen = !problem && !('window' in (setup.live ?? {})) && timing.stride !== 600 ? `The readings come every ${formatSpan(spacing)}, so the twin uses ${timingText(timing)} and a ${formatSpan(timing.horizon)} forecast, and judges the drift over ${spanText(live.trendSpan)}. Change it under Engineer, Timing.` : null;
+    state.timingChosen = !problem && !('window' in (setup.live ?? {})) && timing.stride !== 600 ? t('twin.setup.timingChosen', { spacing: formatSpan(spacing), timing: timingText(timing), horizon: formatSpan(timing.horizon), span: spanText(live.trendSpan) }) : null;
     const estimating = Object.values(live.corrections).some((correction) => correction.estimate);
     const trackable = estimating ? outline.tunable.map((parameter) => parameter.parameterId).filter((id) => !live.untracked.includes(id)) : [];
     // The model's revision, as this window was told it, in place of the model, which the main process asks the project window for.
@@ -835,7 +841,9 @@ function buildRun(setup) {
         settings = { ...settings, mapping: mapping.map((entry) => ({ ...entry, signal: idOf(entry.signal) })), conversions: rename(conversions), tolerances: rename(tolerances), corrections: rename(settings.corrections), inputForecasts: rename(settings.inputForecasts) };
     }
     const names = Object.fromEntries(rows.map((row) => [byId ? row.signal.id : row.name, row.name]));
-    const sourceLabel = state.source.kind === 'file' ? `${state.log.fileName}${state.log.speed === 'follow' ? ', followed as it grows' : `, played at ${state.log.speed === 'Infinity' ? 'full speed' : `${state.log.speed}×`}`}` : state.source.url ?? 'the push service';
+    const sourceLabel = state.source.kind === 'file' ? (state.log.speed === 'follow' ? t('twin.setup.source.followed', { fileName: state.log.fileName })
+        : state.log.speed === 'Infinity' ? t('twin.setup.source.playedFull', { fileName: state.log.fileName })
+        : t('twin.setup.source.playedAt', { fileName: state.log.fileName, speed: state.log.speed })) : state.source.url ?? t('twin.setup.source.pushService');
     return { settings, outline, source: twinSource(), sourceLabel, logFileName: state.log?.fileName ?? '', nameOf: (signal) => names[signal] ?? signal, layout: setup.layout, live };
 }
 
@@ -843,7 +851,7 @@ function buildRun(setup) {
 function tabsFor(setup) {
     if (state.tabs !== undefined) return state.tabs;
     if (setup.layout?.tabs) return setup.layout.tabs;
-    return suggestTabs({ outline: state.context.outline, mapping: setup.mapping, projectName: state.context.projectName || 'Signals' });
+    return suggestTabs({ outline: state.context.outline, mapping: setup.mapping, projectName: state.context.projectName || t('twin.tabs.signals') });
 }
 
 async function startTwin(carried = null) {
@@ -856,18 +864,18 @@ async function startTwin(carried = null) {
         run = { ...buildRun(setup), carried };
     } catch (error) {
         $('#setupStatus').className = 'status warning';
-        $('#setupStatus').textContent = `The twin could not start: ${cleanError(error)}`;
+        $('#setupStatus').textContent = t('twin.setup.couldNotStart', { error: cleanError(error) });
         return;
     }
     await saveSetup(setup);
     openRoom(run);
-    if (state.timingReset) addEvent('lean', 'The twin uses the default timing', state.timingReset);
-    if (state.timingChosen) addEvent('info', 'The twin\'s timing follows the readings', state.timingChosen);
+    if (state.timingReset) addEvent('lean', t('twin.setup.event.defaultTiming'), state.timingReset);
+    if (state.timingChosen) addEvent('info', t('twin.room.event.timingFollows'), state.timingChosen);
     try {
         await api.liveTwin.start(run.settings, run.source, state.context.projectPath ?? null);
     } catch (error) {
         $('#setupStatus').className = 'status warning';
-        $('#setupStatus').textContent = `The twin could not start: ${cleanError(error)}`;
+        $('#setupStatus').textContent = t('twin.setup.couldNotStart', { error: cleanError(error) });
         abandonRoom();
     }
 }
@@ -906,7 +914,7 @@ initRoom({
             chooseSourceTile('file');
             offerLog(content, { fileName: path.split(/[\\/]/).pop(), path, speed: $('#fileSpeed').value });
         } catch (error) {
-            $('#roomStatus').textContent = `The recording could not be opened: ${cleanError(error)}`;
+            $('#roomStatus').textContent = t('twin.setup.recordingFailed', { error: cleanError(error) });
         }
     }
 });
@@ -924,7 +932,7 @@ initEngineer({
         const estimated = Object.entries(corrections).filter(([, correction]) => correction.estimate).map(([name]) => name);
         await startTwin({
             events: twin?.events ?? [],
-            said: ['The twin was started again with the engineer\'s settings', `${timingText({ window, stride })}, a ${formatSpan(horizon)} forecast, drift judged over ${formatSpan(trendSpan)}, a ${formatSpan(timeStep)} time step${estimated.length ? `; estimating ${estimated.map((name) => state.rows.find((row) => row.name === name)?.target?.label ?? name).join(', ')}` : ''}${Object.values(inputs).some((setting) => setting.forecast !== 'hold') ? `; ahead, ${Object.entries(inputs).filter(([, setting]) => setting.forecast !== 'hold').map(([name, setting]) => `${state.rows.find((row) => row.name === name)?.target?.label?.replace(/^Shared · /, '') ?? name} ${forecastLabels[setting.forecast].toLowerCase()}`).join(', ')}` : ''}`]
+            said: [t('twin.setup.event.restarted'), `${t('twin.setup.event.restartedSettings', { timing: timingText({ window, stride }), horizon: formatSpan(horizon), span: formatSpan(trendSpan), timeStep: formatSpan(timeStep) })}${estimated.length ? t('twin.setup.event.restartedEstimating', { names: estimated.map((name) => state.rows.find((row) => row.name === name)?.target?.label ?? name).join(', ') }) : ''}${Object.values(inputs).some((setting) => setting.forecast !== 'hold') ? t('twin.setup.event.restartedAhead', { inputs: Object.entries(inputs).filter(([, setting]) => setting.forecast !== 'hold').map(([name, setting]) => `${state.rows.find((row) => row.name === name)?.target?.label?.replace(/^Shared · /, '') ?? name} ${forecastLabels[setting.forecast].toLowerCase()}`).join(', ') }) : ''}`]
         });
     }
 });
@@ -977,9 +985,9 @@ function standIn(target) {
     if (!target?.matches(':disabled')) return { element: target, waiting: null };
     const reasons = (target.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean).map((id) => document.getElementById(id));
     const reason = reasons.find((found) => found && visibleHere(found) && found.textContent.trim()) ?? visibleHere('#healthTwin');
-    const name = target.getAttribute('aria-label') || target.textContent.trim() || 'It';
+    const name = target.getAttribute('aria-label') || target.textContent.trim() || t('twin.tutorial.it');
     const why = reason?.textContent.trim().replace(/[.:…]+$/, '').replace(/^[A-Z](?=[a-z])/, (first) => first.toLowerCase());
-    return { element: reason ?? null, target, waiting: `${name} cannot be pressed yet${why ? `: ${why}` : ''}. This step waits for it, and the ring moves to it once it can be pressed.` };
+    return { element: reason ?? null, target, waiting: why ? t('twin.tutorial.cannotPressBecause', { name, why }) : t('twin.tutorial.cannotPress', { name }) };
 }
 const tutorialPlace = () => {
     const reference = tutorialTarget ? tutorialTargets[tutorialTarget.name]?.(tutorialTarget) : null;
@@ -1048,7 +1056,7 @@ api.onTutorialStep?.((step) => {
     tutorialRingTimer = tutorialTarget ? setInterval(placeTutorialRing, 300) : null;
     placeTutorialRing();
     if (!step) return;
-    $('#tutorialBannerLabel').textContent = step.label || 'Tutorial';
+    $('#tutorialBannerLabel').textContent = step.label || t('tour.label');
     $('#tutorialBannerTitle').textContent = step.title;
     $('#tutorialBannerText').textContent = step.text;
     $('#tutorialBannerStatus').textContent = step.status ?? '';
@@ -1135,7 +1143,7 @@ api.onContext(async (context) => {
     // A model opened again (a demonstration's, or the project changed) with readings already chosen: they are matched again.
     if (state.signals.length) {
         offerSignals(state.signals);
-        if (state.log) sourceStatus(`${state.log.header.signals.length} signals in ${state.log.fileName}, matched to ${context.projectName || 'the model'}.`, 'good');
+        if (state.log) sourceStatus(matchedText(), 'good');
         continueDemo();
         return;
     }
@@ -1148,7 +1156,7 @@ api.onContext(async (context) => {
             $('#opcuaUrl').value = saved.source.url;
             $('#opcuaSecurity').value = saved.source.security;
         }
-        sourceStatus(saved.source.kind === 'file' ? `Last time this twin read ${saved.source.fileName}: choose it again, and its mapping comes back.` : 'Set up before: find the signals again, and the mapping comes back.');
+        sourceStatus(saved.source.kind === 'file' ? t('twin.setup.source.lastFile', { fileName: saved.source.fileName }) : t('twin.setup.source.setUpBefore'));
     }
 });
 

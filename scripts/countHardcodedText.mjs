@@ -15,6 +15,7 @@
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import english from '../src/locales/en.json' with { type: 'json' };
 
 const rootDirectory = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const baselinePath = join(rootDirectory, 'tests', 'i18nHardcodedText.baseline.json');
@@ -76,7 +77,8 @@ export function countScript(source, { tutorial = false } = {}) {
 }
 
 // HTML outside <script> and <style>: each text run and each title, placeholder, aria-label, alt or data-tooltip with words, unless
-// its element (for text, the element it is directly in) carries data-i18n, or data-i18n-attr naming that attribute.
+// its element (for text, the element it is directly in) carries data-i18n, or data-i18n-attr naming that attribute. An element
+// whose message places it (<0>…</0>, src/i18n.mjs) is in that message.
 export function countHtml(source) {
     const body = source.replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style)\b[\s\S]*?<\/\1>/g, '');
     let count = 0;
@@ -94,12 +96,14 @@ export function countHtml(source) {
             if (at >= 0) stack.length = at;
             continue;
         }
-        const translated = /\bdata-i18n="/.test(attributes);
+        const key = /\bdata-i18n="([^"]*)"/.exec(attributes)?.[1];
+        const placed = stack.at(-1)?.places ?? false;
+        const translated = Boolean(key) || placed;
         const translatedAttributes = new Set((/\bdata-i18n-attr="([^"]*)"/.exec(attributes)?.[1] ?? '').split(';').map((pair) => pair.split(':')[0].trim()));
         for (const attribute of attributes.matchAll(/(?:^|\s)(title|placeholder|aria-label|alt|data-tooltip)="([^"]*)"/g)) {
             if (hasWords(attribute[2]) && !translatedAttributes.has(attribute[1])) count++;
         }
-        if (!voidElements.has(name.toLowerCase()) && !attributes.trim().endsWith('/')) stack.push({ name: name.toLowerCase(), translated });
+        if (!voidElements.has(name.toLowerCase()) && !attributes.trim().endsWith('/')) stack.push({ name: name.toLowerCase(), translated, places: placed || /<\d+>/.test(english[key] ?? '') });
     }
     return count;
 }

@@ -14012,7 +14012,7 @@ function startTwinPick({ candidates = [], chosen = [] } = {}) {
 }
 function sayTwinPick() {
     const count = twinPick.chosen.size;
-    $('#twinPickTitle').textContent = `Choosing what the twin follows · ${count} chosen`;
+    $('#twinPickTitle').textContent = t('twinPick.titleCount', { count });
     glowForTwin({ stateIds: [...twinPick.chosen] }, { picking: true });
 }
 function finishTwinPick(answer) {
@@ -14037,7 +14037,7 @@ function openTwinPickMenu(definition, event) {
         });
         const label = document.createElement('label');
         label.className = twinPick.candidates.has(state.id) ? '' : 'measured';
-        label.append(box, `${state.name ?? state.symbol}${state.unit ? ` (${state.unit})` : ''}${twinPick.candidates.has(state.id) ? '' : ' · has a sensor'}`);
+        label.append(box, `${state.name ?? state.symbol}${state.unit ? ` (${state.unit})` : ''}${twinPick.candidates.has(state.id) ? '' : t('twinPick.hasSensor')}`);
         return label;
     });
     const title = document.createElement('strong');
@@ -14172,8 +14172,8 @@ function refreshLiveTwinChip() {
     chip.hidden = !twin;
     if (!twin) return;
     chip.classList.toggle('failed', Boolean(twin.alarm));
-    $('#liveTwinChipText').textContent = twin.alarm ? 'Live twin: drifting' : `Live twin · ${twin.moves} move${twin.moves === 1 ? '' : 's'}`;
-    chip.title = twin.alarm ? 'The real system is drifting away from the model past the warning: open the live twin' : 'A live twin is running: open it';
+    $('#liveTwinChipText').textContent = twin.alarm ? t('toolstrip.liveTwinDrifting') : t('toolstrip.liveTwinMoves', { count: twin.moves });
+    chip.title = twin.alarm ? t('toolstrip.liveTwinDriftingTitle') : t('toolstrip.liveTwinChip');
 }
 window.engine.liveTwin?.onStatusChanged?.((status) => {
     windowTwinStatus = status;
@@ -15466,7 +15466,7 @@ async function applyFittedValues(values) {
         .map((entry) => (current.find((parameter) => parameter.parameterId === entry.parameterId).kind === 'state'
             ? { kind: 'updateState', stateRef: entry.parameterId, initialValue: entry.value }
             : { kind: 'updateParameter', parameterRef: entry.parameterId, value: entry.value }));
-    if (!operations.length) return { applied: false, message: 'The fitted values already match the model.' };
+    if (!operations.length) return { applied: false, unchanged: true, message: 'The fitted values already match the model.' };
     let prepared;
     try {
         prepared = buildAssistantProposal(baseDocument, { proposalVersion: 1, operations });

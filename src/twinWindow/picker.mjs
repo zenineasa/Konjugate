@@ -6,6 +6,8 @@
 // name, the state's name, its symbol and its unit, with suggestions first and their reasons, a unit that cannot match marked, only the
 // rows in view built, and the keyboard used throughout.
 
+import { formatNumber, t } from '../i18n.mjs';
+
 const rowHeight = 30;
 const listHeight = 330;
 
@@ -30,7 +32,7 @@ function closePicker({ refocus = true } = {}) {
 // `describe(option)`: what the picker says of each option of the select, { group, words, reason, warning, suggested } (all optional);
 // options with no value (a "Choose…") are left out of the list. Returns { refresh }, to call when the select's value or options change
 // without a 'change' event.
-export function enhanceSelect(select, { describe = () => ({}), placeholder = 'Choose…', searchLabel = 'Find' } = {}) {
+export function enhanceSelect(select, { describe = () => ({}), placeholder = t('twin.setup.followChange'), searchLabel = t('twin.picker.find') } = {}) {
     if (select.dataset.picker) return select.pickerControl;
     select.dataset.picker = 'true';
     select.classList.add('pickerBacked');
@@ -88,7 +90,7 @@ export function enhanceSelect(select, { describe = () => ({}), placeholder = 'Ch
             const words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
             const matching = all.filter((item) => words.every((word) => item.words.includes(word)));
             const suggested = matching.filter((item) => item.suggested);
-            rows = suggested.length ? [{ heading: 'Suggested' }, ...suggested.map((item) => ({ item }))] : [];
+            rows = suggested.length ? [{ heading: t('twin.picker.suggested') }, ...suggested.map((item) => ({ item }))] : [];
             let group = null;
             for (const item of matching.filter((candidate) => !candidate.suggested)) {
                 if (item.group !== group) {
@@ -97,8 +99,8 @@ export function enhanceSelect(select, { describe = () => ({}), placeholder = 'Ch
                 }
                 rows.push({ item });
             }
-            said.textContent = matching.length === all.length ? `${all.length.toLocaleString('en')} to choose from` : `${matching.length.toLocaleString('en')} of ${all.length.toLocaleString('en')}`;
-            if (!matching.length) said.textContent = 'Nothing matches.';
+            said.textContent = matching.length === all.length ? t('twin.picker.toChoose', { count: formatNumber(all.length) }) : t('twin.picker.someOf', { shown: formatNumber(matching.length), total: formatNumber(all.length) });
+            if (!matching.length) said.textContent = t('twin.picker.nothing');
             active = rows.findIndex((row) => row.item && !row.item.disabled && row.item.value === select.value);
             if (active < 0) active = rows.findIndex((row) => row.item && !row.item.disabled);
             spacer.style.height = `${rows.length * rowHeight}px`;

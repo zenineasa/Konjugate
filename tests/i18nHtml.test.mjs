@@ -19,16 +19,30 @@ function markedWords(html) {
     const found = [];
     const body = html.replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style)\b[\s\S]*?<\/\1>/g, '');
     const stack = [];
+    // Its text: the one run of its own words, or, for a message that places its elements (<0>…</0>), the whole of it with
+    // each child element written so.
     const finish = (entry) => {
-        if (entry.key) found.push({ key: entry.key, text: plain(entry.runs.find((run) => run.trim()) ?? ''), where: `<${entry.name}> text` });
+        if (!entry.key) return;
+        const text = /<\d+>/.test(english[entry.key] ?? '') ? entry.whole : (entry.runs.find((run) => run.trim()) ?? '');
+        found.push({ key: entry.key, text: plain(text), where: `<${entry.name}> text` });
     };
     for (const match of body.matchAll(/<(\/?)([a-zA-Z][\w-]*)((?:\s+[^\s=>/]+(?:="[^"]*")?)*)\s*(\/?)>|([^<]+)/g)) {
         const [, closing, rawName, attributes = '', selfClosing, text] = match;
-        if (text !== undefined) { stack.at(-1)?.runs.push(text); continue; }
+        if (text !== undefined) {
+            stack.at(-1)?.runs.push(text);
+            for (const entry of stack) entry.whole += text;
+            continue;
+        }
         const name = rawName.toLowerCase();
         if (closing) {
             const at = stack.map((entry) => entry.name).lastIndexOf(name);
-            if (at >= 0) stack.splice(at).forEach(finish);
+            if (at < 0) continue;
+            const closed = stack.splice(at);
+            for (let index = closed.length - 1; index >= 0; index--) {
+                finish(closed[index]);
+                const parent = index ? closed[index - 1] : stack.at(-1);
+                if (parent) parent.whole += `</${closed[index].index}>`;
+            }
             continue;
         }
         const value = (attribute) => new RegExp(`(?:^|\\s)${attribute}="([^"]*)"`).exec(attributes)?.[1];
@@ -36,8 +50,13 @@ function markedWords(html) {
             const [attribute, key] = pair.split(':').map((part) => part.trim());
             found.push({ key, text: plain(value(attribute) ?? ''), where: `${attribute} of <${name}>` });
         }
-        const entry = { name, key: value('data-i18n'), runs: [] };
-        if (voidElements.has(name) || selfClosing) finish(entry); else stack.push(entry);
+        const parent = stack.at(-1);
+        const entry = { name, key: value('data-i18n'), runs: [], whole: '', index: parent ? parent.children++ : 0, children: 0 };
+        if (parent) parent.whole += `<${entry.index}>`;
+        if (voidElements.has(name) || selfClosing) {
+            finish(entry);
+            if (parent) parent.whole += `</${entry.index}>`;
+        } else stack.push(entry);
     }
     return found;
 }

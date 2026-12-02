@@ -6,7 +6,7 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="color-scheme" content="dark">
-    <title>Live twin</title>
+    <title data-i18n="twin.titleBar.liveTwin">Live twin</title>
     <link rel="stylesheet" href="../interface.css">
     <link rel="stylesheet" href="twin.css">
     <link rel="stylesheet" href="../language.css">
@@ -22,38 +22,38 @@
         <p id="tutorialBannerText"></p>
         <p id="tutorialBannerStatus" class="tutorialBannerStatus" hidden></p>
         <p id="tutorialBannerWaiting" class="tutorialBannerStatus tutorialBannerWaiting" hidden></p>
-        <span class="tutorialBannerNote">From the tutorial in the project window, where you can skip this step or leave the tutorial.</span>
+        <span class="tutorialBannerNote" data-i18n="twin.banner.fromTheTutorialIn">From the tutorial in the project window, where you can skip this step or leave the tutorial.</span>
     </aside>
     <header class="titleBar">
-        <div class="title"><img src="../../assets/icon.svg" alt=""><strong>Live twin</strong><span id="projectName"></span></div>
-        <div class="titleTools"><button id="moreMenu" type="button" aria-label="More" title="More" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg></button></div>
-        <div class="windowControls"><button id="uiSmaller" class="uiZoomButton" type="button" aria-label="Smaller interface" title="Smaller interface">A−</button><button id="uiLarger" class="uiZoomButton" type="button" aria-label="Larger interface" title="Larger interface">A+</button><button id="minimize" type="button" aria-label="Minimize">−</button><button id="maximize" type="button" aria-label="Maximize">□</button><button id="close" class="close closeButton" type="button" aria-label="Close">×</button></div>
+        <div class="title"><img src="../../assets/icon.svg" alt=""><strong data-i18n="twin.titleBar.liveTwin">Live twin</strong><span id="projectName"></span></div>
+        <div class="titleTools"><button id="moreMenu" type="button" aria-label="More" title="More" aria-haspopup="menu" aria-expanded="false" data-i18n-attr="aria-label:twin.titleBar.moreMenu;title:twin.titleBar.moreMenu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg></button></div>
+        <div class="windowControls"><button id="uiSmaller" class="uiZoomButton" type="button" aria-label="Smaller interface" title="Smaller interface" data-i18n-attr="aria-label:twin.titleBar.uiSmallerLabel;title:twin.titleBar.uiSmallerLabel">A−</button><button id="uiLarger" class="uiZoomButton" type="button" aria-label="Larger interface" title="Larger interface" data-i18n-attr="aria-label:twin.titleBar.uiLargerLabel;title:twin.titleBar.uiLargerLabel">A+</button><button id="minimize" type="button" aria-label="Minimize" data-i18n-attr="aria-label:twin.titleBar.minimizeLabel">−</button><button id="maximize" type="button" aria-label="Maximize" data-i18n-attr="aria-label:twin.titleBar.maximizeLabel">□</button><button id="close" class="close closeButton" type="button" aria-label="Close" data-i18n-attr="aria-label:common.close">×</button></div>
     </header>
 
     <!-- The demonstrations: a model, a recording made for it, and its twin running, from nothing in one click. Each replaces the project
          in the project window, which asks about unsaved work first. -->
     <dialog id="demosDialog" class="demosDialog" aria-labelledby="demosTitle">
         <form method="dialog">
-            <h2 id="demosTitle">Demonstrations</h2>
-            <p class="hint">A twin running with no equipment: each opens its own model in the project window, <strong>replacing the current project</strong> (you are asked to save it first if it has unsaved changes), and runs the twin on a recording made for it.</p>
+            <h2 id="demosTitle" data-i18n="twin.demos.demosTitle">Demonstrations</h2>
+            <p class="hint" data-i18n="twin.demos.hint">A twin running with no equipment: each opens its own model in the project window, <strong>replacing the current project</strong> (you are asked to save it first if it has unsaved changes), and runs the twin on a recording made for it.</p>
             <div class="demoChoices">
-                <button type="button" data-demo="motor"><strong>A motor, in real time</strong><small>A DC motor answering its voltage within half a second, three minutes of an operator at its controller, its bearing warming halfway. Made to steer: open Try something and bind a joystick or keys to its voltage. Plays in real time.</small></button>
-                <button type="button" data-demo="steady"><strong>The simulated rig</strong><small>A heated water tank and six hours of its recording: the twin in step with it. Plays at 600×.</small></button>
-                <button type="button" data-demo="drifting"><strong>A rig that drifts</strong><small>The same tank losing heat faster than the model says, until the room warns of the drift. Plays at 600×; to refit it in Engineer before the log ends, choose 60× (the warning comes after about three minutes).</small></button>
-                <button type="button" data-demo="house"><strong>A house</strong><small>Three rooms with their heaters and thermostats, the weather and the sun, a day of it; the bedroom window is left open in the afternoon. Plays at 1200×.</small></button>
-                <button type="button" data-demo="plant"><strong>A plant's names</strong><small>The rig's readings under a plant's tag names and units (TK1_TT101_PV in °C), to see them matched to the model and converted. Plays at 600×.</small></button>
+                <button type="button" data-demo="motor"><strong data-i18n="twin.demos.aMotorInReal">A motor, in real time</strong><small data-i18n="twin.demos.aDcMotorAnswering">A DC motor answering its voltage within half a second, three minutes of an operator at its controller, its bearing warming halfway. Made to steer: open Try something and bind a joystick or keys to its voltage. Plays in real time.</small></button>
+                <button type="button" data-demo="steady"><strong data-i18n="twin.demos.theSimulatedRig">The simulated rig</strong><small data-i18n="twin.demos.aHeatedWaterTank">A heated water tank and six hours of its recording: the twin in step with it. Plays at 600×.</small></button>
+                <button type="button" data-demo="drifting"><strong data-i18n="twin.demos.aRigThatDrifts">A rig that drifts</strong><small data-i18n="twin.demos.theSameTankLosing">The same tank losing heat faster than the model says, until the room warns of the drift. Plays at 600×; to refit it in Engineer before the log ends, choose 60× (the warning comes after about three minutes).</small></button>
+                <button type="button" data-demo="house"><strong data-i18n="twin.demos.aHouse">A house</strong><small data-i18n="twin.demos.threeRoomsWithTheir">Three rooms with their heaters and thermostats, the weather and the sun, a day of it; the bedroom window is left open in the afternoon. Plays at 1200×.</small></button>
+                <button type="button" data-demo="plant"><strong data-i18n="twin.demos.aPlantSNames">A plant's names</strong><small data-i18n="twin.demos.theRigSReadings">The rig's readings under a plant's tag names and units (TK1_TT101_PV in °C), to see them matched to the model and converted. Plays at 600×.</small></button>
             </div>
             <footer>
-                <label class="field inline"><span>Data arrives</span><select id="demoPace" aria-label="How fast the demonstration's recording arrives">
-                    <option value="own" selected>At its own pace</option>
-                    <option value="1">In real time (a second a second)</option>
+                <label class="field inline"><span data-i18n="twin.demos.dataArrives">Data arrives</span><select id="demoPace" aria-label="How fast the demonstration's recording arrives" data-i18n-attr="aria-label:twin.demos.demoPace">
+                    <option value="own" selected data-i18n="twin.demos.atItsOwnPace">At its own pace</option>
+                    <option value="1" data-i18n="twin.demos.inRealTimeA">In real time (a second a second)</option>
                     <option value="10">10×</option>
-                    <option value="60">60× (a minute a second)</option>
-                    <option value="600">600× (an hour in six seconds)</option>
-                    <option value="1200">1200× (a day in 72 seconds)</option>
-                    <option value="Infinity">As fast as it can go (to see how it ends)</option>
+                    <option value="60" data-i18n="twin.demos.60AMinuteA">60× (a minute a second)</option>
+                    <option value="600" data-i18n="twin.demos.600AnHourIn">600× (an hour in six seconds)</option>
+                    <option value="1200" data-i18n="twin.demos.1200ADayIn">1200× (a day in 72 seconds)</option>
+                    <option value="Infinity" data-i18n="twin.demos.asFastAsIt">As fast as it can go (to see how it ends)</option>
                 </select></label>
-                <button type="submit" value="cancel">Cancel</button>
+                <button type="submit" value="cancel" data-i18n="common.cancel">Cancel</button>
             </footer>
         </form>
     </dialog>
@@ -61,16 +61,16 @@
     <!-- The room's tabs arranged (src/twinWindow/tabs.mjs), from the setup's fifth step or from the room. -->
     <dialog id="arrangeDialog" class="demosDialog followDialog" aria-labelledby="arrangeTitle">
         <form method="dialog">
-            <h2 id="arrangeTitle">Arrange in tabs</h2>
-            <p class="hint">Each tab is what you want to see together. A signal may be in several tabs; one in none is still judged, and is in the Overview. Arranging does not change the twin.</p>
+            <h2 id="arrangeTitle" data-i18n="twin.arrange.arrangeTitle">Arrange in tabs</h2>
+            <p class="hint" data-i18n="twin.arrange.eachTabIsWhat">Each tab is what you want to see together. A signal may be in several tabs; one in none is still judged, and is in the Overview. Arranging does not change the twin.</p>
             <div id="arrangeTabsList" class="arrangeTabsList"></div>
             <p id="arrangeStatus" class="status" role="status"></p>
             <footer>
-                <button id="arrangeAdd" type="button">Add a tab</button>
-                <button id="arrangeOneColumn" type="button">One column, no tabs</button>
+                <button id="arrangeAdd" type="button" data-i18n="twin.arrange.arrangeAdd">Add a tab</button>
+                <button id="arrangeOneColumn" type="button" data-i18n="twin.arrange.arrangeOneColumn">One column, no tabs</button>
                 <span class="spacer"></span>
-                <button type="submit" value="cancel">Cancel</button>
-                <button type="submit" value="done" class="primary" id="arrangeDone">Done</button>
+                <button type="submit" value="cancel" data-i18n="common.cancel">Cancel</button>
+                <button type="submit" value="done" class="primary" id="arrangeDone" data-i18n="common.done">Done</button>
             </footer>
         </form>
     </dialog>
@@ -78,21 +78,21 @@
     <!-- What the twin follows, changed while it runs (src/twinWindow/follow.mjs). -->
     <dialog id="followDialog" class="demosDialog followDialog" aria-labelledby="followDialogTitle">
         <form method="dialog">
-            <h2 id="followDialogTitle">What else to follow</h2>
-            <p class="hint">States no sensor measures, shown as the twin runs. The twin's engine starts again from its latest move; its moves are the same.</p>
-            <p id="followDialogNear" class="followNear" hidden><span></span><button id="followDialogEvery" type="button">Show every state</button></p>
+            <h2 id="followDialogTitle" data-i18n="twin.follow.followDialogTitle">What else to follow</h2>
+            <p class="hint" data-i18n="twin.follow.statesNoSensorMeasures">States no sensor measures, shown as the twin runs. The twin's engine starts again from its latest move; its moves are the same.</p>
+            <p id="followDialogNear" class="followNear" hidden><span></span><button id="followDialogEvery" type="button" data-i18n="twin.follow.followDialogEvery">Show every state</button></p>
             <div class="mappingTools">
-                <input id="followDialogSearch" type="search" placeholder="Find a state" aria-label="Find a state">
-                <button id="followDialogAll" type="button" title="Tick every state the list shows">Follow all listed</button>
-                <button id="followDialogNone" type="button" title="Untick every state">Follow none</button>
-                <button id="followDialogCanvas" type="button" title="Choose in the project window, by clicking the nodes">Pick on the canvas</button>
+                <input id="followDialogSearch" type="search" placeholder="Find a state" aria-label="Find a state" data-i18n-attr="placeholder:twin.follow.followDialogSearch;aria-label:twin.follow.followDialogSearch">
+                <button id="followDialogAll" type="button" title="Tick every state the list shows" data-i18n="twin.follow.followDialogAll" data-i18n-attr="title:twin.follow.followDialogAllTitle">Follow all listed</button>
+                <button id="followDialogNone" type="button" title="Untick every state" data-i18n="twin.follow.followDialogNone" data-i18n-attr="title:twin.follow.followDialogNoneTitle">Follow none</button>
+                <button id="followDialogCanvas" type="button" title="Choose in the project window, by clicking the nodes" data-i18n="twin.follow.followDialogCanvas" data-i18n-attr="title:twin.follow.followDialogCanvasTitle">Pick on the canvas</button>
                 <span id="followDialogCount" class="status"></span>
             </div>
-            <div id="followDialogRows" class="followRows" role="list" aria-label="States without a sensor"></div>
+            <div id="followDialogRows" class="followRows" role="list" aria-label="States without a sensor" data-i18n-attr="aria-label:twin.follow.followDialogRows"></div>
             <p id="followDialogStatus" class="status" role="status"></p>
             <footer>
-                <button type="submit" value="cancel">Cancel</button>
-                <button id="followDialogApply" type="button" class="primary">Follow the ticked states</button>
+                <button type="submit" value="cancel" data-i18n="common.cancel">Cancel</button>
+                <button id="followDialogApply" type="button" class="primary" data-i18n="twin.follow.followDialogApply">Follow the ticked states</button>
             </footer>
         </form>
     </dialog>
@@ -100,95 +100,95 @@
     <!-- The setup: the model, where its readings come from, and how they map to it. Kept with the project. -->
     <main id="setup" class="setup">
         <!-- The steps, as Settings lists its pages: each with a tick once done and what was chosen in it; chosen, the page shows it. -->
-        <nav id="setupSteps" class="setupSteps" aria-label="Setup steps">
-            <button type="button" data-step="stepModel"><span class="stepTick" aria-hidden="true"></span><span><strong>Model</strong><small></small></span></button>
-            <button type="button" data-step="stepSource"><span class="stepTick" aria-hidden="true"></span><span><strong>Where the readings come from</strong><small></small></span></button>
-            <button type="button" data-step="stepMapping"><span class="stepTick" aria-hidden="true"></span><span><strong>How they map to the model</strong><small></small></span></button>
-            <button type="button" data-step="stepFollow"><span class="stepTick" aria-hidden="true"></span><span><strong>What else to follow</strong><small></small></span></button>
-            <button type="button" data-step="stepTabs"><span class="stepTick" aria-hidden="true"></span><span><strong>Tabs</strong><small></small></span></button>
+        <nav id="setupSteps" class="setupSteps" aria-label="Setup steps" data-i18n-attr="aria-label:twin.setup.setupSteps">
+            <button type="button" data-step="stepModel"><span class="stepTick" aria-hidden="true"></span><span><strong data-i18n="twin.setup.model">Model</strong><small></small></span></button>
+            <button type="button" data-step="stepSource"><span class="stepTick" aria-hidden="true"></span><span><strong data-i18n="twin.setup.whereTheReadingsCome">Where the readings come from</strong><small></small></span></button>
+            <button type="button" data-step="stepMapping"><span class="stepTick" aria-hidden="true"></span><span><strong data-i18n="twin.setup.howTheyMapTo">How they map to the model</strong><small></small></span></button>
+            <button type="button" data-step="stepFollow"><span class="stepTick" aria-hidden="true"></span><span><strong data-i18n="twin.setup.whatElseToFollow">What else to follow</strong><small></small></span></button>
+            <button type="button" data-step="stepTabs"><span class="stepTick" aria-hidden="true"></span><span><strong data-i18n="twin.setup.tabs">Tabs</strong><small></small></span></button>
         </nav>
         <section class="step" id="stepModel">
-            <h2><span class="stepNumber">1</span>Model</h2>
-            <p class="hint">The open project. A twin compares its states with sensors' readings, and drives its shared parameters with what is done to the real system.</p>
+            <h2 data-i18n="twin.setup.model"><span class="stepNumber">1</span>Model</h2>
+            <p class="hint" data-i18n="twin.setup.theOpenProjectA">The open project. A twin compares its states with sensors' readings, and drives its shared parameters with what is done to the real system.</p>
             <div id="modelSummary" class="modelSummary"></div>
         </section>
 
         <section class="step" id="stepSource">
-            <h2><span class="stepNumber">2</span>Where the readings come from</h2>
-            <div class="sourceTiles" role="group" aria-label="Where the readings come from">
-                <button type="button" data-source="file"><strong>A log file</strong><small>one a logger is writing, or a finished recording</small></button>
-                <button type="button" data-source="mqtt"><strong>An MQTT broker</strong><small>topics your instruments publish to</small></button>
-                <button type="button" data-source="opcua"><strong>An OPC UA server</strong><small>a PLC, or the gateway in front of your instruments</small></button>
-                <button type="button" data-source="push"><strong>A script sending readings</strong><small>to Konjugate's push service</small></button>
+            <h2 data-i18n="twin.setup.whereTheReadingsCome"><span class="stepNumber">2</span>Where the readings come from</h2>
+            <div class="sourceTiles" role="group" aria-label="Where the readings come from" data-i18n-attr="aria-label:twin.setup.whereTheReadingsCome">
+                <button type="button" data-source="file"><strong data-i18n="twin.setup.aLogFile">A log file</strong><small data-i18n="twin.setup.oneALoggerIs">one a logger is writing, or a finished recording</small></button>
+                <button type="button" data-source="mqtt"><strong data-i18n="twin.setup.anMqttBroker">An MQTT broker</strong><small data-i18n="twin.setup.topicsYourInstrumentsPublish">topics your instruments publish to</small></button>
+                <button type="button" data-source="opcua"><strong data-i18n="twin.setup.anOpcUaServer">An OPC UA server</strong><small data-i18n="twin.setup.aPlcOrThe">a PLC, or the gateway in front of your instruments</small></button>
+                <button type="button" data-source="push"><strong data-i18n="twin.setup.aScriptSendingReadings">A script sending readings</strong><small data-i18n="twin.setup.toKonjugateSPush">to Konjugate's push service</small></button>
             </div>
-            <p class="demoLink">No equipment at hand? <button id="openDemos" type="button" class="linkButton">See a demonstration</button></p>
+            <p class="demoLink" data-i18n="twin.setup.noEquipmentAtHand">No equipment at hand? <button id="openDemos" type="button" class="linkButton" data-i18n="twin.setup.openDemos">See a demonstration</button></p>
             <div id="sourceForm" class="sourceForm" hidden>
                 <div data-form="file" hidden>
-                    <div class="field"><span>Data log</span><div class="fileChoice"><button id="fileChoose" type="button">Choose a log file…</button><span id="fileName">none chosen</span><input id="fileInput" type="file" accept=".csv,.txt" hidden></div></div>
-                    <label class="field"><span>Data arrives</span><select id="fileSpeed">
-                        <option value="follow">As the file grows (a logger is writing it)</option>
-                        <option value="1">In real time</option>
+                    <div class="field"><span data-i18n="twin.setup.dataLog">Data log</span><div class="fileChoice"><button id="fileChoose" type="button" data-i18n="twin.setup.fileChoose">Choose a log file…</button><span id="fileName" data-i18n="twin.setup.fileName">none chosen</span><input id="fileInput" type="file" accept=".csv,.txt" hidden></div></div>
+                    <label class="field"><span data-i18n="twin.setup.dataArrives">Data arrives</span><select id="fileSpeed">
+                        <option value="follow" data-i18n="twin.setup.asTheFileGrows">As the file grows (a logger is writing it)</option>
+                        <option value="1" data-i18n="twin.setup.inRealTime">In real time</option>
                         <option value="10">10×</option>
-                        <option value="60">60× (a minute a second)</option>
-                        <option value="600" selected>600× (an hour in six seconds)</option>
-                        <option value="1200">1200× (a day in 72 seconds)</option>
-                        <option value="Infinity">As fast as it can go</option>
+                        <option value="60" data-i18n="twin.setup.60AMinuteA">60× (a minute a second)</option>
+                        <option value="600" selected data-i18n="twin.setup.600AnHourIn">600× (an hour in six seconds)</option>
+                        <option value="1200" data-i18n="twin.setup.1200ADayIn">1200× (a day in 72 seconds)</option>
+                        <option value="Infinity" data-i18n="twin.setup.asFastAsIt">As fast as it can go</option>
                     </select></label>
                 </div>
                 <div data-form="mqtt" hidden>
-                    <label class="field"><span>Broker</span><input id="mqttUrl" type="text" spellcheck="false" value="mqtt://localhost:1883"></label>
-                    <button id="mqttListen" type="button">Listen for 3 seconds</button>
+                    <label class="field"><span data-i18n="twin.setup.broker">Broker</span><input id="mqttUrl" type="text" spellcheck="false" value="mqtt://localhost:1883"></label>
+                    <button id="mqttListen" type="button" data-i18n="twin.setup.mqttListen">Listen for 3 seconds</button>
                 </div>
                 <div data-form="opcua" hidden>
-                    <label class="field"><span>Server</span><input id="opcuaUrl" type="text" spellcheck="false" value="opc.tcp://localhost:4840"></label>
-                    <label class="field"><span>Security</span><select id="opcuaSecurity"><option value="none">None</option><option value="sign">Sign</option><option value="signAndEncrypt">Sign and encrypt</option></select></label>
-                    <button id="opcuaBrowse" type="button">Browse the tags</button>
+                    <label class="field"><span data-i18n="twin.setup.server">Server</span><input id="opcuaUrl" type="text" spellcheck="false" value="opc.tcp://localhost:4840"></label>
+                    <label class="field"><span data-i18n="twin.setup.security">Security</span><select id="opcuaSecurity"><option value="none" data-i18n="twin.setup.none">None</option><option value="sign" data-i18n="twin.setup.sign">Sign</option><option value="signAndEncrypt" data-i18n="twin.setup.signAndEncrypt">Sign and encrypt</option></select></label>
+                    <button id="opcuaBrowse" type="button" data-i18n="twin.setup.opcuaBrowse">Browse the tags</button>
                 </div>
                 <div data-form="push" hidden>
                     <p id="pushState" class="hint"></p>
-                    <button id="pushConnections" type="button">Push service settings… (in the project window)</button>
-                    <button id="pushRefresh" type="button">Use the keys' signals</button>
+                    <button id="pushConnections" type="button" data-i18n="twin.setup.pushConnections">Push service settings… (in the project window)</button>
+                    <button id="pushRefresh" type="button" data-i18n="twin.setup.pushRefresh">Use the keys' signals</button>
                 </div>
             </div>
             <p id="sourceStatus" class="status" role="status"></p>
         </section>
 
         <section class="step" id="stepMapping" hidden>
-            <h2><span class="stepNumber">3</span>How the readings map to the model</h2>
-            <p class="hint">Each incoming signal: whether it is an input (what is done to the real system, driving a shared parameter) or measured (compared with a state), which of the model's quantities it is, and how its unit converts. Confident suggestions are filled in; the others wait for you.</p>
+            <h2 data-i18n="twin.setup.howTheReadingsMap"><span class="stepNumber">3</span>How the readings map to the model</h2>
+            <p class="hint" data-i18n="twin.setup.eachIncomingSignalWhether">Each incoming signal: whether it is an input (what is done to the real system, driving a shared parameter) or measured (compared with a state), which of the model's quantities it is, and how its unit converts. Confident suggestions are filled in; the others wait for you.</p>
             <div class="mappingTools">
-                <input id="mappingSearch" type="search" placeholder="Find a signal" aria-label="Find a signal">
-                <button id="useAllSuggestions" type="button" hidden>Use every suggestion</button>
+                <input id="mappingSearch" type="search" placeholder="Find a signal" aria-label="Find a signal" data-i18n-attr="placeholder:twin.setup.mappingSearch;aria-label:twin.setup.mappingSearch">
+                <button id="useAllSuggestions" type="button" hidden data-i18n="twin.setup.useAllSuggestions">Use every suggestion</button>
                 <span id="mappingCount" class="status"></span>
             </div>
-            <div id="mappingRows" class="mappingRows" role="table" aria-label="Signals and what they map to"></div>
+            <div id="mappingRows" class="mappingRows" role="table" aria-label="Signals and what they map to" data-i18n-attr="aria-label:twin.setup.mappingRows"></div>
         </section>
 
         <section class="step" id="stepFollow" hidden>
-            <h2><span class="stepNumber">4</span>What else to follow</h2>
-            <p class="hint">Of the states no sensor measures, those the control room shows under <strong>What the twin infers</strong> as the twin runs, and keeps in its record. The twin works out every state either way: following one only shows it. It can be changed while the twin runs.</p>
-            <div class="followLine"><span id="followSummary"></span><button id="followChange" type="button">Choose…</button></div>
+            <h2 data-i18n="twin.setup.whatElseToFollow"><span class="stepNumber">4</span>What else to follow</h2>
+            <p class="hint" data-i18n="twin.setup.followHint">Of the states no sensor measures, those the control room shows under <strong>What the twin infers</strong> as the twin runs, and keeps in its record. The twin works out every state either way: following one only shows it. It can be changed while the twin runs.</p>
+            <div class="followLine"><span id="followSummary"></span><button id="followChange" type="button" data-i18n="twin.setup.followChange">Choose…</button></div>
             <div id="followPicker" class="followPicker" hidden>
                 <div class="mappingTools">
-                    <input id="followSearch" type="search" placeholder="Find a state" aria-label="Find a state">
-                    <button id="followAll" type="button" title="Tick every state the list shows">Follow all listed</button>
-                    <button id="followNone" type="button" title="Untick every state">Follow none</button>
-                    <button id="followOnCanvas" type="button" title="Choose in the project window, by clicking the nodes">Pick on the canvas</button>
+                    <input id="followSearch" type="search" placeholder="Find a state" aria-label="Find a state" data-i18n-attr="placeholder:twin.setup.followSearch;aria-label:twin.setup.followSearch">
+                    <button id="followAll" type="button" title="Tick every state the list shows" data-i18n="twin.setup.followAll" data-i18n-attr="title:twin.setup.followAllTitle">Follow all listed</button>
+                    <button id="followNone" type="button" title="Untick every state" data-i18n="twin.setup.followNone" data-i18n-attr="title:twin.setup.followNoneTitle">Follow none</button>
+                    <button id="followOnCanvas" type="button" title="Choose in the project window, by clicking the nodes" data-i18n="twin.setup.followOnCanvas" data-i18n-attr="title:twin.setup.followOnCanvasTitle">Pick on the canvas</button>
                     <span id="followCount" class="status"></span>
                 </div>
-                <div id="followRows" class="followRows" role="list" aria-label="States without a sensor"></div>
+                <div id="followRows" class="followRows" role="list" aria-label="States without a sensor" data-i18n-attr="aria-label:twin.setup.followRows"></div>
             </div>
         </section>
 
         <section class="step" id="stepTabs" hidden>
-            <h2><span class="stepNumber">5</span>Tabs</h2>
-            <p class="hint">The control room shows a few strips at a time: each tab is a part of the plant to see together, and the Overview shows every signal in a row. Arranged from here or from the room, while the twin runs.</p>
-            <div class="followLine"><span id="tabsSummary"></span><button id="stepTabsArrange" type="button">Arrange…</button></div>
+            <h2 data-i18n="twin.setup.tabs"><span class="stepNumber">5</span>Tabs</h2>
+            <p class="hint" data-i18n="twin.setup.theControlRoomShows">The control room shows a few strips at a time: each tab is a part of the plant to see together, and the Overview shows every signal in a row. Arranged from here or from the room, while the twin runs.</p>
+            <div class="followLine"><span id="tabsSummary"></span><button id="stepTabsArrange" type="button" data-i18n="twin.setup.stepTabsArrange">Arrange…</button></div>
         </section>
 
         <footer class="setupFooter">
             <span id="setupStatus" class="status" role="status"></span>
-            <button id="openRoom" type="button" class="primary" aria-describedby="setupStatus" disabled>Open the control room</button>
+            <button id="openRoom" type="button" class="primary" aria-describedby="setupStatus" disabled data-i18n="twin.setup.openRoom">Open the control room</button>
         </footer>
     </main>
 
@@ -198,12 +198,12 @@
         <!-- The room's toolstrip, as the project window's (src/interface.css): the tools on the left, how the twin is doing on the right as
              readouts, and Stop where Run is. -->
         <div class="health roomTools" id="health">
-            <div class="toolGroup"><button id="roomSetup" class="toolButton" type="button">Setup</button></div>
-            <div class="toolGroup" role="group" aria-label="View">
-                <button id="operatorToggle" class="toolButton" type="button" aria-pressed="true" title="What an operator watches: the strips, what the twin infers and the events">Operator</button>
-                <button id="engineerToggle" class="toolButton" type="button" aria-pressed="false" title="Refit, the estimator, the twin's settings, the tunable parameters, and model changes">Engineer</button>
+            <div class="toolGroup"><button id="roomSetup" class="toolButton" type="button" data-i18n="twin.room.roomSetup">Setup</button></div>
+            <div class="toolGroup" role="group" aria-label="View" data-i18n-attr="aria-label:twin.room.view">
+                <button id="operatorToggle" class="toolButton" type="button" aria-pressed="true" title="What an operator watches: the strips, what the twin infers and the events" data-i18n="twin.room.operatorToggle" data-i18n-attr="title:twin.room.operatorToggleTitle">Operator</button>
+                <button id="engineerToggle" class="toolButton" type="button" aria-pressed="false" title="Refit, the estimator, the twin's settings, the tunable parameters, and model changes" data-i18n="twin.room.engineerToggle" data-i18n-attr="title:twin.room.engineerToggleTitle">Engineer</button>
             </div>
-            <div class="toolGroup"><button id="trySomething" class="toolButton" type="button" aria-describedby="tryWhy" title="A copy of the twin from now, to try what an input would do; the twin itself is not changed">Try something…</button></div>
+            <div class="toolGroup"><button id="trySomething" class="toolButton" type="button" aria-describedby="tryWhy" title="A copy of the twin from now, to try what an input would do; the twin itself is not changed" data-i18n="twin.room.trySomething" data-i18n-attr="title:twin.room.trySomethingTitle">Try something…</button></div>
             <span id="tryWhy" class="healthWhy" hidden></span>
             <button id="hiddenTiles" class="toolButton" type="button" hidden></button>
             <button id="temperatureUnit" class="toolButton" type="button" hidden>°C</button>
@@ -211,29 +211,29 @@
             <span id="healthTwin" class="healthItem"></span>
             <span id="healthSource" class="healthItem"></span>
             <span id="healthDrift" class="healthItem"></span>
-            <button id="roomStop" class="toolButton stopTool" type="button">Stop</button>
+            <button id="roomStop" class="toolButton stopTool" type="button" data-i18n="twin.room.roomStop">Stop</button>
         </div>
         <div id="modelBanner" class="banner" hidden>
             <span id="modelBannerText"></span>
-            <button id="modelApply" type="button" class="primary" aria-describedby="modelBannerText">Apply to the twin</button>
-            <button id="modelDismiss" type="button">Not now</button>
+            <button id="modelApply" type="button" class="primary" aria-describedby="modelBannerText" data-i18n="twin.room.modelApply">Apply to the twin</button>
+            <button id="modelDismiss" type="button" data-i18n="twin.room.modelDismiss">Not now</button>
         </div>
         <div id="sandboxBar" class="sandboxBar" hidden>
-            <strong>Trying something</strong>
-            <span class="hint" id="sandboxHint">A copy of the twin from now: set an input, run ahead, and the strips show what would happen, the inputs what was tried (dotted). Following the controls starts from the twin's latest move. The twin is not changed.</span>
+            <strong data-i18n="twin.room.tryingSomething">Trying something</strong>
+            <span class="hint" id="sandboxHint" data-i18n="twin.room.sandboxHint">A copy of the twin from now: set an input, run ahead, and the strips show what would happen, the inputs what was tried (dotted). Following the controls starts from the twin's latest move. The twin is not changed.</span>
             <div id="sandboxInputs" class="sandboxInputs"></div>
             <span id="sandboxFollowControls" class="sandboxFollow" hidden>
-                <button id="sandboxFollow" type="button" aria-pressed="false" title="Run ahead continuously, each input taking the value its control has as it goes">Follow the controls</button>
-                <label class="field inline"><span>Pace</span><select id="sandboxPace" aria-label="How fast the sandbox runs ahead while it follows the controls">
-                    <option value="1">Real time</option>
-                    <option value="60">A minute a second</option>
-                    <option value="600">Ten minutes a second</option>
-                    <option value="3600">An hour a second</option>
+                <button id="sandboxFollow" type="button" aria-pressed="false" title="Run ahead continuously, each input taking the value its control has as it goes" data-i18n="twin.room.sandboxFollow" data-i18n-attr="title:twin.room.sandboxFollowTitle">Follow the controls</button>
+                <label class="field inline"><span data-i18n="twin.room.pace">Pace</span><select id="sandboxPace" aria-label="How fast the sandbox runs ahead while it follows the controls" data-i18n-attr="aria-label:twin.room.sandboxPace">
+                    <option value="1" data-i18n="twin.room.realTime">Real time</option>
+                    <option value="60" data-i18n="twin.room.aMinuteASecond">A minute a second</option>
+                    <option value="600" data-i18n="twin.room.tenMinutesASecond">Ten minutes a second</option>
+                    <option value="3600" data-i18n="twin.room.anHourASecond">An hour a second</option>
                 </select></label>
             </span>
-            <label class="field inline"><span>Run ahead</span><input id="sandboxMinutes" type="number" min="1" step="1" value="60"><span>min</span></label>
-            <button id="sandboxRun" type="button" class="primary" aria-describedby="sandboxStatus">Run ahead</button>
-            <button id="sandboxBack" type="button">Back to live</button>
+            <label class="field inline"><span data-i18n="twin.room.runAhead">Run ahead</span><input id="sandboxMinutes" type="number" min="1" step="1" value="60"><span data-i18n="twin.room.min">min</span></label>
+            <button id="sandboxRun" type="button" class="primary" aria-describedby="sandboxStatus" data-i18n="twin.room.runAhead">Run ahead</button>
+            <button id="sandboxBack" type="button" data-i18n="twin.room.sandboxBack">Back to live</button>
             <span id="sandboxStatus" class="status"></span>
         </div>
         <div class="roomBody">
@@ -241,18 +241,18 @@
                  them all follows the pointer, and each strip says its value there. -->
             <div class="trendColumn" id="trendColumn">
                 <!-- The tabs (src/twinWindow/tabs.mjs): the Overview first, then each tab with what leans and what is past the warning in it. -->
-                <div id="roomTabs" class="roomTabs" role="tablist" aria-label="What to see" hidden></div>
+                <div id="roomTabs" class="roomTabs" role="tablist" aria-label="What to see" hidden data-i18n-attr="aria-label:twin.room.roomTabs"></div>
                 <div class="trendHeader">
                     <div class="trendLegend" aria-hidden="true">
-                        <span><i class="measured"></i>Measured</span><span><i class="model"></i>Model</span><span><i class="forecast"></i>Forecast</span>
-                        <span id="legendBand" hidden><i class="band"></i>Band (10–90%)</span><span id="legendTried" hidden><i class="tried"></i>Tried</span><span><i class="input"></i>Input</span>
+                        <span data-i18n="twin.room.measured"><i class="measured"></i>Measured</span><span data-i18n="twin.room.model"><i class="model"></i>Model</span><span data-i18n="twin.room.forecast"><i class="forecast"></i>Forecast</span>
+                        <span id="legendBand" hidden data-i18n="twin.room.legendBand"><i class="band"></i>Band (10–90%)</span><span id="legendTried" hidden data-i18n="twin.room.legendTried"><i class="tried"></i>Tried</span><span data-i18n="twin.room.input"><i class="input"></i>Input</span>
                     </div>
-                    <button id="arrangeTabs" type="button" class="small" title="Signals in tabs, each a part of the plant to see together">Arrange in tabs…</button>
+                    <button id="arrangeTabs" type="button" class="small" title="Signals in tabs, each a part of the plant to see together" data-i18n="twin.room.arrangeTabs" data-i18n-attr="title:twin.room.arrangeTabsTitle">Arrange in tabs…</button>
                 </div>
                 <div class="trendScroll" id="trendScroll">
-                    <div id="overview" class="overview" role="table" aria-label="Every signal" hidden></div>
+                    <div id="overview" class="overview" role="table" aria-label="Every signal" hidden data-i18n-attr="aria-label:twin.room.overview"></div>
                     <div id="tiles" class="tiles"></div>
-                    <div id="inputRows" class="inputRows" aria-label="Inputs: what was done, as the twin received it"></div>
+                    <div id="inputRows" class="inputRows" aria-label="Inputs: what was done, as the twin received it" data-i18n-attr="aria-label:twin.room.inputRows"></div>
                 </div>
                 <div id="timeAxis" class="timeAxis"></div>
                 <!-- The time bar (docs/proposals/twinFollowedStates.md, "The time bar"): the whole record, from the first reading to the end of
@@ -269,41 +269,41 @@
                                 <div id="timeBarForecast" class="timeBarForecast"></div>
                             </div>
                             <div id="timeBarMarks" class="timeBarMarks" aria-hidden="true"></div>
-                            <div id="timeBarShown" class="timeBarShown" title="Drag to move what is shown, keeping its length"></div>
-                            <div id="timeBarNow" class="timeBarNow" aria-hidden="true" title="Now"></div>
-                            <div id="timeBarStart" class="transportThumb timeBarHandle start" role="slider" tabindex="0" aria-label="Start of what is shown"><span></span></div>
-                            <div id="timeBarEnd" class="transportThumb timeBarHandle end" role="slider" tabindex="0" aria-label="End of what is shown"><span></span></div>
+                            <div id="timeBarShown" class="timeBarShown" title="Drag to move what is shown, keeping its length" data-i18n-attr="title:twin.room.timeBarShown"></div>
+                            <div id="timeBarNow" class="timeBarNow" aria-hidden="true" title="Now" data-i18n-attr="title:twin.room.timeBarNow"></div>
+                            <div id="timeBarStart" class="transportThumb timeBarHandle start" role="slider" tabindex="0" aria-label="Start of what is shown" data-i18n-attr="aria-label:twin.room.timeBarStart"><span></span></div>
+                            <div id="timeBarEnd" class="transportThumb timeBarHandle end" role="slider" tabindex="0" aria-label="End of what is shown" data-i18n-attr="aria-label:twin.room.timeBarEnd"><span></span></div>
                         </div>
                     </div>
                     <!-- Tier 2: whether it follows now, and how much of the past to show. Back to now is the end of the bar: clicked, dragged
                          to, or End on its handle. -->
                     <div class="timeBarControls">
-                        <span id="timeBarMode" class="transportBadge timeBarMode"><b>Live</b><small id="timeBarSaid">Following now</small></span>
+                        <span id="timeBarMode" class="transportBadge timeBarMode"><b data-i18n="twin.room.live">Live</b><small id="timeBarSaid" data-i18n="twin.room.timeBarSaid">Following now</small></span>
                         <span class="timeBarReadouts">
-                            <output id="timeBarTime" class="transportReadout timeBarTime" aria-label="The time looked at">—</output>
-                            <output id="timeBarExtent" class="transportReadout timeBarExtent" aria-label="What is shown, and the record"></output>
+                            <output id="timeBarTime" class="transportReadout timeBarTime" aria-label="The time looked at" data-i18n-attr="aria-label:twin.room.timeBarTimeLabel">—</output>
+                            <output id="timeBarExtent" class="transportReadout timeBarExtent" aria-label="What is shown, and the record" data-i18n-attr="aria-label:twin.room.timeBarExtent"></output>
                         </span>
-                        <div class="transportButtons timeBarLengths" role="group" aria-label="How much of the past to show">
-                            <button class="transportButton" type="button" data-span="900">15 min</button>
-                            <button class="transportButton" type="button" data-span="recent" title="Four times the twin's window, and the forecast">Recent</button>
+                        <div class="transportButtons timeBarLengths" role="group" aria-label="How much of the past to show" data-i18n-attr="aria-label:twin.room.howMuchOfThe">
+                            <button class="transportButton" type="button" data-span="900" data-i18n="twin.room.15Min">15 min</button>
+                            <button class="transportButton" type="button" data-span="recent" title="Four times the twin's window, and the forecast" data-i18n="twin.room.recent" data-i18n-attr="title:twin.room.fourTimesTheTwin">Recent</button>
                             <button class="transportButton" type="button" data-span="21600">6 h</button>
-                            <button class="transportButton" type="button" data-span="86400">Day</button>
-                            <button class="transportButton" type="button" data-span="all">Everything</button>
+                            <button class="transportButton" type="button" data-span="86400" data-i18n="twin.room.day">Day</button>
+                            <button class="transportButton" type="button" data-span="all" data-i18n="twin.room.everything">Everything</button>
                         </div>
                     </div>
                         <div class="timeControl" hidden>
-                            <input id="timeScrub" type="range" min="0" max="0" value="0" step="1" aria-label="Which move to show">
-                            <span id="timeLabel">Following now</span>
+                            <input id="timeScrub" type="range" min="0" max="0" value="0" step="1" aria-label="Which move to show" data-i18n-attr="aria-label:twin.room.timeScrub">
+                            <span id="timeLabel" data-i18n="twin.room.timeBarSaid">Following now</span>
                             
                         </div>
-                        <label class="spanControl" hidden><span>Show</span><select id="timeSpan" aria-label="How much of the past the plots show" title="How much of the past the plots show">
-                            <option value="recent" title="Four times the twin's window, and the forecast">Recent</option>
-                            <option value="900">Last 15 minutes</option>
-                            <option value="3600">Last hour</option>
-                            <option value="21600">Last 6 hours</option>
-                            <option value="86400">Last day</option>
-                            <option value="604800">Last week</option>
-                            <option value="all">Everything</option>
+                        <label class="spanControl" hidden><span data-i18n="twin.room.show">Show</span><select id="timeSpan" aria-label="How much of the past the plots show" title="How much of the past the plots show" data-i18n-attr="aria-label:twin.room.timeSpan;title:twin.room.timeSpan">
+                            <option value="recent" title="Four times the twin's window, and the forecast" data-i18n="twin.room.recent" data-i18n-attr="title:twin.room.fourTimesTheTwin">Recent</option>
+                            <option value="900" data-i18n="twin.room.last15Minutes">Last 15 minutes</option>
+                            <option value="3600" data-i18n="twin.room.lastHour">Last hour</option>
+                            <option value="21600" data-i18n="twin.room.last6Hours">Last 6 hours</option>
+                            <option value="86400" data-i18n="twin.room.lastDay">Last day</option>
+                            <option value="604800" data-i18n="twin.room.lastWeek">Last week</option>
+                            <option value="all" data-i18n="twin.room.everything">Everything</option>
                         </select></label>
                 </div>
                 <div id="trendCursor" class="trendCursor" hidden><span id="trendCursorTime"></span></div>
@@ -311,88 +311,88 @@
             <!-- Beside it: what the twin infers of what no sensor measures, and what happened; while the Engineer button is on, the
                  engineer's view in the events' place. -->
             <aside class="sidebar" id="sidebar">
-                <section class="panel" id="inferredPanel" aria-label="What the twin infers">
-                    <h3>What the twin infers <small>what no sensor measures</small><button id="inferredChange" type="button" class="inlineButton" title="Choose which states without a sensor are followed">Change…</button></h3>
+                <section class="panel" id="inferredPanel" aria-label="What the twin infers" data-i18n-attr="aria-label:twin.room.whatTheTwinInfers">
+                    <h3 data-i18n="twin.room.whatTheTwinInfers">What the twin infers <small data-i18n="twin.room.whatNoSensorMeasures">what no sensor measures</small><button id="inferredChange" type="button" class="inlineButton" title="Choose which states without a sensor are followed" data-i18n="twin.room.inferredChange" data-i18n-attr="title:twin.room.inferredChangeTitle">Change…</button></h3>
                     <div id="inferredRows" class="inferredRows" role="table"></div>
                 </section>
-                <section class="panel" id="eventsPanel" aria-label="Events">
-                    <h3>Events <button id="scenariosToggle" type="button" class="small" hidden></button></h3>
+                <section class="panel" id="eventsPanel" aria-label="Events" data-i18n-attr="aria-label:twin.room.events">
+                    <h3 data-i18n="twin.room.events">Events <button id="scenariosToggle" type="button" class="small" hidden></button></h3>
                     <div id="scenarioList" class="scenarioList" hidden></div>
                     <ol id="eventsList" class="eventsList"></ol>
                 </section>
                 <!-- The engineer's view: everything that changes the twin. -->
-                <div id="engineer" class="engineer" hidden aria-label="Engineer">
+                <div id="engineer" class="engineer" hidden aria-label="Engineer" data-i18n-attr="aria-label:twin.room.engineerToggle">
                     <section>
-                        <h3>Tunable parameters</h3>
-                        <p class="hint">Set one and the twin runs on with it from its latest move; the value is kept in the model too (Undo in the project window takes it back).</p>
+                        <h3 data-i18n="twin.room.tunableParameters">Tunable parameters</h3>
+                        <p class="hint" data-i18n="twin.room.setOneAndThe">Set one and the twin runs on with it from its latest move; the value is kept in the model too (Undo in the project window takes it back).</p>
                         <div id="tunableRows" class="tunableRows"></div>
                         <p id="tunableWhy" class="status waitReason" hidden></p>
                     </section>
                     <section>
-                        <h3>Refit on the latest window</h3>
-                        <p class="hint">The window the twin has just run, as a small calibration of the tunable parameters, and of the initial values marked ◎.</p>
-                        <button id="refitRun" type="button" aria-describedby="refitWhy refitStatus">Refit</button>
+                        <h3 data-i18n="twin.room.refitOnTheLatest">Refit on the latest window</h3>
+                        <p class="hint" data-i18n="twin.room.theWindowTheTwin">The window the twin has just run, as a small calibration of the tunable parameters, and of the initial values marked ◎.</p>
+                        <button id="refitRun" type="button" aria-describedby="refitWhy refitStatus" data-i18n="twin.room.refitRun">Refit</button>
                         <p id="refitWhy" class="status waitReason" hidden></p>
                         <p id="refitStatus" class="status"></p>
                         <div id="refitRows" class="refitRows"></div>
-                        <div class="row"><button id="refitApply" type="button" hidden>Apply to the twin</button><button id="refitKeep" type="button" class="primary" hidden>Apply, and keep in the model</button></div>
+                        <div class="row"><button id="refitApply" type="button" hidden data-i18n="twin.room.modelApply">Apply to the twin</button><button id="refitKeep" type="button" class="primary" hidden data-i18n="twin.room.refitKeep">Apply, and keep in the model</button></div>
                     </section>
                     <section>
-                        <h3>The warning</h3>
-                        <label class="field"><span id="alertLabel">Warn when it drifts faster than (an hour)</span><input id="alertAmount" type="number" min="0" step="any"></label>
-                        <p id="alertHint" class="hint">How fast the model may drift from the readings, judged over the last hour, before the room warns; empty for none. Taken at once.</p>
+                        <h3 data-i18n="twin.room.theWarning">The warning</h3>
+                        <label class="field"><span id="alertLabel" data-i18n="twin.room.alertLabel">Warn when it drifts faster than (an hour)</span><input id="alertAmount" type="number" min="0" step="any"></label>
+                        <p id="alertHint" class="hint" data-i18n="twin.room.alertHint">How fast the model may drift from the readings, judged over the last hour, before the room warns; empty for none. Taken at once.</p>
                     </section>
                     <section>
-                        <h3>Each measured signal <button type="button" class="engineerAll small" aria-pressed="false" hidden>All</button></h3>
-                        <p class="hint">What a move does with its reading: reset the state to it, nudge toward it, only watch, or estimate (the estimator weighs it against the model and moves every state with it).</p>
+                        <h3 data-i18n="twin.room.eachMeasuredSignal">Each measured signal <button type="button" class="engineerAll small" aria-pressed="false" hidden data-i18n="twin.room.all">All</button></h3>
+                        <p class="hint" data-i18n="twin.room.whatAMoveDoes">What a move does with its reading: reset the state to it, nudge toward it, only watch, or estimate (the estimator weighs it against the model and moves every state with it).</p>
                         <div id="correctionRows" class="correctionRows"></div>
                         <div id="trackBlock" hidden>
                             <div id="trackParameters">
-                                <h4>Track as it goes</h4>
-                                <p class="hint">Tunable parameters the estimator finds from the readings, as slowly changing quantities.</p>
+                                <h4 data-i18n="twin.room.trackAsItGoes">Track as it goes</h4>
+                                <p class="hint" data-i18n="twin.room.tunableParametersTheEstimator">Tunable parameters the estimator finds from the readings, as slowly changing quantities.</p>
                                 <div id="trackRows" class="trackRows"></div>
                             </div>
-                            <h4>How far each state may drift in an hour</h4>
-                            <p class="hint">Beyond what the model says. Empty, the estimator chooses (shown faintly, once it has run).</p>
-                            <input id="driftSearch" type="search" placeholder="Find a state to set how far it may drift" aria-label="Find a state to set how far it may drift" hidden>
+                            <h4 data-i18n="twin.room.howFarEachState">How far each state may drift in an hour</h4>
+                            <p class="hint" data-i18n="twin.room.beyondWhatTheModel">Beyond what the model says. Empty, the estimator chooses (shown faintly, once it has run).</p>
+                            <input id="driftSearch" type="search" placeholder="Find a state to set how far it may drift" aria-label="Find a state to set how far it may drift" hidden data-i18n-attr="placeholder:twin.room.driftSearch;aria-label:twin.room.driftSearch">
                             <div id="driftRows" class="driftRows"></div>
-                            <label class="field inline"><span>Ensemble members</span><input id="members" type="number" min="4" max="1000" step="1" value="32"></label>
-                            <label class="field inline check"><input id="inputUncertainty" type="checkbox" checked><span>Widen the forecast's band by how far the inputs' forecasts have been off</span></label>
-                            <p class="hint">On by default, for every twin with an estimator, saved ones too. A band that leaves out how wrong the inputs' forecasts have been is surer than the twin is: on the demonstration house it held 73% of the later readings, where 80% is honest, and 81% with them. It changes the band ahead of now only; the moves and the forecast line stay as they are.</p>
+                            <label class="field inline"><span data-i18n="twin.room.ensembleMembers">Ensemble members</span><input id="members" type="number" min="4" max="1000" step="1" value="32"></label>
+                            <label class="field inline check"><input id="inputUncertainty" type="checkbox" checked><span data-i18n="twin.room.widenTheForecastS">Widen the forecast's band by how far the inputs' forecasts have been off</span></label>
+                            <p class="hint" data-i18n="twin.room.onByDefaultFor">On by default, for every twin with an estimator, saved ones too. A band that leaves out how wrong the inputs' forecasts have been is surer than the twin is: on the demonstration house it held 73% of the later readings, where 80% is honest, and 81% with them. It changes the band ahead of now only; the moves and the forecast line stay as they are.</p>
                         </div>
                     </section>
                     <section>
-                        <h3>Readings that come late</h3>
-                        <p class="hint">A reading of an input that comes late, or is corrected, changes what the twin ran on: it is run again from before it. However late it comes it is recorded and drawn; this is how late it is applied. (With an estimate, none from before its last analysis is.)</p>
+                        <h3 data-i18n="twin.room.readingsThatComeLate">Readings that come late</h3>
+                        <p class="hint" data-i18n="twin.room.aReadingOfAn">A reading of an input that comes late, or is corrected, changes what the twin ran on: it is run again from before it. However late it comes it is recorded and drawn; this is how late it is applied. (With an estimate, none from before its last analysis is.)</p>
                         <div class="lateRow">
-                            <select id="lateMode" aria-label="How late a reading may come and still be applied">
-                                <option value="automatic">As late as keeps up with the data</option>
-                                <option value="within">Up to a time</option>
-                                <option value="never">Not applied</option>
+                            <select id="lateMode" aria-label="How late a reading may come and still be applied" data-i18n-attr="aria-label:twin.room.lateMode">
+                                <option value="automatic" data-i18n="twin.room.asLateAsKeeps">As late as keeps up with the data</option>
+                                <option value="within" data-i18n="twin.room.upToATime">Up to a time</option>
+                                <option value="never" data-i18n="twin.room.notApplied">Not applied</option>
                             </select>
-                            <label id="lateAmountField" class="field inline" hidden><input id="lateAmount" type="number" min="0" step="any" value="60" aria-label="How late, in minutes"><span>min late</span></label>
+                            <label id="lateAmountField" class="field inline" hidden><input id="lateAmount" type="number" min="0" step="any" value="60" aria-label="How late, in minutes" data-i18n-attr="aria-label:twin.room.lateAmount"><span data-i18n="twin.room.minLate">min late</span></label>
                         </div>
                     </section>
                     <section>
-                        <h3>Each input, in the forecast <button type="button" class="engineerAll small" aria-pressed="false" hidden>All</button></h3>
-                        <p class="hint">What the forecast assumes of each input past now, where no reading has come yet: held at its last value, its average, its trend, the last day again, a plan you write by the clock, or a controller in the model (From the model, offered when the model has a state in the input's unit for it to follow). Automatic goes by what the input has been doing, then by the score, which says how each choice would have done against what then arrived.</p>
+                        <h3 data-i18n="twin.room.eachInputInThe">Each input, in the forecast <button type="button" class="engineerAll small" aria-pressed="false" hidden data-i18n="twin.room.all">All</button></h3>
+                        <p class="hint" data-i18n="twin.room.whatTheForecastAssumes">What the forecast assumes of each input past now, where no reading has come yet: held at its last value, its average, its trend, the last day again, a plan you write by the clock, or a controller in the model (From the model, offered when the model has a state in the input's unit for it to follow). Automatic goes by what the input has been doing, then by the score, which says how each choice would have done against what then arrived.</p>
                         <div id="inputForecastRows" class="forecastRows"></div>
                     </section>
                     <section>
-                        <h3>Timing</h3>
+                        <h3 data-i18n="twin.room.timing">Timing</h3>
                         <div class="timing">
-                            <label class="field"><span>Times in</span><select id="timingUnit"><option value="1">seconds</option><option value="60">minutes</option><option value="3600">hours</option></select></label>
-                            <label class="field"><span>Window (<span class="timingUnitName">min</span>)</span><input id="timingWindow" type="number" min="0" step="any"></label>
-                            <label class="field"><span>Moves every (<span class="timingUnitName">min</span>)</span><input id="timingStride" type="number" min="0" step="any"></label>
-                            <label class="field"><span>Forecast (<span class="timingUnitName">min</span>)</span><input id="timingHorizon" type="number" min="0" step="any"></label>
-                            <label class="field" title="How much of the data the drift is judged over: the jumps added up over it say how fast the model drifts from the readings, the same whatever the time between moves."><span>Drift judged over (<span class="timingUnitName">min</span>)</span><input id="timingTrend" type="number" min="0" step="any"></label>
-                            <label class="field"><span>Time step (s)</span><input id="timingStep" type="number" min="0" step="any"></label>
+                            <label class="field"><span data-i18n="twin.room.timesIn">Times in</span><select id="timingUnit"><option value="1" data-i18n="twin.room.seconds">seconds</option><option value="60" data-i18n="twin.room.minutes">minutes</option><option value="3600" data-i18n="twin.room.hours">hours</option></select></label>
+                            <label class="field"><span data-i18n="twin.room.timingWindow">Window (<span class="timingUnitName">min</span>)</span><input id="timingWindow" type="number" min="0" step="any"></label>
+                            <label class="field"><span data-i18n="twin.room.timingStride">Moves every (<span class="timingUnitName">min</span>)</span><input id="timingStride" type="number" min="0" step="any"></label>
+                            <label class="field"><span data-i18n="twin.room.timingHorizon">Forecast (<span class="timingUnitName">min</span>)</span><input id="timingHorizon" type="number" min="0" step="any"></label>
+                            <label class="field" title="How much of the data the drift is judged over: the jumps added up over it say how fast the model drifts from the readings, the same whatever the time between moves." data-i18n-attr="title:twin.room.howMuchOfThe2"><span data-i18n="twin.room.timingTrend">Drift judged over (<span class="timingUnitName">min</span>)</span><input id="timingTrend" type="number" min="0" step="any"></label>
+                            <label class="field"><span data-i18n="twin.room.timeStepS">Time step (s)</span><input id="timingStep" type="number" min="0" step="any"></label>
                         </div>
                         <p id="timingNote" class="status"></p>
                     </section>
                     <div class="engineerFooter">
                         <p id="restartNote" class="status"></p>
-                        <button id="restartTwin" type="button" class="primary" aria-describedby="restartNote" disabled>Start again with these</button>
+                        <button id="restartTwin" type="button" class="primary" aria-describedby="restartNote" disabled data-i18n="twin.room.restartTwin">Start again with these</button>
                     </div>
                 </div>
             </aside>

@@ -68,6 +68,7 @@ function element(attributes = {}, children = []) {
         getAttribute(name) { return this.attributes[name] ?? null; },
         setAttribute(name, value) { this.attributes[name] = value; },
         set textContent(value) { this.childNodes = [{ nodeType: 3, data: value }]; },
+        replaceChildren(...nodes) { this.childNodes = nodes.map((node) => (typeof node === 'string' ? { nodeType: 3, data: node } : node)); },
         get textContent() { return this.childNodes.map((child) => (child.nodeType === 3 ? child.data : child.textContent)).join(''); }
     };
     return node;
@@ -92,6 +93,23 @@ test('translateTree puts a page\'s marked words in the language in use, keeping 
         assert.equal(attributes.getAttribute('aria-label'), 'Minimieren');
         assert.equal(attributes.getAttribute('data-tooltip'), 'Minimieren');
         assert.equal(missing.textContent, 'no.such.key', 'a key with no message shows the key, which the catalog check forbids');
+    } finally {
+        setLanguage('en');
+    }
+});
+
+test('a message places the elements of a sentence, in its own word order, as text', () => {
+    const strong = element({ class: 'key' }, [text('replacing the project')]);
+    const icon = element({});
+    const sentence = element({ 'data-i18n': 'test.placed' }, [text('Each opens, '), strong, text(', and runs.'), icon]);
+    const root = { querySelectorAll: (selector) => (selector === '[data-i18n]' ? [sentence] : []) };
+    try {
+        setLanguage('de', { 'test.placed': 'Jede ersetzt <0>das <b>Projekt</b></0> und läuft.' });
+        translateTree(root);
+        assert.equal(sentence.childNodes.length, 3, 'a child the message does not place is left out');
+        assert.equal(sentence.childNodes[1], strong, 'the element itself, its attributes kept');
+        assert.equal(strong.attributes.class, 'key');
+        assert.equal(sentence.textContent, 'Jede ersetzt das <b>Projekt</b> und läuft.', 'the words between the tags are text, never HTML');
     } finally {
         setLanguage('en');
     }

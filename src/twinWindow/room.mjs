@@ -15,7 +15,7 @@ import { arrangeTabs } from './tabs.mjs';
 import { isStateStrip } from '../twinTabs.mjs';
 import { createHumanInput } from '../renderer/humanInput.mjs';
 import { createSteering } from '../renderer/inputSteering.mjs';
-import { formatNumber } from '../i18n.mjs';
+import { formatNumber, t } from '../i18n.mjs';
 
 const keptCycles = 1000;
 // Readings of a signal held here, between this many and twice as many: what came before them is read from the twin's record to be drawn.
@@ -40,7 +40,7 @@ export function initRoom(given) {
     host = given;
     $('#roomStop').addEventListener('click', () => host.api.liveTwin.stop());
     $('#roomSetup').addEventListener('click', async () => {
-        if (twin?.running && !window.confirm('Go back to the setup? The twin stops.')) return;
+        if (twin?.running && !window.confirm(t('twin.room.backToSetupConfirm'))) return;
         await closeSandbox();
         await host.api.liveTwin.stop();
         twin = null;
@@ -71,7 +71,7 @@ export function initRoom(given) {
         if (!twin) return;
         const signals = [
             ...twin.tiles.map((tile) => ({ name: tile.name, label: tile.target?.label ?? tile.name, kind: 'measured', group: tile.target ? host.whereIs(tile.target) : '' })),
-            ...twin.inputs.map((input) => ({ name: twin.run.nameOf(input.signal), label: input.target?.label?.replace(/^Shared · /, '') ?? input.signal, kind: 'input', group: 'Inputs' }))
+            ...twin.inputs.map((input) => ({ name: twin.run.nameOf(input.signal), label: input.target?.label?.replace(/^Shared · /, '') ?? input.signal, kind: 'input', group: t('twin.tabs.inputs') }))
         ];
         const arranged = await arrangeTabs({ signals, tabs: twin.layout.tabs ?? null });
         if (arranged === undefined) return;
@@ -183,7 +183,7 @@ export function openRoom(run) {
     if (!$('#timeSpan').value) $('#timeSpan').value = 'recent';
     $('#healthTwin').className = 'healthItem';
     // A live source's pace is learnt from its first readings, which choose the timing.
-    $('#healthTwin').textContent = settings.timingFromReadings ? 'Starting the twin: reading how often the data comes…' : 'Starting the twin…';
+    $('#healthTwin').textContent = settings.timingFromReadings ? t('twin.room.startingReadingPace') : t('twin.room.starting');
     $('#healthSource').className = 'healthItem';
     $('#healthSource').textContent = run.sourceLabel;
     $('#healthDrift').textContent = '';
@@ -193,12 +193,12 @@ export function openRoom(run) {
     $('#timeScrub').max = '0';
     $('#timeScrub').value = '0';
     renderInputs();
-    $('#inferredRows').replaceChildren(element('p', { className: 'empty', textContent: 'Waiting for the twin\'s first move.' }));
+    $('#inferredRows').replaceChildren(element('p', { className: 'empty', textContent: t('twin.room.waitingFirstMove') }));
     $('#eventsList').replaceChildren();
     // Started again by the engineer: what happened before stays in the list, and the restart is said.
     for (const event of [...(run.carried?.events ?? [])].reverse()) showEvent(event);
     if (run.carried?.said) addEvent('info', ...run.carried.said);
-    addEvent('info', 'The twin started', run.sourceLabel);
+    addEvent('info', t('twin.room.event.started'), run.sourceLabel);
     engineerOpened(twin);
     refreshScenarios();
     reportStatus();
@@ -303,42 +303,45 @@ function reportStatus() {
     // offered, and says why.
     refreshWaits();
 }
-const trySomethingTitle = 'A copy of the twin from now, to try what an input would do; the twin itself is not changed';
-
 // Why what works from the twin's latest move (trying something, a refit, setting a tunable value) cannot be done yet, in plain words, or
 // null once it can: the twin stopped on an error, or stopped, or its first move is still to come, with about how long that takes. The
 // first move comes once a window of data has arrived, so at the pace the data arrives at, about the window over that pace from the start.
-export function notYet() {
+// { text, firstMove, when (how long until the first move), reason (why it stopped) }, for a control to say it in its own words.
+export function whyNotYet() {
     if (!twin) return null;
-    if (twin.failed) return 'Not available: the twin stopped on an error (see Events). Setup, then Start, runs it again.';
-    if (!twin.running) return twin.ended === 'played' ? 'Not available: the whole log has been played. Setup, then Start, plays it again.' : 'Not available: the twin was stopped. Setup, then Start, runs it again.';
+    if (twin.failed || !twin.running) {
+        const reason = t(twin.failed ? 'twin.room.wait.failed' : twin.ended === 'played' ? 'twin.room.wait.played' : 'twin.room.wait.stopped');
+        return { text: t('twin.room.wait.notAvailable', { reason }), firstMove: false, reason };
+    }
     if (twin.cycles.length) return null;
-    return `Available after the twin's first move · ${firstMoveIn()}`;
+    const when = firstMoveIn();
+    return { text: t('twin.room.wait.firstMove', { when }), firstMove: true, when };
 }
+export const notYet = () => whyNotYet()?.text ?? null;
 function firstMoveIn() {
-    if (twin.settings.timingFromReadings && !twin.timingKnown) return 'once it has read how often the data comes';
+    if (twin.settings.timingFromReadings && !twin.timingKnown) return t('twin.room.wait.readingPace');
     const speed = arrivingSpeed();
-    if (!Number.isFinite(speed)) return 'in a moment, as the recording plays at full speed';
+    if (!Number.isFinite(speed)) return t('twin.room.wait.fullSpeed');
     const left = twin.settings.window / speed - (Date.now() - twin.startedAt.getTime()) / 1000;
-    if (left < 5) return 'any moment now';
-    return `about ${about(left)}${speed === 1 ? '' : ` at ${speed}×`}`;
+    if (left < 5) return t('twin.room.wait.anyMoment');
+    return speed === 1 ? t('twin.room.wait.about', { wait: about(left) }) : t('twin.room.wait.aboutAt', { wait: about(left), speed });
 }
 // A wait, roughly, as a person says it.
 function about(seconds) {
-    if (seconds < 45) return `${Math.max(5, Math.round(seconds / 5) * 5)} seconds`;
-    if (seconds < 90) return 'a minute';
-    if (seconds < 3300) return `${Math.round(seconds / 60)} minutes`;
-    if (seconds < 5400) return 'an hour';
-    return `${Number((seconds / 3600).toFixed(1))} hours`;
+    if (seconds < 45) return t('twin.room.wait.seconds', { count: Math.max(5, Math.round(seconds / 5) * 5) });
+    if (seconds < 90) return t('twin.room.wait.aMinute');
+    if (seconds < 3300) return t('twin.room.wait.minutes', { count: Math.round(seconds / 60) });
+    if (seconds < 5400) return t('twin.room.wait.anHour');
+    return t('twin.room.wait.hours', { count: Number((seconds / 3600).toFixed(1)) });
 }
 // Each control that waits for the twin says why, beside or under it; the tutorial's ring goes to that line meanwhile.
 function refreshWaits() {
     const why = notYet();
     $('#trySomething').disabled = !twin || Boolean(why) || Boolean(twin.sandbox);
-    $('#trySomething').title = why ?? trySomethingTitle;
+    $('#trySomething').title = why ?? t('twin.room.trySomethingTitle');
     // The sandbox open says itself; otherwise the reason, in a few words beside the button it is about (the bar is crowded), the whole
     // sentence, with how long until the first move, in its tooltip.
-    const short = !why || twin?.sandbox ? '' : twin.running ? 'after the first move' : 'only while the twin runs';
+    const short = !why || twin?.sandbox ? '' : twin.running ? t('twin.room.wait.short') : t('twin.room.wait.shortRunning');
     $('#tryWhy').hidden = !short;
     $('#tryWhy').textContent = short;
     $('#tryWhy').title = why ?? '';
@@ -364,7 +367,7 @@ function refreshTemperatureButton() {
     const any = twin.tiles.some((tile) => tile.target?.unit === 'K') || [...twin.inferred.values()].some((entry) => entry.target?.unit === 'K');
     $('#temperatureUnit').hidden = !any;
     $('#temperatureUnit').textContent = kelvin ? 'K' : '°C';
-    $('#temperatureUnit').title = kelvin ? 'Temperatures are shown in kelvin, as the model keeps them: show them in °C' : 'Temperatures are shown in °C: show them in kelvin, as the model keeps them';
+    $('#temperatureUnit').title = kelvin ? t('twin.room.temperatureInKelvin') : t('twin.room.temperatureInCelsius');
 }
 
 // ---- Tiles, and how they are laid out ------------------------------------------------------------------------------------------
@@ -377,10 +380,10 @@ function colourOf(stateId) {
     return colours.byState.get(stateId) ?? null;
 }
 function swatch(target) {
-    if (target?.kind === 'parameter') return element('span', { className: 'swatch shared', title: 'A shared parameter' });
+    if (target?.kind === 'parameter') return element('span', { className: 'swatch shared', title: t('twin.room.sharedParameter') });
     const colour = target?.kind === 'state' ? colourOf(target.id) : null;
     if (!colour) return null;
-    const made = element('span', { className: 'swatch', title: 'Its node\'s colour on the canvas' });
+    const made = element('span', { className: 'swatch', title: t('twin.room.nodeColour') });
     made.style.background = colour;
     return made;
 }
@@ -439,8 +442,8 @@ function tabChoices(name, menuButton) {
     const others = tabs.filter((tab) => tab.name !== open);
     const without = tabs.filter((tab) => !tab.items.includes(name));
     return [
-        ...(open && others.length ? [{ label: 'Move to…', run: () => openTileMenu(menuButton, others.map((tab) => ({ label: tab.name, run: () => placeIn(name, tab.name, { move: true }) }))) }] : []),
-        ...(without.length ? [{ label: 'Also show in…', run: () => openTileMenu(menuButton, without.map((tab) => ({ label: tab.name, run: () => placeIn(name, tab.name) }))) }] : [])
+        ...(open && others.length ? [{ label: t('twin.room.menu.moveTo'), run: () => openTileMenu(menuButton, others.map((tab) => ({ label: tab.name, run: () => placeIn(name, tab.name, { move: true }) }))) }] : []),
+        ...(without.length ? [{ label: t('twin.room.menu.alsoShowIn'), run: () => openTileMenu(menuButton, without.map((tab) => ({ label: tab.name, run: () => placeIn(name, tab.name) }))) }] : [])
     ];
 }
 
@@ -472,30 +475,30 @@ function buildTiles() {
             renderView();
         };
         const isPinned = pinned.includes(tile.name);
-        const pinMark = isPinned ? element('span', { className: 'pinMark', title: 'Pinned to the top', innerHTML: icon(pinIcon) }) : null;
-        const menuButton = element('button', { type: 'button', className: 'tileMenuButton', title: `Options for ${label}`, innerHTML: icon(moreIcon) });
-        menuButton.setAttribute('aria-label', `Options for ${label}`);
+        const pinMark = isPinned ? element('span', { className: 'pinMark', title: t('twin.room.pinned'), innerHTML: icon(pinIcon) }) : null;
+        const menuButton = element('button', { type: 'button', className: 'tileMenuButton', title: t('twin.room.optionsFor', { label }), innerHTML: icon(moreIcon) });
+        menuButton.setAttribute('aria-label', t('twin.room.optionsFor', { label }));
         menuButton.setAttribute('aria-haspopup', 'menu');
         menuButton.setAttribute('aria-expanded', 'false');
         menuButton.addEventListener('click', (event) => {
             event.stopPropagation();
             openTileMenu(menuButton, [
-                { label: 'Pin to the top', checked: isPinned, run: toggle('pinned') },
-                { label: 'Taller', checked: tall.includes(tile.name), run: toggle('tall') },
-                ...(tile.target ? [{ label: 'Show in model', run: () => host.askProject('showInModel', { stateId: tile.target.id }).catch(() => {}) }] : []),
+                { label: t('twin.room.menu.pin'), checked: isPinned, run: toggle('pinned') },
+                { label: t('twin.room.menu.taller'), checked: tall.includes(tile.name), run: toggle('tall') },
+                ...(tile.target ? [{ label: t('twin.room.showInModel'), run: () => host.askProject('showInModel', { stateId: tile.target.id }).catch(() => {}) }] : []),
                 // The node's other states, followed from the next move and drawn from before (docs/proposals/twinFollowedStates.md).
-                ...(tile.target && !tile.followed && host.followNear(tile.target.id).ids.length ? [{ label: 'Follow more here…', run: () => host.followMore(tile.target.id) }] : []),
+                ...(tile.target && !tile.followed && host.followNear(tile.target.id).ids.length ? [{ label: t('twin.room.menu.followMore'), run: () => host.followMore(tile.target.id) }] : []),
                 ...tabChoices(tile.name, menuButton),
                 null,
-                tile.followed ? { label: 'Remove the strip', title: 'It is still followed, and listed under What the twin infers', run: () => removeStrip(tile.name) } : { label: 'Hide this signal', danger: true, run: toggle('hidden') }
+                tile.followed ? { label: t('twin.room.menu.removeStrip'), title: t('twin.room.menu.removeStripTitle'), run: () => removeStrip(tile.name) } : { label: t('twin.room.menu.hide'), danger: true, run: toggle('hidden') }
             ]);
         });
         // A strip's header: its name, what the twin makes of it (the facts), its value (at the pointer, or the latest), its options.
         const header = element('header', {},
-            element('div', { className: 'stripName' }, element('span', { className: 'grip', textContent: '⋮⋮', title: 'Drag to move' }), pinMark, pinMark ? ' ' : null, swatch(tile.target), element('strong', { textContent: label }), ' ', element('small', { textContent: tile.followed ? 'followed, no sensor' : tile.name })),
+            element('div', { className: 'stripName' }, element('span', { className: 'grip', textContent: '⋮⋮', title: t('twin.room.dragToMove') }), pinMark, pinMark ? ' ' : null, swatch(tile.target), element('strong', { textContent: label }), ' ', element('small', { textContent: tile.followed ? t('twin.room.followedNoSensor') : tile.name })),
             element('div', { className: 'facts' }),
             element('span', { className: 'tileEnd' }, element('span', { className: 'value', textContent: '—' }), menuButton));
-        section.append(header, element('p', { className: 'tileWaiting', textContent: 'Waiting for the twin\'s first move.' }), element('div', { className: 'plot' }));
+        section.append(header, element('p', { className: 'tileWaiting', textContent: t('twin.room.waitingFirstMove') }), element('div', { className: 'plot' }));
         // Dragged onto another tile, it takes that tile's place.
         section.addEventListener('dragstart', (event) => {
             event.dataTransfer.setData('text/plain', tile.name);
@@ -517,25 +520,25 @@ function buildTiles() {
     for (const tile of [...twin.tiles, ...(twin.stateTiles?.values() ?? [])]) if (!shownTiles.includes(tile)) tile.element = null;
     tellDetailed();
     $('#hiddenTiles').hidden = hidden.length === 0;
-    $('#hiddenTiles').textContent = `Show ${plural(hidden.length, 'hidden signal')}`;
+    $('#hiddenTiles').textContent = t('twin.room.showHidden', { count: hidden.length });
 }
 
 // Show as a strip, beside a followed state under What the twin infers: in a room with no tabs, at once; with tabs, in the tab chosen.
 function stripButton(stateId) {
-    const button = element('button', { type: 'button', className: 'showInModel stripButton', title: 'Show as a strip', innerHTML: icon(stripIcon) });
-    button.setAttribute('aria-label', 'Show as a strip');
+    const button = element('button', { type: 'button', className: 'showInModel stripButton', title: t('twin.room.showAsStrip'), innerHTML: icon(stripIcon) });
+    button.setAttribute('aria-label', t('twin.room.showAsStrip'));
     button.addEventListener('click', (event) => {
         event.stopPropagation();
         if (!twin.layout.tabs) showAsStrip(stateId);
-        else openTileMenu(button, twin.layout.tabs.map((tab) => ({ label: `Show in ${tab.name}`, checked: tab.items.includes(stateKey(stateId)), run: () => showAsStrip(stateId, tab.name) })));
+        else openTileMenu(button, twin.layout.tabs.map((tab) => ({ label: t('twin.room.showInTab', { tab: tab.name }), checked: tab.items.includes(stateKey(stateId)), run: () => showAsStrip(stateId, tab.name) })));
     });
     return button;
 }
 
 // Show in model: the project window brought forward, into the subsystem, the node in view (renderer.mjs, showInModelForTwin).
 function showInModelButton(what) {
-    const button = element('button', { type: 'button', className: 'showInModel', title: 'Show in model', innerHTML: icon(locateIcon) });
-    button.setAttribute('aria-label', 'Show in model');
+    const button = element('button', { type: 'button', className: 'showInModel', title: t('twin.room.showInModel'), innerHTML: icon(locateIcon) });
+    button.setAttribute('aria-label', t('twin.room.showInModel'));
     button.addEventListener('click', (event) => {
         event.stopPropagation();
         host.askProject('showInModel', what).catch(() => {});
@@ -650,9 +653,9 @@ function visibleTime(cycle) {
     // dataClock), so the axis and the words agree; only a span that is a sliver of the data (a motor's last twenty seconds, five minutes
     // in) is in the unit that reads at its own size.
     const unit = shown >= end / 4
-        ? (end < 60 ? { divisor: 1, title: 'seconds' } : end < 3600 ? { divisor: 60, title: 'minutes' } : { divisor: 3600, title: 'hours' })
-        : shown < 180 ? { divisor: 1, title: 'seconds' } : shown < 3 * 3600 ? { divisor: 60, title: 'minutes' }
-        : shown < 3 * 86400 ? { divisor: 3600, title: 'hours' } : { divisor: 86400, title: 'days' };
+        ? (end < 60 ? { divisor: 1, title: t('twin.room.seconds') } : end < 3600 ? { divisor: 60, title: t('twin.room.minutes') } : { divisor: 3600, title: t('twin.room.hours') })
+        : shown < 180 ? { divisor: 1, title: t('twin.room.seconds') } : shown < 3 * 3600 ? { divisor: 60, title: t('twin.room.minutes') }
+        : shown < 3 * 86400 ? { divisor: 3600, title: t('twin.room.hours') } : { divisor: 86400, title: t('twin.room.days') };
     return { start, end, ...unit };
 }
 
@@ -695,13 +698,13 @@ function drawTile(tile, cycle, past, time = visibleTime(cycle)) {
     const judged = spanText(twin.settings.trendSpan ?? 3600);
     facts.append(element('span', {
         className: 'jumps',
-        title: `How far each move set the model right (the latest last). A jump larger than ±${within} leans the strip amber${warnsAt ? `; when the jumps, added up over ${judged}, say the model drifts one way faster than ${warnsAt}, the room warns of a drift` : ''}.`
-    }, `jumps`, sparkline(jumps, plotColors.model), `${Number.isFinite(jump) ? brief(shownAs.by(jump)) : '—'} of ±${within}`));
-    if (alarm) facts.append(element('span', { className: 'state', textContent: 'drifting past the warning' }));
-    else if (leaning) facts.append(element('span', { className: 'state', textContent: `leaning ${trend.direction} the readings` }));
+        title: warnsAt ? t('twin.room.jumpsTitleWarns', { within, judged, warnsAt }) : t('twin.room.jumpsTitle', { within })
+    }, t('twin.room.jumps'), sparkline(jumps, plotColors.model), t('twin.room.jumpOf', { jump: Number.isFinite(jump) ? brief(shownAs.by(jump)) : '—', within })));
+    if (alarm) facts.append(element('span', { className: 'state', textContent: t('twin.room.driftingPastWarning') }));
+    else if (leaning) facts.append(element('span', { className: 'state', textContent: t('twin.room.leaning', { direction: trend.direction }) }));
     const honesty = tile.estimated ? bandOf(tile, upTo) : null;
     if (honesty) facts.append(element('span', { className: `state ${honesty.word === 'honest' ? '' : 'lean'}`, textContent: honesty.text, title: honesty.title }));
-    if (warnsAt && !alarm && !leaning) facts.append(element('span', { textContent: `warns at ${warnsAt}`, title: `When the jumps, added up over ${judged}, say the model drifts one way faster than ${warnsAt}, the room warns of a drift` }));
+    if (warnsAt && !alarm && !leaning) facts.append(element('span', { textContent: t('twin.room.warnsAt', { rate: warnsAt }), title: t('twin.room.warnsAtTitle', { judged, rate: warnsAt }) }));
     if (!globalThis.Plotly || !drawNow(tile.element)) return;
     // Only what is in the span is drawn (a little before it too, so a line enters from the edge): the plot stays readable, and quick.
     const from = time.start - (time.end - time.start) * 0.02;
@@ -781,7 +784,7 @@ function drawTile(tile, cycle, past, time = visibleTime(cycle)) {
             { type: 'rect', xref: 'x', yref: 'paper', x0: Math.max(cycle.anchor, time.start) / time.divisor, x1: cycle.now / time.divisor, y0: 0, y1: 1, fillcolor: plotColors.window, line: { width: 0 }, layer: 'below' },
             ...changes.map((at) => ({ type: 'line', xref: 'x', yref: 'paper', x0: at / time.divisor, x1: at / time.divisor, y0: 0, y1: 1, line: { color: '#42c9bc', width: 1, dash: 'dot' } }))
         ],
-        annotations: changes.map((at) => ({ x: at / time.divisor, y: 1, xref: 'x', yref: 'paper', text: 'new values', showarrow: false, xanchor: 'left', yanchor: 'top', xshift: 3, font: { size: 10, color: '#42c9bc' } }))
+        annotations: changes.map((at) => ({ x: at / time.divisor, y: 1, xref: 'x', yref: 'paper', text: t('twin.room.newValues'), showarrow: false, xanchor: 'left', yanchor: 'top', xshift: 3, font: { size: 10, color: '#42c9bc' } }))
     }), { displayModeBar: false, responsive: true });
     tile.changes = changes;
 }
@@ -796,7 +799,7 @@ function drawStateTile(tile, cycle, time) {
     const history = entry ? [...entry.history].filter(([at]) => at <= cycle.now + 1e-9).sort((a, b) => a[0] - b[0]) : [];
     const waiting = $('.tileWaiting', tile.element);
     if (!history.length) {
-        if (waiting) waiting.textContent = entry || twin.cycles.length < 2 ? 'Waiting for the twin\'s next move.' : 'Not followed: follow it under What the twin infers to draw it.';
+        if (waiting) waiting.textContent = entry || twin.cycles.length < 2 ? t('twin.room.waitingNextMove') : t('twin.room.notFollowed');
         return;
     }
     waiting?.remove();
@@ -806,8 +809,8 @@ function drawStateTile(tile, cycle, time) {
     if (!cursorTime) value.textContent = value.dataset.latest;
     const spread = [...(entry.spreads ?? [])].filter(([at]) => at <= cycle.now + 1e-9).at(-1)?.[1];
     $('.facts', tile.element).replaceChildren(element('span', Number.isFinite(spread) && spread > 0
-        ? { textContent: `estimated, ±${brief(shownAs.by(spread))}${unit}`, title: 'The estimator\'s spread of it at the move, one standard deviation' }
-        : { textContent: 'carried by the model', title: 'No sensor measures it: this is the model\'s value, set right only through the states it is coupled to' }));
+        ? { textContent: t('twin.room.estimatedSpread', { spread: `${brief(shownAs.by(spread))}${unit}` }), title: t('twin.room.estimatedSpreadTitle') }
+        : { textContent: t('twin.room.carried'), title: t('twin.room.carriedTitle') }));
     if (!globalThis.Plotly || !drawNow(tile.element)) return;
     const from = time.start - (time.end - time.start) * 0.02;
     const model = [];
@@ -911,12 +914,12 @@ function renderInputs() {
     for (const input of twin.inputs) input.element = null;
     if (twin.tab === 'overview') return;
     if (!twin.inputs.length) {
-        $('#inputRows').replaceChildren(element('p', { className: 'empty', textContent: 'No input is mapped: the model runs on its own parameter values.' }));
+        $('#inputRows').replaceChildren(element('p', { className: 'empty', textContent: t('twin.room.noInputs') }));
         return;
     }
     $('#inputRows').replaceChildren(...twin.inputs.filter((input) => inColumn(twin.run.nameOf(input.signal))).map((input) => {
         const row = element('div', { className: 'inputRow' },
-            element('header', {}, swatch(input.target), element('strong', { textContent: input.target?.label.replace(/^Shared · /, '') ?? input.signal }), element('small', { className: 'inputKind', textContent: 'input' }), element('span', { className: 'latest', textContent: '—' })),
+            element('header', {}, swatch(input.target), element('strong', { textContent: input.target?.label.replace(/^Shared · /, '') ?? input.signal }), element('small', { className: 'inputKind', textContent: t('twin.room.inputKind') }), element('span', { className: 'latest', textContent: '—' })),
             element('div', { className: 'plot' }));
         row.dataset.signal = input.signal;
         if (input.target) {
@@ -935,7 +938,7 @@ function drawInputs(cycle, time = visibleTime(cycle)) {
         const shownAs = displayOf(input.target?.unit);
         const readings = withOlder(input.signal, input.readings, time).filter(([at]) => at <= cycle.now + 1e-9).map(([at, value]) => [at, shownAs.at(value)]);
         const unit = shownAs.unit ? ` ${shownAs.unit}` : '';
-        $('.latest', input.element).dataset.latest = readings.length ? `${shown(readings.at(-1)[1])}${unit}` : 'nothing received yet';
+        $('.latest', input.element).dataset.latest = readings.length ? `${shown(readings.at(-1)[1])}${unit}` : t('twin.room.nothingReceived');
         if (!cursorTime) $('.latest', input.element).textContent = $('.latest', input.element).dataset.latest;
         input.drawn = { readings, unit };
         // What was tried in the sandbox (while following now): the value it started from, each change and when, held to where it has run.
@@ -945,10 +948,10 @@ function drawInputs(cycle, time = visibleTime(cycle)) {
         const projection = cycle.projections?.[input.signal] ?? null;
         const assumed = projection && readings.length ? projectedInput(projection, cycle, readings.at(-1)[1], shownAs) : [];
         const kind = $('.inputKind', input.element);
-        kind.textContent = projection && projection.choice !== 'hold' ? `input · ahead: ${forecastLabels[projection.using].toLowerCase()}${projection.choice === 'automatic' ? ' (automatic)' : ''}` : 'input';
+        kind.textContent = projection && projection.choice !== 'hold' ? t('twin.room.inputAhead', { assumed: forecastLabels[projection.using].toLowerCase(), automatic: String(projection.choice === 'automatic') }) : t('twin.room.inputKind');
         // Followed past its limits (a controller asking for more than the input can give, or a state that is no controller's output):
         // said on the strip, not only in its tooltip.
-        if (projection?.held) kind.textContent += `, held at its limits for ${Math.max(1, Math.round(100 * projection.held.share))}% of it`;
+        if (projection?.held) kind.textContent += t('twin.room.heldAtLimits', { share: Math.max(1, Math.round(100 * projection.held.share)) / 100 });
         kind.classList.toggle('held', Boolean(projection?.held));
         kind.title = projection?.reason ?? '';
         if (!globalThis.Plotly || !readings.length || !drawNow(input.element)) continue;
@@ -994,7 +997,7 @@ function triedInput(sandbox, signal) {
 
 function parameterInfo(parameterId) {
     const found = twin.outline.tunable.find((candidate) => candidate.parameterId === parameterId) ?? twin.outline.shared.find((candidate) => candidate.id === parameterId);
-    return { name: found?.name ?? `Parameter ${parameterId}`, unit: found?.unit ?? '' };
+    return { name: found?.name ?? t('twin.room.parameterNumbered', { id: parameterId }), unit: found?.unit ?? '' };
 }
 
 // A state followed only now: its past, a point a move, from the moves the session holds (liveTwinHost.mjs, setFollow), before what the
@@ -1071,7 +1074,7 @@ function drawInferred(cycle) {
         const step = stepOf(raw, span);
         const stepUnit = shownAs.unit ? ` ${shownAs.unit}` : '';
         const trend = step
-            ? { word: `${step.change < 0 ? 'dropped' : 'rose'} ${ago(raw.at(-1)[0] - step.time, span)}`, kind: step.change < 0 ? 'falling' : 'rising', said: `from ${readable(shownAs.at(step.from))}${stepUnit} to ${readable(shownAs.at(step.to))}${stepUnit}` }
+            ? { word: t(step.change < 0 ? 'twin.room.dropped' : 'twin.room.rose', { ago: ago(raw.at(-1)[0] - step.time, span) }), kind: step.change < 0 ? 'falling' : 'rising', said: t('twin.room.stepFromTo', { from: `${readable(shownAs.at(step.from))}${stepUnit}`, to: `${readable(shownAs.at(step.to))}${stepUnit}` }) }
             : trendOf(shownHistory, 3 * span);
         const units = shownAs.unit ? ` ${shownAs.unit}` : '';
         const number = element('div', { className: 'number', textContent: `${readable(latest)}${units}` });
@@ -1079,19 +1082,19 @@ function drawInferred(cycle) {
         made.replaceChildren(
             element('div', {}, element('strong', {}, swatch(target), name, key.startsWith('s') ? showInModelButton({ stateId: Number(key.slice(1)) }) : null, key.startsWith('s') ? stripButton(Number(key.slice(1))) : null), element('small', { textContent: kind })),
             number,
-            element('span', { className: `trend ${trend.kind}`, textContent: trend.word, title: trend.said ?? (Number.isFinite(trend.change) ? `${trend.change > 0 ? '+' : ''}${shown(shownAs.by(trend.change))}${units} over the last ${dataClock(trend.span)}` : '') }),
+            element('span', { className: `trend ${trend.kind}`, textContent: trend.word, title: trend.said ?? (Number.isFinite(trend.change) ? t('twin.room.changeOver', { change: `${trend.change > 0 ? '+' : ''}${shown(shownAs.by(trend.change))}${units}`, span: dataClock(trend.span) }) : '') }),
             // Drawn at least four times the least movement the word counts (in the model's units; °C and K differ by an offset only), so a
             // slab that warmed a tenth of a degree, "steady", does not bend across the whole line.
             sparkline(everyFew(shownHistory, 120).map(([, value]) => shownAs.at(value)), undefined, { minSpan: 4 * trendFloor(shownHistory) }));
         return made;
     };
     const rows = [
-        ...[...twin.tracked].map(([parameterId, entry]) => row({ ...entry, key: `p${parameterId}`, kind: 'a parameter, tracked' })),
+        ...[...twin.tracked].map(([parameterId, entry]) => row({ ...entry, key: `p${parameterId}`, kind: t('twin.room.parameterTracked') })),
         ...[...twin.inferred].filter(([stateId, entry]) => (entry.lastSeen === twin.cycles.at(-1)?.index || cycle !== twin.cycles.at(-1)) && !drawnAsStrip(stateId))
-            .map(([stateId, entry]) => row({ ...entry, key: `s${stateId}`, name: entry.target?.label ?? 'A state', kind: entry.spreads.size ? 'estimated' : 'carried by the model', unit: entry.target?.unit ?? '' }))
+            .map(([stateId, entry]) => row({ ...entry, key: `s${stateId}`, name: entry.target?.label ?? t('twin.room.aState'), kind: entry.spreads.size ? t('twin.room.estimated') : t('twin.room.carried'), unit: entry.target?.unit ?? '' }))
     ].filter(Boolean);
     const list = $('#inferredRows');
-    const wanted = rows.length ? rows : [twin.inferredEmpty ??= element('p', { className: 'empty', textContent: 'Every state is measured: there is nothing left to infer.' })];
+    const wanted = rows.length ? rows : [twin.inferredEmpty ??= element('p', { className: 'empty', textContent: t('twin.room.nothingToInfer') })];
     // Put in order only when what is listed changed: moving a row makes the browser lay the list out again.
     if (wanted.length !== list.children.length || wanted.some((made, index) => list.children[index] !== made)) list.replaceChildren(...wanted);
 }
@@ -1109,7 +1112,7 @@ function renderView() {
     const behind = twin.cycles.length - 1 - twin.cycles.indexOf(cycle);
     $('#timeScrub').max = String(twin.cycles.length - 1);
     $('#timeScrub').value = String(following ? twin.cycles.length - 1 : twin.view);
-    $('#timeLabel').textContent = following ? `Following now · ${dataClock(cycle.now)}` : `${dataTime(cycle.now)} · ${plural(behind, 'move')} ago`;
+    $('#timeLabel').textContent = following ? t('twin.room.followingNowAt', { time: dataClock(cycle.now) }) : t('twin.room.movesAgo', { time: dataTime(cycle.now), moves: behind });
     $('#tiles').classList.toggle('past', !following);
     const time = visibleTime(cycle);
     const overview = twin.tab === 'overview';
@@ -1125,9 +1128,9 @@ function renderView() {
     $('#legendBand').hidden = !twin.tiles.some((tile) => tile.estimated);
     // What the band takes in, said where it is named: the inputs' uncertainty is on for every twin with an estimator unless turned off.
     $('#legendBand').title = twin.settings?.estimator?.inputUncertainty === false
-        ? 'The estimator\'s members, 10th to 90th percentile: the model\'s and the readings\' uncertainty. The inputs\' uncertainty is left out (the engineer\'s view turns it on).'
-        : 'The estimator\'s members, 10th to 90th percentile: the model\'s and the readings\' uncertainty, and, ahead of now, the inputs\' too, how far their forecasts have been off (on unless the engineer\'s view turns it off).';
-    $('#legendBand').lastChild.textContent = twin.settings?.estimator?.inputUncertainty === false ? 'Band (10–90%)' : 'Band (10–90%, with inputs)';
+        ? t('twin.room.bandTitleWithout')
+        : t('twin.room.bandTitleWith');
+    $('#legendBand').lastChild.textContent = twin.settings?.estimator?.inputUncertainty === false ? t('twin.room.legendBand') : t('twin.room.legendBandWithInputs');
     $('#legendTried').hidden = !twin.sandbox || !following;
     drawInferred(cycle);
     if (!overview) drawTimeBar(cycle, time);
@@ -1234,20 +1237,21 @@ function drawTimeBar(cycle, time) {
     $('#timeBarEnd').style.left = at(time.end);
     $('#timeBarStart span').textContent = dataTime(time.start);
     $('#timeBarEnd span').textContent = dataTime(cycle.now);
-    $('#timeBarStart').setAttribute('aria-valuetext', `from ${dataTime(time.start)}`);
-    $('#timeBarEnd').setAttribute('aria-valuetext', twin.view === null ? `now, ${dataTime(cycle.now)}` : `${dataTime(cycle.now)}, ${plural(twin.cycles.length - 1 - twin.view, 'move')} ago`);
+    $('#timeBarStart').setAttribute('aria-valuetext', t('twin.room.timeBarFrom', { time: dataTime(time.start) }));
+    $('#timeBarEnd').setAttribute('aria-valuetext', twin.view === null ? t('twin.room.timeBarNowAt', { time: dataTime(cycle.now) }) : t('twin.room.timeBarBack', { time: dataTime(cycle.now), moves: twin.cycles.length - 1 - twin.view }));
     // As the project window's results bar: the time looked at, what is shown and the record, and the badge.
     const behind = twin.cycles.length - 1 - twin.cycles.indexOf(cycle);
     $('#timeBarTime').textContent = dataClock(cycle.now);
     const before = scale.first - scale.whole.first;
-    const record = `record ${formatSpan(Math.max(0, latest.now - scale.whole.first))}`;
-    $('#timeBarExtent').textContent = `${formatSpan(Math.max(0, cycle.now - time.start))} shown · ${scale.zoomed ? `${formatSpan(before)} before` : record}`;
-    $('#timeBarExtent').title = scale.zoomed ? `The bar shows the last ${formatSpan(scale.present - scale.first)} of the ${record}: Everything shows it whole.` : '';
+    const record = formatSpan(Math.max(0, latest.now - scale.whole.first));
+    const shownSpan = formatSpan(Math.max(0, cycle.now - time.start));
+    $('#timeBarExtent').textContent = scale.zoomed ? t('twin.room.extentBefore', { shown: shownSpan, before: formatSpan(before) }) : t('twin.room.extentRecord', { shown: shownSpan, record });
+    $('#timeBarExtent').title = scale.zoomed ? t('twin.room.extentTitle', { span: formatSpan(scale.present - scale.first), record }) : '';
     $('#timeBarTrack').classList.toggle('before', scale.zoomed);
-    $('#timeBarMode b').textContent = twin.view === null ? 'Live' : 'Looking back';
-    $('#timeBarSaid').textContent = twin.view === null ? (twin.running ? 'Following now' : 'The latest move') : `${plural(behind, 'move')} ago`;
+    $('#timeBarMode b').textContent = twin.view === null ? t('twin.room.live') : t('twin.room.lookingBack');
+    $('#timeBarSaid').textContent = twin.view === null ? (twin.running ? t('twin.room.timeBarSaid') : t('twin.room.latestMove')) : t('twin.room.movesAgoShort', { moves: behind });
     $('#timeBarMode').classList.toggle('back', twin.view !== null);
-    $('#timeBarMode').title = twin.view === null ? '' : 'Click the forecast on the bar, or press End on it, to follow now again';
+    $('#timeBarMode').title = twin.view === null ? '' : t('twin.room.backTitle');
     const span = twin.layout.span ?? 'recent';
     for (const button of document.querySelectorAll('.timeBarLengths button')) button.setAttribute('aria-pressed', String(button.dataset.span === String(span)));
     drawMarks($('#timeBarMarks'), scale);
@@ -1359,16 +1363,16 @@ function driftsIn(cycle, names) {
     }
     return counts;
 }
-const countLabel = ({ lean, bad }) => [bad ? `${bad} past the warning` : '', lean ? `${lean} leaning` : ''].filter(Boolean).join(', ');
+const countLabel = ({ lean, bad }) => [bad ? t('twin.room.countPastWarning', { count: bad }) : '', lean ? t('twin.room.countLeaning', { count: lean }) : ''].filter(Boolean).join(', ');
 function renderTabs() {
     const tabs = twin.layout.tabs ?? null;
     $('#roomTabs').hidden = !tabs;
-    $('#arrangeTabs').textContent = tabs ? 'Arrange tabs…' : 'Arrange in tabs…';
+    $('#arrangeTabs').textContent = tabs ? t('twin.room.arrangeTabsAgain') : t('twin.room.arrangeTabs');
     if (!tabs) {
         $('#roomTabs').replaceChildren();
         return;
     }
-    const entries = [{ key: 'overview', name: 'Overview' }, ...tabs.map((tab) => ({ key: tab.name, name: tab.name }))];
+    const entries = [{ key: 'overview', name: t('twin.room.overviewTab') }, ...tabs.map((tab) => ({ key: tab.name, name: tab.name }))];
     $('#roomTabs').replaceChildren(...entries.map(({ key, name }) => {
         const button = element('button', { type: 'button', role: 'tab' }, element('span', { textContent: name }), element('span', { className: 'tabCount bad', hidden: true }), element('span', { className: 'tabCount lean', hidden: true }));
         button.dataset.tab = key;
@@ -1413,7 +1417,7 @@ function countTabs(cycle) {
             count.hidden = !counts[kind];
             count.textContent = String(counts[kind]);
         }
-        button.title = countLabel(counts) || (button.dataset.tab === 'overview' ? '' : 'Drop a strip here to move it to this tab, with Option held to show it here too');
+        button.title = countLabel(counts) || (button.dataset.tab === 'overview' ? '' : t('twin.room.dropOnTab'));
     }
 }
 // What is shown for the open tab: its strips and inputs, or the Overview's rows.
@@ -1447,7 +1451,7 @@ function showSignal(name) {
     const input = twin.inputs.find((candidate) => twin.run.nameOf(candidate.signal) === name);
     (tile?.element ?? input?.element)?.scrollIntoView({ block: 'nearest' });
 }
-const showAction = (tile) => (twin.layout.tabs ? [{ label: 'Show', run: () => showSignal(tile.name) }] : []);
+const showAction = (tile) => (twin.layout.tabs ? [{ label: t('twin.room.show'), run: () => showSignal(tile.name) }] : []);
 
 // The Overview: a row for each measured signal and each input, grouped by tab, what leans or is past the warning at the top, worst
 // first. The rows hold still while the pointer or the keyboard is among them.
@@ -1467,8 +1471,8 @@ function drawOverview(cycle) {
             element('strong', {}, swatch(tile.target), tile.target?.label ?? tile.name),
             element('span', { className: 'number', textContent: Number.isFinite(latest) ? `${shown(shownAs.at(latest))}${unit}` : '—' }),
             sparkline(everyFew(readings, 80).map(([, value]) => shownAs.at(value)), plotColors.measured),
-            element('small', { textContent: `jumps ${Number.isFinite(jump) ? brief(shownAs.by(jump)) : '—'} of ±${brief(shownAs.by(tile.tolerance))}${unit}` }),
-            element('span', { className: `state ${drift}`, textContent: drift === 'bad' ? 'past the warning' : drift === 'lean' ? `leaning ${trendOfSignal(cycle, tile.signal)?.direction ?? ''} the readings`.replace('  ', ' ') : 'in step' }));
+            element('small', { textContent: t('twin.room.overviewJumps', { jump: Number.isFinite(jump) ? brief(shownAs.by(jump)) : '—', within: `${brief(shownAs.by(tile.tolerance))}${unit}` }) }),
+            element('span', { className: `state ${drift}`, textContent: drift === 'bad' ? t('twin.room.pastWarning') : drift === 'lean' ? t('twin.room.leaning', { direction: trendOfSignal(cycle, tile.signal)?.direction ?? 'none' }) : t('twin.room.inStepShort') }));
         row.dataset.signal = tile.signal;
         if (tile.target) row.dataset.glow = `state:${tile.target.id}`;
         row.addEventListener('click', () => showSignal(tile.name));
@@ -1483,7 +1487,7 @@ function drawOverview(cycle) {
             element('strong', {}, swatch(input.target), input.target?.label?.replace(/^Shared · /, '') ?? name),
             element('span', { className: 'number', textContent: readings.length ? `${shown(shownAs.at(readings.at(-1)[1]))}${unit}` : '—' }),
             sparkline(everyFew(readings, 80).map(([, value]) => shownAs.at(value)), plotColors.input),
-            element('small', { textContent: 'input' }), element('span'));
+            element('small', { textContent: t('twin.room.inputKind') }), element('span'));
         row.dataset.signal = input.signal;
         if (input.target) row.dataset.glow = `parameter:${input.target.id}`;
         row.addEventListener('click', () => showSignal(name));
@@ -1495,16 +1499,16 @@ function drawOverview(cycle) {
     const group = (title, rows) => (rows.length ? element('section', {}, element('h4', { textContent: title }), ...rows) : null);
     const placed = new Set((twin.layout.tabs ?? []).flatMap((tab) => tab.items));
     const groups = [
-        group('Needs attention', attention.map(tileRow)),
+        group(t('twin.room.needsAttention'), attention.map(tileRow)),
         ...(twin.layout.tabs ?? []).map((tab) => group(tab.name, [
             ...twin.tiles.filter((tile) => tab.items.includes(tile.name) && !attention.includes(tile) && matches(tile.target?.label ?? tile.name)).map(tileRow),
             ...twin.inputs.filter((input) => tab.items.includes(twin.run.nameOf(input.signal)) && matches(input.target?.label ?? input.signal)).map(inputRow)
         ])),
-        group('In no tab', twin.tiles.filter((tile) => !placed.has(tile.name) && !attention.includes(tile) && matches(tile.target?.label ?? tile.name)).map(tileRow))
+        group(t('twin.room.inNoTab'), twin.tiles.filter((tile) => !placed.has(tile.name) && !attention.includes(tile) && matches(tile.target?.label ?? tile.name)).map(tileRow))
     ].filter(Boolean);
     const searchBox = twin.overviewSearchBox ??= (() => {
-        const box = element('input', { type: 'search', placeholder: 'Find a signal', className: 'overviewSearch' });
-        box.setAttribute('aria-label', 'Find a signal');
+        const box = element('input', { type: 'search', placeholder: t('twin.room.findSignal'), className: 'overviewSearch' });
+        box.setAttribute('aria-label', t('twin.room.findSignal'));
         box.addEventListener('input', () => {
             twin.overviewSearch = box.value;
             list.replaceChildren();
@@ -1512,7 +1516,7 @@ function drawOverview(cycle) {
         });
         return box;
     })();
-    list.replaceChildren(searchBox, ...(groups.length ? groups : [element('p', { className: 'empty', textContent: 'No signal matches.' })]));
+    list.replaceChildren(searchBox, ...(groups.length ? groups : [element('p', { className: 'empty', textContent: t('twin.room.noSignalMatches') })]));
 }
 
 // ---- Events ----------------------------------------------------------------------------------------------------------------------
@@ -1530,14 +1534,14 @@ function bandOf(tile, cycles) {
     const share = Math.round((outside / total) * 100);
     const word = share > 35 ? 'too narrow' : share < 8 ? 'too wide' : 'honest';
     const inputs = twin?.settings?.estimator?.inputUncertainty === false
-        ? 'The inputs\' uncertainty is left out of the band (the engineer\'s view turns it on), so this judges the model\'s and the readings\' uncertainty alone.'
-        : 'The band takes in the inputs\' uncertainty too, how far their forecasts have been off, so this judges all of it.';
-    const advice = word === 'too narrow' ? 'The twin is surer than it should be: give the readings more noise, or let the model drift more, in the engineer\'s view.'
-        : word === 'too wide' ? 'The twin is more cautious than it need be: less noise, or less drift, would tighten it.' : '';
+        ? t('twin.room.band.inputsLeftOut')
+        : t('twin.room.band.inputsIn');
+    const advice = word === 'too narrow' ? t('twin.room.band.adviceNarrow')
+        : word === 'too wide' ? t('twin.room.band.adviceWide') : '';
     return {
         word, share,
-        text: `band ${word} · ${share}% outside`,
-        title: `${outside} of ${total} times a reading fell outside the 10th to 90th percentile the twin had forecast for it; about 20% is honest. Each reading is judged against the band each earlier move drew for it ahead of that move's now, at whatever lead up to the horizon it was, the readings' noise included. ${inputs} ${advice}`.trim()
+        text: t('twin.room.band.text', { word: { 'too narrow': 'narrow', 'too wide': 'wide' }[word] ?? 'honest', share: share / 100 }),
+        title: `${t('twin.room.band.judged', { outside, total })} ${inputs} ${advice}`.trim()
     };
 }
 
@@ -1581,7 +1585,7 @@ const trendOfSignal = (cycle, signal) => cycle.trends?.[signal] ?? (cycle.trend?
 const driftOf = (trend) => (trend?.alarm ? 'bad' : trend?.direction && trend.direction !== 'none' ? 'lean' : 'good');
 
 function cycleEvents(cycle, stats) {
-    if (twin.cycles.length === 1) addEvent('good', 'The twin is live: its first move is made', '', cycle.now);
+    if (twin.cycles.length === 1) addEvent('good', t('twin.room.event.live'), '', cycle.now);
     // Each measured signal on its own: a bedroom drifting while the other rooms stay in step is said of the bedroom.
     const estimating = Object.values(cycle.corrections ?? {}).some((correction) => correction?.estimate);
     for (const tile of twin.tiles) {
@@ -1593,11 +1597,11 @@ function cycleEvents(cycle, stats) {
         const name = tile.target?.label ?? tile.signal;
         const shownAs = displayOf(tile.target?.unit);
         const unit = shownAs.unit ? ` ${shownAs.unit}` : '';
-        const jumps = `the model drifts from the readings by ${driftRate(twin, Math.abs(trend.ratePerHour ?? 0), shownAs, unit)}, judged over ${spanText(twin.settings.trendSpan ?? 3600)}`;
-        const advice = estimating ? '' : '. An engineer can refit on the latest window to find what changed, or estimate the signal and track the tunable parameters as it goes';
-        if (drift === 'bad') addEvent('bad', `${name} is drifting past the warning`, `${jumps}; it warns at ${driftRate(twin, twin.settings.alertAt * (tile.tolerance ?? 0), shownAs, unit)}${advice}`, cycle.now, showAction(tile));
-        else if (drift === 'lean') addEvent('lean', `${name} is leaning ${trend.direction} the readings`, jumps, cycle.now, showAction(tile));
-        else addEvent('good', `${name} is back in step with the readings`, '', cycle.now, showAction(tile));
+        const jumps = t('twin.room.event.driftsBy', { rate: driftRate(twin, Math.abs(trend.ratePerHour ?? 0), shownAs, unit), span: spanText(twin.settings.trendSpan ?? 3600) });
+        const advice = estimating ? '' : t('twin.room.event.refitAdvice');
+        if (drift === 'bad') addEvent('bad', t('twin.room.event.pastWarning', { name }), `${t('twin.room.event.warnsAt', { jumps, rate: driftRate(twin, twin.settings.alertAt * (tile.tolerance ?? 0), shownAs, unit) })}${advice}`, cycle.now, showAction(tile));
+        else if (drift === 'lean') addEvent('lean', t('twin.room.event.leaning', { name, direction: trend.direction }), jumps, cycle.now, showAction(tile));
+        else addEvent('good', t('twin.room.event.backInStep', { name }), '', cycle.now, showAction(tile));
     }
     // The model running away, said once a run, with the likeliest cause: a time step too long for it.
     const runaway = cycle.runaway?.[0];
@@ -1606,37 +1610,37 @@ function cycleEvents(cycle, stats) {
         const tile = twin.tiles.find((candidate) => candidate.signal === runaway.signal);
         const shownAs = displayOf(tile?.target?.unit);
         const unit = shownAs.unit ? ` ${shownAs.unit}` : '';
-        const value = Number.isFinite(runaway.value) ? `${Number(shownAs.at(runaway.value).toPrecision(3))}${unit}` : 'a value that is not a number';
+        const value = Number.isFinite(runaway.value) ? `${Number(shownAs.at(runaway.value).toPrecision(3))}${unit}` : t('twin.room.notANumber');
         const own = twin.outline.timeStep;
         const step = Number(twin.settings.timeStep);
-        addEvent('bad', `The model ran away: ${tile?.target?.label ?? tile?.name ?? runaway.signal} reached ${value}, against a reading of ${Number(shownAs.at(runaway.reading).toPrecision(3))}${unit}`,
+        addEvent('bad', t('twin.room.event.ranAway', { name: tile?.target?.label ?? tile?.name ?? runaway.signal, value, reading: `${Number(shownAs.at(runaway.reading).toPrecision(3))}${unit}` }),
             own && step > own * (1 + 1e-9)
-                ? `The twin steps every ${formatSpan(step)}, longer than the ${formatSpan(own)} the model's own runs take: a fast model can grow without end at a step too long for it. Shorten the time step under Engineer, Timing.`
-                : `A time step too long for the model (now ${formatSpan(step)}) is the usual cause: shorten it under Engineer, Timing.`, cycle.now);
+                ? t('twin.room.event.stepLonger', { step: formatSpan(step), own: formatSpan(own) })
+                : t('twin.room.event.stepTooLong', { step: formatSpan(step) }), cycle.now);
     }
     // An input reading the source changed after the twin had run on it (a logger's correction, a reading marked bad, one that came late).
     for (const correction of cycle.inputCorrections ?? []) {
-        const what = `${inputName(correction.signal)}'s reading at ${dataTime(correction.time)} changed after the twin had run on it`;
+        const what = t('twin.room.event.readingChanged', { input: inputName(correction.signal), time: dataTime(correction.time) });
         if (correction.applied === null && Number.isFinite(correction.late)) {
-            addEvent('lean', `${what}: ${formatSpan(correction.late)} late, later than it applies readings`, `Running the twin again from before it takes about ${correction.seconds < 1 ? 'a second' : formatSpan(Math.ceil(correction.seconds))}, with the next move. How late is applied: Engineer, Readings that come late.`, cycle.now,
-                [{ label: 'Apply it anyway', run: () => applyLate() }]);
-        } else if (correction.applied === null && /record/.test(correction.reason ?? '')) addEvent('lean', `${what}, and could not be applied: ${correction.reason}`, '', cycle.now);
-        else if (correction.applied === null) addEvent('lean', `${what}: it is used from here, but the estimate made before it is kept`, `The estimator's members are not run again over the past (${correction.reason}).`, cycle.now);
-        else if (correction.reason) addEvent('lean', `${what}: the twin was run again with it from ${dataTime(correction.from)}`, 'Before that, the twin had restarted (its first move, a refit or a model change), so it keeps what it ran on the reading as it was.', cycle.now);
-        else addEvent('info', `${what}: the twin ${correction.applied === 'rebuilt' ? `was run again with it from ${dataTime(correction.from)}` : 'uses the corrected reading from this move on'}`, 'The moves already made keep their record.', cycle.now);
+            addEvent('lean', t('twin.room.event.tooLate', { what, late: formatSpan(correction.late) }), t('twin.room.event.rerunTakes', { took: correction.seconds < 1 ? t('twin.room.event.aSecond') : formatSpan(Math.ceil(correction.seconds)) }), cycle.now,
+                [{ label: t('twin.room.event.applyAnyway'), run: () => applyLate() }]);
+        } else if (correction.applied === null && /record/.test(correction.reason ?? '')) addEvent('lean', t('twin.room.event.notApplied', { what, reason: correction.reason }), '', cycle.now);
+        else if (correction.applied === null) addEvent('lean', t('twin.room.event.usedFromHere', { what }), t('twin.room.event.membersNotRerun', { reason: correction.reason }), cycle.now);
+        else if (correction.reason) addEvent('lean', t('twin.room.event.rerunFrom', { what, time: dataTime(correction.from) }), t('twin.room.event.restartedBefore'), cycle.now);
+        else addEvent('info', correction.applied === 'rebuilt' ? t('twin.room.event.rerunFrom', { what, time: dataTime(correction.from) }) : t('twin.room.event.correctedFromHere', { what }), t('twin.room.event.movesKeepRecord'), cycle.now);
     }
     twin.drift = driftOf(cycle.trend);
-    if (stats.passedOver && !twin.stats.passedOver) addEvent('info', `The twin started at the latest readings, passing over ${plural(stats.passedOver, 'move')} of what the source already held`, '', cycle.now);
-    if (stats.skipped > twin.stats.skipped) addEvent('lean', `The twin fell behind the data, and skipped ${plural(stats.skipped - twin.stats.skipped, 'move')} to keep up`, 'a longer stride or a shorter window (Engineer, Timing) keeps up', cycle.now);
-    if (stats.recoveries > twin.stats.recoveries) addEvent('lean', 'The engine stopped, and was started again from the last move', '', cycle.now);
+    if (stats.passedOver && !twin.stats.passedOver) addEvent('info', t('twin.room.event.passedOver', { moves: stats.passedOver }), '', cycle.now);
+    if (stats.skipped > twin.stats.skipped) addEvent('lean', t('twin.room.event.skipped', { moves: stats.skipped - twin.stats.skipped }), t('twin.room.event.skippedAdvice'), cycle.now);
+    if (stats.recoveries > twin.stats.recoveries) addEvent('lean', t('twin.room.event.engineRestarted'), '', cycle.now);
     twin.stats = { skipped: stats.skipped ?? 0, recoveries: stats.recoveries ?? 0, passedOver: stats.passedOver ?? 0 };
 }
 
 async function applyLate() {
     try {
-        if (!await host.api.liveTwin.applyLate()) addEvent('info', 'There is nothing that came late left to apply');
+        if (!await host.api.liveTwin.applyLate()) addEvent('info', t('twin.room.event.nothingLate'));
     } catch (error) {
-        addEvent('lean', 'What came late was not applied', cleanError(error));
+        addEvent('lean', t('twin.room.event.lateNotApplied'), cleanError(error));
     }
 }
 
@@ -1719,10 +1723,10 @@ export function handleEvent(update) {
         // contradiction, so the exact figure is kept for the tooltip.
         const arriving = arrivingSpeed();
         const headroom = Number.isFinite(stats.realTimeFactor) && Number.isFinite(arriving) ? stats.realTimeFactor / arriving : Infinity;
-        const pace = headroom >= 10 ? 'keeping up easily' : headroom >= 1.5 ? 'keeping up' : 'only just keeping up';
+        const pace = headroom >= 10 ? t('twin.room.pace.easily') : headroom >= 1.5 ? t('twin.room.pace.keepingUp') : t('twin.room.pace.onlyJust');
         const behind = stats.lagSeconds > 2 * twin.settings.stride;
-        $('#healthTwin').textContent = `Live · ${plural(stats.cycles, 'move')} · ${behind ? `${Math.round(stats.lagSeconds / 60)} min behind the data` : pace}`;
-        $('#healthTwin').title = `The model runs ${Number.isFinite(stats.realTimeFactor) ? formatNumber(Math.round(stats.realTimeFactor)) : 'far more'} times faster than real time${Number.isFinite(arriving) ? `, and the data arrives at ${arriving}×` : ''}; a move takes ${(stats.cycleSeconds.median * 1000).toFixed(1)} ms.`;
+        $('#healthTwin').textContent = t('twin.room.health', { moves: stats.cycles, pace: behind ? t('twin.room.pace.behind', { minutes: Math.round(stats.lagSeconds / 60) }) : pace });
+        $('#healthTwin').title = t('twin.room.speedTitle', { factor: Number.isFinite(stats.realTimeFactor) ? formatNumber(Math.round(stats.realTimeFactor)) : t('twin.room.farMore'), arriving: Number.isFinite(arriving) ? t('twin.room.arrivingAt', { speed: arriving }) : '', ms: (stats.cycleSeconds.median * 1000).toFixed(1) });
         $('#healthTwin').className = `healthItem ${headroom >= 1.5 && !behind ? 'good' : 'lean'}`;
         const alarm = cycle.trend?.alarm;
         // In step, but an estimated signal's band too narrow: said with it, so the chip does not say all is well beside a strip that
@@ -1734,13 +1738,13 @@ export function handleEvent(update) {
         const held = twin.inputs.map((input) => ({ input, held: cycle.projections?.[input.signal]?.held })).filter((entry) => entry.held?.share >= heldShare);
         const heldName = (entry) => entry.input.target?.label.replace(/^Shared · /, '') ?? entry.input.signal;
         $('#healthDrift').className = `healthItem ${alarm ? 'bad' : leaningNow || narrow.length || held.length ? 'lean' : 'good'}`;
-        $('#healthDrift').textContent = alarm ? 'Drifting past the warning' : leaningNow ? 'Leaning'
-            : held.length ? `Forecast held at ${heldName(held[0])}'s limits${held.length > 1 ? ', and others' : ''}` : narrow.length ? 'In step · band too narrow' : 'In step';
+        $('#healthDrift').textContent = alarm ? t('twin.room.drift.pastWarning') : leaningNow ? t('twin.room.drift.leaning')
+            : held.length ? t('twin.room.drift.held', { name: heldName(held[0]), others: String(held.length > 1) }) : narrow.length ? t('twin.room.drift.narrow') : t('twin.room.drift.inStep');
         const worst = twin.tiles.find((tile) => tile.signal === cycle.trend?.signal);
-        $('#healthDrift').title = alarm || leaningNow ? `${worst?.target?.label ?? cycle.trend?.signal}${twin.tiles.filter((tile) => driftOf(trendOfSignal(cycle, tile.signal)) !== 'good').length > 1 ? ', and others' : ''}`
-            : held.length ? held.map((entry) => `${heldName(entry)} follows the model past now, but what it follows went past its limits (to ${Number(entry.held.furthest.toPrecision(4))}, against ${entry.held.limits.minimum} to ${entry.held.limits.maximum}) for ${Math.round(100 * entry.held.share)}% of the forecast: the forecast is not one to trust until the state it follows is a controller's output in its unit, or its limits are right.`).join(' ')
-            : narrow.length ? `The model keeps to the readings, but more of ${narrow.map((tile) => tile.target?.label ?? tile.signal).join(', ')}'s readings fall outside the twin's band than an honest band lets through: it is surer than it should be`
-            : 'Every measured signal is in step';
+        $('#healthDrift').title = alarm || leaningNow ? t('twin.room.drift.who', { name: worst?.target?.label ?? cycle.trend?.signal, others: String(twin.tiles.filter((tile) => driftOf(trendOfSignal(cycle, tile.signal)) !== 'good').length > 1) })
+            : held.length ? held.map((entry) => t('twin.room.drift.heldTitle', { name: heldName(entry), furthest: Number(entry.held.furthest.toPrecision(4)), minimum: entry.held.limits.minimum, maximum: entry.held.limits.maximum, share: Math.round(100 * entry.held.share) / 100 })).join(' ')
+            : narrow.length ? t('twin.room.drift.narrowTitle', { names: narrow.map((tile) => tile.target?.label ?? tile.signal).join(', ') })
+            : t('twin.room.drift.allInStep');
         cycleEvents(cycle, stats);
         // The moves that may be looked back at, kept current whether or not this move is drawn yet.
         $('#timeScrub').max = String(twin.cycles.length - 1);
@@ -1748,7 +1752,7 @@ export function handleEvent(update) {
             $('#timeScrub').value = String(twin.cycles.length - 1);
             scheduleView();
         } else {
-            $('#timeLabel').textContent = `${dataTime(twin.cycles[twin.view].now)} · ${plural(twin.cycles.length - 1 - twin.view, 'move')} ago`;
+            $('#timeLabel').textContent = t('twin.room.movesAgo', { time: dataTime(twin.cycles[twin.view].now), moves: twin.cycles.length - 1 - twin.view });
         }
         engineerCycle(twin, cycle);
         reportStatus();
@@ -1759,9 +1763,9 @@ export function handleEvent(update) {
         Object.assign(twin.run.live, { window, stride, horizon, trendSpan, timeStep, alertRate: alertAt > 0 ? alertAt * (twin.tiles[0]?.tolerance ?? 0) : 0 });
         $('#sandboxMinutes').value = String(Math.max(1, Math.round(horizon / 60)));
         twin.timingKnown = true;
-        if (!twin.cycles.length) $('#healthTwin').textContent = 'Starting the twin…';
+        if (!twin.cycles.length) $('#healthTwin').textContent = t('twin.room.starting');
         refreshWaits();
-        addEvent('info', 'The twin\'s timing follows the readings', `The readings come every ${formatSpan(spacing)}, so the twin uses ${timingText({ window, stride })}, a ${formatSpan(horizon)} forecast and a ${formatSpan(timeStep)} time step, and judges the drift over ${spanText(trendSpan)}. Change it under Engineer, Timing.`);
+        addEvent('info', t('twin.room.event.timingFollows'), t('twin.room.event.timingDetail', { spacing: formatSpan(spacing), timing: timingText({ window, stride }), horizon: formatSpan(horizon), step: formatSpan(timeStep), span: spanText(trendSpan) }));
         if (engineerOn()) showTiming(twin);
     } else if (update.type === 'note') {
         $('#roomStatus').textContent = update.message;
@@ -1775,18 +1779,18 @@ export function handleEvent(update) {
         // A twin that stopped on an error has said why (the end that follows it does not say it again over the reason).
         if (!twin.failed) {
             $('#healthTwin').className = 'healthItem';
-            $('#healthTwin').textContent = update.reason === 'played' ? `The whole log has been played: ${plural(twin.cycles.length, 'move')}` : `Stopped after ${plural(twin.cycles.length, 'move')}`;
-            addEvent('info', update.reason === 'played' ? 'The whole log has been played' : 'The twin was stopped', plural(twin.cycles.length, 'move'), twin.cycles.at(-1)?.now ?? null);
+            $('#healthTwin').textContent = update.reason === 'played' ? t('twin.room.playedMoves', { moves: twin.cycles.length }) : t('twin.room.stoppedAfter', { moves: twin.cycles.length });
+            addEvent('info', update.reason === 'played' ? t('twin.room.event.played') : t('twin.room.event.stopped'), t('twin.room.moveCount', { moves: twin.cycles.length }), twin.cycles.at(-1)?.now ?? null);
         }
         if (update.recordedTo) {
             const path = update.recordedTo;
-            $('#roomStatus').textContent = `What the source sent is recorded in ${path}.`;
-            addEvent('info', 'What the source sent is recorded, to replay later', path, null, [
-                { label: 'Replay this recording', run: () => host.replayRecording(path) },
-                { label: 'Show in folder', run: () => host.api.liveTwin.showRecording(path) }
+            $('#roomStatus').textContent = t('twin.room.recordedIn', { path });
+            addEvent('info', t('twin.room.event.recorded'), path, null, [
+                { label: t('twin.room.event.replay'), run: () => host.replayRecording(path) },
+                { label: t('twin.room.event.showInFolder'), run: () => host.api.liveTwin.showRecording(path) }
             ]);
         }
-        if (update.recordingLate) addEvent('lean', `${plural(update.recordingLate, 'reading')} came after later ones`, 'they reached the twin, but a log only goes forward, so the recording could not hold them');
+        if (update.recordingLate) addEvent('lean', t('twin.room.event.recordingLate', { count: update.recordingLate }), t('twin.room.event.recordingLateDetail'));
         closeSandbox();
         keepRecord();
         engineerCycle(twin, null);
@@ -1796,8 +1800,8 @@ export function handleEvent(update) {
         twin.running = false;
         twin.failed = update.message;
         $('#healthTwin').className = 'healthItem bad';
-        $('#healthTwin').textContent = `Stopped: ${update.message}`;
-        addEvent('bad', 'The twin stopped', update.message);
+        $('#healthTwin').textContent = t('twin.room.stoppedBecause', { message: update.message });
+        addEvent('bad', t('twin.room.event.twinStopped'), update.message);
         keepRecord();
         engineerCycle(twin, null);
         reportStatus();
@@ -1820,7 +1824,7 @@ function refreshBanner() {
     }
     $('#modelBanner').hidden = false;
     const engineer = engineerOn();
-    $('#modelBannerText').textContent = `The model has changed in the project window: ${twin.pending.change}.${engineer ? ' Applied, the twin starts again from its latest move with it.' : ' An engineer can apply it to the twin (Engineer).'}`;
+    $('#modelBannerText').textContent = t('twin.room.modelChanged', { change: twin.pending.change, engineer: String(engineer) });
     $('#modelApply').hidden = !engineer;
 }
 
@@ -1828,18 +1832,18 @@ async function applyModelChange() {
     if (!twin?.pending || !twin.running) return;
     const said = twin.pending.change;
     $('#modelApply').disabled = true;
-    $('#modelBannerText').textContent = 'Applying the change to the twin…';
+    $('#modelBannerText').textContent = t('twin.room.applyingChange');
     try {
         // The model goes from the project window to the engine's side, as it is now.
         const outcome = await host.api.liveTwin.applyModel();
         const takesEffect = Number.isFinite(outcome?.takesEffect) ? outcome.takesEffect : twin.cycles.at(-1).now;
         twin.outline = host.outline() ?? twin.outline;
         twin.pending = null;
-        addEvent('info', 'The model\'s change was applied to the twin', `${said}; the twin runs on with it from ${dataClock(takesEffect)} of data, its latest window run again with it${outcome.added.length ? `, ${plural(outcome.added.length, 'new state')} at ${outcome.added.length === 1 ? 'its' : 'their'} initial value${outcome.added.length === 1 ? '' : 's'}` : ''}`, takesEffect);
+        addEvent('info', t('twin.room.event.changeApplied'), t('twin.room.event.changeAppliedDetail', { said, time: dataClock(takesEffect), added: outcome.added.length ? t('twin.room.event.newStates', { count: outcome.added.length }) : '' }), takesEffect);
         engineerOpened(twin);
     } catch (error) {
-        addEvent('bad', 'The model\'s change was not applied', cleanError(error));
-        $('#modelBannerText').textContent = `The model's change could not be applied: ${cleanError(error)}`;
+        addEvent('bad', t('twin.room.event.changeNotApplied'), cleanError(error));
+        $('#modelBannerText').textContent = t('twin.room.changeFailed', { error: cleanError(error) });
         return;
     } finally {
         $('#modelApply').disabled = false;
@@ -1867,7 +1871,7 @@ async function openSandbox() {
             const field = element('input', { type: 'number', step: 'any', value: String(startInputs[input.signal] ?? '') });
             field.dataset.signal = input.signal;
             const name = input.target?.label.replace(/^Shared · /, '') ?? input.signal;
-            field.setAttribute('aria-label', `${name} from now`);
+            field.setAttribute('aria-label', t('twin.room.sandbox.fromNow', { name }));
             const label = element('label', { className: 'field inline' }, element('span', { textContent: `${name}${input.target?.unit ? ` (${input.target.unit})` : ''}` }), field);
             if (!input.target?.symbol) return label;
             // A control bound to the input's parameter (by its symbol) moves this field, and while the sandbox follows the controls,
@@ -1891,8 +1895,8 @@ async function openSandbox() {
         steering.setTargets(sandboxTargets);
         for (const [slot, key] of slots) steering.decorate(slot, key);
         refreshFollowOffer();
-        if (!twin.inputs.length) $('#sandboxInputs').replaceChildren(element('span', { className: 'hint', textContent: 'No input is mapped: run ahead to see the twin\'s own course.' }));
-        $('#sandboxStatus').textContent = `From ${dataClock(opened.time)} of data.`;
+        if (!twin.inputs.length) $('#sandboxInputs').replaceChildren(element('span', { className: 'hint', textContent: t('twin.room.sandbox.noInputs') }));
+        $('#sandboxStatus').textContent = t('twin.room.sandbox.from', { time: dataClock(opened.time) });
         // Following the controls starts at the pace the data arrives at, the fastest offered at or below it: real time for a motor steered
         // by hand, ten minutes a second for a log played at 600×.
         const paces = [...$('#sandboxPace').options].map((option) => Number(option.value));
@@ -1900,7 +1904,7 @@ async function openSandbox() {
         $('#sandboxBar').hidden = false;
         $('#trySomething').disabled = true;
     } catch (error) {
-        $('#roomStatus').textContent = `Could not try something: ${cleanError(error)}`;
+        $('#roomStatus').textContent = t('twin.room.sandbox.couldNotOpen', { error: cleanError(error) });
     }
 }
 
@@ -1909,7 +1913,7 @@ async function runSandbox() {
     if (!sandbox) return;
     $('#sandboxRun').disabled = true;
     $('#sandboxStatus').className = 'status';
-    $('#sandboxStatus').textContent = 'Running ahead…';
+    $('#sandboxStatus').textContent = t('twin.room.sandbox.running');
     try {
         for (const field of $$('#sandboxInputs input')) {
             const value = Number(field.value);
@@ -1918,11 +1922,11 @@ async function runSandbox() {
             await host.api.liveTwin.sandboxSetInput(field.dataset.signal, value);
         }
         const seconds = Number($('#sandboxMinutes').value) * 60;
-        if (!(seconds > 0)) throw new Error('Run ahead for a positive number of minutes.');
+        if (!(seconds > 0)) throw new Error(t('twin.room.sandbox.positiveMinutes'));
         const result = await host.api.liveTwin.sandboxRunFor(seconds);
         takeSandboxResult(sandbox, result);
         $('#sandboxStatus').className = 'status good';
-        $('#sandboxStatus').textContent = `Ran ahead to ${dataClock(result.time)}${result.tried.length ? ` with ${result.tried.map((step) => `${inputName(step.signal)} ${Number(Number(step.value).toPrecision(4))}${inputUnit(step.signal)}`).join(', ')}` : ' with nothing changed'}.`;
+        $('#sandboxStatus').textContent = result.tried.length ? t('twin.room.sandbox.ranWith', { time: dataClock(result.time), tried: result.tried.map((step) => `${inputName(step.signal)} ${Number(Number(step.value).toPrecision(4))}${inputUnit(step.signal)}`).join(', ') }) : t('twin.room.sandbox.ranUnchanged', { time: dataClock(result.time) });
         renderView();
     } catch (error) {
         $('#sandboxStatus').className = 'status warning';
@@ -1996,7 +2000,7 @@ async function followControls() {
     }
     sandbox.following = following;
     $('#sandboxFollow').setAttribute('aria-pressed', 'true');
-    $('#sandboxFollow').textContent = 'Pause';
+    $('#sandboxFollow').textContent = t('twin.room.sandbox.pause');
     $('#sandboxRun').disabled = true;
     const step = Number(twin.settings.timeStep) > 0 ? Number(twin.settings.timeStep) : 60;
     let drawnAt = 0;
@@ -2019,7 +2023,7 @@ async function followControls() {
                     if (performance.now() - drawnAt > 250) {
                         drawnAt = performance.now();
                         $('#sandboxStatus').className = 'status good';
-                        $('#sandboxStatus').textContent = `Following the controls: ${dataClock(result.time)}${result.tried.length ? `, ${result.tried.length} ${result.tried.length === 1 ? 'change' : 'changes'} tried` : ''}. Pause, then Run ahead for a set time.`;
+                        $('#sandboxStatus').textContent = t('twin.room.sandbox.following', { time: dataClock(result.time), count: result.tried.length });
                         renderView();
                     }
                 }
@@ -2035,7 +2039,7 @@ async function followControls() {
         if (sandbox.following === following) sandbox.following = null;
         if (twin?.sandbox === sandbox) {
             $('#sandboxFollow').setAttribute('aria-pressed', 'false');
-            $('#sandboxFollow').textContent = 'Follow the controls';
+            $('#sandboxFollow').textContent = t('twin.room.sandboxFollow');
             $('#sandboxRun').disabled = false;
             renderView();
         }
@@ -2071,9 +2075,9 @@ export async function closeSandbox() {
                 settings: { window: twin.settings.window, stride: twin.settings.stride, horizon: twin.settings.horizon }, tried,
                 inputs: Object.fromEntries(twin.inputs.map((input) => [input.signal, { name: input.target?.label.replace(/^Shared · /, '') ?? input.signal, unit: input.target?.unit ?? '' }]))
             });
-            if (kept?.kept) addEvent('info', `What was tried is kept as a draft scenario, "${kept.name}"`, kept.dropped ? `the oldest, "${kept.dropped}", made room for it` : 'with the project', sandbox.startedAt);
+            if (kept?.kept) addEvent('info', t('twin.room.event.scenarioKept', { name: kept.name }), kept.dropped ? t('twin.room.event.scenarioDropped', { name: kept.dropped }) : t('twin.room.event.withProject'), sandbox.startedAt);
         } catch (error) {
-            addEvent('lean', 'What was tried could not be kept', cleanError(error));
+            addEvent('lean', t('twin.room.event.scenarioNotKept'), cleanError(error));
         }
         refreshScenarios();
     }
@@ -2091,15 +2095,15 @@ async function refreshScenarios() {
     if (!twin) return;
     twin.scenarios = scenarios;
     $('#scenariosToggle').hidden = !scenarios.length;
-    $('#scenariosToggle').textContent = `Scenarios (${scenarios.length})`;
+    $('#scenariosToggle').textContent = t('twin.room.scenarios', { count: scenarios.length });
     $('#scenarioList').replaceChildren(...scenarios.map((scenario) => {
         const name = element('input', { value: scenario.name });
-        name.setAttribute('aria-label', 'Scenario name');
+        name.setAttribute('aria-label', t('twin.room.scenarioName'));
         name.addEventListener('change', () => host.askProject('renameScenario', { id: scenario.id, name: name.value }).then(refreshScenarios));
-        const remove = element('button', { type: 'button', textContent: 'Delete', className: 'small' });
+        const remove = element('button', { type: 'button', textContent: t('common.delete'), className: 'small' });
         remove.addEventListener('click', () => host.askProject('deleteScenario', { id: scenario.id }).then(refreshScenarios));
         const row = element('div', { className: 'scenarioRow' }, name, remove,
-            element('small', { textContent: `From ${dataTime(scenario.startedAt).replace(/^at /, '')}${scenario.logFileName ? ` of ${scenario.logFileName}` : ''}, run ahead ${dataClock(scenario.ranFor)}${scenario.modelChanged ? '. The model has changed since.' : '.'}` }));
+            element('small', { textContent: t(scenario.logFileName ? 'twin.room.scenarioFromLog' : 'twin.room.scenarioFrom', { from: dataClock(scenario.startedAt), log: scenario.logFileName, ran: dataClock(scenario.ranFor), changed: String(Boolean(scenario.modelChanged)) }) }));
         row.dataset.scenarioId = scenario.id;
         return row;
     }));

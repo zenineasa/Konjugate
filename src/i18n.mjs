@@ -77,7 +77,8 @@ export async function useLanguage(code, { unreviewed = false } = {}) {
 }
 
 // The words of a page's HTML in the current language: an element with data-i18n naming a key gets the message as its text (its
-// one run of text, when it also holds elements such as an icon), and data-i18n-attr (title:key;aria-label:key) sets those
+// one run of text, when it also holds elements such as an icon, or its words around them when the message places them
+// with <0>…</0>), and data-i18n-attr (title:key;aria-label:key) sets those
 // attributes. The HTML keeps its English, so a key with no message changes nothing. `root` is a document or an element.
 export function translateTree(root) {
     for (const element of root.querySelectorAll('[data-i18n]')) setOwnText(element, t(element.getAttribute('data-i18n')));
@@ -89,9 +90,31 @@ export function translateTree(root) {
     }
 }
 
+// A message for an element that holds others may place them: <0>…</0> is its first child element, <1>…</1> its second,
+// each given the words between the tags as its text (never read as HTML), so a sentence with a <strong> or <code> inside
+// keeps its own word order in every language. A child the message does not place is left out.
+const placedChild = /<(\d+)>([\s\S]*?)<\/\1>/g;
+
 function setOwnText(element, text) {
     if (!element.children.length) {
         element.textContent = text;
+        return;
+    }
+    if (/<\d+>/.test(text)) {
+        const children = [...element.children];
+        const nodes = [];
+        let end = 0;
+        for (const match of text.matchAll(placedChild)) {
+            if (match.index > end) nodes.push(text.slice(end, match.index));
+            const child = children[Number(match[1])];
+            if (child) {
+                child.textContent = match[2];
+                nodes.push(child);
+            }
+            end = match.index + match[0].length;
+        }
+        if (end < text.length) nodes.push(text.slice(end));
+        element.replaceChildren(...nodes);
         return;
     }
     const run = [...element.childNodes].find((node) => node.nodeType === 3 && node.data.trim());

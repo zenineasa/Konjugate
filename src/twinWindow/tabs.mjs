@@ -5,6 +5,7 @@
 // the Overview).
 
 import { $ } from './common.mjs';
+import { t } from '../i18n.mjs';
 import { enhanceSelect } from './picker.mjs';
 
 const element = (tag, properties = {}, ...children) => {
@@ -19,13 +20,13 @@ const element = (tag, properties = {}, ...children) => {
 // of hundreds of signals is not a box for each in each tab.
 export function arrangeTabs({ signals, tabs }) {
     const dialog = $('#arrangeDialog');
-    let arranged = structuredClone(tabs ?? [{ name: 'Signals', items: signals.map((signal) => signal.name) }]);
+    let arranged = structuredClone(tabs ?? [{ name: t('twin.tabs.signals'), items: signals.map((signal) => signal.name) }]);
     const render = () => {
         $('#arrangeTabsList').replaceChildren(...arranged.map((tab, index) => {
             const name = element('input', { type: 'text', value: tab.name, maxLength: 60, className: 'arrangeName' });
-            name.setAttribute('aria-label', `Name of tab ${index + 1}`);
+            name.setAttribute('aria-label', t('twin.tabs.nameLabel', { number: index + 1 }));
             name.addEventListener('input', () => { tab.name = name.value; });
-            const remove = element('button', { type: 'button', textContent: 'Remove the tab', className: 'small', disabled: arranged.length === 1 });
+            const remove = element('button', { type: 'button', textContent: t('twin.tabs.remove'), className: 'small', disabled: arranged.length === 1 });
             remove.addEventListener('click', () => {
                 arranged.splice(index, 1);
                 render();
@@ -33,19 +34,19 @@ export function arrangeTabs({ signals, tabs }) {
             const byName = new Map(signals.map((signal) => [signal.name, signal]));
             const held = tab.items.filter((item) => byName.has(item)).map((item) => {
                 const signal = byName.get(item);
-                const off = element('button', { type: 'button', className: 'small arrangeRemove', textContent: '×', title: `Take ${signal.label} off this tab` });
-                off.setAttribute('aria-label', `Take ${signal.label} off ${tab.name || 'this tab'}`);
+                const off = element('button', { type: 'button', className: 'small arrangeRemove', textContent: '×', title: t('twin.tabs.takeOff', { name: signal.label }) });
+                off.setAttribute('aria-label', tab.name ? t('twin.tabs.takeOffNamed', { name: signal.label, tab: tab.name }) : t('twin.tabs.takeOff', { name: signal.label }));
                 off.addEventListener('click', () => {
                     tab.items = tab.items.filter((other) => other !== item);
                     render();
                 });
-                const row = element('div', { className: `arrangeItem${signal.kind === 'input' ? ' arrangeInput' : ''}` }, element('span', { textContent: signal.label }), signal.kind === 'input' ? element('small', { textContent: 'input' }) : null, off);
+                const row = element('div', { className: `arrangeItem${signal.kind === 'input' ? ' arrangeInput' : ''}` }, element('span', { textContent: signal.label }), signal.kind === 'input' ? element('small', { textContent: t('twin.tabs.input') }) : null, off);
                 row.dataset.signal = signal.name;
                 return row;
             });
             // Added from the picker: what is not in this tab yet, grouped where it is in the model.
             const add = element('select', { className: 'arrangeAddSignal' });
-            add.setAttribute('aria-label', `Add a signal to ${tab.name || 'this tab'}`);
+            add.setAttribute('aria-label', tab.name ? t('twin.tabs.addToNamed', { tab: tab.name }) : t('twin.tabs.addTo'));
             const missing = signals.filter((signal) => !tab.items.includes(signal.name));
             add.append(new Option('', ''), ...missing.map((signal) => new Option(signal.label, signal.name)));
             add.value = '';
@@ -57,15 +58,15 @@ export function arrangeTabs({ signals, tabs }) {
                 // Ready for the next one.
                 $(`[data-tab="${index}"] .pickerButton`, $('#arrangeTabsList'))?.focus();
             });
-            const list = element('div', { className: 'arrangeItems' }, ...(held.length ? held : [element('p', { className: 'hint', textContent: 'Nothing in this tab yet.' })]));
+            const list = element('div', { className: 'arrangeItems' }, ...(held.length ? held : [element('p', { className: 'hint', textContent: t('twin.tabs.empty') })]));
             const card = element('section', { className: 'arrangeTab' }, element('header', {}, name, remove), list, add);
             card.dataset.tab = String(index);
             enhanceSelect(add, {
-                placeholder: missing.length ? 'Add a signal…' : 'Every signal is in this tab',
-                searchLabel: 'Find a signal by its name, node or unit',
+                placeholder: missing.length ? t('twin.tabs.addSignal') : t('twin.tabs.allIn'),
+                searchLabel: t('twin.tabs.findSignal'),
                 describe: (option) => {
                     const signal = byName.get(option.value);
-                    return { group: signal?.kind === 'input' ? 'Inputs' : signal?.group ?? '', words: `${signal?.name ?? ''} ${signal?.group ?? ''}` };
+                    return { group: signal?.kind === 'input' ? t('twin.tabs.inputs') : signal?.group ?? '', words: `${signal?.name ?? ''} ${signal?.group ?? ''}` };
                 }
             });
             return card;
@@ -75,12 +76,12 @@ export function arrangeTabs({ signals, tabs }) {
     const say = () => {
         const placed = new Set(arranged.flatMap((tab) => tab.items));
         const loose = signals.filter((signal) => signal.kind === 'measured' && !placed.has(signal.name)).length;
-        $('#arrangeStatus').textContent = loose ? `${loose} measured signal${loose === 1 ? ' is' : 's are'} in no tab: still judged, and in the Overview.` : '';
+        $('#arrangeStatus').textContent = loose ? t('twin.tabs.loose', { count: loose }) : '';
     };
     $('#arrangeAdd').onclick = () => {
         let number = arranged.length + 1;
-        while (arranged.some((tab) => tab.name === `Tab ${number}`)) number += 1;
-        arranged.push({ name: `Tab ${number}`, items: [] });
+        while (arranged.some((tab) => tab.name === t('twin.tabs.tabN', { number }))) number += 1;
+        arranged.push({ name: t('twin.tabs.tabN', { number }), items: [] });
         render();
     };
     render();
@@ -100,7 +101,7 @@ export function arrangeTabs({ signals, tabs }) {
         dialog.querySelector('form').onsubmit = (event) => {
             if (event.submitter?.value !== 'done') answer(undefined);
             else {
-                const named = arranged.map((tab) => ({ name: tab.name.trim() || 'Untitled', items: tab.items }));
+                const named = arranged.map((tab) => ({ name: tab.name.trim() || t('twin.tabs.untitled'), items: tab.items }));
                 answer(named.length ? named : null);
             }
         };

@@ -8,9 +8,10 @@
 import { enhanceSelect } from './picker.mjs';
 import { $, $$, cleanError, dataClock, element, formatSpan, rateUnit, shown, spanText } from './common.mjs';
 import { withOutlineValues } from '../twinOutline.mjs';
-import { addEvent, currentTwin, notYet, onTabShown } from './room.mjs';
+import { addEvent, currentTwin, notYet, onTabShown, whyNotYet } from './room.mjs';
 import { followableStatesIn, forecastChoices, forecastLabels, parsePlan, planText, scoreSentence } from '../inputForecast.mjs';
 import { timingProblem } from '../twinSetup.mjs';
+import { t } from '../i18n.mjs';
 
 let host = null;
 let on = false;
@@ -54,8 +55,8 @@ export function engineerTabChanged() {
     for (const button of $$('.engineerAll')) {
         button.hidden = !narrowed;
         button.setAttribute('aria-pressed', String(showAll));
-        button.textContent = showAll ? 'This tab' : 'All';
-        button.title = showAll ? 'Only the signals in the tab open' : 'Every signal, not only those in the tab open';
+        button.textContent = showAll ? t('twin.engineer.thisTab') : t('twin.room.all');
+        button.title = showAll ? t('twin.engineer.thisTabTitle') : t('twin.engineer.allTitle');
     }
     const narrow = (rows, field) => {
         for (const row of rows) row.hidden = narrowed && !showAll && !onTabShown(row.querySelector(`[${field}]`)?.getAttribute(field));
@@ -114,7 +115,7 @@ export function engineerWaits() {
     if (!on) return;
     const why = notYet();
     $('#refitRun').disabled = Boolean(why) || Boolean(refit?.running);
-    $('#refitRun').title = why ?? (refit?.running ? 'A refit is running' : 'Fit the tunable values to the latest window');
+    $('#refitRun').title = why ?? (refit?.running ? t('twin.engineer.refitRunning') : t('twin.engineer.refitTitle'));
     // (A refit that is running says so in its own status.)
     $('#refitWhy').hidden = !why;
     $('#refitWhy').textContent = why ?? '';
@@ -124,11 +125,12 @@ export function engineerWaits() {
         field.setAttribute('aria-describedby', 'tunableWhy');
     }
     $('#tunableWhy').hidden = !why || !fields.length;
-    $('#tunableWhy').textContent = why ? `Set here ${why.startsWith('Available') ? `once the first move is made · ${why.split(' · ')[1]}` : `only while the twin runs: ${why.replace(/^Not available: /, '')}`}` : '';
+    const wait = whyNotYet();
+    $('#tunableWhy').textContent = !wait ? '' : wait.firstMove ? t('twin.engineer.setOnceFirstMove', { when: wait.when }) : t('twin.engineer.setWhileRunning', { reason: wait.reason });
     // Nothing to start again with until a setting here is changed (one it cannot run with says so instead).
     if (!dirty) {
         $('#restartNote').className = 'status';
-        $('#restartNote').textContent = 'Change a setting above, then start the twin again with it here.';
+        $('#restartNote').textContent = t('twin.engineer.restartNote');
     }
 }
 
@@ -141,10 +143,10 @@ function refreshButtons(twin) {
         const parameters = refit.plan.tunable.some((entry) => entry.kind === 'parameter');
         $('#refitApply').hidden = !twin.running;
         $('#refitKeep').hidden = !parameters;
-        $('#refitKeep').textContent = twin.running ? 'Apply, and keep in the model' : 'Keep in the model';
+        $('#refitKeep').textContent = twin.running ? t('twin.room.refitKeep') : t('twin.engineer.keepInModel');
         if (!twin.running) {
             $('#refitStatus').className = 'status warning';
-            $('#refitStatus').textContent = `The twin has stopped, so it cannot run on with these values${parameters ? '; they can still be kept in the model, for its next run' : ''}.`;
+            $('#refitStatus').textContent = t('twin.engineer.stoppedValues', { parameters: String(parameters) });
         }
     }
 }
@@ -154,7 +156,7 @@ function refreshButtons(twin) {
 // average or a trend is read over, empty for the window; how long a trend takes to level off, empty for the forecast's length; the
 // period a day is repeated at, empty for a day). Taken when the twin starts again.
 const spanFields = { span: ['mean', 'trend', 'trend2', 'automatic'], damping: ['trend', 'trend2'], period: ['day'] };
-const spanPlaceholders = { span: 'over: the window', damping: 'levels off: forecast', period: 'period: a day' };
+const spanPlaceholders = () => ({ span: t('twin.engineer.forecast.spanPlaceholder'), damping: t('twin.engineer.forecast.dampingPlaceholder'), period: t('twin.engineer.forecast.periodPlaceholder') });
 
 // An input's values as the room reads them: temperatures in °C unless it is set to kelvin, as the model keeps them.
 function inputScale(twin, unit) {
@@ -169,7 +171,7 @@ function renderInputForecasts(twin) {
     const live = twin.run.live;
     const factor = Number($('#timingUnit').dataset.factor) || 60;
     if (!twin.inputs.length) {
-        $('#inputForecastRows').replaceChildren(element('p', { className: 'hint', textContent: 'No input is mapped.' }));
+        $('#inputForecastRows').replaceChildren(element('p', { className: 'hint', textContent: t('twin.engineer.forecast.noInputs') }));
         return;
     }
     $('#inputForecastRows').replaceChildren(...twin.inputs.map((input) => {
@@ -178,15 +180,15 @@ function renderInputForecasts(twin) {
         const setting = live.inputs?.[name] ?? { forecast: 'hold' };
         const choice = element('select', { className: 'forecastChoice' });
         choice.dataset.input = name;
-        choice.setAttribute('aria-label', `What the forecast assumes of ${label}`);
+        choice.setAttribute('aria-label', t('twin.engineer.forecast.choiceLabel', { label }));
         choice.append(...forecastChoices.map((value) => new Option(forecastLabels[value], value)));
         choice.value = setting.forecast;
         const fields = Object.keys(spanFields).map((key) => {
-            const field = element('input', { type: 'number', min: '0', step: 'any', className: 'forecastSpan', placeholder: spanPlaceholders[key], value: setting[key] ? String(Number((setting[key] / factor).toPrecision(12))) : '' });
+            const field = element('input', { type: 'number', min: '0', step: 'any', className: 'forecastSpan', placeholder: spanPlaceholders()[key], value: setting[key] ? String(Number((setting[key] / factor).toPrecision(12))) : '' });
             field.dataset.input = name;
             field.dataset.key = key;
-            field.title = { span: 'How far back an average or a trend is read', damping: 'How long the trend keeps its pace before it levels off', period: 'How long ago the input is repeated from' }[key];
-            field.setAttribute('aria-label', `${field.title}, for ${label}`);
+            field.title = t(`twin.engineer.forecast.${key}Title`);
+            field.setAttribute('aria-label', t('twin.engineer.forecast.forInput', { what: field.title, label }));
             field.addEventListener('change', () => markDirty());
             return field;
         });
@@ -194,7 +196,7 @@ function renderInputForecasts(twin) {
         // time zone (the computer's, for a new plan).
         const scale = inputScale(twin, input.target?.unit);
         const repeat = element('select', { className: 'forecastRepeat' });
-        repeat.append(new Option('Daily', 'daily'), new Option('Weekly', 'weekly'));
+        repeat.append(new Option(t('twin.engineer.forecast.daily'), 'daily'), new Option(t('twin.engineer.forecast.weekly'), 'weekly'));
         repeat.value = setting.plan?.repeat ?? 'daily';
         // As tall as its lines and one more, five at least, so the line being typed is in sight.
         const planRows = (text) => Math.max(5, String(text).split('\n').length + 1);
@@ -203,10 +205,10 @@ function renderInputForecasts(twin) {
             value: setting.plan ? planText(setting.plan, scale.shown) : ''
         });
         programme.addEventListener('input', () => { programme.rows = planRows(programme.value); });
-        programme.title = `One time and value to a line${scale.unit ? `, in ${scale.unit}` : ''}; weekly, the day first (Mon 06:30 21). Each value holds until the next.`;
-        const zone = element('input', { type: 'text', className: 'forecastZone', value: setting.plan?.timeZone ?? ownTimeZone(), title: 'The time zone the plan\'s times are in' });
+        programme.title = scale.unit ? t('twin.engineer.forecast.planTitleUnit', { unit: scale.unit }) : t('twin.engineer.forecast.planTitle');
+        const zone = element('input', { type: 'text', className: 'forecastZone', value: setting.plan?.timeZone ?? ownTimeZone(), title: t('twin.engineer.forecast.zoneTitle') });
         zone.id = `forecastZone-${name.replace(/[^A-Za-z0-9_-]+/g, '-')}`;
-        const zoneLabel = element('label', { className: 'forecastZoneLabel', textContent: 'Time zone', htmlFor: zone.id });
+        const zoneLabel = element('label', { className: 'forecastZoneLabel', textContent: t('twin.engineer.forecast.zone'), htmlFor: zone.id });
         // From the model: the state it follows past now (a controller's output). Those in the input's unit, then those whose unit could
         // not be checked (a controller's output with no unit stated, or any state when the input itself has none), each said so; never
         // one a signal measures, one an input sets, one in another unit, nor one with no unit that is no controller's output
@@ -225,8 +227,8 @@ function renderInputForecasts(twin) {
         };
         const unit = input.target?.unit;
         follow.append(...(unit
-            ? [...group(`In ${unit}`, fitting.filter((candidate) => candidate.stated)), ...group(`Controllers, unit not stated: not checked against ${unit}`, fitting.filter((candidate) => !candidate.stated))]
-            : group(`Unit not checked: ${label} has no unit`, fitting)));
+            ? [...group(t('twin.engineer.forecast.inUnit', { unit }), fitting.filter((candidate) => candidate.stated)), ...group(t('twin.engineer.forecast.unstated', { unit }), fitting.filter((candidate) => !candidate.stated))]
+            : group(t('twin.engineer.forecast.unchecked', { label }), fitting)));
         // Said under the list while a state whose unit could not be checked is chosen, so the person checks it themselves.
         const followNote = element('small', { className: 'forecastFollowNote' });
         followNote.dataset.input = name;
@@ -235,8 +237,8 @@ function renderInputForecasts(twin) {
             const unchecked = choice.value === 'model' && chosen && !chosen.why && !chosen.stated;
             followNote.hidden = !unchecked;
             followNote.textContent = !unchecked ? ''
-                : unit ? `${chosen.label} has no unit stated, so it was not checked against ${label}'s ${unit}: make sure it is the controller's output in ${unit}. The forecast takes its value as ${label}, within ${label}'s limits.`
-                : `${label} has no unit, so ${chosen.label}${chosen.unit ? ` (in ${chosen.unit})` : ''} was not checked against it: make sure it is the controller's output that drives ${label}.`;
+                : unit ? t('twin.engineer.forecast.noteUnstated', { state: chosen.label, label, unit })
+                : t('twin.engineer.forecast.noteNoUnit', { state: chosen.unit ? `${chosen.label} (${chosen.unit})` : chosen.label, label });
         };
         const kept = setting.state ? states.find((candidate) => candidate.id === setting.state) : null;
         if (kept?.why) {
@@ -249,20 +251,20 @@ function renderInputForecasts(twin) {
         if (kept) follow.value = String(kept.id);
         // Kept with the setup while another choice is in use, once chosen, so going back to it finds it as it was.
         follow.dataset.chosen = setting.state ? '1' : '';
-        follow.title = 'The state of the model the input follows past now, from its last reading: a controller\'s output, in the input\'s unit';
+        follow.title = t('twin.engineer.forecast.followTitle');
         if (!fitting.length) {
             const model = [...choice.options].find((option) => option.value === 'model');
             model.disabled = true;
-            model.textContent = `${forecastLabels.model} (nothing in the model can drive it)`;
-            model.title = `No state of the model is in ${unit || 'the input\'s unit'}, or a controller's output whose unit is not stated, without a signal measuring it or an input setting it: the model has no controller for ${label}.`;
+            model.textContent = t('twin.engineer.forecast.modelNone', { choice: forecastLabels.model });
+            model.title = unit ? t('twin.engineer.forecast.modelNoneTitle', { unit, label }) : t('twin.engineer.forecast.modelNoneTitleNoUnit', { label });
         }
         follow.addEventListener('change', () => {
             follow.dataset.chosen = '1';
             showFollowNote();
         });
-        for (const [element_, label_] of [[repeat, 'How the plan repeats'], [programme, 'The plan'], [zone, 'The plan\'s time zone'], [follow, 'The state it follows']]) {
+        for (const [element_, label_] of [[repeat, t('twin.engineer.forecast.repeatLabel')], [programme, t('twin.engineer.forecast.planLabel')], [zone, t('twin.engineer.forecast.zoneLabel')], [follow, t('twin.engineer.forecast.stateLabel')]]) {
             element_.dataset.input = name;
-            element_.setAttribute('aria-label', `${label_}, for ${label}`);
+            element_.setAttribute('aria-label', t('twin.engineer.forecast.forInput', { what: label_, label }));
             element_.addEventListener('change', () => markDirty());
         }
         const showFields = () => {
@@ -281,7 +283,7 @@ function renderInputForecasts(twin) {
         score.dataset.input = input.signal;
         const made = element('div', { className: 'forecastRow' }, element('span', { textContent: label }), choice, ...fields, repeat, zoneLabel, zone, programme, follow, followNote, score);
         // The state it follows, from the picker (picker.mjs): grouped as the list is, searched, one it may not follow shown with why.
-        enhanceSelect(follow, { placeholder: 'Choose a state…', searchLabel: 'Find a state' });
+        enhanceSelect(follow, { placeholder: t('twin.engineer.forecast.chooseState'), searchLabel: t('twin.setup.followSearch') });
         return made;
     }));
     showInputScores(twin, twin.cycles.at(-1));
@@ -297,9 +299,9 @@ function showInputScores(twin, cycle) {
         const scored = cycle?.inputScores?.[score.dataset.input];
         const projection = cycle?.projections?.[score.dataset.input];
         const parts = [];
-        if (projection && projection.choice !== 'hold') parts.push(`Now: ${forecastLabels[projection.using].toLowerCase()}${projection.reason ? ` (${projection.reason})` : ''}.`);
+        if (projection && projection.choice !== 'hold') parts.push(projection.reason ? t('twin.engineer.forecast.nowBecause', { assumed: forecastLabels[projection.using].toLowerCase(), reason: projection.reason }) : t('twin.engineer.forecast.now', { assumed: forecastLabels[projection.using].toLowerCase() }));
         if (scored?.projections) parts.push(scoreSentence(scored, (value) => `${shown(Number(value.toPrecision(3)))}${unit}`));
-        else parts.push('Scored once a forecast\'s horizon has passed.');
+        else parts.push(t('twin.engineer.forecast.notScored'));
         score.textContent = parts.join(' ');
     }
 }
@@ -339,16 +341,16 @@ function inputsFromForm(twin, factor) {
             try {
                 timeZone = new Intl.DateTimeFormat('en-US', { timeZone }).resolvedOptions().timeZone;
             } catch {
-                problem ??= `${label}'s plan: "${timeZone}" is not a time zone (Europe/Paris, UTC).`;
+                problem ??= t('twin.engineer.forecast.badZone', { label, zone: timeZone });
             }
-            if (parsed.error) problem ??= `${label}'s plan: ${parsed.error}`;
+            if (parsed.error) problem ??= t('twin.engineer.forecast.planProblem', { label, problem: parsed.error });
             else setting.plan = { repeat, timeZone, points: parsed.points.map((point) => ({ ...point, value: scale.kept(point.value) })) };
         }
         if (choice.value === 'model') {
             const state = Number(follow.value);
             const refused = follow.selectedOptions[0]?.dataset.why;
-            if (refused) problem ??= `${label} cannot follow ${follow.selectedOptions[0].dataset.label}: ${refused}. Choose a controller's output in its unit.`;
-            else if (!(state > 0)) problem ??= follow.options.length ? `${label}: choose the state of the model it follows.` : `Nothing in the model can drive ${label}: no state in its unit that no signal measures and no input sets.`;
+            if (refused) problem ??= t('twin.engineer.forecast.cannotFollow', { label, state: follow.selectedOptions[0].dataset.label, why: refused });
+            else if (!(state > 0)) problem ??= follow.options.length ? t('twin.engineer.forecast.chooseFollowed', { label }) : t('twin.engineer.forecast.nothingDrives', { label });
             else setting.state = state;
         }
         if (choice.value === 'hold' && !setting.plan && !setting.state) continue;
@@ -385,7 +387,7 @@ function timingNote(twin, live) {
     const own = twin.outline.timeStep;
     const longer = own && live.timeStep > own * (1 + 1e-9);
     $('#timingNote').className = longer ? 'status warning' : 'status';
-    $('#timingNote').textContent = longer ? `The model's own runs step every ${formatSpan(own)}: a longer step can make a fast model run away. Shorten it if the twin's values grow without end.` : '';
+    $('#timingNote').textContent = longer ? t('twin.engineer.stepLonger', { own: formatSpan(own) }) : '';
 }
 
 // Settings changed, to be taken when the twin starts again; timing it could not run with is said at once, and the twin is not stopped
@@ -398,8 +400,8 @@ function markDirty() {
     $('#restartTwin').disabled = Boolean(problem);
     $('#restartNote').className = problem ? 'status warning' : 'status';
     $('#restartNote').textContent = problem ?? (twin?.run.source.kind === 'recording'
-        ? 'Taken when the twin starts again: the recording is played again from its start.'
-        : 'Taken when the twin starts again: it follows its source again from now.');
+        ? t('twin.engineer.takenReplay')
+        : t('twin.engineer.takenLive'));
 }
 
 // ---- Tunable parameters ------------------------------------------------------------------------------------------------------------
@@ -407,7 +409,7 @@ function renderTunable(twin) {
     const tracked = new Set(twin.settings.estimator?.parameters ?? []);
     const parameters = twin.outline.tunable;
     if (!parameters.length) {
-        $('#tunableRows').replaceChildren(element('p', { className: 'hint', textContent: 'Nothing is marked tunable: in the project window, mark a parameter "Tunable" with bounds in its relationship\'s editor.' }));
+        $('#tunableRows').replaceChildren(element('p', { className: 'hint', textContent: t('twin.engineer.nothingTunable') }));
         return;
     }
     $('#tunableRows').replaceChildren(...parameters.map((parameter) => {
@@ -417,14 +419,14 @@ function renderTunable(twin) {
         const row = element('div', { className: 'tunableRow' }, label);
         row.dataset.parameterId = String(parameter.parameterId);
         if (tracked.has(parameter.parameterId)) {
-            row.append(element('span', { className: 'trackedValue', textContent: 'tracked' }), element('small', { textContent: 'found by the estimator as the twin goes' }));
+            row.append(element('span', { className: 'trackedValue', textContent: t('twin.engineer.tracked') }), element('small', { textContent: t('twin.engineer.trackedHint') }));
             return row;
         }
         const step = (parameter.maximum - parameter.minimum) / 200;
         const range = element('input', { type: 'range', min: String(parameter.minimum), max: String(parameter.maximum), step: String(step), value: String(parameter.value) });
         const number = element('input', { type: 'number', min: String(parameter.minimum), max: String(parameter.maximum), step: 'any', value: String(Number(parameter.value.toPrecision(6))) });
-        range.setAttribute('aria-label', `${parameter.name}, from ${parameter.minimum} to ${parameter.maximum}`);
-        number.setAttribute('aria-label', `${parameter.name} value`);
+        range.setAttribute('aria-label', t('twin.engineer.rangeLabel', { name: parameter.name, minimum: parameter.minimum, maximum: parameter.maximum }));
+        number.setAttribute('aria-label', t('twin.engineer.valueLabel', { name: parameter.name }));
         range.addEventListener('input', () => { number.value = String(Number(Number(range.value).toPrecision(6))); });
         const set = (value) => setParameter(parameter, value, [range, number]);
         range.addEventListener('change', () => set(Number(range.value)));
@@ -439,7 +441,7 @@ async function setParameter(parameter, value, fields) {
     const twin = currentTwin();
     if (!twin?.running || !twin.cycles.length) return;
     if (!Number.isFinite(value) || value < parameter.minimum || value > parameter.maximum) {
-        addEvent('lean', `${parameter.name} stays at ${shown(parameter.value)}`, `${shown(value)} is outside its bounds, ${shown(parameter.minimum)} to ${shown(parameter.maximum)}`);
+        addEvent('lean', t('twin.engineer.event.stays', { name: parameter.name, value: shown(parameter.value) }), t('twin.engineer.event.outside', { value: shown(value), minimum: shown(parameter.minimum), maximum: shown(parameter.maximum) }));
         for (const field of fields) field.value = String(parameter.value);
         return;
     }
@@ -451,7 +453,7 @@ async function setParameter(parameter, value, fields) {
     try {
         applied = await host.api.liveTwin.applyRefit([{ parameterId: parameter.parameterId, value }], at.index);
     } catch (error) {
-        addEvent('bad', `${parameter.name} could not be set`, cleanError(error));
+        addEvent('bad', t('twin.engineer.event.notSet', { name: parameter.name }), cleanError(error));
         return;
     }
     parameter.value = value;
@@ -459,7 +461,7 @@ async function setParameter(parameter, value, fields) {
     const kept = await keepInModel(twin, [{ parameterId: parameter.parameterId, value }]);
     // Said at the one time the strips mark it: where the twin's record starts with it.
     const takesEffect = Number.isFinite(applied?.takesEffect) ? applied.takesEffect : at.now;
-    addEvent('info', `${parameter.name} set from ${shown(from)} to ${shown(value)}${parameter.unit ? ` ${parameter.unit}` : ''}`, `the twin runs on with it from ${dataClock(takesEffect)} of data; ${kept}`, takesEffect);
+    addEvent('info', t('twin.engineer.event.set', { name: parameter.name, from: shown(from), to: `${shown(value)}${parameter.unit ? ` ${parameter.unit}` : ''}` }), t('twin.engineer.event.runsOn', { time: dataClock(takesEffect), kept }), takesEffect);
 }
 
 // Values kept in the model, in the project window (an undoable edit there); the twin's own copy follows, and the model's change that
@@ -467,12 +469,12 @@ async function setParameter(parameter, value, fields) {
 async function keepInModel(twin, values) {
     try {
         const outcome = await host.askProject('keepValues', values);
-        if (!outcome?.applied && outcome?.message !== 'The fitted values already match the model.') return `the model was left as it was: ${outcome?.message ?? 'no answer'}`;
+        if (!outcome?.applied && !outcome?.unchanged) return t('twin.engineer.modelLeft', { reason: outcome?.message ?? t('twin.engineer.noAnswer') });
     } catch (error) {
-        return `the model was left as it was: ${cleanError(error)}`;
+        return t('twin.engineer.modelLeft', { reason: cleanError(error) });
     }
     twin.outline = withOutlineValues(twin.outline, values);
-    return 'kept in the model too (Undo in the project window takes it back)';
+    return t('twin.engineer.keptToo');
 }
 
 // ---- Refit on the latest window ---------------------------------------------------------------------------------------------------
@@ -485,7 +487,7 @@ async function runRefit() {
     $('#refitStatus').className = 'status';
     refit = { running: true };
     refreshButtons(twin);
-    $('#refitStatus').textContent = 'Refitting on the window the twin last moved on…';
+    $('#refitStatus').textContent = t('twin.engineer.refitting');
     try {
         // Planned and run by the main process, on the session's own model (docs/proposals/twinFollowedStates.md, "What the twin's window
         // is given"): the values found come back, with what they were.
@@ -493,15 +495,15 @@ async function runRefit() {
         const plan = { anchor: found.anchor, now: found.now, cycle: found.cycle, tunable: found.tunable };
         refit = { plan, report: { finalParameters: found.values } };
         refit.rows = found.rows.map((row) => (row.kind === 'state'
-            ? `${row.label} at ${dataClock(plan.anchor)}: ${shown(row.from)} → ${shown(row.to)}`
+            ? t('twin.engineer.refitState', { name: row.label, time: dataClock(plan.anchor), from: shown(row.from), to: shown(row.to) })
             : `${row.name}: ${shown(row.from)} → ${shown(row.to)}${row.unit ? ` ${row.unit}` : ''}`));
         $('#refitRows').replaceChildren(...refit.rows.map((text) => element('div', { textContent: text })));
         $('#refitStatus').className = 'status good';
-        $('#refitStatus').textContent = 'Apply it to run the twin on from that window with these values.';
+        $('#refitStatus').textContent = t('twin.engineer.refitFound');
     } catch (error) {
         refit = null;
         $('#refitStatus').className = 'status warning';
-        $('#refitStatus').textContent = `The refit could not run: ${cleanError(error)}`;
+        $('#refitStatus').textContent = t('twin.engineer.refitFailed', { error: cleanError(error) });
     } finally {
         if (currentTwin() === twin) refreshButtons(twin);
     }
@@ -521,8 +523,8 @@ async function applyRefit(keep) {
         const kept = await keepInModel(twin, report.finalParameters.filter((entry) => parameterIds.has(entry.parameterId)));
         renderTunable(twin);
         $('#refitStatus').className = 'status good';
-        $('#refitStatus').textContent = 'Kept in the model, for the twin\'s next run.';
-        addEvent('info', 'What a refit found is kept in the model', `${rows.join('; ')}; ${kept}`, plan.now);
+        $('#refitStatus').textContent = t('twin.engineer.refitKept');
+        addEvent('info', t('twin.engineer.event.refitKept'), `${rows.join('; ')}; ${kept}`, plan.now);
         return;
     }
     let applied;
@@ -530,7 +532,7 @@ async function applyRefit(keep) {
         applied = await host.api.liveTwin.applyRefit(report.finalParameters, plan.cycle);
     } catch (error) {
         $('#refitStatus').className = 'status warning';
-        $('#refitStatus').textContent = `The refit was not applied: ${cleanError(error)}`;
+        $('#refitStatus').textContent = t('twin.engineer.refitNotApplied', { error: cleanError(error) });
         return;
     }
     refit = null;
@@ -544,8 +546,8 @@ async function applyRefit(keep) {
     // said as a span, so it is not read as a second time it took effect.)
     const takesEffect = Number.isFinite(applied?.takesEffect) ? applied.takesEffect : plan.now;
     $('#refitStatus').className = 'status good';
-    $('#refitStatus').textContent = `Applied: the twin runs with the new values from ${dataClock(takesEffect)} of data.`;
-    addEvent('info', 'A refit was applied to the twin', `${rows.join('; ')}, fitted on the window from ${dataClock(plan.anchor)} to ${dataClock(plan.now)}; the twin runs with them from ${dataClock(takesEffect)}${kept}`, takesEffect);
+    $('#refitStatus').textContent = t('twin.engineer.refitApplied', { time: dataClock(takesEffect) });
+    addEvent('info', t('twin.engineer.event.refitApplied'), t('twin.engineer.event.refitAppliedDetail', { rows: rows.join('; '), from: dataClock(plan.anchor), to: dataClock(plan.now), time: dataClock(takesEffect), kept }), takesEffect);
 }
 
 // ---- The warning --------------------------------------------------------------------------------------------------------------------
@@ -554,9 +556,9 @@ function showAlert(twin, unit) {
     const first = twin.tiles[0];
     const per = rateUnit(twin.run.live.trendSpan ?? 3600);
     $('#alertLabel').textContent = twin.tiles.length > 1
-        ? `Warn when a signal drifts faster than (${unit ? `${unit} ` : ''}${per.word} on ${first?.target?.label ?? first?.signal}; the same share of each other signal's tolerance)`
-        : `Warn when it drifts faster than (${unit ? `${unit} ` : ''}${per.word})`;
-    $('#alertHint').textContent = `How fast the model may drift from the readings, judged over ${spanText(twin.run.live.trendSpan ?? 3600)}, before the room warns; empty for none. Taken at once.`;
+        ? t('twin.engineer.alertLabelMany', { rate: `${unit ? `${unit} ` : ''}${per.word}`, signal: first?.target?.label ?? first?.signal })
+        : t('twin.engineer.alertLabelOne', { rate: `${unit ? `${unit} ` : ''}${per.word}` });
+    $('#alertHint').textContent = t('twin.engineer.alertHint', { span: spanText(twin.run.live.trendSpan ?? 3600) });
     const rate = twin.run.live.alertRate;
     $('#alertAmount').value = rate > 0 ? String(Number((rate * per.seconds / 3600).toPrecision(2))) : '';
 }
@@ -576,13 +578,13 @@ async function setAlert() {
     try {
         if (twin.running) await host.api.liveTwin.setAlert(alertAt);
     } catch (error) {
-        addEvent('lean', 'The warning was not changed', cleanError(error));
+        addEvent('lean', t('twin.engineer.event.warningNotChanged'), cleanError(error));
         return;
     }
     twin.settings = { ...twin.settings, alertAt };
     twin.run.live.alertRate = alertAt === null ? 0 : perHour;
     host.saveLive({ alertRate: twin.run.live.alertRate });
-    addEvent('info', alertAt === null ? 'No drift warning now' : `The warning set to ${shown(amount)}${unit} ${per.word}`, `drifting faster, judged over ${spanText(twin.run.live.trendSpan ?? 3600)}; from the next move on`);
+    addEvent('info', alertAt === null ? t('twin.engineer.event.noWarning') : t('twin.engineer.event.warningSet', { rate: `${shown(amount)}${unit} ${per.word}` }), t('twin.engineer.event.warningDetail', { span: spanText(twin.run.live.trendSpan ?? 3600) }));
 }
 
 // ---- What each move does with each measured signal, and what the estimator tracks ------------------------------------------------
@@ -592,16 +594,16 @@ function renderCorrections(twin) {
         const correction = live.corrections[tile.name];
         const choice = element('select');
         choice.dataset.signal = tile.name;
-        choice.setAttribute('aria-label', `What a move does with ${tile.target?.label ?? tile.name}`);
-        choice.append(new Option('Reset to the reading', 'reset'), new Option('Nudge toward it', 'nudge'), new Option('Watch only', 'watch'), new Option('Estimate', 'estimate'));
+        choice.setAttribute('aria-label', t('twin.engineer.correctionLabel', { name: tile.target?.label ?? tile.name }));
+        choice.append(...['reset', 'nudge', 'watch', 'estimate'].map((value) => new Option(t(`twin.engineer.correction.${value}`), value)));
         choice.value = correction?.estimate ? 'estimate' : correction?.gain === 0 ? 'watch' : correction && correction.gain < 1 ? 'nudge' : 'reset';
         const gain = element('input', { type: 'number', min: '0.01', max: '0.99', step: '0.05', value: String(correction?.gain > 0 && correction.gain < 1 ? correction.gain : 0.3) });
         gain.dataset.signal = tile.name;
-        gain.setAttribute('aria-label', `How far each move nudges ${tile.target?.label ?? tile.name} toward its reading`);
+        gain.setAttribute('aria-label', t('twin.engineer.gainLabel', { name: tile.target?.label ?? tile.name }));
         gain.hidden = choice.value !== 'nudge';
-        const noise = element('input', { type: 'number', min: '0', step: 'any', placeholder: 'noise: read', value: correction?.noise ? String(correction.noise) : '', title: 'How noisy the readings are, as a standard deviation in their unit; left empty, it is read from the readings themselves' });
+        const noise = element('input', { type: 'number', min: '0', step: 'any', placeholder: t('twin.engineer.noisePlaceholder'), value: correction?.noise ? String(correction.noise) : '', title: t('twin.engineer.noiseTitle') });
         noise.dataset.noise = tile.name;
-        noise.setAttribute('aria-label', `The noise of ${tile.target?.label ?? tile.name}'s readings`);
+        noise.setAttribute('aria-label', t('twin.engineer.noiseLabel', { name: tile.target?.label ?? tile.name }));
         noise.hidden = choice.value !== 'estimate';
         choice.addEventListener('change', () => {
             gain.hidden = choice.value !== 'nudge';
@@ -617,9 +619,9 @@ function renderCorrections(twin) {
     // How far each state may drift in an hour, beyond what the model says: empty for the estimator's own choice, shown as a hint.
     const used = new Map((twin.cycles.at(-1)?.estimate?.states ?? []).map((entry) => [entry.stateId, entry.drift]));
     $('#driftRows').replaceChildren(...host.states().map((candidate) => {
-        const field = element('input', { type: 'number', min: '0', step: 'any', value: live.drift?.[candidate.id] ? String(live.drift[candidate.id]) : '', placeholder: used.has(candidate.id) ? shown(used.get(candidate.id)) : 'its own' });
+        const field = element('input', { type: 'number', min: '0', step: 'any', value: live.drift?.[candidate.id] ? String(live.drift[candidate.id]) : '', placeholder: used.has(candidate.id) ? shown(used.get(candidate.id)) : t('twin.engineer.driftOwn') });
         field.dataset.stateId = String(candidate.id);
-        field.setAttribute('aria-label', `How far ${candidate.label} may drift in an hour`);
+        field.setAttribute('aria-label', t('twin.engineer.driftLabel', { name: candidate.label }));
         field.addEventListener('change', () => markDirty());
         const row = element('label', { className: 'field inline' }, element('span', { textContent: `${candidate.label}${candidate.unit ? ` (${candidate.unit})` : ''}` }), field);
         row.dataset.words = `${candidate.label} ${candidate.symbol ?? ''} ${candidate.unit ?? ''}`.toLowerCase();

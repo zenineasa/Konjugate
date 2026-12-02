@@ -363,3 +363,25 @@ test('a refused assistant proposal is sent back to the model in English and show
         setLanguage('en');
     }
 });
+
+test('why an AI provider gave no answer is said in the person\'s language, in a window too, and stays English for the model', async () => {
+    const { AssistantProviderError } = await import('../src/assistantProviders.mjs');
+    const { messagePart } = await import('../src/i18n.mjs');
+    const { messages: german } = await loadCatalog('de');
+    const stopped = new AssistantProviderError(messagePart('assistant.remote.chatGptStopped', { reason: 'max_output_tokens' }), 'providerIncomplete');
+    const malformed = new AssistantProviderError(messagePart('assistant.remote.malformedJson'), 'invalidProposalJson');
+    const plain = new AssistantProviderError('Words as they are.', 'providerError');
+    assert.equal(stopped.message, 'ChatGPT stopped before finishing (max_output_tokens).');
+    assert.equal(stopped.code, 'providerIncomplete');
+    assert.equal(plain.message, 'Words as they are.');
+    assert.equal(plain.key, undefined);
+    try {
+        setLanguage('de', german);
+        assert.equal(malformed.message, 'The AI provider returned malformed proposal JSON.', 'The model is sent the English to retry.');
+        assert.equal(localizedMessage(new Error(`Error invoking remote method 'aiGenerateProposal': Error: ${errorForWindow(stopped).message}`)), 'ChatGPT hat vor dem Ende aufgehört (max_output_tokens).');
+        assert.equal(localizedMessage(new AssistantProviderError(messagePart('assistant.remote.chatGptStopped', { reason: 'none' }))), 'ChatGPT hat vor dem Ende aufgehört.');
+        assert.equal(localizedMessage(plain), 'Words as they are.');
+    } finally {
+        setLanguage('en');
+    }
+});

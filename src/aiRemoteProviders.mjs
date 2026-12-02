@@ -1,6 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 import { AssistantProviderError } from './assistantProviders.mjs';
+import { messagePart } from './i18n.mjs';
 import { isStreamingResponse, newlineDelimitedJson, serverSentEvents, streamLines } from './aiStreaming.mjs';
 import { loopbackAuthorization } from './aiOAuth.mjs';
 import Anthropic from '@anthropic-ai/sdk';
@@ -20,10 +21,10 @@ const defaults = Object.freeze({
 function baseUrl(configuration) {
     const value = configuration.endpoint || defaults[configuration.provider];
     let url;
-    try { url = new URL(value); } catch { throw new AssistantProviderError('The provider endpoint is not a valid URL.', 'invalidEndpoint'); }
+    try { url = new URL(value); } catch { throw new AssistantProviderError(messagePart('assistant.remote.invalidEndpoint'), 'invalidEndpoint'); }
     const local = ['localhost', '127.0.0.1', '::1'].includes(url.hostname);
     if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) {
-        throw new AssistantProviderError('Remote AI endpoints must use HTTPS. Plain HTTP is allowed only for localhost.', 'insecureEndpoint');
+        throw new AssistantProviderError(messagePart('assistant.remote.insecureEndpoint'), 'insecureEndpoint');
     }
     return url.href.replace(/\/$/, '');
 }
@@ -32,7 +33,7 @@ async function responseOk(fetchImpl, url, options = {}, { unauthorizedHint = '' 
     let response;
     try { response = await fetchImpl(url, options); } catch (error) {
         if (error.name === 'AbortError') throw error;
-        throw new AssistantProviderError(`Could not connect to the AI provider: ${error.message}`, 'connectionFailed');
+        throw new AssistantProviderError(messagePart('assistant.remote.connectionFailed', { reason: error.message }), 'connectionFailed');
     }
     if (!response.ok) {
         const text = await response.text();
@@ -54,7 +55,7 @@ async function responseOk(fetchImpl, url, options = {}, { unauthorizedHint = '' 
 }
 
 async function jsonBody(response) {
-    try { return JSON.parse(await response.text()); } catch { throw new AssistantProviderError('The AI provider returned invalid JSON.', 'invalidProviderResponse'); }
+    try { return JSON.parse(await response.text()); } catch { throw new AssistantProviderError(messagePart('assistant.remote.invalidJson'), 'invalidProviderResponse'); }
 }
 
 async function responseJson(fetchImpl, url, options = {}, hints = {}) {
@@ -71,7 +72,7 @@ const maximumOutputCharacters = 2_000_000;
 function streamError(chunk) {
     const detail = chunk?.error?.message ?? (typeof chunk?.error === 'string' ? chunk.error : null);
     if (detail !== null && detail !== undefined) {
-        throw new AssistantProviderError(`The AI provider reported an error: ${String(detail).slice(0, 500)}`, 'providerHttpError');
+        throw new AssistantProviderError(messagePart('assistant.remote.providerError', { detail: String(detail).slice(0, 500) }), 'providerHttpError');
     }
 }
 
@@ -124,7 +125,7 @@ async function generateText(fetchImpl, url, options, { protocol, fromChunk, from
         if (read.output) {
             text += read.output;
             if (text.length > maximumOutputCharacters) {
-                throw new AssistantProviderError('The AI provider response is too large.', 'responseTooLarge');
+                throw new AssistantProviderError(messagePart('assistant.remote.tooLarge'), 'responseTooLarge');
             }
             onEvent?.({ type: 'output', text: read.output });
         }
@@ -143,12 +144,12 @@ const equationRules = `EQUATION RULES:\n- The latex field must be real LaTeX mat
 // itself; sending it in the text as well would only cost tokens.
 export function assistantInstructions(operationSchema, { includeSchema = true } = {}) {
     const schema = includeSchema ? `\n\nOPERATION SCHEMA:\n${JSON.stringify(operationSchema)}` : '\n\nThe response must match the JSON schema this request enforces.';
-    return `You are the Konjugate modelling assistant. Create a Konjugate model-operation proposal for the user's request. Return only JSON matching the supplied schema: either a { "responseKind": "proposal", ... } object, or, if the request is ambiguous (could reasonably apply to more than one entity) or missing information needed to act (e.g. a value), a { "responseKind": "clarification", "question": "...", "suggestions": ["...", ...] } object instead of guessing. suggestions is optional and capped at 5 short options. Prefer a clarification over inventing a plausible-sounding assumption whenever there's a genuine choice to make; state engineering assumptions explicitly when you do proceed with a proposal instead. Use existing numeric entity IDs exactly. Use lower camel case for temporary refs and symbols. Do not invent existing entities. MODEL CONTEXT gives each relationship's equation, the state it writes (outputStateId) and its parameters, each node's source terms, and any shared parameters, with their ids and values: change a value with updateParameter on that parameter's id, and rewrite an equation with setEdgeEquation using only the symbols it may reference.\n\n${equationRules}${schema}`;
+    return `You are the Konjugate modelling assistant. Create a Konjugate model-operation proposal for the user's request. Return only JSON matching the supplied schema: either a { "responseKind": "proposal", ... } object, or, if the request is ambiguous (could reasonably apply to more than one entity) or missing information needed to act (e.g. a value), a { "responseKind": "clarification", "question": "...", "suggestions": ["...", ...] } object instead of guessing. suggestions is optional and capped at 5 short options. Prefer a clarification over inventing a plausible-sounding assumption whenever there's a genuine choice to make; state engineering assumptions explicitly when you do proceed with a proposal instead. Use existing numeric entity IDs exactly. Use lower camel case for temporary refs and symbols. Do not invent existing entities. MODEL CONTEXT gives each relationship's equation, the state it writes (outputStateId) and its parameters, each node's source terms, and any shared parameters, with their ids and values: change a value with updateParameter on that parameter's id, and rewrite an equation with setEdgeEquation using only the symbols it may reference.\n\n${equationRules}${schema}`; // i18n-ignore: told to the model, which reads English
 }
 
 export function requestPrompt(context, request, repair) {
     const correction = repair ? `\n\nCORRECTION REQUIRED:\nYour previous proposal was rejected: ${repair.error}\nPrevious rejected proposal:\n${JSON.stringify(repair.proposal)}\nReturn a complete corrected proposal, not a patch or explanation.` : '';
-    return `MODEL CONTEXT:\n${JSON.stringify(context)}\n\nUSER REQUEST:\n${request}${correction}`;
+    return `MODEL CONTEXT:\n${JSON.stringify(context)}\n\nUSER REQUEST:\n${request}${correction}`; // i18n-ignore: told to the model, which reads English
 }
 
 // Regenerate (docs/aiProviderArchitecture.md, "Another answer"): the person wants a different proposal for the same request, so
@@ -157,7 +158,7 @@ export function requestPrompt(context, request, repair) {
 export function alternativesPrompt({ earlier = [], note = '' } = {}) {
     const said = String(note ?? '').trim();
     const shown = earlier.map((proposal) => ({ summary: proposal?.summary ?? '', assumptions: proposal?.assumptions ?? [], operations: proposal?.operations ?? [] }));
-    return `\n\nANOTHER ANSWER WANTED: the person asked for a different proposal for this same request. ${shown.length === 1 ? 'An earlier proposal they did not take' : 'Earlier proposals they did not take'}:\n${JSON.stringify(shown)}\n${said ? `What should be different: ${said}\n` : ''}Propose a different approach that still does what the request asks${said ? ' and does what they said' : ''}; do not repeat an earlier proposal.`;
+    return `\n\nANOTHER ANSWER WANTED: the person asked for a different proposal for this same request. ${shown.length === 1 ? 'An earlier proposal they did not take' : 'Earlier proposals they did not take'}:\n${JSON.stringify(shown)}\n${said ? `What should be different: ${said}\n` : ''}Propose a different approach that still does what the request asks${said ? ' and does what they said' : ''}; do not repeat an earlier proposal.`; // i18n-ignore: told to the model, which reads English
 }
 
 // Both parts as one text, for a provider that takes a single prompt.
@@ -179,7 +180,7 @@ function historyMessages(history) {
 export function historyText(history) {
     if (!history?.length) return '';
     const lines = history.map((turn) => `User: ${turn.request}\nAssistant: ${turn.outcome}`).join('\n');
-    return `CONVERSATION SO FAR:\n${lines}\n\n`;
+    return `CONVERSATION SO FAR:\n${lines}\n\n`; // i18n-ignore: told to the model, which reads English
 }
 
 // Small models often quote an entity id ("stateRef": "2"). A temporary ref must start with a letter, so a string of digits
@@ -200,13 +201,13 @@ function numericReferences(proposal) {
 export const parseProposalText = (text) => parseProposal(text);
 
 function parseProposal(text) {
-    if (typeof text !== 'string') throw new AssistantProviderError('The AI provider did not return proposal text.', 'emptyProviderOutput');
+    if (typeof text !== 'string') throw new AssistantProviderError(messagePart('assistant.remote.noText'), 'emptyProviderOutput');
     const normalized = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
-    try { return numericReferences(JSON.parse(normalized)); } catch { throw new AssistantProviderError('The AI provider returned malformed proposal JSON.', 'invalidProposalJson'); }
+    try { return numericReferences(JSON.parse(normalized)); } catch { throw new AssistantProviderError(messagePart('assistant.remote.malformedJson'), 'invalidProposalJson'); }
 }
 
 function requireCredential(credential, providerName) {
-    if (!credential) throw new AssistantProviderError(`${providerName} requires an API key.`, 'credentialRequired');
+    if (!credential) throw new AssistantProviderError(messagePart('assistant.remote.keyRequired', { provider: providerName }), 'credentialRequired');
 }
 
 // `headers`: sent with every request besides the key. `modelsPath`: where the models this key can use are listed.
@@ -229,7 +230,7 @@ function openAICompatibleProvider({ id, name, endpoint, schemaResponse = false, 
         },
         async generateProposal({ configuration, credential, context, request, history, repair, signal, fetchImpl, operationSchema, onEvent }) {
             requireCredential(credential, name);
-            if (!configuration.model) throw new AssistantProviderError('Select a model before generating a proposal.', 'modelRequired');
+            if (!configuration.model) throw new AssistantProviderError(messagePart('assistant.remote.selectModel'), 'modelRequired');
             const url = `${baseUrl({ ...configuration, provider: id, endpoint: configuration.endpoint || endpoint })}/v1/chat/completions`;
             // The instructions first (cacheable), the schema in them only when the response format is not the schema itself.
             const attempt = (responseFormat) => generateText(fetchImpl, url, {
@@ -288,7 +289,7 @@ function ollamaProvider() {
             return { connected: true, provider: 'ollama', modelCount: models.length };
         },
         async generateProposal({ configuration, context, request, history, repair, signal, fetchImpl, operationSchema, onEvent, vary = false }) {
-            if (!configuration.model) throw new AssistantProviderError('Select an installed Ollama model before generating a proposal.', 'modelRequired');
+            if (!configuration.model) throw new AssistantProviderError(messagePart('assistant.remote.selectOllamaModel'), 'modelRequired');
             // `constrained`: the response's format given to Ollama as the schema itself (structured outputs), which shows it to the
             // model, so the instructions leave it out, about 1,500 tokens of an 8,192-token window. An Ollama or model that cannot
             // take the schema is asked again the older way: any JSON, with the schema in the instructions.
@@ -346,7 +347,7 @@ function geminiProvider() {
         },
         async generateProposal({ configuration, credential, context, request, history, repair, signal, fetchImpl, operationSchema, onEvent }) {
             requireCredential(credential, 'Google Gemini');
-            if (!configuration.model) throw new AssistantProviderError('Select a Gemini model before generating a proposal.', 'modelRequired');
+            if (!configuration.model) throw new AssistantProviderError(messagePart('assistant.remote.selectGeminiModel'), 'modelRequired');
             const model = encodeURIComponent(configuration.model.replace(/^models\//, ''));
             // Gemini marks reasoning summaries with `thought: true` on a part, when the model sends any.
             const fromParts = (body) => {
@@ -423,7 +424,7 @@ function openRouterProvider() {
                     method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ code, code_verifier: verifier, code_challenge_method: 'S256' })
                 });
-                if (typeof result?.key !== 'string' || !result.key.trim()) throw new AssistantProviderError('OpenRouter did not return a key.', 'invalidProviderResponse');
+                if (typeof result?.key !== 'string' || !result.key.trim()) throw new AssistantProviderError(messagePart('assistant.remote.openRouterNoKey'), 'invalidProviderResponse');
                 return { credential: result.key.trim() };
             }
         }
@@ -456,7 +457,7 @@ export function claudeOutputSchema(schema) {
 // HTTP refusal keeps its status, and a connection that never opened says so.
 function fromAnthropicError(error) {
     if (error instanceof Anthropic.APIUserAbortError || error?.name === 'AbortError') return new DOMException('The request was cancelled.', 'AbortError');
-    if (error instanceof Anthropic.APIConnectionError) return new AssistantProviderError(`Could not connect to the AI provider: ${error.message}`, 'connectionFailed');
+    if (error instanceof Anthropic.APIConnectionError) return new AssistantProviderError(messagePart('assistant.remote.connectionFailed', { reason: error.message }), 'connectionFailed');
     if (error instanceof Anthropic.APIError && error.status) {
         const detail = String(error.error?.error?.message ?? error.message ?? '').slice(0, 500);
         const failure = new AssistantProviderError(`The AI provider returned HTTP ${error.status}${detail ? `: ${detail}` : '.'}`, 'providerHttpError');
@@ -494,7 +495,7 @@ function anthropicProvider() {
         },
         async generateProposal({ configuration, credential, context, request, history, repair, signal, fetchImpl, operationSchema, onEvent }) {
             requireCredential(credential, 'Anthropic');
-            if (!configuration.model) throw new AssistantProviderError('Select a Claude model before generating a proposal.', 'modelRequired');
+            if (!configuration.model) throw new AssistantProviderError(messagePart('assistant.remote.selectClaudeModel'), 'modelRequired');
             const anthropic = client({ configuration, credential, fetchImpl });
             const attempt = async (constrained) => {
                 const stream = anthropic.messages.stream({
@@ -511,7 +512,7 @@ function anthropicProvider() {
                 for await (const event of stream) {
                     if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
                         output += event.delta.text;
-                        if (output.length > maximumOutputCharacters) throw new AssistantProviderError('The AI provider response is too large.', 'responseTooLarge');
+                        if (output.length > maximumOutputCharacters) throw new AssistantProviderError(messagePart('assistant.remote.tooLarge'), 'responseTooLarge');
                         onEvent?.({ type: 'output', text: event.delta.text });
                     } else if (event.type === 'content_block_delta' && event.delta.type === 'thinking_delta' && event.delta.thinking) {
                         onEvent?.({ type: 'thinking', text: event.delta.thinking });
@@ -525,7 +526,7 @@ function anthropicProvider() {
                 const used = usageFrom.anthropic(message.usage);
                 if (used) onEvent?.({ type: 'usage', usage: used });
                 if (message.stop_reason === 'refusal') {
-                    throw new AssistantProviderError('Claude declined this request. Rephrase it, or choose another model or provider.', 'providerRefused');
+                    throw new AssistantProviderError(messagePart('assistant.remote.claudeDeclined'), 'providerRefused');
                 }
                 return output === '' ? undefined : output;
             };
@@ -565,7 +566,7 @@ function readChatGptCredential(credential) {
     let record = null;
     try { record = JSON.parse(credential); } catch { /* not a sign-in */ }
     if (record?.kind !== 'chatGptSignIn' || typeof record.accessToken !== 'string' || typeof record.clientId !== 'string') {
-        throw new AssistantProviderError('This ChatGPT configuration has no sign-in. Sign in with ChatGPT in Settings › Model assistant.', 'credentialRequired');
+        throw new AssistantProviderError(messagePart('assistant.remote.chatGptNoSignIn'), 'credentialRequired');
     }
     return record;
 }
@@ -606,7 +607,7 @@ function chatGptProvider() {
             });
         } catch (error) {
             if (error.name === 'AbortError') throw error;
-            throw new AssistantProviderError(`Could not connect to ChatGPT: ${error.message}`, 'connectionFailed');
+            throw new AssistantProviderError(messagePart('assistant.remote.chatGptConnection', { reason: error.message }), 'connectionFailed');
         }
         const text = await response.text();
         let body = null;
@@ -627,7 +628,7 @@ function chatGptProvider() {
             failure.responseBody = text.slice(0, 500);
             throw failure;
         }
-        if (!body || typeof body.access_token !== 'string') throw new AssistantProviderError('ChatGPT returned an unexpected sign-in response.', 'invalidProviderResponse');
+        if (!body || typeof body.access_token !== 'string') throw new AssistantProviderError(messagePart('assistant.remote.chatGptSignInResponse'), 'invalidProviderResponse');
         return body;
     }
 
@@ -635,7 +636,7 @@ function chatGptProvider() {
     async function current({ credential, onCredential, signal, fetchImpl }) {
         const record = readChatGptCredential(credential);
         if (record.expiresAt - Date.now() > 60_000) return record;
-        if (!record.refreshToken) throw new AssistantProviderError('Your ChatGPT sign-in has ended. Sign in with ChatGPT again in Settings › Model assistant.', 'signInExpired');
+        if (!record.refreshToken) throw new AssistantProviderError(messagePart('assistant.remote.chatGptSignInEnded'), 'signInExpired');
         let pending = refreshing.get(record.refreshToken);
         if (!pending) {
             pending = (async () => {
@@ -651,7 +652,7 @@ function chatGptProvider() {
                     return renewed;
                 } catch (error) {
                     if (terminalRefreshErrors.has(error.providerCode)) {
-                        throw new AssistantProviderError('Your ChatGPT sign-in has ended. Sign in with ChatGPT again in Settings › Model assistant.', 'signInExpired');
+                        throw new AssistantProviderError(messagePart('assistant.remote.chatGptSignInEnded'), 'signInExpired');
                     }
                     throw error;
                 } finally {
@@ -672,7 +673,7 @@ function chatGptProvider() {
         // The models the plan offers, in OpenAI's own order: its first is the one a sign-in starts with.
         suggestModel: (models) => models[0]?.id ?? '',
         async signIn({ openExternal, signal, fetchImpl, hostId, previous, registeredClientId = null, onClientIssued }) {
-            if (typeof hostId !== 'string' || !hostId) throw new Error('Signing in to ChatGPT needs this installation\'s host id.');
+            if (typeof hostId !== 'string' || !hostId) throw new Error('Signing in to ChatGPT needs this installation\'s host id.'); // i18n-ignore: a fault in how the app calls this, not for a person
             // Signing in again to an account Konjugate is registered with uses the client OpenAI issued for it, and skips the account choice.
             let earlier = null;
             try { earlier = previous ? readChatGptCredential(previous) : null; } catch { /* a first sign-in */ }
@@ -690,8 +691,8 @@ function chatGptProvider() {
                 })}`
             });
             const clientId = earlier?.clientId ?? params.client_id;
-            if (!clientId) throw new AssistantProviderError('ChatGPT did not finish registering Konjugate. Try signing in again.', 'signInFailed');
-            if (earlier && params.client_id && params.client_id !== earlier.clientId) throw new AssistantProviderError('ChatGPT answered for a different registration of Konjugate. Try signing in again.', 'signInFailed');
+            if (!clientId) throw new AssistantProviderError(messagePart('assistant.remote.chatGptNotRegistered'), 'signInFailed');
+            if (earlier && params.client_id && params.client_id !== earlier.clientId) throw new AssistantProviderError(messagePart('assistant.remote.chatGptOtherRegistration'), 'signInFailed');
             // Kept before the exchange, so a failed exchange does not lose it.
             if (!earlier) await onClientIssued?.(clientId);
             const body = await tokenRequest(fetchImpl, {
@@ -702,11 +703,11 @@ function chatGptProvider() {
             const claims = decodeJwtPayload(body.id_token);
             const audiences = [claims?.aud].flat();
             if (!claims || claims.iss !== chatGptAuth || !audiences.includes(clientId) || claims.nonce !== nonce) {
-                throw new AssistantProviderError('ChatGPT\'s sign-in response did not match this sign-in. Try again.', 'signInFailed');
+                throw new AssistantProviderError(messagePart('assistant.remote.chatGptMismatch'), 'signInFailed');
             }
             const scope = String(body.scope ?? params.scope ?? '');
             if (!scope.split(/[\s+]+/).includes(chatGptPlanScope)) {
-                throw new AssistantProviderError('You signed in, but using your ChatGPT plan in Konjugate was not allowed. Sign in again and allow it, or use another way to reach a model.', 'planUsageNotAllowed');
+                throw new AssistantProviderError(messagePart('assistant.remote.chatGptPlanNotAllowed'), 'planUsageNotAllowed');
             }
             const record = {
                 kind: 'chatGptSignIn', clientId, hostId, sub: claims.sub ?? null, email: typeof claims.email === 'string' ? claims.email : null,
@@ -745,7 +746,7 @@ function chatGptProvider() {
         },
         async generateProposal({ configuration, credential, onCredential, context, request, history, repair, signal, fetchImpl, operationSchema, onEvent }) {
             requireCredential(credential, 'ChatGPT');
-            if (!configuration.model) throw new AssistantProviderError('Select a model before generating a proposal.', 'modelRequired');
+            if (!configuration.model) throw new AssistantProviderError(messagePart('assistant.remote.selectModel'), 'modelRequired');
             const record = await current({ credential, onCredential, signal, fetchImpl });
             const attempt = async (constrained) => {
                 const response = await responseOk(fetchImpl, `${apiBase(configuration)}/v1/responses`, {
@@ -760,13 +761,13 @@ function chatGptProvider() {
                         ...(constrained ? { text: { format: { type: 'json_schema', name: 'konjugate_proposal', strict: false, schema: operationSchema } } } : {})
                     })
                 });
-                if (!isStreamingResponse(response)) throw new AssistantProviderError('ChatGPT did not stream its reply.', 'invalidProviderResponse');
+                if (!isStreamingResponse(response)) throw new AssistantProviderError(messagePart('assistant.remote.chatGptNoStream'), 'invalidProviderResponse');
                 let output = '';
                 let completed = false;
                 for await (const event of serverSentEvents(streamLines(response, () => onEvent?.({ type: 'activity' })))) {
                     if (event.type === 'response.output_text.delta' && typeof event.delta === 'string') {
                         output += event.delta;
-                        if (output.length > maximumOutputCharacters) throw new AssistantProviderError('The AI provider response is too large.', 'responseTooLarge');
+                        if (output.length > maximumOutputCharacters) throw new AssistantProviderError(messagePart('assistant.remote.tooLarge'), 'responseTooLarge');
                         onEvent?.({ type: 'output', text: event.delta });
                     } else if (/^response\.reasoning(_summary)?_text\.delta$/.test(event.type) && typeof event.delta === 'string') {
                         onEvent?.({ type: 'thinking', text: event.delta });
@@ -782,11 +783,11 @@ function chatGptProvider() {
                         throw chatGptFailure(failure);
                     } else if (event.type === 'response.incomplete') {
                         const reason = event.response?.incomplete_details?.reason;
-                        throw new AssistantProviderError(`ChatGPT stopped before finishing${reason ? ` (${reason})` : ''}.`, 'providerIncomplete');
+                        throw new AssistantProviderError(messagePart('assistant.remote.chatGptStopped', { reason: reason || 'none' }), 'providerIncomplete');
                     }
                 }
                 // Only a reply that says it finished is a reply: a stream that just ends was cut off.
-                if (!completed) throw new AssistantProviderError('ChatGPT\'s reply ended before it finished.', 'invalidProviderResponse');
+                if (!completed) throw new AssistantProviderError(messagePart('assistant.remote.chatGptReplyEnded'), 'invalidProviderResponse');
                 return output === '' ? undefined : output;
             };
             let text;
@@ -832,9 +833,9 @@ function huggingFaceSignIn(clientId = process.env.KONJUGATE_HUGGING_FACE_CLIENT_
                 method: 'POST', signal, headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
                 body: new URLSearchParams({ grant_type: 'authorization_code', client_id: clientId, code, code_verifier: verifier, redirect_uri: redirectUri }).toString()
             });
-            if (typeof body?.access_token !== 'string' || !body.access_token) throw new AssistantProviderError('Hugging Face did not return an access token.', 'invalidProviderResponse');
+            if (typeof body?.access_token !== 'string' || !body.access_token) throw new AssistantProviderError(messagePart('assistant.remote.huggingFaceNoToken'), 'invalidProviderResponse');
             if (body.scope && !String(body.scope).split(/\s+/).includes('inference-api')) {
-                throw new AssistantProviderError('You signed in, but Konjugate was not allowed to make inference requests. Sign in again and allow it.', 'planUsageNotAllowed');
+                throw new AssistantProviderError(messagePart('assistant.remote.huggingFaceNotAllowed'), 'planUsageNotAllowed');
             }
             const claims = decodeJwtPayload(body.id_token);
             return { credential: body.access_token, account: typeof claims?.preferred_username === 'string' ? claims.preferred_username : '' };
@@ -843,7 +844,7 @@ function huggingFaceSignIn(clientId = process.env.KONJUGATE_HUGGING_FACE_CLIENT_
 }
 
 export function createRemoteAIProviders({ fetchImpl = globalThis.fetch, operationSchema } = {}) {
-    if (typeof fetchImpl !== 'function' || !operationSchema) throw new Error('Remote AI providers require fetch and an operation schema.');
+    if (typeof fetchImpl !== 'function' || !operationSchema) throw new Error('Remote AI providers require fetch and an operation schema.'); // i18n-ignore: a fault in how the app calls this, not for a person
     const bind = (provider) => Object.freeze({
         ...provider,
         listModels: (input) => provider.listModels({ ...input, fetchImpl, operationSchema }),

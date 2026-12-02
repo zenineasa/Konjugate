@@ -5,13 +5,14 @@
 // tested with in-memory streams.
 
 import { AssistantProviderError } from './assistantProviders.mjs';
+import { messagePart } from './i18n.mjs';
 
 const maximumLineLength = 5_000_000;
 
 export const isStreamingResponse = (response) => /event-stream|ndjson/i.test(response.headers.get('content-type') ?? '');
 
 export async function* streamLines(response, onActivity) {
-    if (!response.body) throw new AssistantProviderError('The AI provider returned no response body.', 'invalidProviderResponse');
+    if (!response.body) throw new AssistantProviderError(messagePart('assistant.remote.noBody'), 'invalidProviderResponse');
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
@@ -28,7 +29,7 @@ export async function* streamLines(response, onActivity) {
                 yield line;
             }
             if (buffer.length > maximumLineLength) {
-                throw new AssistantProviderError('The AI provider sent an unreasonably long line.', 'invalidProviderResponse');
+                throw new AssistantProviderError(messagePart('assistant.remote.lineTooLong'), 'invalidProviderResponse');
             }
         }
         buffer += decoder.decode();
@@ -39,7 +40,7 @@ export async function* streamLines(response, onActivity) {
 }
 
 function parseChunk(text) {
-    try { return JSON.parse(text); } catch { throw new AssistantProviderError('The AI provider sent a malformed stream event.', 'invalidProviderResponse'); }
+    try { return JSON.parse(text); } catch { throw new AssistantProviderError(messagePart('assistant.remote.malformedEvent'), 'invalidProviderResponse'); }
 }
 
 // `data: {...}` lines; comments (": keep-alive"), other fields and the "[DONE]" marker carry no event.

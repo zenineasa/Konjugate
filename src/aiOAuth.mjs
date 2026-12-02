@@ -40,7 +40,7 @@ export async function loopbackAuthorization({
     authorizationUrl, openExternal, signal, host = '127.0.0.1', path = '/callback',
     requireState = true, timeoutMilliseconds = defaultTimeoutMilliseconds, preferredPort = 0
 }) {
-    if (typeof authorizationUrl !== 'function' || typeof openExternal !== 'function') throw new Error('Signing in needs an authorization address and a way to open the browser.');
+    if (typeof authorizationUrl !== 'function' || typeof openExternal !== 'function') throw new Error('Signing in needs an authorization address and a way to open the browser.'); // i18n-ignore: a fault in how the app calls this, not for a person
     if (signal?.aborted) throw new DOMException('Signing in was cancelled.', 'AbortError');
     const { verifier, challenge } = pkcePair();
     const state = base64Url(randomBytes(16));

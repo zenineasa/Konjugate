@@ -611,3 +611,22 @@ test('why units cannot be converted, when updates were checked, a program\'s bin
         setLanguage('en');
     }
 });
+
+test('why a formula cannot be read or run is said in the person\'s language, its LaTeX as written', async () => {
+    const { readLatex } = await import('../src/latexReader.mjs');
+    const { messages: german } = await loadCatalog('de');
+    const errors = (latex) => readLatex(latex, [{ symbol: 'x' }]).errors.join(' ');
+    assert.equal(errors('x^23'), '^23 shows only 2 in the superscript; write ^{23} or ^{2}3.');
+    assert.equal(errors('ex'), 'Unknown symbol: ex. For e times x, with e Euler\'s number, write \\cdot or \\, between them.');
+    try {
+        setLanguage('de', german);
+        assert.equal(errors(''), 'Geben Sie einen Ausdruck ein.');
+        assert.equal(errors('x^23'), '^23 zeigt nur 2 in der Hochstellung; schreiben Sie ^{23} oder ^{2}3.');
+        assert.equal(errors('q + w'), 'Unbekannte Symbole: q, w.');
+        assert.equal(errors('ex'), 'Unbekanntes Symbol: ex. Für e mal x, mit e als Eulerscher Zahl, schreiben Sie \\cdot oder \\, dazwischen.');
+        assert.equal(errors('\\max(x)'), 'max nimmt zwei oder mehr Argumente: max(a, b).');
+        assert.equal(errors('\\begin{cases} 1 & x>0 \\end{cases}'), 'Eine Fallunterscheidung braucht einen abschließenden Zweig \\text{otherwise}.');
+    } finally {
+        setLanguage('en');
+    }
+});

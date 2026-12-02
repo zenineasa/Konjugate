@@ -9,7 +9,10 @@
 //   - What TeX shows is what is read: plain spaces are not there, braces show nothing, a sub- or superscript without braces is one
 //     character. Where what shows and what was surely meant part (x^23 shows x²3), the reader asks rather than guesses.
 //   - Nothing is simplified or reordered.
-// readLatex never throws for any input: it returns { valid, mathJson, symbols, unknownSymbols, problems, errors }.
+// readLatex never throws for any input: it returns { valid, mathJson, symbols, unknownSymbols, problems, errors }. Its problems are said
+// in the language in use (src/i18n.mjs), in English where there is none, as in a worker.
+
+import { joinList, t } from './i18n.mjs';
 
 const greekLetters = new Set(['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'varepsilon', 'zeta', 'eta', 'theta', 'vartheta', 'iota', 'kappa', 'varkappa',
     'lambda', 'mu', 'nu', 'xi', 'omicron', 'pi', 'varpi', 'rho', 'varrho', 'sigma', 'varsigma', 'tau', 'upsilon', 'phi', 'varphi', 'chi', 'psi', 'omega',
@@ -78,17 +81,17 @@ const delimiterNames = { '(': '(', ')': ')', '[': '[', ']': ']', '\\{': '{', '\\
 const sizeCommands = new Set(['big', 'Big', 'bigg', 'Bigg', 'bigl', 'Bigl', 'biggl', 'Biggl', 'bigr', 'Bigr', 'biggr', 'Biggr', 'bigm', 'Bigm', 'biggm', 'Biggm']);
 
 const messages = {
-    empty: () => 'Enter an expression.',
-    syntax: (detail) => detail ?? 'The LaTeX expression could not be read.',
-    unknown: (names) => `Unknown ${names.length === 1 ? 'symbol' : 'symbols'}: ${names.join(', ')}.`,
+    empty: () => t('formula.empty'),
+    syntax: (detail) => detail ?? t('formula.unreadable'),
+    unknown: (names) => t('formula.unknown', { count: names.length, names: joinList(names) }),
     unsupported: (detail) => detail,
-    notFinite: (detail) => detail ?? 'The expression is not a finite number.',
-    comparison: () => 'Unsupported comparison: comparisons can only be used as the condition of a cases expression.',
-    condition: () => 'A condition must be a comparison such as x > 0.',
-    otherwise: () => 'A cases expression needs a final \\text{otherwise} branch.',
-    equation: () => 'Write only the right-hand side: the state the equation sets is chosen beside it.',
+    notFinite: (detail) => detail ?? t('formula.notFinite'),
+    comparison: () => t('formula.comparison'),
+    condition: () => t('formula.condition'),
+    otherwise: () => t('formula.otherwise', { code: '\\text{otherwise}' }),
+    equation: () => t('formula.equation'),
     ambiguous: (detail) => detail,
-    placeholder: () => 'Fill in every empty box in the formula.'
+    placeholder: () => t('formula.placeholder')
 };
 
 class Problem extends Error {
@@ -135,8 +138,8 @@ function tokenize(source) {
         const start = index;
         if (/\s/.test(character)) { index += 1; continue; }
         if (character === '~') { push({ type: 'space', start, end: index + 1 }); index += 1; continue; }
-        if (character === '%') fail('syntax', 'A % starts a comment in LaTeX; write \\% for a percent sign.');
-        if (character === '$' || character === '#' || character === '\0') fail('syntax', `The character ${character === '\0' ? 'NUL' : character} cannot be read in a formula.`);
+        if (character === '%') fail('syntax', t('formula.percent'));
+        if (character === '$' || character === '#' || character === '\0') fail('syntax', t('formula.cannotRead', { character: character === '\0' ? 'NUL' : character }));
         if (unicodeGreek[character]) { push({ type: 'command', value: unicodeGreek[character], start, end: index + 1 }); index += 1; continue; }
         if (unicodeCommands[character]) { push({ type: 'command', value: unicodeCommands[character], start, end: index + 1 }); index += 1; continue; }
         if (character === '²' || character === '³') {
@@ -147,7 +150,7 @@ function tokenize(source) {
         }
         if (character === '.' && source[index + 1] === '.' && source[index + 2] === '.') { push({ type: 'command', value: 'ldots', start, end: index + 3 }); index += 3; continue; }
         if (character !== '\\') {
-            if (character.charCodeAt(0) > 127 && !/[A-Za-z]/.test(character)) fail('syntax', `The character ${character} cannot be read in a formula.`);
+            if (character.charCodeAt(0) > 127 && !/[A-Za-z]/.test(character)) fail('syntax', t('formula.cannotRead', { character }));
             push({ type: 'char', value: character, start, end: index + 1 });
             index += 1;
             continue;
@@ -171,27 +174,27 @@ function tokenize(source) {
         if (ignoredCommands.has(name)) continue;
         if (ignoredWithArgument.has(name)) {
             const argument = readBraced(source, skipBlank(source, index));
-            if (!argument) fail('syntax', `\\${name} needs an argument in braces.`);
+            if (!argument) fail('syntax', t('formula.needsArgumentInBraces', { command: `\\${name}` }));
             index = argument.next;
             if (name.startsWith('hspace') || name.startsWith('vspace')) push({ type: 'space', start, end: index });
             continue;
         }
         if (name === 'textcolor') {
             const colour = readBraced(source, skipBlank(source, index));
-            if (!colour) fail('syntax', '\\textcolor needs a colour and an expression.');
+            if (!colour) fail('syntax', t('formula.textcolor'));
             index = colour.next;
             continue;
         }
         if (textCommands.has(name)) {
             const argument = readBraced(source, skipBlank(source, index));
-            if (!argument) fail('syntax', `\\${name} needs its text in braces.`);
+            if (!argument) fail('syntax', t('formula.needsTextInBraces', { command: `\\${name}` }));
             push({ type: 'text', value: argument.text, start, end: argument.next });
             index = argument.next;
             continue;
         }
         if (name === 'begin' || name === 'end') {
             const argument = readBraced(source, skipBlank(source, index));
-            if (!argument) fail('syntax', `\\${name} needs an environment name in braces.`);
+            if (!argument) fail('syntax', t('formula.needsEnvironment', { command: `\\${name}` }));
             push({ type: name, value: argument.text.trim(), start, end: argument.next });
             index = argument.next;
             if (name === 'begin' && argument.text.trim() === 'array') {
@@ -281,7 +284,7 @@ function markBars(tokens) {
             || token.value === '{' || token.value === 'div' || functionCommands[token.value] || token.value === 'frac' || token.value === 'sqrt'));
     for (const bars of groups) {
         if (!bars.length) continue;
-        if (bars.length > 16) fail('syntax', 'Too many | bars to read; write \\left| … \\right| for each absolute value.');
+        if (bars.length > 16) fail('syntax', t('formula.tooManyBars'));
         const readings = [];
         const choose = (position, depth, chosen) => {
             if (readings.length > 1) return;
@@ -296,8 +299,8 @@ function markBars(tokens) {
             if (canClose) { chosen.push('close'); choose(position + 1, depth - 1, chosen); chosen.pop(); }
         };
         choose(0, 0, []);
-        if (readings.length === 0) fail('syntax', 'The | bars do not pair up.');
-        if (readings.length > 1) fail('ambiguous', 'The | bars can pair up in more than one way; write \\left| … \\right| for each absolute value.');
+        if (readings.length === 0) fail('syntax', t('formula.barsUnpaired'));
+        if (readings.length > 1) fail('ambiguous', t('formula.barsAmbiguous'));
         bars.forEach((index, position) => { tokens[index].bar = readings[0][position]; });
     }
 }
@@ -345,9 +348,10 @@ class Reader {
     isChar(token, value) { return this.is(token, 'char', value); }
     isCommand(token, value) { return this.is(token, 'command', value); }
 
+    // detail: the catalog's key for what to say when the character is not there.
     expectChar(value, detail) {
         const token = this.next();
-        if (!this.isChar(token, value)) fail('syntax', detail ?? `Expected ${value}.`);
+        if (!this.isChar(token, value)) fail('syntax', detail ? t(detail) : t('formula.expected', { value }));
     }
 
     atEnd() { return this.peek() === undefined; }
@@ -387,19 +391,19 @@ class Reader {
 
     unexpected() {
         const token = this.peek();
-        if (token === undefined) fail('syntax', 'The formula ends too soon.');
+        if (token === undefined) fail('syntax', t('formula.endsTooSoon'));
         if (token.type === 'command') {
-            if (unsupportedRelations.has(token.value)) fail('unsupported', `\\${token.value} is not something Konjugate can run; an equation is a single expression.`);
-            if (unsupportedOperators.has(token.value)) fail('unsupported', `\\${token.value} is not an operation Konjugate runs.`);
-            if (token.value === '\\') fail('syntax', '\\\\ starts a new row, which only a cases expression has.');
-            if (token.value === 'over') fail('syntax', '\\over divides everything before it by everything after it in its group; write \\frac{…}{…}.');
-            fail('syntax', `\\${token.value} cannot stand here.`);
+            if (unsupportedRelations.has(token.value)) fail('unsupported', t('formula.relationNotRun', { command: `\\${token.value}` }));
+            if (unsupportedOperators.has(token.value)) fail('unsupported', t('formula.notOperation', { command: `\\${token.value}` }));
+            if (token.value === '\\') fail('syntax', t('formula.newRow'));
+            if (token.value === 'over') fail('syntax', t('formula.over', { code: '\\frac{…}{…}' }));
+            fail('syntax', t('formula.cannotStand', { what: `\\${token.value}` }));
         }
-        if (token.type === 'char' && token.value === ',') fail('syntax', 'A comma only separates the arguments of a function such as \\max(a, b); a decimal point is written with a dot.');
-        if (token.type === 'char' && token.value === '&') fail('syntax', '& separates the columns of a cases expression only.');
-        if (token.type === 'char' && token.value === ':' && this.isChar(this.peek(1), '=')) fail('unsupported', ':= is not something Konjugate can run; write only the right-hand side.');
-        if (token.type === 'char' && token.value === '.') fail('syntax', 'A dot belongs in a number only.');
-        fail('syntax', `${token.type === 'char' ? token.value : token.value} cannot stand here.`);
+        if (token.type === 'char' && token.value === ',') fail('syntax', t('formula.commaArguments'));
+        if (token.type === 'char' && token.value === '&') fail('syntax', t('formula.ampersand'));
+        if (token.type === 'char' && token.value === ':' && this.isChar(this.peek(1), '=')) fail('unsupported', t('formula.assign'));
+        if (token.type === 'char' && token.value === '.') fail('syntax', t('formula.dotInNumber'));
+        fail('syntax', t('formula.cannotStand', { what: token.value }));
     }
 
     // A group's contents, honouring \over (which divides everything before it in the group by everything after it).
@@ -407,12 +411,12 @@ class Reader {
         const numerator = this.or(atClose);
         if (this.isCommand(this.peek(), 'over')) {
             this.next();
-            if (atClose()) fail('syntax', '\\over needs something after it.');
+            if (atClose()) fail('syntax', t('formula.overNeedsAfter'));
             const denominator = this.or(atClose);
             return number(['Divide', this.asNumber(numerator), this.asNumber(denominator)]);
         }
         for (const name of ['choose', 'atop', 'brace', 'brack']) {
-            if (this.isCommand(this.peek(), name)) fail('unsupported', `\\${name} is not an operation Konjugate runs.`);
+            if (this.isCommand(this.peek(), name)) fail('unsupported', t('formula.notOperation', { command: `\\${name}` }));
         }
         return numerator;
     }
@@ -491,11 +495,11 @@ class Reader {
             const token = this.peek();
             if (this.isChar(token, '+')) {
                 this.next();
-                if (this.isChar(this.peek(), '+')) fail('syntax', 'Two plus signs in a row.');
+                if (this.isChar(this.peek(), '+')) fail('syntax', t('formula.twoPlus'));
                 terms.push(this.signed(atClose, false));
             } else if (this.isChar(token, '-')) {
                 this.next();
-                if (this.isChar(this.peek(), '+')) fail('syntax', 'A plus sign right after a minus sign.');
+                if (this.isChar(this.peek(), '+')) fail('syntax', t('formula.plusAfterMinus'));
                 terms.push(this.negate(this.signed(atClose, false)));
             } else break;
         }
@@ -514,15 +518,15 @@ class Reader {
         const token = this.peek();
         if (this.isChar(token, '-')) {
             this.next();
-            if (this.isChar(this.peek(), '+')) fail('syntax', 'A plus sign right after a minus sign.');
+            if (this.isChar(this.peek(), '+')) fail('syntax', t('formula.plusAfterMinus'));
             return this.negate(this.signed(atClose, false));
         }
         if (this.isChar(token, '+')) {
-            if (!allowPlus) fail('syntax', 'Two signs in a row.');
+            if (!allowPlus) fail('syntax', t('formula.twoSigns'));
             this.next();
             return this.signed(atClose, false);
         }
-        if (token === undefined || atClose()) fail('syntax', 'Something is missing: an operator has nothing after it.');
+        if (token === undefined || atClose()) fail('syntax', t('formula.operatorNothingAfter'));
         return this.term(atClose);
     }
 
@@ -545,7 +549,7 @@ class Reader {
             this.next();
             const following = this.peek();
             if (following === undefined || atClose() || this.isExplicitProduct(following) || this.isDivision(following) || this.isChar(following, '+')) {
-                fail('syntax', 'Something is missing: an operator has nothing after it.');
+                fail('syntax', t('formula.operatorNothingAfter'));
             }
             let right;
             if (this.isChar(following, '-')) {
@@ -554,7 +558,7 @@ class Reader {
             } else right = this.product(atClose, false);
             if (multiply && left.literal && !left.grouped && right.tenPower !== undefined && (token.value === 'times' || token.value === 'cdot' || token.value === '×' || token.value === '·')) {
                 const value = Number(`${left.digits}e${right.tenPower}`);
-                if (!Number.isFinite(value)) fail('notFinite', `${left.digits}×10^${right.tenPower} is too large a number.`);
+                if (!Number.isFinite(value)) fail('notFinite', t('formula.tooLarge', { number: `${left.digits}×10^${right.tenPower}` }));
                 left = number(value, { literal: true, digits: String(value) });
                 continue;
             }
@@ -611,9 +615,9 @@ class Reader {
             const opensBracket = this.isChar(token, '(') || (this.isCommand(token, 'left') && this.isChar(this.peek(1), '('));
             const factor = this.postfix(atClose);
             if (opensBracket && previous.named && factor.grouped && (typeof factor.json === 'string' || typeof factor.json === 'number')) {
-                fail('ambiguous', 'A name followed by brackets around one name or number, such as x(t), may mean x at t or x times t; write x for its value, or x\\cdot t for a product.');
+                fail('ambiguous', t('formula.nameBrackets'));
             }
-            if (previous.literal && factor.literal && !factor.grouped && !previous.grouped) fail('syntax', 'Two numbers side by side; write the operator between them.');
+            if (previous.literal && factor.literal && !factor.grouped && !previous.grouped) fail('syntax', t('formula.twoNumbers'));
             factors.push(factor);
         }
         if (factors.length === 1) return factors[0];
@@ -629,16 +633,16 @@ class Reader {
     // character (x^-1). A character of the same kind right after one character is ambiguous: x^23 shows x²3.
     scriptArgument(kind, { ofFunction = false } = {}) {
         const token = this.peek();
-        if (token === undefined) fail('syntax', `${kind === '^' ? 'A superscript' : 'A subscript'} needs something after the ${kind}.`);
+        if (token === undefined) fail('syntax', t(kind === '^' ? 'formula.superscriptNeedsAfter' : 'formula.subscriptNeedsAfter'));
         if (this.isChar(token, '{')) {
             this.next();
-            if (this.isChar(this.peek(), '}')) fail('syntax', `An empty ${kind === '^' ? 'superscript' : 'subscript'}.`);
+            if (this.isChar(this.peek(), '}')) fail('syntax', t(kind === '^' ? 'formula.emptySuperscript' : 'formula.emptySubscript'));
             if (kind === '^' && this.isCommand(this.peek(), 'circ') && this.isChar(this.peek(1), '}')) { this.next(); this.next(); return { degrees: true }; }
             const inside = this.overOrLogic(() => this.isChar(this.peek(), '}'));
-            this.expectChar('}', 'A brace is not closed.');
+            this.expectChar('}', 'formula.braceNotClosed');
             return { ...inside, grouped: true, braced: true };
         }
-        if (this.isChar(token, '^') || this.isChar(token, '_') || this.isChar(token, '}')) fail('syntax', `${kind === '^' ? 'A superscript' : 'A subscript'} needs something after the ${kind}.`);
+        if (this.isChar(token, '^') || this.isChar(token, '_') || this.isChar(token, '}')) fail('syntax', t(kind === '^' ? 'formula.superscriptNeedsAfter' : 'formula.subscriptNeedsAfter'));
         const one = () => {
             const first = this.rawPeek()?.type === 'space' ? this.peek() : this.rawPeek();
             if (first?.type === 'char' && /[0-9]/.test(first.value)) {
@@ -651,7 +655,7 @@ class Reader {
                     while (this.rawPeek()?.type === 'char' && /[0-9]/.test(this.rawPeek().value)) text += this.next().value;
                 }
                 if (!ofFunction && this.rawPeek()?.type === 'char' && /[0-9]/.test(this.rawPeek().value)) {
-                    fail('ambiguous', `${kind}${first.value}${this.rawPeek().value} shows only ${first.value} in the ${kind === '^' ? 'superscript' : 'subscript'}; write ${kind}{${first.value}${this.rawPeek().value}} or ${kind}{${first.value}}${this.rawPeek().value}.`);
+                    fail('ambiguous', t(kind === '^' ? 'formula.showsOnlySuperscript' : 'formula.showsOnlySubscript', { written: `${kind}${first.value}${this.rawPeek().value}`, shown: first.value, braced: `${kind}{${first.value}${this.rawPeek().value}}`, split: `${kind}{${first.value}}${this.rawPeek().value}` }));
                 }
                 return number(Number(text), { literal: true, digits: text });
             }
@@ -659,7 +663,7 @@ class Reader {
                 this.next();
                 const at = { from: this.index - 1, to: this.index };
                 if (!ofFunction && this.rawPeek()?.type === 'char' && /[A-Za-z]/.test(this.rawPeek().value) && this.rawPeek().start === first.end) {
-                    fail('ambiguous', `${kind}${first.value}${this.rawPeek().value} shows only ${first.value} in the ${kind === '^' ? 'superscript' : 'subscript'}; write ${kind}{${first.value}${this.rawPeek().value}} or ${kind}{${first.value}}${this.rawPeek().value}.`);
+                    fail('ambiguous', t(kind === '^' ? 'formula.showsOnlySuperscript' : 'formula.showsOnlySubscript', { written: `${kind}${first.value}${this.rawPeek().value}`, shown: first.value, braced: `${kind}{${first.value}${this.rawPeek().value}}`, split: `${kind}{${first.value}}${this.rawPeek().value}` }));
                 }
                 return { letter: first.value, at };
             }
@@ -668,21 +672,21 @@ class Reader {
         if (kind === '^' && this.isChar(token, '-')) {
             this.next();
             const single = one();
-            if (single === null) fail('syntax', 'A superscript minus needs one character after it; write ^{-…}.');
+            if (single === null) fail('syntax', t('formula.superscriptMinus', { code: '^{-…}' }));
             if (single.letter) return number(['Negate', this.resolveRun(single.letter, null, single.at).json]);
             return number(-single.json, { literal: true });
         }
         const single = one();
         if (single !== null) return single;
         if (token.type === 'command' || token.type === 'text') {
-            if (token.type === 'command' && (token.value === 'prime' || token.value === 'doubleprime')) fail('unsupported', 'A prime is not something Konjugate can run; a rate is written as the state\'s equation.');
+            if (token.type === 'command' && (token.value === 'prime' || token.value === 'doubleprime')) fail('unsupported', t('formula.primeRate'));
             if (token.type === 'command' && token.value === 'circ') { this.next(); return { degrees: true }; }
             this.skipSpaces();
             const from = this.index;
             const value = this.atom(() => false, { script: true });
             return value.pieces && value.pieces.length > 1 ? value : { ...value, at: { from, to: this.index } };
         }
-        fail('syntax', `${kind === '^' ? 'A superscript' : 'A subscript'} cannot start with ${token.value}.`);
+        fail('syntax', t(kind === '^' ? 'formula.superscriptStart' : 'formula.subscriptStart', { what: token.value }));
     }
 
     // A subscript as part of a name: one character, or in braces letters, digits, Greek letters and names written \mathrm{…}, never looked
@@ -690,27 +694,27 @@ class Reader {
     subscriptName() {
         this.skipSpaces();
         const token = this.rawPeek();
-        if (token === undefined) fail('syntax', 'A subscript needs something after the _.');
+        if (token === undefined) fail('syntax', t('formula.subscriptNeedsAfter'));
         if (!this.isChar(token, '{')) {
             if (token.type === 'char' && /[A-Za-z0-9]/.test(token.value)) {
                 this.index += 1;
                 const after = this.rawPeek();
                 if (after?.type === 'char' && /[A-Za-z0-9]/.test(after.value) && /[0-9]/.test(after.value) === /[0-9]/.test(token.value) && (/[0-9]/.test(token.value) || after.start === token.end)) {
-                    fail('ambiguous', `_${token.value}${after.value} shows only ${token.value} in the subscript; write _{${token.value}${after.value}} or _{${token.value}}${after.value}.`);
+                    fail('ambiguous', t('formula.showsOnlySubscript', { written: `_${token.value}${after.value}`, shown: token.value, braced: `_{${token.value}${after.value}}`, split: `_{${token.value}}${after.value}` }));
                 }
                 return token.value;
             }
             if (token.type === 'command' && (greekLetters.has(token.value) || subscriptWords.has(token.value))) { this.index += 1; return token.value; }
             if (token.type === 'command' && (nameStyles.has(token.value) || textCommands.has(token.value))) { const name = this.styledName(token.value); return name.nameText ?? name.digitsText; }
             if (token.type === 'text' && /^[A-Za-z0-9]+$/.test(token.value.trim())) { this.index += 1; return token.value.trim(); }
-            fail('unsupported', 'A subscript is part of a name (x_1, T_{amb}); this subscript is not something Konjugate runs.');
+            fail('unsupported', t('formula.subscriptNotRun', { examples: 'x_1, T_{amb}' }));
         }
         this.index += 1;
         let text = '';
         let depth = 0;
         for (;;) {
             const inside = this.rawPeek();
-            if (inside === undefined) fail('syntax', 'A brace is not closed.');
+            if (inside === undefined) fail('syntax', t('formula.braceNotClosed'));
             if (inside.type === 'space') { this.index += 1; continue; }
             if (this.isChar(inside, '}')) { this.index += 1; if (depth === 0) break; depth -= 1; continue; }
             if (inside.type === 'char' && /[A-Za-z0-9]/.test(inside.value)) { text += inside.value; this.index += 1; continue; }
@@ -720,10 +724,10 @@ class Reader {
             if (this.isChar(inside, '{')) { depth += 1; this.index += 1; continue; }
             if (inside.type === 'text' && /^[A-Za-z0-9]+$/.test(inside.value.trim())) { text += inside.value.trim(); this.index += 1; continue; }
             if (inside.type === 'placeholder') fail('placeholder');
-            fail('unsupported', 'A subscript is part of a name (x_1, T_{amb}); an expression in a subscript is not something Konjugate runs.');
+            fail('unsupported', t('formula.subscriptExpression', { examples: 'x_1, T_{amb}' }));
         }
-        if (!text.length) fail('syntax', 'An empty subscript.');
-        if (text.endsWith('_')) fail('syntax', 'A subscript needs something after the _.');
+        if (!text.length) fail('syntax', t('formula.emptySubscript'));
+        if (text.endsWith('_')) fail('syntax', t('formula.subscriptNeedsAfter'));
         return text;
     }
 
@@ -740,30 +744,30 @@ class Reader {
         for (;;) {
             const token = this.rawPeek()?.type === 'space' ? null : this.rawPeek();
             if (this.isChar(token, '^')) {
-                if (superscript !== null) fail('syntax', 'Two superscripts on one thing; write x^{a^b} or (x^a)^b.');
+                if (superscript !== null) fail('syntax', t('formula.twoSuperscripts', { nested: 'x^{a^b}', grouped: '(x^a)^b' }));
                 this.next();
-                if (this.isChar(this.peek(), '^')) fail('syntax', 'Two ^ in a row.');
+                if (this.isChar(this.peek(), '^')) fail('syntax', t('formula.twoCarets'));
                 superscript = this.scriptArgument('^');
                 if (superscript.letter) superscript = this.resolveRun(superscript.letter, null, superscript.at);
-                if (superscript.degrees && this.isChar(this.rawPeek(), '^')) fail('syntax', 'Two superscripts on one thing.');
+                if (superscript.degrees && this.isChar(this.rawPeek(), '^')) fail('syntax', t('formula.twoSuperscriptsShort'));
             } else if (this.isChar(token, '_')) {
-                if (subscript !== null) fail('syntax', 'Two subscripts on one thing.');
+                if (subscript !== null) fail('syntax', t('formula.twoSubscripts'));
                 this.next();
-                if (this.isChar(this.peek(), '_') || this.isChar(this.peek(), '^')) fail('syntax', 'A subscript needs something after the _.');
+                if (this.isChar(this.peek(), '_') || this.isChar(this.peek(), '^')) fail('syntax', t('formula.subscriptNeedsAfter'));
                 const underscore = this.index - 1;
-                if (base.run === undefined && base.nameText === undefined && base.greek === undefined) fail('unsupported', 'Only a name can have a subscript (x_1); a subscript here is not something Konjugate runs.');
+                if (base.run === undefined && base.nameText === undefined && base.greek === undefined) fail('unsupported', t('formula.onlyNameSubscript'));
                 subscript = this.subscriptName();
                 if (superscript === null) to = this.index;
                 else cut = { from: underscore, to: this.index };
             } else if (this.isCommand(token, 'degree') || this.isCommand(token, '%')) {
                 this.next();
-                if (superscript !== null) fail('syntax', `A ${token.value === '%' ? 'percent sign' : 'degree sign'} after a superscript; write brackets.`);
+                if (superscript !== null) fail('syntax', t(token.value === '%' ? 'formula.percentAfterSuperscript' : 'formula.degreeAfterSuperscript'));
                 superscript = token.value === '%' ? { percent: true } : { degrees: true };
             } else if (this.isChar(token, "'")) {
-                fail('unsupported', 'A prime is not something Konjugate can run; a rate is written as the state\'s equation.');
+                fail('unsupported', t('formula.primeRate'));
             } else if (this.isChar(token, '!')) {
                 if (this.isChar(this.tokens[this.index + 1], '=')) break;
-                fail('unsupported', 'A factorial is not something Konjugate runs.');
+                fail('unsupported', t('formula.factorial'));
             } else break;
         }
         let value;
@@ -807,11 +811,11 @@ class Reader {
     atom(atClose, { script = false } = {}) {
         this.skipSpaces();
         const token = this.peek();
-        if (token === undefined) fail('syntax', 'The formula ends too soon.');
+        if (token === undefined) fail('syntax', t('formula.endsTooSoon'));
         if (token.type === 'char') return this.charAtom(token, atClose, script);
         if (token.type === 'text') return this.textAtom(token);
         if (token.type === 'begin') return this.environment(token);
-        if (token.type === 'end') fail('syntax', `\\end{${token.value}} without its \\begin.`);
+        if (token.type === 'end') fail('syntax', t('formula.endWithoutBegin', { code: `\\end{${token.value}}` }));
         if (token.type === 'placeholder') fail('placeholder');
         if (token.type === 'command') return this.commandAtom(token, atClose, script);
         fail('syntax');
@@ -827,15 +831,15 @@ class Reader {
         if (value === '(' || value === '[') return this.bracketGroup();
         if (value === '{') return this.braceGroup();
         if (value === '|') return this.barGroup();
-        if (value === ')' || value === ']' || value === '}') fail('syntax', `${value} has no opening bracket.`);
-        if (value === '\'') fail('unsupported', 'A prime is not something Konjugate can run.');
-        if (value === '&') fail('syntax', '& separates the columns of a cases expression only.');
-        if (value === '^' || value === '_') fail('syntax', `${value === '^' ? 'A superscript' : 'A subscript'} needs something before it.`);
-        if (value === '+' || value === '-' || value === '*' || value === '/') fail('syntax', 'Something is missing before an operator.');
-        if (value === '=' || value === '<' || value === '>') fail('syntax', 'A comparison needs something on each side.');
-        if (value === '!') fail('unsupported', 'A factorial is not something Konjugate runs.');
-        if (value === ',') fail('syntax', 'A comma only separates the arguments of a function such as \\max(a, b).');
-        fail('syntax', `The character ${value} cannot be read in a formula.`);
+        if (value === ')' || value === ']' || value === '}') fail('syntax', t('formula.noOpening', { bracket: value }));
+        if (value === '\'') fail('unsupported', t('formula.prime'));
+        if (value === '&') fail('syntax', t('formula.ampersand'));
+        if (value === '^' || value === '_') fail('syntax', t(value === '^' ? 'formula.superscriptNeedsBefore' : 'formula.subscriptNeedsBefore'));
+        if (value === '+' || value === '-' || value === '*' || value === '/') fail('syntax', t('formula.missingBeforeOperator'));
+        if (value === '=' || value === '<' || value === '>') fail('syntax', t('formula.comparisonSides'));
+        if (value === '!') fail('unsupported', t('formula.factorial'));
+        if (value === ',') fail('syntax', t('formula.commaOnly'));
+        fail('syntax', t('formula.cannotRead', { character: value }));
     }
 
     numberLiteral() {
@@ -860,9 +864,9 @@ class Reader {
                 this.index += 1;
             }
         }
-        if (!text.length) fail('syntax', 'A dot belongs in a number only.');
+        if (!text.length) fail('syntax', t('formula.dotInNumber'));
         if (this.isChar(this.tokens[this.index], '{') && this.isChar(this.tokens[this.index + 1], ',') && this.isChar(this.tokens[this.index + 2], '}') && digitAt(this.index + 3)) {
-            fail('ambiguous', `${text}{,}… may be a decimal comma or a thousands separator; write the number with a decimal point and no separator.`);
+            fail('ambiguous', t('formula.decimalComma', { code: `${text}{,}…` }));
         }
         // e-notation, the characters touching: 1.5e-3, 2E5.
         const e = this.tokens[this.index];
@@ -880,7 +884,7 @@ class Reader {
             }
         }
         const value = Number(text);
-        if (!Number.isFinite(value)) fail('notFinite', `${text} is too large a number.`);
+        if (!Number.isFinite(value)) fail('notFinite', t('formula.tooLarge', { number: text }));
         return number(value, { literal: true, digits: text });
     }
 
@@ -906,11 +910,11 @@ class Reader {
         const word = token.value.trim();
         this.next();
         if (/^[A-Za-z][A-Za-z0-9]*$/.test(word)) {
-            if (['otherwise', 'else', 'if', 'and', 'or', 'not', 'for', 'when'].includes(word)) fail('syntax', `\\text{${word}} belongs in a cases expression.`);
+            if (['otherwise', 'else', 'if', 'and', 'or', 'not', 'for', 'when'].includes(word)) fail('syntax', t('formula.textInCases', { code: `\\text{${word}}` }));
             return { nameText: word };
         }
         if (/^[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9]+$/.test(word)) return { nameText: word };
-        fail('unsupported', `Text such as “${word}” is not part of an expression.`);
+        fail('unsupported', t('formula.textNotExpression', { word }));
     }
 
     // The name inside \mathrm{…} and its kin: letters and digits, perhaps with a subscript (\mathbf{F_{D}}), perhaps styled again;
@@ -924,7 +928,7 @@ class Reader {
             let depth = 0;
             for (;;) {
                 const token = this.rawPeek();
-                if (token === undefined) fail('syntax', 'A brace is not closed.');
+                if (token === undefined) fail('syntax', t('formula.braceNotClosed'));
                 if (token.type === 'space') { this.index += 1; continue; }
                 if (this.isChar(token, '}')) {
                     this.index += 1;
@@ -941,20 +945,20 @@ class Reader {
                 }
                 if (token.type === 'text' && /^[A-Za-z0-9]+$/.test(token.value.trim())) { text += token.value.trim(); this.index += 1; continue; }
                 if (token.type === 'command' && greekLetters.has(token.value)) { text += token.value; this.index += 1; continue; }
-                if (token.type === 'command' && unsupportedCommands.has(token.value)) fail('unsupported', `\\${token.value} is not something Konjugate runs.`);
+                if (token.type === 'command' && unsupportedCommands.has(token.value)) fail('unsupported', t('formula.notRun', { command: `\\${token.value}` }));
                 if (token.type === 'placeholder') fail('placeholder');
-                fail('syntax', `\\${command}{…} holds a name: letters and digits.`);
+                fail('syntax', t('formula.holdsName', { code: `\\${command}{…}` }));
             }
-            if (!text.length) fail('syntax', `\\${command}{} is empty.`);
+            if (!text.length) fail('syntax', t('formula.emptyName', { code: `\\${command}{}` }));
             if (/^[0-9]+$/.test(text)) return { digitsText: text };
-            if (!/^[A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9_]+)?$/.test(text) || text.endsWith('_')) fail('syntax', `\\${command}{${text}} is not a name: a name starts with a letter.`);
+            if (!/^[A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9_]+)?$/.test(text) || text.endsWith('_')) fail('syntax', t('formula.notAName', { code: `\\${command}{${text}}` }));
             return { nameText: text };
         }
         const single = this.next();
         if (single?.type === 'char' && /[A-Za-z]/.test(single.value)) return { nameText: single.value };
         if (single?.type === 'char' && /[0-9]/.test(single.value)) return { digitsText: single.value };
         if (single?.type === 'command' && greekLetters.has(single.value)) return { nameText: single.value };
-        fail('syntax', `\\${command} needs a name in braces.`);
+        fail('syntax', t('formula.needsNameInBraces', { command: `\\${command}` }));
     }
 
     commandAtom(token, atClose, script) {
@@ -987,12 +991,12 @@ class Reader {
             if ((value === 'operatorname' || value === 'mathrm') && !this.bound.has(name.nameText) && !word
                 && (unsupportedFunctions.has(name.nameText) || (value === 'operatorname' && unsupportedFunctions.has(name.nameText?.toLowerCase())))
                 && (value === 'operatorname' || this.opensArgument(this.peek()))) {
-                fail('unsupported', `${name.nameText} is not a function Konjugate runs.`);
+                fail('unsupported', t('formula.notFunction', { name: name.nameText }));
             }
-            if (value === 'operatorname' && name.nameText === 'mean' && !this.objective) fail('unsupported', 'mean summarises a run: it belongs in a tuning objective.');
+            if (value === 'operatorname' && name.nameText === 'mean' && !this.objective) fail('unsupported', t('formula.meanObjective'));
             return name;
         }
-        if (unsupportedStyles.has(value)) fail('unsupported', `\\${value} letters are not names Konjugate knows; write the name as \\mathrm{…}.`);
+        if (unsupportedStyles.has(value)) fail('unsupported', t('formula.styleLetters', { command: `\\${value}`, code: '\\mathrm{…}' }));
         if (value === 'frac' || value === 'dfrac' || value === 'tfrac' || value === 'cfrac') return this.fraction(value);
         if (value === 'sqrt' || value === 'surd') return this.root(value);
         if (functionCommands[value]) {
@@ -1001,7 +1005,7 @@ class Reader {
         }
         if (value === 'pi') { this.next(); return { greek: 'pi' }; }
         if (value === 'exponentialE') { this.next(); return number(Math.E, { constant: 'exponentialE' }); }
-        if (value === 'infty' || value === 'infin') fail('notFinite', 'Infinity is not a number Konjugate can run with.');
+        if (value === 'infty' || value === 'infin') fail('notFinite', t('formula.infinity'));
         if (value === 'left') return this.leftGroup();
         if (sizeCommands.has(value)) {
             this.next();
@@ -1022,50 +1026,50 @@ class Reader {
         if (value === 'rm' || value === 'it' || value === 'bf' || value === 'sf' || value === 'tt') {
             this.next();
             const run = this.runAtom();
-            if (run.run === undefined) fail('syntax', `\\${value} needs a name after it.`);
+            if (run.run === undefined) fail('syntax', t('formula.needsNameAfter', { command: `\\${value}` }));
             return { nameText: run.run };
         }
         if (bigOperators.has(value)) {
             if (this.objective && value === 'int') return this.integral();
             if (this.objective && value === 'lim') return this.limit();
-            fail('unsupported', `\\${value} is not something Konjugate runs in an equation.`);
+            fail('unsupported', t('formula.notInEquation', { command: `\\${value}` }));
         }
-        if (unsupportedFunctions.has(value)) fail('unsupported', `\\${value} is not a function Konjugate runs.`);
+        if (unsupportedFunctions.has(value)) fail('unsupported', t('formula.notFunction', { name: `\\${value}` }));
         if (value === 'sgn') { this.next(); return this.application('Sign', value, { command: true }); }
         if (constantNames.has(value)) { this.next(); return { nameText: value }; }
-        if (value === 'over') fail('syntax', '\\over needs something before it.');
-        if (value === '%' || value === 'degree') fail('syntax', `A ${value === '%' ? 'percent' : 'degree'} sign needs a number before it.`);
-        if (value === '\\') fail('syntax', '\\\\ starts a new row, which only a cases expression has.');
+        if (value === 'over') fail('syntax', t('formula.overNeedsBefore'));
+        if (value === '%' || value === 'degree') fail('syntax', t(value === '%' ? 'formula.percentNeedsNumber' : 'formula.degreeNeedsNumber'));
+        if (value === '\\') fail('syntax', t('formula.newRow'));
         if (relations[value] || unsupportedRelations.has(value) || unsupportedOperators.has(value)) this.unexpected();
-        if (explicitProducts.has(value) || value === 'div') fail('syntax', 'Something is missing before an operator.');
-        if (unsupportedCommands.has(value)) fail('unsupported', `\\${value} is not something Konjugate runs.`);
-        if (value === 'right') fail('syntax', '\\right without its \\left.');
-        if (value === '}' || value === 'rbrace' || value === 'rbrack' || value === 'rparen' || value === 'rvert' || value === 'rfloor' || value === 'rceil') fail('syntax', 'A closing bracket has no opening bracket.');
-        if (value === 'land' || value === 'lor' || value === 'wedge' || value === 'vee' || value === 'lnot' || value === 'neg') fail('syntax', 'Logic belongs in the condition of a cases expression.');
-        fail('unsupported', `\\${value} is not a command Konjugate reads.`);
+        if (explicitProducts.has(value) || value === 'div') fail('syntax', t('formula.missingBeforeOperator'));
+        if (unsupportedCommands.has(value)) fail('unsupported', t('formula.notRun', { command: `\\${value}` }));
+        if (value === 'right') fail('syntax', t('formula.rightWithoutLeft'));
+        if (value === '}' || value === 'rbrace' || value === 'rbrack' || value === 'rparen' || value === 'rvert' || value === 'rfloor' || value === 'rceil') fail('syntax', t('formula.closingNoOpening'));
+        if (value === 'land' || value === 'lor' || value === 'wedge' || value === 'vee' || value === 'lnot' || value === 'neg') fail('syntax', t('formula.logic'));
+        fail('unsupported', t('formula.notCommand', { command: `\\${value}` }));
     }
 
     bracedArgument(what) {
         if (!this.isChar(this.peek(), '{')) {
-            if (this.peek() === undefined) fail('syntax', `${what} needs an argument.`);
+            if (this.peek() === undefined) fail('syntax', t('formula.needsArgument', { what }));
             return this.atom(() => false, { script: true });
         }
         this.next();
-        if (this.isChar(this.peek(), '}')) fail('syntax', `${what} has an empty argument.`);
+        if (this.isChar(this.peek(), '}')) fail('syntax', t('formula.emptyArgument', { what }));
         const inside = this.overOrLogic(() => this.isChar(this.peek(), '}'));
-        this.expectChar('}', 'A brace is not closed.');
+        this.expectChar('}', 'formula.braceNotClosed');
         return { ...inside, grouped: true };
     }
 
     // One argument of \frac or \sqrt: braces, or one character (\frac12), or one command with its arguments.
     singleArgument(what) {
         const token = this.peek();
-        if (token === undefined) fail('syntax', `${what} needs its arguments.`);
+        if (token === undefined) fail('syntax', t('formula.needsArguments', { what }));
         if (this.isChar(token, '{')) return this.bracedArgument(what);
         if (token.type === 'char' && /[0-9]/.test(token.value)) { this.next(); return number(Number(token.value), { literal: true, single: true }); }
         if (token.type === 'char' && /[A-Za-z]/.test(token.value)) { this.next(); return { ...this.resolveRun(token.value, null, { from: this.index - 1, to: this.index }), single: true }; }
         if (token.type === 'command' || token.type === 'text') return this.postfixFree(token);
-        fail('syntax', `${what} needs its arguments in braces.`);
+        fail('syntax', t('formula.needsArgumentsInBraces', { what }));
     }
 
     postfixFree(token) {
@@ -1085,7 +1089,7 @@ class Reader {
         if (following?.type !== 'char') return;
         const digit = /[0-9]/.test(following.value);
         const letter = /[A-Za-z]/.test(following.value);
-        if ((argument.literal && digit) || (!argument.literal && letter)) fail('ambiguous', `${what} takes one character without braces, so the ${following.value} after it is outside; write it with braces.`);
+        if ((argument.literal && digit) || (!argument.literal && letter)) fail('ambiguous', t('formula.oneCharacter', { what, after: following.value }));
     }
 
     fraction(command) {
@@ -1110,7 +1114,7 @@ class Reader {
         if (this.isChar(this.rawPeek(), '{') && derivativeMark(this.index + 1, true)) {
             const numeratorEnd = readBraced(this.tokens.map((token) => (token.type === 'char' && (token.value === '{' || token.value === '}') ? token.value : 'x')).join(''), this.index);
             if (numeratorEnd && this.isChar(this.tokens[numeratorEnd.next], '{') && derivativeMark(numeratorEnd.next + 1, false)) {
-                fail('unsupported', 'A derivative is not something Konjugate runs in an expression; a rate is written as the state\'s equation.');
+                fail('unsupported', t('formula.derivative'));
             }
         }
         const numerator = this.singleArgument(`\\${command}`);
@@ -1124,15 +1128,15 @@ class Reader {
         let index = null;
         if (command === 'sqrt' && this.isChar(this.peek(), '[')) {
             this.next();
-            if (this.isChar(this.peek(), ']')) fail('syntax', 'An empty root index.');
+            if (this.isChar(this.peek(), ']')) fail('syntax', t('formula.emptyRootIndex'));
             index = this.overOrLogic(() => this.isChar(this.peek(), ']'));
-            this.expectChar(']', 'A root index is not closed.');
+            this.expectChar(']', 'formula.rootIndexNotClosed');
         }
         let radicand;
         if (command === 'surd') radicand = this.product(() => false, true);
         else {
-            if (this.isChar(this.peek(), '{') && this.isChar(this.peek(1), '}')) fail('syntax', 'An empty square root.');
-            if (this.peek() === undefined) fail('syntax', 'A square root needs something under it.');
+            if (this.isChar(this.peek(), '{') && this.isChar(this.peek(1), '}')) fail('syntax', t('formula.emptyRoot'));
+            if (this.peek() === undefined) fail('syntax', t('formula.rootNeedsSomething'));
             radicand = this.isChar(this.peek(), '(') ? this.bracketGroup() : this.singleArgument('\\sqrt');
             this.checkSingleFollowed(radicand, '\\sqrt');
         }
@@ -1152,8 +1156,8 @@ class Reader {
                 power = this.asNumber(this.scriptPower());
             } else if (this.isChar(token, '_') && base === null) {
                 this.next();
-                if (name !== 'Log' && !(this.objective && (name === 'Max' || name === 'Min'))) fail('unsupported', `A subscript on ${written} is not something Konjugate runs.`);
-                if (this.peek() === undefined) fail('syntax', 'A subscript needs something after the _.');
+                if (name !== 'Log' && !(this.objective && (name === 'Max' || name === 'Min'))) fail('unsupported', t('formula.subscriptOn', { what: written }));
+                if (this.peek() === undefined) fail('syntax', t('formula.subscriptNeedsAfter'));
                 base = this.asNumber(this.scriptValue({ ofFunction: true }));
             } else break;
         }
@@ -1162,30 +1166,30 @@ class Reader {
         if (this.opensArgument(following)) {
             args = this.argumentList();
         } else {
-            if (needsBrackets) fail('syntax', `${written} needs its argument in brackets.`);
-            if (following === undefined || !this.startsFactor(following)) fail('syntax', `${written} needs an argument.`);
+            if (needsBrackets) fail('syntax', t('formula.argumentInBrackets', { what: written }));
+            if (following === undefined || !this.startsFactor(following)) fail('syntax', t('formula.needsArgument', { what: written }));
             args = [this.product(() => false, true)];
-            if (this.isDivision(this.peek())) fail('ambiguous', `${written} without brackets followed by / may mean ${written}(…)/… or ${written}(…/…); write the brackets.`);
+            if (this.isDivision(this.peek())) fail('ambiguous', t('formula.divisionAmbiguous', { what: written }));
         }
         let operation = name;
         if (name === 'Arctan' && args.length === 2) operation = 'Arctan2';
         const arity = { Arctan2: [2, 2], Max: [this.objective ? 1 : 2, Infinity], Min: [this.objective ? 1 : 2, Infinity], Mean: [1, 1] }[operation] ?? [1, 1];
         if (args.length < arity[0] || args.length > arity[1]) {
-            if (operation === 'Max' || operation === 'Min') fail('syntax', `${written} takes two or more arguments: ${written}(a, b).`);
-            fail('syntax', `${written} takes ${arity[0] === arity[1] ? arity[0] : `${arity[0]} to ${arity[1]}`} argument${arity[0] === 1 && arity[1] === 1 ? '' : 's'}.`);
+            if (operation === 'Max' || operation === 'Min') fail('syntax', t('formula.twoOrMore', { what: written }));
+            fail('syntax', arity[0] === arity[1] ? t('formula.takesArguments', { what: written, count: arity[0] }) : t('formula.takesArgumentsRange', { what: written, low: arity[0], high: arity[1] }));
         }
-        if (operation === 'Mean' && !this.objective) fail('unsupported', 'mean summarises a run: it belongs in a tuning objective.');
+        if (operation === 'Mean' && !this.objective) fail('unsupported', t('formula.meanObjective'));
         const values = args.map((argument) => this.asNumber(argument));
         let json;
         if (operation === 'Log') json = base === null ? ['Ln', ...values] : ['Log', values[0], base];
         else if (operation === 'Lg') json = ['Log', values[0], 10];
         else if (operation === 'Lb') json = ['Log', values[0], 2];
         else if (operation === 'Log10') json = ['Log', values[0], 10];
-        else if (operation === 'Ln' && base !== null) fail('unsupported', 'A subscript on \\ln is not something Konjugate runs.');
+        else if (operation === 'Ln' && base !== null) fail('unsupported', t('formula.subscriptOn', { what: '\\ln' }));
         else json = [operation, ...values];
         if (power !== null) {
             if (power === -1 || (Array.isArray(power) && power[0] === 'Negate' && power[1] === 1)) {
-                if (!inverses[operation]) fail('unsupported', `${written}^{-1} (an inverse) is not a function Konjugate runs.`);
+                if (!inverses[operation]) fail('unsupported', t('formula.inverse', { code: `${written}^{-1}` }));
                 json = [inverses[operation], ...values];
             } else json = ['Power', json, power];
         }
@@ -1209,14 +1213,14 @@ class Reader {
             open = this.next();
         }
         const kind = open.type === 'char' ? open.value : open.value === '{' || open.value === 'lbrace' ? '{' : open.value === 'lbrack' ? '[' : open.value === 'lparen' ? '(' : null;
-        if (kind === null) fail('syntax', 'A function\'s argument needs brackets.');
+        if (kind === null) fail('syntax', t('formula.functionBrackets'));
         close = { '(': ')', '[': ']', '{': '}' }[kind];
         const atClose = () => this.closes(close, leftRight);
-        if (atClose()) fail('syntax', 'A function needs an argument inside its brackets.');
+        if (atClose()) fail('syntax', t('formula.functionEmpty'));
         const args = [this.overOrLogic(() => atClose() || this.isChar(this.peek(), ','))];
         while (this.isChar(this.peek(), ',')) {
             this.next();
-            if (atClose()) fail('syntax', 'An argument is missing after a comma.');
+            if (atClose()) fail('syntax', t('formula.argumentAfterComma'));
             args.push(this.overOrLogic(() => atClose() || this.isChar(this.peek(), ',')));
         }
         this.close(close, leftRight);
@@ -1237,16 +1241,16 @@ class Reader {
     close(close, leftRight) {
         let token = this.next();
         if (leftRight) {
-            if (!this.isCommand(token, 'right')) fail('syntax', 'A \\left has no \\right.');
+            if (!this.isCommand(token, 'right')) fail('syntax', t('formula.leftNoRight'));
             token = this.next();
             const name = this.delimiterName(token);
-            if (name !== close && !(close === '}' && name === '{')) fail('syntax', `\\left and \\right brackets do not match.`);
-            if (close === '}' && name !== '}') fail('syntax', '\\left and \\right brackets do not match.');
+            if (name !== close && !(close === '}' && name === '{')) fail('syntax', t('formula.leftRightMismatch'));
+            if (close === '}' && name !== '}') fail('syntax', t('formula.leftRightMismatch'));
             return;
         }
         if (this.isCommand(token) && sizeCommands.has(token.value)) token = this.next();
         const name = this.delimiterName(token);
-        if (name !== close) fail('syntax', token === undefined ? 'A bracket is not closed.' : 'Brackets do not match.');
+        if (name !== close) fail('syntax', t(token === undefined ? 'formula.bracketNotClosed' : 'formula.bracketsMismatch'));
     }
 
     delimiterName(token) {
@@ -1261,11 +1265,11 @@ class Reader {
         if (this.isCommand(open) && sizeCommands.has(open.value)) open = this.next();
         const kind = this.delimiterName(open);
         const close = { '(': ')', '[': ']', '{': '}' }[kind];
-        if (!close) fail('syntax', 'An opening bracket is expected.');
+        if (!close) fail('syntax', t('formula.openingExpected'));
         const atClose = () => this.closes(close, false);
-        if (atClose()) fail('syntax', 'Empty brackets.');
+        if (atClose()) fail('syntax', t('formula.emptyBrackets'));
         const inside = this.overOrLogic(atClose);
-        if (this.peek() === undefined) fail('syntax', 'A bracket is not closed.');
+        if (this.peek() === undefined) fail('syntax', t('formula.bracketNotClosed'));
         this.close(close, false);
         return { ...inside, grouped: true, literal: false, flat: false, sum: false, split: false, named: false, tenPower: undefined };
     }
@@ -1275,20 +1279,20 @@ class Reader {
         const before = this.tokens[this.index - 1];
         this.next();
         const token = this.peek();
-        if (this.isChar(token, '}')) fail('syntax', 'Empty braces.');
+        if (this.isChar(token, '}')) fail('syntax', t('formula.emptyBraces'));
         if (this.isCommand(token) && fontSwitches.has(token.value)) {
             this.next();
             const run = this.runAtom();
-            if (run.run === undefined) fail('syntax', `\\${token.value} needs a name after it.`);
-            this.expectChar('}', 'A brace is not closed.');
+            if (run.run === undefined) fail('syntax', t('formula.needsNameAfter', { command: `\\${token.value}` }));
+            this.expectChar('}', 'formula.braceNotClosed');
             return { nameText: run.run };
         }
-        if (this.isCommand(token) && unsupportedStyles.has(token.value)) fail('unsupported', `\\${token.value} letters are not names Konjugate knows.`);
+        if (this.isCommand(token) && unsupportedStyles.has(token.value)) fail('unsupported', t('formula.styleLettersShort', { command: `\\${token.value}` }));
         const named = this.bracedName();
         if (named !== null) return named;
         const inside = this.overOrLogic(() => this.isChar(this.peek(), '}'));
-        if (this.peek() === undefined) fail('syntax', 'A brace is not closed.');
-        this.expectChar('}', 'A brace is not closed.');
+        if (this.peek() === undefined) fail('syntax', t('formula.braceNotClosed'));
+        this.expectChar('}', 'formula.braceNotClosed');
         if (inside.sum || inside.type === 'condition') {
             const after = this.rawPeek()?.type === 'space' ? this.peek() : this.rawPeek();
             // Next to a + (or a - after it), a bracket or \over, a sum reads the same with or without the braces; anywhere else it does not.
@@ -1296,7 +1300,7 @@ class Reader {
                 || this.isChar(before, ',') || this.isCommand(before, 'left') || this.isCommand(before, 'over') || before.type === 'space' && this.tokens[this.tokens.indexOf(before) - 1] === undefined;
             const endsContext = after === undefined || this.isChar(after, ')') || this.isChar(after, '}') || this.isChar(after, ']') || this.isChar(after, '+') || this.isChar(after, '-')
                 || this.isChar(after, ',') || this.isCommand(after, 'right') || this.isCommand(after, 'over');
-            if (!(startsContext && endsContext)) fail('ambiguous', 'Braces do not show, so a sum inside them reads as something else; write brackets: (…).');
+            if (!(startsContext && endsContext)) fail('ambiguous', t('formula.bracesHidden'));
         }
         return { ...inside, grouped: true, literal: inside.literal, flat: false, named: false, tenPower: undefined };
     }
@@ -1339,21 +1343,21 @@ class Reader {
 
     barGroup() {
         const open = this.next();
-        if (open.bar !== 'open') fail('syntax', 'The | bars do not pair up.');
+        if (open.bar !== 'open') fail('syntax', t('formula.barsUnpaired'));
         const atClose = () => { const token = this.peek(); return (this.isChar(token, '|') || this.isCommand(token, 'vert')) && token.bar === 'close'; };
-        if (atClose()) fail('syntax', 'Empty | bars.');
+        if (atClose()) fail('syntax', t('formula.emptyBars'));
         const inside = this.overOrLogic(atClose);
         const close = this.next();
-        if (!close || close.bar !== 'close') fail('syntax', 'The | bars do not pair up.');
+        if (!close || close.bar !== 'close') fail('syntax', t('formula.barsUnpaired'));
         return number(['Abs', this.asNumber(inside)], { grouped: true });
     }
 
     explicitBars(open, close, operation) {
         this.next();
         const atClose = () => this.isCommand(this.peek(), close);
-        if (atClose()) fail('syntax', 'Nothing between the bars.');
+        if (atClose()) fail('syntax', t('formula.nothingBetweenBars'));
         const inside = this.overOrLogic(atClose);
-        if (!atClose()) fail('syntax', `\\${open} has no \\${close}.`);
+        if (!atClose()) fail('syntax', t('formula.openNoClose', { open: `\\${open}`, close: `\\${close}` }));
         this.next();
         return number([operation, this.asNumber(inside)], { grouped: true });
     }
@@ -1362,20 +1366,20 @@ class Reader {
         this.next();
         const open = this.next();
         const kind = this.delimiterName(open);
-        if (kind === null) fail('syntax', '\\left needs a bracket after it.');
+        if (kind === null) fail('syntax', t('formula.leftNeedsBracket'));
         if (kind === '{' && this.is(this.peek(), 'begin', 'array')) return this.arrayCases();
-        if (kind === '.' ) fail('syntax', '\\left. has nothing to pair with.');
-        if (kind === 'langle') fail('unsupported', 'Angle brackets are not something Konjugate runs.');
-        if (kind === '||') fail('unsupported', 'A norm is not something Konjugate runs.');
+        if (kind === '.' ) fail('syntax', t('formula.leftDot'));
+        if (kind === 'langle') fail('unsupported', t('formula.angleBrackets'));
+        if (kind === '||') fail('unsupported', t('formula.norm'));
         const closeKind = { '(': ')', '[': ']', '{': '}', '|': '|', lfloor: 'rfloor', lceil: 'rceil' }[kind];
-        if (!closeKind) fail('syntax', `\\left${open.value ?? ''} cannot open a bracket.`);
+        if (!closeKind) fail('syntax', t('formula.leftCannotOpen', { code: `\\left${open.value ?? ''}` }));
         const atClose = () => this.isCommand(this.peek(), 'right');
-        if (atClose()) fail('syntax', 'Empty brackets.');
+        if (atClose()) fail('syntax', t('formula.emptyBrackets'));
         const inside = this.overOrLogic(atClose);
-        if (!atClose()) fail('syntax', 'A \\left has no \\right.');
+        if (!atClose()) fail('syntax', t('formula.leftNoRight'));
         this.next();
         const closing = this.delimiterName(this.next());
-        if (closing !== closeKind) fail('syntax', '\\left and \\right brackets do not match.');
+        if (closing !== closeKind) fail('syntax', t('formula.leftRightMismatch'));
         if (kind === '|') return number(['Abs', this.asNumber(inside)], { grouped: true });
         if (kind === 'lfloor') return number(['Floor', this.asNumber(inside)], { grouped: true });
         if (kind === 'lceil') return number(['Ceil', this.asNumber(inside)], { grouped: true });
@@ -1389,22 +1393,22 @@ class Reader {
             this.next();
             return this.casesRows((t) => this.is(t, 'end', name), `\\end{${name}}`, () => this.next());
         }
-        if (name === 'array') fail('unsupported', 'An array is not something Konjugate runs.');
-        if (/matrix$/.test(name)) fail('unsupported', 'A matrix is not something Konjugate runs.');
+        if (name === 'array') fail('unsupported', t('formula.array'));
+        if (/matrix$/.test(name)) fail('unsupported', t('formula.matrix'));
         if (name === 'equation' || name === 'equation*') {
             this.next();
             const inside = this.overOrLogic(() => this.is(this.peek(), 'end', name));
-            if (!this.is(this.next(), 'end', name)) fail('syntax', `\\begin{${name}} has no \\end.`);
+            if (!this.is(this.next(), 'end', name)) fail('syntax', t('formula.beginNoEnd', { code: `\\begin{${name}}` }));
             return inside;
         }
-        fail('unsupported', `\\begin{${name}} is not something Konjugate runs; a formula is one expression.`);
+        fail('unsupported', t('formula.beginNotRun', { code: `\\begin{${name}}` }));
     }
 
     arrayCases() {
         this.next();
         return this.casesRows((t) => this.is(t, 'end', 'array'), '\\end{array}', () => {
             this.next();
-            if (!this.isCommand(this.next(), 'right') || this.delimiterName(this.next()) !== '.') fail('syntax', 'A \\left\\{ array of cases ends with \\right.');
+            if (!this.isCommand(this.next(), 'right') || this.delimiterName(this.next()) !== '.') fail('syntax', t('formula.casesArrayEnd', { code: '\\left\\{', end: '\\right.' }));
         });
     }
 
@@ -1413,13 +1417,13 @@ class Reader {
         const atCell = () => { const t = this.peek(); return t === undefined || this.isChar(t, '&') || this.isCommand(t, '\\') || isEnd(t); };
         const otherwiseWord = (token) => this.is(token, 'text') && /^(otherwise|else)[.,]?$/.test(token.value.trim());
         for (;;) {
-            if (this.peek() === undefined) fail('syntax', `A cases expression has no ${endName}.`);
+            if (this.peek() === undefined) fail('syntax', t('formula.casesNoEnd', { end: endName }));
             if (isEnd(this.peek())) break;
-            if (atCell()) fail('syntax', 'A row of a cases expression is empty.');
-            if (otherwiseWord(this.peek())) fail('syntax', 'A row of a cases expression needs its value, then & and its condition.');
+            if (atCell()) fail('syntax', t('formula.casesRowEmpty'));
+            if (otherwiseWord(this.peek())) fail('syntax', t('formula.casesRowNeeds'));
             const value = this.overOrLogic(() => atCell() || (this.isChar(this.peek(), ',') && (this.isChar(this.peek(1), '&'))));
             if (this.isChar(this.peek(), ',')) this.next();
-            if (!this.isChar(this.peek(), '&')) fail('syntax', 'A row of a cases expression needs its value, then & and its condition.');
+            if (!this.isChar(this.peek(), '&')) fail('syntax', t('formula.casesRowNeeds'));
             this.next();
             let condition;
             if (atCell() && !this.isChar(this.peek(), '&')) condition = 'True';
@@ -1430,13 +1434,13 @@ class Reader {
                 if (this.isChar(this.peek(), ',') || this.isChar(this.peek(), '.')) this.next();
                 condition = parsed;
             }
-            if (this.isChar(this.peek(), '&')) fail('syntax', 'A row of a cases expression has two columns: its value and its condition.');
+            if (this.isChar(this.peek(), '&')) fail('syntax', t('formula.casesTwoColumns'));
             rows.push([value, condition]);
             if (this.isCommand(this.peek(), '\\')) { this.next(); continue; }
             if (isEnd(this.peek())) break;
-            fail('syntax', `A cases expression has no ${endName}.`);
+            fail('syntax', t('formula.casesNoEnd', { end: endName }));
         }
-        if (!rows.length) fail('syntax', 'A cases expression needs rows.');
+        if (!rows.length) fail('syntax', t('formula.casesNeedsRows'));
         finish();
         const json = ['Which'];
         rows.forEach(([value, condition], index) => {
@@ -1483,11 +1487,11 @@ class Reader {
             if (this.isChar(this.rawPeek(), '_')) { this.next(); lower = this.asNumber(this.scriptValue()); }
             else if (this.isChar(this.rawPeek(), '^')) { this.next(); upper = this.asNumber(this.scriptValue()); }
         }
-        if (lower !== 0 || upper !== 'T') fail('unsupported', 'An integral in an objective goes from 0 to T, the end of the run: use the ∫ over the run button.');
+        if (lower !== 0 || upper !== 'T') fail('unsupported', t('formula.integralObjective', { button: t('tuning.summaryLabel.integral') }));
         this.inIntegral = true;
         const body = this.sum(() => this.integralEnds() > 0);
         const end = this.integralEnds();
-        if (!end) fail('syntax', 'An integral over the run ends with dt.');
+        if (!end) fail('syntax', t('formula.integralDt'));
         this.index += end;
         this.inIntegral = false;
         return number(['Integrate', this.asNumber(body)], { grouped: true });
@@ -1501,7 +1505,7 @@ class Reader {
 
     limit() {
         this.next();
-        if (!this.isChar(this.rawPeek(), '_')) fail('unsupported', 'A limit in an objective is the value at the end of the run: use the final button, which has t approach T.');
+        if (!this.isChar(this.rawPeek(), '_')) fail('unsupported', t('formula.limitObjective'));
         this.next();
         this.expectChar('{');
         const variable = this.next();
@@ -1509,11 +1513,11 @@ class Reader {
         const target = this.next();
         this.expectChar('}');
         if (!this.isChar(variable, 't') || !(this.isCommand(arrow, 'to') || this.isCommand(arrow, 'rightarrow')) || !this.isChar(target, 'T')) {
-            fail('unsupported', 'A limit in an objective is the value at the end of the run: use the final button, which has t approach T.');
+            fail('unsupported', t('formula.limitObjective'));
         }
-        if (!this.opensArgument(this.peek())) fail('syntax', 'The final value needs its expression in brackets.');
+        if (!this.opensArgument(this.peek())) fail('syntax', t('formula.finalBrackets'));
         const [body, ...rest] = this.argumentList();
-        if (rest.length) fail('syntax', 'The final value takes one expression.');
+        if (rest.length) fail('syntax', t('formula.finalOne'));
         return number(['Final', this.asNumber(body)], { grouped: true });
     }
 
@@ -1600,7 +1604,7 @@ export function readLatex(latex, bindings = [], { extraSymbols = [], objective =
         if (!(error instanceof Problem)) {
             // A formula so deep it exhausts the stack, or a fault of the reader's own: never thrown to the caller.
             if (typeof process !== 'undefined' && process.env?.LATEX_READER_DEBUG) console.error(error);
-            return { kind: 'syntax', message: error instanceof RangeError ? 'The formula is nested too deeply to read.' : 'The LaTeX expression could not be read.' };
+            return { kind: 'syntax', message: t(error instanceof RangeError ? 'formula.tooDeep' : 'formula.unreadable') };
         }
         return { kind: error.kind, message: messages[error.kind](error.detail) };
     };
@@ -1613,14 +1617,14 @@ export function readLatex(latex, bindings = [], { extraSymbols = [], objective =
         dropFinalPunctuation(tokens);
         if (!tokens.some((token) => token.type !== 'space')) return result([{ kind: 'empty', message: messages.empty() }]);
         const equals = topLevelEquals(tokens);
-        if (equals === 'assign') return result([{ kind: 'unsupported', message: ':= is not something Konjugate can run; write only the right-hand side.' }]);
+        if (equals === 'assign') return result([{ kind: 'unsupported', message: t('formula.assign') }]);
         if (equals) return result([{ kind: 'equation', message: messages.equation() }]);
         markBars(tokens);
         reader = new Reader(tokens, bound, { objective });
         const value = reader.formula();
         const mathJson = reader.asNumber(value);
         const withE = reader.unknown.find((name) => /^[A-Za-z]+$/.test(name) && name.includes('e') && [...name].every((letter) => letter === 'e' || bound.has(letter)));
-        const hint = withE ? ` For ${[...withE].join(' times ')}, with e Euler's number, write \\cdot or \\, between them.` : '';
+        const hint = withE ? ` ${t('formula.eulerHint', { product: [...withE].join(` ${t('formula.times')} `) })}` : '';
         const problems = reader.unknown.length ? [{ kind: 'unknown', message: messages.unknown(reader.unknown) + hint, names: [...reader.unknown] }] : [];
         return result(problems, mathJson, reader);
     } catch (error) {

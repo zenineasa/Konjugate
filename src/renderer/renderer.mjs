@@ -19185,7 +19185,7 @@ async function switchOnTutorialTwin() {
     await waitUntil(() => !simulationRunning, 60000);
     if (activeResult) await closeResultPlayback({ confirm: false });
     const twin = model.nodes.find((node) => !node.deleted && node.title === controllerFromAnotherToolValues.twin);
-    if (!twin) return 'The room with Konjugate\'s PI is not in this model any more.';
+    if (!twin) return t('tutorials.action.twinMissing');
     const edges = model.relationships.filter((edge) => !edge.deleted && edge.enabled === false && edge.target === twin.id);
     const wasOn = twin.enabled !== false;
     if (!wasOn) setNodeEnabled(twin.id, true);
@@ -19195,7 +19195,7 @@ async function switchOnTutorialTwin() {
         redo: () => { if (!wasOn) setNodeEnabled(twin.id, true); edges.forEach((edge) => setRelationshipEnabled(edge.id, true)); }
     });
     updateValidationStatus();
-    return `${twin.title} is on: run again to compare the two rooms.`;
+    return t('tutorials.action.twinOn', { twin: twin.title });
 }
 
 function openTutorialRelationship(name) {
@@ -20073,7 +20073,7 @@ const tour = createTour({
             if (activeResult) await closeResultPlayback({ confirm: false });
             for (const fileName of tour.tutorial?.fmus ?? []) {
                 const added = await window.extensions.addFmu?.(await window.tutorials.fmuPath(fileName));
-                if (added?.error) { showFmuNotice(t('notices.fmu.exampleNotAdded'), [added.error]); return 'The example FMUs could not be put in your library on this computer.'; }
+                if (added?.error) { showFmuNotice(t('notices.fmu.exampleNotAdded'), [added.error]); return t('tutorials.action.exampleFmusNotAdded'); }
             }
             installedFmus = null;
             // Named as the tutorial names its FMUs (Dahlquist and Feedthrough; PidController).

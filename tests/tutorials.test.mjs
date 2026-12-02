@@ -571,8 +571,8 @@ test('the FMUs a tutorial puts in the library are shipped beside the examples, w
 });
 
 // docs/proposals/i18n.md, stage 4: a tutorial's words are catalog messages, looked up when shown, so a step reads in the person's language.
-// The tutorials whose words are in the catalog so far (stage 4 moves them in parts).
-const inTheCatalog = ['firstModel', 'calibrateTank', 'optimiseObjective', 'buildFromComponents', 'organiseModel', 'reuseComponent', 'equationsThatDoMore', 'programRelationship', 'askAssistant', 'parametersAndRuns', 'layoutModel', 'fixInstability', 'whatIfBranches', 'keepAndShare', 'exportModel', 'fmuRoundTrip', 'extendKonjugate', 'tuneController', 'steerByHand', 'driveWithJoysticks', 'controllerFromAnotherTool', 'scheduleChanges'];
+// Every tutorial's words are in the catalog.
+const inTheCatalog = tutorials.map((tutorial) => tutorial.id);
 const shownFields = ['title', 'text', 'nextLabel', 'fillLabel', 'desktopText', 'webText'];
 
 test('a tutorial in the catalog says every word through it, looked up when shown', () => {
@@ -669,4 +669,13 @@ test('in German, the joystick tutorial\'s binding status says what to move in Ge
     assert.equal(bind.status({ bindings: [] }), 'Als Nächstes: Swing command, mit dem linken Joystick nach links oder rechts. Drücken Sie „Zuordnen“ daneben.');
     const three = [{ symbol: 'swingCommand' }, { symbol: 'boomCommand' }, { symbol: 'stickCommand' }];
     assert.equal(bind.status({ bindings: three, controllerListeningFor: 'bucketCommand' }), '3 von 4 zugeordnet. Warte auf Bucket command: eine Bewegung mit dem rechten Joystick nach links oder rechts.');
+});
+
+test('in German, the refit tutorial\'s plan step says on its card what is left to do', async (context) => {
+    context.after(() => useLanguage('en'));
+    await useLanguage('de', { unreviewed: true });
+    const plan = tutorialById('refitTwin').steps.find((candidate) => candidate.id === 'plan');
+    const inZone = (timeZone) => ({ [refitTwinValues.heater.input]: { forecast: 'plan', plan: { repeat: 'daily', timeZone, points: [] } } });
+    assert.match(plan.status({ twinInputs: inZone('Asia/Calcutta') }), /^Der Plan ist in Asia\/Calcutta: Die Uhr des Prüfstands ist UTC/);
+    assert.match(plan.status({ twinInputs: inZone('UTC') }), /^Der Plan ist übernommen/);
 });

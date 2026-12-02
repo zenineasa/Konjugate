@@ -1,4 +1,7 @@
 {
+    "tutorials.action.exampleFmusNotAdded": "What a tutorial's \"Put it in my library\" button reports when the FMUs that ship with the examples could not be added.",
+    "tutorials.action.twinMissing": "What a tutorial's \"Switch it on\" button reports when the example's second room has been deleted.",
+    "tutorials.action.twinOn": "What a tutorial's \"Switch it on\" button reports on its card; {twin} is the second room's name in the example, which stays as it is.",
     "tutorials.askAssistant.value.request": "The request the tutorial asks the person to send the model assistant, as one would say it; the tutorial's skip types it in. Keep 298 K and 15 W/K, and the battery as the example's battery node.",
     "tutorials.driveWithJoysticks.bind.status.progress": "Shown before the listening or next line once some commands are bound; keep the trailing space. {name} in those lines is the command's name in the model, which stays in English.",
     "tutorials.driveWithJoysticks.value.move.boomCommand": "As tutorials.driveWithJoysticks.value.move.swingCommand.",
@@ -22,6 +25,10 @@
     "tutorials.optimiseObjective.writeObjective.text": "\"final\" is a summary button's short name, kept as it is in every language; {state} is the name the objective editor gives the state.",
     "tutorials.organiseModel.value.subsystem": "The name the tutorial asks the person to give the subsystem the three bodies are folded into. The check also takes the English name.",
     "tutorials.programRelationship.write.text": "No inputs declared yet, hot = Input(), cold = Input(), evaluate, return 0.0 and return 0.05 * (x.hot - x.cold) are Python code the person types or replaces: keep them exactly.",
+    "tutorials.refitTwin.plan.status.kept": "Shown on the step's card once the plan is kept by the rig's clock, while the person watches for the forecast to turn.",
+    "tutorials.refitTwin.plan.status.otherZone": "Shown on the step's card while the plan the person typed is in another time zone than the rig's UTC; {zone} is that time zone's name (Europe/Berlin). Heater power is the model's input name and stays as it is.",
+    "tutorials.refitTwin.plan.status.unknownZone": "As tutorials.refitTwin.plan.status.otherZone, when the plan's time zone is not known.",
+    "tutorials.replayLog.describe.text": "TC1 (°C), TC2, Heizung (%), Ventil and Raum (°C) are the lab log's own column names, and OPEN and CLOSED its own words: keep them exactly. Numbers the person types (273.15, OPEN=0.015) stay as written. Measured and Input (what was done) are the card's choices for a column: use their translations.",
     "tutorials.reuseComponent.value.link": "The name of the relationship between the two copies, when the tutorial's skip makes it.",
     "tutorials.reuseComponent.value.port": "The name the tutorial asks the person to give the component's port. The check also takes the English name.",
     "tutorials.reuseComponent.value.subsystem": "The name the tutorial asks the person to give the subsystem made of the two bodies; its second copy is shown as this name followed by 2. The check also takes the English name.",

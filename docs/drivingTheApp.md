@@ -1,7 +1,7 @@
 ---
 type: Guide
 title: Driving the App from a Script
-description: Exploring or testing the desktop app from a script with scripts/exploreApp.mjs, answering its native dialogs, screenshots, one driven run at a time, and the lock-screen check.
+description: Exploring or testing the desktop app from a script with scripts/exploreApp.mjs, its windows kept off the screen, answering its native dialogs, screenshots, one driven run at a time, and the lock-screen check.
 tags: [testing, interaction-tests, automation, dialogs]
 status: stable
 ---
@@ -21,6 +21,17 @@ The script exports one function, `async function explore(driver, context)`, whic
 The app is launched as the interaction tests launch it: Electron with `--interaction-test` (which also keeps the Welcome window and update checks away), a scratch profile in a temporary folder in which the first-model tour has already been taken (so the tour does not start in place of what the script opens), Chromium's mock keychain (`--use-mock-keychain`, so listing model configurations does not ask for the login Keychain), the engine in `out/engine` (it says so if there is none; it does not build one), the interaction suite's add-ons where they are found, and every native dialog answered by the driver. On macOS the computer is kept awake (`caffeinate`) for as long as the app runs. The run is stopped, saying why, if the app's main process stops answering for 30 seconds or the whole run takes longer than `--minutes` (15 by default). The profile is removed afterwards unless `--keep-profile` is given; the output folder (`--out`, or a temporary folder it names) is kept.
 
 `context` holds `window` (the project window's handle), `screenshot(name, handle?)`, `waitFor(handle, expression, message?, timeoutMs?)`, `sleep(ms)`, `log(...)` and `outputDirectory`. A handle has `evaluate(expression)` (runs in the window's page and returns the value), `click({ x, y })`, `mouseDown`, `mouseUp`, `mouseMove`, `rightClick`, `keyDown(keyCode)`, `keyUp`, `focus()`, `close()` and `title()`; these are real input events sent to the window, not synthetic DOM events. `driver.allHandles()` lists every window, and `driver.waitForNewHandle(before, { titleIncludes })` waits for one the app opens. Give a newly opened window time to finish loading (wait for something in it with `waitFor`) before clicking in it, or the click is lost.
+
+## Off the screen
+
+A driven run keeps the app's windows off the screen, so it does not take the computer from the person using it: nothing appears, no window comes to the front, and the application in front keeps the keyboard. Every window opens hidden (`src/drivenWindows.mjs` gives each window's options `show: false`), and the driver (`tests/drivers/offScreenWindows.mjs`) does in its own way what would show it, focus it, maximize, minimize or restore it, nowhere on the screen. Chromium draws a window that was never shown as a visible one (`document.hidden` is false and animation frames come at the full rate), the driver's input goes to the window rather than to the screen, and `capturePage()` captures it, so scripts and screenshots work as on a window in front. What differs:
+
+- Focus is the driver's. The window shown or focused last is the focused one: `BrowserWindow.getFocusedWindow()`, `isFocused()`, the windows' `focus` and `blur` events (and so the app's `browser-window-focus`), and the page's `document.hasFocus()` and its `focus`/`blur` events all agree on it, while no other application loses its own focus. `app.focus()` does nothing.
+- A minimized window is only said to be one (`isMinimized()`, the `minimize` event): its page keeps drawing, so `document.hidden` stays false. Hiding a window is the same.
+- Maximizing sets the window to its display's work area and says so (`isMaximized()`, the `maximize` event).
+- Nothing is put on the screen: on macOS the app has no Dock icon and is not in the application switcher (⌘-Tab) while its windows are off the screen, so it cannot be switched to by mistake, and the system's own dialogs are already answered (below).
+
+`KONJUGATE_INTERACTION_DISPLAY=visible` puts the windows on the screen as before, for watching a run or comparing; on CI (`CI` set) that is the default, so the CI runs are unchanged. `driver.offScreen()` says which it is, and `driver.setOffScreen(false)` brings the windows onto the screen as they were (the one focused in front, and the app made active), `setOffScreen(true)` takes them off again. The interaction suite does that for the few scenarios marked `needsScreen` (see [Development Setup](developmentSetup.md), "Scenarios that need the screen").
 
 ## Native dialogs
 
@@ -73,8 +84,8 @@ Nothing may reach the real screen as a native dialog during a driven run. Should
 
 ## One driven run at a time
 
-Only one driven run (the desktop interaction suite, the web suite, or an exploration) may use a computer at a time. Each drives real windows that take focus, and two at once steal it from each other and double the load, which fails scenarios in ways that look like bugs. `scripts/exploreApp.mjs` refuses to start while another Electron with `--interaction-test` is running and names it. Before starting a run on a shared computer, make sure nobody else, person or agent, is using its desktop, and do not touch the trackpad while it runs: the windows are real, and a moved pointer moves their camera.
+Only one driven run (the desktop interaction suite, the web suite, or an exploration) may use a computer at a time: two at once double the load, which fails scenarios in ways that look like bugs. `scripts/exploreApp.mjs` refuses to start while another Electron with `--interaction-test` is running and names it. With the windows off the screen (the default away from CI), a run needs nothing else: the person using the computer can carry on, and their pointer and keyboard do not reach the run's windows. A run with its windows on the screen (`KONJUGATE_INTERACTION_DISPLAY=visible`, or the suite's scenarios that need the screen, `KONJUGATE_INTERACTION_SCREEN=1`) drives real windows that take the front: before starting one on a shared computer, make sure nobody else, person or agent, is using its desktop, and do not touch the trackpad while it runs, since a moved pointer moves their camera.
 
 ## The lock screen
 
-A run on a locked computer reaches no screen: windows do not draw, and scenarios fail or time out in ways that look like bugs. On macOS, `lsappinfo info -only name "$(lsappinfo front)"` names the app in front; while the screen is locked it is `loginwindow`. `scripts/exploreApp.mjs` checks this and refuses to start; check it yourself before `npm run test:interaction`, and if it is `loginwindow`, wait for someone to unlock the computer rather than running anyway.
+A window on the screen of a locked computer does not draw, and scenarios fail or time out in ways that look like bugs. On macOS, `lsappinfo info -only name "$(lsappinfo front)"` names the app in front; while the screen is locked it is `loginwindow`. `scripts/exploreApp.mjs` checks this and refuses to start. The interaction suite checks it before each scenario that needs the screen and skips that scenario, saying so, while the computer is locked; for a run with its windows on the screen (`KONJUGATE_INTERACTION_DISPLAY=visible`), check it yourself before `npm run test:interaction`, and if it is `loginwindow`, wait for someone to unlock the computer rather than running anyway.

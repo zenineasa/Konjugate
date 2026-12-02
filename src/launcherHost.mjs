@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { basename, join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
+import { windowShowOption } from './drivenWindows.mjs';
 import { startEngineRun } from './engineAdapter.mjs';
 import { encodeProjectFile } from './projectFile.mjs';
 import { addonCacheDirectory, createAddonCache, maximumAgeDaysLimit } from './addonCache.mjs';
@@ -852,6 +853,7 @@ export function registerLauncherHandlers(deps) {
         if (existing && !existing.isDestroyed()) { existing.show(); existing.focus(); return {}; }
         const window = new BrowserWindow({
             width: 860, height: 760, title: page.label, icon: iconPath, backgroundColor: '#f5f3ee', autoHideMenuBar: true,
+            ...windowShowOption(),
             webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true }
         });
         window.setMenu(null);

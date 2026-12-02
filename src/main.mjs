@@ -56,6 +56,7 @@ import { launchGreeting } from './firstLaunchTour.mjs';
 import { shouldSkipWelcomeTrigger } from './welcomeTrigger.mjs';
 import { guideKindSuffix } from './exampleGuide/guideKind.mjs';
 import { auxiliaryWindowPresentation, auxiliaryWindowBounds } from './windowLifecycle.mjs';
+import { windowShowOption } from './drivenWindows.mjs';
 import { parseKjtPathFromArgv } from './fileAssociation.mjs';
 import { LiveTwin } from './liveTwinHost.mjs';
 import { describeRefit } from './twinOutline.mjs';
@@ -365,6 +366,7 @@ function createProjectWindow(pendingFileOpen) {
         width: 1200,
         height: 760,
         ...(interactionTestWindowSize ? { ...interactionTestWindowSize, x: 0, y: 0, enableLargerThanScreen: true } : {}),
+        ...windowShowOption(),
         minWidth: 720,
         minHeight: 480,
         frame: false,
@@ -473,6 +475,7 @@ async function openGuideWindow(projectWindow, payload) {
         icon: appIconPath,
             ...auxiliaryWindowBounds(projectWindow, 720, 760, state.exampleGuideBounds, screen),
             ...auxiliaryWindowPresentation(projectWindow),
+            ...windowShowOption(),
             minWidth: 480,
             minHeight: 420,
             frame: false,
@@ -940,6 +943,7 @@ function openProviderEditorWindow(projectWindow, ownerWebContents, payload) {
         icon: appIconPath,
             ...auxiliaryWindowBounds(projectWindow, 820, 640, state.providerEditorBounds, screen),
             ...auxiliaryWindowPresentation(projectWindow),
+            ...windowShowOption(),
             minWidth: 480,
             minHeight: 360,
             frame: false,
@@ -1021,6 +1025,7 @@ function openTwinWindow(projectWindow, payload) {
         icon: appIconPath,
         ...auxiliaryWindowBounds(projectWindow, 1280, 820, state.twinBounds ?? (saved ? { x: saved.x, y: saved.y, width: saved.width, height: saved.height } : null), screen),
         ...auxiliaryWindowPresentation(projectWindow),
+        ...windowShowOption(),
         minWidth: 900, minHeight: 600, frame: false, backgroundColor: '#08111f', title: 'Live twin',
         webPreferences: { preload: join(currentDir, 'twinWindow', 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: false }
     });
@@ -1455,6 +1460,7 @@ async function openResultsVisualizer(projectWindow, { addonDirectory, manifest }
         minWidth: 720,
         minHeight: 480,
         ...auxiliaryWindowPresentation(projectWindow),
+        ...windowShowOption(),
         title: `${state.visualizerSession.projectName} — Results`,
         frame: false,
         backgroundColor: '#081119',
@@ -4725,7 +4731,13 @@ app.whenReady().then(async () => {
     const initialPath = parseKjtPathFromArgv(process.argv) ?? openFileQueue.shift() ?? null;
     // A driven run (the interaction tests, scripts/exploreApp.mjs) answers the operating system's dialogs itself, from before the first
     // window opens, so none is left on the screen for a person to close (docs/drivingTheApp.md).
-    if (process.argv.includes('--interaction-test')) (await import('../tests/drivers/electronWindowDriver.mjs')).interceptNativeDialogs();
+    // Its windows open off the screen unless it asks for them on it (src/drivenWindows.mjs): the driver shows and focuses them there from
+    // the first window on.
+    if (process.argv.includes('--interaction-test')) {
+        const driverModule = await import('../tests/drivers/electronWindowDriver.mjs');
+        driverModule.interceptNativeDialogs();
+        driverModule.installWindowDisplay();
+    }
     const firstWindow = initialPath
         ? createProjectWindow(readProjectFilePayload(initialPath).catch((error) => ({ error: error.message })))
         : createProjectWindow();

@@ -42,6 +42,7 @@ const packagedTestFiles = new Set([
     'tests/fixtures/thermalSystemCsv.mjs',
     'tests/drivers/electronWindowDriver.mjs',
     'tests/drivers/nativeDialogAnswers.mjs',
+    'tests/drivers/offScreenWindows.mjs',
     'tests/drivers/nativeDialogPreload.cjs',
     'tests/exploreRunner.mjs',
 ]);

@@ -14,6 +14,10 @@ import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createNativeDialogAnswers, describeDialog } from './nativeDialogAnswers.mjs';
+import { installWindowDisplay } from './offScreenWindows.mjs';
+
+// For src/main.mjs, which installs it before the app's first window opens.
+export { installWindowDisplay };
 
 // One handle per BrowserWindow, cached by identity so the same raw window always maps back to the
 // same handle object -- scenario code compares handles by reference (e.g. `excluding: [window]`,
@@ -368,6 +372,7 @@ function restartInPlace(mainWindow) {
 export function createElectronDriver(mainWindow) {
     const mainHandle = wrapWindow(mainWindow);
     const dialogs = interceptNativeDialogs();
+    const display = installWindowDisplay();
     restartInPlace(mainWindow);
     const coverage = process.env.KONJUGATE_INTERACTION_COVERAGE ? createRendererCoverage(process.env.KONJUGATE_INTERACTION_COVERAGE) : null;
     windowCoverage = coverage;
@@ -482,6 +487,10 @@ export function createElectronDriver(mainWindow) {
         },
         kind: 'electron',
         mainHandle,
+        // Whether the windows are off the screen (tests/drivers/offScreenWindows.mjs), and bringing them onto it for a scenario that
+        // needs it (setOffScreen(false)) and off again (setOffScreen(true)).
+        offScreen: () => display.offScreen(),
+        setOffScreen: (value) => display.setOffScreen(value),
         allHandles() {
             return BrowserWindow.getAllWindows().map(wrapWindow);
         },

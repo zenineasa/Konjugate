@@ -25,6 +25,19 @@ import { startFakeOllama } from './fixtures/fakeOllama.mjs';
 // In another language (tests/interactionLanguage.mjs), a check that does not hold is recorded for the scenario running and
 // the scenario goes on, since most compare English words; in English, every check stops its scenario as always.
 let checksNotHeld = [];
+
+// The screen, for a scenario that needs it while the windows are off it (needsScreen in run()): only when the person who started the run
+// gave it, with KONJUGATE_INTERACTION_SCREEN=1 (or =only, to run just those scenarios), and on a Mac only while it is unlocked (some
+// application in front, not the login window), since a scenario that needs the screen cannot do its work on a locked one.
+const screenGiven = ['1', 'only'].includes(process.env.KONJUGATE_INTERACTION_SCREEN);
+const onlyScreenScenarios = process.env.KONJUGATE_INTERACTION_SCREEN === 'only';
+function screenLocked() {
+    if (process.platform !== 'darwin') return false;
+    const front = spawnSync('lsappinfo', ['front'], { encoding: 'utf8' }).stdout?.trim();
+    if (!front) return true;
+    const name = spawnSync('lsappinfo', ['info', '-only', 'name', front], { encoding: 'utf8' }).stdout ?? '';
+    return /loginwindow/i.test(name) || !name.trim();
+}
 const assert = inAnotherLanguage ? softAssert(strictAssert, (error) => checksNotHeld.push(error.message.split('\n')[0].slice(0, 200))) : strictAssert;
 
 // What a scenario checks: what it is about, by ids, data attributes and state (a row's count, a control's value, a
@@ -379,6 +392,7 @@ function sharedParameterTestProject({ withSourceTerm = false } = {}) {
 export async function runInteractionTests(driver) {
     await driver.prepare?.();
     const window = driver.mainHandle;
+    if (driver.offScreen?.()) console.log(`(The windows are off the screen: KONJUGATE_INTERACTION_DISPLAY=visible shows them. The scenarios that need the screen ${onlyScreenScenarios ? 'run alone, on it' : screenGiven ? 'are run on it' : 'are skipped: KONJUGATE_INTERACTION_SCREEN=1 runs them there'}.)`);
     // Add-ons that live in their own repositories are installed per run by the runner scripts (see
     // scripts/interactionAddons.mjs); a test needing one that wasn't found is skipped, not failed.
     const installedAddons = new Set((process.env.KONJUGATE_INTERACTION_INSTALLED_ADDONS ?? '').split(',').filter(Boolean));
@@ -502,10 +516,17 @@ export async function runInteractionTests(driver) {
     // Dahlquist and Feedthrough on an Intel Mac, whose only macOS binary is for Apple silicon), Konjugate offers to build from its sources:
     // answered Build, as a person following the scenario would. Every other native dialog is answered as before, and where the FMU has a
     // binary nothing is asked.
-    const run = async (name, task, { skip, buildsFmusWhenAsked = false } = {}) => {
+    // needsScreen: why the scenario cannot run with the windows off the screen (tests/drivers/offScreenWindows.mjs), said where it is
+    // skipped for want of the screen. While the windows are off the screen it runs only if the screen was given (screenGiven above), with
+    // them brought onto it for the scenario and taken off again after.
+    const run = async (name, task, { skip, buildsFmusWhenAsked = false, needsScreen = null } = {}) => {
         if (!skip && referenceFmusHaveNoBinary && referenceFmuScenarios.has(name)) skip = 'the FMI Reference FMUs 0.0.42 have no binary for an Intel Mac, and this scenario runs one as shipped';
         scenariosSeen.add(name);
         if (only?.length && !only.some((fragment) => name.includes(fragment))) return;
+        const onScreen = Boolean(needsScreen && driver.offScreen?.());
+        if (onlyScreenScenarios && !onScreen) return;
+        if (!skip && onScreen && !screenGiven) skip = `needs the screen (${needsScreen}); KONJUGATE_INTERACTION_SCREEN=1 runs it there`;
+        if (!skip && onScreen && screenLocked()) skip = `needs the screen (${needsScreen}), and this Mac is locked`;
         const took = () => {
             const seconds = (performance.now() - startedAt) / 1000;
             durations.push({ name, seconds });
@@ -516,6 +537,10 @@ export async function runInteractionTests(driver) {
             skippedCount += 1;
             outcomes.push({ name, status: 'skipped', ...(groupOf.has(name) ? { group: groupOf.get(name) } : {}) });
             return;
+        }
+        if (onScreen) {
+            console.log(`  (on the screen: ${needsScreen})`);
+            await driver.setOffScreen(false);
         }
         try {
             // Each test starts with the project window in front and drawing: a window an earlier test opened may cover
@@ -568,6 +593,7 @@ export async function runInteractionTests(driver) {
             await lookOver(name, 'failed', message);
             await putAwayLeftovers();
         }
+        if (onScreen) await driver.setOffScreen(true);
         // Coverage, when it is on, is taken a scenario at a time where the driver needs it (the web edition's).
         await driver.afterScenario?.(name);
     };
@@ -15144,7 +15170,7 @@ class Heater(Node):
             await evaluate(window, `window.__debugTour.stop()`);
             await closeTutorialTwin();
         }
-    }, { skip: !driver.capabilities.multiWindow && 'the live twin has its own window, in the desktop app' });
+    }, { skip: !driver.capabilities.multiWindow && 'the live twin has its own window, in the desktop app', needsScreen: 'it minimizes a window and waits for its page to stop drawing (document.hidden), which only the system does' });
 
     // "Refit it on the latest readings" before the twin's first move: Refit is off, and says why under it, with about how long at the pace
     // the data arrives at; the ring is on that line, never on the button that cannot be pressed, and the banner says the step waits. Once

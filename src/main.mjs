@@ -76,7 +76,7 @@ import { chooseFmuBinary } from './fmiBinary.mjs';
 import { buildInstalledFmu, buildLog, buildsKept, fmuWithThisComputersBinary, removeBuilds, setBuildPreferred } from './fmuBuilds.mjs';
 import { findCCompiler } from './fmuSourceBuild.mjs';
 import { createExtensionStateStore } from './extensionStateStore.mjs';
-import { exampleCatalogEntry, exampleIdFromFileName, exampleLabel } from './exampleCatalog.mjs';
+import { exampleCatalogEntry, exampleIdFromFileName, exampleLabel, listExampleFiles } from './exampleCatalog.mjs';
 import { categoriesOf, exampleFacets } from './exampleCategories.mjs';
 import { validateComponentTemplate } from './componentTemplate.mjs';
 import { createUserLibraryStore } from './userLibraryStore.mjs';
@@ -1816,7 +1816,7 @@ onDiagnostic((entry) => {
 const examplesDir = join(currentDir, '..', 'examples');
 
 async function exampleFiles() {
-    return (await readdir(examplesDir)).filter((name) => name.endsWith('.kjt'));
+    return listExampleFiles(examplesDir);
 }
 
 let examplesManifestCache = null;

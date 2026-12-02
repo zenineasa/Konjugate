@@ -10406,11 +10406,13 @@ export async function runInteractionTests(driver) {
     await run('every shipped example opens and saves with no component block, the same each time', async () => {
         await putAwayLeftovers();
         const directory = join(process.cwd(), 'examples');
-        const { readdir } = await import('node:fs/promises');
-        const files = (await readdir(directory)).filter((name) => name.endsWith('.kjt')).sort();
+        // Those directly in examples/ and in its collections (examples/papers/), as the Examples dialog lists them.
+        const { listExampleFiles } = await import('../src/exampleCatalog.mjs');
+        const files = await listExampleFiles(directory);
         assert.ok(files.length >= 10, 'The shipped examples are missing.');
-        for (const file of files) {
-            const content = await decodeProjectFile(await readFile(join(directory, file)));
+        for (const path of files) {
+            const file = path.split('/').at(-1);
+            const content = await decodeProjectFile(await readFile(join(directory, path)));
             await evaluate(window, `window.__debugProject.load(${content}, ${JSON.stringify(file)})`);
             await waitFor(window, `document.querySelector('.documentTitle')?.textContent === ${JSON.stringify(file.replace(/\.kjt$/, ''))}`, `${file} did not open.`);
             const once = await evaluate(window, `JSON.stringify(window.__debugProject.serialize())`);

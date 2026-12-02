@@ -15,6 +15,7 @@
         { "id": "springMassDamper", "domains": ["mechanical"], "topics": ["firstSteps"] },
         { "id": "twoRoomBuilding", "domains": ["thermal"], "topics": [] },
         { "id": "thermalEquilibrium", "domains": ["thermal"], "topics": ["firstSteps"] },
-        { "id": "excavator", "domains": ["mechanical", "robotics", "control"], "topics": ["driveItLive"] }
+        { "id": "excavator", "domains": ["mechanical", "robotics", "control"], "topics": ["driveItLive"] },
+        { "id": "papers/phantomTrafficJam", "domains": ["transport"], "topics": ["papers", "driveItLive"] }
     ]
 }

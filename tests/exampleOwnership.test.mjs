@@ -1,15 +1,17 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 import assert from 'node:assert/strict';
-import { readFile, readdir } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { decodeProjectFile } from '../src/projectFile.mjs';
 import { normalizeOwnership } from '../src/ownership.mjs';
 import { exampleOwnership, exampleTitle } from '../scripts/exampleOwnership.mjs';
+import { listExampleFiles } from '../src/exampleCatalog.mjs';
 
 const examples = join(import.meta.dirname, '..', 'examples');
-const exampleFiles = (await readdir(examples)).filter((file) => file.endsWith('.kjt')).sort();
+// The examples directly in examples/ and those of each collection (examples/papers/).
+const exampleFiles = await listExampleFiles(examples);
 
 test('every shipped example names its owner, copyright, license and contact, titled as its guide is', async () => {
     assert.ok(exampleFiles.length > 0);

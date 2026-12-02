@@ -22,6 +22,7 @@ import {
     cppProgramAdvanceLines, cppProgramInstantLines, cppProgramStartLines, emitCppNodeProgram, programEntries, programRuntimeCpp,
     cppOncePerStepLines, refuseFmuNodes, shareProgramInstances, updateStateIndexes
 } from './codeExport.mjs';
+import { LocalizedError, messagePart } from './i18n.mjs';
 import { programSdkCpp } from './programSdkSources.mjs';
 
 // The symbols of every term, and of a node's own program in the current format, that a parameter can reach.
@@ -239,9 +240,12 @@ function cppSettleBlocks(model, providerInfo) {
 // (stripEdgeGroups(executionProjectDocument(...))), matching every other codeExport.mjs entry
 // point. globalTimeStep is read from the model's active run configuration, exactly the way
 // generateStandaloneProgram does.
+// A run method's name in an export error, said in the reader's language (codeExport.method.*); one it does not know, as it is written.
+const methodName = (method) => (integrationMethod(method) ? messagePart(`codeExport.method.${method}`) : `“${method}”`);
+
 export function generateFmiModel(document, { fmuInterface = null } = {}) {
     refuseFmuNodes(document);
-    if (fmuInterface?.problems?.length) throw new Error(`This model's ports cannot be exported as an FMU's interface: ${fmuInterface.problems.join(' ')}`);
+    if (fmuInterface?.problems?.length) throw new LocalizedError('fmiExport.interfaceProblems', { problems: fmuInterface.problems.join(' ') });
     const linkedSharedParameter = fmuInterface ? linkedSharedParameters(document) : null;
     const runConfiguration = (document.runConfigurations ?? []).find((item) => item.id === document.activeRunConfigurationId) ?? document.runConfigurations?.[0];
     const globalTimeStep = runConfiguration?.globalTimeStep ?? 0.01;
@@ -251,12 +255,12 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
     const method = methodOf(runConfiguration);
     const stiff = method === 'rodas4' || method === 'rodas5p' || method === 'bdf';
     if (method !== 'nodeByNode' && !stiff) {
-        throw new Error(`The run configuration's method is ${integrationMethod(method)?.name ?? `“${method}”`}, which FMU export cannot write yet; choose Euler, node by node or Stiff in the Run settings to export an FMU.`);
+        throw new LocalizedError('fmiExport.methodNotWritten', { method: methodName(method) });
     }
     const model = buildModel(document, { wholeModel: stiff });
     if (stiff) {
         const nodeProvider = model.nodePlans.find((plan) => plan.nodeProvider);
-        if (nodeProvider) throw new Error(`Node "${nodeProvider.node.name}" is a program of its own, which FMU export cannot write under ${integrationMethod(method).name} yet.`);
+        if (nodeProvider) throw new LocalizedError('fmiExport.nodeProgramUnder', { node: nodeProvider.node.name, method: methodName(method) });
     }
     const providers = collectProviders(model, 'cpp'); // an FMU is a compiled binary -- C++ only.
     let stateVariables;
@@ -284,7 +288,7 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
     const programs = programEntries(model);
     // A program in the current format is written into an FMU stepped with Euler, node by node; under Stiff, not yet.
     if (stiff && programs.length) {
-        throw new Error(`The program of the ${programs[0].task.entityLabel} is in the current program format, which FMU export cannot write under ${integrationMethod(method).name} yet; choose Euler, node by node in the Run settings to export an FMU.`);
+        throw new LocalizedError('fmiExport.programUnder', { entity: programs[0].task.entity, method: methodName(method) });
     }
 
     let providerIndex = 0;

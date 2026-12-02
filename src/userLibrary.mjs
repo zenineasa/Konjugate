@@ -7,6 +7,7 @@
 
 import { fragmentTemplateProblems, validateComponentTemplate } from './componentTemplate.mjs';
 import { createGraphFragment } from './graphClipboard.mjs';
+import { LocalizedError } from './i18n.mjs';
 import { sectionPathProblem } from './librarySections.mjs';
 
 // The selection cannot be stored, and why, each reason a sentence that says what to change.
@@ -43,11 +44,11 @@ function referenceDescriber(document) {
 
 export function buildUserTemplate({ document, selectedNodeIds, name, description = '', section = [], takenIds = [] }) {
     const title = String(name ?? '').trim();
-    if (!title) throw new Error('A template needs a name.');
+    if (!title) throw new LocalizedError('library.error.needsName');
     const sectionProblem = sectionPathProblem(section);
     if (sectionProblem) throw new Error(sectionProblem);
     const fragment = createGraphFragment(document, selectedNodeIds, { includeSharedParameters: true });
-    if (!fragment) throw new Error('Select at least one node to save.');
+    if (!fragment) throw new LocalizedError('library.error.selectNodes');
 
     // Where the selection sat, where it was, and what it was in, say nothing about the template: the layout is kept
     // relative to its own middle, and it lands in whatever is open when it is placed.
@@ -82,7 +83,7 @@ export function buildUserTemplate({ document, selectedNodeIds, name, description
 // the same one a component file holds, so a component in the library and in a file are one thing in two containers.
 export function buildUserComponentTemplate({ componentDocument, name, description = '', section = [], takenIds = [] }) {
     const title = String(name ?? '').trim();
-    if (!title) throw new Error('A template needs a name.');
+    if (!title) throw new LocalizedError('library.error.needsName');
     const sectionProblem = sectionPathProblem(section);
     if (sectionProblem) throw new Error(sectionProblem);
     const document = structuredClone(componentDocument);
@@ -104,7 +105,7 @@ export function buildUserComponentTemplate({ componentDocument, name, descriptio
 // linked to it follows.
 export function changeUserTemplate(template, { name = template.name, description = template.description ?? '', section = template.section ?? [], document = null }) {
     const title = String(name).trim();
-    if (!title) throw new Error('A template needs a name.');
+    if (!title) throw new LocalizedError('library.error.needsName');
     const rest = { ...template };
     delete rest.section;
     delete rest.description;

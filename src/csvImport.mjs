@@ -5,6 +5,8 @@
 // clear message rather than repaired, matching the "require complete, regularly sampled input"
 // v1 decision in docs/proposals/causalInference.md.
 
+import { LocalizedError } from './i18n.mjs';
+
 function splitLine(line) {
     return line.split(',');
 }
@@ -15,22 +17,22 @@ function splitLine(line) {
 // before anything is sent to the engine).
 export function parseCsv(content) {
     const lines = content.split(/\r\n|\n|\r/).filter((line) => line.length > 0);
-    if (lines.length < 2) throw new Error('The CSV must contain a header row and at least one data row.');
+    if (lines.length < 2) throw new LocalizedError('csvImport.noRows');
     const header = splitLine(lines[0]);
-    if (header.length < 2) throw new Error('The CSV must contain a time column and at least one variable column.');
+    if (header.length < 2) throw new LocalizedError('csvImport.noColumns');
     const columnNames = header.slice(1).map((name) => name.trim());
     const rows = [];
     for (let index = 1; index < lines.length; index += 1) {
         const fields = splitLine(lines[index]);
         if (fields.length !== header.length) {
-            throw new Error(`Row ${index + 1} has ${fields.length} fields, expected ${header.length}.`);
+            throw new LocalizedError('csvImport.fieldCount', { row: String(index + 1), fields: String(fields.length), expected: String(header.length) });
         }
         const time = Number(fields[0]);
-        if (!Number.isFinite(time)) throw new Error(`Row ${index + 1}, column 1 ("${fields[0]}") is not a valid number.`);
+        if (!Number.isFinite(time)) throw new LocalizedError('csvImport.notNumber', { row: String(index + 1), column: '1', field: fields[0] });
         const values = fields.slice(1).map((field, columnIndex) => {
             const value = Number(field);
             if (!Number.isFinite(value)) {
-                throw new Error(`Row ${index + 1}, column ${columnIndex + 2} ("${field}") is not a valid number.`);
+                throw new LocalizedError('csvImport.notNumber', { row: String(index + 1), column: String(columnIndex + 2), field });
             }
             return value;
         });

@@ -7,6 +7,7 @@
 // FMU export takes today's path, byte for byte. No DOM, so `npm test` runs it.
 
 import { rootPorts } from './components.mjs';
+import { t } from './i18n.mjs';
 
 const everyParameter = (document) => [
     ...(document.edges ?? []).flatMap((edge) => (edge.parameters ?? []).map((parameter) => ({ parameter, owner: edge.name }))),
@@ -28,8 +29,8 @@ export function fmuExportInterface(document) {
     for (const port of ports) {
         const entry = { key: port.key, stateId: port.stateId, name: port.name, unit: port.unit };
         if (port.direction === 'in') {
-            if (port.kind !== 'update') problems.push(`“${port.name}” is an in port on a Rate state: an FMU's input is a value the host holds, so an in port must be an Update. Make ${port.symbol} an Update, or make the port an out port.`);
-            else if (port.reached) problems.push(`“${port.name}” is an in port that the model also sets inside: an FMU's input is a value the host holds, so nothing inside may set it. Remove what sets ${port.symbol}, or make the port an out port.`);
+            if (port.kind !== 'update') problems.push(t('fmuInterface.inPortOnRate', { name: port.name, symbol: port.symbol }));
+            else if (port.reached) problems.push(t('fmuInterface.inPortSetInside', { name: port.name, symbol: port.symbol }));
             inputs.push(entry);
         } else {
             outputs.push(entry);

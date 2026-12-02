@@ -29,6 +29,7 @@
 //             and size, { x, y, width, height, maximized }
 //   record    { startedAt, events: [{ at, kind, text, detail }] }: the last run's events, newest first
 
+import { formatNumber, t } from './i18n.mjs';
 import { forecastChoices, statesSetByInputs } from './inputForecast.mjs';
 import { replayTargets } from './dataLogReplay.mjs';
 import { isStateStrip, normalizeTabs } from './twinTabs.mjs';
@@ -196,15 +197,15 @@ export function twinSessionMapping(setup) {
 // at least once a window (each move's anchor is then in a stretch the model ran on real inputs), and the window a whole number of the
 // time between moves. All in seconds.
 export function timingProblem({ window, stride, horizon, timeStep }) {
-    const span = (seconds) => (seconds % 60 === 0 ? `${seconds / 60} min` : `${Number(seconds.toPrecision(4))} s`);
+    const span = (seconds) => (seconds % 60 === 0 ? `${seconds / 60} min` : `${formatNumber(seconds, { maximumSignificantDigits: 4, useGrouping: false })} s`);
     const whole = (value, of) => Math.abs(value / of - Math.round(value / of)) <= 1e-9 * Math.max(1, Math.abs(value / of));
-    if (!positive(timeStep)) return 'The time step must be a positive number of seconds.';
-    for (const [label, value] of [['window', window], ['time between moves', stride], ['forecast', horizon]]) {
-        if (!positive(value)) return `The ${label} must be longer than nothing.`;
-        if (!whole(value, timeStep)) return `The ${label} (${span(value)}) must be a whole number of time steps (${span(timeStep)} each).`;
+    if (!positive(timeStep)) return t('twin.timing.timeStep');
+    for (const [which, value] of [['window', window], ['stride', stride], ['horizon', horizon]]) {
+        if (!positive(value)) return t(`twin.timing.nothing.${which}`);
+        if (!whole(value, timeStep)) return t(`twin.timing.notWhole.${which}`, { span: span(value), step: span(timeStep) });
     }
-    if (stride > window) return `The twin moves at least once a window: with a ${span(window)} window, move every ${span(window)} or less (now every ${span(stride)}).`;
-    if (!whole(window, stride)) return `The window must hold a whole number of moves: ${span(window)} is not a multiple of ${span(stride)} (try ${span(Math.max(1, Math.round(window / stride)) * stride)}).`;
+    if (stride > window) return t('twin.timing.strideTooLong', { window: span(window), stride: span(stride) });
+    if (!whole(window, stride)) return t('twin.timing.notMultiple', { window: span(window), stride: span(stride), suggested: span(Math.max(1, Math.round(window / stride)) * stride) });
     return null;
 }
 

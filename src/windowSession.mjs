@@ -20,6 +20,7 @@
 // reaches neither the live session nor its record.
 
 import { EngineSession, EngineSessionError } from './engineSession.mjs';
+import { LocalizedError } from './i18n.mjs';
 import { followableStates, forecastChoices, heldAt, pastChoices, projectInput, projectionError } from './inputForecast.mjs';
 import { followedStateIds, statesWithoutSensor, timingProblem } from './twinSetup.mjs';
 import { interpolate, ReplayError } from './dataLogReplay.mjs';
@@ -163,22 +164,22 @@ export class WindowSession {
     constructor({ document, follow, header, mapping, window, stride, horizon, timeStep, tolerances = {}, engineOptions, onCycle = null, onFailure = null, trendSpan = 3600, alertAt = null, keepUp = false, maxBehind = 3, corrections = {}, estimator = {}, inputForecasts = {}, detailedMoves = Infinity, record = null, keepMoves = Infinity, late = {}, arrivalSpeed = 1 }) {
         const timing = timingProblem({ window, stride, horizon, timeStep });
         if (timing) throw new Error(timing);
-        if (!(trendSpan > 0)) throw new Error('The drift is judged over a span of time longer than nothing.');
+        if (!(trendSpan > 0)) throw new LocalizedError('twin.session.driftSpan');
         this.document = document;
         this.header = header;
         this.mapping = mapping;
         this.inputs = mapping.filter((entry) => entry.role === 'input' && entry.parameterId !== null);
         this.outputs = mapping.filter((entry) => entry.role === 'output' && entry.stateId !== null);
-        if (!this.outputs.length) throw new Error('Map at least one measured signal to a state, so there is something to compare.');
+        if (!this.outputs.length) throw new LocalizedError('twin.session.noOutputs');
         for (const [signal, correction] of Object.entries(corrections)) {
             if (correction?.estimate) {
-                if (correction.noise !== undefined && correction.noise !== null && !(correction.noise > 0)) throw new Error(`The noise of ${signal}'s readings is a positive standard deviation.`);
+                if (correction.noise !== undefined && correction.noise !== null && !(correction.noise > 0)) throw new LocalizedError('twin.session.noise', { signal });
                 continue;
             }
-            if (!(correction?.gain >= 0 && correction.gain <= 1)) throw new Error(`The correction for ${signal} is a gain from 0 (none) to 1 (reset to the measurement), or an estimate.`);
+            if (!(correction?.gain >= 0 && correction.gain <= 1)) throw new LocalizedError('twin.session.gain', { signal });
         }
         const members = estimator.members ?? 32;
-        if (!(Number.isInteger(members) && members >= 4 && members <= 1000)) throw new Error('The estimator\'s ensemble has from 4 to 1000 members.');
+        if (!(Number.isInteger(members) && members >= 4 && members <= 1000)) throw new LocalizedError('twin.session.members');
         this.estimator = { members, seed: estimator.seed ?? 1, drift: estimator.drift ?? {}, spread: estimator.spread ?? {}, parameters: [...new Set(estimator.parameters ?? [])], inputUncertainty: estimator.inputUncertainty !== false };
         for (const [signal, setting] of Object.entries(inputForecasts)) {
             if (!forecastChoices.includes(setting?.choice)) throw new Error(`How ${signal} is carried into the forecast is one of ${forecastChoices.join(', ')}.`);
@@ -188,13 +189,13 @@ export class WindowSession {
             const entry = this.inputs.find((candidate) => candidate.signal === signal);
             const state = entry && followableStates(document, { parameterId: entry.parameterId, measured: this.outputs.map((output) => output.stateId), inputParameters: this.inputs.map((input) => input.parameterId) })
                 .find((candidate) => candidate.id === setting.state);
-            if (!state) throw new Error(`${signal} follows a state of the model past now: name one that is in it.`);
-            if (state.why) throw new Error(`${signal} cannot follow ${state.label} past now: ${state.why}. Choose a controller's output in the input's unit, in the engineer's view.`);
+            if (!state) throw new LocalizedError('twin.session.noState', { signal });
+            if (state.why) throw new LocalizedError('twin.session.cannotFollow', { signal, state: state.label, why: state.why });
         }
         Object.assign(this, { window, stride, horizon, timeStep, tolerances, engineOptions, onCycle, onFailure, trendSpan, alertAt, keepUp, maxBehind, corrections, inputForecasts, detailedMoves: Math.max(1, detailedMoves), record, keepMoves: Math.max(8, keepMoves), late, arrivalSpeed });
         this.estimated = this.outputs.filter((entry) => corrections[entry.signal]?.estimate);
         this.follow = Array.isArray(follow) ? [...follow] : undefined;
-        if (this.estimator.parameters.length && !this.estimated.length) throw new Error('A parameter is estimated from readings: choose "estimate" for at least one measured signal.');
+        if (this.estimator.parameters.length && !this.estimated.length) throw new LocalizedError('twin.session.estimateNeedsSignal');
         this.#useModel(document);
         for (const entry of [...this.inputs, ...this.outputs]) this.#readings.set(entry.signal, new ReadingSeries());
     }
@@ -212,9 +213,9 @@ export class WindowSession {
         ];
         for (const parameterId of this.estimator.parameters) {
             const parameter = parameters.find((candidate) => candidate.id === parameterId);
-            if (!parameter) throw new Error(`Parameter ${parameterId} is not in the model.`);
-            if (parameter.sharedParameterId) throw new Error(`${parameter.name} takes its value from a shared parameter: estimate that one.`);
-            if (!parameter.tuning) throw new Error(`Mark ${parameter.name} tunable, with bounds, to estimate it.`);
+            if (!parameter) throw new LocalizedError('twin.session.parameterMissing', { id: String(parameterId) });
+            if (parameter.sharedParameterId) throw new LocalizedError('twin.session.sharedParameter', { name: parameter.name });
+            if (!parameter.tuning) throw new LocalizedError('twin.session.notTunable', { name: parameter.name });
             parameter.mode = 'live';
             parameter.control = { minimum: parameter.tuning.minimum, maximum: parameter.tuning.maximum, step: (parameter.tuning.maximum - parameter.tuning.minimum) / 1000 };
             estimatedParameters.push({ parameterId, name: parameter.name, value: parameter.value, bounds: { ...parameter.tuning } });
@@ -293,7 +294,7 @@ export class WindowSession {
         if (following.length && !this.#engine.features?.includes('followState')) {
             await this.#engine.close().catch(() => {});
             this.#engine = null;
-            throw new Error(`This engine is older than the twin and cannot hand an input to the model past now (${following.join(', ')}): build the engine again, or choose another way to carry ${following.length === 1 ? 'it' : 'them'} into the forecast.`);
+            throw new LocalizedError('twin.session.olderEngine', { signals: following.join(', '), count: following.length });
         }
     }
 
@@ -1520,7 +1521,7 @@ export class WindowSession {
     // restored and the inputs it ran on, and runs its window again to reach now. The live engine is not asked for anything.
     async detach() {
         const last = this.cycles.at(-1);
-        if (!last) throw new Error('There is nothing to detach from before the first cycle.');
+        if (!last) throw new LocalizedError('twin.session.nothingToDetach');
         return Sandbox.start(this, last);
     }
 

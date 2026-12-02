@@ -165,3 +165,28 @@ test('a message part is said in the language of the message it is part of, and t
         setLanguage('en');
     }
 });
+
+test('a CSV file\'s rows, the twin\'s timing and merging FMUs say what is wrong in the person\'s language', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const { parseCsv } = await import('../src/csvImport.mjs');
+    const { timingProblem } = await import('../src/twinSetup.mjs');
+    const { mergeFmuPackages } = await import('../src/fmiExport.mjs');
+    const german = JSON.parse(await readFile(new URL('../src/locales/de.json', import.meta.url), 'utf8'));
+    let unreadable;
+    try { parseCsv('time,x\n0,1\n1,oops'); } catch (error) { unreadable = error; }
+    assert.equal(unreadable.key, 'csvImport.notNumber');
+    assert.match(unreadable.message, /^Row \d+, column 2 \("oops"\) is not a valid number\.$/);
+    let tooFew;
+    try { mergeFmuPackages([{ name: 'a.fmu', data: new Uint8Array() }]); } catch (error) { tooFew = error; }
+    assert.equal(tooFew.message, 'Merging an FMU needs at least two files.');
+    assert.equal(timingProblem({ window: 0.75, stride: 0.5, horizon: 1, timeStep: 0.5 }), 'The window (0.75 s) must be a whole number of time steps (0.5 s each).');
+    try {
+        setLanguage('de', german);
+        assert.equal(localizedMessage(unreadable), `Zeile ${unreadable.values.row}, Spalte 2 („oops“) ist keine gültige Zahl.`);
+        assert.equal(localizedMessage(new Error(`Error invoking remote method 'mergeFmus': Error: ${errorForWindow(tooFew).message}`)), 'Zum Zusammenführen einer FMU braucht es mindestens zwei Dateien.');
+        assert.equal(timingProblem({ window: 0.75, stride: 0.5, horizon: 1, timeStep: 0.5 }), 'Das Fenster (0,75 s) muss eine ganze Zahl von Zeitschritten sein (je 0,5 s).');
+        assert.equal(timingProblem({ window: 600, stride: 900, horizon: 600, timeStep: 1 }), 'Der Zwilling macht mindestens einen Schritt pro Fenster: Bei einem Fenster von 10 min machen Sie alle 10 min oder öfter einen Schritt (jetzt alle 15 min).');
+    } finally {
+        setLanguage('en');
+    }
+});

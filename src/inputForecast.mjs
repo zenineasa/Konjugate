@@ -19,6 +19,8 @@
 // A projection is the samples to give the engine past now ([{ time, value }], held between them, as its input schedules are); none
 // means the last reading holds.
 
+import { t } from './i18n.mjs';
+
 export const forecastChoices = Object.freeze(['hold', 'mean', 'trend', 'trend2', 'day', 'automatic', 'plan', 'model']);
 export const forecastLabels = Object.freeze({
     hold: 'Hold', mean: 'Hold the average', trend: 'Follow the trend', trend2: 'Follow the trend, second order', day: 'Repeat the last day', automatic: 'Automatic',
@@ -339,10 +341,10 @@ function followable(states, { unit: parameterUnit, setByInputs, controllers, mea
         const stateUnit = String(state.unit ?? '').trim();
         const stated = Boolean(unit && stateUnit);
         const controller = controllers.has(state.id);
-        const why = measuredStates.has(state.id) ? 'a signal measures it'
-            : setByInputs.has(state.id) ? 'an input sets it'
-            : stated && stateUnit !== unit ? `it is in ${stateUnit}, and the input in ${unit}`
-            : !stated && unit && !controller ? `its unit is not stated, so it cannot be checked against the input's ${unit}, and it is no controller's output` : null;
+        const why = measuredStates.has(state.id) ? t('twin.forecast.why.measured')
+            : setByInputs.has(state.id) ? t('twin.forecast.why.setByInput')
+            : stated && stateUnit !== unit ? t('twin.forecast.why.otherUnit', { stateUnit, unit })
+            : !stated && unit && !controller ? t('twin.forecast.why.unitUnstated', { unit }) : null;
         return { id: state.id, label: state.label, unit: stateUnit, stated, controller, why };
     });
 }

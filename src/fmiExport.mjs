@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { zipSync, unzipSync } from 'fflate';
 import { binaryArchitectures, binaryDirectoryCandidates, fmiArchitecture } from './fmiBinary.mjs';
 import { generateFmiModel } from './fmiCodeGen.mjs';
+import { LocalizedError } from './i18n.mjs';
 import { fmiAttributes } from './ownership.mjs';
 import { cppProviderSdkPath, resolveEnginePath, runEngine } from './engineAdapter.mjs';
 
@@ -233,7 +234,7 @@ export function describeFmu(document, modelName, { fmiVersion = '2.0', stopTime 
 // elsewhere. fmiVersion is '2.0' (the default) or '3.0'. Returns a Buffer -- the finished .fmu file's bytes.
 export async function generateFmuPackage(document, { modelName, engineOptions, fmiVersion = '2.0', stopTime = null, fmuInterface = null }) {
     const executable = await resolveEnginePath(engineOptions);
-    if (!executable) throw new Error('The Konjugate engine binary could not be found -- FMU export needs it to compile the generated model.');
+    if (!executable) throw new LocalizedError('fmiExport.noEngine');
 
     const { source, modelIdentifier, xml } = describeFmu(document, modelName, { fmiVersion, stopTime, fmuInterface });
     const directory = await mkdtemp(join(tmpdir(), 'konjugateFmuExport-'));
@@ -267,7 +268,7 @@ function guidOf(name, xmlBytes) {
     const token = /\binstantiationToken="([^"]*)"/.exec(text);
     if (token) return `3.0 ${token[1]}`;
     const match = /guid="([^"]*)"/.exec(text);
-    if (!match) throw new Error(`'${name}' has no modelDescription.xml guid -- it doesn't look like a Konjugate-exported FMU.`);
+    if (!match) throw new LocalizedError('fmiExport.noGuid', { name });
     return match[1];
 }
 
@@ -277,23 +278,23 @@ function guidOf(name, xmlBytes) {
 // files here -- pure zip surgery, no compiler involved. Files is [{name, data}], data a
 // Buffer/Uint8Array of one .fmu's bytes; name is only used for error messages. Returns a Buffer.
 export function mergeFmuPackages(files) {
-    if (files.length < 2) throw new Error('Merging an FMU needs at least two files.');
+    if (files.length < 2) throw new LocalizedError('fmiExport.tooFew');
 
     const archives = files.map(({ name, data }) => {
         let entries;
         try {
             entries = unzipSync(data instanceof Uint8Array ? data : new Uint8Array(data));
         } catch (error) {
-            throw new Error(`'${name}' could not be read as a zip archive: ${error.message}`);
+            throw new LocalizedError('fmiExport.notZip', { name, reason: error.message });
         }
-        if (!entries['modelDescription.xml']) throw new Error(`'${name}' has no modelDescription.xml -- it doesn't look like an FMU.`);
+        if (!entries['modelDescription.xml']) throw new LocalizedError('fmiExport.noDescription', { name });
         return { name, entries, guid: guidOf(name, entries['modelDescription.xml']) };
     });
 
     const { guid: expectedGuid } = archives[0];
     for (const archive of archives) {
         if (archive.guid !== expectedGuid) {
-            throw new Error(`'${archive.name}' is not an export of the same model as '${archives[0].name}' -- their modelDescription.xml guids (or FMI versions) differ. Re-export every platform from the identical project before merging.`);
+            throw new LocalizedError('fmiExport.differentModel', { name: archive.name, first: archives[0].name });
         }
     }
 

@@ -119,7 +119,7 @@ test('the noscript fallback names the product, explains it and links to the main
 test('the root page still redirects, and also carries the metadata and a plain link', () => {
     const page = webEditionRootPage({ url });
     assert.match(page, /<meta http-equiv="refresh" content="0; url=renderer\/index\.html">/);
-    assert.match(page, /location\.replace\('renderer\/index\.html'\)/);
+    assert.match(page, /location\.replace\('renderer\/index\.html' \+ location\.search \+ location\.hash\)/, 'the query goes along (?lang=de)');
     assert.match(page, /<title>Konjugate Web Edition: graph simulation/);
     assert.match(page, /<h2>How it works<\/h2>/);
     assert.equal((page.match(/<h1>/g) ?? []).length, 1, 'one h1');

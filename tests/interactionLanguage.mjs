@@ -1,0 +1,158 @@
+/* Copyright © 2026 Zenin Easa Panthakkalakath */
+
+// The language the interaction scenarios run in (docs/proposals/i18n.md, "Tests"). English by default, forced whatever the
+// computer's language (the desktop runner starts the app with --lang=en, the web runner gives the browser en-US), since the
+// scenarios check English words. KONJUGATE_INTERACTION_LANG=en-XA, ja-XA (src/pseudoLanguages.mjs) or a language the app
+// has runs them in that language instead, as npm run test:interaction:pseudo does: then the checks that compare words
+// cannot hold, so an assertion that fails is recorded and the scenario goes on; and after each scenario the window is
+// looked over for text still in English (in a pseudo-language), text cut off and text overlapping, and a screenshot of
+// every window is kept. That run reports and does not fail.
+
+export const interactionLanguage = process.env.KONJUGATE_INTERACTION_LANG || 'en';
+export const inAnotherLanguage = interactionLanguage !== 'en';
+export const inPseudoLanguage = /^[a-z]{2}-XA$/.test(interactionLanguage);
+
+// `base` (node:assert/strict), with a failed assertion handed to `record(error)` instead of thrown.
+export function softAssert(base, record) {
+    const soften = (check) => (...args) => {
+        try {
+            return check(...args);
+        } catch (error) {
+            if (error?.code !== 'ERR_ASSERTION') throw error;
+            record(error);
+            return undefined;
+        }
+    };
+    const softenAsync = (check) => async (...args) => {
+        try {
+            return await check(...args);
+        } catch (error) {
+            if (error?.code !== 'ERR_ASSERTION') throw error;
+            record(error);
+            return undefined;
+        }
+    };
+    const soft = soften(base);
+    for (const [name, value] of Object.entries(base)) {
+        if (name === 'AssertionError' || name === 'strict' || typeof value !== 'function') soft[name] = value;
+        else soft[name] = name === 'rejects' || name === 'doesNotReject' ? softenAsync(value) : soften(value);
+    }
+    soft.strict = soft;
+    return soft;
+}
+
+// Run in the page: what a person would see wrong there in this language. { untranslated, clipped, overlapping }, each a
+// list of { text, where } (where: a short path of tag, id and class), at most `limit` of each.
+export function auditPage(language, limit = 40) {
+    const pseudo = /^[a-z]{2}-XA$/.test(language);
+    const visible = (element) => {
+        if (!element.isConnected) return false;
+        const style = getComputedStyle(element);
+        if (style.visibility === 'hidden' || style.display === 'none' || Number(style.opacity) === 0) return false;
+        const box = element.getBoundingClientRect();
+        return box.width > 0 && box.height > 0 && box.bottom > 0 && box.right > 0 && box.top < innerHeight && box.left < innerWidth;
+    };
+    const where = (element) => {
+        const parts = [];
+        for (let node = element; node && node.nodeType === 1 && parts.length < 4; node = node.parentElement) {
+            const name = node.tagName.toLowerCase();
+            parts.unshift(node.id ? `${name}#${node.id}` : `${name}${node.classList.length ? `.${[...node.classList].slice(0, 2).join('.')}` : ''}`);
+            if (node.id) break;
+        }
+        return parts.join(' > ');
+    };
+    const ownText = (element) => [...element.childNodes].filter((node) => node.nodeType === 3).map((node) => node.data).join('').replace(/\s+/g, ' ').trim();
+    // Not the app's words: what a person typed or a model holds, code, equations, plots and the canvas.
+    const notWords = 'input, textarea, select, option, script, style, code, pre, svg, canvas, math-field, .cm-editor, [contenteditable="true"], .documentTitle';
+    const elements = [...document.querySelectorAll('body *')].filter((element) => !element.closest(notWords) && visible(element));
+
+    // A pseudo-language changes every letter of a translated message; English words without one are still hard-coded.
+    const untranslated = [];
+    if (pseudo) {
+        const seen = new Set();
+        const marked = language === 'en-XA' ? /[À-ɏḀ-ỿ]/ : /[぀-ヿ㐀-鿿]/;
+        const texts = (element) => [ownText(element), ...['title', 'placeholder', 'aria-label', 'data-tooltip'].map((name) => element.getAttribute(name) ?? '')];
+        for (const element of elements) {
+            for (const text of texts(element)) {
+                // Names stay as they are in every language, so a name alone is not English left over.
+                const words = text.replace(/\b(?:Konjugate|FMU|FMI|OPC UA|MQTT|Ollama|Claude|OpenRouter|GitHub|Plotly|MathLive)\b/g, '');
+                if (!/[A-Za-z]{3,}/.test(words) || marked.test(text) || seen.has(text)) continue;
+                seen.add(text);
+                untranslated.push({ text: text.slice(0, 120), where: where(element) });
+            }
+        }
+    }
+
+    // Cut off: a box that hides what does not fit, with text wider or taller than it.
+    const clipped = [];
+    for (const element of elements) {
+        if (!element.textContent.trim()) continue;
+        const style = getComputedStyle(element);
+        const hidesX = ['hidden', 'clip'].includes(style.overflowX) || style.textOverflow === 'ellipsis';
+        const hidesY = ['hidden', 'clip'].includes(style.overflowY);
+        const wide = hidesX && element.scrollWidth > element.clientWidth + 1;
+        const tall = hidesY && element.scrollHeight > element.clientHeight + 2 && element.clientHeight > 0;
+        // Only the innermost such box, so one long label is one finding.
+        if ((wide || tall) && ![...element.children].some((child) => child.scrollWidth > child.clientWidth + 1)) {
+            clipped.push({ text: element.textContent.replace(/\s+/g, ' ').trim().slice(0, 120), where: where(element), by: wide ? 'width' : 'height' });
+        }
+    }
+
+    // Overlapping: two pieces of text drawn over each other within the same layer (a dialog over the page is not one).
+    const layerOf = (element) => {
+        for (let node = element.parentElement; node; node = node.parentElement) {
+            if (node.matches('dialog, [role="dialog"], [popover]')) return node;
+            const position = getComputedStyle(node).position;
+            if (position === 'fixed' || position === 'absolute' || position === 'sticky') return node;
+        }
+        return document.body;
+    };
+    const leaves = elements.filter((element) => ownText(element)).slice(0, 1500).map((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        // Each line's own box: a span wrapping over two lines has a bounding box wider than its text.
+        // Trimmed to the element's own box, so text it hides (cut off, reported above) is not counted as drawn over another.
+        const own = element.getBoundingClientRect();
+        const boxes = [...range.getClientRects()].map((box) => ({ left: Math.max(box.left, own.left), right: Math.min(box.right, own.right), top: Math.max(box.top, own.top), bottom: Math.min(box.bottom, own.bottom) }))
+            .filter((box) => box.right - box.left > 0 && box.bottom - box.top > 0);
+        return { element, boxes, layer: layerOf(element) };
+    }).filter(({ boxes }) => boxes.length);
+    const meet = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 3 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 3;
+    const overlapping = [];
+    for (let first = 0; first < leaves.length && overlapping.length < limit; first++) {
+        for (let second = first + 1; second < leaves.length; second++) {
+            const a = leaves[first];
+            const b = leaves[second];
+            if (a.layer !== b.layer || a.element.contains(b.element) || b.element.contains(a.element)) continue;
+            if (a.boxes.some((box) => b.boxes.some((other) => meet(box, other)))) {
+                overlapping.push({ text: `${ownText(a.element).slice(0, 50)} / ${ownText(b.element).slice(0, 50)}`, where: `${where(a.element)} / ${where(b.element)}` });
+                break;
+            }
+        }
+    }
+    return { untranslated: untranslated.slice(0, limit), clipped: clipped.slice(0, limit), overlapping, counts: { untranslated: untranslated.length, clipped: clipped.length, overlapping: overlapping.length } };
+}
+
+// The report of a run in another language, as markdown: per scenario, how it went, the checks recorded, and the findings.
+export function languageReport(language, scenarios) {
+    const total = (kind) => scenarios.reduce((sum, scenario) => sum + (scenario.audit?.counts?.[kind] ?? 0), 0);
+    const lines = [
+        `# Interaction scenarios in ${language}`,
+        '',
+        `${scenarios.length} scenarios; checks that did not hold (words, mostly): ${scenarios.reduce((sum, scenario) => sum + scenario.checks.length, 0)}; text still in English: ${total('untranslated')}; cut off: ${total('clipped')}; overlapping: ${total('overlapping')}. Screenshots are in screenshots/.`,
+        ''
+    ];
+    for (const scenario of scenarios) {
+        lines.push(`## ${scenario.name}`, '', `${scenario.status}${scenario.message ? `: ${scenario.message}` : ''}`, '');
+        if (scenario.checks.length) lines.push(`Checks that did not hold: ${scenario.checks.length}`, '');
+        for (const [kind, title] of [['untranslated', 'Still in English'], ['clipped', 'Cut off'], ['overlapping', 'Overlapping']]) {
+            const found = scenario.audit?.[kind] ?? [];
+            if (!found.length) continue;
+            lines.push(`**${title}** (${scenario.audit.counts[kind]})`, '');
+            for (const item of found) lines.push(`- \`${item.where}\`: ${item.text.replaceAll('\n', ' ')}${item.by ? ` (${item.by})` : ''}`);
+            lines.push('');
+        }
+        if (scenario.auditError) lines.push(`(The window could not be looked over: ${scenario.auditError})`, '');
+    }
+    return `${lines.join('\n')}\n`;
+}

@@ -1,6 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
-import assert from 'node:assert/strict';
+import strictAssert from 'node:assert/strict';
+import { auditPage, inAnotherLanguage, interactionLanguage, languageReport, softAssert } from './interactionLanguage.mjs';
 import { join } from 'node:path';
 import { mulberry32, gaussianFrom, buildThermalSystemCsv } from './fixtures/thermalSystemCsv.mjs';
 import { unzipSync, zipSync } from 'fflate';
@@ -20,6 +21,11 @@ import { groupTutorials } from '../src/tutorials/index.mjs';
 import { olderProviderSource } from '../src/providerTemplate.mjs';
 import { labVesselProject } from '../scripts/generateLabVesselModel.mjs';
 import { startFakeOllama } from './fixtures/fakeOllama.mjs';
+
+// In another language (tests/interactionLanguage.mjs), a check that does not hold is recorded for the scenario running and
+// the scenario goes on, since most compare English words; in English, every check stops its scenario as always.
+let checksNotHeld = [];
+const assert = inAnotherLanguage ? softAssert(strictAssert, (error) => checksNotHeld.push(error.message.split('\n')[0].slice(0, 200))) : strictAssert;
 
 // What a scenario checks: what it is about, by ids, data attributes and state (a row's count, a control's value, a
 // [data-state]), and words only where the words are the point (a message's facts, a name the person typed, the cost a
@@ -379,6 +385,9 @@ export async function runInteractionTests(driver) {
     const addonMissing = (addonId, repository) => !installedAddons.has(addonId) && `needs the ${addonId} add-on -- build ../${repository} (npm run build) or set KONJUGATE_INTERACTION_ADDONS`;
     let passedCount = 0;
     let skippedCount = 0;
+    // In another language: the app's language and Chromium's, which stays English (src/main.mjs pins it, so number fields keep the dot).
+    const languageSeen = inAnotherLanguage ? await evaluate(window, `({ app: document.documentElement.lang, chromium: navigator.language, numberField: (() => { const field = document.createElement('input'); field.type = 'number'; field.value = '1.5'; return field.value; })() })`).catch((error) => ({ error: String(error?.message ?? error) })) : null;
+    if (languageSeen) console.log(`In ${interactionLanguage}: the app says ${languageSeen.app}, Chromium ${languageSeen.chromium}, a number field keeps 1.5 as ${JSON.stringify(languageSeen.numberField)}.`);
     // Every scenario runs, and the failures are listed together at the end, so one run finds them all. Set
     // KONJUGATE_INTERACTION_STOP_ON_FAILURE=1 to stop at the first instead, as when the failure itself is being looked at.
     const failures = [];
@@ -393,6 +402,25 @@ export async function runInteractionTests(driver) {
     // Each scenario reached and how it went, in order: written to KONJUGATE_INTERACTION_RESULTS (a JSON file) when that is set,
     // for a script that retries the failures (scripts/runPackagedInteractionTests.mjs).
     const outcomes = [];
+    // In another language: each scenario's checks not held, what its window showed wrong, and screenshots, kept under
+    // KONJUGATE_INTERACTION_ARTIFACTS or out/interaction-<language>/ (tests/interactionLanguage.mjs).
+    const languageScenarios = [];
+    const languageDirectory = inAnotherLanguage ? (process.env.KONJUGATE_INTERACTION_ARTIFACTS || join(process.cwd(), 'out', `interaction-${interactionLanguage}`)) : null;
+    const lookOver = async (name, status, message = '') => {
+        if (!inAnotherLanguage) return;
+        const scenario = { name, status, message, checks: checksNotHeld };
+        checksNotHeld = [];
+        try {
+            if (!await window.isDestroyed()) scenario.audit = await evaluate(window, `(${auditPage.toString()})(${JSON.stringify(interactionLanguage)})`);
+        } catch (error) {
+            scenario.auditError = String(error?.message ?? error).split('\n')[0];
+        }
+        const prefix = `${String(languageScenarios.length + 1).padStart(3, '0')}-${name.replaceAll(/[^\w-]+/g, '-').slice(0, 60)}`;
+        await driver.captureWindows?.(join(languageDirectory, 'screenshots'), prefix).catch(() => []);
+        languageScenarios.push(scenario);
+        const counts = scenario.audit?.counts;
+        if (counts) console.log(`  (${interactionLanguage}: ${scenario.checks.length} checks not held, ${counts.untranslated} still in English, ${counts.clipped} cut off, ${counts.overlapping} overlapping)`);
+    };
     // Scenarios that carry on from the one before them, so they only make sense together, in this order: a set-up made
     // in one (the assistant's model, a finished run, a saved copy, an add-on's window) is what the next works on. Every
     // other scenario sets itself up (freshExample(), clean(), or a project of its own), and runs the same alone. A
@@ -498,6 +526,7 @@ export async function runInteractionTests(driver) {
                 await waitFor(window, `!document.hidden`, 'The project window stayed hidden.');
             }
             startedAt = performance.now();
+            checksNotHeld = [];
             // A scenario stuck for good (an evaluate whose promise never settles: every wait has its own limit) fails
             // here with its name, rather than holding the run until a CI job's own limit ends it with nothing said. The
             // slowest, skipping through every tutorial, takes about 6.5 minutes on a slow runner.
@@ -514,6 +543,7 @@ export async function runInteractionTests(driver) {
             passedCount += 1;
             outcomes.push({ name, status: 'passed', ...(groupOf.has(name) ? { group: groupOf.get(name) } : {}) });
             console.log(`✓ ${name} · ${took()}`);
+            await lookOver(name, 'passed');
             // A native dialog the test did not expect was answered for it, not left on the screen: said, so it can be looked at.
             for (const asked of driver.takeNativeDialogs?.() ?? []) console.log(`  (${describeDialog(asked)})`);
             for (const left of driver.clearDialogAnswers?.() ?? []) console.log(`  (a ${left.kind} dialog answer was queued and never used: ${JSON.stringify(left)})`);
@@ -535,6 +565,7 @@ export async function runInteractionTests(driver) {
                 const saved = await driver.captureWindows(join(process.env.KONJUGATE_INTERACTION_ARTIFACTS, 'screenshots'), prefix).catch(() => []);
                 if (saved.length) console.log(`  (${saved.length} screenshot${saved.length === 1 ? '' : 's'} saved as ${prefix}-window*.png)`);
             }
+            await lookOver(name, 'failed', message);
             await putAwayLeftovers();
         }
         // Coverage, when it is on, is taken a scenario at a time where the driver needs it (the web edition's).
@@ -2239,7 +2270,8 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('[data-settings-target="general"]').click()`);
         await waitFor(window, `!document.querySelector('[data-settings-page="general"]').hidden`, 'General did not open.');
         assert.equal(await isRenderedVisible(window, '#settingsLanguage'), true, 'General did not show the language.');
-        assert.equal(await evaluate(window, `document.querySelector('#settingsLanguage').textContent`), `${driver.kind === 'electron' ? 'System' : 'Browser'} language (English)`);
+        // The desktop runner starts the app with --lang=en, which the picker shows as the language in use; the web edition is asked for none.
+        assert.equal(await evaluate(window, `document.querySelector('#settingsLanguage').textContent`), driver.kind === 'electron' ? 'English' : 'Browser language (English)');
         assert.deepEqual(await options(), [['', `${driver.kind === 'electron' ? 'System' : 'Browser'} language (English)`, null], ['en', 'English', null], ['de', 'German (Deutsch)', 'unreviewed']]);
         assert.equal(await evaluate(window, `${picker}.querySelector('[data-code="de"] sub.languageUnreviewed') !== null`), true, 'German\'s mark was not set low beside it.');
 
@@ -16093,6 +16125,12 @@ class Heater(Node):
     const missing = [...groupOf.keys()].filter((name) => !scenariosSeen.has(name));
     if (missing.length) throw new Error(`scenarioGroups names scenarios the runner does not have (renamed?): ${missing.join('; ')}`);
     if (process.env.KONJUGATE_INTERACTION_RESULTS) await writeFile(process.env.KONJUGATE_INTERACTION_RESULTS, `${JSON.stringify({ outcomes }, null, 2)}\n`);
+    if (inAnotherLanguage) {
+        await mkdir(languageDirectory, { recursive: true });
+        await writeFile(join(languageDirectory, 'report.json'), `${JSON.stringify({ language: interactionLanguage, seen: languageSeen, scenarios: languageScenarios }, null, 2)}\n`);
+        await writeFile(join(languageDirectory, 'report.md'), languageReport(interactionLanguage, languageScenarios));
+        console.log(`\nIn ${interactionLanguage}: the report is ${join(languageDirectory, 'report.md')}.`);
+    }
     if (failures.length) {
         console.log(`\nFailed (${failures.length}):`);
         for (const { name, error } of failures) console.log(`  ✗ ${name}\n      ${String(error?.message ?? error).split('\n').slice(0, 3).join('\n      ')}`);

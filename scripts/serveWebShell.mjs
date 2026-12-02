@@ -48,7 +48,8 @@ const server = createServer(async (request, response) => {
         // shallow. Caught directly by testing this in a real renderer: dynamic imports resolved
         // against "/" instead of "/renderer/" and failed to fetch.
         if (requestPath === '/') {
-            response.writeHead(302, { Location: '/renderer/index.html' }).end();
+            // The query goes along (?lang=de, docs/translating.md).
+            response.writeHead(302, { Location: `/renderer/index.html${url.search}` }).end();
             return;
         }
         const resolved = normalize(join(rootDir, requestPath));

@@ -18,6 +18,7 @@
 import { spawn } from 'node:child_process';
 import { rootDirectory } from './developmentEnvironment.mjs';
 import { shellHasCurrentEngine } from './engineFreshness.mjs';
+import { interactionLanguage } from '../tests/interactionLanguage.mjs';
 
 // A fixed high port, not the server script's own 4173 default -- this project's own development
 // sessions routinely already have a webShell dev server running on 4173 (confirmed directly: a
@@ -75,14 +76,17 @@ try {
     // so the companion-guide-window scenario silently failed to open anything without this flag.
     const browser = await chromium.launch({ headless: !(process.env.KONJUGATE_HEADED || process.argv.includes('--headed')), ...(process.env.KONJUGATE_CHROMIUM_PATH ? { executablePath: process.env.KONJUGATE_CHROMIUM_PATH } : {}), args: ['--disable-popup-blocking'] });
     try {
-        const context = await browser.newContext({ acceptDownloads: true });
+        // In English whatever this computer's language, since the scenarios check English words (docs/proposals/i18n.md, "Tests"):
+        // the browser's languages say English, and ?lang= asks for KONJUGATE_INTERACTION_LANG when another is wanted
+        // (tests/interactionLanguage.mjs).
+        const context = await browser.newContext({ acceptDownloads: true, locale: 'en-US' });
         // A first visit offers its first steps on the empty canvas (firstSteps in src/renderer/webShims/misc.mjs), and that card would
         // then stay over the canvas for every test after it, in the way of any drag that starts under it. The desktop suite skips the
         // first-launch offer the same way (shouldSkipWelcomeTrigger in src/main.mjs); the card's own test offers it itself.
         await context.addInitScript(() => { try { window.localStorage.setItem('konjugate.firstStepsDone', '1'); } catch { /* storage blocked: the card is offered */ } });
         const page = await context.newPage();
         page.on('pageerror', (error) => console.error('[browser:pageerror]', error));
-        await page.goto(`http://localhost:${port}/`, { waitUntil: 'load', timeout: 30000 });
+        await page.goto(`http://localhost:${port}/${interactionLanguage === 'en' ? '' : `?lang=${interactionLanguage}`}`, { waitUntil: 'load', timeout: 30000 });
         // The same readiness signal the suite already trusts elsewhere for a second Electron
         // window's own load (see interactionRunner.mjs's "Results Analysis timeline seek..." and
         // the three diagnostic-window scenarios) -- not a new convention.

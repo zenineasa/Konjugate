@@ -14,13 +14,15 @@
 import english from './locales/en.json' with { type: 'json' };
 import languageList from './locales/languages.json' with { type: 'json' };
 import { createMd5 } from './md5.mjs';
+import { pseudoCatalog, pseudoLanguages } from './pseudoLanguages.mjs';
 
 // The languages the app has, in the order the picker lists them: { code, name (in itself), englishName, reviewed }. A
 // language not yet reviewed (translated by an agent, not yet checked by a person) is offered too, labelled unreviewed.
 export const languages = Object.freeze(languageList.languages.map((language) => Object.freeze({ ...language })));
 export const sourceLanguage = 'en';
 
-export const languageEntry = (code) => languages.find((language) => language.code === code) ?? null;
+// A language by its code: one of the app's, or a pseudo-language (src/pseudoLanguages.mjs), which only --lang or ?lang opens.
+export const languageEntry = (code) => languages.find((language) => language.code === code) ?? pseudoLanguages.find((language) => language.code === code) ?? null;
 
 let current = { code: sourceLanguage, messages: english };
 const parsedMessages = new Map();
@@ -47,7 +49,9 @@ export function t(key, values = {}) {
 // English it was reviewed against). The same dynamic import serves Node, Electron's windows and the web edition.
 export async function loadCatalog(code) {
     if (code === sourceLanguage) return { messages: english, sources: {} };
-    if (!languageEntry(code)) throw new Error(`Konjugate has no language '${code}'.`);
+    const entry = languageEntry(code);
+    if (!entry) throw new Error(`Konjugate has no language '${code}'.`);
+    if (entry.pseudo) return { messages: pseudoCatalog(code, english), sources: {} };
     const [messages, sources] = await Promise.all([
         import(`./locales/${code}.json`, { with: { type: 'json' } }).then((module) => module.default),
         import(`./locales/${code}.sources.json`, { with: { type: 'json' } }).then((module) => module.default).catch(() => ({}))

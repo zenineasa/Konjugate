@@ -31,6 +31,8 @@ Every language is in the language picker, named in English and in itself, for ex
 - **Desktop, for one launch:** start Konjugate with `--lang=de`, for example `open -a Konjugate --args --lang=de` on a Mac, `Konjugate.exe --lang=de` on Windows, `konjugate --lang=de` on Linux, or `npm start -- --lang=de` from a checkout. The next plain launch is back in the language picked.
 - **Web edition, for one visit:** add `?lang=de` to the address.
 
+To see the scenarios' screens in your language, `KONJUGATE_INTERACTION_LANG=de node scripts/runInteractionTests.mjs` keeps a screenshot of each in `out/interaction-de/`, with a report of anything cut off or overlapping.
+
 The app's words are set when a window opens, so a change applies from the restart (on the web, the reload). Your language shows only where its words have been moved into the catalog; the rest of the app is still in English, and the check's table says how much that is.
 
 ## Writing a message

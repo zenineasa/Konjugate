@@ -188,6 +188,20 @@ export function createPlaywrightWebDriver(context, initialPage, { currentEngine 
         async finish() {
             await pageCoverage?.finish([...trackedPages].filter((page) => !page.isClosed()));
         },
+        // A screenshot of each open page, as the desktop driver takes of each window: kept for a failure, and of every scenario
+        // in another language (tests/interactionLanguage.mjs).
+        async captureWindows(directory, prefix) {
+            await mkdir(directory, { recursive: true });
+            const saved = [];
+            for (const [index, page] of [...trackedPages].filter((each) => !each.isClosed()).entries()) {
+                const file = join(directory, `${prefix}-window${index + 1}.png`);
+                try {
+                    await page.screenshot({ path: file, timeout: 5000 });
+                    saved.push(file);
+                } catch { /* the page went while it was being taken */ }
+            }
+            return saved;
+        },
         allHandles() {
             return [...trackedPages].map(wrapPage);
         },

@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { installInteractionAddons } from './interactionAddons.mjs';
 import { failureLine, spawnLogged, summarize } from './interactionArtifacts.mjs';
+import { interactionLanguage } from '../tests/interactionLanguage.mjs';
 
 const environment = { ...process.env };
 delete environment.ELECTRON_RUN_AS_NODE;
@@ -24,7 +25,9 @@ environment.KONJUGATE_INTERACTION_INSTALLED_ADDONS = (await installInteractionAd
 // available, which on macOS looks up (or creates) an item in the login Keychain and prompts for access.
 // The tests do not need the real Keychain, so Chromium's mock one keeps them from asking. With KONJUGATE_INTERACTION_ARTIFACTS
 // set, the output is also logged there, with screenshots of the failures (scripts/interactionArtifacts.mjs).
-const child = await spawnLogged(electronPath, ['.', '--interaction-test', '--disable-gpu', '--enable-unsafe-swiftshader', '--use-mock-keychain'], {
+// --lang: the app in English whatever this computer's language, since the scenarios check English words (docs/proposals/i18n.md,
+// "Tests"); KONJUGATE_INTERACTION_LANG runs them in another language or a pseudo-language instead (tests/interactionLanguage.mjs).
+const child = await spawnLogged(electronPath, ['.', '--interaction-test', `--lang=${interactionLanguage}`, '--disable-gpu', '--enable-unsafe-swiftshader', '--use-mock-keychain'], {
     cwd: process.cwd(),
     env: environment
 }, 'interaction.log');

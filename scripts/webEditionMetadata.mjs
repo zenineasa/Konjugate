@@ -153,12 +153,13 @@ export function webEditionNoscript() {
 }
 
 // The page at the root of the static host: sends people straight to the application, and gives anything that does not
-// follow the redirect the same metadata, the same summary and a plain link.
+// follow the redirect the same metadata, the same summary and a plain link. The address's query and fragment go along, so
+// ?lang=de (docs/translating.md) works from the root too.
 export function webEditionRootPage({ url, target = 'renderer/index.html' }) {
     return '<!doctype html>\n' +
         '<html lang="en"><head><meta charset="utf-8">\n' +
         `<meta http-equiv="refresh" content="0; url=${target}">\n` +
-        `<script>location.replace('${target}');</script>\n` +
+        `<script>location.replace('${target}' + location.search + location.hash);</script>\n` +
         `${webEditionHead({ url, indent: '' })}\n` +
         '</head><body>\n' +
         '<h1>Konjugate Web Edition</h1>\n' +

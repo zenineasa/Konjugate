@@ -1,5 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
+import { isUntitledFilename, UNTITLED_FILENAME } from './untitledProject.mjs';
+
 // When the first-model tour (docs/proposals/guidedTour.md) starts by itself: on a first launch, and never in place of a project. Plain
 // decisions with no Electron or Node in them, so the main process and the project window share them and they can be tested alone.
 
@@ -14,8 +16,8 @@ export function launchGreeting({ tourOffered = false, projectOpened = false } = 
 // Whether a project window takes up the tour offered on a first launch: only while it still holds the new, empty project it opened with,
 // once the file it may have been opened for has been looked for. A project there by any route (a file from the OS, one an add-on opened or
 // is about to open, a recent project, an example, a result) is kept, and so is a tutorial already running or carrying on after a restart.
-export function mayTakeOfferedTour({ fileRequested = false, projectPath = null, fileName = 'untitled.kjt', exampleId = null, hasContent = false, dirty = false, hasResult = false, addonProjectExpected = false, tutorialActive = false, tutorialResuming = false } = {}) {
+export function mayTakeOfferedTour({ fileRequested = false, projectPath = null, fileName = UNTITLED_FILENAME, exampleId = null, hasContent = false, dirty = false, hasResult = false, addonProjectExpected = false, tutorialActive = false, tutorialResuming = false } = {}) {
     if (fileRequested || projectPath !== null || exampleId !== null || addonProjectExpected) return false;
-    if (fileName !== 'untitled.kjt' || hasContent || dirty || hasResult) return false;
+    if (!isUntitledFilename(fileName) || hasContent || dirty || hasResult) return false;
     return !tutorialActive && !tutorialResuming;
 }

@@ -92,6 +92,7 @@ import { publicNoticeOf, stampProjectContent } from './ownership.mjs';
 import { keepAddonData, requestAddonData } from './projectAddonData.mjs';
 import { normalizeShapeLibraryEntry, uploadedShapeEntry, uploadedShapeFileName, uploadedShapeFormat } from './shapeLibraryCatalog.mjs';
 import { currentLanguage, englishText, errorForWindow, formatDateTime, languageEntry, LocalizedError, localizedMessage, messagePart, t, useLanguage } from './i18n.mjs';
+import { untitledFilename } from './untitledProject.mjs';
 import { languageArgument, resolveLanguage, withoutLanguageArgument } from './languageChoice.mjs';
 
 // A handler's LocalizedError reaches its window with its key and values, for the window to show it in the person's language
@@ -2710,7 +2711,7 @@ ipcMain.handle('projectSave', async (event, { path: existingPath, content, sugge
     const targetWindow = getWindowFromEvent(event);
     let path = existingPath;
     if (!path) {
-        const defaultName = suggestedFilename || 'untitled.kjt';
+        const defaultName = suggestedFilename || untitledFilename();
         const result = await dialog.showSaveDialog(targetWindow, {
             title: t('dialog.saveProject'),
             defaultPath: defaultName,

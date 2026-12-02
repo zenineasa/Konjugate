@@ -51,6 +51,9 @@ export function auditPage(language, limit = 40) {
         if (!element.isConnected) return false;
         const style = getComputedStyle(element);
         if (style.visibility === 'hidden' || style.display === 'none' || Number(style.opacity) === 0) return false;
+        // What a closed <details> holds besides its summary is not drawn, though the browser still gives it a box.
+        const closed = element.parentElement?.closest('details:not([open])');
+        if (closed && !closed.querySelector(':scope > summary')?.contains(element)) return false;
         const box = element.getBoundingClientRect();
         return box.width > 0 && box.height > 0 && box.bottom > 0 && box.right > 0 && box.top < innerHeight && box.left < innerWidth;
     };

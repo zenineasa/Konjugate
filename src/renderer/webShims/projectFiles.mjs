@@ -11,6 +11,7 @@
 // (exportFmu, mergeFmus) are honestly unavailable, matching webEdition.md's existing stance.
 
 import { currentLanguage, LocalizedError, t } from '../../i18n.mjs';
+import { untitledFilename } from '../../untitledProject.mjs';
 import { guideFileNames } from '../../exampleGuide/guideLanguage.mjs';
 import { decodeResultFile } from '../../engineProtocol.mjs';
 import { pluginExampleBytes, pluginExampleEntries, pluginExampleGuide } from './packages.mjs';
@@ -152,7 +153,7 @@ async function save(path, content, suggestedFilename, password, resultBranches) 
         if (!handle) {
             try {
                 handle = await window.showSaveFilePicker({
-                    suggestedName: suggestedFilename || 'untitled.kjt',
+                    suggestedName: suggestedFilename || untitledFilename(),
                     types: [{ description: t('dialog.filter.project'), accept: { 'application/octet-stream': ['.kjt'] } }]
                 });
             } catch (error) {
@@ -167,7 +168,7 @@ async function save(path, content, suggestedFilename, password, resultBranches) 
         fileHandles.set(resolvedPath, handle);
         return { path: resolvedPath, fileName: handle.name, encrypted: Boolean(password), includesResults: false, ...kept };
     }
-    const fileName = suggestedFilename || 'untitled.kjt';
+    const fileName = suggestedFilename || untitledFilename();
     downloadBlob(bytes, fileName, 'application/octet-stream');
     return { path: null, fileName, encrypted: Boolean(password), includesResults: false, ...kept };
 }

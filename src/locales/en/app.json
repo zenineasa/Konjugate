@@ -145,6 +145,7 @@
     "frame.settingsButtonTooltip": "Settings (⌘,)",
     "frame.tutorials": "Tutorials",
     "frame.unsavedChanges": "Unsaved changes",
+    "frame.untitled": "untitled",
     "frame.updateAvailableLabel": "Konjugate, version {version} is available",
     "frame.updateAvailableTooltip": "Konjugate {version} is available",
     "frame.welcomeButtonTooltip": "Konjugate · version",

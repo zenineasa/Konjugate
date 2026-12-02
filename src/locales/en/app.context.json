@@ -158,5 +158,6 @@
     "welcome.updates.appImageTool": "In the Updates section of the Welcome window. Under the button that copies the update command of an AppImage.",
     "welcome.updates.packageManager": "In the Updates section of the Welcome window. Keep the command and the two spaces after it as they are.",
     "guide.close": "In the web edition, the button that closes the guide shown beside the model.",
-    "welcome.onRamp": "In the Welcome window's videos. Konjugate On-Ramp is the series' name; keep it."
+    "welcome.onRamp": "In the Welcome window's videos. Konjugate On-Ramp is the series' name; keep it.",
+    "frame.untitled": "The name of a project not yet saved: its title, and the file name offered when it is first saved (with .kjt after it). A file name, so no characters a file name cannot have (/ \\ : * ? \" < > |)."
 }

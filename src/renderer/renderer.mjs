@@ -161,6 +161,7 @@ import {
 } from 'three/addons/renderers/CSS2DRenderer.js';
 import { installNumberFields } from './numberFields.mjs';
 import { formatDate, formatDateTime, formatList, formatNumber as localizedNumber, formatTime, joinList, LocalizedError, localizedMessage, t, translateTree } from '../i18n.mjs';
+import { isUntitledFilename, shownFilename, UNTITLED_FILENAME } from '../untitledProject.mjs';
 
 // A comma typed in a number field is a decimal point, in every language (numberFields.mjs).
 installNumberFields(window);
@@ -652,7 +653,8 @@ let ownershipDefaultsCache = {};
 // A launcher's session kept with the project since it was last saved or opened (see onKeepAddonData).
 let addonDataUnsaved = false;
 const addonDataOf = (document) => (document?.addonData && typeof document.addonData === 'object' && !Array.isArray(document.addonData) ? document.addonData : {});
-let currentProjectFilename = 'untitled.kjt';
+// The project's file name: untitled.kjt until it is saved (src/untitledProject.mjs), shown and offered in the person's language.
+let currentProjectFilename = UNTITLED_FILENAME;
 let currentProjectPassword = null;
 let activeExampleId = null;
 
@@ -663,7 +665,7 @@ function filenameStem(fileName) {
 function camelCaseFilename(value) {
     const words = value.trim().replace(/\.kjt$/i, '')
         .split(/[^A-Za-z0-9]+|(?=[A-Z])/).filter(Boolean);
-    if (!words.length) return 'untitled.kjt';
+    if (!words.length) return UNTITLED_FILENAME;
     const stem = words.map((word, index) => {
         const lower = word.toLowerCase();
         return index ? `${lower.charAt(0).toUpperCase()}${lower.slice(1)}` : lower;
@@ -672,7 +674,7 @@ function camelCaseFilename(value) {
 }
 
 function updateDocumentTitle() {
-    $('.documentTitle').textContent = filenameStem(currentProjectFilename);
+    $('.documentTitle').textContent = filenameStem(shownFilename(currentProjectFilename));
 }
 
 function updateEncryptionControls() {
@@ -9532,7 +9534,7 @@ async function exportResultsCsv() {
             maxPoints: Infinity
         });
         const csv = seriesToCsv(series, signals);
-        const outcome = await window.projectFiles.exportResultsCsv(`${filenameStem(currentProjectFilename)}.csv`, csv);
+        const outcome = await window.projectFiles.exportResultsCsv(`${filenameStem(shownFilename(currentProjectFilename))}.csv`, csv);
         if (outcome) $('#statusText').textContent = t('dialogs.exportCode.exported', { file: outcome.fileName });
         if (outcome && tour.active) tutorialExported = true;
     } catch (error) {
@@ -9550,7 +9552,7 @@ async function exportGeneratedProgram(kind, parallelism) {
         if (hasUserDetails(projectOwnership)) document_.ownership = projectOwnership;
         const source = generateStandaloneProgram(document_, kind, { parallelism });
         const extension = kind === 'cpp' ? 'cpp' : 'py';
-        const outcome = await window.projectFiles.exportGeneratedProgram(`${filenameStem(currentProjectFilename)}.${extension}`, source, kind);
+        const outcome = await window.projectFiles.exportGeneratedProgram(`${filenameStem(shownFilename(currentProjectFilename))}.${extension}`, source, kind);
         $('#exportCodeDialog').close();
         if (outcome) $('#statusText').textContent = t('dialogs.exportCode.exported', { file: outcome.fileName });
         if (outcome && tour.active) tutorialExportedKinds.add(kind);
@@ -11653,7 +11655,7 @@ function restoreBranchesFromSave(embeddedBranches) {
 
 async function loadProjectDocument(document, {
     path = null,
-    fileName = 'untitled.kjt',
+    fileName = UNTITLED_FILENAME,
     saved = true,
     password = null,
     embeddedResult = null,
@@ -20621,7 +20623,7 @@ function hideRestoredNotice() {
 }
 
 function showRestoredNotice(kept) {
-    const name = kept.fileName && kept.fileName !== 'untitled.kjt' ? ` (${kept.fileName.replace(/\.kjt$/i, '')})` : '';
+    const name = kept.fileName && !isUntitledFilename(kept.fileName) ? ` (${kept.fileName.replace(/\.kjt$/i, '')})` : '';
     const restored = name ? t('canvas.restored.named', { name: name.slice(2, -1) }) : t('canvas.restored.restoredNoticeText');
     $('#restoredNoticeText').textContent = kept.resultLeftOut ? `${restored} ${t('canvas.restored.resultsLeftOut')}` : restored;
     $('#restoredNotice').hidden = false;
@@ -20638,7 +20640,7 @@ async function restoreBrowserAutosave() {
         const projectOpen = documentController.dirty || model.nodes.some((node) => !node.deleted) || currentProjectPath !== null;
         const kept = freshTab || tutorialResumePending || projectOpen || tour.active ? null : await browserAutosave.read();
         if (kept) {
-            await loadProjectDocument(JSON.parse(kept.content), { fileName: kept.fileName || 'untitled.kjt', saved: !kept.unsaved });
+            await loadProjectDocument(JSON.parse(kept.content), { fileName: kept.fileName || UNTITLED_FILENAME, saved: !kept.unsaved });
             activeExampleId = kept.exampleId ?? null;
             exampleAsLoaded = null;
             $('#exampleGuideButton').hidden = !activeExampleId;
@@ -20769,7 +20771,7 @@ async function saveProject(saveAs = false, password = currentProjectPassword, { 
         const result = await window.projectFiles.save(
             saveAs ? null : currentProjectPath,
             content,
-            currentProjectFilename,
+            shownFilename(currentProjectFilename),
             password,
             resultBranches
         );
@@ -22211,7 +22213,7 @@ async function verifyCurrentProjectPassword(actionLabel) {
         const password = await requestProjectPassword({
             error,
             title: actionLabel,
-            hint: t('dialogs.password.currentFor', { file: currentProjectFilename }),
+            hint: t('dialogs.password.currentFor', { file: shownFilename(currentProjectFilename) }),
             submitLabel: t('dialogs.password.passwordSubmit')
         });
         if (password === null) return false;
@@ -22225,7 +22227,7 @@ $('#changePasswordButton').addEventListener('click', async () => {
     if (!await verifyCurrentProjectPassword(t('dialogs.password.changeTitle'))) return;
     const password = await requestProjectPassword({
         confirm: true,
-        title: t('dialogs.password.changeFor', { file: currentProjectFilename }),
+        title: t('dialogs.password.changeFor', { file: shownFilename(currentProjectFilename) }),
         hint: t('dialogs.password.chooseNewHint'),
         submitLabel: t('dialogs.password.change')
     });
@@ -25168,7 +25170,7 @@ $('#subsystemDialog form').addEventListener('submit', (event) => {
 // The name the project's component block takes when its first port makes one: the project's file name.
 function projectComponentName() {
     const name = String(currentProjectFilename ?? '').replace(/\.kjt$/i, '').trim();
-    return name && name !== 'untitled' ? name : t('ports.componentName');
+    return name && !isUntitledFilename(name) ? name : t('ports.componentName');
 }
 
 function declareProjectPort(stateId, change, message) {
@@ -25573,8 +25575,8 @@ async function placeInAnotherModel() {
     const name = componentBlockName();
     $('#placeInWindowTitle').textContent = name;
     $('#placeInWindowHint').textContent = windows.length
-        ? t('dialogs.placeInWindow.choose', { name, file: currentProjectFilename })
-        : t('dialogs.placeInWindow.noOther', { name, file: currentProjectFilename });
+        ? t('dialogs.placeInWindow.choose', { name, file: shownFilename(currentProjectFilename) })
+        : t('dialogs.placeInWindow.noOther', { name, file: shownFilename(currentProjectFilename) });
     const choice = (label, detail, windowId) => {
         const button = document.createElement('button');
         button.type = 'button';
@@ -25896,7 +25898,7 @@ const documentTitle = $('.documentTitle');
 const documentTitleInput = $('.documentTitleInput');
 
 function beginFilenameEdit() {
-    documentTitleInput.value = filenameStem(currentProjectFilename);
+    documentTitleInput.value = filenameStem(shownFilename(currentProjectFilename));
     documentTitle.hidden = true;
     documentTitleInput.hidden = false;
     documentTitleInput.focus();
@@ -25906,7 +25908,9 @@ function beginFilenameEdit() {
 async function commitFilenameEdit() {
     if (documentTitleInput.hidden) return;
     const previousFilename = currentProjectFilename;
-    const nextFilename = camelCaseFilename(documentTitleInput.value);
+    // The untitled name, in English or the person's language, left as it is keeps the project untitled.
+    const typed = camelCaseFilename(documentTitleInput.value);
+    const nextFilename = isUntitledFilename(typed) ? UNTITLED_FILENAME : typed;
     documentTitleInput.hidden = true;
     documentTitle.hidden = false;
     currentProjectFilename = nextFilename;

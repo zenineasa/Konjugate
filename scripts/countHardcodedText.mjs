@@ -4,8 +4,9 @@
 // Counts, per UI file, the English put on screen without src/i18n.mjs (docs/proposals/i18n.md, "Tests"): a string or
 // template with words given to textContent, innerText, innerHTML, title, placeholder, ariaLabel, alt or dataset.tooltip, set as one of
 // those attributes, shown by alert, confirm or prompt, or a tutorial step's title, text or button; and in HTML, text and
-// those attributes on an element without data-i18n or data-i18n-attr. A line saying `i18n-ignore` is not counted (for
-// text that is not for a person to read, with why).
+// those attributes on an element without data-i18n or data-i18n-attr. In the modules the windows and the main process share
+// (src/*.mjs), a sentence put together for a window to show: pushed onto a list of problems or notes, given as a reason, why or
+// error, thrown, or returned. A line saying `i18n-ignore` is not counted (for text that is not for a person to read, with why).
 //
 // tests/i18nHardcodedText.test.mjs fails when a file's count rises above tests/i18nHardcodedText.baseline.json: new
 // text goes into src/locales/en.json and through t(). Moving text out lowers a count; then
@@ -43,18 +44,37 @@ const literalAnywhere = new RegExp(literal, 'g');
 const translationCall = new RegExp(String.raw`\b(?:t|englishText|LocalizedError)\(\s*` + literal, 'g');
 const tutorialPatterns = [/\b(?:text|nextLabel|hint)\s*:\s*/g];
 
-// Whether the value starting at `offset` shows words: a literal there, else any literal in the rest of the line.
-function showsWords(source, offset) {
+// The modules the windows and the main process share (src/*.mjs) put sentences together for a window to show: a problem or note
+// pushed onto a list, a reason, why or error given as a value, an error thrown, a sentence returned. Counted there, with a
+// literal taken as English when it reads as a sentence (three words or more, not a comment or a line of the code an export
+// writes), so a module's names, ids and code are not.
+const sharedPatterns = [
+    { pattern: /\b(?:problems|errors|notes|warnings|lines|reasons|parts|steps)\.push\(\s*/g },
+    { pattern: /(?<![\w.$])(?:reason|why|problem|error|note|hint|warning|summary|message)\s*(?::(?!:)|=(?![=>]))\s*/g },
+    { pattern: /\bthrow new \w*Error\(\s*/g },
+    { pattern: /\breturn\s+/g, startOnly: true }
+];
+// Files that are not text for a person, or are generated from what is: the catalogs' own module, and the generated examples, SDK and
+// integrator sources (code whose strings hold code).
+const sharedSkipped = new Set(['src/i18n.mjs', 'src/pseudoLanguages.mjs', 'src/md5.mjs', 'src/programExamples.mjs', 'src/programSdkNames.mjs', 'src/programSdkSources.mjs', 'src/integratorSources.mjs']);
+const isSentence = (text) => {
+    const plain = String(text).replace(/\$\{[^}]*\}/g, ' x ').trim();
+    return /[A-Za-z]+\s+[A-Za-z]+\s+[A-Za-z]+/.test(plain) && hasWords(plain) && !/^(?:\/\/|\/\*|\*|#)/.test(plain) && !/[;{}]$/.test(plain);
+};
+
+// Whether the value starting at `offset` shows words: a literal there, else (unless `startOnly`) any literal in the rest of the line.
+function showsWords(source, offset, { says = hasWords, startOnly = false } = {}) {
     const start = literalAtStart.exec(source.slice(offset, offset + 20000));
-    if (start) return hasWords(start[1] ?? start[2] ?? start[3] ?? '');
+    if (start) return says(start[1] ?? start[2] ?? start[3] ?? '');
+    if (startOnly) return false;
     const end = source.indexOf('\n', offset);
     const rest = source.slice(offset, end < 0 ? source.length : end).replace(translationCall, '');
-    return [...rest.matchAll(literalAnywhere)].some((match) => hasWords(match[1] ?? match[2] ?? match[3] ?? ''));
+    return [...rest.matchAll(literalAnywhere)].some((match) => says(match[1] ?? match[2] ?? match[3] ?? ''));
 }
 
-export function countScript(source, { tutorial = false } = {}) {
+export function countScript(source, { tutorial = false, shared = false } = {}) {
     let count = 0;
-    const patterns = tutorial ? [...scriptPatterns, ...tutorialPatterns] : scriptPatterns;
+    const patterns = shared ? sharedPatterns : (tutorial ? [...scriptPatterns, ...tutorialPatterns] : scriptPatterns).map((pattern) => ({ pattern }));
     const lines = source.split('\n');
     const ignored = new Set(lines.map((line, index) => (line.includes('i18n-ignore') ? index : -1)).filter((index) => index >= 0));
     const lineStarts = [0];
@@ -68,9 +88,9 @@ export function countScript(source, { tutorial = false } = {}) {
         }
         return low;
     };
-    for (const pattern of patterns) {
+    for (const { pattern, startOnly = false } of patterns) {
         for (const match of source.matchAll(pattern)) {
-            if (!ignored.has(lineOf(match.index)) && showsWords(source, match.index + match[0].length)) count++;
+            if (!ignored.has(lineOf(match.index)) && showsWords(source, match.index + match[0].length, { says: shared ? isSentence : hasWords, startOnly })) count++;
         }
     }
     return count;
@@ -120,10 +140,18 @@ export async function countHardcodedText() {
     const counts = {};
     const paths = [...uiFiles.map((file) => join(rootDirectory, file))];
     for (const directory of uiDirectories) for await (const path of filesIn(join(rootDirectory, directory))) paths.push(path);
+    const shared = new Set();
+    for (const entry of await readdir(join(rootDirectory, 'src'), { withFileTypes: true })) {
+        const file = `src/${entry.name}`;
+        if (entry.isFile() && entry.name.endsWith('.mjs') && !uiFiles.includes(file) && !sharedSkipped.has(file)) {
+            shared.add(file);
+            paths.push(join(rootDirectory, file));
+        }
+    }
     for (const path of paths.sort()) {
         const source = await readFile(path, 'utf8');
         const file = relative(rootDirectory, path).split('\\').join('/');
-        const count = path.endsWith('.html') ? countHtml(source) : countScript(source, { tutorial: file.startsWith('src/tutorials/') });
+        const count = path.endsWith('.html') ? countHtml(source) : countScript(source, { tutorial: file.startsWith('src/tutorials/'), shared: shared.has(file) });
         if (count) counts[file] = count;
     }
     return counts;

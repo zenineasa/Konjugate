@@ -134,7 +134,7 @@ export function createVendorToolRunner({ spawn = spawnProcess, platform = proces
                         try { onLine(pending); } catch (error) { ended = error; }
                     }
                     if (ended === 'cancelled') reject(new DOMException('The request was cancelled.', 'AbortError'));
-                    else if (ended === 'timedOut') reject(new AssistantProviderError('The tool did not finish in time.', 'requestTimedOut'));
+                    else if (ended === 'timedOut') reject(new AssistantProviderError(messagePart('vendorTools.timedOut'), 'requestTimedOut'));
                     else if (ended instanceof Error) reject(ended);
                     else resolve({ code, stdout, stderr });
                 });
@@ -247,13 +247,13 @@ const accountFile = 'konjugateAccount.json';
 // it runs as (`configuration.toolAccount`, which the main process sets from the person's choice); without one, the first.
 function claudeCodeProvider({ runner, configDirectory = null, accountsDirectory = null, uuidFactory = randomUUID }) {
     const several = Boolean(configDirectory && accountsDirectory);
-    const notInstalled = () => new AssistantProviderError('Claude Code is not installed on this computer.', 'toolNotInstalled');
+    const notInstalled = () => new AssistantProviderError(messagePart('vendorTools.claudeCode.notInstalled'), 'toolNotInstalled');
     const notSignedIn = () => new AssistantProviderError(configDirectory
-        ? 'This Claude account is not signed in for Konjugate. Sign in again, or choose another account, then try again.'
-        : 'Claude Code is not signed in. Open a terminal, run “claude auth login”, then try again.', 'toolNotSignedIn');
-    const noAccount = () => new AssistantProviderError('No Claude account is signed in for Konjugate. Sign in in Settings › Model assistant, then try again.', 'toolNotSignedIn');
+        ? messagePart('vendorTools.claudeCode.accountNotSignedIn')
+        : messagePart('vendorTools.claudeCode.notSignedIn'), 'toolNotSignedIn');
+    const noAccount = () => new AssistantProviderError(messagePart('vendorTools.claudeCode.noAccount'), 'toolNotSignedIn');
     const executable = async () => (await runner.find('claude')) ?? Promise.reject(notInstalled());
-    const unknownAccount = () => new AssistantProviderError('That Claude account is no longer kept in Konjugate. Choose another, or sign in again in Settings › Model assistant.', 'toolAccountNotFound');
+    const unknownAccount = () => new AssistantProviderError(messagePart('vendorTools.claudeCode.unknownAccount'), 'toolAccountNotFound');
     const exists = (folder) => access(folder).then(() => true, () => false);
     const folderOf = (account) => {
         if (!several || account === defaultToolAccount) return configDirectory;
@@ -468,9 +468,9 @@ function claudeCodeProvider({ runner, configDirectory = null, accountsDirectory 
             // The plan's limit reached, said plainly with when it resets, so the panel can offer what can be done meanwhile.
             const limited = (said) => {
                 const limit = claudeLimitReached(said) ?? (failure === 'rate_limit' ? { resets: '' } : null);
-                return limit && new AssistantProviderError(`This Claude account's usage limit is reached${limit.resets ? `; it resets ${limit.resets}` : ''}.`, 'planLimitReached');
+                return limit && new AssistantProviderError(limit.resets ? messagePart('vendorTools.claudeCode.limitResets', { resets: limit.resets }) : messagePart('vendorTools.claudeCode.limitReached'), 'planLimitReached');
             };
-            if (!result) throw limited(stderr) ?? new AssistantProviderError(`Claude Code stopped without an answer${lastLine(stderr) ? `: ${lastLine(stderr)}` : ` (exit code ${code})`}.`, 'providerHttpError');
+            if (!result) throw limited(stderr) ?? new AssistantProviderError(lastLine(stderr) ? messagePart('vendorTools.claudeCode.stoppedSaying', { reason: lastLine(stderr) }) : messagePart('vendorTools.claudeCode.stoppedWithCode', { code: String(code) }), 'providerHttpError');
             if (result.is_error || result.subtype !== 'success') {
                 const said = typeof result.result === 'string' ? result.result : (result.errors ?? []).join(' ');
                 const limit = limited(said);
@@ -505,10 +505,10 @@ export async function copilotLogin(folder) {
 // Copilot CLI of the terminal is used, as before. The CLI has no command to sign out, so Remove forgets the folder and the
 // login stays in the credential store until it is revoked at GitHub.
 function copilotProvider({ runner, accountsDirectory = null, uuidFactory = randomUUID }) {
-    const notInstalled = () => new AssistantProviderError('The GitHub Copilot CLI is not installed on this computer.', 'toolNotInstalled');
-    const notSignedIn = () => new AssistantProviderError('GitHub Copilot is not signed in. Open a terminal, run “copilot login”, then try again.', 'toolNotSignedIn');
+    const notInstalled = () => new AssistantProviderError(messagePart('vendorTools.copilot.notInstalled'), 'toolNotInstalled');
+    const notSignedIn = () => new AssistantProviderError(messagePart('vendorTools.copilot.notSignedIn'), 'toolNotSignedIn');
     const executable = async () => (await runner.find('copilot')) ?? Promise.reject(notInstalled());
-    const unknownAccount = () => new AssistantProviderError('That GitHub Copilot account is no longer kept in Konjugate. Choose another, or sign in again in Settings › Model assistant.', 'toolAccountNotFound');
+    const unknownAccount = () => new AssistantProviderError(messagePart('vendorTools.copilot.unknownAccount'), 'toolAccountNotFound');
     const folderOf = (account) => {
         if (!accountIdPattern.test(account ?? '')) throw unknownAccount();
         return join(accountsDirectory, account);
@@ -721,9 +721,9 @@ export function antigravityRunArguments({ schemaFile, model = 'default' }) {
 // no setting for another folder, so Konjugate uses the person's own sign-in: Sign in opens `agy` in a terminal window, and whether
 // it is signed in shows when it is used. `modelsFile` keeps the last list `agy models` gave, for the panel's model choice.
 function antigravityProvider({ runner, modelsFile = null }) {
-    const notInstalled = () => new AssistantProviderError('The Antigravity CLI is not installed on this computer.', 'toolNotInstalled');
-    const notSignedIn = () => new AssistantProviderError('The Antigravity CLI is not signed in. Sign in in Settings › Model assistant (it opens the Antigravity CLI in a terminal), or run “agy” in a terminal and sign in there, then try again.', 'toolNotSignedIn');
-    const limitReached = () => new AssistantProviderError('This Google account’s Antigravity quota is used up for now. Google AI Pro and Ultra plans refill it every five hours, the free tier every week.', 'planLimitReached');
+    const notInstalled = () => new AssistantProviderError(messagePart('vendorTools.antigravity.notInstalled'), 'toolNotInstalled');
+    const notSignedIn = () => new AssistantProviderError(messagePart('vendorTools.antigravity.notSignedIn'), 'toolNotSignedIn');
+    const limitReached = () => new AssistantProviderError(messagePart('vendorTools.antigravity.quotaUsedUp'), 'planLimitReached');
     const unsafe = (why) => new AssistantProviderError(t('vendorTools.antigravity.unsafe', { why }), 'toolUnsafe');
     const executable = async () => (await runner.find('agy')) ?? Promise.reject(notInstalled());
     let listed = [];

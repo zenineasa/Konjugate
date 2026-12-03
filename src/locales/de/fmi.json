@@ -19,6 +19,8 @@
     "fmiExport.nodeProgramUnder": "Der Knoten „{node}“ ist ein eigenes Programm, das der FMU-Export unter {method} noch nicht schreiben kann.",
     "fmiExport.notZip": "„{name}“ konnte nicht als ZIP-Archiv gelesen werden: {reason}",
     "fmiExport.programUnder": "{entity}: Das Programm ist im aktuellen Programmformat, das der FMU-Export unter {method} noch nicht schreiben kann; wählen Sie in den Simulationseinstellungen „Euler, Knoten für Knoten“, um eine FMU zu exportieren.",
+    "fmiExport.sameFileDiffers": "Zwei der angegebenen Dateien enthalten beide „{path}“ mit unterschiedlichem Inhalt – sie können nicht derselbe Export sein.",
+    "fmiExport.sameFileDiffersFor": "Zwei der angegebenen Dateien enthalten beide „{path}“, gebaut für {architecture}, mit unterschiedlichem Inhalt – sie können nicht derselbe Export sein.",
     "fmiExport.tooFew": "Zum Zusammenführen einer FMU braucht es mindestens zwei Dateien.",
     "fmiModelDescription.invalidValueReference": "Die Variable „{name}“ hat eine ungültige valueReference.",
     "fmiModelDescription.modelExchangeOnly": "Diese FMU bietet nur Model Exchange. Konjugate führt FMUs in Co-Simulation aus, in der die FMU ihre eigenen Gleichungen integriert, und kann diese daher nicht ausführen.",

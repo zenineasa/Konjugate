@@ -23,6 +23,7 @@
     "launcher.download.stopped": "Der Download brach bei {done} von {total} Bytes ab.",
     "launcher.download.tooManyRedirects": "{host} hat zu oft weitergeleitet.",
     "launcher.download.unreachable": "{host} ist nicht erreichbar. Prüfen Sie die Verbindung.",
+    "launcher.engineStopped": "Die Simulations-Engine wurde beendet.",
     "launcher.engineUnavailable": "Die Simulations-Engine ist nicht verfügbar.",
     "launcher.fetch.answerFromHost": "Die Antwort kam von {host}, womit sich dieses Fenster nicht verbinden darf. Erreichbar sind: {hosts}.",
     "launcher.fetch.answerFromUnreadable": "Die Antwort kam von einer Adresse, die nicht gelesen werden konnte und mit der sich dieses Fenster nicht verbinden darf. Erreichbar sind: {hosts}.",

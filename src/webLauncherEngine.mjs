@@ -26,7 +26,7 @@ function runInBatchWorker(engineModuleUrl, content, configuration) {
             if (event.data.requestId !== requestId) return;
             worker.removeEventListener('message', onMessage);
             if (!event.data.ok) reject(event.data.key ? new LocalizedError(event.data.key, event.data.values) : new Error(event.data.message));
-            else if (!event.data.outcome.available) reject(new Error('The simulation engine is unavailable.'));
+            else if (!event.data.outcome.available) reject(new LocalizedError('launcher.engineUnavailable'));
             else resolve(event.data.outcome.result);
         };
         worker.addEventListener('message', onMessage);
@@ -50,7 +50,7 @@ function runInLiveWorker(engineModuleUrl, content, configuration, commands) {
         });
         worker.addEventListener('error', (event) => {
             worker.terminate();
-            reject(new Error(event.message || 'The simulation engine stopped.'));
+            reject(event.message ? new Error(event.message) : new LocalizedError('launcher.engineStopped'));
         });
         worker.postMessage({ engineModuleUrl, content, configuration, stdinRing });
         let sequence = 0;

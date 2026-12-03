@@ -19,6 +19,8 @@
     "fmiExport.nodeProgramUnder": "O nó “{node}” é um programa próprio, que a exportação de FMU ainda não sabe escrever com {method}.",
     "fmiExport.notZip": "Não foi possível ler “{name}” como arquivo zip: {reason}",
     "fmiExport.programUnder": "O programa de {entity} está no formato de programa atual, que a exportação de FMU ainda não sabe escrever com {method}; escolha Euler, nó a nó nas Configurações da simulação para exportar uma FMU.",
+    "fmiExport.sameFileDiffers": "Dois dos arquivos indicados contêm “{path}” com conteúdos diferentes -- não podem ser a mesma exportação.",
+    "fmiExport.sameFileDiffersFor": "Dois dos arquivos indicados contêm “{path}” compilado para {architecture} com conteúdos diferentes -- não podem ser a mesma exportação.",
     "fmiExport.tooFew": "Juntar uma FMU requer pelo menos dois arquivos.",
     "fmiModelDescription.invalidValueReference": "A variável “{name}” tem um valueReference inválido.",
     "fmiModelDescription.modelExchangeOnly": "Esta FMU oferece só Model Exchange. O Konjugate executa FMUs em Co-Simulation, em que a FMU integra as próprias equações, então não pode executar esta.",

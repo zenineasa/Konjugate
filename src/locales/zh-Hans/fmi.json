@@ -19,6 +19,8 @@
     "fmiExport.nodeProgramUnder": "节点“{node}”本身是一个程序，FMU 导出尚无法在 {method} 下写出它。",
     "fmiExport.notZip": "无法将“{name}”作为 zip 归档读取：{reason}",
     "fmiExport.programUnder": "{entity}的程序采用当前程序格式，FMU 导出尚无法在 {method} 下写出；要导出 FMU，请在“仿真设置”中选择“逐节点 Euler”。",
+    "fmiExport.sameFileDiffers": "给定文件中有两个都包含内容不同的“{path}”——它们不可能是同一个导出。",
+    "fmiExport.sameFileDiffersFor": "给定文件中有两个都包含为 {architecture} 构建且内容不同的“{path}”——它们不可能是同一个导出。",
     "fmiExport.tooFew": "合并 FMU 至少需要两个文件。",
     "fmiModelDescription.invalidValueReference": "变量“{name}”的 valueReference 无效。",
     "fmiModelDescription.modelExchangeOnly": "此 FMU 只提供 Model Exchange。Konjugate 以 Co-Simulation 方式运行 FMU，即由 FMU 自己积分其方程，因此无法运行此 FMU。",

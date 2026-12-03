@@ -20,6 +20,8 @@
     "fmiExport.notZip": "''{name}'' could not be read as a zip archive: {reason}",
     "fmiExport.programUnder": "The program of the {entity} is in the current program format, which FMU export cannot write under {method} yet; choose Euler, node by node in the Run settings to export an FMU.",
     "fmiExport.tooFew": "Merging an FMU needs at least two files.",
+    "fmiExport.sameFileDiffers": "Two of the given files both contain ''{path}'' with different contents -- they can''t be the same export.",
+    "fmiExport.sameFileDiffersFor": "Two of the given files both contain ''{path}'' built for {architecture} with different contents -- they can''t be the same export.",
     "fmiModelDescription.invalidValueReference": "Variable ''{name}'' has an invalid valueReference.",
     "fmiModelDescription.modelExchangeOnly": "This FMU offers only Model Exchange. Konjugate runs FMUs in Co-Simulation, where the FMU integrates its own equations, so it cannot run this one.",
     "fmiModelDescription.noCoSimulation": "This FMU declares no Co-Simulation, which is how Konjugate runs FMUs.",

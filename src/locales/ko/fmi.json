@@ -19,6 +19,8 @@
     "fmiExport.nodeProgramUnder": "노드 “{node}”은(는) 자체 프로그램이며, FMU 내보내기는 아직 {method}에서 이를 쓸 수 없습니다.",
     "fmiExport.notZip": "“{name}”을(를) zip 압축 파일로 읽을 수 없습니다: {reason}",
     "fmiExport.programUnder": "{entity}의 프로그램이 현재 프로그램 형식인데, FMU 내보내기는 아직 {method}에서 이를 쓸 수 없습니다. FMU를 내보내려면 시뮬레이션 설정에서 Euler, 노드별을 선택하십시오.",
+    "fmiExport.sameFileDiffers": "주어진 파일 중 두 개가 내용이 다른 “{path}”을(를) 포함합니다. 같은 내보내기일 수 없습니다.",
+    "fmiExport.sameFileDiffersFor": "주어진 파일 중 두 개가 {architecture}용으로 빌드된, 내용이 다른 “{path}”을(를) 포함합니다. 같은 내보내기일 수 없습니다.",
     "fmiExport.tooFew": "FMU를 병합하려면 파일이 두 개 이상 필요합니다.",
     "fmiModelDescription.invalidValueReference": "변수 “{name}”의 valueReference가 유효하지 않습니다.",
     "fmiModelDescription.modelExchangeOnly": "이 FMU는 Model Exchange만 제공합니다. Konjugate는 FMU가 자체 방정식을 적분하는 Co-Simulation으로 FMU를 실행하므로 이 FMU는 실행할 수 없습니다.",

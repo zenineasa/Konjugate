@@ -110,7 +110,7 @@ export class EngineSession {
                     }
                 }
             } catch (error) {
-                this.#fail(new EngineSessionError(`The engine session sent something unreadable: ${error.message}`));
+                this.#fail(new EngineSessionError(messagePart('engine.process.sessionUnreadable', { reason: error.message })));
                 child.kill('SIGKILL');
             }
         });
@@ -156,7 +156,7 @@ export class EngineSession {
 
     // Sends commands as one batch and resolves to their answers, in order, failed ones included (`ok` false and a `message`).
     send(commands) {
-        if (this.#ended) return Promise.reject(new EngineSessionError('The engine session has stopped.'));
+        if (this.#ended) return Promise.reject(new EngineSessionError(messagePart('engine.process.sessionStopped')));
         const batch = commands.length > 1 ? ++this.#batch : 0;
         const answers = commands.map((command) => {
             const sequence = ++this.#sequence;

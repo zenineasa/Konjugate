@@ -303,7 +303,7 @@ export function mergeFmuPackages(files) {
     // x86-64) goes under its platform tuple. The same place and processor with different bytes is not the same export.
     const merged = { 'modelDescription.xml': archives[0].entries['modelDescription.xml'] };
     const macSlices = new Map();
-    const differing = (path, architecture) => new Error(`Two of the given files both contain '${path}'${architecture ? ` built for ${architecture}` : ''} with different contents -- they can't be the same export.`);
+    const differing = (path, architecture) => (architecture ? new LocalizedError('fmiExport.sameFileDiffersFor', { path, architecture }) : new LocalizedError('fmiExport.sameFileDiffers', { path }));
     for (const archive of archives) {
         for (const [path, bytes] of Object.entries(archive.entries)) {
             if (!path.startsWith('binaries/')) continue;

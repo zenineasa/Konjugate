@@ -72,6 +72,10 @@ const sharedPatterns = [
     { pattern: /\b(?:problems|errors|notes|warnings|lines|reasons|parts|steps)\.push\(\s*/g },
     { pattern: /(?<![\w.$])(?:reason|why|problem|error|note|hint|warning|summary|message)\s*(?::(?!:)|=(?![=>]))\s*/g },
     { pattern: /\bthrow new \w*Error\(\s*/g, wholeCall: true },
+    // An error made and handed on rather than thrown: rejected, passed to onError, returned or kept for later.
+    { pattern: /(?<!\bthrow )\bnew \w*Error\(\s*/g, wholeCall: true },
+    // Words handed straight to a rejection or a failure callback.
+    { pattern: /(?:\breject|\bonError|\.#fail)\(\s*/g, startOnly: true },
     // A line of a log a panel shows, however short.
     { pattern: /\bthis\.#(?:log|note)\(\s*/g, says: hasWords },
     { pattern: /\breturn\s+/g, startOnly: true },

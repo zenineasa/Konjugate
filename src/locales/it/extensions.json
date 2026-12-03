@@ -23,6 +23,7 @@
     "launcher.download.stopped": "Il download si è interrotto a {done} byte su {total}.",
     "launcher.download.tooManyRedirects": "{host} ha reindirizzato troppe volte.",
     "launcher.download.unreachable": "Impossibile raggiungere {host}. Verificare la connessione.",
+    "launcher.engineStopped": "Il motore di simulazione si è fermato.",
     "launcher.engineUnavailable": "Il motore di simulazione non è disponibile.",
     "launcher.fetch.answerFromHost": "La risposta è arrivata da {host}, a cui questa finestra non può connettersi. Può raggiungere: {hosts}.",
     "launcher.fetch.answerFromUnreadable": "La risposta è arrivata da un indirizzo illeggibile, a cui questa finestra non può connettersi. Può raggiungere: {hosts}.",

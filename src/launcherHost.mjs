@@ -98,7 +98,7 @@ export function runImporter({ addonDirectory, importer, files, options = {}, tim
             if (settled) return;
             timer = setTimeout(() => {
                 worker.terminate();
-                reject(new Error(`The importer did not finish within ${timeoutMilliseconds / 1000} seconds.`));
+                reject(new LocalizedError('webAddons.importerTimeout', { seconds: timeoutMilliseconds / 1000 }));
             }, timeoutMilliseconds);
         });
         worker.on('message', (message) => {
@@ -111,14 +111,14 @@ export function runImporter({ addonDirectory, importer, files, options = {}, tim
             settled = true;
             clearTimeout(timer);
             worker.terminate();
-            if (!message.ok) return reject(new Error(`The importer failed: ${message.message}`));
+            if (!message.ok) return reject(new LocalizedError('webAddons.importerFailed', { reason: message.message }));
             try {
                 resolvePromise(checkedImporterResult(importer, message.result));
             } catch (error) {
                 reject(error);
             }
         });
-        worker.once('error', (error) => { settled = true; clearTimeout(timer); reject(new Error(`The importer failed: ${error.message}`)); });
+        worker.once('error', (error) => { settled = true; clearTimeout(timer); reject(new LocalizedError('webAddons.importerFailed', { reason: error.message })); });
     });
 }
 

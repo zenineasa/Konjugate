@@ -81,11 +81,11 @@ export async function getEngineCapabilities(options) {
         child.once('error', (error) => { processError = error; });
         child.once('close', (code) => {
             if (processError) { reject(processError); return; }
-            if (code !== 0) { reject(new Error(diagnostics.trim() || `The engine exited with code ${code}.`)); return; }
+            if (code !== 0) { reject(diagnostics.trim() ? new Error(diagnostics.trim()) : new LocalizedError('engine.process.exited', { code: String(code) })); return; }
             try {
                 resolve({ available: true, capabilities: JSON.parse(stdout) });
             } catch (error) {
-                reject(new Error(`Could not parse the engine's capabilities output: ${error.message}`));
+                reject(new LocalizedError('engine.process.capabilitiesUnreadable', { reason: error.message }));
             }
         });
     });
@@ -108,7 +108,7 @@ export async function checkObjectiveWithEngine(objective, options) {
             child.stdout.on('data', (chunk) => { output += chunk; });
             child.stderr.on('data', (chunk) => { diagnostics += chunk; });
             child.once('error', reject);
-            child.once('close', (code) => (code === 0 ? resolve(output) : reject(new Error(diagnostics.trim() || `The engine exited with code ${code}.`))));
+            child.once('close', (code) => (code === 0 ? resolve(output) : reject(diagnostics.trim() ? new Error(diagnostics.trim()) : new LocalizedError('engine.process.exited', { code: String(code) }))));
         });
         return { available: true, ...JSON.parse(stdout) };
     } finally {
@@ -601,7 +601,7 @@ export async function startEngineRun(content, configuration, options, { onUpdate
     // A run that ends closes its end of the pipe: a command written as it finishes fails with EPIPE (ENOTCONN on macOS, where the
     // pipe is a socket pair; or finds the stream already closed). That is the run being over, not a fault, so it is said so, and never left as an 'error' event nobody listens to, which
     // the main process would raise as an uncaught exception.
-    const runOver = () => new Error('The run has finished; the change was not applied.');
+    const runOver = () => new LocalizedError('engine.process.runOver');
     child.stdin.on('error', () => {});
     const sendCommand = (command) => {
         const frame = encodeEngineCommand(++commandSequence, command);

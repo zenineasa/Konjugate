@@ -23,6 +23,7 @@
     "launcher.download.stopped": "下载在 {done}/{total} 字节处停止了。",
     "launcher.download.tooManyRedirects": "{host} 重定向次数过多。",
     "launcher.download.unreachable": "无法连接 {host}。请检查网络连接。",
+    "launcher.engineStopped": "仿真引擎已停止。",
     "launcher.engineUnavailable": "仿真引擎不可用。",
     "launcher.fetch.answerFromHost": "响应来自 {host}，而此窗口不能连接到它。它可以访问：{hosts}。",
     "launcher.fetch.answerFromUnreadable": "响应来自一个无法读取的地址，此窗口不能连接到它。它可以访问：{hosts}。",

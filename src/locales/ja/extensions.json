@@ -23,6 +23,7 @@
     "launcher.download.stopped": "ダウンロードが {done}/{total} バイトで止まりました。",
     "launcher.download.tooManyRedirects": "{host} のリダイレクトが多すぎます。",
     "launcher.download.unreachable": "{host} に接続できませんでした。接続を確認してください。",
+    "launcher.engineStopped": "シミュレーションエンジンが停止しました。",
     "launcher.engineUnavailable": "シミュレーションエンジンを利用できません。",
     "launcher.fetch.answerFromHost": "応答は {host} から来ましたが、このウィンドウはそこに接続できません。接続できるのは：{hosts}。",
     "launcher.fetch.answerFromUnreadable": "応答は読み取れないアドレスから来ており、このウィンドウはそこに接続できません。接続できるのは：{hosts}。",

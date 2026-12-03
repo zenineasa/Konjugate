@@ -131,3 +131,13 @@ test('a plot\'s English words and a panel\'s log line are counted: a trace\'s na
     assert.equal(shared("this.#note('Stopped listening.');"), 1, 'a note');
     assert.equal(shared("this.#log(new LocalizedError('settings.push.log.stopped'));"), 0, 'a log line through its key');
 });
+
+test('an English error handed on, not thrown, is counted: rejected, passed to onError, returned or kept for later', () => {
+    assert.equal(countScript("reject(new Error('The engine session has stopped.'));", { shared: true }), 1);
+    assert.equal(countScript("const runOver = () => new Error('The run has finished; the change was not applied.');", { shared: true }), 1);
+    assert.equal(countScript("onError(new Error(`The push service stopped: ${reason}`));", { shared: true }), 1);
+    assert.equal(countScript("throw new Error('The engine session has stopped.');", { shared: true }), 1);
+    assert.equal(countScript("reject('The importer did not finish in time.');", { shared: true }), 1);
+    assert.equal(countScript("reject(new LocalizedError('engine.process.sessionStopped'));", { shared: true }), 0);
+    assert.equal(countScript("reject(new AssistantProviderError(messagePart('vendorTools.timedOut'), 'requestTimedOut'));", { shared: true }), 0);
+});

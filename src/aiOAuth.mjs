@@ -9,7 +9,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { AssistantProviderError } from './assistantProviders.mjs';
-import { currentLanguage, t } from './i18n.mjs';
+import { currentLanguage, messagePart, t } from './i18n.mjs';
 
 const base64Url = (bytes) => Buffer.from(bytes).toString('base64url');
 
@@ -64,7 +64,7 @@ export async function loopbackAuthorization({
             answer(200, page('signIn.notSignedIn', 'signIn.refused'));
             const description = (url.searchParams.get('error_description') ?? '').slice(0, 300);
             settle.reject(new AssistantProviderError(
-                error === 'access_denied' ? 'Signing in was declined in the browser.' : `The provider did not sign you in: ${description || error.slice(0, 100)}`,
+                error === 'access_denied' ? messagePart('assistant.remote.signInDeclined') : messagePart('assistant.remote.signInFailed', { reason: description || error.slice(0, 100) }),
                 error === 'access_denied' ? 'signInDenied' : 'signInFailed'));
             return undefined;
         }
@@ -101,7 +101,7 @@ export async function loopbackAuthorization({
         const redirectUri = `http://${host}:${port}${path}`;
         signal?.addEventListener('abort', onAbort, { once: true });
         timer = setTimeout(() => settle.reject(new AssistantProviderError(
-            `Signing in was not finished within ${Math.round(timeoutMilliseconds / 60_000)} minutes. Try again when you are ready.`, 'signInTimedOut')), timeoutMilliseconds);
+            messagePart('assistant.remote.signInTimedOut', { minutes: Math.round(timeoutMilliseconds / 60_000) }), 'signInTimedOut')), timeoutMilliseconds);
         await openExternal(authorizationUrl(redirectUri, { challenge, state }));
         const { code, params } = await finished;
         return { code, verifier, redirectUri, params };

@@ -23,6 +23,7 @@
     "launcher.download.stopped": "Le téléchargement s’est arrêté à {done} octets sur {total}.",
     "launcher.download.tooManyRedirects": "{host} a redirigé trop de fois.",
     "launcher.download.unreachable": "Impossible de joindre {host}. Vérifiez la connexion.",
+    "launcher.engineStopped": "Le moteur de simulation s’est arrêté.",
     "launcher.engineUnavailable": "Le moteur de simulation n’est pas disponible.",
     "launcher.fetch.answerFromHost": "La réponse est venue de {host}, auquel cette fenêtre ne peut pas se connecter. Elle peut joindre : {hosts}.",
     "launcher.fetch.answerFromUnreadable": "La réponse est venue d’une adresse illisible, à laquelle cette fenêtre ne peut pas se connecter. Elle peut joindre : {hosts}.",

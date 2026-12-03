@@ -45,7 +45,7 @@ async function responseOk(fetchImpl, url, options = {}, { unauthorizedHint = '' 
             providerCode = typeof body.error?.code === 'string' ? body.error.code : null;
         } catch { /* use bounded text */ }
         const hint = response.status === 401 && unauthorizedHint ? ` ${englishText(unauthorizedHint)}` : '';
-        const failure = new AssistantProviderError(`The AI provider returned HTTP ${response.status}${detail ? `: ${detail}` : '.'}${hint}`, 'providerHttpError');
+        const failure = new AssistantProviderError(`The AI provider returned HTTP ${response.status}${detail ? `: ${detail}` : '.'}${hint}`, 'providerHttpError'); // i18n-ignore: read by plainAssistantError, which shows it as a translated headline
         failure.status = response.status;
         // The provider's own name for what went wrong (OpenAI's `error.code`), for an adapter that explains some of them.
         failure.providerCode = providerCode;
@@ -461,7 +461,7 @@ function fromAnthropicError(error) {
     if (error instanceof Anthropic.APIConnectionError) return new AssistantProviderError(messagePart('assistant.remote.connectionFailed', { reason: error.message }), 'connectionFailed');
     if (error instanceof Anthropic.APIError && error.status) {
         const detail = String(error.error?.error?.message ?? error.message ?? '').slice(0, 500);
-        const failure = new AssistantProviderError(`The AI provider returned HTTP ${error.status}${detail ? `: ${detail}` : '.'}`, 'providerHttpError');
+        const failure = new AssistantProviderError(`The AI provider returned HTTP ${error.status}${detail ? `: ${detail}` : '.'}`, 'providerHttpError'); // i18n-ignore: read by plainAssistantError, which shows it as a translated headline
         failure.status = error.status;
         return failure;
     }

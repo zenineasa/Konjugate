@@ -23,6 +23,7 @@
     "launcher.download.stopped": "O download parou em {done} de {total} bytes.",
     "launcher.download.tooManyRedirects": "{host} redirecionou vezes demais.",
     "launcher.download.unreachable": "Não foi possível acessar {host}. Verifique a conexão.",
+    "launcher.engineStopped": "O motor de simulação parou.",
     "launcher.engineUnavailable": "O motor de simulação não está disponível.",
     "launcher.fetch.answerFromHost": "A resposta veio de {host}, ao qual esta janela não pode se conectar. Ela pode acessar: {hosts}.",
     "launcher.fetch.answerFromUnreadable": "A resposta veio de um endereço que não pôde ser lido, ao qual esta janela não pode se conectar. Ela pode acessar: {hosts}.",

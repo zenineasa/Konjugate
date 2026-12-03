@@ -23,6 +23,7 @@
     "launcher.download.stopped": "다운로드가 {total}바이트 중 {done}바이트에서 멈췄습니다.",
     "launcher.download.tooManyRedirects": "{host}이(가) 너무 많이 리디렉션했습니다.",
     "launcher.download.unreachable": "{host}에 연결할 수 없습니다. 연결을 확인하십시오.",
+    "launcher.engineStopped": "시뮬레이션 엔진이 중지되었습니다.",
     "launcher.engineUnavailable": "시뮬레이션 엔진을 사용할 수 없습니다.",
     "launcher.fetch.answerFromHost": "응답이 이 창에서 연결할 수 없는 {host}에서 왔습니다. 접근 가능한 곳: {hosts}.",
     "launcher.fetch.answerFromUnreadable": "응답이 읽을 수 없는 주소에서 왔으며, 이 창은 그곳에 연결할 수 없습니다. 접근 가능한 곳: {hosts}.",

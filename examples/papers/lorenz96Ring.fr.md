@@ -4,7 +4,7 @@
 
 ## Vue d’ensemble
 
-Quarante valeurs autour d’un anneau, chacune poussée par un forçage constant, amortie et entraînée par ses voisines : la petite « atmosphère » qu’Edward Lorenz a écrite en 1995 pour étudier à quelle vitesse les prévisions météorologiques perdent leur qualité. Avec un forçage de 8 elle est chaotique, une petite erreur doublant en environ 0,42 unité de temps (les 2,1 jours de Lorenz), et elle est devenue le test de référence des méthodes qu’emploient les centres météorologiques pour garder une prévision au pas des observations. Lancez-la telle quelle pour voir des ondes naître d’un anneau au repos ; suivez un enregistrement de mesures bruitées avec l’estimateur du jumeau en direct pour voir une prévision tenue sur sa trajectoire, y compris aux sites que personne ne mesure.
+Quarante valeurs autour d’un anneau, chacune poussée par un forçage constant, amortie et entraînée par ses voisines : la petite « atmosphère » qu’Edward Lorenz a écrite en 1995 pour étudier à quelle vitesse les prévisions météorologiques perdent leur qualité. Avec un forçage de 8 elle est chaotique, une petite erreur doublant en environ 0,42 unité de temps (Sakov et Oke ; 2,1 jours avec les 5 jours par unité de Lorenz), et elle est devenue le test de référence des méthodes qu’emploient les centres météorologiques pour garder une prévision au pas des observations. Lancez-la telle quelle pour voir des ondes naître d’un anneau au repos ; suivez un enregistrement de mesures bruitées avec l’estimateur du jumeau en direct pour voir une prévision tenue sur sa trajectoire, y compris aux sites que personne ne mesure.
 
 ## Structure du modèle
 
@@ -48,8 +48,8 @@ L’expérience jumelle de Sakov et Oke : un calcul « vrai » de l’anneau, de
 
 ## Sources
 
-- E. N. Lorenz (1996), [Predictability: a problem partly solved](https://www.ecmwf.int/en/elibrary/75462-predictability-problem-partly-solved), Seminar on Predictability, 4–8 septembre 1995, ECMWF, 1–18 : le modèle, son unité de temps de 5 jours et son temps de doublement.
+- E. N. Lorenz (1996), [Predictability: a problem partly solved](https://www.ecmwf.int/en/elibrary/75462-predictability-problem-partly-solved), Seminar on Predictability, 4–8 septembre 1995, ECMWF, 1–18 : le modèle et son unité de temps de 5 jours.
 - E. N. Lorenz, K. A. Emanuel (1998), [Optimal sites for supplementary weather observations: simulation with a small model](https://doi.org/10.1175/1520-0469(1998)055%3C0399:OSFSWO%3E2.0.CO;2), Journal of the Atmospheric Sciences 55, 399–414 : l’anneau de 40 avec un forçage de 8.
-- P. Sakov, P. R. Oke (2008), [A deterministic formulation of the ensemble Kalman filter: an alternative to ensemble square root filters](https://doi.org/10.1111/j.1600-0870.2007.00299.x), Tellus A 60, 361–371 : l’expérience jumelle avec chaque site mesuré toutes les 0,05, et les erreurs du filtre de Kalman d’ensemble dans celle-ci (ses fig. 4 et 5) ; la moyenne et l’écart type du modèle sur un long calcul.
+- P. Sakov, P. R. Oke (2008), [A deterministic formulation of the ensemble Kalman filter: an alternative to ensemble square root filters](https://doi.org/10.1111/j.1600-0870.2007.00299.x), Tellus A 60, 361–371 : l’expérience jumelle avec chaque site mesuré toutes les 0,05, et les erreurs du filtre de Kalman d’ensemble dans celle-ci (ses fig. 4 et 5) ; le temps de doublement du modèle, et la moyenne et l’écart type sur un long calcul.
 - P. N. Raanes et d’autres, [DAPPER](https://github.com/nansencenter/DAPPER) (licence MIT) : les réglages et les erreurs de Sakov et Oke, mis en place dans `dapper/mods/Lorenz96/sakov2008.py`.
 - G. Burgers, P. J. van Leeuwen, G. Evensen (1998), [Analysis scheme in the ensemble Kalman filter](https://doi.org/10.1175/1520-0493(1998)126%3C1719:ASITEK%3E2.0.CO;2), Monthly Weather Review 126, 1719–1724 : le filtre à observations perturbées qu’utilise le jumeau.

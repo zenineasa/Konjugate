@@ -4,7 +4,7 @@
 
 ## Descripción general
 
-Cuarenta valores alrededor de un anillo, cada uno empujado por un forzamiento constante, amortiguado y arrastrado por sus vecinos: la pequeña «atmósfera» que Edward Lorenz escribió en 1995 para estudiar con qué rapidez pierden calidad los pronósticos del tiempo. Con un forzamiento de 8 es caótica, un error pequeño se duplica en unas 0,42 unidades de tiempo (los 2,1 días de Lorenz), y se ha convertido en la prueba estándar de los métodos con que los centros meteorológicos mantienen un pronóstico al paso de las observaciones. Ejecútela tal cual para ver crecer ondas en un anillo en reposo; siga una grabación de lecturas con ruido con el estimador del gemelo en vivo para ver un pronóstico mantenido en su rumbo, incluidos los puntos que nadie lee.
+Cuarenta valores alrededor de un anillo, cada uno empujado por un forzamiento constante, amortiguado y arrastrado por sus vecinos: la pequeña «atmósfera» que Edward Lorenz escribió en 1995 para estudiar con qué rapidez pierden calidad los pronósticos del tiempo. Con un forzamiento de 8 es caótica, un error pequeño se duplica en unas 0,42 unidades de tiempo (Sakov y Oke; 2,1 días con los 5 días por unidad de Lorenz), y se ha convertido en la prueba estándar de los métodos con que los centros meteorológicos mantienen un pronóstico al paso de las observaciones. Ejecútela tal cual para ver crecer ondas en un anillo en reposo; siga una grabación de lecturas con ruido con el estimador del gemelo en vivo para ver un pronóstico mantenido en su rumbo, incluidos los puntos que nadie lee.
 
 ## Estructura del modelo
 
@@ -48,8 +48,8 @@ El experimento gemelo de Sakov y Oke: una ejecución «verdadera» del anillo, d
 
 ## Fuentes
 
-- E. N. Lorenz (1996), [Predictability: a problem partly solved](https://www.ecmwf.int/en/elibrary/75462-predictability-problem-partly-solved), Seminar on Predictability, 4–8 de septiembre de 1995, ECMWF, 1–18: el modelo, su unidad de tiempo de 5 días y su tiempo de duplicación.
+- E. N. Lorenz (1996), [Predictability: a problem partly solved](https://www.ecmwf.int/en/elibrary/75462-predictability-problem-partly-solved), Seminar on Predictability, 4–8 de septiembre de 1995, ECMWF, 1–18: el modelo y su unidad de tiempo de 5 días.
 - E. N. Lorenz, K. A. Emanuel (1998), [Optimal sites for supplementary weather observations: simulation with a small model](https://doi.org/10.1175/1520-0469(1998)055%3C0399:OSFSWO%3E2.0.CO;2), Journal of the Atmospheric Sciences 55, 399–414: el anillo de 40 con un forzamiento de 8.
-- P. Sakov, P. R. Oke (2008), [A deterministic formulation of the ensemble Kalman filter: an alternative to ensemble square root filters](https://doi.org/10.1111/j.1600-0870.2007.00299.x), Tellus A 60, 361–371: el experimento gemelo con cada punto leído cada 0,05, y los errores del filtro de Kalman por conjuntos en él (sus figs. 4 y 5); la media y la desviación estándar del modelo en una ejecución larga.
+- P. Sakov, P. R. Oke (2008), [A deterministic formulation of the ensemble Kalman filter: an alternative to ensemble square root filters](https://doi.org/10.1111/j.1600-0870.2007.00299.x), Tellus A 60, 361–371: el experimento gemelo con cada punto leído cada 0,05, y los errores del filtro de Kalman por conjuntos en él (sus figs. 4 y 5); el tiempo de duplicación del modelo, y la media y la desviación estándar en una ejecución larga.
 - P. N. Raanes y otros, [DAPPER](https://github.com/nansencenter/DAPPER) (licencia MIT): la configuración y los errores de Sakov y Oke, preparados en `dapper/mods/Lorenz96/sakov2008.py`.
 - G. Burgers, P. J. van Leeuwen, G. Evensen (1998), [Analysis scheme in the ensemble Kalman filter](https://doi.org/10.1175/1520-0493(1998)126%3C1719:ASITEK%3E2.0.CO;2), Monthly Weather Review 126, 1719–1724: el filtro con observaciones perturbadas que usa el gemelo.

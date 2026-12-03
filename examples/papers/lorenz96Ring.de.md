@@ -4,7 +4,7 @@
 
 ## Überblick
 
-Vierzig Werte auf einem Ring, jeder von einem konstanten Antrieb angetrieben, gedämpft und von seinen Nachbarn mitgetragen: die kleine „Atmosphäre“, die Edward Lorenz 1995 aufschrieb, um zu untersuchen, wie schnell Wettervorhersagen ihre Güte verlieren. Bei einem Antrieb von 8 ist sie chaotisch, ein kleiner Fehler verdoppelt sich in etwa 0,42 Zeiteinheiten (Lorenz’ 2,1 Tage), und sie ist zum Standardtest der Verfahren geworden, mit denen Wetterdienste eine Vorhersage mit den Beobachtungen im Gleichschritt halten. Lassen Sie sie so laufen, wie sie ist, um Wellen aus einem ruhenden Ring wachsen zu sehen; folgen Sie mit dem Schätzer des Live-Zwillings einer Aufzeichnung verrauschter Messwerte, um eine Vorhersage auf Kurs gehalten zu sehen, auch an Stellen, die niemand misst.
+Vierzig Werte auf einem Ring, jeder von einem konstanten Antrieb angetrieben, gedämpft und von seinen Nachbarn mitgetragen: die kleine „Atmosphäre“, die Edward Lorenz 1995 aufschrieb, um zu untersuchen, wie schnell Wettervorhersagen ihre Güte verlieren. Bei einem Antrieb von 8 ist sie chaotisch, ein kleiner Fehler verdoppelt sich in etwa 0,42 Zeiteinheiten (Sakov und Oke; 2,1 Tage bei Lorenz’ 5 Tagen pro Einheit), und sie ist zum Standardtest der Verfahren geworden, mit denen Wetterdienste eine Vorhersage mit den Beobachtungen im Gleichschritt halten. Lassen Sie sie so laufen, wie sie ist, um Wellen aus einem ruhenden Ring wachsen zu sehen; folgen Sie mit dem Schätzer des Live-Zwillings einer Aufzeichnung verrauschter Messwerte, um eine Vorhersage auf Kurs gehalten zu sehen, auch an Stellen, die niemand misst.
 
 ## Modellstruktur
 
@@ -48,8 +48,8 @@ Das Zwillingsexperiment von Sakov und Oke: ein „wahrer“ Lauf des Rings, von 
 
 ## Quellen
 
-- E. N. Lorenz (1996), [Predictability: a problem partly solved](https://www.ecmwf.int/en/elibrary/75462-predictability-problem-partly-solved), Seminar on Predictability, 4.–8. September 1995, ECMWF, 1–18: das Modell, seine Zeiteinheit von 5 Tagen und seine Verdopplungszeit.
+- E. N. Lorenz (1996), [Predictability: a problem partly solved](https://www.ecmwf.int/en/elibrary/75462-predictability-problem-partly-solved), Seminar on Predictability, 4.–8. September 1995, ECMWF, 1–18: das Modell und seine Zeiteinheit von 5 Tagen.
 - E. N. Lorenz, K. A. Emanuel (1998), [Optimal sites for supplementary weather observations: simulation with a small model](https://doi.org/10.1175/1520-0469(1998)055%3C0399:OSFSWO%3E2.0.CO;2), Journal of the Atmospheric Sciences 55, 399–414: der Ring aus 40 Stellen bei einem Antrieb von 8.
-- P. Sakov, P. R. Oke (2008), [A deterministic formulation of the ensemble Kalman filter: an alternative to ensemble square root filters](https://doi.org/10.1111/j.1600-0870.2007.00299.x), Tellus A 60, 361–371: das Zwillingsexperiment mit jeder Stelle alle 0,05 gemessen, und die Fehler des Ensemble-Kalman-Filters darin (seine Abb. 4 und 5); Mittel und Standardabweichung des Modells über einen langen Lauf.
+- P. Sakov, P. R. Oke (2008), [A deterministic formulation of the ensemble Kalman filter: an alternative to ensemble square root filters](https://doi.org/10.1111/j.1600-0870.2007.00299.x), Tellus A 60, 361–371: das Zwillingsexperiment mit jeder Stelle alle 0,05 gemessen, und die Fehler des Ensemble-Kalman-Filters darin (seine Abb. 4 und 5); die Verdopplungszeit des Modells sowie Mittel und Standardabweichung über einen langen Lauf.
 - P. N. Raanes und andere, [DAPPER](https://github.com/nansencenter/DAPPER) (MIT-Lizenz): die Einstellungen und Fehler von Sakov und Oke, eingerichtet in `dapper/mods/Lorenz96/sakov2008.py`.
 - G. Burgers, P. J. van Leeuwen, G. Evensen (1998), [Analysis scheme in the ensemble Kalman filter](https://doi.org/10.1175/1520-0493(1998)126%3C1719:ASITEK%3E2.0.CO;2), Monthly Weather Review 126, 1719–1724: der Filter mit gestörten Beobachtungen, den der Zwilling verwendet.

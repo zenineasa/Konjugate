@@ -4,7 +4,7 @@
 
 ## Overview
 
-Forty values round a ring, each pushed by a constant forcing, damped, and carried along by its neighbours: the small "atmosphere" Edward Lorenz wrote down in 1995 to study how fast weather forecasts lose their skill. At a forcing of 8 it is chaotic, a small error doubling in about 0.42 time units (Lorenz's 2.1 days), and it has become the standard test of the methods weather centres use to keep a forecast in step with observations. Run it as it is to watch waves grow out of a ring at rest; follow a recording of noisy readings with the live twin's estimator to see a forecast kept on track, sites nobody reads included.
+Forty values round a ring, each pushed by a constant forcing, damped, and carried along by its neighbours: the small "atmosphere" Edward Lorenz wrote down in 1995 to study how fast weather forecasts lose their skill. At a forcing of 8 it is chaotic, a small error doubling in about 0.42 time units (Sakov and Oke; 2.1 days at Lorenz's 5 days per unit), and it has become the standard test of the methods weather centres use to keep a forecast in step with observations. Run it as it is to watch waves grow out of a ring at rest; follow a recording of noisy readings with the live twin's estimator to see a forecast kept on track, sites nobody reads included.
 
 ## Model structure
 
@@ -48,8 +48,8 @@ The twin experiment of Sakov and Oke: a "truth" run of the ring, from a state on
 
 ## Sources
 
-- E. N. Lorenz (1996), [Predictability: a problem partly solved](https://www.ecmwf.int/en/elibrary/75462-predictability-problem-partly-solved), Seminar on Predictability, 4–8 September 1995, ECMWF, 1–18: the model, its time unit of 5 days and its doubling time.
+- E. N. Lorenz (1996), [Predictability: a problem partly solved](https://www.ecmwf.int/en/elibrary/75462-predictability-problem-partly-solved), Seminar on Predictability, 4–8 September 1995, ECMWF, 1–18: the model and its time unit of 5 days.
 - E. N. Lorenz, K. A. Emanuel (1998), [Optimal sites for supplementary weather observations: simulation with a small model](https://doi.org/10.1175/1520-0469(1998)055%3C0399:OSFSWO%3E2.0.CO;2), Journal of the Atmospheric Sciences 55, 399–414: the ring of 40 at a forcing of 8.
-- P. Sakov, P. R. Oke (2008), [A deterministic formulation of the ensemble Kalman filter: an alternative to ensemble square root filters](https://doi.org/10.1111/j.1600-0870.2007.00299.x), Tellus A 60, 361–371: the twin experiment with every site read every 0.05, and the ensemble Kalman filter's errors in it (its Figs. 4 and 5); the model's mean and standard deviation over a long run.
+- P. Sakov, P. R. Oke (2008), [A deterministic formulation of the ensemble Kalman filter: an alternative to ensemble square root filters](https://doi.org/10.1111/j.1600-0870.2007.00299.x), Tellus A 60, 361–371: the twin experiment with every site read every 0.05, and the ensemble Kalman filter's errors in it (its Figs. 4 and 5); the model's doubling time, and its mean and standard deviation over a long run.
 - P. N. Raanes and others, [DAPPER](https://github.com/nansencenter/DAPPER) (MIT licence): Sakov and Oke's settings and errors, set up in `dapper/mods/Lorenz96/sakov2008.py`.
 - G. Burgers, P. J. van Leeuwen, G. Evensen (1998), [Analysis scheme in the ensemble Kalman filter](https://doi.org/10.1175/1520-0493(1998)126%3C1719:ASITEK%3E2.0.CO;2), Monthly Weather Review 126, 1719–1724: the filter with perturbed observations that the twin uses.

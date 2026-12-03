@@ -4,7 +4,7 @@
 
 ## 概述
 
-环上的四十个值，每个都受恒定强迫推动、受到阻尼，并被邻居带着走：这是 Edward Lorenz 在 1995 年写下的小小“大气”，用来研究天气预报的准确度丧失得有多快。强迫为 8 时它是混沌的，一个小误差约 0.42 个时间单位（Lorenz 的 2.1 天）翻一倍；它已成为气象中心让预报与观测保持同步的方法的标准测试。按原样运行，可以看到波从静止的环中生长出来；用实时孪生的估计器跟踪一段带噪声的读数记录，可以看到预报被保持在轨道上，包括没有人读取的站点。
+环上的四十个值，每个都受恒定强迫推动、受到阻尼，并被邻居带着走：这是 Edward Lorenz 在 1995 年写下的小小“大气”，用来研究天气预报的准确度丧失得有多快。强迫为 8 时它是混沌的，一个小误差约 0.42 个时间单位（Sakov 和 Oke；按 Lorenz 每单位 5 天计为 2.1 天）翻一倍；它已成为气象中心让预报与观测保持同步的方法的标准测试。按原样运行，可以看到波从静止的环中生长出来；用实时孪生的估计器跟踪一段带噪声的读数记录，可以看到预报被保持在轨道上，包括没有人读取的站点。
 
 ## 模型结构
 
@@ -48,8 +48,8 @@ Sakov 和 Oke 的孪生实验：从吸引子上的一个状态出发的环的“
 
 ## 来源
 
-- E. N. Lorenz (1996), [Predictability: a problem partly solved](https://www.ecmwf.int/en/elibrary/75462-predictability-problem-partly-solved), Seminar on Predictability, 1995 年 9 月 4–8 日, ECMWF, 1–18：模型、其 5 天的时间单位及其倍增时间。
+- E. N. Lorenz (1996), [Predictability: a problem partly solved](https://www.ecmwf.int/en/elibrary/75462-predictability-problem-partly-solved), Seminar on Predictability, 1995 年 9 月 4–8 日, ECMWF, 1–18：模型及其 5 天的时间单位。
 - E. N. Lorenz, K. A. Emanuel (1998), [Optimal sites for supplementary weather observations: simulation with a small model](https://doi.org/10.1175/1520-0469(1998)055%3C0399:OSFSWO%3E2.0.CO;2), Journal of the Atmospheric Sciences 55, 399–414：强迫为 8 的 40 站点环。
-- P. Sakov, P. R. Oke (2008), [A deterministic formulation of the ensemble Kalman filter: an alternative to ensemble square root filters](https://doi.org/10.1111/j.1600-0870.2007.00299.x), Tellus A 60, 361–371：每 0.05 读取每个站点的孪生实验，以及其中集合卡尔曼滤波器的误差（其图 4 和图 5）；模型在长时间运行中的平均值和标准差。
+- P. Sakov, P. R. Oke (2008), [A deterministic formulation of the ensemble Kalman filter: an alternative to ensemble square root filters](https://doi.org/10.1111/j.1600-0870.2007.00299.x), Tellus A 60, 361–371：每 0.05 读取每个站点的孪生实验，以及其中集合卡尔曼滤波器的误差（其图 4 和图 5）；模型的倍增时间，以及长时间运行中的平均值和标准差。
 - P. N. Raanes 等, [DAPPER](https://github.com/nansencenter/DAPPER)（MIT 许可证）：在 `dapper/mods/Lorenz96/sakov2008.py` 中设置的 Sakov 和 Oke 的设定与误差。
 - G. Burgers, P. J. van Leeuwen, G. Evensen (1998), [Analysis scheme in the ensemble Kalman filter](https://doi.org/10.1175/1520-0493(1998)126%3C1719:ASITEK%3E2.0.CO;2), Monthly Weather Review 126, 1719–1724：孪生所用的扰动观测滤波器。

@@ -4,7 +4,7 @@
 
 ## 概要
 
-リング上に並ぶ 40 個の値。それぞれが一定の強制で押され、減衰し、隣の値に運ばれます。これは、天気予報の精度がどれほど速く失われるかを調べるために Edward Lorenz が 1995 年に書き下ろした小さな「大気」です。強制が 8 のとき系はカオス的で、小さな誤差は約 0.42 時間単位（Lorenz の 2.1 日）で倍増します。気象機関が予報を観測に追従させ続けるための手法の標準的なテストになっています。そのまま実行すれば、静止したリングから波が育つ様子を見られます。ノイズを含む測定値の記録をライブツインの推定器で追えば、誰も測っていない地点も含めて、予報が軌道に保たれる様子を見られます。
+リング上に並ぶ 40 個の値。それぞれが一定の強制で押され、減衰し、隣の値に運ばれます。これは、天気予報の精度がどれほど速く失われるかを調べるために Edward Lorenz が 1995 年に書き下ろした小さな「大気」です。強制が 8 のとき系はカオス的で、小さな誤差は約 0.42 時間単位（Sakov と Oke。Lorenz の 1 単位 5 日で 2.1 日）で倍増します。気象機関が予報を観測に追従させ続けるための手法の標準的なテストになっています。そのまま実行すれば、静止したリングから波が育つ様子を見られます。ノイズを含む測定値の記録をライブツインの推定器で追えば、誰も測っていない地点も含めて、予報が軌道に保たれる様子を見られます。
 
 ## モデルの構成
 
@@ -48,8 +48,8 @@ Sakov と Oke の双子実験：アトラクタ上の状態から始めたリン
 
 ## 出典
 
-- E. N. Lorenz (1996), [Predictability: a problem partly solved](https://www.ecmwf.int/en/elibrary/75462-predictability-problem-partly-solved), Seminar on Predictability, 1995 年 9 月 4–8 日, ECMWF, 1–18：モデル、5 日という時間単位、倍増時間。
+- E. N. Lorenz (1996), [Predictability: a problem partly solved](https://www.ecmwf.int/en/elibrary/75462-predictability-problem-partly-solved), Seminar on Predictability, 1995 年 9 月 4–8 日, ECMWF, 1–18：モデルと、5 日という時間単位。
 - E. N. Lorenz, K. A. Emanuel (1998), [Optimal sites for supplementary weather observations: simulation with a small model](https://doi.org/10.1175/1520-0469(1998)055%3C0399:OSFSWO%3E2.0.CO;2), Journal of the Atmospheric Sciences 55, 399–414：強制 8 の 40 地点のリング。
-- P. Sakov, P. R. Oke (2008), [A deterministic formulation of the ensemble Kalman filter: an alternative to ensemble square root filters](https://doi.org/10.1111/j.1600-0870.2007.00299.x), Tellus A 60, 361–371：全地点を 0.05 ごとに測定する双子実験と、その中でのアンサンブルカルマンフィルタの誤差（図 4 と図 5）。長い実行でのモデルの平均と標準偏差。
+- P. Sakov, P. R. Oke (2008), [A deterministic formulation of the ensemble Kalman filter: an alternative to ensemble square root filters](https://doi.org/10.1111/j.1600-0870.2007.00299.x), Tellus A 60, 361–371：全地点を 0.05 ごとに測定する双子実験と、その中でのアンサンブルカルマンフィルタの誤差（図 4 と図 5）。モデルの倍増時間と、長い実行での平均と標準偏差。
 - P. N. Raanes ほか, [DAPPER](https://github.com/nansencenter/DAPPER)（MIT ライセンス）：`dapper/mods/Lorenz96/sakov2008.py` に設定された Sakov と Oke の設定と誤差。
 - G. Burgers, P. J. van Leeuwen, G. Evensen (1998), [Analysis scheme in the ensemble Kalman filter](https://doi.org/10.1175/1520-0493(1998)126%3C1719:ASITEK%3E2.0.CO;2), Monthly Weather Review 126, 1719–1724：ツインが使う、観測を摂動させるフィルタ。

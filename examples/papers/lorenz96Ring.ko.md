@@ -4,7 +4,7 @@
 
 ## 개요
 
-고리를 따라 놓인 40개의 값. 각각 일정한 강제력에 밀리고, 감쇠되며, 이웃에 실려 움직입니다. 일기예보가 얼마나 빨리 정확도를 잃는지 연구하려고 Edward Lorenz가 1995년에 적어 둔 작은 “대기”입니다. 강제력이 8이면 혼돈적이어서 작은 오차가 약 0.42 시간 단위(Lorenz의 2.1일)마다 두 배가 되며, 기상 기관이 예보를 관측에 맞춰 유지하는 방법들의 표준 시험이 되었습니다. 그대로 실행하면 정지한 고리에서 파동이 자라는 것을 볼 수 있고, 잡음 섞인 측정값 기록을 라이브 트윈의 추정기로 따라가면 아무도 측정하지 않는 지점까지 포함해 예보가 궤도를 유지하는 것을 볼 수 있습니다.
+고리를 따라 놓인 40개의 값. 각각 일정한 강제력에 밀리고, 감쇠되며, 이웃에 실려 움직입니다. 일기예보가 얼마나 빨리 정확도를 잃는지 연구하려고 Edward Lorenz가 1995년에 적어 둔 작은 “대기”입니다. 강제력이 8이면 혼돈적이어서 작은 오차가 약 0.42 시간 단위(Sakov와 Oke; Lorenz의 단위당 5일로 2.1일)마다 두 배가 되며, 기상 기관이 예보를 관측에 맞춰 유지하는 방법들의 표준 시험이 되었습니다. 그대로 실행하면 정지한 고리에서 파동이 자라는 것을 볼 수 있고, 잡음 섞인 측정값 기록을 라이브 트윈의 추정기로 따라가면 아무도 측정하지 않는 지점까지 포함해 예보가 궤도를 유지하는 것을 볼 수 있습니다.
 
 ## 모델 구조
 
@@ -48,8 +48,8 @@ Sakov와 Oke의 쌍둥이 실험: 끌개 위의 상태에서 시작한 고리의
 
 ## 출처
 
-- E. N. Lorenz (1996), [Predictability: a problem partly solved](https://www.ecmwf.int/en/elibrary/75462-predictability-problem-partly-solved), Seminar on Predictability, 1995년 9월 4–8일, ECMWF, 1–18: 모델, 5일이라는 시간 단위, 배가 시간.
+- E. N. Lorenz (1996), [Predictability: a problem partly solved](https://www.ecmwf.int/en/elibrary/75462-predictability-problem-partly-solved), Seminar on Predictability, 1995년 9월 4–8일, ECMWF, 1–18: 모델과 5일이라는 시간 단위.
 - E. N. Lorenz, K. A. Emanuel (1998), [Optimal sites for supplementary weather observations: simulation with a small model](https://doi.org/10.1175/1520-0469(1998)055%3C0399:OSFSWO%3E2.0.CO;2), Journal of the Atmospheric Sciences 55, 399–414: 강제력 8의 40개 지점 고리.
-- P. Sakov, P. R. Oke (2008), [A deterministic formulation of the ensemble Kalman filter: an alternative to ensemble square root filters](https://doi.org/10.1111/j.1600-0870.2007.00299.x), Tellus A 60, 361–371: 모든 지점을 0.05마다 측정하는 쌍둥이 실험과 그 안에서의 앙상블 칼만 필터 오차(그림 4와 5). 긴 실행에서의 모델 평균과 표준편차.
+- P. Sakov, P. R. Oke (2008), [A deterministic formulation of the ensemble Kalman filter: an alternative to ensemble square root filters](https://doi.org/10.1111/j.1600-0870.2007.00299.x), Tellus A 60, 361–371: 모든 지점을 0.05마다 측정하는 쌍둥이 실험과 그 안에서의 앙상블 칼만 필터 오차(그림 4와 5). 모델의 배가 시간과, 긴 실행에서의 평균과 표준편차.
 - P. N. Raanes 외, [DAPPER](https://github.com/nansencenter/DAPPER)(MIT 라이선스): `dapper/mods/Lorenz96/sakov2008.py`에 설정된 Sakov와 Oke의 설정과 오차.
 - G. Burgers, P. J. van Leeuwen, G. Evensen (1998), [Analysis scheme in the ensemble Kalman filter](https://doi.org/10.1175/1520-0493(1998)126%3C1719:ASITEK%3E2.0.CO;2), Monthly Weather Review 126, 1719–1724: 트윈이 쓰는, 관측을 섭동시키는 필터.

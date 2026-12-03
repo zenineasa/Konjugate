@@ -98,8 +98,10 @@ export function auditPage(language, limit = 40) {
         const hidesY = ['hidden', 'clip'].includes(style.overflowY);
         const wide = hidesX && element.scrollWidth > element.clientWidth + 1;
         const tall = hidesY && element.scrollHeight > element.clientHeight + 2 && element.clientHeight > 0;
+        // A surface of placed things (the canvas's labels) holds no text of its own: what lies past its edge is panned away, not cut off.
+        const surface = !ownText(element) && element.children.length && [...element.children].every((child) => ['absolute', 'fixed'].includes(getComputedStyle(child).position));
         // Only the innermost such box, so one long label is one finding.
-        if ((wide || tall) && ![...element.children].some((child) => child.scrollWidth > child.clientWidth + 1)) {
+        if ((wide || tall) && !surface && ![...element.children].some((child) => child.scrollWidth > child.clientWidth + 1)) {
             clipped.push({ text: element.textContent.replace(/\s+/g, ' ').trim().slice(0, 120), where: where(element), by: wide ? 'width' : 'height' });
         }
     }
@@ -113,12 +115,28 @@ export function auditPage(language, limit = 40) {
         }
         return document.body;
     };
-    const leaves = elements.filter((element) => ownText(element)).slice(0, 1500).map((element) => {
+    // The part of the window an element can show: its own box, within every box around it that hides what lies outside it
+    // (a list scrolled under its page's title is not drawn there).
+    const shownIn = (element) => {
+        const box = element.getBoundingClientRect();
+        let shown = { left: box.left, right: box.right, top: box.top, bottom: box.bottom };
+        for (let node = element.parentElement; node && node !== document.body; node = node.parentElement) {
+            const style = getComputedStyle(node);
+            if (style.overflowX === 'visible' && style.overflowY === 'visible') continue;
+            const around = node.getBoundingClientRect();
+            shown = { left: Math.max(shown.left, around.left), right: Math.min(shown.right, around.right), top: Math.max(shown.top, around.top), bottom: Math.min(shown.bottom, around.bottom) };
+        }
+        return shown;
+    };
+    // A face of a 3D shape that hides its back (the view cube's) is drawn only while it faces the viewer, so two such faces'
+    // flat boxes meeting says nothing.
+    const threeDFace = (element) => { for (let node = element; node; node = node.parentElement) if (getComputedStyle(node).backfaceVisibility === 'hidden') return true; return false; };
+    const leaves = elements.filter((element) => ownText(element) && !threeDFace(element)).slice(0, 1500).map((element) => {
         const range = document.createRange();
         range.selectNodeContents(element);
         // Each line's own box: a span wrapping over two lines has a bounding box wider than its text.
         // Trimmed to the element's own box, so text it hides (cut off, reported above) is not counted as drawn over another.
-        const own = element.getBoundingClientRect();
+        const own = shownIn(element);
         const boxes = [...range.getClientRects()].map((box) => ({ left: Math.max(box.left, own.left), right: Math.min(box.right, own.right), top: Math.max(box.top, own.top), bottom: Math.min(box.bottom, own.bottom) }))
             .filter((box) => box.right - box.left > 0 && box.bottom - box.top > 0);
         return { element, boxes, layer: layerOf(element) };

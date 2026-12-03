@@ -16,6 +16,7 @@ import { readingNoise } from '../stateEstimator.mjs';
 import { rememberMapping, suggestMapping } from '../signalMatching.mjs';
 import { forecastLabels } from '../inputForecast.mjs';
 import { alertRateOf, defaultTiming, defaultTrendSpan, medianGap, normalizeTwinSetup, timingProblem, twinSessionMapping } from '../twinSetup.mjs';
+import { twinDemonstrations } from '../twinDemonstrations.mjs';
 import { unitConversion } from '../units.mjs';
 import { $, $$, cleanError, formatSpan, reasonInSentence, shown, spanText, sparkline, timingText } from './common.mjs';
 import { abandonRoom, addEvent, addPast, closeRoom, closeTileMenu, currentTwin, handleEvent, initRoom, modelChanged, openRoom, openTileMenu } from './room.mjs';
@@ -224,8 +225,7 @@ $('#fileSpeed').addEventListener('change', () => { if (state.log) state.log.spee
 // that drifts go straight into the control room once matched; a plant's names stay on the mapping, which is what they are there to
 // show.
 // The demonstration's model is open when its first room or tank is among the model's quantities.
-const demoMarkers = { house: 'Living room · Air temperature', motor: 'Motor · Speed' };
-const demoModelOpen = (variant) => state.candidates.some((candidate) => candidate.label === (demoMarkers[variant] ?? 'Water tank · Water temperature'));
+const demoModelOpen = (variant) => state.candidates.some((candidate) => candidate.label === (twinDemonstrations[variant] ?? twinDemonstrations.steady).marker);
 
 // The log's signals matched to the model open now, as the source's status says once its model is open.
 const matchedText = () => (state.context?.projectName
@@ -279,7 +279,7 @@ for (const button of $$('[data-demo]')) {
             // the demonstration's model is open already, since a take before may have changed it (a refit kept in the model), and the
             // next take would start partly fixed. Should the project decline (unsaved work kept), the button does it again, or it
             // carries on with the model as it is.
-            const whose = { house: 'house', motor: 'motor' }[variant] ?? 'rig';
+            const whose = (twinDemonstrations[variant] ?? twinDemonstrations.steady).whose;
             const open = Object.assign(document.createElement('button'), { type: 'button', textContent: t('twin.setup.demo.openModel', { whose }) });
             open.addEventListener('click', () => api.openDemoModel(variant));
             if (demoModelOpen(variant)) {

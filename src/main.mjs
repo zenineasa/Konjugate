@@ -60,6 +60,7 @@ import { windowShowOption } from './drivenWindows.mjs';
 import { parseKjtPathFromArgv } from './fileAssociation.mjs';
 import { LiveTwin } from './liveTwinHost.mjs';
 import { describeRefit } from './twinOutline.mjs';
+import { twinDemonstrations, twinDemonstrationVariants } from './twinDemonstrations.mjs';
 import { eventText } from './twinEventText.mjs';
 import { listenToBroker } from './mqttSource.mjs';
 import { PushServiceHost } from './pushServiceHost.mjs';
@@ -1229,7 +1230,7 @@ const twinTutorialActions = new Set(['demo', 'useSuggestions', 'refitAndKeep', '
 ipcMain.handle('twinTutorialAction', async (event, action, argument = null) => {
     requireProjectWindow(event, 'Only a project window can ask its twin window for a tutorial\'s step.');
     if (!twinTutorialActions.has(action)) return false;
-    if (action === 'demo' && !['steady', 'drifting', 'house', 'plant', 'motor'].includes(argument?.variant)) return false;
+    if (action === 'demo' && !twinDemonstrationVariants.includes(argument?.variant)) return false;
     const twinWindow = projectWindowState.get(getWindowFromEvent(event))?.twinWindow;
     if (!twinWindow || twinWindow.isDestroyed()) return false;
     if (twinWindow.webContents.isLoading()) await new Promise((resolve) => twinWindow.webContents.once('did-finish-load', resolve));
@@ -4476,23 +4477,15 @@ ipcMain.handle('pushServiceSaveDemoScripts', async (event) => {
 });
 
 ipcMain.handle('liveTwinListen', async (_event, url, seconds) => listenToBroker(url, { seconds }));
-// The live twin's demonstration: the simulated rig's model and one of its recordings shipped with the app (six hours of a heated
-// tank, steady or with a heat loss that grows 10% an hour), so a person sees a twin running with one click and no equipment.
+// The live twin's demonstrations (src/twinDemonstrations.mjs): a model and a recording made for it, both shipped with the app, so a
+// person sees a twin running with one click and no equipment.
 ipcMain.handle('liveTwinDemo', async (_event, variant = 'steady') => {
-    const folder = join(examplesDir, 'dataSources');
-    // 'plant' is the steady recording as a plant's logger would keep it (instrument tags, kW and °C), for the twin's setup to match;
-    // 'house' a house of three rooms, their heaters, the weather and the sun, a day of it (scripts/generateHouseTwin.mjs), for a room
-    // with many signals.
-    // 'motor' a DC motor that answers its voltage within half a second (scripts/generateMotorTwin.mjs), played in real time, to steer by hand.
-    const projectFileName = { house: 'smartHouse.kjt', motor: 'dcMotor.kjt' }[variant] ?? 'simulatedTankRig.kjt';
-    const logFileName = { drifting: 'simulatedTankRigDrifting.csv', plant: 'simulatedTankRigPlant.csv', house: 'smartHouse.csv', motor: 'dcMotor.csv' }[variant] ?? 'simulatedTankRig.csv';
+    const demo = twinDemonstrations[variant] ?? twinDemonstrations.steady;
     return {
-        project: await decodeProjectForRenderer(await readFile(join(folder, projectFileName))),
-        projectFileName,
-        log: { content: await readFile(join(folder, logFileName), 'utf8'), fileName: logFileName },
-        // A day of the house at 1200× is a minute and a bit; six hours of the rig at 600× a little less; the motor's three minutes as
-        // they happened, since it is there to be steered.
-        speed: { house: '1200', motor: '1' }[variant] ?? '600'
+        project: await decodeProjectForRenderer(await readFile(join(examplesDir, demo.project))),
+        projectFileName: basename(demo.project),
+        log: { content: await readFile(join(examplesDir, 'dataSources', demo.log), 'utf8'), fileName: demo.log },
+        speed: demo.speed
     };
 });
 // Konjugate's own OPC UA certificate, and the servers it has been told to trust, in the app's own folder.

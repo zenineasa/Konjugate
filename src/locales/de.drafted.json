@@ -93,6 +93,8 @@
     "tutorials.driveWithJoysticks.watch3d.status.press": "8dc7f2a680a0c1fc3e0c7c7f368bd292",
     "tutorials.driveWithJoysticks.watch3d.status.restart": "cd8f9d31c15d8b00a6a70a4bf725d70b",
     "tutorials.driveWithJoysticks.watch3d.status.tooOld": "7e9fe4c43650d9739d03fcfa0e0e4b4b",
+    "twin.demos.aChaoticRing": "8f81d4d25f07c590c7c4b3b12c6c9047",
+    "twin.demos.lorenzsRingOfForty": "90f758163db778dd607a0901ce3f4b52",
     "twin.room.trace.assumed": "3da1c0ee4e13ae889c4001b55515d8a5",
     "twin.room.trace.modelAsRun": "1b2b318febbfc094f96773bce50bd21c",
     "twin.room.trace.received": "ac5bb077c33753116b5e91ff1766e7bc",

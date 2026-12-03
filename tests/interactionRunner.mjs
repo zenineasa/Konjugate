@@ -1,6 +1,8 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 import strictAssert from 'node:assert/strict';
+import { ANY, tr, trIn, trPattern, trPatternIn } from './interactionWords.mjs';
+import { languages } from '../src/i18n.mjs';
 import { auditPage, inAnotherLanguage, interactionLanguage, languageReport, screenshotPrefix, softAssert } from './interactionLanguage.mjs';
 import { join } from 'node:path';
 import { mulberry32, gaussianFrom, buildThermalSystemCsv } from './fixtures/thermalSystemCsv.mjs';
@@ -908,9 +910,9 @@ export async function runInteractionTests(driver) {
         await putAwayLeftovers();
         const emptyDocument = { format: 'konjugate', version: 1, metadata: { units: 'SI' }, runConfigurations: [], sharedParameters: [], nodes: [], edges: [], subsystems: [], edgeGroups: [] };
         await evaluate(window, `window.__debugProject.load(${JSON.stringify(emptyDocument)}, 'discardPrompt.kjt')`);
-        await waitFor(window, `document.querySelector('.modelStatus')?.textContent.includes('0 nodes') && !window.__debugTour.blockers().dirty`, 'The empty project did not load.');
+        await waitFor(window, `document.querySelector('.modelStatus span')?.dataset.count === '0' && !window.__debugTour.blockers().dirty`, 'The empty project did not load.');
         await evaluate(window, `document.querySelector('#addButton').click(); document.querySelector('[data-add-kind="node"]').click()`);
-        await waitFor(window, `document.querySelector('.modelStatus').textContent.includes('1 node') && window.__debugTour.blockers().dirty`, 'Adding a node did not change the project.');
+        await waitFor(window, `document.querySelector('.modelStatus span').dataset.count === '1' && window.__debugTour.blockers().dirty`, 'Adding a node did not change the project.');
         const openSpringMassDamper = async () => {
             await evaluate(window, `document.querySelector('#exampleButton').click()`);
             await evaluate(window, showEveryExample);
@@ -927,18 +929,18 @@ export async function runInteractionTests(driver) {
         assert.equal(asked.answer, 'pressed "Cancel"');
         await evaluate(window, `(() => { const dialog = document.querySelector('#examplesExplorerDialog'); if (dialog.open) dialog.close(); })()`);
         await waitFor(window, `!document.querySelector('#examplesExplorerDialog').open`, 'The examples explorer did not close.');
-        assert.match(await evaluate(window, `document.querySelector('.modelStatus span').textContent`), /^1 nodes?$/, 'Cancel did not keep the changed project.');
+        assert.equal(await evaluate(window, `document.querySelector('.modelStatus span').dataset.count`), '1', 'Cancel did not keep the changed project.');
         assert.equal(await evaluate(window, `window.__debugTour.blockers().dirty`), true, 'Cancel lost the change.');
         assert.equal(await evaluate(window, `document.querySelector('.documentTitle').textContent`), 'discardPrompt');
 
         // A label the prompt does not have is the script's mistake, said with the buttons it offers; the project is kept.
         await assert.rejects(driver.answerDialog({ button: 'Discard' }, openSpringMassDamper), /has no "Discard" button; it offers "Cancel", "Discard changes"/);
         await evaluate(window, `(() => { const dialog = document.querySelector('#examplesExplorerDialog'); if (dialog.open) dialog.close(); })()`);
-        assert.match(await evaluate(window, `document.querySelector('.modelStatus span').textContent`), /^1 nodes?$/);
+        assert.equal(await evaluate(window, `document.querySelector('.modelStatus span').dataset.count`), '1');
 
         const discarded = await driver.answerDialog({ button: 'Discard changes', expect: 'Discard unsaved changes?' }, openSpringMassDamper);
         assert.equal(discarded.answer, 'pressed "Discard changes"');
-        await waitFor(window, `document.querySelector('.modelStatus').textContent.includes('2 nodes')`, 'Discard changes did not open the example.', 15000);
+        await waitFor(window, `document.querySelector('.modelStatus span').dataset.count === '2'`, 'Discard changes did not open the example.', 15000);
         assert.equal(await evaluate(window, `document.querySelector('.documentTitle').textContent`), 'springMassDamper');
         await waitFor(window, `!document.querySelector('#examplesExplorerDialog').open`, 'The examples explorer did not close after loading the example.');
         assert.deepEqual(driver.takeNativeDialogs().map((record) => record.answer), ['pressed "Cancel"', 'cancelled', 'pressed "Discard changes"']);
@@ -951,7 +953,7 @@ export async function runInteractionTests(driver) {
             if (await evaluate(window, `window.__debugTour.active()`)) await evaluate(window, `window.__debugTour.stop()`);
             const emptyDocument = { format: 'konjugate', version: 1, metadata: { units: 'SI' }, runConfigurations: [], sharedParameters: [], nodes: [], edges: [], subsystems: [], edgeGroups: [] };
             await evaluate(window, `window.__debugProject.load(${JSON.stringify(emptyDocument)}, 'welcome.kjt')`);
-            await waitFor(window, `document.querySelector('.modelStatus')?.textContent.includes('0 nodes') && !window.__debugTour.blockers().dirty`, 'The empty project did not load.');
+            await waitFor(window, `document.querySelector('.modelStatus span')?.dataset.count === '0' && !window.__debugTour.blockers().dirty`, 'The empty project did not load.');
         };
         await clean();
         const openWelcome = async () => {
@@ -971,7 +973,7 @@ export async function runInteractionTests(driver) {
             onRampCard: [...document.querySelectorAll('.cardTitle')].some((title) => /^Konjugate On-Ramp: the \\d+-episode video series$/.test(title.textContent))
         })`);
         assert.ok(page.headings.includes('Learn by doing') && page.headings.includes('Watch'), `The sections are there: ${page.headings.join(', ')}.`);
-        assert.deepEqual(page.languages, ['', 'en', 'de'], 'The heading did not offer every language.');
+        assert.deepEqual(page.languages, ['', ...languages.map((language) => language.code)], 'The heading did not offer every language.');
         assert.ok(!page.headings.some((heading) => /On-Ramp/.test(heading)), 'The On-Ramp is no longer a section of its own.');
         assert.equal(page.onRampCard, true, 'The On-Ramp is one card under Watch.');
         assert.equal(page.dismiss, 0, 'Nothing on the page can be dismissed.');
@@ -1042,7 +1044,7 @@ export async function runInteractionTests(driver) {
         await driver.simulateOsFileOpen(join(process.cwd(), 'examples', 'doesNotExist.kjt'));
         const failedWindow = await driver.waitForNewHandle(beforeBadOpen);
         assert.ok(failedWindow, 'An OS-initiated open of a missing file did not open a window at all.');
-        await waitFor(failedWindow, `document.querySelector('#statusText').textContent.startsWith('Load failed')`, 'A missing file did not surface a load-failed status instead of crashing.');
+        await waitFor(failedWindow, `${trPatternIn('dialogs.load.failed', { error: ANY })}.test(document.querySelector('#statusText').textContent)`, 'A missing file did not surface a load-failed status instead of crashing.');
         await closeWhenValidated(failedWindow);
     }, { skip: !driver.capabilities.osFileOpen && 'OS-initiated file open has no web-edition equivalent' });
 
@@ -1613,9 +1615,9 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(window, `document.querySelectorAll('.assistantChange.update').length`), 1);
         assert.match(await evaluate(window, `document.querySelector('.assistantChange dd').textContent`), /true → false/);
         assert.equal(await evaluate(window, `window.konjugateAssistant.applyProposal()`), true);
-        await waitFor(window, `[...document.querySelectorAll('.bundleLabel')].find((label) => label.textContent.includes('Electrical losses'))?.textContent.includes('Disabled')`, 'The assistant-applied edge disable did not render.');
+        await waitFor(window, `Boolean([...document.querySelectorAll('.bundleLabel')].find((label) => label.textContent.includes('Electrical losses'))?.querySelector('.relationshipRow.disabled'))`, 'The assistant-applied edge disable did not render.');
         await evaluate(window, `document.querySelector('#undoButton').click()`);
-        await waitFor(window, `![...document.querySelectorAll('.bundleLabel')].find((label) => label.textContent.includes('Electrical losses'))?.textContent.includes('Disabled')`, 'Undo did not restore the assistant-applied edge disable.');
+        await waitFor(window, `!Boolean([...document.querySelectorAll('.bundleLabel')].find((label) => label.textContent.includes('Electrical losses'))?.querySelector('.relationshipRow.disabled'))`, 'Undo did not restore the assistant-applied edge disable.');
         await evaluate(window, `document.querySelector('#closeAssistantPanel').click()`);
     }, { skip: !driver.capabilities.aiAssistant && 'AI-assisted authoring has no web-edition equivalent yet' });
 
@@ -3465,7 +3467,7 @@ export async function runInteractionTests(driver) {
         await freshExample();
         const before = await evaluate(window, `({
             nodes: [...document.querySelectorAll('.node-label-container')].filter((label) => getComputedStyle(label).display !== 'none').length,
-            relationships: document.querySelectorAll('.modelStatus span')[1].textContent
+            relationships: document.querySelectorAll('.modelStatus span')[1].dataset.count
         })`);
         await clickElement(window, `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Battery module'))`);
         await settle(window, 'frame');
@@ -3485,7 +3487,7 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('#pasteSelection').click()`);
         await waitFor(window, `[...document.querySelectorAll('.objectLabel')].some((label) => label.textContent.includes('Battery module copy')) && [...document.querySelectorAll('.objectLabel')].some((label) => label.textContent.includes('Enclosed air copy'))`, 'The copied graph fragment was not pasted.');
         assert.equal(await evaluate(window, `[...document.querySelectorAll('.node-label-container')].filter((label) => getComputedStyle(label).display !== 'none').length`), before.nodes + 2);
-        assert.notEqual(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].textContent`), before.relationships);
+        assert.notEqual(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count`), before.relationships);
         await evaluate(window, `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }))`);
         await waitFor(window, `[...document.querySelectorAll('.node-label-container')].filter((label) => getComputedStyle(label).display !== 'none').length === ${before.nodes}`, 'Deleting the pasted multi-selection did not hide every copied node.');
         await evaluate(window, `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', metaKey: true, ctrlKey: true, bubbles: true }))`);
@@ -3587,9 +3589,9 @@ export async function runInteractionTests(driver) {
         assert.ok(controls.every((control) => control.label && control.tooltip && control.nativeTitle === null));
         // In the order a model is worked on, and what works on the whole model at the other end, by Run.
         assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('.toolstrip .toolGroup')].map((group) => group.getAttribute('aria-label'))`), [
-            'Build', 'Build from data', 'History', 'Select', 'Transform', 'Edit', 'Organise', 'Model and data'
+            ...['toolstrip.build', 'toolstrip.buildFromData', 'toolstrip.history', 'toolstrip.select', 'toolstrip.transform', 'common.edit', 'toolstrip.organise', 'toolstrip.modelAndData'].map((key) => tr(key))
         ]);
-        assert.equal(await evaluate(window, `document.querySelector('#parametersButton').closest('.toolGroup').getAttribute('aria-label')`), 'Model and data', 'The parameters table is a model tool, not a titlebar one.');
+        assert.equal(await evaluate(window, `document.querySelector('#parametersButton').closest('.toolGroup').getAttribute('aria-label')`), tr('toolstrip.modelAndData'), 'The parameters table is a model tool, not a titlebar one.');
         assert.equal(await evaluate(window, `document.querySelector('#titleBar #parametersButton')`), null);
     });
 
@@ -4407,7 +4409,7 @@ export async function runInteractionTests(driver) {
         await window.keyDown('Backspace');
         await window.keyUp('Backspace');
         await waitFor(window, `document.querySelector('#editEdgeMathField').value !== ${JSON.stringify(equationBefore)}`, 'Backspace did not edit the equation.');
-        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].textContent`), '3 relationships');
+        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count`), '3');
         await evaluate(window, `(() => {
             const field = document.querySelector('#editEdgeMathField');
             field.setValue(${JSON.stringify(equationBefore)});
@@ -4686,7 +4688,7 @@ export async function runInteractionTests(driver) {
 
     await run('Connect to chooses a canvas endpoint and makes the relationship, opening its card on its new part', async () => {
         await freshExample();
-        const relationshipCountBefore = await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].textContent`);
+        const relationshipCountBefore = await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count`);
         await evaluate(window, `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Electrical losses')).click()`);
         await evaluate(window, `document.querySelector('#connectFromNode').click()`);
         assert.equal(await evaluate(window, `!document.querySelector('#endpointPickBanner').hidden`), true);
@@ -4696,7 +4698,7 @@ export async function runInteractionTests(driver) {
         // Made at once, its card open on Equations with its part's field, and no parameters: one is made from what is typed.
         assert.equal(await evaluate(window, `!document.querySelector('#edgeEditor').classList.contains('hidden')`), true);
         assert.equal(await evaluate(window, `document.querySelector('#edgeEditor [data-editor-tab].active').dataset.editorTab`), 'equations');
-        assert.notEqual(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].textContent`), relationshipCountBefore);
+        assert.notEqual(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count`), relationshipCountBefore);
         const made = (await savedProject()).edges.find((edge) => edge.name === 'New relationship');
         const nodes = (await savedProject()).nodes;
         assert.equal(nodes.find((node) => node.id === made.source.nodeId).name, 'Electrical losses');
@@ -4705,7 +4707,7 @@ export async function runInteractionTests(driver) {
         assert.equal(made.equationModel.output.role, 'target');
         // One undo takes it away.
         await evaluate(window, `document.querySelector('#undoButton').click()`);
-        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].textContent`), relationshipCountBefore);
+        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count`), relationshipCountBefore);
     });
 
     // Excludes "... copy" matches: a soft-deleted "... copy" node from an earlier paste test can
@@ -4743,13 +4745,13 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('#undoButton').click()`);
         assert.equal(await evaluate(window, `${electricalLossesLabel}.closest('.node-label-container').classList.contains('disabled')`), false);
 
-        const before = await evaluate(window, `document.querySelectorAll('.modelStatus span')[0].textContent`);
+        const before = await evaluate(window, `document.querySelectorAll('.modelStatus span')[0].dataset.count`);
         await rightClickElement(window, electricalLossesLabel);
         await waitFor(window, `!document.querySelector('#nodeContextMenu').classList.contains('hidden')`, 'The node context menu did not reopen for delete.');
         await evaluate(window, `document.querySelector('#nodeContextDelete').click()`);
-        await waitFor(window, `document.querySelectorAll('.modelStatus span')[0].textContent !== '${before}'`, 'The context menu delete action did not remove the node.');
+        await waitFor(window, `document.querySelectorAll('.modelStatus span')[0].dataset.count !== '${before}'`, 'The context menu delete action did not remove the node.');
         await evaluate(window, `document.querySelector('#undoButton').click()`);
-        await waitFor(window, `document.querySelectorAll('.modelStatus span')[0].textContent === '${before}'`, 'Undo did not restore the deleted node.');
+        await waitFor(window, `document.querySelectorAll('.modelStatus span')[0].dataset.count === '${before}'`, 'Undo did not restore the deleted node.');
     });
 
     await run('right-clicking a multi-selected node offers bulk disable/enable all', async () => {
@@ -4803,13 +4805,13 @@ export async function runInteractionTests(driver) {
 
         await evaluate(window, `document.querySelector('#edgeContextToggle').click()`);
         assert.equal(await evaluate(window, `document.querySelector('.node-label-container.disabled') === null`), true);
-        assert.match(await evaluate(window, `[...document.querySelectorAll('.bundleLabel')].find((label) => label.textContent.includes('Battery module')).textContent`), /Disabled/);
+        assert.equal(await evaluate(window, `Boolean([...document.querySelectorAll('.bundleLabel')].find((label) => label.textContent.includes('Battery module')).querySelector('.relationshipRow.disabled'))`), true);
         await evaluate(window, `document.querySelector('#undoButton').click()`);
-        assert.doesNotMatch(await evaluate(window, `[...document.querySelectorAll('.bundleLabel')].find((label) => label.textContent.includes('Battery module')).textContent`), /Disabled/);
+        assert.equal(await evaluate(window, `Boolean([...document.querySelectorAll('.bundleLabel')].find((label) => label.textContent.includes('Battery module')).querySelector('.relationshipRow.disabled'))`), false);
     });
 
     await run('select all via Ctrl/Cmd+A and via the canvas context menu', async () => {
-        const totalNodes = await evaluate(window, `document.querySelectorAll('.modelStatus span')[0].textContent`);
+        const totalNodes = await evaluate(window, `document.querySelectorAll('.modelStatus span')[0].dataset.count`);
         await evaluate(window, `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', metaKey: true, ctrlKey: true, bubbles: true }))`);
         await waitFor(window, `document.querySelectorAll('.node-label-container.selected').length === ${totalNodes.match(/\d+/)[0]}`, 'Ctrl/Cmd+A did not select every node.');
         assert.equal(await evaluate(window, `document.querySelectorAll('.node-label-container.selected').length`), Number(totalNodes.match(/\d+/)[0]));
@@ -4875,7 +4877,7 @@ export async function runInteractionTests(driver) {
         field.dispatchEvent(new Event('input', { bubbles: true }));
         field.dispatchEvent(new Event('change', { bubbles: true }));
     })()`);
-    const relationshipCount = () => evaluate(window, `document.querySelectorAll('.modelStatus span')[1].textContent`);
+    const relationshipCount = () => evaluate(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count`);
     // Made between Electrical losses and Enclosed air, then named on its card's Details tab (two undoable steps), its card closed.
     const newNamedRelationship = async (name) => {
         await newRelationship('Electrical losses', 'Enclosed air');
@@ -4884,13 +4886,13 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `window.__debugProject.serialize().edges.some((edge) => edge.name === ${JSON.stringify(name)})`, `The new relationship was not named ${name}.`);
         await evaluate(window, `document.querySelector('#edgeEditor [data-close-card]').click()`);
     };
-    const nodeCount = () => evaluate(window, `document.querySelectorAll('.modelStatus span')[0].textContent`);
+    const nodeCount = () => evaluate(window, `document.querySelectorAll('.modelStatus span')[0].dataset.count`);
 
     await run('New node makes a node with one state, its card open on that state\'s line, and one undo takes it away', async () => {
         await freshExample();
-        assert.equal(await nodeCount(), '3 nodes');
+        assert.equal(await nodeCount(), '3');
         await evaluate(window, `document.querySelector('#addButton').click(); document.querySelector('[data-add-kind="node"]').click()`);
-        assert.equal(await nodeCount(), '4 nodes');
+        assert.equal(await nodeCount(), '4');
         assert.equal(await evaluate(window, `!document.querySelector('#nodeEditor').classList.contains('hidden')`), true);
         assert.equal(await evaluate(window, `document.querySelector('#nodeEditor [data-editor-tab].active').dataset.editorTab`), 'equations');
         assert.equal(await evaluate(window, `document.querySelector('#nodeEditorTitle').textContent`), 'New node');
@@ -4905,11 +4907,11 @@ export async function runInteractionTests(driver) {
         assert.ok((await savedProject()).nodes.some((node) => node.name === 'Interaction node'));
         await undoRedo('undo');
         await undoRedo('undo');
-        assert.equal(await nodeCount(), '3 nodes', 'Undo did not take the new node away.');
+        assert.equal(await nodeCount(), '3', 'Undo did not take the new node away.');
         await undoRedo('redo');
-        assert.equal(await nodeCount(), '4 nodes');
+        assert.equal(await nodeCount(), '4');
         await undoRedo('undo');
-        assert.equal(await nodeCount(), '3 nodes');
+        assert.equal(await nodeCount(), '3');
     });
 
     await run('an invalid state symbol in a node\'s line shows a visible error and keeps the symbol it had', async () => {
@@ -4923,12 +4925,12 @@ export async function runInteractionTests(driver) {
         assert.equal(await symbol(), 'temperature');
         await undoRedo('undo');
         await undoRedo('undo');
-        assert.equal(await nodeCount(), '3 nodes');
+        assert.equal(await nodeCount(), '3');
     });
 
     await run('New relationship picks its ends on the canvas or from a list, opens its card on its new part, and Esc makes nothing', async () => {
         await freshExample();
-        assert.equal(await relationshipCount(), '3 relationships');
+        assert.equal(await relationshipCount(), '3');
         // Esc during the pick: nothing made.
         await evaluate(window, `document.querySelector('#addButton').click(); document.querySelector('[data-add-kind="edge"]').click()`);
         assert.equal(await evaluate(window, `!document.querySelector('#endpointPickBanner').hidden`), true);
@@ -4936,11 +4938,11 @@ export async function runInteractionTests(driver) {
         assert.ok((await evaluate(window, `[...document.querySelectorAll('#endpointPickList option')].map((option) => option.textContent)`)).includes('Enclosed air'));
         await evaluate(window, `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
         await waitFor(window, `document.querySelector('#endpointPickBanner').hidden`, 'Esc did not end the pick.');
-        assert.equal(await relationshipCount(), '3 relationships');
+        assert.equal(await relationshipCount(), '3');
 
         // From the list: made at once, directed, landing on its target, with no parameters; its card open on Equations.
         await newRelationship('Electrical losses', 'Enclosed air');
-        assert.equal(await relationshipCount(), '4 relationships');
+        assert.equal(await relationshipCount(), '4');
         assert.equal(await evaluate(window, `document.querySelector('#edgeEditor [data-editor-tab].active').dataset.editorTab`), 'equations');
         assert.equal(await evaluate(window, `document.querySelector('#editEdgeDirection [aria-checked="true"]')?.dataset.direction`), 'directed');
         // Its direction is offered there, in view at the top of its equation: One way, or Both ways.
@@ -4956,10 +4958,10 @@ export async function runInteractionTests(driver) {
         assert.match(await evaluate(window, `document.querySelector('#equationDiagnostics').textContent`), /Write this relationship's equation/);
         await settle(window, 'validation');
         await waitFor(window, `document.querySelector('#validationSummary').dataset.validationSource === 'engine'`, 'The new relationship did not reach native validation.');
-        assert.match(await evaluate(window, `document.querySelector('#validationSummary').textContent`), /Model valid/, 'A new relationship made the model invalid.');
+        assert.ok((await evaluate(window, `document.querySelector('#validationSummary').textContent`)).includes(tr('canvas.validation.valid')), 'A new relationship made the model invalid.');
         // One undo takes it away.
         await undoRedo('undo');
-        assert.equal(await relationshipCount(), '3 relationships', 'One undo did not take the new relationship away.');
+        assert.equal(await relationshipCount(), '3', 'One undo did not take the new relationship away.');
 
         // Its part written with a reference button, in the names the card reads it by, and stored in its own.
         await newRelationship('Electrical losses', 'Enclosed air');
@@ -4988,8 +4990,8 @@ export async function runInteractionTests(driver) {
         await undoRedo('redo');
         assert.deepEqual((await made()).parameters.map((parameter) => parameter.symbol), ['k']);
         // Back through the edits to its part (one edit session, while its field was being typed in) to its making.
-        for (let step = 0; step < 8 && await relationshipCount() !== '3 relationships'; step += 1) await undoRedo('undo');
-        assert.equal(await relationshipCount(), '3 relationships');
+        for (let step = 0; step < 8 && await relationshipCount() !== '3'; step += 1) await undoRedo('undo');
+        assert.equal(await relationshipCount(), '3');
     });
 
     await run('a point read once the canvas stops sliding is where a click lands', async () => {
@@ -5023,12 +5025,12 @@ export async function runInteractionTests(driver) {
         const createEdge = (name) => newNamedRelationship(name);
 
         await createEdge('First relationship');
-        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].textContent`), '4 relationships');
+        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count`), '4');
         await evaluate(window, `document.querySelector('[data-action="delete"]').click()`);
-        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].textContent`), '3 relationships');
+        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count`), '3');
 
         await createEdge('Second relationship');
-        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].textContent`), '4 relationships');
+        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count`), '4');
 
         if (await evaluate(window, `!document.querySelector('#edgeEditor').classList.contains('hidden')`)) {
             await evaluate(window, `document.querySelector('#edgeEditor [data-close-card]').click()`);
@@ -5061,7 +5063,7 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('#edgeEditor [data-close-card]').click()`);
         // Each was made, then named: two steps apiece, and the delete between them.
         for (let step = 0; step < 5; step += 1) await evaluate(window, `document.querySelector('#undoButton').click()`);
-        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].textContent`), '3 relationships');
+        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count`), '3');
     });
 
     // Waypoint-handle dragging goes through the same dragControls instance as node dragging,
@@ -5121,7 +5123,7 @@ export async function runInteractionTests(driver) {
         assert.ok(cleanedUp, 'Clicking the edge did not reopen the edge editor for cleanup after 5 attempts.');
         assert.equal(await evaluate(window, `document.querySelector('#editEdgeName').value`), name);
         await evaluate(window, `document.querySelector('[data-action="delete"]').click()`);
-        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].textContent`), '3 relationships');
+        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count`), '3');
     };
 
     await run('pressing and holding an edge enters waypoint mode, and dragging a waypoint reroutes it with undo/redo', async () => {
@@ -5149,7 +5151,7 @@ export async function runInteractionTests(driver) {
             }
             const holdPoint = await canvasPoint(window, `window.__relationshipScreenPoint('Waypoint drag test edge', 0.75)`);
             await pressAndHold(holdPoint);
-        }, `document.querySelector('#statusText').textContent === 'Editing waypoints · Waypoint drag test edge' && document.querySelector('#edgeEditor').classList.contains('hidden')`);
+        }, `document.querySelector('#statusText').textContent === ${trIn('canvas.waypoints.editing', { relationship: 'Waypoint drag test edge' })} && document.querySelector('#edgeEditor').classList.contains('hidden')`);
         assert.ok(held, 'Press-and-hold did not report entering waypoint mode without opening the edge editor after 5 attempts.');
 
         const added = await rightClickEdgeLine('Waypoint drag test edge');
@@ -5231,11 +5233,11 @@ export async function runInteractionTests(driver) {
     await run('deleting a node hides connected relationships and undo restores them', async () => {
         await freshExample();
         await evaluate(window, `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Electrical losses')).click(); document.querySelector('[data-action="delete"]').click()`);
-        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[0].textContent`), '2 nodes');
-        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].textContent`), '2 relationships');
+        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[0].dataset.count`), '2');
+        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count`), '2');
         await evaluate(window, `document.querySelector('#undoButton').click()`);
-        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[0].textContent`), '3 nodes');
-        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].textContent`), '3 relationships');
+        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[0].dataset.count`), '3');
+        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count`), '3');
     });
 
     await run('view cube changes the camera to a named view', async () => {
@@ -5364,11 +5366,11 @@ export async function runInteractionTests(driver) {
                         await evaluate(opened, `document.querySelector('#saveOwnershipDialog form').requestSubmit()`);
                         break;
                     }
-                    if (/^Encrypted project saved/.test(await evaluate(opened, `document.querySelector('#statusText').textContent`))) break;
+                    if ([tr('dialogs.save.saved', { encrypted: 'yes', results: 'no' }), tr('dialogs.save.saved', { encrypted: 'yes', results: 'yes' })].includes(await evaluate(opened, `document.querySelector('#statusText').textContent`))) break;
                     await new Promise((resolve) => setTimeout(resolve, 100));
                 }
             }, { fileName: 'locked.kjt', maxAttempts: saveLimitMs / 25 });
-            await waitFor(opened, `/^Encrypted project saved/.test(document.querySelector('#statusText').textContent)`, 'The encrypted save was not reported.', saveLimitMs);
+            await waitFor(opened, `${JSON.stringify([tr('dialogs.save.saved', { encrypted: 'yes', results: 'no' }), tr('dialogs.save.saved', { encrypted: 'yes', results: 'yes' })])}.includes(document.querySelector('#statusText').textContent)`, 'The encrypted save was not reported.', saveLimitMs);
             assert.equal(await readsWith(encrypted.path, null), false, 'The saved file must not open without its password.');
             assert.equal(await readsWith(encrypted.path, 'firstPassword1'), true);
 
@@ -5383,7 +5385,7 @@ export async function runInteractionTests(driver) {
             await waitFor(opened, `document.querySelector('#passwordDialog').open && document.querySelector('#passwordError').textContent !== ''`, 'A wrong current password was not refused.');
             await answerPassword('firstPassword1');
             await answerPassword('secondPassword2', { confirm: true });
-            await waitFor(opened, `/^Encrypted project saved/.test(document.querySelector('#statusText').textContent) && !document.querySelector('#passwordDialog').open`, 'The new password was not saved.', saveLimitMs);
+            await waitFor(opened, `${JSON.stringify([tr('dialogs.save.saved', { encrypted: 'yes', results: 'no' }), tr('dialogs.save.saved', { encrypted: 'yes', results: 'yes' })])}.includes(document.querySelector('#statusText').textContent) && !document.querySelector('#passwordDialog').open`, 'The new password was not saved.', saveLimitMs);
             assert.equal(await readsWith(encrypted.path, 'firstPassword1'), false, 'The old password must no longer open it.');
             assert.equal(await readsWith(encrypted.path, 'secondPassword2'), true);
 
@@ -5400,7 +5402,7 @@ export async function runInteractionTests(driver) {
             await evaluate(opened, `document.querySelector('#saveEncryptedButton').click()`);
             await evaluate(opened, `document.querySelector('#removeEncryptionButton').click()`);
             await answerPassword('secondPassword2');
-            await waitFor(opened, `/^Project saved/.test(document.querySelector('#statusText').textContent)`, 'Removing the encryption did not save the project.', saveLimitMs);
+            await waitFor(opened, `${JSON.stringify([tr('dialogs.save.saved', { encrypted: 'no', results: 'no' }), tr('dialogs.save.saved', { encrypted: 'no', results: 'yes' })])}.includes(document.querySelector('#statusText').textContent)`, 'Removing the encryption did not save the project.', saveLimitMs);
             assert.equal(await readsWith(encrypted.path, null), true, 'With its encryption removed, the file opens without a password.');
         } finally {
             if (!await opened.isDestroyed()) await closeWhenValidated(opened).catch(() => opened.close());
@@ -5508,8 +5510,8 @@ export async function runInteractionTests(driver) {
         assert.notEqual(await evaluate(window, `document.querySelector('[data-template-id="rotationalDrive"]')`), null);
         await evaluate(window, `[...document.querySelectorAll('#componentLibraryDomainChips button')].find((b) => b.textContent === 'Mechanical').click()`);
 
-        const nodesBefore = await evaluate(window, `document.querySelectorAll('.modelStatus span')[0].textContent`);
-        const relationshipsBefore = await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].textContent`);
+        const nodesBefore = await evaluate(window, `document.querySelectorAll('.modelStatus span')[0].dataset.count`);
+        const relationshipsBefore = await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count`);
 
         // Two instances of the same node template, so the edge template below has a guaranteed
         // exact-symbol match on both ends without depending on the bundled example's own state names.
@@ -5517,7 +5519,7 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `[...document.querySelectorAll('.objectLabel')].filter((l) => l.textContent.includes('Thermal mass')).length === 1`, 'The first thermal mass node template was not placed.');
         await evaluate(window, `document.querySelector('[data-template-id="thermalMass"]').click()`);
         await waitFor(window, `[...document.querySelectorAll('.objectLabel')].filter((l) => l.textContent.includes('Thermal mass')).length === 2`, 'The second thermal mass node template was not placed.');
-        assert.notEqual(await evaluate(window, `document.querySelectorAll('.modelStatus span')[0].textContent`), nodesBefore);
+        assert.notEqual(await evaluate(window, `document.querySelectorAll('.modelStatus span')[0].dataset.count`), nodesBefore);
         assert.equal(await evaluate(window, `!document.querySelector('#componentLibraryPanel').hidden`), true, 'The library panel closed itself after placing a node.');
         // The template's own description travels with the node it places, so the library's explanation survives onto the canvas.
         const templateDescription = (id) => evaluate(window, `window.componentLibrary.list().then((templates) => templates.find((template) => template.id === ${JSON.stringify(id)}).description)`);
@@ -5558,7 +5560,7 @@ export async function runInteractionTests(driver) {
         // Each bundled template names the state it lands on; this one lands on target.temperature, not a source-side state.
         assert.equal(await landsOn('Conduction'), 'target.temperature');
         await evaluate(window, `document.querySelector('#edgeEditor [data-close-card]').click()`);
-        assert.notEqual(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].textContent`), relationshipsBefore);
+        assert.notEqual(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count`), relationshipsBefore);
         // Conduction is bidirectional -- confirms the post-creation setRelationshipDirectionality
         // hook actually ran, not just that some edge got created. Opens the edge editor (same
         // bundle-label click precedent other tests in this file use) to read it back the same
@@ -5586,8 +5588,8 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('#undoButton').click()`);
         await evaluate(window, `document.querySelector('#undoButton').click()`);
         await evaluate(window, `document.querySelector('#undoButton').click()`);
-        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[0].textContent`), nodesBefore);
-        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].textContent`), relationshipsBefore);
+        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[0].dataset.count`), nodesBefore);
+        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count`), relationshipsBefore);
 
         // Second scenario: a node template with a self-referencing source term (Rotational link),
         // and an edge template with an explicit non-default output (Rotational drive updates
@@ -5615,15 +5617,15 @@ export async function runInteractionTests(driver) {
         assert.equal(await landsOn('Rotational drive'), 'target.angularVelocity', "The template's own output did not land on angularVelocity over the target's first state, angle.");
         assert.equal(await equationValid(), true);
         await evaluate(window, `document.querySelector('#edgeEditor [data-close-card]').click()`);
-        assert.notEqual(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].textContent`), relationshipsBefore);
+        assert.notEqual(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count`), relationshipsBefore);
 
         // Undo the edge and both placed nodes so this scenario leaves the baseline model unchanged
         // before the next one starts.
         await evaluate(window, `document.querySelector('#undoButton').click()`);
         await evaluate(window, `document.querySelector('#undoButton').click()`);
         await evaluate(window, `document.querySelector('#undoButton').click()`);
-        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[0].textContent`), nodesBefore);
-        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].textContent`), relationshipsBefore);
+        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[0].dataset.count`), nodesBefore);
+        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count`), relationshipsBefore);
 
         // Third scenario: a cross-domain node (Motor, tagged both electrical and mechanical) and
         // two edge templates whose ports declare more than one expected symbol on the same side
@@ -5643,7 +5645,7 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `[...document.querySelectorAll('.objectLabel')].some((l) => l.textContent.includes('Voltage source'))`, 'The voltage source node template was not placed.');
         await evaluate(window, `document.querySelector('[data-template-id="torqueLoad"]').click()`);
         await waitFor(window, `[...document.querySelectorAll('.objectLabel')].some((l) => l.textContent.includes('Torque load'))`, 'The torque load node template was not placed.');
-        assert.equal(await evaluate(window, `Number.parseInt(document.querySelectorAll('.modelStatus span')[0].textContent, 10)`),
+        assert.equal(await evaluate(window, `Number.parseInt(document.querySelectorAll('.modelStatus span')[0].dataset.count, 10)`),
             Number.parseInt(nodesBefore, 10) + 3, 'Placing the three node templates did not add exactly three nodes.');
 
         await evaluate(window, `document.querySelector('[data-template-id="armatureDynamics"]').click()`);
@@ -5657,7 +5659,7 @@ export async function runInteractionTests(driver) {
         assert.equal(await equationValid(), true, 'A latex expression referencing two states on the same side did not auto-bind to a valid equation.');
         assert.equal(await landsOn('Armature dynamics'), 'target.current');
         await evaluate(window, `document.querySelector('#edgeEditor [data-close-card]').click()`);
-        assert.equal(await evaluate(window, `Number.parseInt(document.querySelectorAll('.modelStatus span')[0].textContent, 10)`),
+        assert.equal(await evaluate(window, `Number.parseInt(document.querySelectorAll('.modelStatus span')[0].dataset.count, 10)`),
             Number.parseInt(nodesBefore, 10) + 3, 'Creating the armature dynamics edge unexpectedly changed the node count.');
 
         await evaluate(window, `document.querySelector('[data-template-id="shaftDynamics"]').click()`);
@@ -5674,8 +5676,8 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(window, `document.querySelector('#componentLibraryPanel').hidden`), true);
 
         for (let undo = 0; undo < 5; undo += 1) await evaluate(window, `document.querySelector('#undoButton').click()`);
-        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[0].textContent`), nodesBefore);
-        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].textContent`), relationshipsBefore);
+        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[0].dataset.count`), nodesBefore);
+        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count`), relationshipsBefore);
     });
 
     await run('component library places an assembly: a node with its own C++ program and the live shared parameters it reads', async () => {
@@ -5683,7 +5685,7 @@ export async function runInteractionTests(driver) {
         // The document leaves the list out altogether while there are no shared parameters.
         const sharedOf = (project) => project.sharedParameters ?? [];
         const controllers = (document_) => document_.nodes.filter((node) => node.name === 'PID controller (parallel)');
-        const nodesBefore = await evaluate(window, `document.querySelectorAll('.modelStatus span')[0].textContent`);
+        const nodesBefore = await evaluate(window, `document.querySelectorAll('.modelStatus span')[0].dataset.count`);
         const sharedBefore = sharedOf(await saved()).length;
 
         if (await evaluate(window, `document.querySelector('#componentLibraryPanel').hidden`)) await evaluate(window, `document.querySelector('#componentLibraryButton').click()`);
@@ -5730,7 +5732,7 @@ export async function runInteractionTests(driver) {
         document_ = await saved();
         assert.equal(controllers(document_).length, 0);
         assert.equal(sharedOf(document_).length, sharedBefore, 'Undoing the placements left their shared parameters behind.');
-        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[0].textContent`), nodesBefore);
+        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[0].dataset.count`), nodesBefore);
         await evaluate(window, `document.querySelector('#closeComponentLibraryPanel').click()`);
     }, { skip: !driver.capabilities.cppProviders && 'places the bundled PID assemblies, which carry a C++ program the web edition cannot compile, so its library leaves them out' });
 
@@ -6275,7 +6277,7 @@ export async function runInteractionTests(driver) {
             await evaluate(window, `window.__debugTransform.simulateDragTo(${x}, 0, 0)`);
         };
         const bundleLabel = (name) => `[...document.querySelectorAll('.bundleLabel')].find((label) => label.textContent.includes(${JSON.stringify(name)}))`;
-        const relationshipCount = async () => Number((await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].textContent`)).match(/\d+/)[0]);
+        const relationshipCount = async () => Number(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count`));
         // Real Shift-click's own screen-coordinate targeting is already covered by the
         // multi-selection copy/paste and bulk-disable tests above; this test's own subject is
         // edge-group behavior, so the selection is set in one step by the debug hook, exactly
@@ -6307,7 +6309,7 @@ export async function runInteractionTests(driver) {
             // 3 members -> N(N-1) = 6 mesh edges: one directed edge each way per pair (see
             // docs/edgeDirectionality.md for why groups use directed pairs, not one bidirectional
             // edge per pair).
-            await waitFor(window, `document.querySelectorAll('.modelStatus span')[1].textContent === '${before + 6} relationships'`, 'The mesh did not create 6 edges.');
+            await waitFor(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count === '${before + 6}'`, 'The mesh did not create 6 edges.');
 
             await evaluate(window, `(() => {
                 const output = document.querySelector('#groupEquationOutput');
@@ -6499,8 +6501,8 @@ export async function runInteractionTests(driver) {
         }
 
         const nodeLabel = (name) => `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes(${JSON.stringify(name)}) && !label.textContent.includes('copy'))`;
-        const nodeCount = async () => Number((await evaluate(window, `document.querySelectorAll('.modelStatus span')[0].textContent`)).match(/\d+/)[0]);
-        const relationshipCount = async () => Number((await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].textContent`)).match(/\d+/)[0]);
+        const nodeCount = async () => Number(await evaluate(window, `document.querySelectorAll('.modelStatus span')[0].dataset.count`));
+        const relationshipCount = async () => Number(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count`));
 
         // An existing node whose state symbol exactly matches the CSV's "columnA" header --
         // exercising the "match an existing state, don't create a new node" mapping path.
@@ -6654,12 +6656,12 @@ export async function runInteractionTests(driver) {
 
         // Cleanup: undo the commit (removes both new nodes and the edge in one step, mirroring
         // how commitCausalInference records a single history entry), leaving the canvas as found.
-        const nodesBefore = await evaluate(window, `Number(document.querySelectorAll('.modelStatus span')[0].textContent.match(/\\d+/)[0])`);
-        const edgesBefore = await evaluate(window, `Number(document.querySelectorAll('.modelStatus span')[1].textContent.match(/\\d+/)[0])`);
+        const nodesBefore = await evaluate(window, `Number(document.querySelectorAll('.modelStatus span')[0].dataset.count)`);
+        const edgesBefore = await evaluate(window, `Number(document.querySelectorAll('.modelStatus span')[1].dataset.count)`);
         await evaluate(window, `document.querySelector('#undoButton').click()`);
-        assert.equal(await evaluate(window, `Number(document.querySelectorAll('.modelStatus span')[0].textContent.match(/\\d+/)[0])`), nodesBefore - 2,
+        assert.equal(await evaluate(window, `Number(document.querySelectorAll('.modelStatus span')[0].dataset.count)`), nodesBefore - 2,
             'Undo should remove both nodes created for columnP and columnQ.');
-        assert.equal(await evaluate(window, `Number(document.querySelectorAll('.modelStatus span')[1].textContent.match(/\\d+/)[0])`), edgesBefore - 1,
+        assert.equal(await evaluate(window, `Number(document.querySelectorAll('.modelStatus span')[1].dataset.count)`), edgesBefore - 1,
             'Undo should remove the created edge.');
     });
 
@@ -6770,16 +6772,16 @@ export async function runInteractionTests(driver) {
             })()`);
         }
 
-        const nodesBefore = await evaluate(window, `Number(document.querySelectorAll('.modelStatus span')[0].textContent.match(/\\d+/)[0])`);
-        const edgesBefore = await evaluate(window, `Number(document.querySelectorAll('.modelStatus span')[1].textContent.match(/\\d+/)[0])`);
+        const nodesBefore = await evaluate(window, `Number(document.querySelectorAll('.modelStatus span')[0].dataset.count)`);
+        const edgesBefore = await evaluate(window, `Number(document.querySelectorAll('.modelStatus span')[1].dataset.count)`);
         const consoleMessages = await captureConsoleMessages(window, async () => {
             await evaluate(window, `document.querySelector('#commitCausalInference').click()`);
             await waitFor(window, `document.querySelector('#causalInference').classList.contains('hidden')`, 'The causal inference card did not close after commit.', 15000);
         });
         assert.deepEqual(consoleMessages.filter((message) => /error|uncaught|exception/i.test(message)), []);
-        assert.equal(await evaluate(window, `Number(document.querySelectorAll('.modelStatus span')[0].textContent.match(/\\d+/)[0])`), nodesBefore + 8,
+        assert.equal(await evaluate(window, `Number(document.querySelectorAll('.modelStatus span')[0].dataset.count)`), nodesBefore + 8,
             'Committing should have created one new node per CSV column (8).');
-        assert.equal(await evaluate(window, `Number(document.querySelectorAll('.modelStatus span')[1].textContent.match(/\\d+/)[0])`), edgesBefore + expectedPairs.size,
+        assert.equal(await evaluate(window, `Number(document.querySelectorAll('.modelStatus span')[1].dataset.count)`), edgesBefore + expectedPairs.size,
             `Committing should have created exactly the ${expectedPairs.size} accepted edges (componentTemperature -> thermalStress is one edge with two terms).`);
 
         // Candidates have no dedicated node/edge-style count to check self-terms landed correctly
@@ -6798,9 +6800,9 @@ export async function runInteractionTests(driver) {
         }
 
         await evaluate(window, `document.querySelector('#undoButton').click()`);
-        assert.equal(await evaluate(window, `Number(document.querySelectorAll('.modelStatus span')[0].textContent.match(/\\d+/)[0])`), nodesBefore,
+        assert.equal(await evaluate(window, `Number(document.querySelectorAll('.modelStatus span')[0].dataset.count)`), nodesBefore,
             'Undo should remove all 8 created nodes, and with them every source term that lived on them.');
-        assert.equal(await evaluate(window, `Number(document.querySelectorAll('.modelStatus span')[1].textContent.match(/\\d+/)[0])`), edgesBefore,
+        assert.equal(await evaluate(window, `Number(document.querySelectorAll('.modelStatus span')[1].dataset.count)`), edgesBefore,
             'Undo should remove all created edges.');
     });
 
@@ -8342,7 +8344,7 @@ export async function runInteractionTests(driver) {
         const before = driver.allHandles();
         await driver.simulateOsFileOpen(path);
         const opened = await driver.waitForNewHandle(before);
-        await waitFor(opened, `document.querySelector('.documentTitle').textContent === 'forty' && document.querySelector('#statusText').textContent === 'Project loaded' `, 'The model did not load.', 60000);
+        await waitFor(opened, `document.querySelector('.documentTitle').textContent === 'forty' && document.querySelector('#statusText').textContent === ${trIn('projectFile.loaded')}`, 'The model did not load.', 60000);
         const twin = await openTwinWindow(opened);
         await evaluate(twin, `window.__debugTwinWindow.offerLog(${JSON.stringify(log)}, 'forty.csv')`);
         await waitFor(twin, `document.querySelectorAll('#mappingRows .mappingRow.confident').length === 3 && !document.querySelector('#stepFollow').hidden`, 'The log was not matched, or step 4 not shown.');
@@ -8490,7 +8492,7 @@ export async function runInteractionTests(driver) {
         const before = driver.allHandles();
         await driver.simulateOsFileOpen(path);
         const opened = await driver.waitForNewHandle(before);
-        await waitFor(opened, `document.querySelector('.documentTitle').textContent === 'plant' && document.querySelector('#statusText').textContent === 'Project loaded'`, 'The model did not load.', 60000);
+        await waitFor(opened, `document.querySelector('.documentTitle').textContent === 'plant' && document.querySelector('#statusText').textContent === ${trIn('projectFile.loaded')}`, 'The model did not load.', 60000);
         const twin = await openTwinWindow(opened);
         await evaluate(twin, `window.__debugTwinWindow.offerLog(${JSON.stringify(log)}, 'plant.csv')`);
         await waitFor(twin, `document.querySelectorAll('#mappingRows .mappingRow.confident').length === 13 && !document.querySelector('#stepTabs').hidden`, 'The log was not matched, or step 5 not shown.');
@@ -9729,7 +9731,7 @@ export async function runInteractionTests(driver) {
         await evaluate(bundleWindow, `document.querySelector('#componentLibraryButton').click()`);
         await waitFor(bundleWindow, `document.querySelectorAll('.componentLibraryItem').length > 0`, 'Component library did not load any templates.');
         assert.match(await evaluate(bundleWindow, `document.querySelector('[data-template-id="batteryMotorDrive"] small').textContent`), /Bundle · 3 relationships/);
-        const edgeCount = `Number(document.querySelectorAll('.modelStatus span')[1].textContent.match(/\\d+/)[0])`;
+        const edgeCount = `Number(document.querySelectorAll('.modelStatus span')[1].dataset.count)`;
 
         // Too few nodes selected: the bundle explains what it needs and changes nothing.
         await evaluate(bundleWindow, `document.querySelector('[data-template-id="batteryMotorDrive"]').click()`);
@@ -9746,9 +9748,9 @@ export async function runInteractionTests(driver) {
         const shiftClickMotor = `[...document.querySelectorAll('.objectLabel')].find((label) => label.querySelector('strong')?.textContent === 'Motor').dispatchEvent(new PointerEvent('pointerdown', { button: 0, shiftKey: true, bubbles: true }))`;
         const statusText = `document.querySelector('#statusText').textContent`;
         await evaluate(bundleWindow, shiftClickMotor);
-        assert.equal(await evaluate(bundleWindow, statusText), '2 nodes selected');
+        assert.equal(await evaluate(bundleWindow, statusText), tr('canvas.selection.count', { count: 2 }));
         await evaluate(bundleWindow, shiftClickMotor);
-        assert.equal(await evaluate(bundleWindow, statusText), '1 node selected', 'Deselecting with Shift-click must update the selection count.');
+        assert.equal(await evaluate(bundleWindow, statusText), tr('canvas.selection.count', { count: 1 }), 'Deselecting with Shift-click must update the selection count.');
         await evaluate(bundleWindow, `document.querySelector('[data-action="select-all"]').click()`);
         await evaluate(bundleWindow, `document.querySelector('[data-template-id="batteryMotorDrive"]').click()`);
         await waitFor(bundleWindow, `${edgeCount} === 3`, 'The bundle did not create its three edges.');
@@ -10032,7 +10034,7 @@ export async function runInteractionTests(driver) {
             await waitFor(opened, `document.querySelector('#saveContentDialog').open`, 'Saving a project with results did not ask what to keep.');
             assert.equal(await evaluate(opened, `document.querySelector('#saveContentDialog input[value="modelAndResults"]').checked`), true, 'Model and results is offered first.');
             await evaluate(opened, `document.querySelector('#saveContentDialog form').requestSubmit()`);
-            await waitFor(opened, `/saved with simulation results/.test(document.querySelector('#statusText').textContent)`, 'The project was not saved with its results.', 15000);
+            await waitFor(opened, `document.querySelector('#statusText').textContent === ${trIn('dialogs.save.saved', { encrypted: 'no', results: 'yes' })}`, 'The project was not saved with its results.', 15000);
             // Its results are kept as version 2, which a Konjugate that does not know version 3 opens too, whatever the runs were written as.
             const { decodeProjectBundle: decodeSaved } = await import('../src/projectFile.mjs');
             const { decodeResultFile: decodeSavedResult } = await import('../src/engineProtocol.mjs');
@@ -10893,8 +10895,8 @@ export async function runInteractionTests(driver) {
         await loadHierarchyProject();
 
         // The proxies count what crosses them now, nested members counting as inside.
-        assert.equal(await proxyText('Plant'), '5 boundary ports');
-        assert.equal(await proxyText('Controls'), '2 boundary ports');
+        assert.equal(await proxyText('Plant'), tr('canvas.subsystem.boundaryPorts', { count: 5 }));
+        assert.equal(await proxyText('Controls'), tr('canvas.subsystem.boundaryPorts', { count: 2 }));
         assert.deepEqual(await terminals(), [], 'The top level has no boundary, so no terminals.');
 
         // Inside Plant: a terminal for each crossing, incoming or outgoing, naming the outside node, its state and where it is.
@@ -10944,9 +10946,9 @@ export async function runInteractionTests(driver) {
         await window.mouseUp(heating, { button: 'left', clickCount: 1 });
         await waitFor(window, `document.querySelector('#editEdgeName').value === 'Heating' && !document.querySelector('#edgeEditor').classList.contains('hidden')`, 'Heating was not selected.');
         await evaluate(window, `(() => { document.activeElement?.blur(); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true })); })()`);
-        await waitFor(window, `${proxy('Plant')}.querySelector('small').textContent === '4 boundary ports'`, 'The proxy kept a stale count after a delete.');
+        await waitFor(window, `${proxy('Plant')}.querySelector('small').textContent === ${trIn('canvas.subsystem.boundaryPorts', { count: 4 })}`, 'The proxy kept a stale count after a delete.');
         await evaluate(window, `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', metaKey: true, ctrlKey: true, bubbles: true }))`);
-        await waitFor(window, `${proxy('Plant')}.querySelector('small').textContent === '5 boundary ports'`, 'Undo did not restore the count.');
+        await waitFor(window, `${proxy('Plant')}.querySelector('small').textContent === ${trIn('canvas.subsystem.boundaryPorts', { count: 5 })}`, 'Undo did not restore the count.');
         const saved = await evaluate(window, `window.__debugProject.serialize()`);
         assert.equal(saved.subsystems.length, 3);
         assert.ok(saved.subsystems.every((subsystem) => !('ports' in subsystem)), 'Ports are not written: the boundary is derived.');
@@ -10970,7 +10972,7 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `!document.querySelector('#subsystemEditor').classList.contains('hidden') && document.querySelector('#subsystemEditorHeading').textContent === 'Plant'`, 'Clicking the box did not open its card.');
         assert.equal(await evaluate(window, `document.querySelector('#subsystemBreadcrumb').hidden`), true, 'A single click stepped inside.');
         assert.equal(await evaluate(window, `${proxy('Plant')}.classList.contains('selected')`), true, 'The clicked subsystem is not shown selected.');
-        assert.equal(await evaluate(window, `document.querySelector('#subsystemEditorSummary').textContent`), '1 node · 1 subsystem inside · 2 nodes in all · 5 boundary ports · in Model');
+        assert.equal(await evaluate(window, `document.querySelector('#subsystemEditorSummary').textContent`), [tr('counts.node', { count: 1 }), tr('cards.subsystem.subsystemsInside', { count: 1 }), tr('cards.subsystem.nodesInAll', { count: 2 }), tr('canvas.subsystem.boundaryPorts', { count: 5 }), tr('cards.subsystem.inPlace', { place: tr('cards.subsystem.modelRoot') })].join(' · '));
         assert.equal(await evaluate(window, `document.querySelectorAll('#subsystemEditorPorts li').length`), 5);
 
         // Renamed in its card; undo and redo.
@@ -10999,11 +11001,11 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(window, `document.querySelector('#nodeContextMoveTargets [data-move-target="20"] strong').textContent`), 'Move into “Tank farm”');
         assert.equal(await evaluate(window, `Boolean(document.querySelector('#nodeContextMoveTargets [data-move-target="model"]'))`), false, 'At the top level there is no parent to move to.');
         await evaluate(window, `document.querySelector('#nodeContextMoveTargets [data-move-target="20"]').click()`);
-        await waitFor(window, `${proxy('Tank farm')}.querySelector('small').textContent === '4 boundary ports'`, 'Moving Heater in did not change the count.');
+        await waitFor(window, `${proxy('Tank farm')}.querySelector('small').textContent === ${trIn('canvas.subsystem.boundaryPorts', { count: 4 })}`, 'Moving Heater in did not change the count.');
         assert.equal(await where(5), 20);
         await waitFor(window, `!${label('Heater')}`, 'Heater is still shown at the top level.');
         await undo();
-        await waitFor(window, `${proxy('Tank farm')}.querySelector('small').textContent === '5 boundary ports'`, 'Undo did not move Heater back out.');
+        await waitFor(window, `${proxy('Tank farm')}.querySelector('small').textContent === ${trIn('canvas.subsystem.boundaryPorts', { count: 5 })}`, 'Undo did not move Heater back out.');
 
         // The node editor's Subsystem field lists every place by path, nested ones too, and moves the node there.
         await evaluate(window, `${label('Ambient')}.click()`);
@@ -11011,7 +11013,7 @@ export async function runInteractionTests(driver) {
         assert.deepEqual(await evaluate(window, `[...document.querySelector('#editNodeSubsystem').options].map((option) => option.textContent)`), ['Model', 'Model / Controls', 'Model / Tank farm', 'Model / Tank farm / Pump']);
         assert.equal(await evaluate(window, `document.querySelector('#editNodeSubsystem').value`), '');
         await evaluate(window, `(() => { const select = document.querySelector('#editNodeSubsystem'); select.value = '21'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-        await waitFor(window, `document.querySelector('#statusText').textContent === 'Ambient moved to Model / Tank farm / Pump'`, 'The editor did not move Ambient into Pump.');
+        await waitFor(window, `document.querySelector('#statusText').textContent === ${trIn('cards.subsystem.movedTo', { what: 'Ambient', place: `${tr('cards.subsystem.modelRoot')} / Tank farm / Pump` })}`, 'The editor did not move Ambient into Pump.');
         assert.equal(await where(9), 21);
         await undo();
         await waitFor(window, `Boolean(${label('Ambient')})`, 'Undo did not bring Ambient back.');
@@ -11024,7 +11026,7 @@ export async function runInteractionTests(driver) {
         await window.mouseDown(from, { button: 'left', clickCount: 1 });
         for (let step = 1; step <= 8; step += 1) await window.mouseMove({ x: Math.round(from.x + (to.x - from.x) * step / 8), y: Math.round(from.y + (to.y - from.y) * step / 8) });
         await window.mouseUp(to, { button: 'left', clickCount: 1 });
-        await waitFor(window, `document.querySelector('#statusText').textContent === 'Heater moved to Model / Tank farm'`, 'Dropping Heater onto the box did not move it in.');
+        await waitFor(window, `document.querySelector('#statusText').textContent === ${trIn('cards.subsystem.movedTo', { what: 'Heater', place: `${tr('cards.subsystem.modelRoot')} / Tank farm` })}`, 'Dropping Heater onto the box did not move it in.');
         await undo();
         await waitFor(window, `Boolean(${label('Heater')})`, 'Undo did not take Heater back out.');
         assert.equal(await where(5), null);
@@ -11040,7 +11042,7 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `Boolean(document.querySelector('#nodeContextMoveTargets [data-move-target="model"]'))`, 'The node menu offered no move to the parent.');
         assert.equal(await evaluate(window, `Boolean(document.querySelector('#nodeContextMoveTargets [data-move-target="21"]'))`), true, 'The nested Pump is not offered.');
         await evaluate(window, `document.querySelector('#nodeContextMoveTargets [data-move-target="model"]').click()`);
-        await waitFor(window, `document.querySelector('#statusText').textContent === 'Tank moved to Model'`, 'Tank was not moved to the parent.');
+        await waitFor(window, `document.querySelector('#statusText').textContent === ${trIn('cards.subsystem.movedTo', { what: 'Tank', place: tr('cards.subsystem.modelRoot') })}`, 'Tank was not moved to the parent.');
         await waitFor(window, `!${label('Tank')}`, 'Tank is still shown inside.');
         await undo();
         await waitFor(window, `Boolean(${label('Tank')})`, 'Undo did not bring Tank back in.');
@@ -11058,7 +11060,7 @@ export async function runInteractionTests(driver) {
             const after = await saved();
             assert.deepEqual([after.subsystems.map((subsystem) => subsystem.name), after.nodes.map((item) => item.name).sort(), after.edges.length], [['Controls'], ['Ambient', 'Heater', 'Sensor'], 0]);
             await undo();
-            await waitFor(window, `Boolean(${proxy('Plant')}) && ${proxy('Plant')}.querySelector('small').textContent === '5 boundary ports'`, 'Undo did not restore Plant and its relationships.');
+            await waitFor(window, `Boolean(${proxy('Plant')}) && ${proxy('Plant')}.querySelector('small').textContent === ${trIn('canvas.subsystem.boundaryPorts', { count: 5 })}`, 'Undo did not restore Plant and its relationships.');
             assert.equal((await saved()).edges.length, 6);
 
             // The Delete key deletes a selected subsystem too, and asks first: refused, nothing goes.
@@ -11150,7 +11152,7 @@ export async function runInteractionTests(driver) {
             await waitForCanvasAtRest(window);
             const from = await evaluate(window, `window.__terminalScreenPoint(11)`);
             await drag(from, { x: from.x - 60, y: from.y - 90 });
-            await waitFor(window, `document.querySelector('#statusText').textContent === 'Terminal moved'`, 'Dragging the terminal did not move it.');
+            await waitFor(window, `document.querySelector('#statusText').textContent === ${trIn('canvas.terminal.moved')}`, 'Dragging the terminal did not move it.');
             const moved = await evaluate(window, `window.__terminalPosition(11)`);
             assert.ok(!near(moved, before), 'The terminal did not move.');
             assert.deepEqual(await placed('Plant'), [{ edgeId: 11, position: moved }]);
@@ -11217,7 +11219,8 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('[data-add-kind="edge"]').click()`);
         await waitFor(window, `!document.querySelector('#endpointPickBanner').hidden`, 'New relationship did not start its pick.');
         const choices = await evaluate(window, `[...document.querySelector('#endpointPickList').querySelectorAll('option, optgroup')].map((item) => item.tagName === 'OPTGROUP' ? '[' + item.label + ']' : item.textContent)`);
-        assert.deepEqual(choices, ['Choose from the list…', 'Tank', '[Elsewhere in the model]', 'Pump motor · Model / Plant / Pump', 'Heater · Model', 'Sensor · Model / Controls', 'Ambient · Model']);
+        const root = tr('cards.subsystem.modelRoot');
+        assert.deepEqual(choices, [tr('canvas.endpointPick.listFirst'), 'Tank', '[Elsewhere in the model]', `Pump motor · ${root} / Plant / Pump`, `Heater · ${root}`, `Sensor · ${root} / Controls`, `Ambient · ${root}`]);
         await evaluate(window, `document.querySelector('#cancelEndpointPick').click()`);
 
         // The relationship of a terminal shows both its ends, the outside one included.
@@ -11277,7 +11280,7 @@ export async function runInteractionTests(driver) {
             await waitFor(window, `Boolean(window.__debugComponentFiles.lastSaved())`, 'The component was not saved.');
             componentContent = (await evaluate(window, `window.__debugComponentFiles.lastSaved()`)).content;
         }
-        await waitFor(window, `document.querySelector('#statusText').textContent.startsWith('Plant saved as Plant.kjt')`, 'Saving did not say so.');
+        await waitFor(window, `${JSON.stringify(['cards.subsystem.saved', 'cards.subsystem.savedLinked'].map((key) => tr(key, { subsystem: 'Plant', file: 'Plant.kjt' })))}.includes(document.querySelector('#statusText').textContent)`, 'Saving did not say so.');
         const component = JSON.parse(componentContent);
         assert.equal(component.component.name, 'Plant');
         // A port is a state: the five relationships crossing Plant reach two (Tank's level and Pump motor's speed).
@@ -11316,7 +11319,7 @@ export async function runInteractionTests(driver) {
         const linked = after.subsystems.filter((item) => /^Plant( \d+)?$/.test(item.name)).at(-1);
         assert.equal(linked.name, 'Plant 3');
         assert.equal(after.subsystemDefinitions.find((definition) => definition.id === linked.definitionId).link.fileName, 'Plant.kjt', 'Placed linked, it names its file.');
-        if (!desktop) await waitFor(window, `(document.querySelector('#componentLinkBarText')?.textContent ?? '').includes('the browser cannot check it for changes')`, 'The browser does not say it cannot follow the file.');
+        if (!desktop) await waitFor(window, `document.querySelector('#componentLinkBar').dataset.state === 'unchecked'`, 'The browser does not say it cannot follow the file.');
 
         // A project that is not a component offers its subsystems: one is placed, as a copy.
         const projectPath = join(folder, 'Hierarchy.kjt');
@@ -11366,11 +11369,12 @@ export async function runInteractionTests(driver) {
             assert.ok(component.nodes.length);
             // Saved, it says at once that the subsystem is linked (issue #4): the bar with Open in new window and Detach, and a tag on the box.
             await waitFor(window, `!document.querySelector('#componentLinkBar').hidden`, 'Saving a component file did not show that the subsystem is now linked.');
-            assert.match(await barText(), /Plant\.kjt · linked/);
-            assert.deepEqual(await shownButtons(), ['Open in new window', 'Detach']);
+            assert.equal(await evaluate(window, `document.querySelector('#componentLinkBar').dataset.state`), 'linked');
+            assert.match(await barText(), /Plant\.kjt/);
+            assert.deepEqual(await shownButtons(), [tr('canvas.subsystemMenu.openInNewWindow'), tr('canvas.componentLink.componentLinkDetach')]);
             assert.equal(await evaluate(window, `${proxy('Plant')}.querySelector('.subsystemLinkTag').hidden`), false, 'The linked subsystem\'s box does not say it is linked.');
             // Its card offers the same, beside Detach.
-            assert.deepEqual(await evaluate(window, `['#subsystemOpenComponent', '#subsystemMakeSeparate'].map((selector) => document.querySelector(selector)).map((button) => [button.hidden, button.textContent])`), [[false, 'Open in new window'], [false, 'Detach']]);
+            assert.deepEqual(await evaluate(window, `['#subsystemOpenComponent', '#subsystemMakeSeparate'].map((selector) => document.querySelector(selector)).map((button) => [button.hidden, button.textContent])`), [[false, tr('canvas.subsystemMenu.openInNewWindow')], [false, tr('cards.subsystem.detach')]]);
             await loadHierarchyProject();
             await driver.answerDialogs({ open: filePath }, () => evaluate(window, `document.querySelector('#addComponentFromFile').click()`));
             await waitFor(window, `document.querySelector('#componentPlaceDialog').open`, 'The review card did not open.');
@@ -11402,8 +11406,8 @@ export async function runInteractionTests(driver) {
             portless.component.ports = portless.component.ports.filter((port) => portless.nodes.flatMap((item) => item.states).find((state) => state.id === port.stateId)?.symbol !== 'level');
             await writeFile(filePath, await encodeProjectFile(JSON.stringify(portless)));
             await focus();
-            await waitFor(window, `(document.querySelector('#componentLinkBarText')?.textContent ?? '').includes('has changed what it offers')`, 'The conflict was not shown.');
-            assert.deepEqual(await shownButtons(), ['Update and remove', 'Keep the old version', 'Detach']);
+            await waitFor(window, `!document.querySelector('#componentLinkBar').hidden && document.querySelector('#componentLinkBar').dataset.state === 'conflict'`, 'The conflict was not shown.');
+            assert.deepEqual(await shownButtons(), [tr('canvas.componentLink.componentLinkRemove'), tr('canvas.componentLink.componentLinkOld'), tr('canvas.componentLink.componentLinkDetach')]);
             // Laid out cleanly: every button on one line, inside the bar.
             assert.equal(await evaluate(window, `(() => { const bar = document.querySelector('#componentLinkBar').getBoundingClientRect(); return [...document.querySelectorAll('#componentLinkBar .componentBarButtons button')].filter((button) => !button.hidden).every((button) => { const box = button.getBoundingClientRect(); return box.height < 32 && box.right <= bar.right && box.left >= bar.left; }); })()`), true, 'The bar\'s buttons wrap or overflow it.');
             await evaluate(window, `document.querySelector('#componentLinkOld').click()`);
@@ -11413,7 +11417,7 @@ export async function runInteractionTests(driver) {
             portlessAgain.nodes.find((item) => item.name === 'Tank').states[0].initialValue = 43;
             await writeFile(filePath, await encodeProjectFile(JSON.stringify(portlessAgain)));
             await focus();
-            await waitFor(window, `(document.querySelector('#componentLinkBarText')?.textContent ?? '').includes('has changed what it offers')`, 'The second conflict was not shown.');
+            await waitFor(window, `!document.querySelector('#componentLinkBar').hidden && document.querySelector('#componentLinkBar').dataset.state === 'conflict'`, 'The second conflict was not shown.');
             await evaluate(window, `document.querySelector('#componentLinkRemove').click()`);
             await waitFor(window, `!window.__debugProject.serialize().edges.some((item) => item.name === 'Feed')`, 'Update and remove did not remove the relationship to the removed port.');
             assert.equal((await tankOf()).states[0].initialValue, 43);
@@ -11423,8 +11427,8 @@ export async function runInteractionTests(driver) {
             await writeFile(movedPath, await readFile(filePath));
             await rm(filePath);
             await focus();
-            await waitFor(window, `(document.querySelector('#componentLinkBarText')?.textContent ?? '').includes('cannot be found')`, 'The missing file was not reported.');
-            assert.deepEqual(await shownButtons(), ['Locate…', 'Keep using the saved copy', 'Detach']);
+            await waitFor(window, `!document.querySelector('#componentLinkBar').hidden && document.querySelector('#componentLinkBar').dataset.state === 'missing'`, 'The missing file was not reported.');
+            assert.deepEqual(await shownButtons(), [tr('canvas.componentLink.componentLinkLocate'), tr('canvas.componentLink.componentLinkKeep'), tr('canvas.componentLink.componentLinkDetach')]);
             await driver.answerDialogs({ open: movedPath }, () => evaluate(window, `document.querySelector('#componentLinkLocate').click()`));
             await waitFor(window, `window.__debugProject.serialize().subsystemDefinitions.some((definition) => definition.link?.path === ${JSON.stringify(movedPath)})`, 'Locate did not follow the file.');
 
@@ -11433,7 +11437,7 @@ export async function runInteractionTests(driver) {
             const plantInstance = (await linkedPlant()).instance;
             await evaluate(window, `document.querySelector('[data-subsystem-parent]')?.click()`);
             await clickElement(window, `[...document.querySelectorAll('.subsystemLabel')].filter((label) => getComputedStyle(label.parentElement).display !== 'none').find((label) => label.querySelector('strong').textContent === ${JSON.stringify(plantInstance.name)} && label === [...document.querySelectorAll('.subsystemLabel')].filter((other) => other.querySelector('strong').textContent === ${JSON.stringify(plantInstance.name)}).at(-1)).querySelector('.subsystemOpen')`);
-            await waitFor(window, `!document.querySelector('#componentLinkBar').hidden && document.querySelector('#componentLinkBarText').textContent.includes('linked')`, 'Inside the linked instance, the bar does not say it is linked.');
+            await waitFor(window, `!document.querySelector('#componentLinkBar').hidden && document.querySelector('#componentLinkBar').dataset.state === 'linked'`, 'Inside the linked instance, the bar does not say it is linked.');
             // A node's card inside it reads only, saying why, with Open in new window, instead of taking edits that are put back.
             await clickElement(window, `[...document.querySelectorAll('.objectLabel')].find((label) => label.getClientRects().length && label.querySelector('strong')?.textContent.startsWith('Tank'))`);
             await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden')`, 'The Tank card did not open inside the linked instance.');
@@ -11444,7 +11448,7 @@ export async function runInteractionTests(driver) {
             assert.match(await evaluate(window, `document.querySelector('#nodeEditor [data-linked-readonly-text]').textContent`), /Moved Plant\.kjt|Plant\.kjt/);
             assert.equal(await evaluate(window, `document.querySelector('#nodeEditor [data-delete-node]').disabled`), true, 'Delete node is offered inside a linked component.');
             assert.equal(await evaluate(window, `document.querySelector('#nodeEditor [data-linked-edit]').hidden`), false);
-            assert.equal(await evaluate(window, `document.querySelector('#nodeEditor [data-linked-edit]').textContent`), 'Open in new window');
+            assert.equal(await evaluate(window, `document.querySelector('#nodeEditor [data-linked-edit]').textContent`), tr('canvas.subsystemMenu.openInNewWindow'));
             // So does a relationship between two of its nodes (Fill, Pump motor to Tank, opened from its part in Tank's card), its Delete and Disable off too.
             await evaluate(window, `[...document.querySelectorAll('#nodeEditor .partChip[data-edge-id]')].find((chip) => chip.textContent.trim().startsWith('Fill')).click()`);
             await waitFor(window, `!document.querySelector('#edgeEditor').classList.contains('hidden') && document.querySelector('#editEdgeName').value === 'Fill'`, 'The Fill card did not open inside the linked instance.');
@@ -11498,9 +11502,9 @@ export async function runInteractionTests(driver) {
             const openPoint = `[...document.querySelectorAll('.subsystemLabel')].filter((label) => getComputedStyle(label.parentElement).display !== 'none' && label.querySelector('strong').textContent === ${JSON.stringify(instance.name)}).at(-1).querySelector('.subsystemOpen')`;
             await waitFor(window, `Boolean(${openPoint})`, 'The library instance\'s box is not shown.');
             await clickElement(window, openPoint);
-            await waitFor(window, `!document.querySelector('#componentLinkBar').hidden && document.querySelector('#componentLinkBarText').textContent.includes('in my library')`, 'Inside the library instance, the bar does not name the library.');
+            await waitFor(window, `!document.querySelector('#componentLinkBar').hidden && document.querySelector('#componentLinkBar').dataset.linkKind === 'library'`, 'Inside the library instance, the bar does not name the library.');
             await evaluate(window, `document.querySelector('#componentLinkEdit').click()`);
-            await waitFor(window, `document.querySelector('#componentLinkBarText').textContent.startsWith('Editing')`, 'Edit did not start editing in place.');
+            await waitFor(window, `document.querySelector('#componentLinkBar').dataset.state === 'editing'`, 'Edit did not start editing in place.');
             // Its node changed in its editor, then saved back to the library: the entry has the change.
             await waitFor(window, `[...document.querySelectorAll('.objectLabel')].some((label) => label.getClientRects().length && label.textContent.includes('Sensor'))`, 'The library instance\'s node is not shown.');
             await evaluate(window, `[...document.querySelectorAll('.objectLabel')].find((label) => label.getClientRects().length && label.textContent.includes('Sensor')).click()`);
@@ -11510,7 +11514,7 @@ export async function runInteractionTests(driver) {
             await waitFor(window, `window.__debugProject.serialize().nodes.some((item) => item.subsystemId === ${instance.id} && item.states[0].initialValue === 9)`, 'The value was not changed.');
             await evaluate(window, `document.querySelector('#componentLinkSave').click()`);
             await waitFor(window, `window.componentLibrary.list().then((templates) => templates.find((template) => template.id === ${JSON.stringify(entry.id)})?.document.nodes[0].states[0].initialValue === 9)`, 'Saving did not change the library entry.');
-            await waitFor(window, `!document.querySelector('#componentLinkBarText').textContent.startsWith('Editing')`, 'Saving did not end editing.');
+            await waitFor(window, `document.querySelector('#componentLinkBar').dataset.state !== 'editing'`, 'Saving did not end editing.');
             // The library is listed by the panel and the link checks at once: no listing reports another's templates as duplicates.
             assert.equal(await evaluate(window, `window.diagnostics.list().then((entries) => entries.filter((entry) => entry.message.includes('Duplicate template ID')).length)`), 0, 'Overlapping library listings reported duplicate templates.');
             assert.ok(definition);
@@ -11557,7 +11561,7 @@ export async function runInteractionTests(driver) {
         await window.mouseDown(from, { button: 'left', clickCount: 1 });
         for (let step = 1; step <= 8; step += 1) await window.mouseMove({ x: Math.round(from.x + 10 * step), y: Math.round(from.y - 12 * step) });
         await window.mouseUp({ x: from.x + 80, y: from.y - 96 }, { button: 'left', clickCount: 1 });
-        await waitFor(window, `document.querySelector('#statusText').textContent === 'Terminal moved'`, 'The terminal was not moved.');
+        await waitFor(window, `document.querySelector('#statusText').textContent === ${trIn('canvas.terminal.moved')}`, 'The terminal was not moved.');
         const moved = await evaluate(window, `window.__terminalPosition(14)`);
         await evaluate(window, `document.querySelector('[data-subsystem-parent]').click()`);
         await evaluate(window, `document.querySelector('[data-subsystem-parent]')?.click()`);
@@ -11887,12 +11891,12 @@ export async function runInteractionTests(driver) {
         const ringIssue = `[...document.querySelectorAll('#validationIssues .validationIssue')].find((item) => item.textContent.includes('set from each other in a ring'))`;
         await waitFor(window, `document.querySelector('#validationSummary').dataset.validationSource === 'engine' && Boolean(${ringIssue})`, 'The ring was not warned of.', 15000);
         if (await evaluate(window, `document.querySelector('#validationPanel').hidden`)) await evaluate(window, `document.querySelector('#validationSummary').click()`);
-        const show = `[...${ringIssue}.closest('.issueWithAction').querySelectorAll(':scope > .issueAction')].find((button) => button.textContent === 'Show on canvas')`;
+        const show = `[...${ringIssue}.closest('.issueWithAction').querySelectorAll(':scope > .issueAction')].find((button) => button.textContent === ${trIn('canvas.ring.show')})`;
         await waitFor(window, `Boolean(${show})`, 'The ring\'s warning offers no Show on canvas.');
         await evaluate(window, `${show}.click()`);
         await waitFor(window, `[...document.querySelectorAll('.node-label-container.selected')].map((item) => item.textContent).join(' ').includes('Pump') && [...document.querySelectorAll('.node-label-container.selected')].length === 2`, 'Show on canvas did not select Pump and Tank.');
         assert.ok([...(await evaluate(window, `[...document.querySelectorAll('.node-label-container.selected')].map((item) => item.textContent)`))].some((text) => text.includes('Tank')));
-        assert.match(await evaluate(window, `document.querySelector('#statusText').textContent`), /The ring: 2 nodes selected and 2 relationships drawn as selected/);
+        assert.equal(await evaluate(window, `document.querySelector('#statusText').textContent`), tr('canvas.ring.shown', { nodes: 2, relationships: 2 }));
         // The issues list is closed again, so it covers nothing the next scenario clicks.
         await evaluate(window, `document.querySelector('#closeValidationPanel').click()`);
         await waitFor(window, `document.querySelector('#validationPanel').hidden`, 'The issues list did not close.');
@@ -12035,7 +12039,7 @@ class Heater(Node):
 
     await run('a selection is saved to my library, filed in sections, placed again, edited, moved and deleted', async () => {
         const userTemplates = () => evaluate(window, `window.componentLibrary.list().then((templates) => templates.filter((template) => template.source === 'user'))`);
-        const nodeCount = () => evaluate(window, `document.querySelectorAll('.modelStatus span')[0].textContent`);
+        const nodeCount = () => evaluate(window, `document.querySelectorAll('.modelStatus span')[0].dataset.count`);
         const fillAndSubmit = async (fields) => {
             await evaluate(window, `(() => {
                 const fields = ${JSON.stringify(fields)};
@@ -12073,7 +12077,7 @@ class Heater(Node):
         // Placing it adds its nodes under their own names, in one undoable step, and leaves the saved one alone.
         await evaluate(window, `document.querySelector('[data-template-id="user_spring_pair"]').click()`);
         await waitFor(window, `[...document.querySelectorAll('.objectLabel')].filter((label) => label.textContent.includes('Mass')).length === 2`, 'The saved template was not placed.');
-        assert.equal(await nodeCount(), `${Number.parseInt(nodesBefore, 10) + 2} nodes`);
+        assert.equal(await nodeCount(), String(Number(nodesBefore) + 2));
         await evaluate(window, `document.querySelector('#undoButton').click()`);
         assert.equal(await nodeCount(), nodesBefore);
 
@@ -13843,7 +13847,7 @@ class Heater(Node):
             assert.deepEqual(node.implementation.bindings, [], 'k keeps the FMU\'s own value.');
             assert.deepEqual(node.implementation.outputs, [{ key: 'x', stateId: node.states[0].id, setsValue: true }]);
             assert.deepEqual(saved.requires, ['fmuStartValues', 'fmuAttachments']); // kept in the project too (stage 8)
-            assert.equal(await evaluate(window, `document.querySelector('#statusText').textContent`) !== '1 model error', true);
+            assert.equal(await evaluate(window, `document.querySelector('#statusText').textContent`) !== tr('canvas.validation.errors', { count: 1 }), true);
             // The card: k by its FMU name and role, at the FMU's own value; About this FMU; x set by the FMU.
             await waitFor(window, `document.querySelector('#nodeProgramInputs .fmuPortRow select')?.selectedOptions[0]?.textContent === 'The FMU\\'s own start value, 1'`, 'k\'s row does not give the FMU\'s value.', 10000);
             assert.equal(await evaluate(window, `document.querySelector('#nodeProgramInputs .fmuPortRow [data-field="key"]').value`), 'k');
@@ -14735,7 +14739,7 @@ class Heater(Node):
             // A run an earlier test started may still be finishing, and would put its result back after the project is replaced.
             await waitFor(window, `!window.__debugTour.blockers().simulationRunning`, 'An earlier simulation did not finish.', 30000);
             await evaluate(window, `window.__debugProject.load(${JSON.stringify(emptyDocument)}, 'tour.kjt')`);
-            await waitFor(window, `document.querySelector('.modelStatus')?.textContent.includes('0 nodes') && !window.__debugTour.blockers().hasResult && !window.__debugTour.blockers().dirty`, 'The empty project did not load.');
+            await waitFor(window, `document.querySelector('.modelStatus span')?.dataset.count === '0' && !window.__debugTour.blockers().hasResult && !window.__debugTour.blockers().dirty`, 'The empty project did not load.');
             await evaluate(window, `window.__debugTour.start()`);
             await waitForStep('welcome').catch(async (error) => { throw new Error(`${error.message} ${JSON.stringify(await evaluate(window, 'window.__debugTour.blockers()'))}`); });
         };
@@ -14770,7 +14774,7 @@ class Heater(Node):
         await fill();
         await waitFor(window, `document.querySelector('#equationDiagnostics').classList.contains('valid')`, 'The tour\'s equation was not valid.', 15000);
         await waitForStep('run');
-        await waitFor(window, `document.querySelector('#runButton').title === 'Run simulation'`, 'The model was not validated for a run.', 15000);
+        await waitFor(window, `document.querySelector('#runButton').title === ${trIn('canvas.validation.run')}`, 'The model was not validated for a run.', 15000);
         await fill();
         await waitFor(window, `document.querySelector('#runTargetTime').value === '10'`, 'The run time was not filled in.');
         await press('#startRun');
@@ -14821,7 +14825,7 @@ class Heater(Node):
         // Opened without one (a project saved before edge groups had none to write): none is left from the project before.
         const { edgeGroups: _dropped, ...withoutGroups } = { ...empty, nodes: [body(7, 'C')] };
         await evaluate(window, `window.__debugProject.load(${JSON.stringify(withoutGroups)}, 'plain.kjt')`);
-        await waitFor(window, `document.querySelector('.modelStatus')?.textContent.includes('1 node')`, 'The second project did not load.');
+        await waitFor(window, `document.querySelector('.modelStatus span')?.dataset.count === '1'`, 'The second project did not load.');
         assert.deepEqual(await evaluate(window, `window.__debugProject.serialize().edgeGroups`), [], 'The edge group of the project before was kept.');
         await evaluate(window, `window.__debugProject.load(${JSON.stringify(empty)}, 'empty.kjt')`);
     });
@@ -14944,7 +14948,7 @@ class Heater(Node):
         const loss = saved.edges.find((edge) => edge.name === 'Ambient heat loss').parameters.find((parameter) => parameter.symbol === 'heatLossCoefficient').value;
         assert.ok(Math.abs(capacitance / 209000 - 1) < 0.05, `The fit found the capacitance: ${capacitance}.`);
         assert.ok(Math.abs(loss / 20 - 1) < 0.05, `The fit found the heat loss: ${loss}.`);
-        await waitFor(window, `document.querySelector('#runButton').title === 'Run simulation'`, 'The model was not validated for a run.', 15000);
+        await waitFor(window, `document.querySelector('#runButton').title === ${trIn('canvas.validation.run')}`, 'The model was not validated for a run.', 15000);
         // A run left online (paced against the clock) by something earlier would take the eight simulated hours: the fill turns it off.
         await press('#runButton');
         await waitFor(window, `document.querySelector('#runLaunchDialog').open`, 'The Run dialog did not open.');
@@ -14973,7 +14977,7 @@ class Heater(Node):
         await waitForStep('welcome');
         await press('.tourFloating .tourPrimary');
         await waitForStep('run');
-        await waitFor(window, `document.querySelector('#runButton').title === 'Run simulation'`, 'The model was not validated for a run.', 15000);
+        await waitFor(window, `document.querySelector('#runButton').title === ${trIn('canvas.validation.run')}`, 'The model was not validated for a run.', 15000);
         await press('#runButton');
         await waitFor(window, `document.querySelector('#runLaunchDialog').open`, 'The Run dialog did not open.');
         await evaluate(window, `(() => { const field = document.querySelector('#runTargetTime'); field.value = '10'; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
@@ -15458,7 +15462,7 @@ class Heater(Node):
         await waitForStep('makeGroup');
         await press('#createEdgeGroup');
         await waitForStep('groupEquation');
-        await waitFor(window, `document.querySelectorAll('.modelStatus span')[1].textContent === '6 relationships'`, 'The group did not mesh three bodies into six relationships.');
+        await waitFor(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count === '6 relationships'`, 'The group did not mesh three bodies into six relationships.');
         await press('.tourFloating .tourSkipStep');
         await waitForStep('makeSubsystem', 15000);
         if (await evaluate(window, `document.querySelectorAll('.node-label-container.selected').length < 3`)) await evaluate(window, `(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', metaKey: true, ctrlKey: true, bubbles: true, cancelable: true })); })()`);
@@ -16208,7 +16212,7 @@ class Heater(Node):
         const { clean, waitForStep } = tutorialHelpers();
         await clean();
         await waitFor(window, `document.querySelector('#validationSummary').dataset.validationSource === 'engine'`, 'The empty model was not validated.');
-        assert.equal(await evaluate(window, `document.querySelector('#statusText').textContent`), 'Model valid', 'An empty model is where every model starts, not a warning.');
+        assert.equal(await evaluate(window, `document.querySelector('#statusText').textContent`), tr('canvas.validation.valid'), 'An empty model is where every model starts, not a warning.');
         assert.equal(await evaluate(window, `document.querySelector('#validationSummary').classList.contains('warning')`), false);
         const cardHidden = `document.querySelector('#emptyCanvasState').hidden`;
         const leaveTutorial = async () => {
@@ -16246,7 +16250,7 @@ class Heater(Node):
         assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#emptyCanvasState section > div button')].filter((button) => !button.closest('#emptyCanvasLanguage')).map((button) => button.textContent)`), ['Start the 3-minute tutorial', 'Open an example', 'Remind me later', 'Dismiss']);
         // Over a model it steps aside, and is back on an empty canvas while it has not been dismissed.
         await evaluate(window, `window.__debugProject.load(${JSON.stringify({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, runConfigurations: [], sharedParameters: [], nodes: [{ id: 1, name: 'Heater', position: [0, 0, 0], sourceTerms: [], appearance: { type: 'primitive', shape: 'box', color: '#888888' }, states: [{ id: 2, name: 'Temperature', symbol: 'temperature', initialValue: 300 }] }], edges: [], subsystems: [], edgeGroups: [] })}, 'one node.kjt')`);
-        await waitFor(window, `document.querySelector('.modelStatus').textContent.includes('1 node') && ${cardHidden}`, 'The empty canvas card stayed over a model.');
+        await waitFor(window, `document.querySelector('.modelStatus span').dataset.count === '1' && ${cardHidden}`, 'The empty canvas card stayed over a model.');
         await clean();
         await waitFor(window, `!${cardHidden}`, 'The first steps were not offered again on an empty canvas before being dismissed.');
         // Remind me later: hidden for this visit (a reload in it too, as session storage outlasts one), offered again on the next.
@@ -16283,7 +16287,7 @@ class Heater(Node):
         await waitFor(window, `Boolean([...document.querySelectorAll('.examplesExplorerItem')].find((item) => item.querySelector('b').textContent === 'Spring Mass Damper'))`, 'Examples explorer did not populate.');
         await evaluate(window, `[...document.querySelectorAll('.examplesExplorerItem')].find((item) => item.querySelector('b').textContent === 'Spring Mass Damper').click()`);
         await evaluate(window, `document.querySelector('#examplesExplorerLoad').click()`);
-        await waitFor(window, `document.querySelector('.modelStatus').textContent.includes('2 nodes')`, 'The example did not load.');
+        await waitFor(window, `document.querySelector('.modelStatus span').dataset.count === '2'`, 'The example did not load.');
         assert.equal(await seen(), '1', 'Opening an example did not retire the card.');
         assert.equal(await evaluate(window, newVisit), false, 'The card was offered again on a later visit after an example was opened.');
         await evaluate(window, `document.querySelector('#closeGuidePanel')?.click()`);
@@ -16303,7 +16307,7 @@ class Heater(Node):
         await waitFor(window, `Boolean([...document.querySelectorAll('.examplesExplorerItem')].find((item) => item.querySelector('b').textContent === 'Spring Mass Damper'))`, 'Examples explorer did not populate.');
         await evaluate(window, `[...document.querySelectorAll('.examplesExplorerItem')].find((item) => item.querySelector('b').textContent === 'Spring Mass Damper').click()`);
         await evaluate(window, `document.querySelector('#examplesExplorerLoad').click()`);
-        await waitFor(window, `document.querySelector('.modelStatus').textContent.includes('2 nodes') && !document.querySelector('#guidePanel')?.hidden`, 'The example did not load with its guide.');
+        await waitFor(window, `document.querySelector('.modelStatus span').dataset.count === '2' && !document.querySelector('#guidePanel')?.hidden`, 'The example did not load with its guide.');
         await evaluate(window, `document.querySelector('#closeGuidePanel').click()`);
         await waitFor(window, `${keptRecord}.then((kept) => kept?.exampleId === 'springMassDamper.kjt')`, 'The example was not kept in the browser.');
         await evaluate(window, `(() => { setTimeout(() => location.reload(), 0); })()`);
@@ -16313,15 +16317,17 @@ class Heater(Node):
             if (await evaluate(window, `document.readyState === 'complete' && Boolean(window.__debugTour)`).catch(() => false)) break;
         }
         await waitFor(window, `document.querySelector('#validationSummary')?.dataset.validationSource === 'engine' && !document.querySelector('#restoredNotice').hidden`, 'The kept project was not brought back after the reload.', 30000);
-        assert.match(await evaluate(window, `document.querySelector('.modelStatus').textContent`), /2 nodes/);
-        assert.match(await evaluate(window, `document.querySelector('#restoredNoticeText').textContent`), /^Restored your last model/);
+        assert.equal(await evaluate(window, `document.querySelector('.modelStatus span').dataset.count`), '2');
+        const restoredNotice = await evaluate(window, `document.querySelector('#restoredNoticeText').textContent`);
+        const restoredSaid = restoredNotice.split(` ${tr('canvas.restored.resultsLeftOut')}`)[0];
+        assert.ok(trPattern('canvas.restored.restoredNoticeText').test(restoredSaid) || trPattern('canvas.restored.named', { name: ANY }).test(restoredSaid), restoredNotice);
         assert.equal(await evaluate(window, `document.querySelector('#restoredNoticeStartFresh').textContent`), 'Start fresh');
         assert.equal(await evaluate(window, `document.querySelector('#exampleGuideButton').hidden`), false, 'About this example is back with the example.');
         // A change not yet kept is what makes closing the tab ask; once it is kept, nothing is asked.
         await evaluate(window, `(() => { window.confirm = () => true; })()`);
         await evaluate(window, `document.querySelector('#restoredNoticeStartFresh').click()`);
         // A visitor whose project was brought back is not a first-time one: no first steps on the fresh canvas.
-        await waitFor(window, `document.querySelector('.modelStatus').textContent.includes('0 nodes') && document.querySelector('#restoredNotice').hidden && document.querySelector('#emptyCanvasState').hidden`, 'Start fresh did not leave an empty project.');
+        await waitFor(window, `document.querySelector('.modelStatus span').dataset.count === '0' && document.querySelector('#restoredNotice').hidden && document.querySelector('#emptyCanvasState').hidden`, 'Start fresh did not leave an empty project.');
         await waitFor(window, `${keptRecord}.then((kept) => kept === null)`, 'Start fresh left the old project kept in the browser.');
     }, { skip: driver.capabilities.multiWindow && 'the desktop keeps projects in files, and asks before a window with unsaved changes closes' });
 

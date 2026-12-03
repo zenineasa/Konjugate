@@ -7181,7 +7181,9 @@ function updateModelStatus() {
     const visibleNodes = model.nodes.filter((node) => !node.deleted).length;
     const visibleRelationships = model.relationships.filter((relationship) => !relationship.deleted).length;
     status[0].textContent = t('canvas.modelStatus.nodes', { count: visibleNodes });
+    status[0].dataset.count = visibleNodes;
     status[1].textContent = t('canvas.modelStatus.relationships', { count: visibleRelationships });
+    status[1].dataset.count = visibleRelationships;
     status[2].textContent = t('canvas.modelStatus.units', { units: model.metadata.units });
     syncContextualOverlays();
     updateValidationStatus();
@@ -24458,30 +24460,37 @@ function renderComponentLinkBar() {
         if (button) button.hidden = !buttons.includes(key);
     });
     let text = t('canvas.componentLink.linked', { link: linkLabel(link), count: uses });
+    let state = 'linked';
     $('#componentLinkEdit').textContent = editComponentLabel(link) ?? t('canvas.componentLink.componentLinkEdit');
     let hint = link.kind === 'library' ? t('canvas.componentLink.hintLibrary')
         : window.componentFiles.followsPaths ? t('canvas.componentLink.hintFile') : t('canvas.componentLink.hintBrowser');
     let buttons = link.kind === 'library' ? ['Edit', 'Detach'] : window.componentFiles.followsPaths ? ['Edit', 'Detach'] : ['Update', 'Detach'];
     if (link.editing) {
         text = t('canvas.componentLink.editing', { name });
+        state = 'editing';
         hint = t('canvas.componentLink.editingHint');
         buttons = ['Save', 'Discard'];
     } else if (status.state === 'missing') {
+        state = 'missing';
         text = link.kind === 'library' ? t('canvas.componentLink.notInLibrary', { name }) : t('canvas.componentLink.notFound', { file: link.fileName });
         hint = t('canvas.componentLink.missingHint');
         buttons = link.kind === 'library' ? ['Keep', 'Detach'] : ['Locate', 'Keep', 'Detach'];
     } else if (status.state === 'unchecked') {
+        state = 'unchecked';
         text = t('canvas.componentLink.unchecked', { file: link.fileName });
         buttons = ['Update', 'Detach'];
     } else if (status.state === 'locked') {
+        state = 'locked';
         text = t('canvas.componentLink.locked', { file: link.fileName });
         hint = t('canvas.componentLink.lockedHint');
         buttons = ['Update', 'Detach'];
     } else if (status.state === 'cycle') {
+        state = 'cycle';
         text = t('canvas.componentLink.cycle', { link: linkLabel(link) });
         hint = t('canvas.componentLink.cycleHint', { chain: status.chain.join(' → ') });
         buttons = ['Detach'];
     } else if (status.state === 'conflict') {
+        state = 'conflict';
         const lost = joinList(status.changes.conflicts.map((item) => t('canvas.componentLink.lostItem', { kind: item.kind, name: String(item.name ?? item.key), change: item.change })));
         const affected = status.conflicts.map((item) => (item.parameterKeys.length
             ? t('canvas.componentLink.affectedWithBindings', { name: item.name, relationships: item.edgeIds.length, bindings: item.parameterKeys.length })
@@ -24490,11 +24499,15 @@ function renderComponentLinkBar() {
         hint = affected ? t('canvas.componentLink.conflictHint', { affected }) : t('canvas.componentLink.conflictNothing');
         buttons = ['Remove', 'Old', 'Detach'];
     } else if (link.behind) {
+        state = 'behind';
         text = t('canvas.componentLink.behind', { name, link: linkLabel(link) });
         hint = t('canvas.componentLink.behindHint');
         buttons = link.kind === 'library' ? ['Remove', 'Detach'] : ['Update', 'Detach'];
     }
     $('#componentLinkBarText').textContent = text;
+    // What the words say, for whatever reads the bar without reading them: its state and whether the link is a file or my library.
+    bar.dataset.state = state;
+    bar.dataset.linkKind = link.kind;
     $('#componentLinkBarHint').textContent = hint;
     show(buttons);
 }

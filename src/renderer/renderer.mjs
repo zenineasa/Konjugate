@@ -7397,6 +7397,8 @@ function renderValidationStatus() {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = `validationIssue ${item.severity}`;
+        // Which finding it is, for what reads it in any language (the words are the person's).
+        button.dataset.code = item.code ?? '';
         button.innerHTML = `<i></i><span><strong>${escapeHtml(issueMessage(item))}</strong><small>${escapeHtml(item.location.kind)}${item.location.field ? ` · ${escapeHtml(item.location.field)}` : ''}</small></span>`;
         button.addEventListener('click', () => navigateToValidationIssue(item));
         container.appendChild(item.code === 'updatesRing' ? withRingCutAction(button, item)
@@ -19423,7 +19425,8 @@ const tour = createTour({
                 replayRead: !$('#parameterTuningReplaySection').hidden,
                 replayed: Boolean(parameterTuningReplay?.outcome),
                 replayFrom: $('#parameterTuningReplayFrom').value === '' ? null : Number($('#parameterTuningReplayFrom').value),
-                replayInStep: Boolean(parameterTuningReplay?.outcome?.some((entry) => String(entry.sentence ?? '').includes('for the whole'))),
+                // In step for the whole stretch: no stretch out of step (what twin.replay.stayedWhole says, in any language).
+                replayInStep: Boolean(parameterTuningReplay?.outcome?.some((entry) => entry.comparison && !entry.comparison.stretches?.length)),
                 calibrateApplyShown: !$('#replayCalibrateApply').hidden,
                 exportedKinds: [...tutorialExportedKinds],
                 labelDetailChanged: tutorialNodeLabelDetail !== null && $('#nodeLabelsButton').title !== tutorialNodeLabelDetail,
@@ -19986,7 +19989,7 @@ const tour = createTour({
                 await waitUntil(() => !$('#replayCalibrateApply').hidden, 180000);
             }
             $('#replayCalibrateApply').click();
-            await waitUntil(() => /Calibrated values applied/.test($('#replayCalibrateStatus').textContent), 30000);
+            await waitUntil(() => $('#replayCalibrateStatus').textContent === t('tuning.calibrate.applied'), 30000);
         },
         openAssistant: async () => { if ($('#assistantPanel').hidden) $('#assistantButton').click(); },
         // Only the person can set a model up (install Ollama, download one, or give a key): the page is opened, and waited on.

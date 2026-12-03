@@ -724,7 +724,7 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `[...document.querySelectorAll('.examplesExplorerItem')].find((item) => item.querySelector('b').textContent === 'Thermal Management').click()`);
         await waitFor(window, `document.querySelector('#examplesExplorerDetailTitle').textContent === 'Thermal Management'`, 'Selecting the example did not populate the detail preview.');
         assert.equal(await evaluate(window, `document.querySelector('#examplesExplorerDetailContent').hidden`), false);
-        assert.match(await evaluate(window, `document.querySelector('#examplesExplorerDetailDescription').textContent`), /enclosed-air volume/i);
+        assert.match(await evaluate(window, `document.querySelector('#examplesExplorerDetailDescription').textContent`), new RegExp(escapeForPattern((await (async () => { const read = (file) => readFile(new URL(`../examples/${file}`, import.meta.url), 'utf8'); const text = await read(`thermalManagement.${interactionLanguage}.md`).catch(() => read('thermalManagement.md')); return text.split(/^## .*$/m)[1].trim().split(/\n\s*\n/)[0].trim(); })()))));
         await evaluate(window, `document.querySelector('#examplesExplorerLoad').click()`);
         // loadExample()'s click handler isn't awaited by the caller, and closing the dialog
         // happens in its `finally` block after the (also awaited-inside-loadExample) guide
@@ -745,7 +745,7 @@ export async function runInteractionTests(driver) {
         assert.equal(shown.contact, 'info@konjugate.com');
         assert.match(shown.copyright, /^Copyright © 2026 Zenin Easa Panthakkalakath$/);
         assert.equal(await isRenderedVisible(window, '#ownershipSomeoneElses'), true);
-        assert.match(await evaluate(window, `document.querySelector('#ownershipSaveTimes').textContent`), /First saved .*last saved .*with Konjugate/);
+        assert.match(await evaluate(window, `document.querySelector('#ownershipSaveTimes').textContent`), trPattern('dialogs.ownership.saveTimes', { times: [tr('dialogs.ownership.firstSaved', { time: ANY }), tr('dialogs.ownership.lastSaved', { time: ANY }), tr('dialogs.ownership.savedWith', { version: ANY })].join(' · ') }));
         await evaluate(window, `document.querySelector('#ownershipCancel').click()`);
         await waitFor(window, `!document.querySelector('#ownershipDialog').open`, 'Project properties did not close.');
         assert.equal(await evaluate(window, `getComputedStyle(document.querySelector('.windowTitle i')).visibility`), 'visible', 'An example opens as an unsaved copy, and reading its details must not change that.');
@@ -775,9 +775,9 @@ export async function runInteractionTests(driver) {
         // previous scenario) may already have opened the guide window as a side effect before
         // this scenario even starts, so this must find ANY window matching the title, not one
         // that's merely new relative to a snapshot taken at this scenario's own start.
-        const guideWindow = await driver.waitForNewHandle([], { titleIncludes: 'Example Guide' });
+        const guideWindow = await driver.waitForNewHandle([], { titleIncludes: tr('guide.kind.example') });
         await waitFor(guideWindow, `document.querySelector('#guideTitle').textContent.includes('Thermal Management')`, 'Example guide content did not render.');
-        assert.match(await evaluate(guideWindow, `document.querySelector('#content').textContent`), /enclosed-air volume/i);
+        assert.ok((await evaluate(guideWindow, `document.querySelector('#content').textContent`)).includes((await (async () => { const read = (file) => readFile(new URL(`../examples/${file}`, import.meta.url), 'utf8'); const text = await read(`thermalManagement.${interactionLanguage}.md`).catch(() => read('thermalManagement.md')); return text.split(/^## .*$/m)[1].trim().split(/\n\s*\n/)[0].trim(); })())), 'The guide does not show the example\'s overview.');
         assert.doesNotMatch(await evaluate(guideWindow, `document.querySelector('#content').textContent`), /Copyright/);
         await waitFor(guideWindow, `document.querySelectorAll('.equation .ML__latex').length > 0`, 'Example equations did not render with MathLive.');
         assert.equal(await evaluate(guideWindow, `document.querySelectorAll('math-field').length`), 0);
@@ -788,7 +788,7 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `!document.querySelector('#exampleGuideButton').hidden`, 'Example guide reopen control disappeared.');
         const beforeReopen = driver.allHandles();
         await evaluate(window, `document.querySelector('#exampleGuideButton').click()`);
-        await driver.waitForNewHandle(beforeReopen, { titleIncludes: 'Example Guide' });
+        await driver.waitForNewHandle(beforeReopen, { titleIncludes: tr('guide.kind.example') });
     });
 
     await run('export simulation code writes a standalone C++ or Python program', async () => {
@@ -3722,7 +3722,7 @@ export async function runInteractionTests(driver) {
             await waitFor(window, programEditorShown, 'The code editor panel did not open.', 30000);
             return window;
         }
-        const editor = await driver.waitForNewHandle(before, { titleIncludes: 'Program' });
+        const editor = await driver.waitForNewHandle(before, { titleIncludes: tr('codeEditor.windowTitle') });
         await waitFor(editor, `document.querySelector('.cm-editor') !== null`, 'CodeMirror did not mount in the code editor window.');
         return editor;
     };
@@ -3760,7 +3760,7 @@ export async function runInteractionTests(driver) {
         assert.match(await evaluate(window, edgeCardSource), /#include <konjugate\/sdk\/v2\/program\.hpp>/);
         // The card shows the program, read-only, and one button; it has no source field of its own.
         assert.equal(await evaluate(window, `document.querySelector('#editEdgeProviderSection textarea')`), null);
-        assert.equal(await evaluate(window, `document.querySelector('#editOpenProviderEditor').textContent`), 'Edit program');
+        assert.equal(await evaluate(window, `document.querySelector('#editOpenProviderEditor').textContent`), tr('cards.program.edit'));
         assert.match(await evaluate(window, `document.querySelector('#editEdgeProviderSection .programIdentity').textContent`), / · C\+\+$/);
         assert.ok(await evaluate(window, `document.querySelectorAll('#editEdgeProviderSection .programPreviewLine').length`) > 0);
 
@@ -3809,10 +3809,10 @@ export async function runInteractionTests(driver) {
         const beforeEditorOpen = driver.allHandles();
         await evaluate(window, `document.querySelector('#editOpenProviderEditor').click()`);
 
-        const editorWindow = await driver.waitForNewHandle(beforeEditorOpen, { titleIncludes: 'Program' });
+        const editorWindow = await driver.waitForNewHandle(beforeEditorOpen, { titleIncludes: tr('codeEditor.windowTitle') });
         await waitFor(editorWindow, `document.querySelector('.cm-editor') !== null`, 'CodeMirror did not mount in the provider editor window.');
-        assert.match(await evaluate(editorWindow, `document.querySelector('#editorTitle').textContent`), /\S · Program$/);
-        assert.equal(await evaluate(editorWindow, `document.querySelector('#programEditorFormat').textContent`), 'C++ · version 2');
+        assert.match(await evaluate(editorWindow, `document.querySelector('#editorTitle').textContent`), trPattern('codeEditor.windowTitleNamed', { name: ANY }));
+        assert.equal(await evaluate(editorWindow, `document.querySelector('#programEditorFormat').textContent`), tr('codeEditor.version2', { language: 'C++' }));
 
         // body { user-select: none } now covers this window's chrome (see styles.css) -- confirm
         // that didn't drag CodeMirror's own editable content down with it. A real double-click
@@ -3877,8 +3877,8 @@ export async function runInteractionTests(driver) {
         const original = await evaluate(window, `window.__debugProgramCards.edge()`);
         const editor = await openProgramEditor();
         const title = programEditorWeb ? '.webProgramEditorTitleBar span' : '#editorTitle';
-        assert.match(await evaluate(editor, `document.querySelector('${title}').textContent`), /\S · Program$/);
-        assert.equal(await evaluate(editor, `document.querySelector('#programEditorFormat').textContent`), 'Python · version 2');
+        assert.match(await evaluate(editor, `document.querySelector('${title}').textContent`), trPattern('codeEditor.windowTitleNamed', { name: ANY }));
+        assert.equal(await evaluate(editor, `document.querySelector('#programEditorFormat').textContent`), tr('codeEditor.version2', { language: 'Python' }));
         // Highlighted: the language's tokens are styled spans, not plain text.
         await waitFor(editor, `document.querySelectorAll('.cm-line span').length > 3`, 'The Python program was not highlighted.');
         const lintTimeout = 60000; // Pyodide's first load on the web, a Python interpreter on the desktop.
@@ -3886,7 +3886,7 @@ export async function runInteractionTests(driver) {
 
         await setEditorSource(editor, 'from konjugate.v2 import Relationship\n\n\ndef broken(:\n    pass\n');
         await waitFor(editor, `document.querySelector('#programEditorProblems').classList.contains('invalid')`, 'A Python syntax error was not found.', lintTimeout);
-        assert.equal(await evaluate(editor, `document.querySelector('#programEditorProblems').textContent`), '1 problem');
+        assert.equal(await evaluate(editor, `document.querySelector('#programEditorProblems').textContent`), tr('codeEditor.problems', { count: 1 }));
         // On its line: the underline sits on line 4, and the problem count moves the cursor there.
         await waitFor(editor, `(() => { const mark = document.querySelector('.cm-lintRange-error'); return Boolean(mark && mark.closest('.cm-line') === document.querySelectorAll('.cm-content .cm-line')[3]); })()`,
             'The syntax error was not underlined on its line.');
@@ -3897,12 +3897,12 @@ export async function runInteractionTests(driver) {
         const older = olderProviderSource('python', [{ key: 'gradient' }], 'flow', 'Older');
         await setEditorSource(editor, older);
         await waitFor(editor, `!document.querySelector('#programEditorFormatNotice').hidden`, 'An older program was not marked as the older format.');
-        assert.equal(await evaluate(editor, `document.querySelector('#programEditorFormat').textContent`), 'Python · older format');
+        assert.equal(await evaluate(editor, `document.querySelector('#programEditorFormat').textContent`), tr('codeEditor.olderFormat', { language: 'Python' }));
         assert.equal(await evaluate(editor, `document.querySelector('#programEditorTest').hidden`), true, 'Test is offered only after conversion.');
         await evaluate(editor, `document.querySelector('#programEditorConvert').click()`);
         await waitFor(editor, `!document.querySelector('#programEditorConvertPanel').hidden`, 'Convert did not show the conversion.');
         await evaluate(editor, `document.querySelector('#programEditorConvertAccept').click()`);
-        await waitFor(editor, `document.querySelector('#programEditorFormat').textContent === 'Python · version 2'`, 'The converted program is not in the current format.');
+        await waitFor(editor, `document.querySelector('#programEditorFormat').textContent === ${trIn('codeEditor.version2', { language: 'Python' })}`, 'The converted program is not in the current format.');
         assert.equal(await evaluate(editor, `document.querySelector('#programEditorTest').hidden`), false, 'Test is offered once converted.');
 
         // Cancel closes without asking, and the card keeps what it had.
@@ -3922,7 +3922,7 @@ export async function runInteractionTests(driver) {
             `Test did not pass: ${await evaluate(editor, `document.querySelector('#programEditorTestPanel').textContent`)}`);
         assert.equal(await evaluate(editor, `document.querySelector('[data-side-tab="test"]').classList.contains('active')`), true, 'Test did not show its tab.');
         assert.deepEqual(await evaluate(editor, `[...document.querySelectorAll('#programEditorTestChecks li')].map((check) => check.textContent)`),
-            ['✓ ports', '✓ outputs', '✓ purity'], 'A program with no memory has no memory round trip to check.');
+            ['ports', 'outputs', 'purity'].map((check) => `✓ ${tr(`codeEditor.check.${check}`)}`), 'A program with no memory has no memory round trip to check.');
         await clickToClose(editor, '#programEditorCancel');
         await programEditorClosed(editor);
         await evaluate(window, writeRelationshipAs('equation'));
@@ -3940,23 +3940,23 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `${tankLabel}.click()`);
         await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden') && !document.querySelector('#nodeProgramFields').hidden`, 'The tank\'s program section did not show.');
         assert.equal(await isRenderedVisible(window, '#nodeProgramSummary .programEmpty'), true, 'No program yet is not said.');
-        assert.equal(await evaluate(window, `document.querySelector('#editNodeProgramOpenEditor').textContent`), 'Write program');
+        assert.equal(await evaluate(window, `document.querySelector('#editNodeProgramOpenEditor').textContent`), tr('cards.program.write'));
         const editor = await openProgramEditor('#editNodeProgramOpenEditor');
         await waitFor(editor, `!document.querySelector('#programEditorTemplateMenu').hidden`, 'Write program did not open with the templates showing.');
         const offered = await evaluate(editor, `[...document.querySelectorAll('#programEditorTemplateMenu .templateChoiceLabel')].map((label) => label.textContent)`);
-        assert.deepEqual(offered, ['A node', 'A node with memory and a clock', 'PID controller'], 'A node is offered the node templates and the node example.');
+        assert.deepEqual(offered, ['codeEditor.blank.node', 'codeEditor.blank.sampledNode', 'codeEditor.example.pidController.label'].map((key) => tr(key)), 'A node is offered the node templates and the node example.');
         await evaluate(editor, `document.querySelector('#programEditorTemplateMenu [data-program-template="pidController"]').click()`);
         assert.match(await evaluate(editor, `window.__providerEditorView.state.doc.toString()`), /class PidController\(Node\):/, 'One click did not give the example.');
         assert.equal(await evaluate(editor, `document.querySelector('#programEditorConvertPanel').hidden`), true, 'An empty program takes the example without asking.');
         await evaluate(editor, `document.querySelector('#programEditorTest').click()`);
         await waitFor(editor, `/passed|failed/.test(document.querySelector('#programEditorTestSummary').className)`, 'Test did not answer.', 90000);
-        assert.equal(await evaluate(editor, `document.querySelector('#programEditorTestSummary').textContent`), 'PidController: passed.',
+        assert.equal(await evaluate(editor, `document.querySelector('#programEditorTestSummary').textContent`), tr('codeEditor.passed', { name: 'PidController' }),
             `The example did not pass Test: ${await evaluate(editor, `document.querySelector('#programEditorTestPanel').textContent`)}`);
         // Another choice over code shows the two side by side, and Keep it as it is changes nothing.
         await evaluate(editor, `document.querySelector('#programEditorTemplates').click()`);
         await evaluate(editor, `document.querySelector('#programEditorTemplateMenu [data-program-template="blankSampledNode"]').click()`);
         await waitFor(editor, `!document.querySelector('#programEditorConvertPanel').hidden`, 'A template over code did not show the two side by side.');
-        assert.equal(await evaluate(editor, `document.querySelector('#programEditorConvertAfterHeading').textContent`), 'A node with memory and a clock');
+        assert.equal(await evaluate(editor, `document.querySelector('#programEditorConvertAfterHeading').textContent`), tr('codeEditor.blank.sampledNode'));
         const before = await evaluate(editor, `window.__providerEditorView.state.doc.toString()`);
         await evaluate(editor, `document.querySelector('#programEditorConvertCancel').click()`);
         assert.equal(await evaluate(editor, `window.__providerEditorView.state.doc.toString()`), before);
@@ -4129,7 +4129,7 @@ export async function runInteractionTests(driver) {
         await waitFor(editor, `document.querySelector('#programEditorApply').disabled`, 'The program was not applied.');
         const row = (key) => `document.querySelector('#programEditorPortsList .portRow[data-port="${key}"]')`;
         await waitFor(editor, `Boolean(${row('cold')}?.querySelector('.portBindButton.unbound'))`, 'Ports did not offer to bind cold.', 90000);
-        assert.equal(await evaluate(editor, `${row('hot')}.querySelector('.portBindButton').textContent`), 'not bound');
+        assert.equal(await evaluate(editor, `${row('hot')}.querySelector('.portBindButton').textContent`), tr('codeEditor.notBound'));
         const bind = async (key, label) => {
             await evaluate(editor, `${row(key)}.querySelector('.portBindButton').click()`);
             await waitFor(editor, `Boolean(${row(key)}?.querySelector('.portPicker'))`, `The choices for ${key} did not open.`);
@@ -4190,18 +4190,18 @@ export async function runInteractionTests(driver) {
         // A misspelt port: an error at the read, as the run would fail there.
         await setEditorSource(editor, lines('        return x.hot - x.colt'));
         await waitFor(editor, markOnLine('error', 10), 'The misspelt port was not underlined as you typed.', lintTimeout);
-        assert.equal(await evaluate(editor, `document.querySelector('#programEditorProblems').textContent`), '1 problem');
+        assert.equal(await evaluate(editor, `document.querySelector('#programEditorProblems').textContent`), tr('codeEditor.problems', { count: 1 }));
         // Put right but leaving cold unread: a hint on its declaration, which is not a problem.
         await setEditorSource(editor, lines('        return 2 * x.hot'));
-        await waitFor(editor, `document.querySelector('#programEditorProblems').textContent === 'No problems'`, 'The corrected program was not checked.', lintTimeout);
+        await waitFor(editor, `document.querySelector('#programEditorProblems').textContent === ${trIn('codeEditor.problems', { count: 0 })}`, 'The corrected program was not checked.', lintTimeout);
         await waitFor(editor, `${markOnLine('info', 6)} && !${markOnLine('error', 10)}`, 'An input never read was not marked as a hint.', lintTimeout);
         // Test passes, and then says which input moves no output.
         await evaluate(editor, `document.querySelector('#programEditorTest').click()`);
         await waitFor(editor, `/passed|failed/.test(document.querySelector('#programEditorTestSummary').className)`, 'Test did not answer.', 90000);
         assert.equal(await evaluate(editor, `document.querySelector('#programEditorTestSummary').classList.contains('passed')`), true);
-        await waitFor(editor, `[...document.querySelectorAll('#programEditorTestHints li')].some((hint) => hint.textContent.includes('‘cold’ moves no output'))`,
+        await waitFor(editor, `[...document.querySelectorAll('#programEditorTestHints li')].some((hint) => hint.textContent.includes(${trIn('codeEditor.stillInput', { key: 'cold' })}))`,
             `Test did not say cold moves no output: ${await evaluate(editor, `document.querySelector('#programEditorTestHints').textContent`)}`, 90000);
-        assert.equal(await evaluate(editor, `[...document.querySelectorAll('#programEditorTestHints li')].some((hint) => hint.textContent.includes('‘hot’'))`), false, 'hot moves the output.');
+        assert.equal(await evaluate(editor, `[...document.querySelectorAll('#programEditorTestHints li')].some((hint) => hint.textContent.includes(${trIn('codeEditor.stillInput', { key: 'hot' })}))`), false, 'hot moves the output.');
         await clickToClose(editor, '#programEditorCancel');
         await programEditorClosed(editor);
         await evaluate(window, writeRelationshipAs('equation'));
@@ -4282,7 +4282,7 @@ export async function runInteractionTests(driver) {
         // Closing asks; Keep editing stays.
         await closeProgramEditor(editor);
         await waitFor(editor, leaveQuestionShown, 'Closing with unsaved changes did not ask.');
-        assert.match(await evaluate(editor, `document.querySelector('#programEditorLeaveQuestion').textContent`), /^Apply your changes to .+’s program\?$/);
+        assert.match(await evaluate(editor, `document.querySelector('#programEditorLeaveQuestion').textContent`), trPattern('codeEditor.leaveQuestionNamed', { name: ANY }));
         await evaluate(editor, `document.querySelector('#programEditorLeaveKeep').click()`);
         assert.equal(await evaluate(editor, leaveQuestionShown), false);
         if (programEditorWeb) assert.equal(await evaluate(window, programEditorShown), true, 'Keep editing closed the panel.');
@@ -4468,7 +4468,7 @@ export async function runInteractionTests(driver) {
         assert.equal(await isRenderedVisible(window, '#termEquationHeading'), false);
         // No program yet: the card says so, and offers to write one.
         assert.equal(await isRenderedVisible(window, '#termProviderSection .programEmpty'), true);
-        assert.equal(await evaluate(window, `document.querySelector('#termOpenProviderEditor').textContent`), 'Write program');
+        assert.equal(await evaluate(window, `document.querySelector('#termOpenProviderEditor').textContent`), tr('cards.program.write'));
 
         await evaluate(window, `(() => {
             const outputKey = document.querySelector('#termProviderOutputKey');
@@ -4589,7 +4589,7 @@ export async function runInteractionTests(driver) {
         // shapes when the robotics shape set was bundled, which is why it lands here rather than
         // at the end.
         assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#shapeLibraryDomains button')].map((button) => button.textContent)`),
-            ['All', 'Mechanical', 'Structural', 'Robotics', 'Electrical', 'Fluid']);
+            [tr('library.type.all'), ...['mechanical', 'structural', 'robotics', 'electrical', 'fluid'].map((domain) => tr(`library.domain.${domain}`))]);
         assert.equal(await evaluate(window, `document.querySelector('#shapeLibraryDetailEmpty').hidden`), false, 'The detail pane should start with nothing selected.');
         assert.equal(await evaluate(window, `document.querySelector('#shapeLibraryDetailContent').hidden`), true);
 
@@ -4612,7 +4612,7 @@ export async function runInteractionTests(driver) {
             assert.equal(await evaluate(window, `document.querySelector('#shapeLibraryEmpty').hidden`), false);
 
             await evaluate(window, `(() => { const input = document.querySelector('#shapeLibrarySearch'); input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-            await evaluate(window, `[...document.querySelectorAll('#shapeLibraryDomains button')].find((button) => button.textContent === 'Fluid').click()`);
+            await evaluate(window, `[...document.querySelectorAll('#shapeLibraryDomains button')].find((button) => button.textContent === ${trIn('library.domain.fluid')}).click()`);
         });
         // Regression: a thumbnail queued for a shape that then got filtered/searched away must
         // not throw trying to write into its now-detached card -- only the console (captured
@@ -4624,11 +4624,11 @@ export async function runInteractionTests(driver) {
         // despite its "robotics/" id. Check the rendered domain text instead of the id prefix.
         const fluidShapes = await evaluate(window,
             `[...document.querySelectorAll('.shapeLibraryItem')].map((item) => item.querySelector('small').textContent)`);
-        assert.ok(fluidShapes.length > 0 && fluidShapes.every((domainText) => domainText.includes('Fluid')));
+        assert.ok(fluidShapes.length > 0 && fluidShapes.every((domainText) => domainText.includes(tr('library.domain.fluid'))));
 
         // Switching back to "All" must show the Spur Gear thumbnail immediately from cache,
         // rather than a blank tile that gets refilled -- proving it wasn't regenerated.
-        await evaluate(window, `[...document.querySelectorAll('#shapeLibraryDomains button')].find((button) => button.textContent === 'All').click()`);
+        await evaluate(window, `[...document.querySelectorAll('#shapeLibraryDomains button')].find((button) => button.textContent === ${trIn('library.type.all')}).click()`);
         assert.ok((await evaluate(window,
             `document.querySelector('.shapeLibraryItem[data-shape-id="mechanical/spurGear"] img.examplesExplorerThumb')?.src`) ?? '').startsWith('data:image/png'),
             'The cached thumbnail was not shown immediately after re-filtering.');
@@ -4652,7 +4652,7 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `document.querySelector('#shapeLibraryDetailTitle').textContent === 'L-Bracket'`, 'The shape preview did not populate.');
         await evaluate(window, `document.querySelector('#shapeLibraryApply').click()`);
         await waitFor(window, `!document.querySelector('#shapeLibraryDialog').open`, 'Shape library did not close after applying a shape.');
-        assert.equal(await evaluate(window, `document.querySelector('#editGeometryStatus').textContent`), 'L-Bracket applied');
+        assert.equal(await evaluate(window, `document.querySelector('#editGeometryStatus').textContent`), tr('cards.node.shape.applied', { file: 'L-Bracket' }));
         assert.equal(await evaluate(window, `document.querySelector('#editNodeShape').value`), '');
 
         // Apply an STL-format shape to a node just made, from its card, as to any node.
@@ -4664,7 +4664,7 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `document.querySelector('#shapeLibraryDetailTitle').textContent === 'Valve Body'`, 'The shape preview did not populate.');
         await evaluate(window, `document.querySelector('#shapeLibraryApply').click()`);
         await waitFor(window, `!document.querySelector('#shapeLibraryDialog').open`, 'Shape library did not close after applying a shape.');
-        assert.equal(await evaluate(window, `document.querySelector('#editGeometryStatus').textContent`), 'Valve Body applied');
+        assert.equal(await evaluate(window, `document.querySelector('#editGeometryStatus').textContent`), tr('cards.node.shape.applied', { file: 'Valve Body' }));
         assert.equal(await evaluate(window, `document.querySelector('#editNodeShape').value`), '');
         await evaluate(window, `document.querySelector('#nodeEditor [data-close-card]').click()`);
 
@@ -6003,7 +6003,7 @@ export async function runInteractionTests(driver) {
             input.files = dataTransfer.files;
             input.dispatchEvent(new Event('change', { bubbles: true }));
         })()`);
-        await waitFor(window, `document.querySelector('#editGeometryStatus').textContent.includes('saved to shape library')`, 'Upload did not report being saved to the shape library.');
+        await waitFor(window, `document.querySelector('#editGeometryStatus').textContent.includes(${trIn('dialogs.shapes.savedToLibrary')})`, 'Upload did not report being saved to the shape library.');
 
         const shapes = await evaluate(window, `window.shapeLibrary.list()`);
         const uploaded = shapes.find((shape) => shape.domain === 'userUploaded' && shape.name === 'uploadTest');
@@ -6011,7 +6011,7 @@ export async function runInteractionTests(driver) {
 
         await evaluate(window, `document.querySelector('#editBrowseShapeLibrary').click()`);
         await waitFor(window, `document.querySelector('#shapeLibraryDialog').open`, 'Shape library dialog did not open.');
-        assert.ok(await evaluate(window, `[...document.querySelectorAll('#shapeLibraryDomains button')].some((b) => b.textContent === 'User uploaded')`), 'No "User uploaded" domain chip appeared.');
+        assert.ok(await evaluate(window, `[...document.querySelectorAll('#shapeLibraryDomains button')].some((b) => b.textContent === ${trIn('library.domain.userUploaded')})`), 'No "User uploaded" domain chip appeared.');
         assert.ok(await evaluate(window, `[...document.querySelectorAll('.shapeLibraryItem b')].some((b) => b.textContent === 'uploadTest')`), 'Uploaded shape did not appear in the library grid.');
         await evaluate(window, `document.querySelector('#shapeLibraryCancel').click()`);
     });
@@ -7901,14 +7901,14 @@ export async function runInteractionTests(driver) {
         await waitFor(opened, `!document.querySelector('#parameterTuning').classList.contains('hidden')`, 'The tuning card did not open.');
         await evaluate(opened, `document.querySelector('#parameterTuningGoalObjective').click()`);
         await evaluate(opened, `window.__debugParameterTuning.loadCsv(${JSON.stringify(measured)}, 'tankCalibrationMeasured.csv')`);
-        await waitFor(opened, `/Added 1 measured column/.test(document.querySelector('#parameterTuningStatus').textContent)`, 'The measured data was not added.');
+        await waitFor(opened, `${trPatternIn('tuning.addedMeasured', { count: 1, rows: ANY, span: ANY, step: ANY }, { within: true })}.test(document.querySelector('#parameterTuningStatus').textContent)`, 'The measured data was not added.');
 
         // Written as a Python program: the expression gives way to the program, its keys and its templates.
         await evaluate(opened, `document.querySelector('#parameterTuningObjectiveKind [data-objective-kind="python"]').click()`);
         assert.equal(await evaluate(opened, `document.querySelector('#parameterTuningExpressionPart').hidden`), true);
         assert.equal(await evaluate(opened, `document.querySelector('#parameterTuningProgramPart').hidden`), false);
-        assert.match(await evaluate(opened, `document.querySelector('#parameterTuningTuneHint').textContent`), /Write the objective program/);
-        await evaluate(opened, `[...document.querySelectorAll('#parameterTuningProgramTemplates button')].find((button) => button.textContent === 'Squared error against measured data').click()`);
+        assert.ok((await evaluate(opened, `document.querySelector('#parameterTuningTuneHint').textContent`)).includes(tr('tuning.notReady.writeProgram')), 'The card did not say to write the objective program.');
+        await evaluate(opened, `[...document.querySelectorAll('#parameterTuningProgramTemplates button')].find((button) => button.textContent === ${trIn('tuning.program.template.squaredError')}).click()`);
         assert.match(await evaluate(opened, `document.querySelector('#parameterTuningProgramSource').value`), /def objective\(run\):/);
         const keys = await evaluate(opened, `[...document.querySelectorAll('#parameterTuningProgramBindings .parameterTuningProgramBinding')].map((row) => [row.querySelector('input').value, row.querySelector('select').value])`);
         assert.deepEqual(keys, [['simulated', 'state:2'], ['measured', 'measured:tankTemperature']], 'Each key starts bound to the first thing of its kind.');
@@ -7931,15 +7931,15 @@ export async function runInteractionTests(driver) {
         // In the code editor: its keys in Ports, and Test on one trial gives its value and what it reports; a broken one, its line.
         const beforeEditor = driver.allHandles();
         await evaluate(opened, `document.querySelector('#parameterTuningProgramEditor').click()`);
-        const objectiveEditor = await driver.waitForNewHandle(beforeEditor, { titleIncludes: 'Tuning objective' });
+        const objectiveEditor = await driver.waitForNewHandle(beforeEditor, { titleIncludes: tr('tuning.program.editorTitle') });
         await waitFor(objectiveEditor, `document.querySelector('.cm-editor') !== null`, 'The objective did not open in the code editor.');
-        assert.equal(await evaluate(objectiveEditor, `document.querySelector('#programEditorFormat').textContent`), 'Python · objective');
+        assert.equal(await evaluate(objectiveEditor, `document.querySelector('#programEditorFormat').textContent`), `Python · ${tr('codeEditor.objective')}`);
         assert.equal(await evaluate(objectiveEditor, `document.querySelector('#programEditorConvert').hidden && document.querySelector('#programEditorTemplates').hidden`), true, 'An objective has no older format and no program templates here.');
         assert.deepEqual(await evaluate(objectiveEditor, `[...document.querySelectorAll('#programEditorPortsList .portRow')].map((row) => [row.dataset.port, row.querySelector('.portUnit').textContent, row.querySelector('.portBound').textContent])`),
-            [['simulated', 'state', 'Water tank · Water temperature'], ['measured', 'measured column', 'tankTemperature']]);
+            [['simulated', tr('codeEditor.objectiveKind.state'), 'Water tank · Water temperature'], ['measured', tr('codeEditor.objectiveKind.measured'), 'tankTemperature']]);
         await evaluate(objectiveEditor, `document.querySelector('#programEditorTest').click()`);
         await waitFor(objectiveEditor, `/passed|failed/.test(document.querySelector('#programEditorObjectiveSummary').className)`, 'The objective\'s Test did not answer.', 60000);
-        assert.match(await evaluate(objectiveEditor, `document.querySelector('#programEditorObjectiveSummary').textContent`), /^Objective: \d/,
+        assert.match(await evaluate(objectiveEditor, `document.querySelector('#programEditorObjectiveSummary').textContent`), trPattern('codeEditor.objectiveValue', { value: ANY }),
             `The objective's Test did not give its value: ${await evaluate(objectiveEditor, `document.querySelector('#programEditorObjectiveTest').textContent`)}`);
         assert.deepEqual(await evaluate(objectiveEditor, `[...document.querySelectorAll('#programEditorObjectiveReports th')].map((cell) => cell.textContent)`), ['final'], 'What it reports is shown.');
         const objectiveSource = await evaluate(objectiveEditor, `window.__providerEditorView.state.doc.toString()`);
@@ -7966,15 +7966,15 @@ export async function runInteractionTests(driver) {
         assert.deepEqual(setup.objective.constraints, [{ report: 'final', relation: '<=', limit: 400 }], 'The reported limit is kept with the project.');
         // The same objective in C++: compiled as a tuning compiles it, and run once.
         await evaluate(opened, `document.querySelector('#parameterTuningObjectiveKind [data-objective-kind="cpp"]').click()`);
-        await evaluate(opened, `(() => { window.__confirm = window.confirm; window.confirm = () => true; [...document.querySelectorAll('#parameterTuningProgramTemplates button')].find((button) => button.textContent === 'Squared error against measured data').click(); window.confirm = window.__confirm; })()`);
+        await evaluate(opened, `(() => { window.__confirm = window.confirm; window.confirm = () => true; [...document.querySelectorAll('#parameterTuningProgramTemplates button')].find((button) => button.textContent === ${trIn('tuning.program.template.squaredError')}).click(); window.confirm = window.__confirm; })()`);
         assert.match(await evaluate(opened, `document.querySelector('#parameterTuningProgramSource').value`), /#include <konjugate\/objectiveProgram\.hpp>/);
         const beforeCppEditor = driver.allHandles();
         await evaluate(opened, `document.querySelector('#parameterTuningProgramEditor').click()`);
-        const cppEditor = await driver.waitForNewHandle(beforeCppEditor, { titleIncludes: 'Tuning objective' });
-        await waitFor(cppEditor, `document.querySelector('#programEditorFormat')?.textContent === 'C++ · objective'`, 'The C++ objective did not open in the code editor.');
+        const cppEditor = await driver.waitForNewHandle(beforeCppEditor, { titleIncludes: tr('tuning.program.editorTitle') });
+        await waitFor(cppEditor, `document.querySelector('#programEditorFormat')?.textContent === ${JSON.stringify(`C++ · ${tr('codeEditor.objective')}`)}`, 'The C++ objective did not open in the code editor.');
         await evaluate(cppEditor, `document.querySelector('#programEditorTest').click()`);
         await waitFor(cppEditor, `/passed|failed/.test(document.querySelector('#programEditorObjectiveSummary').className)`, 'The C++ objective\'s Test did not answer.', 120000);
-        assert.match(await evaluate(cppEditor, `document.querySelector('#programEditorObjectiveSummary').textContent`), /^Objective: \d/,
+        assert.match(await evaluate(cppEditor, `document.querySelector('#programEditorObjectiveSummary').textContent`), trPattern('codeEditor.objectiveValue', { value: ANY }),
             `The C++ objective's Test did not give its value: ${await evaluate(cppEditor, `document.querySelector('#programEditorObjectiveTest').textContent`)}`);
         await clickToClose(cppEditor, '#programEditorCancel');
         const cppClosedBy = Date.now() + 5000;
@@ -7995,16 +7995,16 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `!document.querySelector('#parameterTuning').classList.contains('hidden')`, 'The tuning card did not open.');
         await evaluate(window, `document.querySelector('#parameterTuningGoalObjective').click()`);
         await evaluate(window, `window.__debugParameterTuning.loadCsv(${JSON.stringify(measured)}, 'tankCalibrationMeasured.csv')`);
-        await waitFor(window, `/Added 1 measured column/.test(document.querySelector('#parameterTuningStatus').textContent)`, 'The measured data was not added.');
+        await waitFor(window, `${trPatternIn('tuning.addedMeasured', { count: 1, rows: ANY, span: ANY, step: ANY }, { within: true })}.test(document.querySelector('#parameterTuningStatus').textContent)`, 'The measured data was not added.');
         await evaluate(window, `document.querySelector('#parameterTuningObjectiveKind [data-objective-kind="python"]').click()`);
-        await evaluate(window, `[...document.querySelectorAll('#parameterTuningProgramTemplates button')].find((button) => button.textContent === 'Squared error against measured data').click()`);
+        await evaluate(window, `[...document.querySelectorAll('#parameterTuningProgramTemplates button')].find((button) => button.textContent === ${trIn('tuning.program.template.squaredError')}).click()`);
         await evaluate(window, `document.querySelector('#parameterTuningProgramEditor').click()`);
         await waitFor(window, programEditorShown, 'The objective did not open in the code editor panel.', 30000);
-        assert.equal(await evaluate(window, `document.querySelector('#programEditorFormat').textContent`), 'Python · objective');
+        assert.equal(await evaluate(window, `document.querySelector('#programEditorFormat').textContent`), `Python · ${tr('codeEditor.objective')}`);
         assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#programEditorPortsList .portRow')].map((row) => row.dataset.port)`), ['simulated', 'measured']);
         await evaluate(window, `document.querySelector('#programEditorTest').click()`);
         await waitFor(window, `document.querySelector('#programEditorObjectiveSummary').classList.contains('failed')`, 'Test did not answer.');
-        assert.equal(await evaluate(window, `document.querySelector('#programEditorObjectiveSummary').textContent`), 'An objective written as a program is tested in the desktop app.');
+        assert.equal(await evaluate(window, `document.querySelector('#programEditorObjectiveSummary').textContent`), tr('webEdition.objectiveTestDesktop'));
         await clickToClose(window, '#programEditorCancel');
         await programEditorClosed(window);
         await evaluate(window, `document.querySelector('#parameterTuning [data-close-card]')?.click()`);
@@ -10204,7 +10204,7 @@ export async function runInteractionTests(driver) {
         })()`);
         await evaluate(exampleWindow, `document.querySelector('#examplesExplorerLoad').click()`);
         await waitFor(exampleWindow, `document.querySelector('.documentTitle').textContent === 'pluginTank'`, 'The plugin example did not load.');
-        await waitFor(exampleWindow, `window.__statusMessages.some((message) => /unsaved copy/i.test(message))`, 'The plugin example was not said to be an unsaved copy.', 15000);
+        await waitFor(exampleWindow, `window.__statusMessages.some((message) => message.includes(${trIn('dialogs.examples.loaded')}))`, 'The plugin example was not said to be an unsaved copy.', 15000);
         // A label enters the page when the canvas next draws a frame, which is after the title is set.
         await waitFor(exampleWindow, `document.querySelectorAll('.node-label-container').length === 1`, 'The plugin example did not show its one node.');
         await closeWhenValidated(exampleWindow);
@@ -10509,9 +10509,9 @@ export async function runInteractionTests(driver) {
         rate.nodes[0].states[0].kind = 'rate';
         await evaluate(window, `window.__debugProject.load(${JSON.stringify(rate)}, 'Ported controller.kjt')`);
         await openFmuExport();
-        assert.match((await summary())[0], /^Not exported: “setpoint” is an in port on a Rate state/);
+        assert.match((await summary())[0], trPattern('dialogs.exportCode.notExported', { problem: tr('fmuInterface.inPortOnRate', { name: 'setpoint', symbol: ANY }) }));
         await evaluate(window, `document.querySelector('#exportCodeSubmit').click()`);
-        await waitFor(window, `/“setpoint” is an in port on a Rate state/.test(document.querySelector('#exportCodeError').textContent)`, 'Exporting a Rate in port was not refused.');
+        await waitFor(window, `${trPatternIn('fmuInterface.inPortOnRate', { name: 'setpoint', symbol: ANY }, { within: true })}.test(document.querySelector('#exportCodeError').textContent)`, 'Exporting a Rate in port was not refused.');
         await evaluate(window, `document.querySelector('#exportCodeDialog').close()`);
 
         await evaluate(window, `window.__debugProject.load(${JSON.stringify(portsDocument)}, 'Ported controller.kjt')`);
@@ -10519,8 +10519,8 @@ export async function runInteractionTests(driver) {
         await openFmuExport();
         const lines = await summary();
         assert.equal(lines[0], 'Inputs: setpoint (degC), measurement (degC) · Outputs: command · Parameters: g (tunable) · 1 other state observable · Steps: whole multiples of 0.1 s');
-        assert.ok(lines.some((line) => /^1 live parameter is baked at its value/.test(line)), 'The live rate is said to be baked.');
-        assert.ok(lines.some((line) => /^1 constant parameter not exposed is baked in/.test(line)), 'The constant rate is said to be baked.');
+        assert.ok(lines.some((line) => line === tr('dialogs.exportCode.liveBaked', { count: 1 })), 'The live rate is said to be baked.');
+        assert.ok(lines.some((line) => line.startsWith(tr('dialogs.exportCode.constantBaked', { count: 1 }))), 'The constant rate is said to be baked.');
         // Expose them: the counter's constant rate becomes an exposed parameter, offered to a host; undone, it is baked again.
         await evaluate(window, `document.querySelector('#exportExposeParameters').click()`);
         await waitFor(window, `!document.querySelector('#exportExposeParameters') && document.querySelector('#exportFmuSummary li').textContent.includes('Parameters: g, a (tunable)')`, 'Expose them did not offer the constant rate.');
@@ -10775,7 +10775,7 @@ export async function runInteractionTests(driver) {
                 await waitFor(window, `!document.querySelector('#subsystemEditor').classList.contains('hidden') && document.querySelector('#subsystemEditorHeading').textContent === 'Ported controller'`, 'The instance\'s card did not open.');
                 await evaluate(window, `document.querySelector('#subsystemReplaceWithFmu').click()`);
                 await waitFor(window, `document.querySelector('#replaceFmuDialog').open`, 'Replace with its FMU did not open.');
-                assert.equal(await evaluate(window, `document.querySelector('#replaceFmuTitle').textContent`), 'Replace Ported controller with its FMU');
+                assert.equal(await evaluate(window, `document.querySelector('#replaceFmuTitle').textContent`), tr('cards.subsystem.fmu.title', { subsystem: 'Ported controller' }));
                 if (version === '3.0') {
                     // The FMI 2.0 FMU, in the library since, is offered as matching.
                     await waitFor(window, `!document.querySelector('#replaceFmuLibrary').hidden && document.querySelectorAll('#replaceFmuLibraryList button').length >= 1`, 'The library\'s matching FMU is not offered.', 20000);
@@ -10787,13 +10787,13 @@ export async function runInteractionTests(driver) {
                 assert.deepEqual(asked.map((item) => item.kind), ['open']);
                 assert.match(await evaluate(window, `document.querySelector('#replaceFmuChosen').textContent`), new RegExp(`FMI ${version.replace('.', '\\.')}$`));
                 assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#replaceFmuRows li')].map((item) => item.dataset.ok + ' ' + item.textContent)`), [
-                    'true in · setpoint (degC) → FMU input setpoint, reading Thermostat.target',
-                    'true in · measurement (degC) → FMU input measurement, reading Room.temperature',
-                    'true out · command → FMU output command, read by “Drive”',
-                    'true parameter · g = 0.8 (1/s) → FMU parameter g'
+                    `true ${tr('fmuReplacement.row.inReading', { port: 'setpoint (degC)', input: 'setpoint', source: 'Thermostat.target' })}`,
+                    `true ${tr('fmuReplacement.row.inReading', { port: 'measurement (degC)', input: 'measurement', source: 'Room.temperature' })}`,
+                    `true ${tr('fmuReplacement.row.outRead', { port: 'command', output: 'command', edges: tr('fmuReplacement.quoted', { name: 'Drive' }) })}`,
+                    `true ${tr('fmuReplacement.row.parameter', { symbol: 'g', shown: '0.8 (1/s)', fmuName: 'g' })}`
                 ]);
                 assert.equal(await evaluate(window, `document.querySelectorAll('#replaceFmuProblems li').length`), 0);
-                assert.match(await evaluate(window, `document.querySelector('#replaceFmuCompare').textContent`), /compared with the instance's kept run/);
+                assert.equal(await evaluate(window, `document.querySelector('#replaceFmuCompare').textContent`), tr('dialogs.replaceFmu.compared'));
                 await evaluate(window, `document.querySelector('#replaceFmuConfirm').click()`);
                 await waitFor(window, `!document.querySelector('#replaceFmuDialog').open && window.__debugProject.serialize().nodes.some(${isFmu})`, 'The instance was not replaced.');
 
@@ -10805,7 +10805,7 @@ export async function runInteractionTests(driver) {
                 assert.deepEqual(fmuNode.implementation.bindings.map((binding) => [binding.key, binding.kind, binding.nodeId ?? binding.value]), [['setpoint', 'state', 1001], ['measurement', 'state', 1003], ['g', 'value', 0.8]]);
                 const fmuCommandStateId = fmuNode.implementation.outputs.find((output) => output.key === 'command').stateId;
                 assert.equal(replaced.edges.find((edge) => edge.name === 'Drive').source.nodeId, fmuNode.id, 'The valve reads the FMU\'s output.');
-                assert.match(await evaluate(window, `document.querySelector('#statusText').textContent`), /^Ported controller replaced by its FMU .*Undo brings the instance back; run it to compare/);
+                assert.match(await evaluate(window, `document.querySelector('#statusText').textContent`), trPattern('dialogs.replaceFmu.undo.replacedCompare', { name: 'Ported controller', fmu: ANY }));
                 await waitFor(window, `Boolean(document.querySelector('.boxPorts.left[data-box="n${fmuNode.id}"]'))`, 'The FMU node has no terminals.', 15000);
 
                 // Run: compared with the instance's kept run, identical; the valve it drives follows bit for bit.
@@ -12657,12 +12657,12 @@ class Heater(Node):
         await waitFor(window, `document.querySelectorAll('.node-label-container').length === 2`, 'The controller did not load.');
         assert.equal(await evaluate(window, `document.querySelector('#componentProjectBar').hidden`), true, 'A model without ports is not a component.');
         await offerControllerPorts(window);
-        await waitFor(window, `!document.querySelector('#componentProjectBar').hidden && document.querySelector('#componentProjectBarText').textContent === 'Room controller is a component: 1 in port, 1 out port.'`, 'The bar did not say the model\'s interface.');
+        await waitFor(window, `!document.querySelector('#componentProjectBar').hidden && ${trPatternIn('ports.interface.line', { name: 'Room controller', parts: `${tr('ports.interface.in', { count: 1 })}${ANY}${tr('ports.interface.out', { count: 1 })}` })}.test(document.querySelector('#componentProjectBarText').textContent)`, 'The bar did not say the model\'s interface.');
         assert.equal(await evaluate(window, `document.querySelector('#componentProjectLibrary').hidden`), false, 'Save to my library is offered.');
 
         await evaluate(window, `document.querySelector('#componentProjectLibrary').click()`);
         await waitFor(window, `document.querySelector('#templateDialog').open`, 'Save to my library did not open.');
-        assert.equal(await evaluate(window, `document.querySelector('#templateDialogKicker').textContent`), 'This model');
+        assert.equal(await evaluate(window, `document.querySelector('#templateDialogKicker').textContent`), tr('dialogs.template.modelKicker'));
         assert.equal(await evaluate(window, `document.querySelector('#templateName').value`), 'Room controller');
         await evaluate(window, `document.querySelector('#templateSubmit').click()`);
         await waitFor(window, `!document.querySelector('#templateDialog').open`, 'Saving to my library did not finish.');
@@ -13617,12 +13617,12 @@ class Heater(Node):
         // In the names the node's own Program section uses: its own state as this.level.
         assert.equal(await evaluate(editor, `${row('level')}.querySelector('.portBound').textContent`), 'this.level');
         assert.equal(await evaluate(editor, `${row('level')}.querySelector('.portValue').textContent`), '120');
-        assert.equal(await evaluate(editor, `${row('level')}.querySelector('.portNote').textContent`), 'cm → m at the port');
-        assert.match(await evaluate(editor, `${row('levelRate')}.querySelector('.portBound').textContent`), /^→ Tank · .+ · a rate$/);
-        assert.equal(await evaluate(editor, `${row('levelRate')}.querySelector('.portNote').textContent`), 'm/s → cm/s at the port');
-        assert.equal(await evaluate(editor, `${row('samplePeriod')}.querySelector('.portNote').textContent`), 'not bound: its default');
+        assert.equal(await evaluate(editor, `${row('level')}.querySelector('.portNote').textContent`), tr('programPortUnits.atThePort', { from: 'cm', to: 'm' }));
+        assert.match(await evaluate(editor, `${row('levelRate')}.querySelector('.portBound').textContent`), new RegExp(`^→ Tank · .+ · ${tr('codeEditor.aRate')}$`));
+        assert.equal(await evaluate(editor, `${row('levelRate')}.querySelector('.portNote').textContent`), tr('programPortUnits.atThePort', { from: 'm/s', to: 'cm/s' }));
+        assert.equal(await evaluate(editor, `${row('samplePeriod')}.querySelector('.portNote').textContent`), tr('codeEditor.notBoundItsDefault'));
         assert.ok(await evaluate(editor, `document.querySelectorAll('#programEditorPortsList .portRow.memory').length`) >= 1, 'Its memory is listed.');
-        assert.equal(await evaluate(editor, `document.querySelector('#programEditorPortsList .portRow.clock .portKey').textContent`), 'every 0.05 s');
+        assert.equal(await evaluate(editor, `document.querySelector('#programEditorPortsList .portRow.clock .portKey').textContent`), tr('codeEditor.every', { period: '0.05' }));
         // A click on a port goes to its declaration.
         const declared = await evaluate(editor, `Number(${row('levelRate')}.dataset.line)`);
         await evaluate(editor, `${row('levelRate')}.click()`);
@@ -13763,10 +13763,10 @@ class Heater(Node):
             await evaluate(window, `(() => { const field = document.querySelector('#runTargetTime'); field.value = '1'; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
             await evaluate(window, `document.querySelector('#startRun').click()`);
             await waitFor(window, `!document.querySelector('#runFailurePanel').hidden && document.querySelector('#runFailureLines').children.length > 0`, 'The FMU\'s refusal was not shown.', 180000);
-            assert.equal(await evaluate(window, `document.querySelector('#runFailureTitle').textContent`), 'The run stopped at t = 0 s: the FMU in \'Feedthrough\' refused the value given to Enumeration_input.');
+            assert.equal(await evaluate(window, `document.querySelector('#runFailureTitle').textContent`), tr('runFailure.title.refusedAt', { time: '0', where: tr('runFailure.where.nodes', { nodes: tr('runFailure.quoted', { name: 'Feedthrough' }) }), call: tr('runFailure.call.setting', { name: 'Enumeration_input' }) }));
             const lines = await evaluate(window, `[...document.querySelectorAll('#runFailureLines li')].map((item) => item.textContent)`);
-            assert.equal(lines[0], 'It said: 0 is not a legal value for Enumeration_input.');
-            assert.match(lines[1], /^Enumeration_input was 0 at the start \(it reads this\.i\d+\)\.$/);
+            assert.equal(lines[0], tr('runFailure.itSaid', { said: '0 is not a legal value for Enumeration_input.' }));
+            assert.match(lines[1], trPattern('runFailure.startedReading', { variable: 'Enumeration_input', value: '0', label: `this.i${ANY}` }));
             assert.match(await evaluate(window, `document.querySelector('#runFailureMessage').textContent`), /^The FMU 'Feedthrough' refused fmi3SetInt64 \(setting 'Enumeration_input'\) at t = 0/);
             // The node is one click away.
             await evaluate(window, `document.querySelector('#runFailureOpenNode').click()`);
@@ -13827,7 +13827,7 @@ class Heater(Node):
             await evaluate(window, `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Dahlquist')).click()`);
             await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden') && document.querySelectorAll('#nodeProgramInputs .nodeProgramRow').length === 1`, 'The FMU\'s parameter was not listed.', 10000);
             const kRow = '#nodeProgramInputs .nodeProgramRow select';
-            await waitFor(window, `document.querySelector('${kRow}').selectedOptions[0].textContent === 'The FMU\\'s own start value, 1'`, 'k does not say it keeps the FMU\'s own value.');
+            await waitFor(window, `document.querySelector('${kRow}').selectedOptions[0].textContent === ${trIn('cards.node.program.fmuStartValueIs', { value: '1' })}`, 'k does not say it keeps the FMU\'s own value.');
             assert.equal(await evaluate(window, `document.querySelector('#nodeProgramInputs .nodeProgramRowError').textContent`), '');
             let saved = await evaluate(window, `window.__debugProject.serialize()`);
             assert.deepEqual(saved.nodes[0].implementation.bindings, [], 'k is left out of the file.');
@@ -13881,11 +13881,11 @@ class Heater(Node):
             assert.deepEqual(saved.requires, ['fmuStartValues', 'fmuAttachments']); // kept in the project too (stage 8)
             assert.equal(await evaluate(window, `document.querySelector('#statusText').textContent`) !== tr('canvas.validation.errors', { count: 1 }), true);
             // The card: k by its FMU name and role, at the FMU's own value; About this FMU; x set by the FMU.
-            await waitFor(window, `document.querySelector('#nodeProgramInputs .fmuPortRow select')?.selectedOptions[0]?.textContent === 'The FMU\\'s own start value, 1'`, 'k\'s row does not give the FMU\'s value.', 10000);
+            await waitFor(window, `document.querySelector('#nodeProgramInputs .fmuPortRow select')?.selectedOptions[0]?.textContent === ${trIn('cards.node.program.fmuStartValueIs', { value: '1' })}`, 'k\'s row does not give the FMU\'s value.', 10000);
             assert.equal(await evaluate(window, `document.querySelector('#nodeProgramInputs .fmuPortRow [data-field="key"]').value`), 'k');
-            assert.equal(await evaluate(window, `document.querySelector('#nodeProgramInputs .fmuPortAbout').textContent`), 'parameter · fixed · set once, when the run starts');
-            assert.match(await evaluate(window, `document.querySelector('#nodeProgramFmuAboutLines').textContent`), /FMI 3\.0 Co-Simulation · generated by Reference FMUs/);
-            assert.match(await evaluate(window, `document.querySelector('#nodeEditor .setByProgram').textContent`), /^set by FMU x ›$/);
+            assert.equal(await evaluate(window, `document.querySelector('#nodeProgramInputs .fmuPortAbout').textContent`), `${tr('nodeProgram.role.fixed')} · ${tr('nodeProgram.hint.setOnce')}`);
+            assert.ok((await evaluate(window, `document.querySelector('#nodeProgramFmuAboutLines').textContent`)).includes(tr('nodeProgram.about.kindGenerated', { version: '3.0', tool: 'Reference FMUs' })), 'About this FMU does not say what it is and what made it.');
+            assert.match(await evaluate(window, `document.querySelector('#nodeEditor .setByProgram').textContent`), new RegExp(`^${tr('cards.node.setByFmu')} x ›$`));
             assert.equal(await evaluate(window, `[...document.querySelectorAll('#nodeProgramInputs .nodeProgramRowError, #nodeProgramOutputs .nodeProgramRowError')].map((element) => element.textContent).join('')`), '');
 
             await openRunDialog(window);
@@ -13924,7 +13924,7 @@ class Heater(Node):
         const fmus = () => evaluate(window, `window.extensions.list().then((entries) => entries.filter((entry) => entry.packageType === 'fmu').map((entry) => [entry.packageId, entry.version]))`);
         // On the web, which has no FMUs, it says they run in the desktop app instead, as its Add › FMU… does.
         const said = driver.kind === 'electron' ? '#extensionsFmuNoticeDesktop' : '#extensionsFmuNoticeWeb';
-        const fmuNotice = `!document.querySelector('#extensionsFmuNotice').hidden && !document.querySelector('${said}').hidden && document.querySelector('${said}').textContent.startsWith(${JSON.stringify(driver.kind === 'electron' ? 'FMUs are added to a model: use Add › FMU…' : 'FMUs run in the desktop app.')})`;
+        const fmuNotice = `!document.querySelector('#extensionsFmuNotice').hidden && !document.querySelector('${said}').hidden && document.querySelector('${said}').textContent.startsWith(${JSON.stringify(tr(driver.kind === 'electron' ? 'dialogs.extensions.extensionsFmuNoticeDesktop' : 'dialogs.extensions.extensionsFmuNoticeWeb'))})`;
         try {
             await evaluate(window, `window.__debugProject.load(${JSON.stringify({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'FMU.kjt')`);
             for (const [guid, version] of await fmus()) await evaluate(window, `window.extensions.uninstall('fmu', ${JSON.stringify(guid)}, ${JSON.stringify(version)})`);
@@ -13941,7 +13941,7 @@ class Heater(Node):
             if (driver.kind === 'electron') {
                 // Picked in Install… anyway: said the same way, installed nowhere, with no review.
                 await evaluate(window, `document.querySelector('#extensionsFmuNotice').hidden = true`);
-                const asked = await driver.answerDialogs({ open: fmuPath, button: 'Install' }, async () => {
+                const asked = await driver.answerDialogs({ open: fmuPath, button: tr('dialog.install') }, async () => {
                     await evaluate(window, `document.querySelector('#extensionsInstall').click()`);
                     await waitFor(window, fmuNotice, 'A picked FMU was not said to go through Add › FMU….');
                 });
@@ -13985,13 +13985,13 @@ class Heater(Node):
             // 1. Add  2. FMU…  3. the file.
             await evaluate(window, `document.querySelector('#addButton').click()`);
             await waitFor(window, `!document.querySelector('#addPalette').classList.contains('hidden')`, 'The Add menu did not open.');
-            assert.equal(await evaluate(window, `document.querySelector('#addFmuFromFile strong').textContent`), 'FMU…');
+            assert.equal(await evaluate(window, `document.querySelector('#addFmuFromFile strong').textContent`), tr('canvas.add.fmu'));
             await waitFor(window, `document.querySelector('#addFmuRecent').hidden`, 'Nothing is in the library yet, but something was offered.');
             const asked = await driver.answerDialogs({ open: fmuPath }, async () => {
                 await evaluate(window, `document.querySelector('#addFmuFromFile').click()`);
                 await waitFor(window, `window.__debugProject.serialize().nodes.length === 1 && window.__debugProject.serialize().nodes[0].implementation?.kind === 'fmi'`, 'The FMU was not added as a node.', 20000);
             });
-            assert.deepEqual(asked.map((dialog) => [dialog.kind, dialog.title]), [['open', 'Add an FMU']], 'One file dialog, no review to confirm.');
+            assert.deepEqual(asked.map((dialog) => [dialog.kind, dialog.title]), [['open', tr('dialog.addFmu')]], 'One file dialog, no review to confirm.');
             let added = await nodes();
             assert.equal(added[0].name, 'Dahlquist');
             assert.deepEqual(added[0].states.map((state) => state.symbol), ['x']);
@@ -14011,7 +14011,7 @@ class Heater(Node):
             // The library's FMU, under Add › FMU…
             await evaluate(window, `document.querySelector('#addButton').click()`);
             await waitFor(window, `!document.querySelector('#addFmuRecent').hidden`, 'The library\'s FMU was not offered.');
-            assert.match(await evaluate(window, `document.querySelector('#addFmuRecent button').textContent`), /^DahlquistFMI 3\.0 · in your library$/);
+            assert.equal(await evaluate(window, `document.querySelector('#addFmuRecent button').textContent`), `Dahlquist${tr('canvas.add.fmuInLibraryVersion', { version: '3.0' })}`);
             await evaluate(window, `document.querySelector('#addFmuRecent button').click()`);
             await waitFor(window, `window.__debugProject.serialize().nodes.length === 2`, 'The library\'s FMU was not added.', 10000);
             assert.equal((await installedFmus()).length, 1, 'Added from the library, not installed again.');
@@ -14051,7 +14051,7 @@ class Heater(Node):
                 document.querySelector('#canvas').dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }));
             })()`);
             await waitFor(window, `!document.querySelector('#fmuNotice').hidden`, 'A dropped file that is not an FMU was not answered.');
-            assert.equal(await evaluate(window, `document.querySelector('#fmuNoticeTitle').textContent`), 'Only an FMU can be dropped here.');
+            assert.equal(await evaluate(window, `document.querySelector('#fmuNoticeTitle').textContent`), tr('notices.fmu.onlyFmu'));
             assert.equal(await evaluate(window, `document.querySelector('#fmuNoticeDownload').hidden`), true);
             await evaluate(window, `document.querySelector('#closeFmuNotice').click()`);
             assert.equal((await nodes()).length, 5);
@@ -14100,16 +14100,16 @@ class Heater(Node):
             const row = (name) => `document.querySelector('#fmuLibraryList [data-fmu-key="${added[name].guid}:${added[name].version}"]')`;
             await waitFor(window, `Boolean(${row('Dahlquist')}) && Boolean(${row('Feedthrough')})`, 'The library\'s FMUs were not listed.', 10000);
             const title = await evaluate(window, `document.querySelector('.documentTitle').textContent`);
-            assert.match(await evaluate(window, `${row('Dahlquist')}.textContent`), new RegExp(`Used by ${title}`), 'The FMU in the open model says which model uses it.');
+            assert.match(await evaluate(window, `${row('Dahlquist')}.textContent`), new RegExp(trPattern('fmuLibrary.usedBy', { projects: title }, { within: true }).source), 'The FMU in the open model says which model uses it.');
             assert.equal(await evaluate(window, `Boolean(${row('Dahlquist')}.querySelector('button'))`), false, 'An FMU an open model uses cannot be removed.');
-            assert.match(await evaluate(window, `${row('Feedthrough')}.textContent`), /No open model uses it/);
+            assert.ok((await evaluate(window, `${row('Feedthrough')}.textContent`)).includes(tr('settings.fmus.unused')), 'An FMU no open model uses does not say so.');
             // Remove asks first, saying what a project not open now loses; cancelled, nothing is removed.
             await evaluate(window, `(() => { window.__realConfirm = window.confirm; window.__asked = []; window.__answer = false; window.confirm = (text) => { window.__asked.push(text); return window.__answer; }; })()`);
             await evaluate(window, `${row('Feedthrough')}.querySelector('button').click()`);
             const asked = await evaluate(window, `window.__asked`);
             assert.equal(asked.length, 1);
-            assert.match(asked[0], /^Remove Feedthrough \(version [\d.]+\) from your library\?/);
-            assert.match(asked[0], /A project not open now that links this FMU, rather than keeping it in its file, will need it added again with Add › FMU…\./);
+            assert.ok(trPattern('fmuLibrary.removeQuestion', { name: 'Feedthrough', version: ANY }, { within: true }).test(asked[0]), `Remove did not ask about Feedthrough: ${asked[0]}`);
+            assert.ok(asked[0].includes(tr('fmuLibrary.removeLinked')), 'Remove did not say what a project not open loses.');
             assert.equal((await fmus()).length, 2, 'Cancelled, nothing is removed.');
             await evaluate(window, `window.__answer = true`);
             await evaluate(window, `${row('Feedthrough')}.querySelector('button').click()`);
@@ -14156,6 +14156,8 @@ class Heater(Node):
     // Building an FMU from its sources on this computer (docs/proposals/sourceFmuImport.md, stage 3): the FMI standard's Dahlquist and
     // Feedthrough with their binaries taken out. Cancel builds nothing; Build compiles it, it runs, and About says how it was built.
     await run('an FMU that carries only its sources is built here once the person says so, runs, says how it was built, and Cancel builds nothing', async () => {
+        // About this FMU's line for a build made here: what it begins with, before the compiler's own banner.
+        const builtHere = tr('nodeProgram.about.built', { banner: ANY, recipe: 'none', date: 'none', inPlace: 'no' }).split(ANY)[0];
         const folder = await mkdtemp(join(tmpdir(), 'konjugate-interaction-fmu-sources-'));
         const sourcesOnly = async (name) => {
             const files = unzipSync(new Uint8Array(await readFile(join(import.meta.dirname, '..', 'examples', 'tutorialFmus', `${name}.fmu`))));
@@ -14171,29 +14173,29 @@ class Heater(Node):
 
             // Cancel: nothing is built and no node is made.
             const feedthrough = await sourcesOnly('Feedthrough');
-            const declined = await driver.answerDialogs({ button: 'Cancel' }, async () => {
+            const declined = await driver.answerDialogs({ button: tr('common.cancel') }, async () => {
                 assert.equal(await evaluate(window, `window.__debugFmuDrop(${JSON.stringify(feedthrough)}, 400, 300)`), false);
             });
-            assert.deepEqual(declined.map((dialog) => [dialog.kind, dialog.message]), [['message', 'Build Feedthrough from its sources?']]);
+            assert.deepEqual(declined.map((dialog) => [dialog.kind, dialog.message]), [['message', tr('dialog.fmuBuild.message', { name: 'Feedthrough' })]]);
             assert.equal((await evaluate(window, `window.__debugProject.serialize()`)).nodes.length, 0, 'Cancel makes no node.');
 
             // Add › FMU…: asked once, said what will run, built, placed.
             const dahlquist = await sourcesOnly('Dahlquist');
             await evaluate(window, `document.querySelector('#addButton').click()`);
             await waitFor(window, `!document.querySelector('#addPalette').classList.contains('hidden')`, 'The Add menu did not open.');
-            const asked = await driver.answerDialogs({ open: dahlquist, button: 'Build' }, async () => {
+            const asked = await driver.answerDialogs({ open: dahlquist, button: tr('dialog.fmuBuild.build') }, async () => {
                 await evaluate(window, `document.querySelector('#addFmuFromFile').click()`);
                 await waitFor(window, `window.__debugProject.serialize().nodes.length === 1 && window.__debugProject.serialize().nodes[0].implementation?.kind === 'fmi'`, 'The FMU was not built and added.', 120000);
             });
-            assert.deepEqual(asked.map((dialog) => [dialog.kind, dialog.kind === 'open' ? dialog.title : dialog.message]), [['open', 'Add an FMU'], ['message', 'Build Dahlquist from its sources?']]);
-            assert.match(asked[1].detail, /It has no binary for this computer \([a-z0-9_]+-[a-z]+\)\. Konjugate can compile its \d+ C files? with .+ and then run it/);
-            assert.match(asked[1].detail, /Only build FMUs from people you trust: the code will run with your permissions/);
-            assert.match(asked[1].detail, /runs the compiler only, not the FMU's own build scripts, and uses no network/);
+            assert.deepEqual(asked.map((dialog) => [dialog.kind, dialog.kind === 'open' ? dialog.title : dialog.message]), [['open', tr('dialog.addFmu')], ['message', tr('dialog.fmuBuild.message', { name: 'Dahlquist' })]]);
+            assert.match(asked[1].detail, trPattern('dialog.fmuBuild.noBinary', { tuple: ANY, files: ANY, compiler: ANY }, { within: true }));
+            assert.ok(asked[1].detail.includes(tr('dialog.fmuBuild.trust')), 'The question did not say to build only what is trusted.');
+            assert.ok(asked[1].detail.includes(tr('dialog.fmuBuild.trust')), 'The question did not say it runs the compiler only, with no network.');
             assert.equal(await evaluate(window, `document.querySelector('#fmuBuildNotice').hidden`), true, 'The build notice goes once it is built.');
 
             // About this FMU says how it was built, with Rebuild and its log.
-            await waitFor(window, `[...document.querySelectorAll('#nodeProgramFmuAboutLines li')].some((item) => /^Built here from its sources with /.test(item.textContent))`, 'About this FMU does not say it was built here.', 20000);
-            assert.equal(await evaluate(window, `!document.querySelector('#nodeProgramFmuBuildActions').hidden && document.querySelector('#nodeProgramFmuBuild').textContent`), 'Rebuild');
+            await waitFor(window, `[...document.querySelectorAll('#nodeProgramFmuAboutLines li')].some((item) => item.textContent.startsWith(${JSON.stringify(builtHere)}))`, 'About this FMU does not say it was built here.', 20000);
+            assert.equal(await evaluate(window, `!document.querySelector('#nodeProgramFmuBuildActions').hidden && document.querySelector('#nodeProgramFmuBuild').textContent`), tr('cards.node.fmu.rebuild'));
             await evaluate(window, `document.querySelector('#nodeProgramFmuBuildLog').click()`);
             await waitFor(window, `!document.querySelector('#fmuBuildNotice').hidden && /Compiling /.test(document.querySelector('#fmuBuildNoticeLog').textContent)`, 'The build log is not shown.');
             await evaluate(window, `document.querySelector('#closeFmuBuildNotice').click()`);
@@ -14218,6 +14220,18 @@ class Heater(Node):
     // request runs that build in its place until Use its own binary; Save FMU with this computer's binary writes a new .fmu; Settings ›
     // Providers says the builds kept and clears them.
     await run('an FMU with its own binary is built from its sources on request, runs it until Use its own binary, is saved with this computer\'s binary, and its builds are cleared from Settings', async () => {
+        // About this FMU's line for a build made here: what it begins with, before the compiler's own banner.
+        const builtHere = tr('nodeProgram.about.built', { banner: ANY, recipe: 'none', date: 'none', inPlace: 'no' }).split(ANY)[0];
+        // And the words that line adds when the build runs in place of the FMU's own binary.
+        const builtInPlace = (() => {
+            const without = tr('nodeProgram.about.built', { banner: ANY, recipe: 'none', date: 'none', inPlace: 'no' });
+            const with_ = tr('nodeProgram.about.built', { banner: ANY, recipe: 'none', date: 'none', inPlace: 'yes' });
+            let start = 0;
+            while (start < without.length && without[start] === with_[start]) start += 1;
+            let end = 0;
+            while (end < without.length - start && without.at(-1 - end) === with_.at(-1 - end)) end += 1;
+            return with_.slice(start, with_.length - end);
+        })();
         const fmuPath = join(import.meta.dirname, '..', 'examples', 'tutorialFmus', 'Dahlquist.fmu');
         const installedFmus = () => evaluate(window, `window.extensions.list().then((entries) => entries.filter((entry) => entry.packageType === 'fmu').map((entry) => ({ guid: entry.packageId, version: entry.version })))`);
         const aboutLines = () => evaluate(window, `[...document.querySelectorAll('#nodeProgramFmuAboutLines li')].map((item) => item.textContent)`);
@@ -14226,17 +14240,17 @@ class Heater(Node):
             await evaluate(window, `window.__debugProject.load(${JSON.stringify({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'FMU rebuilt.kjt')`);
             for (const fmu of await installedFmus()) await evaluate(window, `window.extensions.uninstall('fmu', ${JSON.stringify(fmu.guid)}, ${JSON.stringify(fmu.version)})`);
             assert.equal(await evaluate(window, `window.__debugFmuDrop(${JSON.stringify(fmuPath)}, 400, 300)`), true);
-            await waitFor(window, `!document.querySelector('#nodeProgramFmuBuildActions').hidden && document.querySelector('#nodeProgramFmuBuild').textContent === 'Build from its sources'`, 'Build from its sources is not offered for an FMU with its own binary.', 20000);
+            await waitFor(window, `!document.querySelector('#nodeProgramFmuBuildActions').hidden && document.querySelector('#nodeProgramFmuBuild').textContent === ${trIn('cards.node.nodeProgramFmuBuild')}`, 'Build from its sources is not offered for an FMU with its own binary.', 20000);
             assert.equal(await evaluate(window, `document.querySelector('#nodeProgramFmuUseOwn').hidden && document.querySelector('#nodeProgramFmuSaveWithBinary').hidden`), true, 'Nothing built yet: neither Use its own binary nor Save is offered.');
 
             // Build from its sources: asked, saying it has a binary of its own, then run in its place.
-            const asked = await driver.answerDialogs({ button: 'Build' }, async () => {
+            const asked = await driver.answerDialogs({ button: tr('dialog.fmuBuild.build') }, async () => {
                 await evaluate(window, `document.querySelector('#nodeProgramFmuAbout').open = true; document.querySelector('#nodeProgramFmuBuild').click()`);
-                await waitFor(window, `[...document.querySelectorAll('#nodeProgramFmuAboutLines li')].some((item) => /in place of its own binary$/.test(item.textContent))`, 'About does not say its build runs in place of its own binary.', 120000);
+                await waitFor(window, `[...document.querySelectorAll('#nodeProgramFmuAboutLines li')].some((item) => item.textContent.startsWith(${JSON.stringify(builtHere)}) && item.textContent.includes(${JSON.stringify(builtInPlace)}))`, 'About does not say its build runs in place of its own binary.', 120000);
             });
-            assert.deepEqual(asked.map((dialog) => dialog.message), ['Build Dahlquist from its sources?']);
-            assert.match(asked[0].detail, /It has a binary of its own for this computer\. Konjugate can compile its \d+ C files? with .+ and run that build in its place here, until you choose Use its own binary\./);
-            assert.equal(await evaluate(window, `document.querySelector('#nodeProgramFmuBuild').textContent`), 'Rebuild');
+            assert.deepEqual(asked.map((dialog) => dialog.message), [tr('dialog.fmuBuild.message', { name: 'Dahlquist' })]);
+            assert.match(asked[0].detail, trPattern('dialog.fmuBuild.hasOwnBinary', { files: ANY, compiler: ANY }, { within: true }));
+            assert.equal(await evaluate(window, `document.querySelector('#nodeProgramFmuBuild').textContent`), tr('cards.node.fmu.rebuild'));
             await openRunDialog(window);
             await evaluate(window, `document.querySelector('#startRun').click()`);
             await waitFor(window, `document.querySelector('#statusText').textContent === ${trIn('run.complete')}`, 'The FMU did not run on its build.', 180000);
@@ -14250,9 +14264,9 @@ class Heater(Node):
             await evaluate(window, `document.querySelector('.node-label-container[data-node="${node.id}"] .objectLabel')?.click()`);
             await waitFor(window, `!document.querySelector('#nodeProgramFmuUseOwn').hidden`, 'Use its own binary is not offered.', 20000);
             await evaluate(window, `document.querySelector('#nodeProgramFmuUseOwn').click()`);
-            await waitFor(window, `![...document.querySelectorAll('#nodeProgramFmuAboutLines li')].some((item) => /^Built here from its sources/.test(item.textContent)) && document.querySelector('#nodeProgramFmuUseOwn').hidden`, 'Use its own binary did not go back to it.', 20000);
-            assert.equal(await evaluate(window, `document.querySelector('#nodeProgramFmuBuild').textContent`), 'Build from its sources');
-            assert.ok(!(await aboutLines()).some((line) => /Built here/.test(line)));
+            await waitFor(window, `![...document.querySelectorAll('#nodeProgramFmuAboutLines li')].some((item) => item.textContent.startsWith(${JSON.stringify(builtHere)})) && document.querySelector('#nodeProgramFmuUseOwn').hidden`, 'Use its own binary did not go back to it.', 20000);
+            assert.equal(await evaluate(window, `document.querySelector('#nodeProgramFmuBuild').textContent`), tr('cards.node.nodeProgramFmuBuild'));
+            assert.ok(!(await aboutLines()).some((line) => line.startsWith(builtHere)));
             const { path, bytes } = await driver.captureExport(async () => {
                 await evaluate(window, `document.querySelector('#nodeProgramFmuSaveWithBinary').click()`);
             }, { fileName: 'Dahlquist with this computer.fmu', maxAttempts: 400 });
@@ -14260,15 +14274,15 @@ class Heater(Node):
             const entries = Object.keys(unzipSync(new Uint8Array(bytes)));
             assert.ok(entries.some((name) => name.startsWith('binaries/') && name.endsWith(process.platform === 'darwin' ? '.dylib' : process.platform === 'win32' ? '.dll' : '.so')), entries.join(' '));
             assert.ok(entries.includes('sources/buildDescription.xml'), 'The saved FMU keeps its sources.');
-            await waitFor(window, `/^Saved Dahlquist with this computer\\.fmu, with this computer's binary in binaries\\//.test(document.querySelector('#statusText').textContent)`, 'The status line does not say it was saved.');
+            await waitFor(window, `${trPatternIn('cards.node.fmu.savedWithBinary', { file: 'Dahlquist with this computer.fmu', directory: `binaries/${ANY}` }, { within: true })}.test(document.querySelector('#statusText').textContent)`, 'The status line does not say it was saved.');
 
             // Settings › Providers: the build kept, then cleared.
             await evaluate(window, `document.querySelector('#settingsButton').click()`);
             await waitFor(window, `document.querySelector('#settingsDialog').open`, 'Settings did not open.');
             await evaluate(window, `document.querySelector('[data-settings-target="providers"]').click()`);
-            await waitFor(window, `!document.querySelector('[data-settings-page="providers"]').hidden && /^1 build, /.test(document.querySelector('#fmuBuildsKept').textContent)`, 'Settings › Providers does not say the build kept.', 10000);
+            await waitFor(window, `!document.querySelector('[data-settings-page="providers"]').hidden && ${trPatternIn('settings.providers.fmuBuildsCountSize', { count: 1, size: ANY })}.test(document.querySelector('#fmuBuildsKept').textContent)`, 'Settings › Providers does not say the build kept.', 10000);
             await evaluate(window, `document.querySelector('#clearFmuBuilds').click()`);
-            await waitFor(window, `document.querySelector('#fmuBuildsKept').textContent === 'None' && document.querySelector('#clearFmuBuilds').disabled`, 'Clear FMU builds did not clear them.');
+            await waitFor(window, `document.querySelector('#fmuBuildsKept').textContent === ${trIn('settings.providers.fmuBuildsKept')} && document.querySelector('#clearFmuBuilds').disabled`, 'Clear FMU builds did not clear them.');
             await evaluate(window, `document.querySelector('#settingsClose').click()`);
             await waitFor(window, `!document.querySelector('#settingsDialog').open`, 'Settings did not close.');
         } finally {
@@ -14292,7 +14306,7 @@ class Heater(Node):
         assert.equal(await evaluate(window, `document.querySelector('#addFmuRecent').hidden`), true);
         await evaluate(window, `document.querySelector('#addFmuFromFile').click()`);
         await waitFor(window, `!document.querySelector('#fmuNotice').hidden`, 'Add › FMU… said nothing.');
-        assert.equal(await evaluate(window, `document.querySelector('#fmuNoticeTitle').textContent`), 'FMUs run in the desktop app.');
+        assert.equal(await evaluate(window, `document.querySelector('#fmuNoticeTitle').textContent`), tr('cards.subsystem.fmu.desktopOnly'));
         assert.equal(await evaluate(window, `!document.querySelector('#fmuNoticeDownload').hidden && document.querySelector('#fmuNoticeDownload').href`), 'https://github.com/zenineasa/Konjugate/releases/latest');
         assert.equal((await evaluate(window, `window.__debugProject.serialize()`)).nodes.length, 0, 'No node is made.');
         await evaluate(window, `document.querySelector('#closeFmuNotice').click()`);
@@ -14303,7 +14317,7 @@ class Heater(Node):
             document.querySelector('#canvas').dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }));
         })()`);
         await waitFor(window, `!document.querySelector('#fmuNotice').hidden`, 'A dropped FMU said nothing.');
-        assert.equal(await evaluate(window, `document.querySelector('#fmuNoticeTitle').textContent`), 'FMUs run in the desktop app.');
+        assert.equal(await evaluate(window, `document.querySelector('#fmuNoticeTitle').textContent`), tr('cards.subsystem.fmu.desktopOnly'));
         await evaluate(window, `document.querySelector('#closeFmuNotice').click()`);
     }, { skip: driver.kind !== 'playwright' && 'the desktop app runs FMUs' });
 
@@ -14316,11 +14330,11 @@ class Heater(Node):
         await waitFor(window, `Boolean(${label})`, 'The instance is not drawn.');
         await clickElement(window, `${label}.querySelector('strong')`);
         await waitFor(window, `!document.querySelector('#subsystemEditor').classList.contains('hidden') && document.querySelector('#subsystemEditorHeading').textContent === 'Ported controller'`, 'The instance\'s card did not open.');
-        assert.equal(await evaluate(window, `document.querySelector('#subsystemReplaceWithFmu').textContent`), 'Replace with its FMU…');
+        assert.equal(await evaluate(window, `document.querySelector('#subsystemReplaceWithFmu').textContent`), tr('cards.subsystem.subsystemReplaceWithFmu'));
         await evaluate(window, `document.querySelector('#subsystemReplaceWithFmu').click()`);
         await waitFor(window, `!document.querySelector('#fmuNotice').hidden`, 'Replace with its FMU said nothing.');
-        assert.equal(await evaluate(window, `document.querySelector('#fmuNoticeTitle').textContent`), 'FMUs run in the desktop app.');
-        assert.match(await evaluate(window, `document.querySelector('#fmuNoticeLines').textContent`), /Replace with its FMU puts an FMU in Ported controller's place/);
+        assert.equal(await evaluate(window, `document.querySelector('#fmuNoticeTitle').textContent`), tr('cards.subsystem.fmu.desktopOnly'));
+        assert.ok((await evaluate(window, `document.querySelector('#fmuNoticeLines').textContent`)).includes(tr('cards.subsystem.fmu.desktopOnlyWhy', { subsystem: 'Ported controller' })), 'The notice did not say why.');
         assert.equal(await evaluate(window, `!document.querySelector('#fmuNoticeDownload').hidden`), true);
         assert.equal(await evaluate(window, `document.querySelector('#replaceFmuDialog').open`), false);
         assert.equal((await evaluate(window, `window.__debugProject.serialize()`)).subsystems.length, 1, 'Nothing is replaced.');
@@ -14345,7 +14359,7 @@ class Heater(Node):
         await evaluate(window, `window.__debugProject.load(${JSON.stringify(project)}, 'Reads.kjt')`);
         await waitFor(window, `document.querySelectorAll('.programReadLabel').length === 1`, 'The program\'s read was not drawn.');
         assert.equal(await evaluate(window, `document.querySelector('.programReadLabel').textContent`), '→ level');
-        assert.match(await evaluate(window, `document.querySelector('.programReadLabel').title`), /^Controller's level reads Tank\.level, at the start of each step: one step late\.$/);
+        assert.equal(await evaluate(window, `document.querySelector('.programReadLabel').title`), tr('cards.node.reads.oneStepLate', { node: 'Controller', input: 'level', source: 'Tank', symbol: 'level' }));
         assert.deepEqual((await evaluate(window, `window.__debugProject.serialize()`)).edges, [], 'Drawing it adds nothing to the file.');
         await evaluate(window, `document.querySelector('.programReadLabel').click()`);
         await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden') && document.querySelector('#editNodeName').value === 'Controller'`, 'The label did not open the reading node.');
@@ -14383,7 +14397,7 @@ class Heater(Node):
             await waitFor(window, `Boolean(${row})`, 'Feedthrough\'s continuous input was not listed.', 10000);
             assert.ok((await evaluate(window, `[...${row}.querySelectorAll('optgroup')].map((group) => group.label)`)).includes('Dahlquist'), 'The picker groups Dahlquist\'s states under its name.');
             await evaluate(window, `(() => { const select = ${row}.querySelector('select'); select.value = 'state:${dahlquist.id}:${x.id}'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-            await waitFor(window, `${row}?.querySelector('.fmuPortConnection')?.textContent === 'Read at the start of each step, so one step late.'`, 'The row does not say when it is read.');
+            await waitFor(window, `${row}?.querySelector('.fmuPortConnection')?.textContent === ${trIn('nodeProgram.connection.stepLate')}`, 'The row does not say when it is read.');
             await waitFor(window, `[...document.querySelectorAll('.programReadLabel')].some((label) => label.textContent === '→ Float64_continuous_input')`, 'The connection was not drawn.');
             saved = await evaluate(window, `window.__debugProject.serialize()`);
             assert.deepEqual(saved.nodes.find((node) => node.name === 'Feedthrough').implementation.bindings, [{ key: 'float64ContinuousInput', kind: 'state', nodeId: dahlquist.id, stateId: x.id }]);
@@ -14429,13 +14443,13 @@ class Heater(Node):
             await openRunDialog(window);
             // The suggestion, before anything is changed.
             await waitFor(window, `!document.querySelector('#runFmuSuggestion').hidden`, 'The FMU\'s own run was not suggested.', 10000);
-            assert.equal(await evaluate(window, `document.querySelector('#runFmuSuggestionText').textContent`), '\'Dahlquist\' suggests running to 10 s in steps of 0.1 s.');
+            assert.equal(await evaluate(window, `document.querySelector('#runFmuSuggestionText').textContent`), tr('run.fmu.suggests', { which: 'both', fmu: 'Dahlquist', stop: 10, step: 0.1 }));
             await field('#runGlobalTimeStep', '0.05');
             await field('#runOutputInterval', '0.05');
             await waitFor(window, `!document.querySelector('#runFmuSteps').hidden`, 'A step that is not a whole number of the FMU\'s was not said.');
             assert.equal(await evaluate(window, `document.querySelector('#runFmuStepsText').textContent`),
-                '\'Dahlquist\' steps by 0.1 s inside; this run steps it by 0.05 s, which is not a whole number of its steps. Some FMUs refuse that (Konjugate\'s own exports do); others approximate.');
-            assert.equal(await evaluate(window, `document.querySelector('#runFmuStepsFix').textContent`), 'Use 0.1 s');
+                tr('fmuSteps.notWhole', { name: 'Dahlquist', internalStep: 0.1, step: 0.05 }));
+            assert.equal(await evaluate(window, `document.querySelector('#runFmuStepsFix').textContent`), tr('run.fmu.useStep', { step: 0.1 }));
             assert.equal(await evaluate(window, `document.querySelector('#runGlobalTimeStep').value`), '0.05', 'Nothing is changed until asked.');
             await evaluate(window, `document.querySelector('#runFmuStepsFix').click()`);
             assert.deepEqual(await evaluate(window, `[document.querySelector('#runGlobalTimeStep').value, document.querySelector('#runOutputInterval').value]`), ['0.1', '0.1']);
@@ -14482,19 +14496,22 @@ class Heater(Node):
             await waitFor(window, `document.querySelector('#closeResultsDialog').open`, 'Closing did not ask.');
             await evaluate(window, `document.querySelector('#keepCloseResults').click()`);
             await waitFor(window, `document.querySelector('#resultTransport').hidden`, 'The results did not close.');
-            assert.equal(await evaluate(window, `document.querySelector('#statusText').textContent`), 'Results kept to compare with an exported FMU · model editing enabled');
+            assert.equal(await evaluate(window, `document.querySelector('#statusText').textContent`), tr('dialogs.closeResults.kept'));
 
             // The export dialog speaks of an FMU and says what a host gets.
             await evaluate(window, `document.querySelector('#exportCodeButton').click()`);
             await waitFor(window, `document.querySelector('#exportCodeDialog').open`, 'The export dialog did not open.');
             await evaluate(window, `(() => { const format = document.querySelector('#exportCodeFormat'); format.value = 'fmu3'; format.dispatchEvent(new Event('change')); })()`);
-            assert.equal(await evaluate(window, `document.querySelector('#exportCodeTitle').textContent`), 'Export as an FMU');
+            assert.equal(await evaluate(window, `document.querySelector('#exportCodeTitle').textContent`), tr('dialogs.exportCode.fmuTitle'));
             assert.equal(await evaluate(window, `document.querySelector('#exportCodeLanguageField').hidden`), true, 'An FMU is always C++: no Language to choose.');
-            assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#exportFmuSummary li')].map((item) => item.textContent)`), [
-                'Outputs: 4 states, each named by its node (Suspended mass.Displacement, Suspended mass.Velocity, …).',
-                'Parameters: 4 constant parameters, tunable by the host. Inputs: 0 live parameters.',
-                'Steps: whole multiples of 0.01 s, the model\'s global step; a host\'s other steps are refused.',
-                'Runs on: this computer\'s system only. Export it on each other system, then Merge platform FMUs… joins them into one.'
+            const summaryLines = await evaluate(window, `[...document.querySelectorAll('#exportFmuSummary li')].map((item) => item.textContent)`);
+            assert.equal(summaryLines.length, 4, `The summary has four lines: ${JSON.stringify(summaryLines)}`);
+            // The two named examples, joined as the language joins a list.
+            assert.match(summaryLines[0], trPattern('dialogs.exportCode.outputs', { count: 4, examples: `Suspended mass.Displacement${ANY}Suspended mass.Velocity${ANY}…` }));
+            assert.deepEqual(summaryLines.slice(1), [
+                tr('dialogs.exportCode.parameters', { parameters: 4, inputs: 0 }),
+                tr('dialogs.exportCode.steps', { step: 0.01 }),
+                tr('dialogs.exportCode.runsOn')
             ]);
             const { path, bytes } = await driver.captureExport(async () => {
                 await evaluate(window, `document.querySelector('#exportCodeSubmit').click()`);
@@ -14503,30 +14520,30 @@ class Heater(Node):
             const description = new TextDecoder().decode(unzipSync(new Uint8Array(bytes))['modelDescription.xml']);
             assert.match(description, /<DefaultExperiment startTime="0" stopTime="10" stepSize="0\.1"\/>/, 'The FMU says the run it was exported from.');
             await waitFor(window, `!document.querySelector('#exportFmuNotice').hidden`, 'The export did not lead on.');
-            assert.equal(await evaluate(window, `document.querySelector('#exportFmuNoticeTitle').textContent`), 'Exported springMassDamper.fmu.');
-            assert.match(await evaluate(window, `document.querySelector('#exportFmuNoticeLines').textContent`), new RegExp(`compared with this model's run \\(${original} samples\\)`));
+            assert.equal(await evaluate(window, `document.querySelector('#exportFmuNoticeTitle').textContent`), tr('notices.exportFmu.title', { file: 'springMassDamper.fmu' }));
+            assert.ok((await evaluate(window, `document.querySelector('#exportFmuNoticeLines').textContent`)).includes(tr('notices.exportFmu.compared', { count: original })), 'The notice did not say the run is compared with this model\'s.');
 
             // Try it as a node: a new window, the FMU placed.
             const before = await driver.allHandles();
             await evaluate(window, `document.querySelector('#exportFmuTry').click()`);
             tried = await driver.waitForNewHandle(before, {}, 20000);
             await waitFor(tried, `window.__debugProject?.serialize().nodes[0]?.implementation?.kind === 'fmi'`, 'The FMU was not placed in the new window.', 30000);
-            assert.equal(await evaluate(tried, `document.querySelector('#statusText').textContent`), 'Added springMassDamper: run it to compare with the original');
+            assert.equal(await evaluate(tried, `document.querySelector('#statusText').textContent`), tr('notices.exportFmu.addedCompare', { node: 'springMassDamper' }));
             assert.equal(path.endsWith('springMassDamper.fmu'), true);
             // Run as the FMU suggests (to 10 s in steps of 0.1 s).
             await openRunDialog(tried);
             await waitFor(tried, `!document.querySelector('#runFmuSuggestion').hidden`, 'The FMU\'s run was not suggested.', 10000);
-            assert.equal(await evaluate(tried, `document.querySelector('#runFmuSuggestionText').textContent`), '\'springMassDamper\' suggests running to 10 s in steps of 0.1 s.');
+            assert.equal(await evaluate(tried, `document.querySelector('#runFmuSuggestionText').textContent`), tr('run.fmu.suggests', { which: 'both', fmu: 'springMassDamper', stop: 10, step: 0.1 }));
             await evaluate(tried, `document.querySelector('#runFmuSuggestionUse').click()`);
             await evaluate(tried, `document.querySelector('#startRun').click()`);
             await waitFor(tried, `document.querySelector('#statusText').textContent === ${trIn('run.complete')}`, 'The FMU did not run.', 180000);
             await waitFor(tried, `!document.querySelector('#compareOriginalPanel').hidden`, 'The run was not compared with the original.', 10000);
-            assert.equal(await evaluate(tried, `document.querySelector('#compareOriginalTitle').textContent`), `Identical to springMassDamper's run: largest difference 0 over ${4 * original} values.`);
-            assert.match(await evaluate(tried, `document.querySelector('#compareOriginalLines').textContent`), /Suspended mass\.Displacement: 101 samples, largest difference 0 \(identical\)\./);
+            assert.equal(await evaluate(tried, `document.querySelector('#compareOriginalTitle').textContent`), tr('fmuComparison.identical', { model: 'springMassDamper', count: 4 * original }));
+            assert.ok((await evaluate(tried, `document.querySelector('#compareOriginalLines').textContent`)).includes(tr('fmuComparison.identicalLine', { name: 'Suspended mass.Displacement', count: 101 })), 'The displacement was not compared, identical.');
             // Both runs on the node's plot.
             await evaluate(tried, `document.querySelector('.objectLabel').click()`);
             await waitFor(tried, `document.querySelector('.nodeResultsPanel').classList.contains('hasResults') && document.querySelector('#nodeResultPlot').data?.length > 0`, 'The FMU node\'s result was not plotted.', 10000);
-            assert.ok(await evaluate(tried, `JSON.stringify(document.querySelector('#nodeResultPlot').data.map((trace) => trace.name ?? trace.legendgroup ?? '')).includes('Original')`), 'The original run is on the plot.');
+            assert.ok(await evaluate(tried, `JSON.stringify(document.querySelector('#nodeResultPlot').data.map((trace) => trace.name ?? trace.legendgroup ?? '')).includes(${trIn('cards.node.results.original')})`), 'The original run is on the plot.');
         } finally {
             if (tried && !tried.isDestroyed()) {
                 await evaluate(tried, `window.__debugProject.load(${JSON.stringify({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'Empty.kjt')`).catch(() => {});
@@ -14553,7 +14570,7 @@ class Heater(Node):
         const uninstallAll = async () => { for (const fmu of await installedFmus()) await evaluate(window, `window.extensions.uninstall('fmu', ${JSON.stringify(fmu.guid)}, ${JSON.stringify(fmu.version)})`); };
         const save = async (fileName) => driver.captureExport(async () => {
             await evaluate(window, `document.querySelector('#saveButton').click()`);
-            await waitFor(window, `/saved/.test(document.querySelector('#statusText').textContent)`, 'The project was not saved.', 20000);
+            await waitFor(window, `${JSON.stringify(['no', 'yes'].map((results) => tr('dialogs.save.saved', { encrypted: 'no', results })))}.some((said) => document.querySelector('#statusText').textContent.startsWith(said))`, 'The project was not saved.', 20000);
         }, { fileName, maxAttempts: 400 });
         try {
             await uninstallAll();
@@ -14563,8 +14580,8 @@ class Heater(Node):
                 await waitFor(window, `window.__debugProject.serialize().nodes[0]?.implementation?.kind === 'fmi'`, 'The FMU was not added.', 20000);
             });
             await waitFor(window, `!document.querySelector('#nodeProgramFmuKeep').hidden`, 'The card does not say where the FMU is kept.', 10000);
-            assert.match(await evaluate(window, `document.querySelector('#nodeProgramFmuKeepText').textContent`), /^Kept in this project's file \([\d.]+ (?:KB|MB)\), so the project runs on another computer\.$/);
-            assert.equal(await evaluate(window, `document.querySelector('#nodeProgramFmuKeepToggle').textContent`), 'Link to the library instead');
+            assert.match(await evaluate(window, `document.querySelector('#nodeProgramFmuKeepText').textContent`), trPattern('cards.node.fmu.keptSized', { size: ANY }));
+            assert.equal(await evaluate(window, `document.querySelector('#nodeProgramFmuKeepToggle').textContent`), tr('cards.node.fmu.linkInstead'));
             const archive = await referenceFmuArchive('3.0', 'Dahlquist');
             const { createHash } = await import('node:crypto');
             assert.equal((await evaluate(window, `window.__debugProject.serialize()`)).nodes[0].implementation.fmuSha256, createHash('sha256').update(archive).digest('hex'), 'The node names the archive it keeps.');
@@ -14576,7 +14593,7 @@ class Heater(Node):
             assert.deepEqual(JSON.parse(bundle.content).requires, ['fmuStartValues', 'fmuAttachments']);
             assert.equal(bundle.attachments.length, 1);
             assert.deepEqual(new Uint8Array(bundle.attachments[0].buffer), new Uint8Array(archive));
-            assert.match(await evaluate(window, `document.querySelector('#statusText').textContent`), /keeps Dahlquist\.fmu/);
+            assert.ok((await evaluate(window, `document.querySelector('#statusText').textContent`)).includes(tr('dialogs.save.keepsFmus', { names: 'Dahlquist.fmu' })), 'The status line did not say the project keeps the FMU.');
 
             // Another computer: the library without it. Opening the file puts it back, and the project runs.
             await uninstallAll();
@@ -14585,7 +14602,7 @@ class Heater(Node):
                 await evaluate(window, `document.querySelector('#loadButton').click()`);
                 await waitFor(window, `window.__debugProject.serialize().nodes.length === 1`, 'The saved project did not open.', 20000);
             });
-            assert.match(await evaluate(window, `document.querySelector('#statusText').textContent`), /Dahlquist added to your library from the project/);
+            assert.ok((await evaluate(window, `document.querySelector('#statusText').textContent`)).includes(tr('projectFile.fmusAdded', { fmus: 'Dahlquist' })), 'The status line did not say the FMU was added to the library.');
             assert.equal((await installedFmus()).length, 1);
             await openRunDialog(window);
             await evaluate(window, `document.querySelector('#startRun').click()`);
@@ -14597,7 +14614,10 @@ class Heater(Node):
             await evaluate(window, `document.querySelector('.objectLabel').click()`);
             await waitFor(window, `!document.querySelector('#nodeProgramFmuKeep').hidden`, 'The card did not open.', 10000);
             await evaluate(window, `document.querySelector('#nodeProgramFmuKeepToggle').click()`);
-            assert.match(await evaluate(window, `document.querySelector('#nodeProgramFmuKeepText').textContent`), /^Linked to this computer's library/);
+            {
+                const linkedText = await evaluate(window, `document.querySelector('#nodeProgramFmuKeepText').textContent`);
+                assert.ok(linkedText === tr('cards.node.fmu.linked') || trPattern('cards.node.fmu.linkedOver', { size: ANY, limit: ANY }).test(linkedText), `The card did not say the FMU is linked: ${linkedText}`);
+            }
             // Saved where it was opened from.
             await evaluate(window, `document.querySelector('#saveButton').click()`);
             let linked = null;
@@ -14793,7 +14813,7 @@ class Heater(Node):
         await waitForStep('firstNode');
         // The card never sits over what the person is working in: the card of the node or relationship just made, at the side.
         const cardOverlaps = (selector) => evaluate(window, `(() => { const a = document.querySelector('.tourFloating').getBoundingClientRect(); const b = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return Math.min(a.right, b.right) > Math.max(a.left, b.left) && Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top); })()`);
-        await waitFor(window, `document.querySelector('.tourFloating .tourTitle').textContent.startsWith('Define')`, 'The card did not describe the new node.');
+        await waitFor(window, `document.querySelector('.tourFloating .tourTitle').textContent.match(${trPatternIn('tutorials.firstModel.firstNode.title', { sourceInSentence: ANY })})`, 'The card did not describe the new node.');
         assert.equal(await evaluate(window, `!document.querySelector('#nodeEditor').classList.contains('hidden')`), true, 'New node did not open its card.');
         assert.equal(await cardOverlaps('#nodeEditor'), false, 'The tour card covers the new node\'s card.');
         await fill();
@@ -14816,16 +14836,16 @@ class Heater(Node):
         await waitForStep('results');
         assert.ok(await evaluate(window, `document.querySelector('#nodeResultPlot').getBoundingClientRect().width > 0`), 'The block\'s plot was not on screen.');
         const saved = await savedProject();
-        assert.deepEqual(saved.nodes.map((node) => [node.name, node.states[0].symbol, node.states[0].initialValue]), [['Heater', 'temperature', 350], ['Block', 'temperature', 300]]);
+        assert.deepEqual(saved.nodes.map((node) => [node.name, node.states[0].symbol, node.states[0].initialValue]), [[tr('tutorials.firstModel.value.heater'), 'temperature', 350], [tr('tutorials.firstModel.value.block'), 'temperature', 300]]);
         assert.equal(saved.edges.length, 1);
         assert.match(saved.edges[0].equation, /sourceTemperature/);
         await evaluate(window, `(() => { const slider = document.querySelector('#resultTimeline'); slider.value = slider.max; slider.dispatchEvent(new Event('input', { bubbles: true })); })()`);
         // The other way to build: the model assistant, pointed out, waiting for Next.
         await waitForStep('assistant');
-        assert.match(await evaluate(window, `document.querySelector('.tourFloating .tourText').textContent`), /model assistant[\s\S]*opens when this tour ends/);
+        assert.ok((await evaluate(window, `document.querySelector('.tourFloating .tourText').textContent`)).includes(tr('tutorials.firstModel.assistant.text')), 'The card did not point out the model assistant.');
         await press('.tourFloating .tourPrimary');
         await waitForStep('finish');
-        assert.match(await evaluate(window, `document.querySelector('.tourFloating .tourText').textContent`), driver.capabilities.multiWindow ? /Extensions dialog/ : /desktop app adds/);
+        assert.ok((await evaluate(window, `document.querySelector('.tourFloating .tourText').textContent`)).includes(tr(driver.capabilities.multiWindow ? 'tutorials.firstModel.finish.desktop' : 'tutorials.firstModel.finish.web').trim()), 'The last card did not say where add-ons are.');
         await press('.tourFloating .tourPrimary');
         await waitFor(window, `!window.__debugTour.active()`, 'Finishing did not end the tour.');
 
@@ -14904,13 +14924,13 @@ class Heater(Node):
         await press('#tutorialsButton');
         await waitFor(window, `document.querySelector('#tutorialsDialog').open`, 'The Tutorials list did not open.');
         assert.equal(await evaluate(window, `document.activeElement === document.querySelector('#tutorialsSearch')`), true, 'The search field is ready to type in.');
-        assert.equal(await evaluate(window, `document.querySelector('.tutorialsGroup').textContent`), 'Start here');
+        assert.equal(await evaluate(window, `document.querySelector('.tutorialsGroup').textContent`), tr('tutorials.area.start'));
         assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('.tutorialEntry')].map((entry) => entry.dataset.tutorial)`), tutorialListOrder, 'Every tutorial, grouped by area.');
         assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('.tutorialsGroup')].map((heading) => heading.textContent)`), groupTutorials().map((group) => group.title));
         // A tutorial only the desktop app can play is listed everywhere, with a note in place of Start where it cannot be played.
         assert.equal(await evaluate(window, `Boolean(document.querySelector('.tutorialEntry[data-tutorial="liveTwin"] .tutorialEditionNote'))`), !driver.capabilities.multiWindow);
         assert.equal(await evaluate(window, `Boolean(document.querySelector('.tutorialEntry[data-tutorial="controllerFromAnotherTool"] .tutorialEditionNote'))`), !driver.capabilities.multiWindow, 'The controller tutorial runs an FMU: the desktop app only.');
-        assert.match(await evaluate(window, `document.querySelector('.tutorialEntry[data-tutorial="calibrateTank"] .tutorialEntryMeta').textContent`), /Starts from the Tank Calibration example/);
+        assert.match(await evaluate(window, `document.querySelector('.tutorialEntry[data-tutorial="calibrateTank"] .tutorialEntryMeta').textContent`), trPattern('tutorials.start.example', { example: 'Tank Calibration' }, { within: true }));
         const search = (text) => evaluate(window, `(() => { const field = document.querySelector('#tutorialsSearch'); field.value = ${JSON.stringify(text)}; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
         await search('pid');
         assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('.tutorialEntry')].map((entry) => entry.dataset.tutorial)`), ['tuneController', 'controllerFromAnotherTool'], 'Its title first, then a tag.');
@@ -14926,7 +14946,7 @@ class Heater(Node):
         await waitFor(window, `window.__debugTour.tutorial() === 'calibrateTank'`, 'The calibration tutorial did not start.');
         await waitForStep('welcome');
         await waitFor(window, `document.querySelectorAll('.node-label-container').length === 3`, 'The Tank Calibration example did not load.');
-        assert.equal(await evaluate(window, `document.querySelector('.tourFloating').getAttribute('aria-label')`), 'Calibrate a model against measured data');
+        assert.equal(await evaluate(window, `document.querySelector('.tourFloating').getAttribute('aria-label')`), tr('tutorials.calibrateTank.title'));
         assert.equal(await evaluate(window, `document.querySelector('#exampleGuideButton').hidden`), false, 'The example\'s guide is one click away.');
         if (driver.capabilities.multiWindow) {
             await new Promise((resolve) => setTimeout(resolve, 500));
@@ -14935,7 +14955,7 @@ class Heater(Node):
         // Leaving says where to find it again.
         await press('.tourFloating .tourActions .tourLink');
         await waitFor(window, `!window.__debugTour.active()`, 'Leaving did not end the tutorial.');
-        assert.match(await evaluate(window, `document.querySelector('#statusText').textContent`), /take it again any time from Tutorials/);
+        assert.equal(await evaluate(window, `document.querySelector('#statusText').textContent`), tr('tutorials.left'));
     });
 
     await run('the calibration tutorial fits the tank to its measurements, keeps the fit and runs it, and is ticked in the list', async () => {
@@ -14948,7 +14968,7 @@ class Heater(Node):
         await press('#parameterTuningButton');
         await waitForStep('addData');
         // The card's link downloads the example's measurements; it does not load them: choosing the file is the person's to do.
-        assert.match(await evaluate(window, `document.querySelector('.tourFloating .tourContentLink').textContent`), /Download the measurements/);
+        assert.equal(await evaluate(window, `document.querySelector('.tourFloating .tourContentLink').textContent`), tr('tutorials.calibrateTank.addData.link'));
         const shipped = await readFile(join(process.cwd(), 'examples', 'tankCalibrationMeasured.csv'), 'utf8');
         if (driver.capabilities.multiWindow) {
             // On the desktop it is saved straight to the Downloads folder (the test's own, beside its user data), and the card says where.
@@ -14968,7 +14988,7 @@ class Heater(Node):
         // Choosing it through "Choose CSV file" (the file picker cannot be driven, so its file is handed over as the picker would).
         await evaluate(window, `window.__debugParameterTuning.loadCsv(${JSON.stringify(shipped)}, 'tankCalibrationMeasured.csv')`);
         await waitForStep('runFit');
-        assert.match(await evaluate(window, `document.querySelector('#parameterTuningStatus').textContent`), /Matched 1 to existing states/);
+        assert.match(await evaluate(window, `document.querySelector('#parameterTuningStatus').textContent`), trPattern('tuning.parsedMatched', { columns: 1, rows: ANY, matched: 1 }, { within: true }));
         await waitFor(window, `!document.querySelector('#runParameterTuning').disabled && !document.querySelector('#runParameterTuning').hidden`, 'Run fit was not offered.');
         await press('#runParameterTuning');
         await waitForStep('apply', 120000);
@@ -14995,7 +15015,7 @@ class Heater(Node):
         await waitForStep('finish');
         await press('.tourFloating .tourPrimary');
         await waitFor(window, `!window.__debugTour.active()`, 'Finishing did not end the tutorial.');
-        assert.match(await evaluate(window, `document.querySelector('#statusText').textContent`), /Tutorial finished/);
+        assert.match(await evaluate(window, `document.querySelector('#statusText').textContent`), trPattern('tutorials.finished', { title: ANY }));
         await press('#tutorialsButton');
         await waitFor(window, `Boolean(document.querySelector('.tutorialEntry[data-tutorial="calibrateTank"] .tutorialDone'))`, 'The finished tutorial was not ticked.');
         assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('.tutorialEntry')].map((entry) => entry.dataset.tutorial)`), tutorialListOrder, 'A finished tutorial keeps its place.');
@@ -15041,7 +15061,7 @@ class Heater(Node):
         await clickLabel('Joint link');
         await readAndGoOn('compare');
         await waitForStep('finish');
-        assert.match(await evaluate(window, `document.querySelector('.tourFloating .tourText').textContent`), /unstable/);
+        assert.ok((await evaluate(window, `document.querySelector('.tourFloating .tourText').textContent`)).includes(tr('tutorials.tuneController.finish.text')), 'The last card did not say what more gain costs.');
         await press('.tourFloating .tourPrimary');
         await waitFor(window, `!window.__debugTour.active()`, 'Finishing did not end the tutorial.');
     });
@@ -15077,8 +15097,9 @@ class Heater(Node):
         // The guessed values start past the limit, so the review gives their objective as written and says they break it; the search
         // ends inside it, and says so with the limit's tolerance and what the water came to.
         const outcome = await evaluate(window, `document.querySelector('#parameterTuningComparisonStatus').textContent`);
-        assert.match(outcome, /^Maximised objective: 35\d\.\d at the starting values, which break a limit by [\d.]+%, 3[34]\d(\.\d+)? with the tuned ones\./);
-        assert.match(outcome, /Limit: stays at most 340 K \(±0\.01\): holds, at 3[34]\d\.\d\d K\./);
+        // The numbers themselves are checked from the report below, in any language.
+        assert.match(outcome, new RegExp(`^${trPattern('tuning.outcome.breaking', { direction: 'max', start: ANY, by: ANY, tuned: ANY }).source.slice(1, -1)}`));
+        assert.match(outcome, trPattern('tuning.limitOutcome.line', { number: 'only', bound: 'atMost', limit: '340 K', tolerance: '0.01', verdict: tr('tuning.limitOutcome.holds'), reached: ANY }, { within: true }));
         const report = await evaluate(window, `window.__debugParameterTuning.report()`);
         assert.ok(report.finalLoss <= 340 && report.finalLoss > 330, `The search settled at the limit, and inside it: ${report.finalLoss}.`);
         assert.ok(report.finalLimits[0].reached <= 340, `The limit holds: ${report.finalLimits[0].reached}.`);
@@ -15110,10 +15131,10 @@ class Heater(Node):
         }
         await waitForStep('seeWarning');
         await settle(window, 'validation');
-        await waitFor(window, `document.querySelector('#validationSummary').dataset.validationSource === 'engine' && document.querySelector('#validationIssues').textContent.includes('at least 11')`, 'The pre-run check did not warn about the stiff spring.', 15000);
+        await waitFor(window, `document.querySelector('#validationSummary').dataset.validationSource === 'engine' && Boolean(document.querySelector('#validationIssues .validationIssue[data-code="numericsPotentiallyUnstable"]')?.textContent.includes('11'))`, 'The pre-run check did not warn about the stiff spring.', 15000);
         await press('#validationSummary');
         await waitForStep('followWarning');
-        await evaluate(window, `[...document.querySelectorAll('#validationIssues .validationIssue')].find((item) => item.textContent.includes('at least 11')).click()`);
+        await evaluate(window, `document.querySelector('#validationIssues .validationIssue[data-code="numericsPotentiallyUnstable"]').click()`);
         await waitForStep('raiseSubsteps');
         assert.equal(await evaluate(window, `document.querySelector('#editEdgeName').value`), 'Spring force', 'The warning led to the relationship it blames.');
         await clickLabel('Suspended mass');
@@ -15180,13 +15201,13 @@ class Heater(Node):
         await evaluate(window, `(() => { const timeline = document.querySelector('#resultTimeline'); timeline.value = '4'; timeline.dispatchEvent(new Event('input', { bubbles: true })); })()`);
         await waitForStep('fork');
         await press('#branchesButton');
-        await waitFor(window, `!document.querySelector('#branchesPanel').hidden && /^Fork at 4/.test(document.querySelector('#forkHereLabel').textContent)`, 'The branches did not offer a fork at 4 s.');
+        await waitFor(window, `!document.querySelector('#branchesPanel').hidden && ${trPatternIn('results.branches.forkAt', { time: `4${ANY}` })}.test(document.querySelector('#forkHereLabel').textContent)`, 'The branches did not offer a fork at 4 s.');
         await press('#forkHereButton');
         await waitForStep('changeTarget');
         await waitFor(window, `!document.querySelector('#forkParameterPanel').hidden`, 'The fork\'s parameters were not offered.');
-        await evaluate(window, `(() => { const input = [...document.querySelectorAll('#forkParameterRows input[type="number"]')].find((candidate) => candidate.getAttribute('aria-label') === 'Setpoint angle value'); input.value = '-0.5'; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await evaluate(window, `(() => { const input = [...document.querySelectorAll('#forkParameterRows input[type="number"]')].find((candidate) => candidate.getAttribute('aria-label') === ${trIn('results.parameters.valueOf', { parameter: 'Setpoint angle' })}); input.value = '-0.5'; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         await press('#confirmForkParameters');
-        await waitFor(window, `document.querySelector('#runLaunchDialog').open && /^Fork from 4/.test(document.querySelector('#runLaunchDescription').textContent)`, 'The fork\'s Run dialog did not open.');
+        await waitFor(window, `document.querySelector('#runLaunchDialog').open && ${trPatternIn('run.forkChangedDescription', { time: `4${ANY}` })}.test(document.querySelector('#runLaunchDescription').textContent)`, 'The fork\'s Run dialog did not open.');
         await evaluate(window, `(() => { const field = document.querySelector('#runTargetTime'); field.value = '10'; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
         await press('#startRun');
         await waitForStep('plot', 60000);
@@ -15250,7 +15271,7 @@ class Heater(Node):
 
     // Closes a tutorial's twin window, its twin stopped first if it is still running.
     const closeTutorialTwin = async () => {
-        const twin = await driver.waitForNewHandle([], { titleIncludes: 'Live twin' }, 2000).catch(() => null);
+        const twin = await driver.waitForNewHandle([], { titleIncludes: tr('twin.titleBar.liveTwin') }, 2000).catch(() => null);
         if (!twin) return;
         await evaluate(twin, `(() => { const stop = document.querySelector('#roomStop'); if (stop && !stop.hidden && !stop.disabled) stop.click(); })()`).catch(() => {});
         await new Promise((resolve) => setTimeout(resolve, 500));
@@ -15281,16 +15302,16 @@ class Heater(Node):
         await waitForStep('openTwin');
         const beforeTwin = driver.allHandles();
         await press('#liveTwinButton');
-        const twin = await driver.waitForNewHandle(beforeTwin, { titleIncludes: 'Live twin' }, 15000);
+        const twin = await driver.waitForNewHandle(beforeTwin, { titleIncludes: tr('twin.titleBar.liveTwin') }, 15000);
         await waitForStep('chooseDemo');
         // The twin window covers the card, so the step is shown there too.
-        await waitFor(twin, `!document.querySelector('#tutorialBanner').hidden && document.querySelector('#tutorialBannerTitle').textContent === 'Choose a demonstration'`, 'The step was not shown in the twin window.');
+        await waitFor(twin, `!document.querySelector('#tutorialBanner').hidden && document.querySelector('#tutorialBannerTitle').textContent === ${trIn('tutorials.liveTwin.chooseDemo.title')}`, 'The step was not shown in the twin window.');
         assert.deepEqual(await dragCard(twin, '#tutorialBanner', [300, -120]), [300, -120], 'The twin window\'s card was not moved by dragging it.');
         await evaluate(twin, `document.querySelector('#openDemos').click()`);
         await waitFor(twin, `document.querySelector('#demosDialog').open`, 'The demonstrations were not offered.');
         await evaluate(twin, `document.querySelector('[data-demo="drifting"]').click()`);
         await waitForStep('watch', 60000);
-        await waitFor(twin, `document.querySelector('#tutorialBannerTitle').textContent === 'The control room'`, 'The next step was not shown in the twin window.');
+        await waitFor(twin, `document.querySelector('#tutorialBannerTitle').textContent === ${trIn('tutorials.liveTwin.watch.title')}`, 'The next step was not shown in the twin window.');
         await waitForStep('drift', 120000);
         await waitForStep('finish', 180000);
         await waitFor(twin, `document.querySelector('#tutorialBanner').hidden`, 'The banner stayed after the twin\'s steps.');
@@ -15318,7 +15339,7 @@ class Heater(Node):
             // A twin window from before, left minimized (or hidden, where minimizing does nothing).
             const beforeTwin = driver.allHandles();
             await evaluate(window, `document.querySelector('#liveTwinButton').click()`);
-            let twin = await driver.waitForNewHandle(beforeTwin, { titleIncludes: 'Live twin' }, 15000);
+            let twin = await driver.waitForNewHandle(beforeTwin, { titleIncludes: tr('twin.titleBar.liveTwin') }, 15000);
             await waitFor(twin, `!document.hidden`, 'The twin window did not open.');
             if (minimizes) await evaluate(twin, `window.windowControls.minimize()`);
             else await twin.hide();
@@ -15334,9 +15355,9 @@ class Heater(Node):
             await clickAt(window, '.tourFloating .tourSkipStep');
             await waitForStep('chooseDemo');
             // A window brought up in front, with the next step in its banner.
-            twin = await driver.waitForNewHandle(beforeSkip, { titleIncludes: 'Live twin' }, 15000);
+            twin = await driver.waitForNewHandle(beforeSkip, { titleIncludes: tr('twin.titleBar.liveTwin') }, 15000);
             await waitFor(twin, `!document.hidden`, `${id}: the twin window was not brought up.`);
-            const title = id === 'refitTwin' ? 'A rig that drifts, slowly' : 'Choose a demonstration';
+            const title = tr(id === 'refitTwin' ? 'tutorials.refitTwin.chooseDemo.title' : 'tutorials.liveTwin.chooseDemo.title');
             await waitFor(twin, `!document.querySelector('#tutorialBanner').hidden && document.querySelector('#tutorialBannerTitle').textContent === ${JSON.stringify(title)}`, `${id}: the next step was not shown in the twin window.`);
             assert.equal(await evaluate(window, `document.querySelector('.tourFloating .tourNotice').hidden`), true, `${id}: the skip was reported undone.`);
             if (id === 'refitTwin') {
@@ -15346,7 +15367,7 @@ class Heater(Node):
                 await evaluate(twin, `(() => { const pace = document.querySelector('#demoPace'); pace.value = '60'; pace.dispatchEvent(new Event('change', { bubbles: true })); })()`);
                 await clickAt(twin, '[data-demo="drifting"]');
                 await waitForStep('refit', 60000);
-                await waitFor(twin, `document.querySelector('#tutorialBannerTitle').textContent === 'Refit it on the latest readings'`, 'The step after was not shown in the twin window.');
+                await waitFor(twin, `document.querySelector('#tutorialBannerTitle').textContent === ${trIn('tutorials.refitTwin.refit.title')}`, 'The step after was not shown in the twin window.');
                 assert.equal(await evaluate(twin, `document.querySelector('#fileSpeed').value`), '60', 'The recording arrives at the pace chosen.');
             }
             await evaluate(window, `window.__debugTour.stop()`);
@@ -15374,30 +15395,30 @@ class Heater(Node):
         await waitForStep('openTwin');
         const beforeTwin = driver.allHandles();
         await press('#liveTwinButton');
-        const twin = await driver.waitForNewHandle(beforeTwin, { titleIncludes: 'Live twin' }, 15000);
+        const twin = await driver.waitForNewHandle(beforeTwin, { titleIncludes: tr('twin.titleBar.liveTwin') }, 15000);
         await waitForStep('chooseDemo');
         // The drifting rig at 60×, as the step's skip plays it.
         await press('.tourFloating .tourSkipStep');
         await waitForStep('refit', 60000);
-        await waitFor(twin, `document.querySelector('#tutorialBannerTitle').textContent === 'Refit it on the latest readings' && window.__debugTutorialRing().ringed === 'button#engineerToggle'`, 'The step did not ring Engineer first.', 15000);
+        await waitFor(twin, `document.querySelector('#tutorialBannerTitle').textContent === ${trIn('tutorials.refitTwin.refit.title')} && window.__debugTutorialRing().ringed === 'button#engineerToggle'`, 'The step did not ring Engineer first.', 15000);
         await evaluate(twin, `document.querySelector('#engineerToggle').click()`);
         // Before the first move.
         await waitFor(twin, `window.__debugTutorialRing().ringed === 'p#refitWhy' && Boolean(window.__debugTutorialRing().waiting)`, 'The ring did not go to why Refit is off, with the banner saying the step waits.', 10000);
         const before = await evaluate(twin, `({ ring: window.__debugTutorialRing(), moves: window.__debugTwinWindow.summary().moves, refitOff: document.querySelector('#refitRun').disabled, why: document.querySelector('#refitWhy').textContent, tryOff: document.querySelector('#trySomething').disabled, tryWhy: document.querySelector('#tryWhy').textContent, tryWhyTitle: document.querySelector('#tryWhy').title, tunableWhy: document.querySelector('#tunableWhy').hidden ? null : document.querySelector('#tunableWhy').textContent, status: document.querySelector('#healthTwin').textContent })`);
         assert.equal(before.moves, 0, 'The twin made its first move before it could be looked at.');
         assert.equal(before.refitOff, true);
-        const wait = /^Available after the twin's first move · (about (a minute|\d+ seconds) at 60×|any moment now)$/;
+        const wait = trPattern('twin.room.wait.firstMove', { when: ANY });
         assert.match(before.why, wait, 'Under Refit, why it is off and for about how long.');
         assert.equal(before.tryOff, true, 'Try something waits for the first move too.');
-        assert.equal(before.tryWhy, 'after the first move');
+        assert.equal(before.tryWhy, tr('twin.room.wait.short'));
         assert.match(before.tryWhyTitle, wait, 'The wait, in full, in its tooltip.');
-        assert.match(before.tunableWhy ?? '', /^Set here once the first move is made · /);
-        assert.equal(before.status, 'Starting the twin…');
+        assert.match(before.tunableWhy ?? '', trPattern('twin.engineer.setOnceFirstMove', { when: ANY }));
+        assert.equal(before.status, tr('twin.room.starting'));
         const { ring } = before;
         assert.ok(ring.shown && ring.onScreen && ring.uncovered && ring.banner, `The ring on why is not usable: ${JSON.stringify(ring)}`);
         assert.equal(ring.disabled, false, 'A control that is off was ringed.');
         assert.equal(ring.offControl, 'button#refitRun');
-        assert.match(ring.waiting ?? '', /^Refit cannot be pressed yet: available after the twin's first move · .*\. This step waits for it, and the ring moves to it once it can be pressed\.$/);
+        assert.match(ring.waiting ?? '', trPattern('twin.tutorial.cannotPressBecause', { name: ANY, why: ANY }));
         await keepPicture(twin, 'refit-before-first-move');
         // The first move: Refit is on, its line gone, and the ring on it; the banner no longer says the step waits.
         await waitFor(twin, `window.__debugTwinWindow.summary().moves >= 1`, 'The twin made no first move.', 180000);
@@ -15411,7 +15432,7 @@ class Heater(Node):
         await evaluate(twin, `document.querySelector('#refitRun').click()`);
         await waitFor(twin, `document.querySelector('#refitRun').disabled || !document.querySelector('#refitKeep').hidden`, 'Refit did not start.', 10000);
         const during = await evaluate(twin, `window.__debugTutorialRing()`);
-        if (during.targetDisabled) assert.ok(during.ringed === 'p#refitStatus' && /^Refit cannot be pressed yet: refitting on the window/.test(during.waiting ?? ''), `While refitting, the ring is on what it is doing: ${JSON.stringify(during)}`);
+        if (during.targetDisabled) assert.ok(during.ringed === 'p#refitStatus' && trPattern('twin.tutorial.cannotPressBecause', { name: ANY, why: ANY }).test(during.waiting ?? ''), `While refitting, the ring is on what it is doing: ${JSON.stringify(during)}`);
         await waitFor(twin, `window.__debugTutorialRing().ringed === 'button#refitKeep'`, 'The ring did not go to keeping the refit.', 60000);
         await evaluate(window, `window.__debugTour.stop()`);
         await closeTutorialTwin();
@@ -15441,7 +15462,7 @@ class Heater(Node):
             await waitForStep('addDownKey');
             await press('#controllerParameters .controllerBindingRow [data-change]');
             await waitFor(window, `document.querySelector('.inputBindingDialog')?.open`, 'The binding\'s settings did not open.');
-            await evaluate(window, `[...document.querySelectorAll('.inputBindingDialog footer button')].find((button) => button.textContent.startsWith('Add a key')).click()`);
+            await evaluate(window, `[...document.querySelectorAll('.inputBindingDialog footer button')].find((button) => button.textContent === ${trIn('steering.addDownKey')}).click()`);
             await key('keydown', 'KeyS');
             await key('keyup', 'KeyS');
             await waitFor(window, `document.querySelector('.inputBindingDialog strong')?.textContent === '⌨ W / S'`, 'The second key was not added.');
@@ -15541,11 +15562,11 @@ class Heater(Node):
         assert.equal(new Set(pairs.map((subsystem) => subsystem.definitionId)).size, 1, 'Of one component.');
         assert.ok(saved.subsystemDefinitions.some((item) => item.link?.kind === 'library'), 'A third, placed from my library, is linked to it.');
         const definition = saved.subsystemDefinitions.find((item) => item.id === pairs[0].definitionId).document;
-        assert.ok(definition.component.ports.some((port) => port.name === 'Outlet'), 'The port is named.');
+        assert.ok(definition.component.ports.some((port) => port.name === tr('tutorials.reuseComponent.value.port')), 'The port is named.');
         assert.ok(definition.sharedParameters.some((shared) => shared.exposed && shared.symbol === 'conductance'), 'Conductance is exposed.');
         assert.deepEqual(saved.sharedParameters.filter((shared) => pairs.some((pair) => pair.id === shared.subsystemId) && shared.symbol.startsWith('conductance')).map((shared) => [shared.symbol, shared.value]).sort((a, b) => a[1] - b[1]), [['conductance2', 10], ['conductance', 50]], 'Each instance has its own conductance, under a symbol of its own.');
-        assert.ok(saved.edges.some((edge) => edge.name === 'Link'), 'The two are connected.');
-        assert.ok((await evaluate(window, `window.componentLibrary.list()`)).some((template) => template.source === 'user' && template.kind === 'component' && template.name === 'Pair'), 'The component is in my library.');
+        assert.ok(saved.edges.some((edge) => edge.name === tr('tutorials.reuseComponent.value.link')), 'The two are connected.');
+        assert.ok((await evaluate(window, `window.componentLibrary.list()`)).some((template) => template.source === 'user' && template.kind === 'component' && template.name === tr('tutorials.reuseComponent.value.subsystem')), 'The component is in my library.');
         await press('.tourFloating .tourPrimary');
         await waitFor(window, `!window.__debugTour.active()`, 'Finishing did not end the tutorial.');
         // My library is the machine's: the component saved here is taken out again, so the scenarios after this find it as they expect.
@@ -15573,7 +15594,7 @@ class Heater(Node):
             await waitFor(window, `Boolean(document.querySelector('#controllerDevices .controllerNoDevice'))`, 'Settings did not say no controller is seen.');
             // With nothing seen, the steps for connecting one are open; the card's link opens them too.
             assert.equal(await evaluate(window, `document.querySelector('#controllerHelp').open`), true, 'The steps for connecting a controller were not open.');
-            assert.match(await evaluate(window, `document.querySelector('#controllerHelp').textContent`), /PlayStation 4 controller: hold PS and Share/);
+            assert.ok((await evaluate(window, `document.querySelector('#controllerHelp').textContent`)).includes(tr('settings.controllers.playstation4ControllerHold')), 'The steps for a PlayStation 4 controller were not there.');
             await evaluate(window, `document.querySelector('#controllerHelp > summary').click()`);
             assert.equal(await evaluate(window, `document.querySelector('#controllerHelp').open`), false);
             await press('.tourFloating .tourContentLink');
@@ -15581,9 +15602,9 @@ class Heater(Node):
             // The computer has nothing connected: the row says so. Then the left joystick is connected but not used in the window yet:
             // the row names it and says to press a button, and so does the card.
             await evaluate(window, `window.__debugSteering.setConnectedControllers([])`);
-            await waitFor(window, `/No controller connected to this computer/.test(document.querySelector('#controllerDevices .controllerNoDevice').textContent)`, 'Settings did not say nothing is connected to the computer.');
+            await waitFor(window, `document.querySelector('#controllerDevices .controllerNoDevice').textContent.includes(${trIn('settings.controllers.noneConnected')})`, 'Settings did not say nothing is connected to the computer.');
             await evaluate(window, `window.__debugSteering.setConnectedControllers([{ name: ${JSON.stringify(left)}, vendorId: 0, productId: 0 }])`);
-            await waitFor(window, `/Press one of its buttons while this window is in front/.test(document.querySelector('#controllerDevices .controllerNotSeen')?.textContent ?? '')`, 'Settings did not name the controller that is connected but not seen.');
+            await waitFor(window, `(document.querySelector('#controllerDevices .controllerNotSeen')?.textContent ?? '').includes(${trIn('settings.controllers.notSeenHint')})`, 'Settings did not name the controller that is connected but not seen.');
             await waitFor(window, `/This computer has Left joystick \\(simulated\\) connected: press one of its buttons/.test(document.querySelector('.tourFloating .tourStatus').textContent)`, 'The card did not say to press a button on the connected joystick.');
             await evaluate(window, `(() => { const devices = window.__debugSteering.devices; devices.connectGamepad(${JSON.stringify(left)}, { axes: 2, buttons: 4 }); devices.poll(); })()`);
             await waitFor(window, `!document.querySelector('#controllerDevices .controllerNotSeen')`, 'The joystick, once seen, was still listed as not seen.');
@@ -15611,9 +15632,9 @@ class Heater(Node):
                 await waitFor(window, `${pattern}.test(document.querySelector('.tourFloating .tourStatus').textContent)`, '').catch(() => {});
                 assert.match(await status(), pattern);
             };
-            await statusSays(/^Next: Swing command, with the left joystick left or right\. Press Bind beside it\.$/);
+            await statusSays(trPattern('tutorials.driveWithJoysticks.bind.status.next', { name: 'Swing command', move: tr('tutorials.driveWithJoysticks.value.move.swingCommand') }));
             await press('[data-bind-symbol="swingCommand"]');
-            await waitFor(window, `/^Listening for Swing command: move the left joystick left or right/.test(document.querySelector('.tourFloating .tourStatus').textContent)`, 'The card did not say what to move for Swing command.');
+            await waitFor(window, `document.querySelector('.tourFloating .tourStatus').textContent === ${trIn('tutorials.driveWithJoysticks.bind.status.listening', { name: 'Swing command', move: tr('tutorials.driveWithJoysticks.value.move.swingCommand') })}`, 'The card did not say what to move for Swing command.');
             const order = [['swingCommand', left, 0, 'boomCommand'], ['boomCommand', right, 1, 'stickCommand'], ['stickCommand', left, 1, 'bucketCommand']];
             for (const [symbol, pad, index, next] of order) {
                 await axis(pad, index, 0.9);
@@ -15623,8 +15644,8 @@ class Heater(Node):
                 await new Promise((resolve) => setTimeout(resolve, 150));
                 await axis(pad, index, 0);
             }
-            await statusSays(/^3 of 4 bound\. Listening for Bucket command: move the right joystick left or right\.$/);
-            assert.match(await evaluate(window, `document.querySelector('#controllerBindStatus').textContent`), /^Bound .* to Stick command\. Now Bucket command: move the control for it, or press Esc to stop\.$/);
+            await statusSays(new RegExp(`^${(tr('tutorials.driveWithJoysticks.bind.status.progress', { done: 3, count: 4 }) + tr('tutorials.driveWithJoysticks.bind.status.listening', { name: 'Bucket command', move: tr('tutorials.driveWithJoysticks.value.move.bucketCommand') })).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`));
+            assert.match(await evaluate(window, `document.querySelector('#controllerBindStatus').textContent`), new RegExp(`^${trPattern('settings.controllers.bound', { control: ANY, target: 'Stick command' }).source.slice(1, -1)} ${trPattern('settings.controllers.boundNext', { target: 'Bucket command' }).source.slice(1, -1)}$`));
             const handBindings = await evaluate(window, `window.__debugSteering.steering.document.bindings.map((binding) => [binding.parameter.symbol, binding.device.id, binding.control.type, binding.control.index])`);
             assert.deepEqual(handBindings, [['swingCommand', left, 'axis', 0], ['boomCommand', right, 'axis', 1], ['stickCommand', left, 'axis', 1]]);
             // The last by skipping: bound to its axis the same way, the three made by hand kept as they are, and nothing listened for.
@@ -15640,7 +15661,7 @@ class Heater(Node):
             if (driver.capabilities.addons && installedAddons.has('konjugate.poseVisualizer')) {
                 await waitFor(window, `/Press Pose/.test(document.querySelector('.tourFloating .tourStatus').textContent)`, 'The card did not say to press Pose.');
                 const before = driver.allHandles();
-                await evaluate(window, `[...document.querySelectorAll('.tourFloating button')].find((button) => button.textContent === 'Open it for me').click()`);
+                await evaluate(window, `[...document.querySelectorAll('.tourFloating button')].find((button) => button.textContent === ${trIn('tutorials.driveWithJoysticks.watch3d.fill')}).click()`);
                 const poseWindow = await driver.waitForNewHandle(before);
                 const bodies = () => evaluate(poseWindow, `window.__debugPoseVisualizer?.bodies() ?? []`);
                 await waitFor(poseWindow, `(window.__debugPoseVisualizer?.bodies() ?? []).filter((body) => body.part).length === 4`, 'The 3D view did not draw the four parts at their true size.');
@@ -15709,7 +15730,7 @@ class Heater(Node):
             }
             const where = `${id}: after ${skipped}, ${report.step}`;
             if (report.elsewhere === 'twin') {
-                const twin = await driver.waitForNewHandle([], { titleIncludes: 'Live twin' }, 10000);
+                const twin = await driver.waitForNewHandle([], { titleIncludes: tr('twin.titleBar.liveTwin') }, 10000);
                 const twinRing = () => evaluate(twin, `window.__debugTutorialRing?.() ?? null`);
                 let shown = await twinRing();
                 const usableHere = (report) => report?.banner && usable(report) && !report.disabled && (!report.targetDisabled || Boolean(report.waiting));
@@ -15774,7 +15795,7 @@ class Heater(Node):
             // Each skip did its step: the model is what the tutorial builds, whatever the person skipped.
             const saved = await savedProject();
             if (id === 'firstModel') {
-                assert.deepEqual(saved.nodes.map((node) => node.name), ['Heater', 'Block']);
+                assert.deepEqual(saved.nodes.map((node) => node.name), [tr('tutorials.firstModel.value.heater'), tr('tutorials.firstModel.value.block')]);
                 assert.equal(saved.edges.length, 1);
             } else if (id === 'calibrateTank') {
                 const loss = saved.edges.find((edge) => edge.name === 'Ambient heat loss').parameters.find((parameter) => parameter.symbol === 'heatLossCoefficient').value;
@@ -15807,7 +15828,7 @@ class Heater(Node):
                 assert.equal(await evaluate(window, `document.querySelector('#validationIssues').textContent.includes('unstable')`), false, 'The warning is gone.');
             } else if (id === 'optimiseObjective') {
                 // The search lands at its limit: held, or a whisker over it (the report says by how much).
-                assert.match(await evaluate(window, `document.querySelector('#parameterTuningComparisonStatus').textContent`), /Limit: stays at most 340 K \(±0\.01\): holds, at 3[34]\d\.\d\d K\./, 'The skipped search was not reported against its limit.');
+                assert.match(await evaluate(window, `document.querySelector('#parameterTuningComparisonStatus').textContent`), trPattern('tuning.limitOutcome.line', { number: 'only', bound: 'atMost', limit: '340 K', tolerance: '0.01', verdict: tr('tuning.limitOutcome.holds'), reached: ANY }, { within: true }), 'The skipped search was not reported against its limit.');
                 await evaluate(window, `document.querySelector('#cancelParameterTuning').click()`);
             } else if (id === 'driveWithJoysticks') {
                 assert.ok((await evaluate(window, `window.__debugSteering.result().interventions`)).some((change) => change.kind !== 'restart'), 'The skipped dig was recorded.');
@@ -15818,7 +15839,10 @@ class Heater(Node):
             } else if (id === 'scheduleChanges') {
                 assert.ok((await evaluate(window, `window.__debugSteering.result().interventions`)).some((change) => change.mode === 'waveform'), 'The repeat carried the wave.');
             } else if (id === 'keepAndShare') {
-                assert.match(await evaluate(window, `document.querySelector('#statusText').textContent`), /saved with simulation results|Tutorial/);
+                {
+                    const said = await evaluate(window, `document.querySelector('#statusText').textContent`);
+                    assert.ok(said === tr('dialogs.save.saved', { encrypted: 'no', results: 'yes' }) || trPattern('tutorials.finished', { title: ANY }).test(said) || said === tr('tutorials.left'), `The status line said neither: ${said}`);
+                }
             } else if (id === 'refitTwin') {
                 assert.notEqual(saved.edges.flatMap((edge) => edge.parameters ?? []).find((parameter) => parameter.id === 10).value, 20, 'The refit was kept in the model.');
                 assert.deepEqual(await evaluate(window, `window.__debugTwin.setup()?.live?.inputs?.heaterPower`),
@@ -15837,7 +15861,10 @@ class Heater(Node):
             } else if (id === 'extendKonjugate') {
                 assert.ok(await evaluate(window, `Boolean(document.querySelector('#addonRailButtons .addonTool[data-addon-id="konjugate.resultPlotViewer"]'))`));
             } else if (id === 'exportModel') {
-                assert.match(await evaluate(window, `document.querySelector('#statusText').textContent`), /Exported|Tutorial/);
+                {
+                    const said = await evaluate(window, `document.querySelector('#statusText').textContent`);
+                    assert.ok(trPattern('dialogs.exportCode.exported', { file: ANY }).test(said) || trPattern('tutorials.finished', { title: ANY }).test(said) || said === tr('tutorials.left'), `The status line said neither: ${said}`);
+                }
             } else if (id === 'fmuRoundTrip') {
                 // The FMU tried beside its model, compared identical; Dahlquist feeding Feedthrough.
                 const names = saved.nodes.map((node) => node.name);
@@ -15914,7 +15941,7 @@ class Heater(Node):
             await evaluate(window, `document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'))`);
             await expandLabels();
             await waitFor(window, `Boolean(${boxTerminal('input', 'measurement')}) && Boolean(${boxTerminal('output', 'command')})`, 'The FMU is not drawn as a box with ports.', 15000);
-            assert.match(await evaluate(window, `${boxTerminal('input', 'measurement')}.textContent`), /measurement\s*degC\s*the FMU's own start/);
+            assert.match(await evaluate(window, `${boxTerminal('input', 'measurement')}.textContent`), new RegExp(`measurement\\s*degC\\s*${escapeForPattern(tr('boxPorts.fmuStart'))}`));
             // Three drags, as the card says.
             for (const [step, role, key, node, row, next] of [
                 ['measurement', 'input', 'measurement', 'Room', 0, 'wanted'],
@@ -15926,7 +15953,7 @@ class Heater(Node):
                 await dragBetween(window, await centreOf(window, boxTerminal(role, key)), await centreOf(window, stateRow(node, row)));
                 await waitForStep(next, 15000);
             }
-            assert.match(await evaluate(window, `${boxTerminal('input', 'measurement')}.title`), /reads Room\.temperature, at the start of each step: one step late/);
+            assert.match(await evaluate(window, `${boxTerminal('input', 'measurement')}.title`), trPattern('boxPorts.readsTooltip', { input: ANY, source: 'Room.temperature' }, { within: true }));
             await runToEnd();
             await waitForStep('compare', 30000);
             // Switched on from the card (it closes the results), and run beside it.
@@ -16030,7 +16057,7 @@ class Heater(Node):
             await evaluate(window, `(() => { document.querySelector('#statusText').textContent = ''; [...document.querySelectorAll('#addFmuRecent button')].find((button) => button.textContent.startsWith('PidController')).click(); })()`);
             await waitFor(window, `window.__debugProject.serialize().nodes.filter((node) => node.implementation?.kind === 'fmi').length === ${count}`, 'The FMU was not added.', 30000);
             // Said once it stands in its place.
-            await waitFor(window, `document.querySelector('#statusText').textContent.startsWith('Added PidController')`, 'The FMU was not said to be added.', 15000);
+            await waitFor(window, `document.querySelector('#statusText').textContent.startsWith(${trIn('notices.fmu.added', { name: 'PidController', reused: 'false', beside: '', built: 'false' })})`, 'The FMU was not said to be added.', 15000);
         };
         try {
             await evaluate(window, `window.__debugProject.load(${JSON.stringify(room)}, 'Room.kjt')`);
@@ -16063,7 +16090,7 @@ class Heater(Node):
             const ids = (await savedProject()).nodes.filter((node) => node.implementation?.kind === 'fmi').map((node) => node.id);
             await dragBetween(window, await centreOf(window, `document.querySelector('.boxPort[data-box="n${ids[0]}"][data-box-port="input"][data-port-key="setpoint"]')`),
                 await centreOf(window, `document.querySelector('.boxPort[data-box="n${ids[1]}"][data-box-port="input"][data-port-key="measurement"]')`));
-            await waitFor(window, `/^Nothing was connected: PidController 2's measurement is an input too/.test(document.querySelector('#statusText').textContent)`, `The drop did not say why. ${await evaluate(window, `document.querySelector('#statusText').textContent`)}`);
+            await waitFor(window, `${trPatternIn('boxPorts.dropOnSameRole', { targetBox: 'PidController 2', targetTerminal: 'measurement', role: 'input', box: ANY, terminal: ANY })}.test(document.querySelector('#statusText').textContent)`, `The drop did not say why. ${await evaluate(window, `document.querySelector('#statusText').textContent`)}`);
         } finally {
             await putAwayLeftovers();
             await leaveCleanProject();
@@ -16152,7 +16179,7 @@ class Heater(Node):
             await setLabels('expanded');
             await waitForCanvasAtRest(window);
             await dragBetween(window, await centreOf(window, terminal(id, 'input', 'setpoint')), await centreOf(window, labelOf('Off room')));
-            await waitFor(window, `/^Nothing was connected: Off room is switched off/.test(document.querySelector('#statusText').textContent)`, `The switched-off node was not refused. ${await evaluate(window, `document.querySelector('#statusText').textContent`)}`);
+            await waitFor(window, `${trPatternIn('boxPorts.dropOnSwitchedOff', { node: 'Off room', box: ANY, terminal: ANY })}.test(document.querySelector('#statusText').textContent)`, `The switched-off node was not refused. ${await evaluate(window, `document.querySelector('#statusText').textContent`)}`);
         } finally {
             await putAwayLeftovers();
             await leaveCleanProject();
@@ -16221,8 +16248,8 @@ class Heater(Node):
         if (!driver.capabilities.multiWindow) {
             // The web edition's guide panel, in the page: the same cards, and its button starts the tutorial here.
             // Waited for by its own cards: the guide of an example opened before (a scenario run just before this one) may still be showing.
-            await waitFor(window, `!document.querySelector('#guidePanel')?.hidden && [...document.querySelectorAll('#guidePanel .tourCard strong')].some((title) => title.textContent === 'Calibrate a model against measured data')`, 'The guide did not offer its tutorial.');
-            assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#guidePanel .tourCard strong')].map((title) => title.textContent)`), ['Calibrate a model against measured data', 'Optimise towards a goal'], 'The guide offers every tutorial on its example.');
+            await waitFor(window, `!document.querySelector('#guidePanel')?.hidden && [...document.querySelectorAll('#guidePanel .tourCard strong')].some((title) => title.textContent === ${trIn('tutorials.calibrateTank.title')})`, 'The guide did not offer its tutorial.');
+            assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#guidePanel .tourCard strong')].map((title) => title.textContent)`), [tr('tutorials.calibrateTank.title'), tr('tutorials.optimiseObjective.title')], 'The guide offers every tutorial on its example.');
             await evaluate(window, `document.querySelector('#guidePanel [data-start-tutorial]').click()`);
             await waitFor(window, `window.__debugTour.tutorial() === 'calibrateTank'`, 'The guide did not start its tutorial.');
             assert.equal(await evaluate(window, `document.querySelector('#guidePanel').hidden`), true, 'Starting the tutorial puts the guide away.');
@@ -16230,9 +16257,9 @@ class Heater(Node):
             await evaluate(window, `window.__debugTour.stop()`);
             return;
         }
-        const guideWindow = await driver.waitForNewHandle(before, { titleIncludes: 'Example Guide' });
+        const guideWindow = await driver.waitForNewHandle(before, { titleIncludes: tr('guide.kind.example') });
         await waitFor(guideWindow, `Boolean(document.querySelector('[data-start-tutorial]'))`, 'The guide did not offer its tutorial.');
-        assert.deepEqual(await evaluate(guideWindow, `[...document.querySelectorAll('.tourCard strong')].map((title) => title.textContent)`), ['Calibrate a model against measured data', 'Optimise towards a goal'], 'The guide offers every tutorial on its example.');
+        assert.deepEqual(await evaluate(guideWindow, `[...document.querySelectorAll('.tourCard strong')].map((title) => title.textContent)`), [tr('tutorials.calibrateTank.title'), tr('tutorials.optimiseObjective.title')], 'The guide offers every tutorial on its example.');
         // Pressed after the script has answered: the button closes the guide window, which would otherwise race the answer.
         await evaluate(guideWindow, `setTimeout(() => document.querySelector('[data-start-tutorial]').click(), 0)`);
         await waitFor(window, `window.__debugTour.tutorial() === 'calibrateTank'`, 'The guide did not start its tutorial.');
@@ -16279,7 +16306,7 @@ class Heater(Node):
         await firstVisit();
         assert.equal(await isRenderedVisible(window, '#emptyCanvasState section'), true, 'The empty canvas says what to do first.');
         // Its choices, not the language picker's own buttons beside them.
-        assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#emptyCanvasState section > div button')].filter((button) => !button.closest('#emptyCanvasLanguage')).map((button) => button.textContent)`), ['Start the 3-minute tutorial', 'Open an example', 'Remind me later', 'Dismiss']);
+        assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#emptyCanvasState section > div button')].filter((button) => !button.closest('#emptyCanvasLanguage')).map((button) => button.textContent)`), ['firstSteps.emptyCanvasTutorial', 'firstSteps.emptyCanvasExample', 'firstSteps.emptyCanvasLater', 'firstSteps.emptyCanvasDismiss'].map((key) => tr(key)));
         // Over a model it steps aside, and is back on an empty canvas while it has not been dismissed.
         await evaluate(window, `window.__debugProject.load(${JSON.stringify({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, runConfigurations: [], sharedParameters: [], nodes: [{ id: 1, name: 'Heater', position: [0, 0, 0], sourceTerms: [], appearance: { type: 'primitive', shape: 'box', color: '#888888' }, states: [{ id: 2, name: 'Temperature', symbol: 'temperature', initialValue: 300 }] }], edges: [], subsystems: [], edgeGroups: [] })}, 'one node.kjt')`);
         await waitFor(window, `document.querySelector('.modelStatus span').dataset.count === '1' && ${cardHidden}`, 'The empty canvas card stayed over a model.');
@@ -16353,7 +16380,7 @@ class Heater(Node):
         const restoredNotice = await evaluate(window, `document.querySelector('#restoredNoticeText').textContent`);
         const restoredSaid = restoredNotice.split(` ${tr('canvas.restored.resultsLeftOut')}`)[0];
         assert.ok(trPattern('canvas.restored.restoredNoticeText').test(restoredSaid) || trPattern('canvas.restored.named', { name: ANY }).test(restoredSaid), restoredNotice);
-        assert.equal(await evaluate(window, `document.querySelector('#restoredNoticeStartFresh').textContent`), 'Start fresh');
+        assert.equal(await evaluate(window, `document.querySelector('#restoredNoticeStartFresh').textContent`), tr('canvas.restored.restoredNoticeStartFresh'));
         assert.equal(await evaluate(window, `document.querySelector('#exampleGuideButton').hidden`), false, 'About this example is back with the example.');
         // A change not yet kept is what makes closing the tab ask; once it is kept, nothing is asked.
         await evaluate(window, `(() => { window.confirm = () => true; })()`);

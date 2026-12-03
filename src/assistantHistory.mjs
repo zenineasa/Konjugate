@@ -12,7 +12,7 @@ import { mkdir, readdir, readFile, rm, stat, unlink, writeFile } from 'node:fs/p
 import { join } from 'node:path';
 import { gunzipSync, gzipSync, strFromU8, strToU8 } from 'fflate';
 import { addUsage, usage } from './assistantUsage.mjs';
-import { englishText, messagePart } from './i18n.mjs';
+import { englishText, messagePart, t } from './i18n.mjs';
 import { renameRetrying } from './renameRetrying.mjs';
 
 export const assistantHistoryVersion = 1;
@@ -178,13 +178,13 @@ export function createAssistantHistory({ directory, uuidFactory = randomUUID, no
             return { conversationId: conversation.id, conversationTitle: conversation.title, turnId: turn.id, createdAt: turn.createdAt, reply: turn.reply, outcome: turn.outcome };
         },
         // A new conversation; `forkedFrom` ({ conversationId, turnId, title }) when it is a fork, which create alone does not copy.
-        async create({ title = 'New conversation', forkedFrom = null } = {}) {
+        async create({ title = t('assistant.history.untitled'), forkedFrom = null } = {}) {
             await mkdir(directory, { recursive: true, mode: 0o700 });
             const id = uuidFactory();
             await mkdir(join(folderOf(id), snapshotsFolder), { recursive: true, mode: 0o700 });
             const time = now();
             const conversation = {
-                version: assistantHistoryVersion, id, title: text(title, 200).trim() || 'New conversation', createdAt: time, updatedAt: time,
+                version: assistantHistoryVersion, id, title: text(title, 200).trim() || t('assistant.history.untitled'), createdAt: time, updatedAt: time,
                 forkedFrom: forkedFrom && idPattern.test(forkedFrom.conversationId ?? '') ? { conversationId: forkedFrom.conversationId, turnId: text(forkedFrom.turnId, 100), title: text(forkedFrom.title, 200) } : null,
                 turns: []
             };
@@ -254,7 +254,7 @@ export function createAssistantHistory({ directory, uuidFactory = randomUUID, no
             if (index < 0) throw new AssistantHistoryError(messagePart('assistant.history.turnNotFound'), 'turnNotFound');
             const copied = structuredClone(source.turns.slice(0, including ? index + 1 : index));
             const fork = await history.create({
-                title: title || `${source.title} (fork)`,
+                title: title || t('assistant.history.forkTitle', { conversation: source.title }),
                 forkedFrom: { conversationId: source.id, turnId, title: source.title }
             });
             const wanted = [...copied.flatMap((turn) => [turn.before, turn.after]), ...(typeof startingFrom === 'string' && hashPattern.test(startingFrom) ? [startingFrom] : [])];

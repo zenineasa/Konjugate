@@ -22,5 +22,12 @@
     "results.stability.timesAcross": "In a run's findings about stability: when a group of alike findings happened. Times are already written with their unit. {count} is 2 or more.",
     "results.stability.across": "In a run's findings about stability: when a group of alike findings happened. Times are already written with their unit.",
     "results.stability.at": "In a run's findings about stability: when a group of alike findings happened. Times are already written with their unit.",
-    "results.stability.span": "In a run's findings about stability: when a group of alike findings happened. Times are already written with their unit. {count} is 2 or more."
+    "results.stability.span": "In a run's findings about stability: when a group of alike findings happened. Times are already written with their unit. {count} is 2 or more.",
+    "results.compare.measured": "In a plot comparing a model's run with measured data (a twin's replay, a tuning's fit): the name of the measured line, in the legend and beside a value read off it.",
+    "results.compare.simulated": "In a plot comparing a model's run with measured data (a twin's replay, a tuning's fit): the name of the model's line, in the legend and beside a value read off it.",
+    "results.compare.replayed": "In a plot comparing a model's run with measured data (a twin's replay, a tuning's fit): the name of the model's line when it was replayed over a recorded data log.",
+    "results.compare.residual": "In a plot comparing a model's run with measured data (a twin's replay, a tuning's fit): the title of the lower part, which plots measured minus simulated.",
+    "results.compare.tolerance": "In a plot comparing a model's run with measured data (a twin's replay, a tuning's fit): the band either side of zero on the residual within which the model counts as in step. {name} is a signal's name.",
+    "results.compare.beforeTuning": "In a plot of a parameter tuning's result: the name of the line the model gave with the parameters before tuning.",
+    "results.compare.afterTuning": "In a plot of a parameter tuning's result: the name of the line the model gives with the tuned parameters."
 }

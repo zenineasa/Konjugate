@@ -477,7 +477,7 @@ export function defaultNodeProviderSource(kind, inputs = [], outputs = [], title
  * "Controller (sampled)": a node program sampled on a clock, with memory and a seeded random stream, as a digital controller is: its
  * output held between samples and set in advance() at every tick. The period is a whole number of the run's time steps.
  */
-export function sampledControllerSource(kind, inputs = [], outputs = [], title = 'Controller', period = 0.01) {
+export function sampledControllerSource(kind, inputs = [], outputs = [], title = 'Controller', period = 0.01) { // i18n-ignore: the title goes into the program's code
     const inputKeys = sanitizedKeys(inputs);
     const outputKeys = sanitizedKeys(outputs);
     const { className, name } = providerIdentity(title || 'Controller');

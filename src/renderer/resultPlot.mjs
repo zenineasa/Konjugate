@@ -261,7 +261,7 @@ const measuredColor = plotColors.measured;
 // measured and simulated must already be the same length and index-paired per entry. An entry with a
 // `tolerance` (a replayed data log's) also draws it either side of zero on the residual, so the
 // stretches where the model was out of step can be seen. `simulatedLabel` names the model's line.
-export async function renderMeasuredVsSimulatedComparison(element, entries, { simulatedLabel = 'Simulated' } = {}) {
+export async function renderMeasuredVsSimulatedComparison(element, entries, { simulatedLabel = t('results.compare.simulated') } = {}) {
     if (!globalThis.Plotly) throw new Error('Plotly.js is unavailable.');
     const labelFor = (entry, kind) => (entries.length > 1 ? `${entry.name}: ${kind}` : kind);
     const units = [...new Set(entries.map((entry) => entry.unit ?? ''))];
@@ -274,7 +274,7 @@ export async function renderMeasuredVsSimulatedComparison(element, entries, { si
         const residualAxis = residualAxes.ids.get(entry.unit ?? '');
         const span = entry.times.length ? [entry.times[0], entry.times.at(-1)] : [];
         const band = entry.tolerance > 0 ? [entry.tolerance, -entry.tolerance].map((level) => ({
-            type: 'scatter', mode: 'lines', name: `${entry.name} tolerance`, showlegend: false, hoverinfo: 'skip',
+            type: 'scatter', mode: 'lines', name: t('results.compare.tolerance', { name: entry.name }), showlegend: false, hoverinfo: 'skip',
             x: span, y: span.map(() => level), xaxis: 'x2', yaxis: residualAxis,
             line: { width: 1, dash: 'dash', color: measuredColor }
         })) : [];
@@ -289,20 +289,20 @@ export async function renderMeasuredVsSimulatedComparison(element, entries, { si
                 type: 'scatter', mode: 'lines', name: labelFor(entry, simulatedLabel), legendrank: 2,
                 x: entry.times, y: entry.simulated, yaxis: plotAxis,
                 line: { width: 2, color: simulatedColor },
-                hovertemplate: `${entry.name} ${simulatedLabel.toLowerCase()}<br>%{y:.6g}${unitSuffix}<br>t = %{x:.6g} s<extra></extra>`
+                hovertemplate: `${entry.name}: ${simulatedLabel}<br>%{y:.6g}${unitSuffix}<br>t = %{x:.6g} s<extra></extra>`
             },
             {
-                type: 'scatter', mode: 'lines', name: labelFor(entry, 'Measured'), legendrank: 1,
+                type: 'scatter', mode: 'lines', name: labelFor(entry, t('results.compare.measured')), legendrank: 1,
                 x: entry.times, y: entry.measured, yaxis: plotAxis,
                 line: { width: 2, dash: 'dot', color: measuredColor },
-                hovertemplate: `${entry.name} measured<br>%{y:.6g}${unitSuffix}<br>t = %{x:.6g} s<extra></extra>`
+                hovertemplate: `${entry.name}: ${t('results.compare.measured')}<br>%{y:.6g}${unitSuffix}<br>t = %{x:.6g} s<extra></extra>`
             },
             {
                 type: 'scatter', mode: 'lines', name: `${entry.name} residual`, showlegend: false,
                 x: entry.times, y: entry.times.map((_, sampleIndex) => entry.simulated[sampleIndex] - entry.measured[sampleIndex]),
                 xaxis: 'x2', yaxis: residualAxis,
                 line: { width: 2, color: simulatedColor },
-                hovertemplate: `${entry.name} residual<br>%{y:.6g}${unitSuffix}<br>t = %{x:.6g} s<extra></extra>`
+                hovertemplate: `${entry.name}: ${t('results.compare.residual')}<br>%{y:.6g}${unitSuffix}<br>t = %{x:.6g} s<extra></extra>`
             }
         ];
     });
@@ -326,7 +326,7 @@ export async function renderMeasuredVsSimulatedComparison(element, entries, { si
         // enough for one -- confirmed by screenshot, the title silently never rendered at any
         // margin setting. A horizontal label has no such constraint and reads better here anyway.
         annotations: [{
-            text: 'Residual', xref: 'paper', yref: 'paper', x: 0, y: 0.2,
+            text: t('results.compare.residual'), xref: 'paper', yref: 'paper', x: 0, y: 0.2,
             xanchor: 'left', yanchor: 'bottom', showarrow: false,
             font: { color: plotColors.label, size: 9 }
         }]
@@ -351,8 +351,8 @@ export async function renderBeforeAfterComparison(element, entries) {
         const unitSuffix = entry.unit ? ` ${entry.unit}` : '';
         const yaxis = axes.ids.get(entry.unit ?? '');
         return [
-            { type: 'scatter', mode: 'lines', name: labelFor(entry, 'Before tuning'), legendrank: 1, x: entry.times, y: entry.before, yaxis, line: { width: 2, dash: 'dot', color: measuredColor }, hovertemplate: `${entry.name} before<br>%{y:.6g}${unitSuffix}<br>t = %{x:.6g} s<extra></extra>` },
-            { type: 'scatter', mode: 'lines', name: labelFor(entry, 'After tuning'), legendrank: 2, x: entry.times, y: entry.after, yaxis, line: { width: 2, color: simulatedColor }, hovertemplate: `${entry.name} after<br>%{y:.6g}${unitSuffix}<br>t = %{x:.6g} s<extra></extra>` }
+            { type: 'scatter', mode: 'lines', name: labelFor(entry, t('results.compare.beforeTuning')), legendrank: 1, x: entry.times, y: entry.before, yaxis, line: { width: 2, dash: 'dot', color: measuredColor }, hovertemplate: `${entry.name}: ${t('results.compare.beforeTuning')}<br>%{y:.6g}${unitSuffix}<br>t = %{x:.6g} s<extra></extra>` },
+            { type: 'scatter', mode: 'lines', name: labelFor(entry, t('results.compare.afterTuning')), legendrank: 2, x: entry.times, y: entry.after, yaxis, line: { width: 2, color: simulatedColor }, hovertemplate: `${entry.name}: ${t('results.compare.afterTuning')}<br>%{y:.6g}${unitSuffix}<br>t = %{x:.6g} s<extra></extra>` }
         ];
     });
     await globalThis.Plotly.newPlot(element, traces, {

@@ -1,6 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 import { stripComponents } from './components.mjs';
+import { t } from './i18n.mjs';
 import { subsystemFromDocument } from './modelCodec.mjs';
 import { nodeUpdates, settlingSubsystems } from './ratesAndUpdates.mjs';
 
@@ -129,7 +130,7 @@ export function subsystemDeletion({ subsystems, nodes, edges, subsystemId }) {
 
 // Every place a node can be put, in tree order, each with its path from the top ("Model / Plant / Pump"): the choices of
 // the node editor's Subsystem field.
-export function subsystemLocations({ subsystems, rootName = 'Model' }) {
+export function subsystemLocations({ subsystems, rootName = t('cards.subsystem.modelRoot') }) {
     const live = liveSubsystems(subsystems);
     const locations = [{ id: null, path: rootName, depth: 0 }];
     const visit = (parentId, path, depth) => {

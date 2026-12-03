@@ -337,7 +337,9 @@ function senderIsProjectWindow(event) {
     return isProjectWindow(getWindowFromEvent(event));
 }
 
+// i18n-ignore-start: a refusal to code in a window that is not a project's, never shown to a person
 function requireProjectWindow(event, message = 'Only a project window can do this.') {
+// i18n-ignore-end
     if (!senderIsProjectWindow(event)) throw new Error(message);
 }
 

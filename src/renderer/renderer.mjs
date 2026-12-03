@@ -14668,7 +14668,7 @@ async function renderParameterTuningReplayOutcome() {
     if (!entries.length || !globalThis.Plotly) return;
     // Shown before drawing, so Plotly measures the real width of the panel (see the note in renderParameterTuningComparison).
     plot.hidden = false;
-    await renderMeasuredVsSimulatedComparison(plot, entries, { simulatedLabel: 'Replayed' });
+    await renderMeasuredVsSimulatedComparison(plot, entries, { simulatedLabel: t('results.compare.replayed') });
 }
 
 // What the replay was set up as, kept with the project (src/tuningSetup.mjs), so the same log is mapped the same way next time.

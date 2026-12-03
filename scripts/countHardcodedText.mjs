@@ -9,7 +9,8 @@
 // those attributes on an element without data-i18n or data-i18n-attr, or inside one marked translate="no" (the name Konjugate, a key
 // cap, code). In the modules the windows and the main process share
 // (src/*.mjs), a sentence put together for a window to show: pushed onto a list of problems or notes, given as a reason, why or
-// error, thrown, or returned; and, in both, English given to a headline, label, title, description, sentence or list of reasons. A
+// error, thrown, or returned; and, in both, English given to a headline, label, title, description, sentence or list of reasons, or
+// as a parameter's default value (shown when a caller leaves the value out). A
 // line saying `i18n-ignore` is not counted (for text that is not for a person to read, with why), nor the lines from one saying
 // `i18n-ignore-start` to one saying `i18n-ignore-end`.
 //
@@ -51,6 +52,12 @@ const tutorialPatterns = [/\b(?:text|nextLabel|hint)\s*:\s*/g];
 // A variable of such a name given its words before they are drawn (const summary = equation ? 'Equation' : 'No equation'): only a
 // literal at the value's own level counts, not one handed to a call there (document.createElement('label')).
 const declarationPattern = /\b(?:const|let|var)\s+(?:headline|label|description|caption|tooltip|heading|subtitle|hint|note|reason|summary|explanation|message|text|status)\s*=(?![=>])\s*/g;
+
+// A parameter's default value in English (({ rootName = 'Model' }), (message = 'Only a project window can do this.')): shown
+// whenever a caller leaves it out, so a caller that forgets the translated word shows the English one. Counted in every file, as
+// a capitalised word or a phrase, not a file name or an identifier ('Component.kjt', 'RuntimeError').
+const defaultPattern = /(?<=[({,]\s*)[A-Za-z_$][\w$]*\s*=(?![=>])\s*(?=['"`])/g;
+const readsAsDefaultText = (text) => /^[A-Z][a-z]+(?:[\s'’-]+[A-Za-z][a-z]*)*[.…]?$/.test(String(text).trim());
 
 // The modules the windows and the main process share (src/*.mjs) put sentences together for a window to show: a problem or note
 // pushed onto a list, a reason, why or error given as a value, an error thrown, a sentence returned. Counted there, with a
@@ -356,7 +363,8 @@ export function countScript(source, { tutorial = false, shared = false, both = f
     let count = 0;
     const windowPatterns = [...(tutorial ? [...scriptPatterns, ...tutorialPatterns] : scriptPatterns).map((pattern) => ({ pattern, says: hasWords })), { pattern: declarationPattern, says: hasWords, top: true }];
     const sharedOnes = sharedPatterns.map((entry) => ({ ...entry, says: isSentence }));
-    const patterns = both ? [...windowPatterns, ...sharedOnes] : (shared ? sharedOnes : windowPatterns);
+    const defaults = { pattern: defaultPattern, says: readsAsDefaultText, startOnly: true };
+    const patterns = [...(both ? [...windowPatterns, ...sharedOnes] : (shared ? sharedOnes : windowPatterns)), defaults];
     const lines = source.split('\n');
     const ignored = ignoredLines(lines);
     const lineStarts = [0];

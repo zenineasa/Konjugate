@@ -236,7 +236,7 @@ export const registryImageMaxBytes = 512 * 1024;
 // The image's MIME type, after checking it's a PNG, JPEG or WebP no larger than
 // registryImageMaxBytes. Shared by bundled images read from disk and downloaded ones, so both pass
 // the same checks. Throws RegistryClientError otherwise.
-export function identifyRegistryImage(bytes, source = 'The image') {
+export function identifyRegistryImage(bytes, source) {
     if (bytes.byteLength > registryImageMaxBytes) throw new RegistryClientError('packages.registry.imageTooLarge', { image: source, size: registryImageMaxBytes / 1024 }, 'IMAGE_TOO_LARGE');
     const signature = registryImageSignatures.find((candidate) => candidate.matches(bytes));
     if (!signature) throw new RegistryClientError('packages.registry.notImage', { image: source }, 'INVALID_IMAGE');

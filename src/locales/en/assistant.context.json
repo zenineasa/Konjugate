@@ -243,5 +243,7 @@
     "assistant.chatgpt.advice.plan": "When signing in to ChatGPT fails.",
     "assistant.chatgpt.advice.again": "When signing in to ChatGPT fails.",
     "vendorTools.antigravity.terminalTitle": "The title of the terminal window opened to sign in to the Antigravity CLI.",
-    "vendorTools.antigravity.signInThere": "In Settings, under the Antigravity CLI, while it signs in."
+    "vendorTools.antigravity.signInThere": "In Settings, under the Antigravity CLI, while it signs in.",
+    "assistant.history.untitled": "The title of an assistant conversation whose first request gave it none, in the list of conversations. Kept with the conversation.",
+    "assistant.history.forkTitle": "The title of a conversation forked from another, in the list of conversations; {conversation} is the other's title. Kept with the conversation."
 }

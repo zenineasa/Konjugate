@@ -109,3 +109,13 @@ test('the count reads a value to its own end, not the rest of the line, and not 
     assert.equal(shared("// message: the engine's text, as it gave it\nconst a = 1;"), 0, 'a comment');
     assert.equal(shared("const quoted = `\"${value.replace(/\"/g, '\"\"')}\"`;\nthrow new Error('An expression is missing an argument.');"), 1, 'a regular expression with a quote');
 });
+
+test('an English default value of a parameter is counted, shown whenever a caller leaves the value out', () => {
+    const shared = (source) => countScript(source, { shared: true });
+    assert.equal(shared("export function subsystemLocations({ subsystems, rootName = 'Model' }) {}"), 1, 'a destructured default');
+    assert.equal(shared("function requireProjectWindow(event, message = 'Only a project window can do this.') {}"), 1, 'a positional default');
+    assert.equal(countScript("export async function plot(element, entries, { simulatedLabel = 'Simulated' } = {}) {}"), 1, 'in a window too');
+    assert.equal(shared("export function suggestTabs({ projectName = t('twin.tabs.signals') }) {}"), 0, 'a default through t()');
+    assert.equal(shared("function save(name = 'Component.kjt', rejection = 'RuntimeError', mode = 'oncePerStep') {}"), 0, 'a file name, an identifier');
+    assert.equal(shared("function get(url, { userAgent = 'Konjugate' /* i18n-ignore: sent to a server */ } = {}) {}"), 0, 'marked as not shown');
+});

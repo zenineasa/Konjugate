@@ -1,4 +1,6 @@
 {
+    "assistant.history.forkTitle": "736154551b00c21b5c271269ab5bdf83",
+    "assistant.history.untitled": "573ffea6fec9bfdbf9bf4f85e8562d78",
     "canvas.bundle.equation": "aa8a105043d90127c760e67170853c2c",
     "canvas.bundle.noEquation": "1b9a31901f25b42d7e751e8e8c0217e1",
     "canvas.endpointPick.elsewhere": "6e01c6f90b7d711a40f502e3343219da",
@@ -14,5 +16,12 @@
     "components.link.keptOld": "dc25cfcedc306fe8b77bbc216f3df820",
     "components.link.updatedFrom": "542e3406cbec646f1d7a6fb91ec29bf4",
     "components.link.updatedFromSaved": "67874686baa9913d35188ace9ca4cf64",
-    "components.link.updatedRemoved": "21011b00c4bfdc56ef5cdfaf87478c2d"
+    "components.link.updatedRemoved": "21011b00c4bfdc56ef5cdfaf87478c2d",
+    "results.compare.afterTuning": "759a2c5babcc19bfb3ecaac1753d5aab",
+    "results.compare.beforeTuning": "5ad41dc5d41b5aaebe1b48467c7f31c6",
+    "results.compare.measured": "7835ba127b8ff3b62f8b53818d154ca4",
+    "results.compare.replayed": "16975e325bfe04e22cb91126bef15e30",
+    "results.compare.residual": "9519f34fc40e443ef632d854ffb28060",
+    "results.compare.simulated": "82abd462f92fed638828a450a2ba1f2a",
+    "results.compare.tolerance": "c7ed346ac45dbc346503b4bf6313d24c"
 }

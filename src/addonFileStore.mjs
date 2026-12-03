@@ -106,7 +106,7 @@ export function createFileStore({ directory, now = () => Date.now() }) {
         // and how to tell the file is unchanged. Asking for the same address again continues from there with a Range
         // request, if the server still has the same file (If-Range with its ETag or date): otherwise, or when the server
         // sends the whole file, it starts again. A file that fails its checksum, or is too large, is not left.
-        async downloadKept({ url, name = null, server = null, hosts, checksumUrl = null, onProgress = null, signal = null, fetchImpl = globalThis.fetch, userAgent = 'Konjugate', details = {}, fresh = false }) {
+        async downloadKept({ url, name = null, server = null, hosts, checksumUrl = null, onProgress = null, signal = null, fetchImpl = globalThis.fetch, userAgent = 'Konjugate' /* i18n-ignore: a user agent sent to a server, not shown */, details = {}, fresh = false }) {
             const allowed = new Set((hosts ?? []).map((host) => host.toLowerCase()));
             let first;
             try { first = new URL(url); } catch { throw new LocalizedError('launcher.download.notAddress'); }
@@ -227,7 +227,7 @@ export function createFileStore({ directory, now = () => Date.now() }) {
         },
         // How large the file at an allowed address is, asked of the server (a HEAD request, following redirects) before
         // downloading it: bytes, or null when the server does not say.
-        async size({ url, hosts, fetchImpl = globalThis.fetch, userAgent = 'Konjugate' }) {
+        async size({ url, hosts, fetchImpl = globalThis.fetch, userAgent = 'Konjugate' /* i18n-ignore: a user agent sent to a server, not shown */ }) {
             const allowed = new Set((hosts ?? []).map((host) => host.toLowerCase()));
             let current;
             try { current = new URL(url); } catch { throw new LocalizedError('launcher.download.notAddress'); }
@@ -246,7 +246,7 @@ export function createFileStore({ directory, now = () => Date.now() }) {
             throw new LocalizedError('launcher.download.tooManyRedirects', { host: current.hostname });
         },
         // A small text from an allowed address (a checksum), following redirects as a download does.
-        async fetchText({ url, hosts, fetchImpl = globalThis.fetch, userAgent = 'Konjugate' }) {
+        async fetchText({ url, hosts, fetchImpl = globalThis.fetch, userAgent = 'Konjugate' /* i18n-ignore: a user agent sent to a server, not shown */ }) {
             const allowed = new Set((hosts ?? []).map((host) => host.toLowerCase()));
             let current = new URL(url);
             for (let hop = 0; hop <= maximumRedirects; hop += 1) {

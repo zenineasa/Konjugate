@@ -43,7 +43,7 @@ export const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 
 // One HTTPS GET, only to a host the manifest lists, following at most a few redirects and only to listed hosts,
 // with a size limit and a time limit. Returns the bytes; throws a message a user can act on.
-export async function fetchAllowed({ url, hosts, fetchImpl = globalThis.fetch, userAgent = 'Konjugate' }) {
+export async function fetchAllowed({ url, hosts, fetchImpl = globalThis.fetch, userAgent = 'Konjugate' /* i18n-ignore: a user agent sent to a server, not shown */ }) {
     const allowed = new Set(hosts.map((host) => host.toLowerCase()));
     let current;
     try { current = new URL(url); } catch { throw new LocalizedError('launcher.fetch.notAddress'); }

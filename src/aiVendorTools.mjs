@@ -73,7 +73,7 @@ export function createVendorToolRunner({ spawn = spawnProcess, platform = proces
         // Opens a terminal window of the person's own running `path` in the folder `cwd`, for a tool that signs in only in an
         // interactive session (the Antigravity CLI). Resolves once the window is asked for; what is done there is the person's.
         // On a Mac, a .command file opens in the person's own terminal app, with no permission to control another app asked.
-        async openTerminal(path, { cwd, title = 'Sign in' } = {}) {
+        async openTerminal(path, { cwd, title = t('vendorTools.antigravity.terminalTitle') } = {}) {
             if (platform === 'darwin') {
                 const script = join(cwd, `${title.replace(/[^\w -]/g, '')}.command`);
                 await writeFile(script, `#!/bin/sh\ncd ${shellQuote(cwd)} && exec ${shellQuote(path)}\n`, { mode: 0o700 });

@@ -5,6 +5,8 @@
 // tabsAbove measured signals has none unless they are arranged; above it they are suggested, from the first of these that gives more
 // than one: the model's top-level subsystems, the source's own paths, and else one tab.
 
+import { t } from './i18n.mjs';
+
 // Above how many measured signals a room is given tabs to start with (open decision 5).
 export const tabsAbove = 8;
 const mostTabs = 50;
@@ -32,7 +34,7 @@ export function normalizeTabs(raw, names) {
 
 // The tabs to start with, or null where the room keeps one column. `outline`: the twin's outline of the model (src/twinOutline.mjs);
 // `mapping`: the setup's, [{ name, source, role, target }], `target` a state's or a shared parameter's id by its kind.
-export function suggestTabs({ outline, mapping, projectName = 'Signals' }) {
+export function suggestTabs({ outline, mapping, projectName = t('twin.tabs.signals') }) {
     const mapped = mapping.filter((entry) => entry.target && entry.role);
     const measured = mapped.filter((entry) => entry.role === 'output' && entry.target.kind === 'state');
     const inputs = mapped.filter((entry) => entry.role === 'input');

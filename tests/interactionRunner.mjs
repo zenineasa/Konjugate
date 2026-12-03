@@ -1020,6 +1020,10 @@ export async function runInteractionTests(driver) {
                 restart: !button.closest('.languagePicker').querySelector('.languageRestart').hidden
             };
         })()`);
+        // At the width a person often gives it, the page's side margins are narrow and the picker sits at the window's right edge,
+        // where a list opened from its left edge reaches past the window.
+        const welcomeSize = await welcomeWindow.resize?.(720, 820);
+        if (welcomeSize) await waitFor(welcomeWindow, `innerWidth === 720`, 'The Welcome window did not take its new width.');
         const before = await pickerState();
         await evaluate(welcomeWindow, `document.querySelector('#welcomeLanguagePicker').click()`);
         const opened = await pickerState();
@@ -1035,6 +1039,7 @@ export async function runInteractionTests(driver) {
         await evaluate(welcomeWindow, `document.querySelector('#welcomeLanguagePicker').click()`);
         await evaluate(welcomeWindow, `document.querySelector('#welcomeLanguagePicker').closest('.languagePicker').querySelector('[role="option"][data-code=${JSON.stringify(before.current)}]').click()`);
         await waitFor(welcomeWindow, `document.querySelector('#welcomeLanguagePicker').closest('.languagePicker').querySelector('.languageRestart').hidden`, 'Picking the language back still offered Restart now.');
+        if (welcomeSize) await welcomeWindow.resize(welcomeSize.width, welcomeSize.height);
 
         // A video on the page can be remembered as opened; anything else is refused.
         assert.equal(await evaluate(welcomeWindow, `window.exampleGuide.markEpisodeOpened('eDHksSqKhFs')`), true);

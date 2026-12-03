@@ -107,6 +107,12 @@ function wrapWindow(win) {
         async isDestroyed() {
             return win.isDestroyed();
         },
+        // Sets the size of the window's page, as a person dragging its edge would, and gives back the size it had.
+        async resize(width, height) {
+            const [previousWidth, previousHeight] = win.getContentSize();
+            win.setContentSize(Math.round(width), Math.round(height));
+            return { width: previousWidth, height: previousHeight };
+        },
         parent() {
             const parentWindow = win.getParentWindow();
             return parentWindow ? wrapWindow(parentWindow) : null;

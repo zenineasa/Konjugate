@@ -228,7 +228,7 @@ export function claudeCodeSchema(operationSchema) {
 }
 
 const claudeCodeModels = Object.freeze([
-    { id: 'default', name: 'Default for your plan' },
+    { id: 'default', get name() { return t('vendorTools.claudeCode.defaultModel'); } },
     { id: 'fable', name: 'Claude Fable' },
     { id: 'opus', name: 'Claude Opus' },
     { id: 'sonnet', name: 'Claude Sonnet' },

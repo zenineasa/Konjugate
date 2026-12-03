@@ -15,7 +15,7 @@ import { ensurePushCertificate, networkAddresses, readOwnCertificate } from './p
 import { PushKeyStore } from './pushKeyStore.mjs';
 import { defaultPushPort } from './pushService.mjs';
 import { PushHub } from './pushSource.mjs';
-import { LocalizedError, localizedMessage } from './i18n.mjs';
+import { LocalizedError, localizedMessage, t } from './i18n.mjs';
 
 const processModule = fileURLToPath(new URL('./pushServiceProcess.mjs', import.meta.url));
 const stoppedReason = 'Konjugate stopped listening';
@@ -120,10 +120,10 @@ export class PushServiceHost {
             const wasListening = this.#status.listening;
             this.#status = { listening: false };
             if (this.#pending) {
-                this.#pending.reject(new Error(this.#failure ?? `The push service ended as it started (code ${code}).`));
+                this.#pending.reject(new Error(this.#failure ?? t('settings.push.endedAsStarted', { code })));
                 this.#pending = null;
             } else if (wasListening && !this.#stopping) {
-                this.#failure ??= `The push service ended unexpectedly (code ${code}).`;
+                this.#failure ??= t('settings.push.endedUnexpectedly', { code });
                 this.hub.fail(this.#failure);
             }
             this.#changed();
@@ -146,8 +146,8 @@ export class PushServiceHost {
         } else if (message.type === 'started') {
             this.#status = message.status;
             this.#note(message.status.encrypted
-                ? `Listening on the network, encrypted, on port ${message.status.port}, gRPC on ${message.status.grpcPort}; certificate ${this.#certificate?.fingerprint.slice(0, 23)}….`
-                : `Listening on ${message.status.host}:${message.status.port}, gRPC on ${message.status.grpcPort}.`);
+                ? t('settings.push.log.listeningNetwork', { port: String(message.status.port), grpcPort: String(message.status.grpcPort), fingerprint: this.#certificate?.fingerprint.slice(0, 23) ?? '' })
+                : t('settings.push.log.listening', { host: message.status.host, port: String(message.status.port), grpcPort: String(message.status.grpcPort) }));
             this.#pending?.resolve();
             this.#pending = null;
             this.#changed();
@@ -156,7 +156,7 @@ export class PushServiceHost {
             this.#status = message.status;
             if (JSON.stringify(this.#status) !== before) this.#changed();
         } else if (message.type === 'log') {
-            this.#note(message.line);
+            this.#note(message.key ? localizedMessage(message) : message.line);
             this.#changed();
         } else if (message.type === 'failed') {
             const failure = message.key ? new LocalizedError(message.key, message.values) : new Error(message.message);
@@ -185,8 +185,8 @@ export class PushServiceHost {
         if (await Promise.race([exited, timeout]) === 'timeout') child.kill();
         await exited;
         this.#stopping = false;
-        this.hub.fail(`${reason}.`);
-        this.#note('Stopped listening.');
+        this.hub.fail(reason === stoppedReason ? t('liveTwin.push.stoppedListening') : `${reason}.`);
+        this.#note(t('settings.push.log.stopped'));
         this.#changed();
         return this.state();
     }

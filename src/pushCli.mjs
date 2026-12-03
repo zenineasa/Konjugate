@@ -136,7 +136,7 @@ async function serve(keys, flags, { out, err, untilStop, now, cwd, statusEveryMi
             unrecorded += readings.length - observations.length;
             return writer.append(observations);
         },
-        log: out,
+        log: (entry) => out(entry.message),
         now
     });
     let status;

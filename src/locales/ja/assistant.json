@@ -429,6 +429,7 @@
     "vendorTools.antigravity.unsafeEarly": "実行方法を示す前に回答した",
     "vendorTools.antigravity.unsafeMode": "権限モード「{mode}」で実行すると示した",
     "vendorTools.cannotInstallHere": "Konjugate はこのコンピューターにこのツールをインストールできません。インストール方法はベンダーのページを参照してください。",
+    "vendorTools.claudeCode.defaultModel": "プランの既定",
     "vendorTools.claudeCodeCouldNotAnswer": "Claude Code が回答できませんでした：{reason}",
     "vendorTools.claudeOneAccount": "Konjugate はここに Claude のアカウントを 1 つだけ保持します。代わりにサインアウトしてください。",
     "vendorTools.copilotAlreadyKept": "Konjugate はすでに {account} として GitHub Copilot にサインインしています。",

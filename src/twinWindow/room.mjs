@@ -765,14 +765,14 @@ function drawTile(tile, cycle, past, time = visibleTime(cycle)) {
     const sandbox = !past ? (twin.sandbox?.series?.[tile.signal] ?? null)?.map((point) => ({ time: point.time, value: shownAs.at(point.value) })) ?? null : null;
     const traces = [
         ...(band ? [
-            { type: 'scatter', mode: 'lines', name: 'Band', x: hours(band), y: band.map((point) => shownAs.at(point.high)), line: { width: 0 }, hoverinfo: 'skip', showlegend: false },
-            { type: 'scatter', mode: 'lines', name: 'Band (10–90%)', x: hours(band), y: band.map((point) => shownAs.at(point.low)), line: { width: 0 }, fill: 'tonexty', fillcolor: plotColors.band, hoverinfo: 'skip' }
+            { type: 'scatter', mode: 'lines', name: t('twin.room.legendBand'), x: hours(band), y: band.map((point) => shownAs.at(point.high)), line: { width: 0 }, hoverinfo: 'skip', showlegend: false },
+            { type: 'scatter', mode: 'lines', name: t('twin.room.legendBand'), x: hours(band), y: band.map((point) => shownAs.at(point.low)), line: { width: 0 }, fill: 'tonexty', fillcolor: plotColors.band, hoverinfo: 'skip' }
         ] : []),
-        { type: 'scatter', mode: 'markers', name: 'Measured', x: shownMeasured.map(([at]) => at / time.divisor), y: shownMeasured.map(([, value]) => value), marker: { size: 3, color: plotColors.measured } },
-        ...(earlier.x.length ? [{ type: 'scatter', mode: 'lines', name: 'Model, as each move ran it', x: earlier.x, y: earlier.y, connectgaps: false, line: { width: 2, color: plotColors.model }, legendgroup: 'model', showlegend: false }] : []),
-        { type: 'scatter', mode: 'lines', name: 'Model', x: hours(window), y: window.map((point) => point.value), line: { width: 2, color: plotColors.model }, legendgroup: 'model' },
-        { type: 'scatter', mode: 'lines', name: 'Forecast', x: hours(forecast), y: forecast.map((point) => point.value), line: { width: 2, dash: 'dash', color: plotColors.model } },
-        ...(sandbox ? [{ type: 'scatter', mode: 'lines', name: 'Tried', x: hours(sandbox), y: sandbox.map((point) => point.value), line: { width: 2, dash: 'dot', color: plotColors.input } }] : [])
+        { type: 'scatter', mode: 'markers', name: t('twin.room.measured'), x: shownMeasured.map(([at]) => at / time.divisor), y: shownMeasured.map(([, value]) => value), marker: { size: 3, color: plotColors.measured } },
+        ...(earlier.x.length ? [{ type: 'scatter', mode: 'lines', name: t('twin.room.trace.modelAsRun'), x: earlier.x, y: earlier.y, connectgaps: false, line: { width: 2, color: plotColors.model }, legendgroup: 'model', showlegend: false }] : []),
+        { type: 'scatter', mode: 'lines', name: t('twin.room.model'), x: hours(window), y: window.map((point) => point.value), line: { width: 2, color: plotColors.model }, legendgroup: 'model' },
+        { type: 'scatter', mode: 'lines', name: t('twin.room.forecast'), x: hours(forecast), y: forecast.map((point) => point.value), line: { width: 2, dash: 'dash', color: plotColors.model } },
+        ...(sandbox ? [{ type: 'scatter', mode: 'lines', name: t('twin.room.legendTried'), x: hours(sandbox), y: sandbox.map((point) => point.value), line: { width: 2, dash: 'dot', color: plotColors.input } }] : [])
     ];
     // What the pointer line reads at a time: the measured readings drawn, else the model.
     tile.drawn = { readings: shownMeasured, unit, model: [...earlier.x.map((x, index) => [x, earlier.y[index]]).filter(([x]) => x !== null).map(([x, y]) => [x * time.divisor, y]), ...window.map((point) => [point.time, point.value])] };
@@ -821,9 +821,9 @@ function drawStateTile(tile, cycle, time) {
     const tried = twin.view === null ? (twin.sandbox?.series?.[tile.name] ?? []).map((point) => [point.time, shownAs.at(point.value)]) : [];
     tile.drawn = { readings: [], unit, model };
     globalThis.Plotly.react($('.plot', tile.element), [
-        { type: 'scatter', mode: 'lines', name: 'Model', x: model.map(([at]) => at / time.divisor), y: model.map(([, held]) => held), line: { width: 2, color: plotColors.model } },
-        { type: 'scatter', mode: 'lines', name: 'Forecast', x: forecast.map(([at]) => at / time.divisor), y: forecast.map(([, held]) => held), line: { width: 2, dash: 'dash', color: plotColors.model } },
-        ...(tried.length ? [{ type: 'scatter', mode: 'lines', name: 'Tried', x: tried.map(([at]) => at / time.divisor), y: tried.map(([, held]) => held), line: { width: 2, dash: 'dot', color: plotColors.input } }] : [])
+        { type: 'scatter', mode: 'lines', name: t('twin.room.model'), x: model.map(([at]) => at / time.divisor), y: model.map(([, held]) => held), line: { width: 2, color: plotColors.model } },
+        { type: 'scatter', mode: 'lines', name: t('twin.room.forecast'), x: forecast.map(([at]) => at / time.divisor), y: forecast.map(([, held]) => held), line: { width: 2, dash: 'dash', color: plotColors.model } },
+        ...(tried.length ? [{ type: 'scatter', mode: 'lines', name: t('twin.room.legendTried'), x: tried.map(([at]) => at / time.divisor), y: tried.map(([, held]) => held), line: { width: 2, dash: 'dot', color: plotColors.input } }] : [])
     ], plotLayout({
         margin: stripMargin, showlegend: false, hovermode: false,
         xaxis: { gridcolor: plotColors.grid, zeroline: false, showticklabels: false, range: [time.start / time.divisor, time.end / time.divisor], fixedrange: true },
@@ -964,9 +964,9 @@ function drawInputs(cycle, time = visibleTime(cycle)) {
         const low = Math.min(...y, ...tried.map(([, value]) => value), ...assumed.map(([, value]) => value));
         const high = Math.max(...y, ...tried.map(([, value]) => value), ...assumed.map(([, value]) => value));
         const pad = (high - low || Math.abs(high) || 1) * 0.15;
-        const traces = [{ type: 'scatter', mode: 'lines', name: 'Received', x, y, line: { shape: 'hv', width: 1.5, color: plotColors.input } }];
-        if (assumed.length > 1) traces.push({ type: 'scatter', mode: 'lines', name: 'Assumed', x: assumed.map(([at]) => at / time.divisor), y: assumed.map(([, value]) => value), line: { shape: 'hv', width: 1.5, dash: 'dot', color: plotColors.inputAssumed } });
-        if (tried.length > 1) traces.push({ type: 'scatter', mode: 'lines', name: 'Tried', x: tried.map(([at]) => at / time.divisor), y: tried.map(([, value]) => value), line: { shape: 'hv', width: 2, dash: 'dot', color: plotColors.tried } });
+        const traces = [{ type: 'scatter', mode: 'lines', name: t('twin.room.trace.received'), x, y, line: { shape: 'hv', width: 1.5, color: plotColors.input } }];
+        if (assumed.length > 1) traces.push({ type: 'scatter', mode: 'lines', name: t('twin.room.trace.assumed'), x: assumed.map(([at]) => at / time.divisor), y: assumed.map(([, value]) => value), line: { shape: 'hv', width: 1.5, dash: 'dot', color: plotColors.inputAssumed } });
+        if (tried.length > 1) traces.push({ type: 'scatter', mode: 'lines', name: t('twin.room.legendTried'), x: tried.map(([at]) => at / time.divisor), y: tried.map(([, value]) => value), line: { shape: 'hv', width: 2, dash: 'dot', color: plotColors.tried } });
         globalThis.Plotly.react($('.plot', input.element), traces,
             plotLayout({
                 margin: stripMargin, showlegend: false, hovermode: false, font: { color: plotColors.label, size: 10 },

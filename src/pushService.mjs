@@ -162,7 +162,7 @@ export class PushService {
         const open = this.#openClients.get(id) ?? { webSocket: 0, grpc: 0 };
         open[kind] += 1;
         this.#openClients.set(id, open);
-        this.#log(`"${client.name}" connected from ${client.address} over ${kind === 'grpc' ? 'gRPC' : 'a WebSocket'}.`);
+        this.#log(new LocalizedError('settings.push.log.connected', { name: client.name, address: client.address, over: kind === 'grpc' ? 'grpc' : 'webSocket' }));
         return () => {
             open[kind] -= 1;
             if (!open.webSocket && !open.grpc) this.#openClients.delete(id);
@@ -212,7 +212,7 @@ export class PushService {
             client = await this.#gate.admit(bearerKey(request.headers.authorization), addressOf(socket));
         } catch (error) {
             const answer = refusalAnswer(error);
-            this.#log(`A WebSocket from ${addressOf(socket)} was refused: ${answer.reason}`);
+            this.#log(new LocalizedError('settings.push.log.webSocketRefused', { address: addressOf(socket), reason: answer.reason }));
             return refuse(answer.status, answer.reason);
         }
         webSocketServer.handleUpgrade(request, socket, head, (webSocket) => {
@@ -290,7 +290,7 @@ export class PushService {
             call.resume();
         })().catch((error) => {
             const refusal = error instanceof PushRefusal ? error : new PushRefusal(500, error.message);
-            if (refusal.status !== 503) this.#log(`A gRPC call from ${grpcAddressOf(call)} was refused: ${refusal.reason}`);
+            if (refusal.status !== 503) this.#log(new LocalizedError('settings.push.log.grpcRefused', { address: grpcAddressOf(call), reason: refusal.reason }));
             call.emit('error', grpcError(error instanceof PushRefusal ? grpcStatusFor(refusal) : grpc.status.INTERNAL, refusal.reason));
             finish();
         });

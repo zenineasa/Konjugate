@@ -25814,7 +25814,7 @@ $('#groupAddParameter').addEventListener('click', () => {
     if (!group) return;
     changeEdgeGroupModel(group, (snapshot) => {
         snapshot.definition.parameters.push({
-            id: allocateModelEntityId(), name: 'Parameter', symbol: `p${snapshot.definition.parameters.length + 1}`,
+            id: allocateModelEntityId(), name: t('cards.parameter.newName'), symbol: `p${snapshot.definition.parameters.length + 1}`,
             value: 0, unit: '', mode: 'constant'
         });
     }, (after) => cardEdit.added('parameter', after.definition.parameters.at(-1).symbol, after.name));

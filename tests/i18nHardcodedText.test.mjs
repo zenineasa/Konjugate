@@ -119,3 +119,15 @@ test('an English default value of a parameter is counted, shown whenever a calle
     assert.equal(shared("function save(name = 'Component.kjt', rejection = 'RuntimeError', mode = 'oncePerStep') {}"), 0, 'a file name, an identifier');
     assert.equal(shared("function get(url, { userAgent = 'Konjugate' /* i18n-ignore: sent to a server */ } = {}) {}"), 0, 'marked as not shown');
 });
+
+test('a plot\'s English words and a panel\'s log line are counted: a trace\'s name, an annotation\'s text, this.#log and this.#note', () => {
+    assert.equal(countScript("const traces = [{ type: 'scatter', mode: 'lines', name: 'Forecast', x, y }];"), 1, 'a trace\'s name');
+    assert.equal(countScript("const trace = { x, y, mode: 'markers', name: 'Measured' };"), 1, 'known by its mode');
+    assert.equal(countScript("const note = { x: at, y: 1, xref: 'x', yref: 'paper', text: 'new values', showarrow: false };"), 1, 'an annotation\'s text');
+    assert.equal(countScript("const traces = [{ type: 'scatter', mode: 'lines', name: t('twin.room.forecast'), x, y }];"), 0, 'a name through t()');
+    assert.equal(countScript("const field = element('input', { type: 'text', name: 'label', value });"), 0, 'a form field\'s name is no plot\'s');
+    const shared = (source) => countScript(source, { shared: true });
+    assert.equal(shared("this.#log(`A WebSocket from ${address} was refused: ${reason}`);"), 1, 'a log line');
+    assert.equal(shared("this.#note('Stopped listening.');"), 1, 'a note');
+    assert.equal(shared("this.#log(new LocalizedError('settings.push.log.stopped'));"), 0, 'a log line through its key');
+});

@@ -298,7 +298,7 @@ export async function renderMeasuredVsSimulatedComparison(element, entries, { si
                 hovertemplate: `${entry.name}: ${t('results.compare.measured')}<br>%{y:.6g}${unitSuffix}<br>t = %{x:.6g} s<extra></extra>`
             },
             {
-                type: 'scatter', mode: 'lines', name: `${entry.name} residual`, showlegend: false,
+                type: 'scatter', mode: 'lines', name: `${entry.name}: ${t('results.compare.residual')}`, showlegend: false,
                 x: entry.times, y: entry.times.map((_, sampleIndex) => entry.simulated[sampleIndex] - entry.measured[sampleIndex]),
                 xaxis: 'x2', yaxis: residualAxis,
                 line: { width: 2, color: simulatedColor },

@@ -429,6 +429,7 @@
     "vendorTools.antigravity.unsafeEarly": "answered before saying how it runs",
     "vendorTools.antigravity.unsafeMode": "said it would run with the permission mode “{mode}”",
     "vendorTools.cannotInstallHere": "Konjugate cannot install this tool on this computer. See the vendor's page for how to install it.",
+    "vendorTools.claudeCode.defaultModel": "Default for your plan",
     "vendorTools.claudeCodeCouldNotAnswer": "Claude Code could not answer: {reason}",
     "vendorTools.claudeOneAccount": "Konjugate keeps one Claude account here; sign it out instead.",
     "vendorTools.copilotAlreadyKept": "Konjugate already has GitHub Copilot signed in as {account}.",

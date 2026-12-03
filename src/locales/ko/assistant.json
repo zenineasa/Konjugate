@@ -429,6 +429,7 @@
     "vendorTools.antigravity.unsafeEarly": "실행 방식을 알리기 전에 답했으므로",
     "vendorTools.antigravity.unsafeMode": "권한 모드 “{mode}”(으)로 실행하겠다고 했으므로",
     "vendorTools.cannotInstallHere": "Konjugate는 이 컴퓨터에 이 도구를 설치할 수 없습니다. 설치 방법은 공급업체 페이지를 보십시오.",
+    "vendorTools.claudeCode.defaultModel": "요금제 기본값",
     "vendorTools.claudeCodeCouldNotAnswer": "Claude Code가 응답할 수 없습니다: {reason}",
     "vendorTools.claudeOneAccount": "Konjugate는 여기에 Claude 계정 하나만 보관합니다. 대신 로그아웃하십시오.",
     "vendorTools.copilotAlreadyKept": "Konjugate에 이미 GitHub Copilot이 {account}(으)로 로그인되어 있습니다.",

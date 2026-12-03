@@ -46,7 +46,12 @@ const scriptPatterns = [
     // given its words before they are drawn (const summary = … 'No equation').
     /(?<![\w.$'"])(?:headline|label|description|caption|tooltip|heading|subtitle|hint|note|reason|summary|explanation)\s*:(?!:)\s*/g,
     /setAttribute\(\s*['"](?:title|aria-label|placeholder|alt|data-tooltip)['"]\s*,\s*/g,
-    /\b(?:alert|confirm|prompt)\(\s*/g
+    /\b(?:alert|confirm|prompt)\(\s*/g,
+    // A plot's words (Plotly): a trace's name, which its legend and hover show, and an annotation's text, each known by its line.
+    /(?<=\b(?:type\s*:\s*'(?:scatter|scattergl|scatter3d|bar|histogram|heatmap|contour|surface|box|pie)'|mode\s*:\s*'[a-z+]+')[^\n]*)\bname\s*:\s*/g,
+    /(?<=\b(?:xref|yref|showarrow)\b[^\n]*)\btext\s*:\s*|\btext\s*:\s*(?=[^\n]*\b(?:xref|yref|showarrow)\b)/g,
+    // A line of a log a panel shows.
+    /\bthis\.#(?:log|note)\(\s*/g
 ];
 const tutorialPatterns = [/\b(?:text|nextLabel|hint)\s*:\s*/g];
 // A variable of such a name given its words before they are drawn (const summary = equation ? 'Equation' : 'No equation'): only a
@@ -67,6 +72,8 @@ const sharedPatterns = [
     { pattern: /\b(?:problems|errors|notes|warnings|lines|reasons|parts|steps)\.push\(\s*/g },
     { pattern: /(?<![\w.$])(?:reason|why|problem|error|note|hint|warning|summary|message)\s*(?::(?!:)|=(?![=>]))\s*/g },
     { pattern: /\bthrow new \w*Error\(\s*/g, wholeCall: true },
+    // A line of a log a panel shows, however short.
+    { pattern: /\bthis\.#(?:log|note)\(\s*/g, says: hasWords },
     { pattern: /\breturn\s+/g, startOnly: true },
     // English given another name a window shows: a headline, a label, a title or a description, a sentence, a list of reasons.
     { pattern: /(?<![\w.$'"])(?:headline|label|title|detail|details|description|caption|tooltip|heading|subtitle|explanation|advice|sentence|reasons|notes|problems|hints)\s*(?::(?!:)|=(?![=>]))\s*/g }
@@ -362,7 +369,7 @@ function ignoredLines(lines) {
 export function countScript(source, { tutorial = false, shared = false, both = false, helpers = {}, where = null } = {}) {
     let count = 0;
     const windowPatterns = [...(tutorial ? [...scriptPatterns, ...tutorialPatterns] : scriptPatterns).map((pattern) => ({ pattern, says: hasWords })), { pattern: declarationPattern, says: hasWords, top: true }];
-    const sharedOnes = sharedPatterns.map((entry) => ({ ...entry, says: isSentence }));
+    const sharedOnes = sharedPatterns.map((entry) => ({ says: isSentence, ...entry }));
     const defaults = { pattern: defaultPattern, says: readsAsDefaultText, startOnly: true };
     const patterns = [...(both ? [...windowPatterns, ...sharedOnes] : (shared ? sharedOnes : windowPatterns)), defaults];
     const lines = source.split('\n');

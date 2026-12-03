@@ -10,6 +10,8 @@
 //
 // signals: [{ signal, name, role, unit }]: `signal` is the name a script pushes, `name` the name the twin knows it by.
 
+import { t } from './i18n.mjs';
+
 export class PushHub {
     #followers = new Set();
     #unclaimed = 0;
@@ -81,7 +83,7 @@ export function followPush(hub, { signals, onHeader = () => {}, onObservations =
         fail(reason) {
             if (timer) clearTimeout(timer);
             flush();
-            onError(new Error(`The push service stopped: ${reason}`));
+            onError(new Error(t('liveTwin.push.stopped', { reason })));
         }
     });
     return {

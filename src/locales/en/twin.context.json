@@ -276,6 +276,8 @@
     "dataLog.badHeading": "Why a Konjugate data log (a text file of readings in its own format) cannot be read, after \"Line N:\". \"name [unit]\" and \"name quality\" are the two forms a heading takes in the format, kept in English.",
     "dataLog.qualityWithoutColumn": "Why a Konjugate data log (a text file of readings in its own format) cannot be read, after \"Line N:\".",
     "dataLog.gotShorter": "While following a data log a logger is writing: the file shrank.",
+    "liveTwin.push.stopped": "Why a live twin following the push service stopped, said in its events. {reason} is a sentence saying why, ending in a full stop (liveTwin.push.stoppedListening, or settings.push.endedUnexpectedly).",
+    "liveTwin.push.stoppedListening": "Why the push service stopped, when the person stopped it in Settings › Push service.",
     "liveTwin.source.opcuaNotAnswering": "Setting up a live twin's source of readings: why the server (OPC UA) or the broker (MQTT) cannot be reached. {url} is its address.",
     "liveTwin.source.opcuaNoComputer": "Setting up a live twin's source of readings: why the server (OPC UA) or the broker (MQTT) cannot be reached. {url} is its address.",
     "liveTwin.source.opcuaTimeout": "Setting up a live twin's source of readings: why the server (OPC UA) or the broker (MQTT) cannot be reached. {url} is its address.",
@@ -312,5 +314,8 @@
     "twin.replay.outOfStep": "In the live twin, after a recording is replayed through the model: how one output kept to what was recorded. Amounts and durations are already written with their units. After twin.replay.stayedThenLeft or twin.replay.notFromStart.",
     "twin.replay.miss": "In the live twin, after a recording is replayed through the model: how one output kept to what was recorded. Amounts and durations are already written with their units.",
     "twin.replay.stray": "In the live twin, after a recording is replayed through the model: how one output kept to what was recorded. Amounts and durations are already written with their units.",
-    "twin.replay.leftOut": "In the live twin, after a recording is replayed through the model: how one output kept to what was recorded. Amounts and durations are already written with their units."
+    "twin.replay.leftOut": "In the live twin, after a recording is replayed through the model: how one output kept to what was recorded. Amounts and durations are already written with their units.",
+    "twin.room.trace.assumed": "The name of a line on an input's plot in the control room (shown when the pointer is over it): what the twin assumes the input does past now, in its forecast.",
+    "twin.room.trace.modelAsRun": "The name of a line on a signal's plot in the control room (shown when the pointer is over it): the model's values as each move of the twin computed them at the time, before later moves corrected them.",
+    "twin.room.trace.received": "The name of a line on an input's plot in the control room (shown when the pointer is over it): the input's values as the source sent them."
 }

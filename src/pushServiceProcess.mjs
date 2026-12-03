@@ -37,7 +37,7 @@ port.on('message', async ({ data: message }) => {
                     waiting.set(id, resolve);
                     post({ type: 'readings', id, readings, client: { name: client.name, address: client.address } });
                 }),
-                log: (line) => post({ type: 'log', line })
+                log: (entry) => post({ type: 'log', line: entry.message, key: entry.key, values: entry.values })
             });
             post({ type: 'started', status: await service.start({ host: message.host, port: message.port, grpcPort: message.grpcPort, tls: message.tls ?? null }) });
         } else if (message.type === 'taken') {

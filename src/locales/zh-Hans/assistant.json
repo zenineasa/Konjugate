@@ -429,6 +429,7 @@
     "vendorTools.antigravity.unsafeEarly": "在说明其运行方式之前就作出了回答",
     "vendorTools.antigravity.unsafeMode": "表示将以权限模式“{mode}”运行",
     "vendorTools.cannotInstallHere": "Konjugate 无法在本机安装此工具。安装方法请参阅供应商的页面。",
+    "vendorTools.claudeCode.defaultModel": "套餐默认",
     "vendorTools.claudeCodeCouldNotAnswer": "Claude Code 无法回答：{reason}",
     "vendorTools.claudeOneAccount": "Konjugate 在这里只保留一个 Claude 账户；请改为退出登录。",
     "vendorTools.copilotAlreadyKept": "Konjugate 已以 {account} 身份登录 GitHub Copilot。",

@@ -6,10 +6,12 @@
 // ObjectiveRunResult out, each framed by its length as a 4-byte big-endian number). Pure: the desktop runs the process, the project
 // window gathers the trial, and a unit test reads both ends.
 
+import { t } from './i18n.mjs';
+
 // ---- The objective's Ports: its keys, each with what the tuning card binds it to -----------------------------------------------------
 // bindings: the card's [{ key, kind: 'state' | 'parameter' | 'measured', id, column }]; targets: what a key can be bound to, as the card
 // lists them ([{ value, label, group }] with value programBindingValue's 'state:7', 'parameter:9', 'measured:Temp').
-const kindWords = { state: 'state', parameter: 'tuned parameter', measured: 'measured column' };
+const kindWords = { get state() { return t('codeEditor.objectiveKind.state'); }, get parameter() { return t('codeEditor.objectiveKind.parameter'); }, get measured() { return t('codeEditor.objectiveKind.measured'); } };
 const bindingValue = (binding) => (binding.kind === 'measured' ? `measured:${binding.column ?? ''}` : `${binding.kind}:${binding.id ?? ''}`);
 
 export function objectivePorts(bindings, targets) {

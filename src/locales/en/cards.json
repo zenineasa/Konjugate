@@ -145,6 +145,7 @@
     "cards.edge.several.remove": "{what, select, quantity {Remove this quantity} other {Remove this equation}}",
     "cards.edge.several.setsLabel": "State this equation sets",
     "cards.edge.several.valueOf": "Value of {symbol}",
+    "cards.edge.several.addEquationFirst": "Add an equation.",
     "cards.edge.severalEquationsEachSetting": "Several equations, each setting a state of either end",
     "cards.edge.termPlaceholder": "type this relationship's term",
     "cards.edge.to": "To",

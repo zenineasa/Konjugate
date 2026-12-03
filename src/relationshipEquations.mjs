@@ -86,7 +86,7 @@ export function checkSeveralEquations(equationModel, candidates, sourceNode, tar
         errors.push(...validation.errors);
         return { errors, latex, mathJson: validation.valid ? validation.mathJson : null, unknownSymbols: validation.unknownSymbols ?? [] };
     });
-    if (!outputs.length) return { definitions, outputs, valid: false, errors: ['Add an equation.'] };
+    if (!outputs.length) return { definitions, outputs, valid: false, errors: [t('cards.edge.several.addEquationFirst')] };
     const valid = [...definitions, ...outputs].every((item) => !item.errors.length);
     return { definitions, outputs, valid, errors: [] };
 }

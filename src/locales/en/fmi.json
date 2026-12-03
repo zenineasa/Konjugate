@@ -87,6 +87,7 @@
     "fmuBuild.unsafeFile": "it lists {file}, which is not a path inside its sources",
     "fmuBuild.unsafeInclude": "it asks to include {directory}, which is not a folder inside its sources",
     "fmuBuild.unsafeReference": "The FMU reference path is unsafe.",
+    "fmuBuild.compilerSilent": "The compiler stopped without saying why.",
     "fmuComparison.identical": "Identical to {model}'s run: largest difference 0 over {count, plural, one {# value} other {# values}}.",
     "fmuComparison.identicalLine": "{name}: {count, plural, one {# sample} other {# samples}}, largest difference 0 (identical).",
     "fmuComparison.largest": "Largest difference from {model}'s run: {difference} ({where}).",

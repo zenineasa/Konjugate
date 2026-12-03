@@ -89,6 +89,7 @@
             "prefixes": [
                 "twin",
                 "twinPick",
+                "twinOutline",
                 "liveTwin",
                 "dataLogReplay",
                 "dataLog",

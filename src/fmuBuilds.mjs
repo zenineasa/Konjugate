@@ -100,7 +100,7 @@ export function buildKey({ archiveSha256, compiler, banner, tuple, steps, recipe
 export function firstError(log) {
     const lines = String(log ?? '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
     return lines.find((line) => /\b(fatal )?error\b/i.test(line) && !/^Compiling .* failed:$/.test(line))
-        ?? lines.find((line) => !/ failed:$/.test(line)) ?? 'The compiler stopped without saying why.';
+        ?? lines.find((line) => !/ failed:$/.test(line)) ?? t('fmuBuild.compilerSilent');
 }
 
 // A cached build, when its record and library are there and the library is the one recorded; null otherwise (a corrupted or partial

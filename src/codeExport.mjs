@@ -180,7 +180,7 @@ export function doubleLiteral(value) {
 }
 
 function csvField(value) {
-    return /[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+    return /[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value; // i18n-ignore: quotes a CSV value
 }
 
 export function compileExpressionNode(node) {
@@ -751,7 +751,7 @@ function parameterSymbol(parameter, time, schedules) {
         }
         const schedule = schedules.byKey.get(scheduleKey);
         // `text` is the C++ form, read directly by provider input lists; symbolText() gives either language.
-        return { schedule, scheduleTime: time, text: scheduleCalls.cpp(schedule, time), comment: `${parameter.symbol} (follows a schedule)`, parameter };
+        return { schedule, scheduleTime: time, text: scheduleCalls.cpp(schedule, time), comment: `${parameter.symbol} (follows a schedule)`, parameter }; // i18n-ignore: a comment in the exported code
     }
     return { text: doubleLiteral(parameter.value), comment: parameter.symbol, parameter };
 }
@@ -828,7 +828,7 @@ function buildNodeProvider(plan, stateRecord, schedules, updateStateIds = new Se
     });
     const stateBindings = (implementation.bindings ?? []).filter((binding) => binding.kind !== 'parameter' && binding.kind !== 'time')
         .map((binding) => ({ key: binding.key, stateId: binding.stateId }));
-    return { entityLabel: `computational-node provider on node "${plan.node.name}"`, entity: messagePart('codeExport.entity.nodeProvider', { node: plan.node.name }), implementation, symbols, outputs, plan, stateBindings,
+    return { entityLabel: `computational-node provider on node "${plan.node.name}"`, entity: messagePart('codeExport.entity.nodeProvider', { node: plan.node.name }), implementation, symbols, outputs, plan, stateBindings, // i18n-ignore: entityLabel names the part in the exported code's comments and in bug errors
         programOwner: { id: plan.node.id, text: `node ${plan.node.name}`, seed: implementation.seed ?? 0 } };
 }
 

@@ -728,7 +728,7 @@ const highlightPayload = (item, imageUrl = null) => (item ? {
 async function resolveHighlightImage(item) {
     const url = item?.image ? welcomeImageUrl(item.image, welcomeFeedUrl()) : null;
     if (!url) return null;
-    return cachedRegistryImage(`welcome-${createHash('sha256').update(url).digest('hex').slice(0, 16)}`, () => fetchWelcomeImage(url), `Highlight image for ${item.id}`);
+    return cachedRegistryImage(`welcome-${createHash('sha256').update(url).digest('hex').slice(0, 16)}`, () => fetchWelcomeImage(url), `Highlight image for ${item.id}`); // i18n-ignore: names the image in a console warning
 }
 
 // Learn by doing: the next tutorials this person has not completed, with what each needs to be shown and started.
@@ -2248,7 +2248,7 @@ ipcMain.handle('packageBuildFmu', (event, { guid, version, force = false, prefer
 ipcMain.handle('packageUseOwnFmuBinary', async (_event, { archiveSha256 }) => setBuildPreferred(join(app.getPath('userData'), 'packages'), String(archiveSha256 ?? ''), false));
 ipcMain.handle('packageSaveFmuWithBinary', async (event, { guid, version }) => {
     const saved = await fmuWithThisComputersBinary(join(app.getPath('userData'), 'packages'), guid, version);
-    if (!saved) return { error: 'It has no build from its sources on this computer to save.' };
+    if (!saved) return { error: t('main.error.noLocalBuild') };
     const result = await dialog.showSaveDialog(getWindowFromEvent(event), {
         title: t('dialog.saveFmuWithBinary'), defaultPath: saved.fileName, filters: [{ name: 'FMU', extensions: ['fmu'] }]
     });
@@ -2278,7 +2278,7 @@ ipcMain.handle('packageAddFmu', async (event, { path = null } = {}) => {
         if (result.canceled || !result.filePaths.length) return null;
         [chosenPath] = result.filePaths;
     }
-    if (!chosenPath.toLowerCase().endsWith('.fmu')) return { error: `${basename(chosenPath)} is not an FMU: an FMU's file name ends in .fmu.` };
+    if (!chosenPath.toLowerCase().endsWith('.fmu')) return { error: t('main.error.notAnFmu', { name: basename(chosenPath) }) };
     try {
         const archive = await readFile(chosenPath);
         const inspected = inspectFmuArchive(archive);
@@ -2539,7 +2539,7 @@ ipcMain.handle('packageRegistryImage', async (_event, prefix) => {
     if (bundled) return bundled;
     // Named after the URL as well as the prefix, so pointing image at a different file is never
     // answered from the previous file's cache.
-    return cachedRegistryImage(registryImageCacheName(prefix, url), () => fetchRegistryImage(entry), `image for ${prefix}`);
+    return cachedRegistryImage(registryImageCacheName(prefix, url), () => fetchRegistryImage(entry), `image for ${prefix}`); // i18n-ignore: names the image in a console warning
 });
 
 // An entry's screenshots, unlike its image, are not bundled with the app: they only matter next to
@@ -2553,7 +2553,7 @@ ipcMain.handle('packageRegistryScreenshot', async (_event, request) => {
     const entry = await knownRegistryEntry(prefix);
     const url = entry && registryScreenshotUrl(entry, index);
     if (!url) return null;
-    return cachedRegistryImage(`${registryImageCacheName(prefix, url)}-s${index}`, () => fetchRegistryScreenshot(entry, index), `screenshot ${index} for ${prefix}`);
+    return cachedRegistryImage(`${registryImageCacheName(prefix, url)}-s${index}`, () => fetchRegistryScreenshot(entry, index), `screenshot ${index} for ${prefix}`); // i18n-ignore: names the image in a console warning
 });
 
 // A registry entry's video is only a link, opened in the person's own browser -- nothing is
@@ -3352,7 +3352,7 @@ ipcMain.handle('providerEditorApply', (event, { source, target }) => {
     const projectWindow = projectWindowForAuxSender(event, 'providerEditorWindow');
     const state = projectWindow && projectWindowState.get(projectWindow);
     if (!state?.providerEditorOwner || state.providerEditorOwner.isDestroyed()) {
-        return { applied: false, error: 'The originating window is no longer available.' };
+        return { applied: false, error: t('main.error.originatingWindowGone') };
     }
     // The project window computes success/failure (e.g. its edge or source term may have been
     // deleted while this editor was open) and reports back over providerEditorApplyResult,
@@ -3371,7 +3371,7 @@ let providerEditorRequestCount = 0;
 ipcMain.handle('providerEditorRequest', (event, { action, target, payload }) => {
     const projectWindow = projectWindowForAuxSender(event, 'providerEditorWindow');
     const owner = projectWindow && projectWindowState.get(projectWindow)?.providerEditorOwner;
-    if (!owner || owner.isDestroyed()) return { applied: false, error: 'The originating window is no longer available.' };
+    if (!owner || owner.isDestroyed()) return { applied: false, error: t('main.error.originatingWindowGone') };
     const id = ++providerEditorRequestCount;
     return new Promise((resolve) => {
         const timer = setTimeout(() => { providerEditorRequests.delete(id); resolve({ applied: false, error: 'The project window did not answer.' }); }, 30000);
@@ -3951,7 +3951,7 @@ function requestWithReference(request, reference) {
     if (reference === undefined || reference === null) return request;
     const body = JSON.stringify({ summary: String(reference.summary ?? '').slice(0, 500), assumptions: Array.isArray(reference.assumptions) ? reference.assumptions.filter((item) => typeof item === 'string').slice(0, 20) : [], operations: Array.isArray(reference.operations) ? reference.operations : [] });
     if (body.length > maximumReferenceCharacters) throw new LocalizedError('main.error.proposalTooLarge');
-    return `${request}\n\nREFERENCE PROPOSAL: an earlier proposal the person wants this request to draw on, possibly made for another model. Adapt it to the current model context: refer to the entities the model context has, by their own ids, and use temporary refs for anything new. Do not copy an id from it that the model context does not have.\n${body}`;
+    return `${request}\n\nREFERENCE PROPOSAL: an earlier proposal the person wants this request to draw on, possibly made for another model. Adapt it to the current model context: refer to the entities the model context has, by their own ids, and use temporary refs for anything new. Do not copy an id from it that the model context does not have.\n${body}`; // i18n-ignore: told to the model, which reads English
 }
 
 // Regenerate: the proposals not taken and what should be different (src/aiRemoteProviders.mjs alternativesPrompt), bounded.

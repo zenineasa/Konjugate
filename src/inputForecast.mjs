@@ -223,7 +223,7 @@ export function projectInput(readings, settings, context) {
         }
         return result('day', samples, reason);
     }
-    return result('hold', [], `"${choice}" is not a forecast choice`);
+    return result('hold', [], t('inputForecast.reason.unknownChoice', { choice }));
 }
 
 // ---- Plans --------------------------------------------------------------------------------------------------------------------

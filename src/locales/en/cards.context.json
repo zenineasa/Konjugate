@@ -87,6 +87,7 @@
     "cards.edge.undo.bothWays": "What Undo and the status bar call this change.",
     "cards.edge.several.noQuantities": "Under \"Intermediate quantities\" when there are none.",
     "cards.edge.several.moveUp": "{key} is Alt, or ⌥ on a Mac.",
+    "cards.edge.several.addEquationFirst": "On a relationship's card with several equations, under them, when it has none yet.",
     "cards.equation.valid": "Under an equation that reads correctly.",
     "cards.equation.addAsParameter": "A button under an equation that names a symbol nothing defines.",
     "cards.program.reads": "Before the list of what a program reads, on its card; lower case.",

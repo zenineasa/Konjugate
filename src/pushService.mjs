@@ -206,7 +206,7 @@ export class PushService {
                 + `Content-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`);
         };
         if (this.#stopping) return refuse(503, stoppedReason);
-        if (new URL(request.url, 'http://localhost').pathname !== '/v1/stream') return refuse(404, 'A WebSocket connects to /v1/stream.');
+        if (new URL(request.url, 'http://localhost').pathname !== '/v1/stream') return refuse(404, 'A WebSocket connects to /v1/stream.'); // i18n-ignore: the push protocol's answer, read by the connecting script
         let client;
         try {
             client = await this.#gate.admit(bearerKey(request.headers.authorization), addressOf(socket));

@@ -53,7 +53,8 @@ const scriptPatterns = [
     // A line of a log a panel shows.
     /\bthis\.#(?:log|note)\(\s*/g
 ];
-const tutorialPatterns = [/\b(?:text|nextLabel|hint)\s*:\s*/g];
+// A tutorial step's words, and its status: what the step says it sees, however it is put together (a ternary, a function's returns).
+const tutorialPatterns = [/\b(?:text|nextLabel|hint|status)\s*:\s*/g];
 // A variable of such a name given its words before they are drawn (const summary = equation ? 'Equation' : 'No equation'): only a
 // literal at the value's own level counts, not one handed to a call there (document.createElement('label')).
 const declarationPattern = /\b(?:const|let|var)\s+(?:headline|label|description|caption|tooltip|heading|subtitle|hint|note|reason|summary|explanation|message|text|status)\s*=(?![=>])\s*/g;
@@ -78,7 +79,9 @@ const sharedPatterns = [
     { pattern: /(?:\breject|\bonError|\.#fail)\(\s*/g, startOnly: true },
     // A line of a log a panel shows, however short.
     { pattern: /\bthis\.#(?:log|note)\(\s*/g, says: hasWords },
+    // A sentence returned (right after the return), or a list of them joined into one line.
     { pattern: /\breturn\s+/g, startOnly: true },
+    { pattern: /\breturn\s+(?=\[)/g, joined: true },
     // English given another name a window shows: a headline, a label, a title or a description, a sentence, a list of reasons.
     { pattern: /(?<![\w.$'"])(?:headline|label|title|detail|details|description|caption|tooltip|heading|subtitle|explanation|advice|sentence|reasons|notes|problems|hints)\s*(?::(?!:)|=(?![=>]))\s*/g }
 ];
@@ -92,8 +95,11 @@ const isSentence = (text) => {
 
 // Whether the value starting at `offset` shows words: a literal there, else (unless `startOnly`) any literal in the value, but not a key
 // handed to t() or a literal it is compared with.
-function showsWords(source, offset, { says = hasWords, startOnly = false, wholeCall = false, top = false } = {}) {
-    const value = source.slice(offset, valueEnd(source, offset, { commas: !wholeCall }));
+function showsWords(source, offset, { says = hasWords, startOnly = false, wholeCall = false, top = false, joined = false } = {}) {
+    const value = source.slice(offset, valueEnd(source, offset, { commas: !wholeCall, lines: joined }));
+    // A list joined into one line of text (return [`Inputs: …`, `Steps: …`].join(' · ')): only such a list, not any returned array,
+    // nor lines joined into a file (.join('\n'), the code or document an export writes).
+    if (joined) return /^\[[\s\S]*\]\s*\.join\((?!\s*['"`]\\n)/.test(value) && literalsIn(value.slice(0, value.lastIndexOf(']') + 1), { top }).some(says);
     if ("'\"`".includes(value[0])) {
         const { text, inside } = readLiteral(value, 0);
         return says(text) || inside.some((code) => literalsIn(code, { top: true }).some(says));
@@ -192,12 +198,14 @@ function literalsIn(text, { top = false } = {}) {
 // Where the value starting at `offset` ends: at a comma, a semicolon or a closing bracket of its own level, or at the end of its line, so the
 // next property or statement is not read as part of it. With `commas` false, the value is a call's whole list of arguments (an error
 // given its line before its sentence).
-function valueEnd(source, offset, { commas = true } = {}) {
+function valueEnd(source, offset, { commas = true, lines = false } = {}) {
     let depth = 0;
     for (let index = offset; index < source.length; index++) {
         const character = source[index];
-        // A value goes on to the next line when this one ends in an operator or the next begins with one (a ? : split over lines).
+        // A value goes on to the next line when this one ends in an operator or the next begins with one (a ? : split over lines), and,
+        // for a list (`lines`), inside the bracket it opened.
         if (character === '\n') {
+            if (lines && depth > 0) continue;
             const next = source.slice(index + 1, source.indexOf('\n', index + 1) >>> 0).trimStart();
             const before = source.slice(Math.max(offset, source.lastIndexOf('\n', index - 1) + 1), index).trimEnd();
             if (!/(?:[?:+(=]|\|\||&&|\?\?)$/.test(before) && !/^(?:[?:+]|\|\||&&|\?\?)/.test(next)) return index;
@@ -372,7 +380,8 @@ function ignoredLines(lines) {
 
 export function countScript(source, { tutorial = false, shared = false, both = false, helpers = {}, where = null } = {}) {
     let count = 0;
-    const windowPatterns = [...(tutorial ? [...scriptPatterns, ...tutorialPatterns] : scriptPatterns).map((pattern) => ({ pattern, says: hasWords })), { pattern: declarationPattern, says: hasWords, top: true }];
+    // A sentence a window's function returns for it to show (a tutorial action's note, "Saved to …"), anywhere in what it returns.
+    const windowPatterns = [...(tutorial ? [...scriptPatterns, ...tutorialPatterns] : scriptPatterns).map((pattern) => ({ pattern, says: hasWords })), { pattern: declarationPattern, says: hasWords, top: true }, { pattern: /\breturn\s+/g, says: isSentence }];
     const sharedOnes = sharedPatterns.map((entry) => ({ says: isSentence, ...entry }));
     const defaults = { pattern: defaultPattern, says: readsAsDefaultText, startOnly: true };
     const patterns = [...(both ? [...windowPatterns, ...sharedOnes] : (shared ? sharedOnes : windowPatterns)), defaults];
@@ -391,12 +400,12 @@ export function countScript(source, { tutorial = false, shared = false, both = f
     };
     const counted = new Set();
     const notCode = textSpans(source);
-    for (const { pattern, startOnly = false, wholeCall = false, says, top = false } of patterns) {
+    for (const { pattern, startOnly = false, wholeCall = false, says, top = false, joined = false } of patterns) {
         for (const match of source.matchAll(pattern)) {
             const at = match.index + match[0].length;
             // Words in a string ("reported an error: …") or a comment ("message: the engine's text") are not code naming a field.
             if (counted.has(at) || ignored.has(lineOf(match.index)) || notCode(match.index)) continue;
-            if (showsWords(source, at, { says, startOnly, wholeCall, top })) {
+            if (showsWords(source, at, { says, startOnly, wholeCall, top, joined })) {
                 counted.add(at);
                 count++;
                 where?.push(lineOf(match.index) + 1);

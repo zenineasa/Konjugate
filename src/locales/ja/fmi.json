@@ -56,6 +56,7 @@
     "fmiResolver.valueNotNumber": "FMU {name} の{causality, select, parameter {パラメーター} other {入力}}「{variable}」に {value} が指定されていますが、数値ではありません。",
     "fmuBuild.cannotBuild": "Konjugate は {name} をビルドできません：{problem}。",
     "fmuBuild.cannotBuildWith": "Konjugate は {compiler} で {name} をビルドできません：{reason}。{install}",
+    "fmuBuild.compilerSilent": "コンパイラーが理由を示さずに停止しました。",
     "fmuBuild.cvode": "OpenModelica から CVODE で積分するようエクスポートされており、SUNDIALS ライブラリが必要ですが、Konjugate はまだそれをビルドしません。ここでビルドするには固定ステップのソルバーでエクスポートしてください（OpenModelica の --fmiFlags=s:euler）",
     "fmuBuild.externalLibrary": "このコンピューターのライブラリ {name} が必要ですが、Konjugate はまだライブラリを使う FMU をビルドしません",
     "fmuBuild.language": "ソースが {language} ですが、Konjugate がビルドするのは C と C++ だけです",

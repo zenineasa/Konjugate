@@ -131,6 +131,7 @@
     "cards.edge.resultsModeModelLocked": "結果モード · モデルはロック中",
     "cards.edge.runTheModelTo": "モデルを実行すると、この関係がシミュレーション中に加える量が表示されます。",
     "cards.edge.several.addEquation": "式を追加",
+    "cards.edge.several.addEquationFirst": "式を追加してください。",
     "cards.edge.several.addQuantity": "中間量を追加",
     "cards.edge.several.hint": "各式は、変化率を加えるのではなく、ステップごとに始点か終点のノードの状態をその値に設定します。複数の関係が同じ状態を設定する場合、値は足し合わされます。中間量は先に、それぞれ上にあるものから計算されます。",
     "cards.edge.several.insertQuantity": "中間量を挿入",

@@ -131,6 +131,7 @@
     "cards.edge.resultsModeModelLocked": "Modalità risultati · Modello bloccato",
     "cards.edge.runTheModelTo": "Eseguire il modello per vedere ciò che questa relazione apporta durante la simulazione.",
     "cards.edge.several.addEquation": "Aggiungi un’equazione",
+    "cards.edge.several.addEquationFirst": "Aggiunga un’equazione.",
     "cards.edge.several.addQuantity": "Aggiungi una grandezza intermedia",
     "cards.edge.several.hint": "Ogni equazione imposta uno stato del nodo di partenza o di arrivo al suo valore a ogni passo, invece di sommargli un tasso. Se più relazioni impostano lo stesso stato, i loro valori si sommano. Le grandezze intermedie vengono calcolate per prime, ciascuna da quelle che la precedono.",
     "cards.edge.several.insertQuantity": "Inserisci grandezza intermedia",

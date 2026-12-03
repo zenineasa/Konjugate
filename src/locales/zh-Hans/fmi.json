@@ -56,6 +56,7 @@
     "fmiResolver.valueNotNumber": "FMU {name} 的{causality, select, parameter {参数} other {输入}}“{variable}”被赋值为 {value}，这不是数字。",
     "fmuBuild.cannotBuild": "Konjugate 无法构建 {name}：{problem}。",
     "fmuBuild.cannotBuildWith": "Konjugate 无法用 {compiler} 构建 {name}：{reason}。{install}",
+    "fmuBuild.compilerSilent": "编译器停止了，但没有说明原因。",
     "fmuBuild.cvode": "它是由 OpenModelica 导出的，用 CVODE 积分，这需要 SUNDIALS 库，而 Konjugate 尚不构建该库。请用固定步长求解器导出它（OpenModelica 的 --fmiFlags=s:euler），以便在此构建",
     "fmuBuild.externalLibrary": "它需要本机上的库 {name}，而 Konjugate 尚不构建带库的 FMU",
     "fmuBuild.language": "它的源代码是 {language}，而 Konjugate 只构建 C 和 C++",

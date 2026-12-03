@@ -192,6 +192,7 @@
     "packages.unsafeInstall": "패키지 설치 경로가 안전하지 않습니다.",
     "packages.unsupportedApi": "{label}은(는) {type, select, addon {애드온} other {플러그인}} API 버전 {version}을(를) 사용하는데, 이 버전의 Konjugate는 이를 지원하지 않습니다.",
     "packages.web.providersOnly": "이 플러그인은 관계 실행 환경({runtimes})을 제공하는데, 웹 버전은 아직 이를 실행할 수 없습니다. 데스크톱 앱에서는 작동합니다.",
+    "packages.web.providersSkipped": "실행 환경 중 {count, plural, other {#개}}({runtimes})는 웹 버전에서 실행할 수 없어 여기서는 제공되지 않습니다.",
     "packages.web.refused": "{reason}",
     "webAddons.couldNotOpen": "{label}을(를) 열 수 없습니다: {reason}",
     "webAddons.didNotStart": "시작되지 않았습니다.",

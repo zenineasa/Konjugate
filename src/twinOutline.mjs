@@ -6,6 +6,7 @@
 // changed is worked out in the project window, against a record of the version the twin runs (twinModel), and said in words.
 
 import { replayTargets } from './dataLogReplay.mjs';
+import { t } from './i18n.mjs';
 import { controllerOutputs, statesSetByInputs } from './inputForecast.mjs';
 import { mappingCandidates } from './signalMatching.mjs';
 import { modelTimeStep } from './twinSetup.mjs';
@@ -64,19 +65,19 @@ export function describeChange(before, after) {
     const oldParameters = new Map(modelParameters(before).map(({ parameter, owner }) => [parameter.id, { parameter, owner }]));
     const changedValues = modelParameters(after).filter(({ parameter }) => oldParameters.has(parameter.id) && oldParameters.get(parameter.id).parameter.value !== parameter.value);
     for (const { parameter } of changedValues.slice(0, 3)) said.push(`${parameter.name} ${shown(oldParameters.get(parameter.id).parameter.value)} → ${shown(parameter.value)}${parameter.unit ? ` ${parameter.unit}` : ''}`);
-    if (changedValues.length > 3) said.push(`${changedValues.length - 3} more values`);
+    if (changedValues.length > 3) said.push(t('twinOutline.change.moreValues', { count: changedValues.length - 3 }));
     const oldStates = new Set(modelStates(before).map(({ state }) => state.id));
     const newStates = modelStates(after);
     const added = newStates.filter(({ state }) => !oldStates.has(state.id));
     const removed = modelStates(before).filter(({ state }) => !newStates.some((entry) => entry.state.id === state.id));
-    if (added.length) said.push(`${plural(added.length, 'state')} added (${added.slice(0, 3).map(({ node, state }) => `${node.name} · ${state.name}`).join(', ')})`);
-    if (removed.length) said.push(`${plural(removed.length, 'state')} removed (${removed.slice(0, 3).map(({ node, state }) => `${node.name} · ${state.name}`).join(', ')})`);
+    if (added.length) said.push(t('twinOutline.change.statesAdded', { count: added.length, states: added.slice(0, 3).map(({ node, state }) => `${node.name} · ${state.name}`).join(', ') }));
+    if (removed.length) said.push(t('twinOutline.change.statesRemoved', { count: removed.length, states: removed.slice(0, 3).map(({ node, state }) => `${node.name} · ${state.name}`).join(', ') }));
     const edgeText = (model) => new Map((model.edges ?? []).map((edge) => [edge.id, JSON.stringify(twinModel({ edges: [{ ...edge, parameters: (edge.parameters ?? []).map((parameter) => ({ ...parameter, value: 0 })) }] }).edges)]));
     const oldEdges = edgeText(before);
     const newEdges = edgeText(after);
     const edgesChanged = [...newEdges].filter(([id, text]) => oldEdges.get(id) !== text).length + [...oldEdges.keys()].filter((id) => !newEdges.has(id)).length;
-    if (edgesChanged) said.push(`${plural(edgesChanged, 'relationship')} changed`);
-    return said.length ? said.join('; ') : 'something the twin runs on changed';
+    if (edgesChanged) said.push(t('twinOutline.change.relationshipsChanged', { count: edgesChanged }));
+    return said.length ? said.join('; ') : t('twinOutline.change.something');
 }
 
 // The outline the twin's window is given:

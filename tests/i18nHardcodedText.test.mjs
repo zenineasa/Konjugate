@@ -141,3 +141,13 @@ test('an English error handed on, not thrown, is counted: rejected, passed to on
     assert.equal(countScript("reject(new LocalizedError('engine.process.sessionStopped'));", { shared: true }), 0);
     assert.equal(countScript("reject(new AssistantProviderError(messagePart('vendorTools.timedOut'), 'requestTimedOut'));", { shared: true }), 0);
 });
+
+test('a sentence returned for a window to show is counted, anywhere in what is returned; so is a tutorial step\'s status and a list joined into one line', () => {
+    assert.equal(countScript("function note(saved) { return saved.path ? `Saved to ${saved.path}` : `Downloaded ${saved.file} to your downloads`; }"), 1);
+    assert.equal(countScript("function note() { return t('tutorial.saved', { path }); }"), 0);
+    assert.equal(countScript("status: (ui) => (ui.count ? `Konjugate sees ${ui.count} controllers` : 'Konjugate sees no joystick yet.'),", { tutorial: true }), 1);
+    assert.equal(countScript("status: (ui) => (ui.count ? t('tutorials.sees', { count: ui.count }) : t('tutorials.seesNone')),", { tutorial: true }), 0);
+    assert.equal(countScript("return [\n    `Inputs: ${inputs}`,\n    `Steps are whole multiples of ${s} s`\n].join(' · ');", { shared: true }), 1);
+    assert.equal(countScript("return [\n    '#include <cmath>',\n    `// Written by Konjugate for this model`\n].join('\\n');", { shared: true }), 0);
+    assert.equal(countScript("return [`${a}`, `${b}`].join(' · ');", { shared: true }), 0);
+});

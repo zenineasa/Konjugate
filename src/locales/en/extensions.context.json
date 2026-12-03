@@ -47,6 +47,7 @@
     "packages.web.refused": "Why an extension package (an add-on, .kja, or a plugin, .kjp) cannot be installed or removed, in Extensions after \"Could not install: \". {reason} is a whole sentence saying what the web edition cannot run of it.",
     "packages.settingsTooLarge": "Why an extension package (an add-on, .kja, or a plugin, .kjp) cannot be installed or removed, in Extensions after \"Could not install: \". Said when an add-on keeps more settings than it may.",
     "packages.web.providersOnly": "Why the web edition cannot install a plugin. {runtimes} are programming languages, such as C++.",
+    "packages.web.providersSkipped": "In the web edition, reviewing an extension package before installing it. {runtimes} names the languages, such as C++ or python, with commas.",
     "packages.review.permission.results_read": "In the web edition's review of a package before it is installed (an add-on or a plugin). What a permission the package asks for lets it do, in a list after \"It may:\".",
     "packages.review.permission.timeline_read": "In the web edition's review of a package before it is installed (an add-on or a plugin). What a permission the package asks for lets it do, in a list after \"It may:\".",
     "packages.review.permission.timeline_seek": "In the web edition's review of a package before it is installed (an add-on or a plugin). What a permission the package asks for lets it do, in a list after \"It may:\".",

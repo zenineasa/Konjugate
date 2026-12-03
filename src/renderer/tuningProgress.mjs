@@ -17,8 +17,8 @@ export function formatDuration(seconds) {
     if (seconds < 60) return `${seconds < 10 ? seconds.toFixed(1) : Math.round(seconds)} s`;
     const rounded = Math.round(seconds);
     const minutes = Math.floor(rounded / 60);
-    if (minutes < 60) return `${minutes} min ${String(rounded % 60).padStart(2, '0')} s`;
-    return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')} min`;
+    if (minutes < 60) return `${minutes} min ${String(rounded % 60).padStart(2, '0')} s`; // i18n-ignore: unit symbols (min, s, h), the same in every language
+    return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')} min`; // i18n-ignore: unit symbols (min, s, h), the same in every language
 }
 
 // A loss to a few significant digits, or "—" when it is not a number.

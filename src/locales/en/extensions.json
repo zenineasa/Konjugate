@@ -193,6 +193,7 @@
     "packages.unsupportedApi": "{label} uses {type, select, addon {add-on} other {plugin}} API version {version}, which this version of Konjugate does not support.",
     "packages.web.providersOnly": "This plugin provides relationship providers ({runtimes}), which the web edition cannot run yet. They work in the desktop app.",
     "packages.web.refused": "{reason}",
+    "packages.web.providersSkipped": "{count, plural, one {# of its providers} other {# of its providers}} ({runtimes}) cannot run in the web edition and will not be offered here.",
     "webAddons.couldNotOpen": "{label} could not be opened: {reason}",
     "webAddons.didNotStart": "it did not start.",
     "webAddons.importerFailed": "The importer failed: {reason}",

@@ -131,6 +131,7 @@
     "cards.edge.resultsModeModelLocked": "Ergebnisansicht · Modell gesperrt",
     "cards.edge.runTheModelTo": "Führen Sie das Modell aus, um zu sehen, was diese Beziehung über die Simulation beiträgt.",
     "cards.edge.several.addEquation": "Eine Gleichung hinzufügen",
+    "cards.edge.several.addEquationFirst": "Fügen Sie eine Gleichung hinzu.",
     "cards.edge.several.addQuantity": "Eine Zwischengröße hinzufügen",
     "cards.edge.several.hint": "Jede Gleichung setzt einen Zustand des Quell- oder Zielknotens in jedem Zeitschritt auf ihren Wert, statt eine Änderungsrate dazu zu addieren. Wo mehrere Beziehungen denselben Zustand setzen, werden ihre Werte addiert. Zwischengrößen werden zuerst berechnet, jede aus denen darüber.",
     "cards.edge.several.insertQuantity": "Zwischengröße einfügen",

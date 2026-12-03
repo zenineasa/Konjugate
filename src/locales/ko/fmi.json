@@ -56,6 +56,7 @@
     "fmiResolver.valueNotNumber": "FMU {name}의 {causality, select, parameter {파라미터} other {입력}} “{variable}”에 숫자가 아닌 {value}이(가) 주어졌습니다.",
     "fmuBuild.cannotBuild": "Konjugate가 {name}을(를) 빌드할 수 없습니다: {problem}.",
     "fmuBuild.cannotBuildWith": "Konjugate가 {compiler}(으)로 {name}을(를) 빌드할 수 없습니다: {reason}. {install}",
+    "fmuBuild.compilerSilent": "컴파일러가 이유를 밝히지 않고 멈췄습니다.",
     "fmuBuild.cvode": "OpenModelica에서 CVODE로 적분하도록 내보냈는데, CVODE에는 SUNDIALS 라이브러리가 필요하며 Konjugate는 아직 이를 빌드하지 않습니다. 여기서 빌드하려면 고정 스텝 솔버(OpenModelica의 --fmiFlags=s:euler)로 내보내십시오",
     "fmuBuild.externalLibrary": "이 컴퓨터의 {name} 라이브러리가 필요한데, Konjugate는 아직 라이브러리가 있는 FMU를 빌드하지 않습니다",
     "fmuBuild.language": "소스가 {language}로 되어 있는데, Konjugate는 C와 C++만 빌드합니다",

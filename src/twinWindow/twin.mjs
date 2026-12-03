@@ -761,7 +761,7 @@ function twinSource() {
     }
     if (state.source.kind === 'mqtt') return { kind: 'mqtt', url: state.source.url, signals: mapped.map((row) => signal(row, 'topic')) };
     if (state.source.kind === 'opcua') return { kind: 'opcua', url: state.source.url, security: state.source.security, trustServer: state.source.trustServer, signals: mapped.map((row) => signal(row, 'nodeId')) };
-    return { kind: 'push', url: 'the push service', signals: mapped.map((row) => signal(row, 'signal')) };
+    return { kind: 'push', url: t('twin.setup.source.pushService'), signals: mapped.map((row) => signal(row, 'signal')) };
 }
 
 // What the twin runs with: the setup's mapping and conversions, the tolerances read from the first readings, and the twin's settings

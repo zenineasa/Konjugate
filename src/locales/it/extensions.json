@@ -192,6 +192,7 @@
     "packages.unsafeInstall": "Il percorso di installazione del pacchetto non è sicuro.",
     "packages.unsupportedApi": "{label} usa la versione {version} dell’API {type, select, addon {degli add-on} other {dei plugin}}, che questa versione di Konjugate non supporta.",
     "packages.web.providersOnly": "Questo plugin fornisce provider di relazione ({runtimes}), che l’edizione web non può ancora eseguire. Funzionano nell’applicazione desktop.",
+    "packages.web.providersSkipped": "{count, plural, one {# dei suoi ambienti di esecuzione} many {# dei suoi ambienti di esecuzione} other {# dei suoi ambienti di esecuzione}} ({runtimes}) non possono essere eseguiti nell’edizione web e non verranno offerti qui.",
     "packages.web.refused": "{reason}",
     "webAddons.couldNotOpen": "Impossibile aprire {label}: {reason}",
     "webAddons.didNotStart": "non si è avviato.",

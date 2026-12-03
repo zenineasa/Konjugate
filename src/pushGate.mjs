@@ -61,9 +61,9 @@ export class PushGate {
         const now = this.#now();
         const blockedUntil = this.#blocked.get(address) ?? 0;
         if (blockedUntil > now) throw new PushRefusal(429, 'Too many attempts with a wrong key from this address: try again in a minute.');
-        if (!key) return this.#fail(address, now, new PushRefusal(401, 'Send the key as "Authorization: Bearer <key>".'));
+        if (!key) return this.#fail(address, now, new PushRefusal(401, 'Send the key as "Authorization: Bearer <key>".')); // i18n-ignore: the push protocol's answer, read by the sending script
         const record = await this.#keyStore.find(key);
-        if (!record) return this.#fail(address, now, new PushRefusal(401, 'This key is not one Konjugate knows. Make one in Konjugate, under Settings › Push service.'));
+        if (!record) return this.#fail(address, now, new PushRefusal(401, 'This key is not one Konjugate knows. Make one in Konjugate, under Settings › Push service.')); // i18n-ignore: the push protocol's answer, read by the sending script
         if (record.revoked) return this.#fail(address, now, new PushRefusal(401, `This key ("${record.name}") was revoked.`, { revoked: true }));
         this.#lastUsed.set(record.name, now);
         return { name: record.name, signals: new Set(record.signals), hash: record.hash, address };

@@ -175,6 +175,7 @@
     "inputForecast.reason.stepping": "Why Automatic carries an input past now as it does, after the choice it made: \"Hold (steady: no change in the span)\".",
     "inputForecast.reason.holdingClosest": "Why Automatic carries an input past now as it does, after the choice it made: \"Hold (steady: no change in the span)\".",
     "inputForecast.reason.closest": "Why Automatic carries an input past now as it does, after the choice it made: \"Hold (steady: no change in the span)\".",
+    "inputForecast.reason.unknownChoice": "In the live twin's window, why an input is held at its last value: its saved forecast choice is not one Konjugate knows. {choice} is that choice's id.",
     "inputForecast.score.holding": "The score beside an input in the engineer's view: how its forecasts did against holding it. {hold} and {error} are values with their unit.",
     "inputForecast.score.matched": "The score beside an input in the engineer's view: how its forecasts did against holding it. {hold} and {error} are values with their unit.",
     "inputForecast.score.closer": "The score beside an input in the engineer's view: how its forecasts did against holding it. {hold} and {error} are values with their unit.",
@@ -317,5 +318,10 @@
     "twin.replay.leftOut": "In the live twin, after a recording is replayed through the model: how one output kept to what was recorded. Amounts and durations are already written with their units.",
     "twin.room.trace.assumed": "The name of a line on an input's plot in the control room (shown when the pointer is over it): what the twin assumes the input does past now, in its forecast.",
     "twin.room.trace.modelAsRun": "The name of a line on a signal's plot in the control room (shown when the pointer is over it): the model's values as each move of the twin computed them at the time, before later moves corrected them.",
-    "twin.room.trace.received": "The name of a line on an input's plot in the control room (shown when the pointer is over it): the input's values as the source sent them."
+    "twin.room.trace.received": "The name of a line on an input's plot in the control room (shown when the pointer is over it): the input's values as the source sent them.",
+    "twinOutline.change.moreValues": "In the live twin's window, part of {change} in twin.room.modelChanged (\"The model has changed in the project window: {change}.\"): what changed since the twin started, the parts joined with semicolons (joined with semicolons), after the first three values changed.",
+    "twinOutline.change.statesAdded": "In the live twin's window, part of {change} in twin.room.modelChanged (\"The model has changed in the project window: {change}.\"): what changed since the twin started, the parts joined with semicolons. {states} names up to three, node · state, with commas.",
+    "twinOutline.change.statesRemoved": "In the live twin's window, part of {change} in twin.room.modelChanged (\"The model has changed in the project window: {change}.\"): what changed since the twin started, the parts joined with semicolons. {states} names up to three, node · state, with commas.",
+    "twinOutline.change.relationshipsChanged": "In the live twin's window, part of {change} in twin.room.modelChanged (\"The model has changed in the project window: {change}.\"): what changed since the twin started, the parts joined with semicolons.",
+    "twinOutline.change.something": "In the live twin's window, the whole of {change} in twin.room.modelChanged (\"The model has changed in the project window: {change}.\") when the change is not named more closely."
 }

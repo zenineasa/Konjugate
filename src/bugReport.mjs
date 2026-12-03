@@ -60,7 +60,7 @@ export function formatBugReportEmail(details) {
         `${bugReportSections[2]}\n1. `,
         `${bugReportSections[3]}\n${formatBugReportDetails(details)}`
     ].join('\n\n') + '\n';
-    return { address: bugReportEmailAddress, subject: `Konjugate problem report (${known(details?.version)})`, body };
+    return { address: bugReportEmailAddress, subject: `Konjugate problem report (${known(details?.version)})`, body }; // i18n-ignore: the report's subject, read by Konjugate's developers
 }
 
 // All of it as one block to paste anywhere: who to send it to, the subject, then the message.

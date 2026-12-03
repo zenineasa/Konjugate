@@ -135,7 +135,7 @@ ${inValueReferenceOrder([...stateVariables, ...parameterVariables]).map((variabl
 // only a name (its <BaseUnit> SI decomposition is optional, section 2.4.3), so each of the model's
 // unit strings is declared as written, and the variables refer to it.
 function float64VariablesXml(variables) {
-    return variables.map((variable) => (
+    return variables.map((variable) => ( // i18n-ignore: the modelDescription.xml an export writes
         `        <Float64 name="${escapeXml(variable.name)}" valueReference="${variable.valueReference}" causality="${variable.causality}" variability="${variable.variability}"`
         + `${exactStart(variable) ? ' initial="exact"' : ''}${variable.unit ? ` unit="${escapeXml(variable.unit)}"` : ''} start="${variable.start}"/>`
     )).join('\n');

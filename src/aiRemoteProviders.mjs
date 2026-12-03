@@ -457,7 +457,7 @@ export function claudeOutputSchema(schema) {
 // The SDK's failures as the adapters' own: a cancel stays an AbortError (which the main process tells from a timeout), an
 // HTTP refusal keeps its status, and a connection that never opened says so.
 function fromAnthropicError(error) {
-    if (error instanceof Anthropic.APIUserAbortError || error?.name === 'AbortError') return new DOMException('The request was cancelled.', 'AbortError');
+    if (error instanceof Anthropic.APIUserAbortError || error?.name === 'AbortError') return new DOMException('The request was cancelled.', 'AbortError'); // i18n-ignore: a cancellation, which is never shown as an error
     if (error instanceof Anthropic.APIConnectionError) return new AssistantProviderError(messagePart('assistant.remote.connectionFailed', { reason: error.message }), 'connectionFailed');
     if (error instanceof Anthropic.APIError && error.status) {
         const detail = String(error.error?.error?.message ?? error.message ?? '').slice(0, 500);
@@ -577,19 +577,19 @@ function chatGptFailure(error) {
     const plain = (message, code) => Object.assign(new AssistantProviderError(message, code), { status: error.status, providerCode: error.providerCode });
     switch (error.providerCode) {
         case 'subscription_sharing_usage_limit_exceeded':
-            return plain(`Your ChatGPT plan's limit for Konjugate is reached for now. See what is left at ${chatGptUsagePage}, or use another model configuration until then.`, 'planLimitReached');
+            return plain(messagePart('assistant.remote.chatGptLimitReached', { page: chatGptUsagePage }), 'planLimitReached');
         case 'subscription_sharing_user_not_eligible':
-            return plain('Your ChatGPT plan cannot be used by apps such as Konjugate: it needs a Plus or Pro plan, and a workspace that allows it.', 'planNotEligible');
+            return plain(messagePart('assistant.remote.chatGptNotEligible'), 'planNotEligible');
         case 'subscription_sharing_usage_unavailable':
         case 'subscription_sharing_user_unavailable':
-            return plain('ChatGPT could not check your plan just now. Try again in a moment.', 'planTemporarilyUnavailable');
+            return plain(messagePart('assistant.remote.chatGptCannotCheck'), 'planTemporarilyUnavailable');
         case 'subscription_sharing_invalid_user':
-            return plain('ChatGPT no longer accepts this sign-in. Sign in with ChatGPT again in Settings › Model assistant.', 'signInExpired');
+            return plain(messagePart('assistant.remote.chatGptSignInNoLonger'), 'signInExpired');
         case 'subscription_sharing_unsupported_capability':
-            return plain(`ChatGPT plan usage does not support part of this request${error.message ? ` (${error.message})` : ''}. Choose another model.`, 'unsupportedCapability');
+            return plain(error.message ? messagePart('assistant.remote.chatGptUnsupportedSaid', { reason: error.message }) : messagePart('assistant.remote.chatGptUnsupported'), 'unsupportedCapability');
         default:
-            if (error.status === 401) return plain('ChatGPT did not accept this sign-in. Sign in with ChatGPT again in Settings › Model assistant.', 'signInExpired');
-            if (error.status === 503) return plain('ChatGPT plan usage is not available just now. Try again in a moment.', 'planTemporarilyUnavailable');
+            if (error.status === 401) return plain(messagePart('assistant.remote.chatGptSignInNotAccepted'), 'signInExpired');
+            if (error.status === 503) return plain(messagePart('assistant.remote.chatGptPlanUnavailable'), 'planTemporarilyUnavailable');
             return error;
     }
 }

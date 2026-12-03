@@ -6913,10 +6913,8 @@ function assignBundleEndpoints(template, nodes) {
     const match = permutations(nodes).find((candidate) => template.endpoints.every((endpoint, index) => fits(endpoint, candidate[index])));
     if (match) return { assignment: new Map(template.endpoints.map((endpoint, index) => [endpoint.id, match[index]])) };
     const missing = template.endpoints.filter((endpoint) => !nodes.some((node) => fits(endpoint, node)))
-        .map((endpoint) => `${endpoint.label} (needs states ${[...required.get(endpoint.id)].map((symbol) => `"${symbol}"`).join(', ')})`);
-    return { error: missing.length
-        ? `The selected nodes don't fit: nothing matches ${missing.join('; ')}.`
-        : 'The selected nodes cannot be matched to the bundle\'s endpoints one-to-one.' };
+        .map((endpoint) => t('canvas.bundle.needsStates', { endpoint: endpoint.label, states: [...required.get(endpoint.id)].map((symbol) => `"${symbol}"`).join(', ') }));
+    return { error: missing.length ? t('canvas.bundle.noFit', { missing: missing.join('; ') }) : t('canvas.bundle.noOneToOne') };
 }
 
 // A template's declared shared parameters, added to a copy of the project's: a project-scoped one

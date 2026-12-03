@@ -56,6 +56,7 @@
     "fmiResolver.valueNotNumber": "{causality, select, parameter {Il parametro} other {L’ingresso}} «{variable}» della FMU {name} riceve {value}, che non è un numero.",
     "fmuBuild.cannotBuild": "Konjugate non può compilare {name}: {problem}.",
     "fmuBuild.cannotBuildWith": "Konjugate non può compilare {name} con {compiler}: {reason}. {install}",
+    "fmuBuild.compilerSilent": "Il compilatore si è fermato senza dire perché.",
     "fmuBuild.cvode": "è stata esportata da OpenModelica per integrarsi con CVODE, che richiede la libreria SUNDIALS, e Konjugate non la compila ancora. Esportarla con un risolutore a passo fisso (--fmiFlags=s:euler di OpenModelica) per compilarla qui",
     "fmuBuild.externalLibrary": "richiede la libreria {name} di questo computer, e Konjugate non compila ancora FMU con librerie",
     "fmuBuild.language": "i suoi sorgenti sono in {language}, e Konjugate compila solo C e C++",

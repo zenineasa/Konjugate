@@ -74,6 +74,7 @@
     "inputForecast.reason.ramping": "ramping: {changes} changes, {share}% of them one way",
     "inputForecast.reason.steady": "steady: no change in the span",
     "inputForecast.reason.stepping": "{count, plural, one {stepping: {n} change in the span, one way, held between} other {stepping: {n} changes in the span, one way, held between}}",
+    "inputForecast.reason.unknownChoice": "\"{choice}\" is not a forecast choice",
     "inputForecast.score.closer": "{count, plural, one {Over {n} forecast} other {Over {n} forecasts}}, {name} would have been {ratio}× closer than holding ({error} against {hold}).",
     "inputForecast.score.holding": "{count, plural, one {Over {n} forecast} other {Over {n} forecasts}}, holding has been closest (missed by {hold}).",
     "inputForecast.score.matched": "{count, plural, one {Over {n} forecast} other {Over {n} forecasts}}, {name} matched what arrived (missed by {zero}, against {hold} for holding).",
@@ -815,5 +816,10 @@
     "twinPick.hint": "Click a node to choose its states. The model cannot be changed meanwhile.",
     "twinPick.menuLabel": "The node's states",
     "twinPick.title": "Choosing what the twin follows",
-    "twinPick.titleCount": "Choosing what the twin follows · {count} chosen"
+    "twinPick.titleCount": "Choosing what the twin follows · {count} chosen",
+    "twinOutline.change.moreValues": "{count, plural, one {# more value} other {# more values}}",
+    "twinOutline.change.statesAdded": "{count, plural, one {# state} other {# states}} added ({states})",
+    "twinOutline.change.statesRemoved": "{count, plural, one {# state} other {# states}} removed ({states})",
+    "twinOutline.change.relationshipsChanged": "{count, plural, one {# relationship} other {# relationships}} changed",
+    "twinOutline.change.something": "something the twin runs on changed"
 }

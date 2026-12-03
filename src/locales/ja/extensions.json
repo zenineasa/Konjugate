@@ -192,6 +192,7 @@
     "packages.unsafeInstall": "パッケージのインストールパスが安全ではありません。",
     "packages.unsupportedApi": "{label} は{type, select, addon {アドオン} other {プラグイン}} API バージョン {version} を使っていますが、このバージョンの Konjugate は対応していません。",
     "packages.web.providersOnly": "このプラグインは関係の実行環境（{runtimes}）を提供していますが、Web 版ではまだ実行できません。デスクトップアプリでは使えます。",
+    "packages.web.providersSkipped": "実行環境のうち {count, plural, other {# 個}}（{runtimes}）は Web 版では実行できないため、ここでは提供されません。",
     "packages.web.refused": "{reason}",
     "webAddons.couldNotOpen": "{label} を開けませんでした：{reason}",
     "webAddons.didNotStart": "起動しませんでした。",

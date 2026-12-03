@@ -131,6 +131,7 @@
     "cards.edge.resultsModeModelLocked": "결과 모드 · 모델 잠김",
     "cards.edge.runTheModelTo": "시뮬레이션 동안 이 관계가 더하는 것을 보려면 모델을 실행하십시오.",
     "cards.edge.several.addEquation": "방정식 추가",
+    "cards.edge.several.addEquationFirst": "방정식을 추가하십시오.",
     "cards.edge.several.addQuantity": "중간 양 추가",
     "cards.edge.several.hint": "각 방정식은 원인 또는 대상 노드의 상태에 변화율을 더하는 대신, 매 스텝 그 상태를 방정식의 값으로 설정합니다. 여러 관계가 같은 상태를 설정하면 값이 더해집니다. 중간 양은 먼저 계산되며, 각각 위에 있는 양으로부터 계산됩니다.",
     "cards.edge.several.insertQuantity": "중간 양 삽입",

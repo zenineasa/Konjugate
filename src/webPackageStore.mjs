@@ -46,7 +46,7 @@ export function webPackageNotes(contributionManifest) {
     // An add-on's `contributes` is an object (its toolstrip), a plugin's a list.
     const skipped = (Array.isArray(contributionManifest.contributes) ? contributionManifest.contributes : []).filter((item) => isProvider(item) && !webProviderRuntimes.includes(item.runtime));
     if (!skipped.length) return [];
-    return [`${skipped.length} of its providers (${[...new Set(skipped.map((item) => (item.runtime === 'cpp' ? 'C++' : item.runtime)))].join(', ')}) cannot run in the web edition and will not be offered here.`];
+    return [t('packages.web.providersSkipped', { count: skipped.length, runtimes: [...new Set(skipped.map((item) => (item.runtime === 'cpp' ? 'C++' : item.runtime)))].join(', ') })];
 }
 
 export function createMemoryStorage() {

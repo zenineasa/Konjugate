@@ -163,6 +163,7 @@
     "fmuBuild.openModelicaGnuC": "Why Konjugate cannot build an FMU from its sources on this computer (an FMU is a model packaged by another tool; some carry C sources to compile). After \"cannot build <name> with <compiler>:\", so it starts in lower case.",
     "fmuBuild.notXml": "Why an FMU's build description (buildDescription.xml) cannot be read; it follows a sentence naming the file, so it starts in lower case. {reason} is the XML reader's words.",
     "fmuBuild.noRoot": "Why an FMU's build description (buildDescription.xml) cannot be read; it follows a sentence naming the file, so it starts in lower case.",
+    "fmuBuild.compilerSilent": "Building an FMU's binary from its sources on this computer: the compiler failed and printed nothing to say why.",
     "fmuComparison.where": "In the results, when a model exported as an FMU is run beside the model it was exported from: how far apart the two runs are. Where the largest difference is: an output and a time in seconds.",
     "fmuComparison.identicalLine": "In the results, when a model exported as an FMU is run beside the model it was exported from: how far apart the two runs are. {name} is an output.",
     "fmuComparison.line": "In the results, when a model exported as an FMU is run beside the model it was exported from: how far apart the two runs are. {name} is an output.",

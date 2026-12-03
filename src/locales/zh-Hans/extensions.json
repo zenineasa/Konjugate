@@ -192,6 +192,7 @@
     "packages.unsafeInstall": "软件包安装路径不安全。",
     "packages.unsupportedApi": "{label} 使用{type, select, addon {附加模块} other {插件}} API 版本 {version}，而此版本的 Konjugate 不支持。",
     "packages.web.providersOnly": "此插件提供关系运行环境（{runtimes}），而网页版尚无法运行它们。可在桌面应用中使用。",
+    "packages.web.providersSkipped": "其中 {count, plural, other {# 个运行环境}}（{runtimes}）无法在网页版中运行，此处不会提供。",
     "packages.web.refused": "{reason}",
     "webAddons.couldNotOpen": "无法打开 {label}：{reason}",
     "webAddons.didNotStart": "它没有启动。",

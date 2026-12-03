@@ -131,6 +131,7 @@
     "cards.edge.resultsModeModelLocked": "结果模式 · 模型已锁定",
     "cards.edge.runTheModelTo": "运行模型以查看此关系在仿真过程中加上的量。",
     "cards.edge.several.addEquation": "添加方程",
+    "cards.edge.several.addEquationFirst": "请添加一个方程。",
     "cards.edge.several.addQuantity": "添加中间量",
     "cards.edge.several.hint": "每个方程在每一步将源节点或目标节点的某个状态设置为它的值，而不是给它加变化率。如果多个关系设置同一个状态，它们的值会相加。中间量会先计算，每个都根据它上面的量计算。",
     "cards.edge.several.insertQuantity": "插入中间量",

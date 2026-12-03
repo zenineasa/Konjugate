@@ -7,6 +7,28 @@
 // of the app.
 
 import { AssistantProviderError } from '../../src/assistantProviders.mjs';
+import { readdirSync, readFileSync } from 'node:fs';
+
+// A request the app filled in from its own words (a tutorial's request, a starter) is read in English whatever language the
+// app runs in, so this model's rules, written for English, answer it the same: each message of every language's catalogs that
+// is plain text (no {values}) maps back to the English one. A request typed in a test stays as it is.
+let englishOf = null;
+function inEnglish(text) {
+    if (!englishOf) {
+        englishOf = new Map();
+        const locales = new URL('../../src/locales/', import.meta.url);
+        const catalog = (code) => Object.assign({}, ...readdirSync(new URL(`${code}/`, locales)).filter((file) => file.endsWith('.json') && !file.endsWith('.context.json'))
+            .map((file) => JSON.parse(readFileSync(new URL(`${code}/${file}`, locales), 'utf8'))));
+        const english = catalog('en');
+        for (const entry of readdirSync(locales, { withFileTypes: true })) {
+            if (!entry.isDirectory() || entry.name === 'en') continue;
+            for (const [key, message] of Object.entries(catalog(entry.name))) {
+                if (typeof message === 'string' && !message.includes('{') && typeof english[key] === 'string') englishOf.set(message.trim(), english[key].trim());
+            }
+        }
+    }
+    return englishOf.get(text.trim()) ?? text;
+}
 
 function finiteValue(request, pattern, fallback) {
     const match = request.match(pattern);
@@ -175,7 +197,9 @@ function heatSinkAnswer(context, repairing, alternative = null) {
     return { responseKind: 'proposal', proposalVersion: 1, summary: repairing ? `Add a heat sink with a temperature state${different}.` : 'Add a heat sink.', operations };
 }
 
-export function demonstrationAnswer({ context, request, history, repairing = false, alternative = null }) {
+export function demonstrationAnswer({ context, request: asked, history: earlier, repairing = false, alternative = null }) {
+    const request = inEnglish(asked);
+    const history = earlier?.map((turn) => ({ ...turn, request: inEnglish(turn.request ?? '') }));
     const text = request.trim();
     if (!text) throw new AssistantProviderError('Describe the model change you want to make.', 'emptyRequest');
     if (/^add a heat sink\b/i.test(text)) return heatSinkAnswer(context, repairing, alternative);

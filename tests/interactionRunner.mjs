@@ -2,11 +2,16 @@
 
 import strictAssert from 'node:assert/strict';
 import { ANY, copyWord, escapeForPattern, tr, trAnyCount, trAnyCountIn, trIn, trNumber, trPattern, trPatternIn, trShown } from './interactionWords.mjs';
-import { languages } from '../src/i18n.mjs';
+import { formatList, languages } from '../src/i18n.mjs';
 import { pickerName } from '../src/languageChoice.mjs';
 
 // The " · 1 shared" a parameters summary ends with (cards.parameters.summary), in the language the scenarios run in.
 const sharedSummaryEnd = (shared) => tr('cards.parameters.summary', { count: 1, shared }).slice(tr('cards.parameters.summary', { count: 1, shared: 0 }).length);
+// What a turn's usage says it sent, cached or not (assistant.usage.tokensIn: "1,234 tokens in"), in the language the scenarios run in.
+// A RegExp as code for a page; one that matches at the start of the text.
+const inPage = (pattern) => `new RegExp(${JSON.stringify(pattern.source)})`;
+const atStart = (pattern) => new RegExp(`^(?:${pattern.source.replace(/^\^|\$$/g, '')})`);
+const tokensIn = new RegExp(`${trPattern('assistant.usage.tokensIn', { tokens: ANY }, { within: true }).source}|${trPattern('assistant.usage.tokensInCached', { tokens: ANY, cached: ANY }, { within: true }).source}`);
 import { auditPage, inAnotherLanguage, interactionLanguage, languageReport, screenshotPrefix, softAssert } from './interactionLanguage.mjs';
 import { join } from 'node:path';
 import { mulberry32, gaussianFrom, buildThermalSystemCsv } from './fixtures/thermalSystemCsv.mjs';
@@ -1112,7 +1117,7 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(window, `document.querySelector('#localModelsState').dataset.state`), 'running');
         assert.match(await evaluate(window, `document.querySelector('#localModelsState').textContent`), /0\.12\.0/, 'The version Ollama reports is shown.');
         assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('.localModelCard')].map((card) => [card.dataset.localModel, card.querySelector('.localModelBadge').textContent, card.querySelector('.localModelAction button').textContent])`), [
-            ['qwen3.5:4b', 'Recommended', 'Download'], ['qwen3.5:2b', 'For slower computers', 'Download']
+            ['qwen3.5:4b', tr('localModels.suggested.recommended'), tr('settings.local.download')], ['qwen3.5:2b', tr('localModels.suggested.slower'), tr('settings.local.download')]
         ]);
 
         // Download shows Ollama's progress, then Use it; Use it makes a configuration for it with reasoning off, in use.
@@ -1122,14 +1127,14 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `Boolean(document.querySelector('[data-local-model-use="qwen3.5:4b"]'))`, 'The downloaded model was not offered for use.', 10000);
         assert.equal(fakeOllama.requests.filter((request) => request.path === '/api/pull').at(-1).body.model, 'qwen3.5:4b', 'Ollama was asked to pull it.');
         await evaluate(window, `document.querySelector('[data-local-model-use="qwen3.5:4b"]').click()`);
-        await waitFor(window, `document.querySelector('[data-local-model="qwen3.5:4b"] .localModelAction button')?.textContent === 'In use'`, 'Use it did not put the model in use.');
+        await waitFor(window, `document.querySelector('[data-local-model="qwen3.5:4b"] .localModelAction button')?.textContent === ${trIn('settings.inUse')}`, 'Use it did not put the model in use.');
         const configurations = await evaluate(window, `window.aiProviders.listConfigurations()`);
         const qwen = configurations.configurations.find((configuration) => configuration.model === 'qwen3.5:4b');
         assert.deepEqual({ name: qwen.name, provider: qwen.provider, endpoint: qwen.endpoint, think: qwen.think }, { name: 'Qwen3.5 4B', provider: 'ollama', endpoint: fakeOllama.endpoint, think: false });
         assert.equal(configurations.activeConfigurationUuid, qwen.uuid);
 
         // The configurations are a list, the one in use marked; a row opens its configuration on a page of its own.
-        assert.match(await evaluate(window, `document.querySelector('[data-configuration-uuid="${qwen.uuid}"]').textContent`), /Qwen3\.5 4B.*Ollama · qwen3\.5:4b.*In use/);
+        assert.match(await evaluate(window, `document.querySelector('[data-configuration-uuid="${qwen.uuid}"]').textContent`), new RegExp(`Qwen3\\.5 4B.*Ollama · qwen3\\.5:4b.*${escapeForPattern(tr('settings.inUse'))}`));
         assert.equal(await evaluate(window, `document.querySelector('#assistantConfigurationForm').hidden`), true, 'The list is shown, not a form.');
         await evaluate(window, `document.querySelector('[data-configuration-uuid="${qwen.uuid}"]').click()`);
         await waitFor(window, `!document.querySelector('#assistantConfigurationForm').hidden && document.querySelector('#assistantConfigurationName').value === 'Qwen3.5 4B'`, 'The configuration did not open.');
@@ -1138,7 +1143,7 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(window, `document.querySelector('#assistantConfigurationThink').value`), 'off');
         assert.equal(await evaluate(window, `document.querySelector('#assistantThinkNote').hidden`), true);
         await evaluate(window, `(() => { const select = document.querySelector('#assistantConfigurationThink'); select.value = 'on'; select.dispatchEvent(new Event('change')); })()`);
-        assert.match(await evaluate(window, `document.querySelector('#assistantThinkNote').textContent`), /3½ to 10 minutes an answer with reasoning on, against about 20 seconds/);
+        assert.match(await evaluate(window, `document.querySelector('#assistantThinkNote').textContent`), trPattern('settings.assistant.reasoningCost', {}, { within: true }));
         assert.equal(await evaluate(window, `document.querySelector('#assistantThinkNote').hidden`), false);
         await evaluate(window, `(() => { const select = document.querySelector('#assistantConfigurationThink'); select.value = 'off'; select.dispatchEvent(new Event('change')); })()`);
         // Discovering the models fills in the form, which is not a change: going back asks nothing.
@@ -1165,7 +1170,7 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(window, `document.querySelector('.assistantListView').dataset.assistantTabShown`), 'your', 'Settings did not open on Your models.');
         await evaluate(window, `document.querySelector('#assistantTabSignIn').click()`);
         assert.equal(await evaluate(window, `document.querySelector('#assistantSignInSection').checkVisibility()`), true, 'The Sign in tab did not show signing in.');
-        assert.match(await evaluate(window, `document.querySelector('[data-sign-in-row="openRouter"]').textContent`), /OpenRouter.*Claude, GPT, Gemini.*Sign in with OpenRouter/);
+        assert.match(await evaluate(window, `document.querySelector('[data-sign-in-row="openRouter"]').textContent`), new RegExp(`OpenRouter.*${escapeForPattern(tr('settings.signIn.description.openRouter'))}.*${escapeForPattern(tr('settings.signIn.with', { provider: 'OpenRouter' }))}`));
         const before = (await evaluate(window, `window.aiProviders.listConfigurations()`)).configurations.length;
 
         // The person's own browser is asked to open OpenRouter's page (the run records it instead of opening it).
@@ -1177,7 +1182,7 @@ export async function runInteractionTests(driver) {
         const callback = new URL(authorization.searchParams.get('callback_url'));
         assert.match(callback.href, /^http:\/\/localhost:\d+\/callback$/);
         await waitFor(window, `Boolean(document.querySelector('[data-sign-in-cancel="openRouter"]'))`, 'The page did not say it is waiting for the browser.');
-        assert.match(await evaluate(window, `document.querySelector('#assistantSignInStatus').textContent`), /Finish signing in to OpenRouter in your browser/);
+        assert.match(await evaluate(window, `document.querySelector('#assistantSignInStatus').textContent`), trPattern('settings.signIn.finishInBrowser', { provider: 'OpenRouter' }, { within: true }));
         // Konjugate listens for the browser on this computer meanwhile, and answers nothing but the callback.
         assert.equal((await fetch(`http://127.0.0.1:${callback.port}/elsewhere`)).status, 404);
         assert.equal((await fetch(`http://127.0.0.1:${callback.port}/callback?code=forged&state=not-the-one`)).status, 400, 'A callback with another state was taken.');
@@ -1188,7 +1193,7 @@ export async function runInteractionTests(driver) {
         assert.equal((await evaluate(window, `window.aiProviders.listConfigurations()`)).configurations.length, before, 'A cancelled sign-in added a configuration.');
 
         // ChatGPT is offered too: a first sign-in registers Konjugate, from this computer's loopback address on 127.0.0.1.
-        assert.match(await evaluate(window, `document.querySelector('[data-sign-in-row="chatGpt"]').textContent`), /ChatGPT.*Plus or Pro plan.*Sign in with ChatGPT/);
+        assert.match(await evaluate(window, `document.querySelector('[data-sign-in-row="chatGpt"]').textContent`), new RegExp(`ChatGPT.*${escapeForPattern(tr('settings.signIn.description.chatGpt'))}.*${escapeForPattern(tr('settings.signIn.with', { provider: 'ChatGPT' }))}`));
         const chatGptOpened = driver.waitForDialog({ kind: 'external', includes: 'https://auth.openai.com/api/accounts/authorize?' });
         await evaluate(window, `document.querySelector('[data-sign-in="chatGpt"]').click()`);
         const chatGptAuthorization = new URL((await chatGptOpened).url).searchParams;
@@ -1204,20 +1209,20 @@ export async function runInteractionTests(driver) {
         // A key has a way in of its own, beside signing in and running a model here, naming the providers that take one.
         // Local offers an Ollama on another computer on the network: the form opens on Ollama, its address left to type.
         await evaluate(window, `document.querySelector('#assistantTabLocal').click()`);
-        assert.equal(await evaluate(window, `document.querySelector('#assistantTabLocal').firstChild.textContent.trim()`), 'Local');
+        assert.equal(await evaluate(window, `document.querySelector('#assistantTabLocal').firstChild.textContent.trim()`), tr('settings.assistant.assistantTabLocal'));
         await evaluate(window, `document.querySelector('#addNetworkOllama').click()`);
         assert.deepEqual(await evaluate(window, `[document.querySelector('#assistantConfigurationProvider').value, document.querySelector('#assistantConfigurationEndpoint').value, document.querySelector('#assistantConfigurationEndpoint').placeholder, document.querySelector('#assistantConfigurationName').value, document.activeElement?.id]`),
-            ['ollama', '', 'http://192.168.1.20:11434', 'Ollama on another computer', 'assistantConfigurationEndpoint']);
+            ['ollama', '', 'http://192.168.1.20:11434', tr('settings.assistant.ollamaElsewhere'), 'assistantConfigurationEndpoint']);
         await evaluate(window, `document.querySelector('#assistantConfigurationBack').click()`);
         await evaluate(window, `document.querySelector('#assistantTabKeys').click()`);
         assert.equal(await evaluate(window, `document.querySelector('#assistantKeySection').checkVisibility()`), true, 'Use an API key was not shown on its tab.');
-        assert.equal(await evaluate(window, `document.querySelector('#assistantKeyProviders').textContent`), 'Paste a key from Anthropic (Claude), OpenAI, Google Gemini, OpenRouter, NVIDIA or Hugging Face.');
-        assert.equal(await evaluate(window, `document.querySelector('#assistantYourModelsTitle').textContent`), 'Your models');
+        assert.equal(await evaluate(window, `document.querySelector('#assistantKeyProviders').textContent`), tr('settings.assistant.pasteKeyFrom', { providers: formatList(['Anthropic (Claude)', 'OpenAI', 'Google Gemini', 'OpenRouter', 'NVIDIA', 'Hugging Face'], 'disjunction') }));
+        assert.equal(await evaluate(window, `document.querySelector('#assistantYourModelsTitle').textContent`), tr('settings.assistant.assistantYourModelsTitle'));
         // Add API key… starts on the first provider that takes one, named after it, and the name follows the provider until typed.
         await evaluate(window, `document.querySelector('#addAssistantApiKey').click()`);
         await waitFor(window, `!document.querySelector('#assistantConfigurationForm').hidden`, 'Add API key… did not open a form.');
         assert.deepEqual(await evaluate(window, `[document.querySelector('#assistantConfigurationDialogTitle').textContent, document.querySelector('#assistantConfigurationProvider').value, document.querySelector('#assistantConfigurationName').value, document.querySelector('#assistantCredentialField').hidden]`),
-            ['Add an API key', 'anthropic', 'Anthropic (Claude)', false]);
+            [tr('settings.assistant.addKey'), 'anthropic', 'Anthropic (Claude)', false]);
         // A configuration with a key says where its provider's keys are made, and opens only that page.
         assert.equal(await evaluate(window, `[...document.querySelector('#assistantConfigurationProvider').options].some((option) => option.value === 'chatGpt')`), false, 'ChatGPT, reached only by signing in, was offered for a key.');
         const chooseProvider = (id) => evaluate(window, `(() => { const select = document.querySelector('#assistantConfigurationProvider'); select.value = ${JSON.stringify(id)}; select.dispatchEvent(new Event('change')); })()`);
@@ -1230,7 +1235,7 @@ export async function runInteractionTests(driver) {
         assert.equal((await keyPage).url, 'https://aistudio.google.com/apikey');
         assert.equal(await evaluate(window, `window.aiProviders.openKeyPage('ollama')`), false, 'A provider without a key page opened something.');
         await chooseProvider('anthropic');
-        assert.equal(await evaluate(window, `document.querySelector('#assistantKeyPage').textContent`), 'Get a key from Anthropic (Claude) ›');
+        assert.equal(await evaluate(window, `document.querySelector('#assistantKeyPage').textContent`), tr('settings.assistant.keyPage', { site: 'Anthropic (Claude)' }));
         assert.equal(await isRenderedVisible(window, '#assistantCredentialField'), true);
         await chooseProvider('ollama');
         assert.equal(await isRenderedVisible(window, '#assistantKeyPage'), false, 'Ollama needs no key, so no key page is offered.');
@@ -1248,12 +1253,12 @@ export async function runInteractionTests(driver) {
         // Each tool's row shows at once, Checking… until that tool answers; a slow one (the Antigravity CLI) holds no other.
         await waitFor(window, `Boolean(document.querySelector('[data-tool-row="copilotCli"]:not([data-tool-checking])'))`, 'The Copilot CLI was not offered.');
         if (await evaluate(window, `Boolean(document.querySelector('[data-tool-install="copilotCli"]'))`)) {
-            assert.match(await evaluate(window, `document.querySelector('[data-tool-row="copilotCli"]').textContent`), /GitHub Copilot.*Copilot subscription.*Install…/);
-            const asked = driver.waitForDialog({ kind: 'message', includes: 'Install GitHub Copilot?' });
+            assert.match(await evaluate(window, `document.querySelector('[data-tool-row="copilotCli"]').textContent`), new RegExp(`GitHub Copilot.*${escapeForPattern(tr('vendorTools.copilot.description'))}.*${escapeForPattern(tr('settings.tools.install'))}`));
+            const asked = driver.waitForDialog({ kind: 'message', includes: tr('dialog.installNamed', { name: 'GitHub Copilot' }) });
             await evaluate(window, `document.querySelector('[data-tool-install="copilotCli"]').click()`);
             const consent = await asked;
-            assert.match(consent.detail, /GitHub's installer[\s\S]*Installer: https:\/\/gh\.io\/copilot-install/);
-            assert.deepEqual(consent.buttons, ['Cancel', 'Install']);
+            assert.match(consent.detail, new RegExp(`${escapeForPattern(tr('vendorTools.copilot.installNotice'))}[\\s\\S]*${escapeForPattern(tr('dialog.installer', { source: 'https://gh.io/copilot-install' }))}`));
+            assert.deepEqual(consent.buttons, [tr('common.cancel'), tr('dialog.install')]);
             await waitFor(window, `Boolean(document.querySelector('[data-tool-install="copilotCli"]')) && !document.querySelector('[data-tool-install="copilotCli"]').disabled`, 'Declining the install left the row busy.');
         }
         await evaluate(window, `document.querySelector('#settingsClose').click()`);
@@ -1274,14 +1279,14 @@ export async function runInteractionTests(driver) {
             assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('[data-assistant-tab-target]')].map((tab) => tab.dataset.assistantTabTarget)`), ['your', 'signIn', 'keys', 'local', 'history']);
             await evaluate(window, `document.querySelector('#assistantTabSignIn').click()`);
             assert.equal(await evaluate(window, `document.querySelector('#assistantToolsSection').checkVisibility()`), true);
-            await waitFor(window, `/Installed/.test(document.querySelector('[data-tool-row="copilotCli"]').textContent)`, 'The installed Copilot CLI was not found.');
-            assert.match(await evaluate(window, `document.querySelector('[data-tool-row="copilotCli"]').textContent`), /GitHub Copilot.*Installed\. Konjugate uses your terminal's sign-in until you sign in here.*Use it.*Sign in/);
+            await waitFor(window, `${inPage(new RegExp(['settings.tools.usesTerminal', 'settings.tools.notSignedIn', 'settings.tools.installed', 'settings.tools.usesToolSignIn'].map((key) => escapeForPattern(tr(key))).join('|')))}.test(document.querySelector('[data-tool-row="copilotCli"]').textContent)`, 'The installed Copilot CLI was not found.');
+            assert.match(await evaluate(window, `document.querySelector('[data-tool-row="copilotCli"]').textContent`), new RegExp(`GitHub Copilot.*${escapeForPattern(tr('settings.tools.usesTerminal'))}.*${escapeForPattern(tr('settings.useIt'))}.*${escapeForPattern(tr('settings.tools.signIn'))}`));
             // Use it is the main step; Sign in, beside it, is not.
             assert.deepEqual(await evaluate(window, `['toolUse', 'toolSignIn'].map((key) => document.querySelector('[data-tool-row="copilotCli"] [data-' + key.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase()) + ']').classList.contains('primary'))`), [true, false]);
             // The person's own Claude Code is offered too: found and signed in, found and not signed in, or ready to install.
             assert.match(await evaluate(window, `document.querySelector('[data-tool-row="claudeCode"]').textContent`), /Claude \(through Claude Code\)/);
             await evaluate(window, `document.querySelector('[data-tool-use="copilotCli"]').click()`);
-            await waitFor(window, `document.querySelector('[data-tool-row="copilotCli"] .settingsBadge')?.textContent === 'In use'`, 'Use it did not put Copilot in use.');
+            await waitFor(window, `document.querySelector('[data-tool-row="copilotCli"] .settingsBadge')?.textContent === ${trIn('settings.inUse')}`, 'Use it did not put Copilot in use.');
             const after = await evaluate(window, `window.aiProviders.listConfigurations()`);
             const copilot = after.configurations.find((configuration) => configuration.provider === 'copilotCli');
             assert.deepEqual({ name: copilot.name, model: copilot.model }, { name: 'GitHub Copilot', model: 'default' });
@@ -1368,11 +1373,11 @@ export async function runInteractionTests(driver) {
         try {
             // Signed in only in the terminal: Konjugate says so, and offers its own sign-in.
             await openSettings();
-            await waitFor(window, `/your terminal's Claude Code is signed in as person@example\\.com; Konjugate signs in on its own/.test(document.querySelector('[data-tool-row="claudeCode"]').textContent)`, 'Claude did not say its sign-in in Konjugate is its own.');
+            await waitFor(window, `${trPatternIn('settings.tools.signedInElsewhere', { account: 'person@example.com' }, { within: true })}.test(document.querySelector('[data-tool-row="claudeCode"]').textContent)`, 'Claude did not say its sign-in in Konjugate is its own.');
             assert.equal(await evaluate(window, `Boolean(document.querySelector('[data-tool-switch], [data-tool-add-account="claudeCode"]'))`), false, 'With no account yet, Settings offered more than Sign in.');
             // Signed in: an account of its own, named by its email, with its plan's limits.
             await evaluate(window, `document.querySelector('[data-tool-sign-in="claudeCode"]').click()`);
-            await waitFor(window, `/Signed in to Claude \\(through Claude Code\\) as person@example\\.com/.test(document.querySelector('#assistantToolStatus').textContent)`, 'Signing in did not say who as.');
+            await waitFor(window, `${trPatternIn('settings.tools.signedInToAs', { tool: 'Claude (through Claude Code)', account: 'person@example.com' }, { within: true })}.test(document.querySelector('#assistantToolStatus').textContent)`, 'Signing in did not say who as.');
             assert.equal(await evaluate(window, `document.querySelector('[data-tool-account="${personal}"] .settingsItemLabel').textContent`), 'person@example.com');
             await waitFor(window, `Boolean(document.querySelector('[data-tool-account="${personal}"] .planUsage'))`, 'The account showed no plan limits.');
             assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('[data-tool-account="${personal}"] .planUsageWindow')].map((item) => [item.dataset.planWindow, item.querySelector('[role="meter"]').getAttribute('aria-valuenow'), item.querySelector('.planUsageValue').textContent])`),
@@ -1418,7 +1423,7 @@ export async function runInteractionTests(driver) {
             await waitFor(window, `document.querySelector('#assistantModelChoice')?.checkVisibility()`, 'The panel offered no choice of Claude model.');
             assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#assistantModel option')].map((option) => option.value)`), ['default', 'fable', 'opus', 'sonnet', 'haiku']);
             // Each with its version, before anything is asked.
-            await waitFor(window, `[...document.querySelectorAll('#assistantModel option')].map((option) => option.textContent).join('|') === 'Default · Sonnet 5.5|Fable 5.2|Opus 5.5|Sonnet 5.5|Haiku 5.5'`, 'The Model menu did not show each version before a request.');
+            await waitFor(window, `[...document.querySelectorAll('#assistantModel option')].map((option) => option.textContent).join('|') === ${JSON.stringify([tr('assistant.defaultModel', { model: 'Sonnet 5.5' }), 'Fable 5.2', 'Opus 5.5', 'Sonnet 5.5', 'Haiku 5.5'].join('|'))}`, 'The Model menu did not show each version before a request.');
             await evaluate(window, `(() => { const select = document.querySelector('#assistantModel'); select.value = 'fable'; select.dispatchEvent(new Event('change')); })()`);
             await waitFor(window, `window.aiProviders.listConfigurations().then((list) => list.toolAccountChoices?.claudeCode?.model === 'fable')`, 'The model chosen was not kept.');
             // A request asks as the account chosen. Its plan's limit is reached: when it resets is said, Try again waits for
@@ -1426,16 +1431,16 @@ export async function runInteractionTests(driver) {
             await evaluate(window, `(() => { document.querySelector('#assistantPrompt').value = 'Add a heat sink connected to the battery.'; document.querySelector('#assistantPromptForm').requestSubmit(); })()`);
             await waitFor(window, `document.querySelector('#assistantFailureActions')?.checkVisibility()`, 'A failed request offered nothing to do about it.');
             assert.deepEqual(asked.slice(-1), [work], 'The request did not ask as the account chosen.');
-            assert.match(await evaluate(window, `document.querySelector('#assistantFailureNote').textContent`), /The limit resets Dec 2 at 3:30am/);
+            assert.match(await evaluate(window, `document.querySelector('#assistantFailureNote').textContent`), trPattern('assistant.failure.limitResets', { when: 'Dec 2 at 3:30am' }, { within: true }));
             assert.equal(await evaluate(window, `document.querySelector('#retryAssistantRequest').disabled`), true, 'Try again did not wait for the limit to reset.');
             // The card holds only what went wrong: no Changes, no Apply, and Dismiss; the attempt is kept in the conversation.
             assert.deepEqual(await evaluate(window, `[document.querySelector('#assistantChangesSection').checkVisibility(), document.querySelector('#applyAssistantProposal').checkVisibility(), document.querySelector('#discardAssistantProposal').textContent, document.querySelector('#assistantProposalSummary').textContent]`),
-                [false, false, 'Dismiss', 'The request did not go through']);
-            assert.match(await evaluate(window, `document.querySelector('.assistantTranscriptTurn:last-child .assistantTranscriptOutcome').textContent`), /^Error: This Claude account's usage limit is reached/);
+                [false, false, tr('assistant.dismissAssistantClarification'), tr('assistant.failure.didNotGo')]);
+            assert.match(await evaluate(window, `document.querySelector('.assistantTranscriptTurn:last-child .assistantTranscriptOutcome').textContent`), new RegExp(`^${escapeForPattern(tr('assistant.outcome.error', { text: 'VALUE' })).replace('VALUE', "This Claude account's usage limit is reached")}`));
             await evaluate(window, `document.querySelector('#askAnotherAssistantModel').click()`);
             await waitFor(window, `document.querySelector('#assistantAnotherModel')?.checkVisibility()`, 'Ask with another model offered no choice.');
             const offered = await evaluate(window, `[...document.querySelectorAll('#assistantAnotherModel option')].map((option) => [option.value, option.textContent])`);
-            assert.deepEqual(offered[0], [`account:${personal}`, 'Claude as person@example.com'], JSON.stringify(offered));
+            assert.deepEqual(offered[0], [`account:${personal}`, tr('assistant.failure.modelAs', { model: 'Claude', account: 'person@example.com' })], JSON.stringify(offered));
             assert.ok(!offered.some(([value]) => value === `account:${work}`), 'The account whose limit was reached was offered again.');
             await evaluate(window, `(() => { document.querySelector('#assistantAnotherModel').value = ${JSON.stringify(`account:${personal}`)}; document.querySelector('#assistantAnotherModelForm').requestSubmit(); })()`);
             await waitFor(window, `!document.querySelector('#assistantClarification').hidden`, 'The other account was not asked.');
@@ -1454,7 +1459,7 @@ export async function runInteractionTests(driver) {
             await waitFor(window, `document.querySelector('#signInAgainAssistant')?.checkVisibility()`, 'A request that found the account signed out offered no Sign in again.');
             assert.equal(await evaluate(window, `document.querySelector('#retryAssistantRequest').disabled`), true, 'Try again was offered before signing in.');
             await evaluate(window, `document.querySelector('#signInAgainAssistant').click()`);
-            await waitFor(window, `!document.querySelector('#retryAssistantRequest').disabled && /Signed in again/.test(document.querySelector('#assistantFailureNote').textContent)`, 'Signing in again did not let the request go again.');
+            await waitFor(window, `!document.querySelector('#retryAssistantRequest').disabled && ${trPatternIn('assistant.failure.signedInAgain', {}, { within: true })}.test(document.querySelector('#assistantFailureNote').textContent)`, 'Signing in again did not let the request go again.');
             assert.deepEqual(signIns.at(-1), { provider: 'claudeCode', account: personal }, 'Sign in again did not sign in the account that was asked.');
             await evaluate(window, `document.querySelector('#retryAssistantRequest').click()`);
             await waitFor(window, `!document.querySelector('#assistantClarification').hidden`, 'Try again after signing in did not send the request.');
@@ -1476,12 +1481,12 @@ export async function runInteractionTests(driver) {
             // Copilot's account is listed by its login; removing it says where GitHub keeps the sign-in.
             await waitFor(window, `document.querySelector('[data-tool-account="${copilotAccount}"] .settingsItemLabel')?.textContent === 'octocat'`, 'The Copilot account was not listed by its login.');
             await evaluate(window, `(() => { window.confirm = (text) => { window.__lastConfirm = text; return true; }; document.querySelector('[data-tool-remove-account][data-tool-account="${copilotAccount}"]').click(); })()`);
-            await waitFor(window, `/revoke it in your GitHub settings/.test(document.querySelector('#assistantToolStatus').textContent)`, 'Removing the Copilot account did not say where to revoke its sign-in.');
+            await waitFor(window, `${trPatternIn('vendorTools.copilot.removalNote', {}, { within: true })}.test(document.querySelector('#assistantToolStatus').textContent)`, 'Removing the Copilot account did not say where to revoke its sign-in.');
             const confirmText = await evaluate(window, `window.__lastConfirm ?? ''`);
-            assert.match(confirmText, /Remove GitHub Copilot \(octocat\) from Konjugate\? GitHub keeps the sign-in/);
+            assert.match(confirmText, trPattern('settings.tools.removeConfirm', { account: 'GitHub Copilot (octocat)' }, { within: true }));
             await waitFor(window, `Boolean(document.querySelector('[data-tool-remove-account][data-tool-account="${work}"]'))`, 'The account offered no Remove.');
             await evaluate(window, `(() => { window.confirm = () => true; document.querySelector('[data-tool-remove-account][data-tool-account="${work}"]').click(); })()`);
-            await waitFor(window, `!document.querySelector('[data-tool-account="${work}"]') && /signed out and removed from Konjugate/.test(document.querySelector('#assistantToolStatus').textContent)`, 'The account was not removed.');
+            await waitFor(window, `!document.querySelector('[data-tool-account="${work}"]') && ${trPatternIn('settings.tools.signedOutRemoved', {}, { within: true })}.test(document.querySelector('#assistantToolStatus').textContent)`, 'The account was not removed.');
             await evaluate(window, `document.querySelector('#settingsClose').click()`);
         } finally {
             for (const [channel, handler] of saved) { ipcMain.removeHandler(channel); handlers.set(channel, handler); }
@@ -1518,12 +1523,12 @@ export async function runInteractionTests(driver) {
             assert.equal(await evaluate(window, `document.querySelector('#assistantEmptyTitle').textContent`), 'Describe a model to build');
             const before = chats();
             await evaluate(window, `document.querySelector('#assistantStarters button').click()`);
-            assert.match(await evaluate(window, `document.querySelector('#assistantPrompt').value`), /^Build a battery pack/);
+            assert.equal(await evaluate(window, `document.querySelector('#assistantPrompt').value`), tr('assistant.starter.battery'));
             assert.equal(chats(), before, 'Choosing a request to start from sent it.');
             // Closed: the icon shows where it went, with a note saying how to turn the opening off.
             await evaluate(window, `document.querySelector('#closeAssistantPanel').click()`);
             assert.equal(await evaluate(window, `document.querySelector('#assistantButton').classList.contains('showingWhere')`), true, 'The icon did not show where the assistant went.');
-            assert.match(await evaluate(window, `document.querySelector('.assistantWhereHint')?.textContent ?? ''`), /here whenever you need it[\s\S]*Settings › General/);
+            assert.match(await evaluate(window, `document.querySelector('.assistantWhereHint')?.textContent ?? ''`), trPattern('assistant.whereHint', {}, { within: true }));
             // Opened and closed by the person, it is not pointed out again.
             await evaluate(window, `(() => { document.querySelectorAll('.assistantWhereHint').forEach((hint) => hint.remove()); document.querySelector('#assistantButton').classList.remove('showingWhere'); document.querySelector('#assistantButton').click(); document.querySelector('#closeAssistantPanel').click(); })()`);
             assert.equal(await evaluate(window, `Boolean(document.querySelector('.assistantWhereHint')) || document.querySelector('#assistantButton').classList.contains('showingWhere')`), false, 'Closing the panel the person opened pointed it out again.');
@@ -1563,18 +1568,18 @@ export async function runInteractionTests(driver) {
         assert.ok(await evaluate(window, `Math.abs(document.querySelector('#assistantPanel').getBoundingClientRect().right - (window.innerWidth - 10))`) < 2);
         await waitFor(window, `!document.querySelector('#applyAssistantProposal').disabled`, 'The local assistant proposal was not ready to apply.');
         await waitFor(window, `document.querySelector('#assistantConfiguration').options.length === 1`, 'Assistant configurations did not load through the main process.');
-        assert.match(await evaluate(window, `document.querySelector('#assistantConfiguration').selectedOptions[0].textContent`), /Qwen3\.5 4B · Local/);
+        assert.match(await evaluate(window, `document.querySelector('#assistantConfiguration').selectedOptions[0].textContent`), new RegExp(`Qwen3\\.5 4B · ${escapeForPattern(tr('assistant.local'))}`));
         assert.equal(await evaluate(window, `typeof window.aiProviders.getCredential`), 'undefined');
         assert.equal(await evaluate(window, `document.querySelectorAll('.node-label-container').length`), 3);
         assert.equal(await evaluate(window, `!document.querySelector('#assistantPanel').hidden && !document.querySelector('#applyAssistantProposal').disabled`), true);
-        assert.match(await evaluate(window, `document.querySelector('#assistantProposalStatus').textContent`), /Checked: the model still runs/);
+        assert.match(await evaluate(window, `document.querySelector('#assistantProposalStatus').textContent`), trAnyCount('assistant.checked', {}, 'count', { within: true }));
         assert.match(await evaluate(window, `document.querySelector('#assistantProposalSummary').textContent`), /Battery module/);
-        assert.equal(await evaluate(window, `document.querySelector('#generateAssistantProposal').textContent`), 'Revise proposal');
+        assert.equal(await evaluate(window, `document.querySelector('#generateAssistantProposal').textContent`), tr('assistant.revise'));
         // The proposal's own buttons say they are its, not a card's beside the panel.
-        assert.deepEqual(await evaluate(window, `['#discardAssistantProposal', '#applyAssistantProposal'].map((id) => document.querySelector(id).textContent)`), ['Discard proposal', 'Apply proposal']);
+        assert.deepEqual(await evaluate(window, `['#discardAssistantProposal', '#applyAssistantProposal'].map((id) => document.querySelector(id).textContent)`), [tr('assistant.discardAssistantProposal'), tr('assistant.applyAssistantProposal')]);
         await evaluate(window, `document.querySelector('#collapseAssistantPanel').click()`);
         assert.equal(await evaluate(window, `document.querySelector('#assistantPanel').classList.contains('collapsed')`), true);
-        assert.match(await evaluate(window, `document.querySelector('#assistantCollapsedStatus').textContent`), /Proposal ready/);
+        assert.match(await evaluate(window, `document.querySelector('#assistantCollapsedStatus').textContent`), trPattern('assistant.status.ready', {}, { within: true }));
         await evaluate(window, `document.querySelector('#collapseAssistantPanel').click()`);
         await evaluate(window, `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Battery module')).click()`);
         assert.equal(await evaluate(window, `!document.querySelector('#assistantPanel').hidden && !document.querySelector('#nodeEditor').classList.contains('hidden')`), true);
@@ -1677,12 +1682,12 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `!document.querySelector('#assistantClarification').hidden`, 'The assistant did not ask a clarifying question for an ambiguous request.');
         assert.equal(await evaluate(window, `document.querySelector('#assistantPrompt').value`), '', 'The prompt should be cleared once a response has arrived.');
         assert.equal(await evaluate(window, `getComputedStyle(document.querySelector('#assistantEmpty')).display`), 'none', "The empty-state placeholder must not render behind the clarification (regression: .assistantEmpty's own display:grid was overriding [hidden]).");
-        assert.equal(await evaluate(window, `document.querySelector('#generateAssistantProposal').textContent`), 'Answer');
+        assert.equal(await evaluate(window, `document.querySelector('#generateAssistantProposal').textContent`), tr('assistant.answer'));
         assert.match(await evaluate(window, `document.querySelector('#assistantClarificationQuestion').textContent`), /which node/i);
         const suggestionTexts = await evaluate(window, `[...document.querySelectorAll('.assistantClarificationOption')].map((button) => button.textContent)`);
         assert.deepEqual([...suggestionTexts].sort(), [...temperatureNodeNames].sort());
         assert.equal(await evaluate(window, `document.querySelectorAll('.assistantTranscriptTurn').length`), 1);
-        assert.match(await evaluate(window, `document.querySelector('.assistantTranscriptOutcome').textContent`), /Asked:/);
+        assert.match(await evaluate(window, `document.querySelector('.assistantTranscriptOutcome').textContent`), trPattern('assistant.outcome.asked', { text: ANY }, { within: true }));
 
         // Clicking a suggestion must only prefill the prompt, never submit it on its own.
         const firstSuggestion = await evaluate(window, `document.querySelector('.assistantClarificationOption').textContent`);
@@ -1697,10 +1702,10 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `!document.querySelector('#applyAssistantProposal').disabled`, 'The clarification reply did not resolve into an appliable proposal.');
         assert.match(await evaluate(window, `document.querySelector('#assistantProposalSummary').textContent`), new RegExp(firstSuggestion));
         assert.equal(await evaluate(window, `document.querySelectorAll('.assistantTranscriptTurn').length`), 2);
-        assert.match(await evaluate(window, `document.querySelectorAll('.assistantTranscriptOutcome')[1].textContent`), /Proposed:/);
+        assert.match(await evaluate(window, `document.querySelectorAll('.assistantTranscriptOutcome')[1].textContent`), trPattern('assistant.outcome.proposed', { text: ANY }, { within: true }));
 
         assert.equal(await evaluate(window, `window.konjugateAssistant.applyProposal()`), true);
-        await waitFor(window, `document.querySelectorAll('.assistantTranscriptOutcome')[1]?.textContent.includes('Applied:')`, 'Applying did not update the transcript turn in place.');
+        await waitFor(window, `${trPatternIn('assistant.outcome.applied', { text: ANY }, { within: true })}.test(document.querySelectorAll('.assistantTranscriptOutcome')[1]?.textContent ?? '')`, 'Applying did not update the transcript turn in place.');
         assert.equal(await evaluate(window, `document.querySelectorAll('.assistantTranscriptTurn').length`), 2, 'Applying should update the existing turn, not add a new one.');
         await evaluate(window, `document.querySelector('#undoButton').click()`);
         await evaluate(window, `document.querySelector('#closeAssistantPanel').click()`);
@@ -1726,9 +1731,9 @@ export async function runInteractionTests(driver) {
         assert.ok(problems.every((text) => text.startsWith('Heat Loss: ')), problems.join(' | '));
         // 26 changes, folded into a group for each node and relationship, in the order the proposal touches them.
         const groups = await evaluate(window, `[...document.querySelectorAll('#assistantChanges .assistantChangeGroup')].map((group) => ({ title: group.querySelector('.assistantChangeGroupTitle').textContent, count: group.querySelector('.assistantChangeGroupCount').textContent, open: group.querySelector('details').open, problem: group.querySelector('details').classList.contains('hasProblem') }))`);
-        assert.deepEqual(groups.slice(0, 2).map((group) => [group.title, group.count]), [['Shell Cell 1', '2 changes'], ['Tube Cell 1', '2 changes']]);
+        assert.deepEqual(groups.slice(0, 2).map((group) => [group.title, group.count]), [['Shell Cell 1', tr('assistant.changeCount', { count: 2 })], ['Tube Cell 1', tr('assistant.changeCount', { count: 2 })]]);
         assert.ok(groups.slice(0, -1).every((group) => !group.open && !group.problem), 'A group without a problem was opened or marked.');
-        assert.deepEqual(groups.at(-1), { title: 'Heat Loss', count: '1 change', open: true, problem: true }, 'The group with the problem was not opened and marked.');
+        assert.deepEqual(groups.at(-1), { title: 'Heat Loss', count: tr('assistant.changeCount', { count: 1 }), open: true, problem: true }, 'The group with the problem was not opened and marked.');
         await evaluate(window, `window.konjugateAssistant.discardProposal(); document.querySelector('#closeAssistantPanel').click()`);
     }, { skip: !driver.capabilities.aiAssistant && 'AI-assisted authoring has no web-edition equivalent yet' });
 
@@ -1759,7 +1764,7 @@ export async function runInteractionTests(driver) {
         assert.ok(inFull.includes('Hot segment 3'), `The node the request names was not described in full: ${inFull.join(', ')}`);
         assert.ok(inFull.length < 10, `Too much was described in full: ${inFull.join(', ')}`);
         assert.ok(JSON.stringify(context).length <= 6000, 'The description did not fit a local model\'s budget.');
-        assert.match(await evaluate(window, `document.querySelector('.assistantTranscriptTurn:last-child .assistantTranscriptUsage').textContent`), new RegExp(`${inFull.length} of 84 nodes described in full`));
+        assert.match(await evaluate(window, `document.querySelector('.assistantTranscriptTurn:last-child .assistantTranscriptUsage').textContent`), trPattern('assistant.describedInFull', { inFull: inFull.length, nodes: 84 }, { within: true }));
         await evaluate(window, `document.querySelector('#discardAssistantProposal').click(); document.querySelector('#newAssistantConversation').click(); document.querySelector('#closeAssistantPanel').click()`);
     }, { skip: !driver.capabilities.aiAssistant && 'AI-assisted authoring has no web-edition equivalent yet' });
 
@@ -1775,10 +1780,10 @@ export async function runInteractionTests(driver) {
         assert.equal(chats.length, 2, 'The model was not asked once, then once more to fix its proposal.');
         const correction = chats[1].body.messages.at(-1).content;
         assert.match(correction, /CORRECTION REQUIRED:/);
-        assert.match(correction, /"Heat sink" has no state variables/, 'The engine\'s problem was not sent back to the model, by name.');
+        assert.match(correction, new RegExp(['engine.issue.edgeSourceStateless', 'engine.issue.edgeTargetStateless'].map((key) => trPattern(key, { node: 'Heat sink' }, { within: true }).source).join('|')), 'The engine\'s problem was not sent back to the model, by name.');
         assert.match(await evaluate(window, `document.querySelector('#assistantProposalSummary').textContent`), /with a temperature state/);
         assert.equal(await isRenderedVisible(window, '#assistantProblemsSection'), false, 'The fixed proposal still shows the first one\'s problems.');
-        assert.match(await evaluate(window, `[...document.querySelectorAll('.assistantTranscriptOutcome')].at(-1).textContent`), /Proposed: Add a heat sink with a temperature state/);
+        assert.match(await evaluate(window, `[...document.querySelectorAll('.assistantTranscriptOutcome')].at(-1).textContent`), trPattern('assistant.outcome.proposed', { text: 'Add a heat sink with a temperature state' }, { within: true }));
         await evaluate(window, `document.querySelector('#discardAssistantProposal').click(); window.confirm = () => true; document.querySelector('#newAssistantConversation').click(); document.querySelector('#closeAssistantPanel').click()`);
     }, { skip: !driver.capabilities.aiAssistant && 'AI-assisted authoring has no web-edition equivalent yet' });
 
@@ -1801,7 +1806,7 @@ export async function runInteractionTests(driver) {
         assert.equal(kept.turns[0].reply.summary, 'Add a heat sink with a temperature state.', 'The fixed reply was not kept in place of the first one.');
         assert.equal(kept.turns[0].model.provider, 'ollama');
         assert.ok(kept.turns[0].usage?.inputTokens > 0, 'What the request used was not kept with its turn.');
-        assert.match(await evaluate(window, `document.querySelector('.assistantTranscriptTurn:last-child .assistantTranscriptUsage')?.textContent ?? ''`), /tokens in · .* out/, 'What the request used was not shown under its turn.');
+        assert.match(await evaluate(window, `document.querySelector('.assistantTranscriptTurn:last-child .assistantTranscriptUsage')?.textContent ?? ''`), new RegExp(`(?:${tokensIn.source}) · ${trPattern('assistant.usage.tokensOut', { tokens: ANY }, { within: true }).source}`), 'What the request used was not shown under its turn.');
         assert.ok(kept.turns[0].project.title, 'The project the turn was about was not kept.');
 
         // A new conversation, then the first one opened again from History, with its turn and its proposal folded in it.
@@ -1810,15 +1815,15 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('#assistantHistoryButton').click()`);
         await waitFor(window, `Boolean(document.querySelector('[data-history-open="${summary.id}"]'))`, 'History did not list the conversation.');
         assert.equal(await isRenderedVisible(window, '#assistantPromptForm'), false, 'History did not take the conversation\'s place.');
-        assert.match(await evaluate(window, `document.querySelector('[data-history-open="${summary.id}"]').textContent`), /Add a heat sink connected to the battery\..*1 turn/);
+        assert.match(await evaluate(window, `document.querySelector('[data-history-open="${summary.id}"]').textContent`), new RegExp(`Add a heat sink connected to the battery\\..*${escapeForPattern(tr('assistant.history.turns', { count: 1 }))}`));
         await evaluate(window, `document.querySelector('#assistantHistorySearch').value = 'no such thing'; document.querySelector('#assistantHistorySearch').dispatchEvent(new Event('input'))`);
         await waitFor(window, `!document.querySelector('#assistantHistoryEmpty').hidden && document.querySelectorAll('[data-history-open]').length === 0`, 'A search for nothing still listed the conversation.');
         await evaluate(window, `document.querySelector('#assistantHistorySearch').value = 'heat SINK'; document.querySelector('#assistantHistorySearch').dispatchEvent(new Event('input'))`);
         await waitFor(window, `document.querySelectorAll('[data-history-open]').length === 1`, 'Searching did not find the conversation.');
         await evaluate(window, `document.querySelector('[data-history-open="${summary.id}"]').click()`);
         await waitFor(window, `!document.querySelector('#assistantPanel').classList.contains('showingHistory') && !document.querySelector('#assistantTranscript').hidden`, 'Opening the conversation did not show it.');
-        assert.match(await evaluate(window, `document.querySelector('.assistantTranscriptOutcome').textContent`), /Discarded: /);
-        assert.match(await evaluate(window, `document.querySelector('.assistantTurnReply summary').textContent`), /Proposal · \d+ operations/);
+        assert.match(await evaluate(window, `document.querySelector('.assistantTranscriptOutcome').textContent`), trPattern('assistant.outcome.discarded', { text: ANY }, { within: true }));
+        assert.match(await evaluate(window, `document.querySelector('.assistantTurnReply summary').textContent`), trAnyCount('assistant.turnProposal', {}, 'count', { within: true }));
 
         // Exported as Markdown: a record of the request, what came of it, and the proposal's operations.
         await evaluate(window, `document.querySelector('#assistantHistoryButton').click()`);
@@ -1827,8 +1832,8 @@ export async function runInteractionTests(driver) {
         const markdown = bytes.toString('utf8');
         assert.match(markdown, /^# Add a heat sink connected to the battery\.\n/);
         assert.match(markdown, /## 1\. Add a heat sink connected to the battery\./);
-        assert.match(markdown, /\*\*Discarded\*\*: Add a heat sink with a temperature state\./);
-        assert.match(markdown, /The proposal had \d+ operations\./);
+        assert.match(markdown, new RegExp(`\\*\\*${escapeForPattern(tr('assistant.markdown.discarded'))}\\*\\*: Add a heat sink with a temperature state\\.`));
+        assert.match(markdown, trAnyCount('assistant.markdown.operations', {}, 'count', { within: true }));
 
         // Deleted with everything it kept: its folder is gone, and the panel no longer shows it.
         await waitFor(window, `Boolean(document.querySelector('[data-history-delete="${summary.id}"]'))`, 'History did not list the conversation to delete.');
@@ -1841,7 +1846,7 @@ export async function runInteractionTests(driver) {
 
         // Settings › Model assistant › History says how much is kept.
         await evaluate(window, `document.querySelector('#manageAssistantConfigurations').click()`);
-        await waitFor(window, `document.querySelector('#assistantHistoryUsage').textContent === 'None yet'`, 'Settings did not say the history is empty.');
+        await waitFor(window, `document.querySelector('#assistantHistoryUsage').textContent === ${trIn('assistant.historyNone')}`, 'Settings did not say the history is empty.');
         await evaluate(window, `document.querySelector('#assistantTabHistory').click()`);
         assert.equal(await isRenderedVisible(window, '#assistantHistorySettings'), true);
         await evaluate(window, `document.querySelector('#settingsClose').click()`);
@@ -1871,14 +1876,14 @@ export async function runInteractionTests(driver) {
         assert.equal(chats(), before, 'The same request was sent to the model again.');
         assert.match(await evaluate(window, `document.querySelector('#assistantProposalSummary').textContent`), /with a temperature state/);
         await waitFor(window, `Boolean(document.querySelector('.assistantTranscriptReused [data-turn-action="askModel"]'))`, 'The reused answer offered no Ask the model instead.');
-        assert.match(await evaluate(window, `document.querySelector('.assistantTranscriptReused').textContent`), /nothing sent/);
+        assert.match(await evaluate(window, `document.querySelector('.assistantTranscriptReused').textContent`), new RegExp(`${trPattern('assistant.reused.yours', { when: ANY }, { within: true }).source}|${trPattern('assistant.reused.yoursEarlier', {}, { within: true }).source}`));
 
         // Ask the model instead: the request is sent, and the reused answer is set aside.
         await evaluate(window, `document.querySelector('.assistantTranscriptReused [data-turn-action="askModel"]').click()`);
         await waitFor(window, `!document.querySelector('#applyAssistantProposal').disabled && document.querySelectorAll('.assistantTranscriptTurn').length === 2`, 'Asking the model instead gave no new proposal.', 20000);
         assert.ok(chats() > before, 'Ask the model instead did not send the request.');
-        assert.match(await evaluate(window, `document.querySelector('.assistantTranscriptTurn .assistantTranscriptOutcome').textContent`), /Discarded: an earlier answer/);
-        assert.match(await evaluate(window, `document.querySelector('.assistantTranscriptTurn:last-child .assistantTranscriptUsage').textContent`), /tokens in/);
+        assert.match(await evaluate(window, `document.querySelector('.assistantTranscriptTurn .assistantTranscriptOutcome').textContent`), trPattern('assistant.outcome.discarded', { text: tr('assistant.outcome.earlierAnswer') }, { within: true }));
+        assert.match(await evaluate(window, `document.querySelector('.assistantTranscriptTurn:last-child .assistantTranscriptUsage').textContent`), tokensIn);
         await evaluate(window, `document.querySelector('#discardAssistantProposal').click(); document.querySelector('#newAssistantConversation').click(); document.querySelector('#closeAssistantPanel').click(); window.assistantHistory.clear()`);
     }, { skip: !driver.capabilities.aiAssistant && 'AI-assisted authoring has no web-edition equivalent yet' });
 
@@ -1915,7 +1920,7 @@ export async function runInteractionTests(driver) {
         assert.ok(asked.length >= 1, 'Regenerate sent nothing to the model.');
         assert.ok(asked.every((request) => request.body.model === 'second:1b'), `Try with did not ask the model chosen: ${asked.map((request) => request.body.model).join(', ')}`);
         assert.equal(await evaluate(window, `document.querySelector('#assistantConfiguration').value`), firstModel, 'Try with changed the panel\'s own model.');
-        assert.match(await evaluate(window, `document.querySelector('#assistantProposalVersionModel').checkVisibility() && document.querySelector('#assistantProposalVersionModel').textContent`), /^From Second model/);
+        assert.match(await evaluate(window, `document.querySelector('#assistantProposalVersionModel').checkVisibility() && document.querySelector('#assistantProposalVersionModel').textContent`), new RegExp(`^${escapeForPattern(tr('assistant.version.from', { model: 'Second model' }))}`));
         const prompt = asked[0].body.messages.at(-1).content;
         assert.match(prompt, /ANOTHER ANSWER WANTED:/);
         assert.match(prompt, /Add a heat sink with a temperature state\./, 'The proposal not taken was not sent with it.');
@@ -1924,7 +1929,7 @@ export async function runInteractionTests(driver) {
         assert.match(await evaluate(window, `document.querySelector('#assistantProposalSummary').textContent`), /coupled twice as strongly \(a stronger coupling\)/);
         assert.equal(await evaluate(window, `document.querySelector('#assistantProposalVersionText').textContent`), '2 of 2');
         assert.equal(await evaluate(window, `document.querySelectorAll('.assistantTranscriptTurn').length`), 1, 'Regenerating added a turn instead of a version.');
-        assert.match(await evaluate(window, `document.querySelector('.assistantTranscriptTurn .assistantTranscriptUsage').textContent`), /version 2 of 2, from Second model · .*tokens in/);
+        assert.match(await evaluate(window, `document.querySelector('.assistantTranscriptTurn .assistantTranscriptUsage').textContent`), new RegExp(`${escapeForPattern(tr('assistant.version.fromModel', { version: 2, count: 2, model: 'Second model' }))} · .*(?:${tokensIn.source})`));
 
         // Back to the first version, then forward again, and the one on screen is applied.
         await evaluate(window, `document.querySelector('#previousAssistantVersion').click()`);
@@ -1933,7 +1938,7 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('#nextAssistantVersion').click()`);
         await waitFor(window, `!document.querySelector('#applyAssistantProposal').disabled && /twice as strongly/.test(document.querySelector('#assistantProposalSummary').textContent)`, 'The second version did not come back.');
         await evaluate(window, `document.querySelector('#applyAssistantProposal').click()`);
-        await waitFor(window, `/^Applied: .*twice as strongly/.test(document.querySelector('.assistantTranscriptOutcome').textContent)`, 'The second version was not applied.');
+        await waitFor(window, `/twice as strongly/.test(document.querySelector('.assistantTranscriptOutcome').textContent) && ${trPatternIn('assistant.outcome.applied', { text: ANY }, { within: true })}.test(document.querySelector('.assistantTranscriptOutcome').textContent)`, 'The second version was not applied.');
         const [summary] = await evaluate(window, `window.assistantHistory.list()`);
         await waitFor(window, `window.assistantHistory.get(${JSON.stringify(summary.id)}).then((c) => c.turns[0].versions?.length === 2 && c.turns[0].version === 1 && c.turns[0].outcome.kind === 'applied')`, 'The versions and the one applied were not kept.');
 
@@ -1951,7 +1956,7 @@ export async function runInteractionTests(driver) {
         // turn has both earlier answers as versions and a third, asked of the panel's model with what should be different.
         await evaluate(window, `document.querySelector('.assistantTranscriptTurn [data-turn-action="regenerate"]').click()`);
         await waitFor(window, `document.querySelector('.assistantForkChoice [data-fork-note]')?.checkVisibility() && document.activeElement === document.querySelector('.assistantForkChoice [data-fork-note]')`, 'Regenerating an earlier turn asked nothing of what should be different.');
-        assert.match(await evaluate(window, `document.querySelector('.assistantForkChoice').textContent`), /Regenerate, as a fork:/);
+        assert.match(await evaluate(window, `document.querySelector('.assistantForkChoice').textContent`), trPattern('assistant.turn.regenerateFork', {}, { within: true }));
         const beforeFork = chats().length;
         await evaluate(window, `(() => {
             window.confirm = () => true;
@@ -1960,7 +1965,7 @@ export async function runInteractionTests(driver) {
             note.dispatchEvent(new Event('input'));
             note.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
         })()`);
-        await waitFor(window, `!document.querySelector('#applyAssistantProposal').disabled && document.querySelector('#assistantProposalVersionText').textContent === '3 of 3'`, 'Regenerating the earlier turn gave no third version.', 20000);
+        await waitFor(window, `!document.querySelector('#applyAssistantProposal').disabled && document.querySelector('#assistantProposalVersionText').textContent === ${trIn('assistant.version.short', { version: 3, count: 3 })}`, 'Regenerating the earlier turn gave no third version.', 20000);
         const forkAsked = chats().slice(beforeFork);
         const forkPrompt = forkAsked[0].body.messages.at(-1).content;
         assert.match(forkPrompt, /What should be different: a weaker coupling/);
@@ -1973,7 +1978,7 @@ export async function runInteractionTests(driver) {
         assert.equal((await evaluate(window, `window.assistantHistory.list()`)).length, 2, 'The conversation regenerated from was not kept beside the fork.');
         // The earlier answers are still there to go back to.
         await evaluate(window, `document.querySelector('#previousAssistantVersion').click()`);
-        await waitFor(window, `!document.querySelector('#applyAssistantProposal').disabled && document.querySelector('#assistantProposalVersionText').textContent === '2 of 3'`, 'The fork\'s earlier version did not come back.');
+        await waitFor(window, `!document.querySelector('#applyAssistantProposal').disabled && document.querySelector('#assistantProposalVersionText').textContent === ${trIn('assistant.version.short', { version: 2, count: 3 })}`, 'The fork\'s earlier version did not come back.');
         await evaluate(window, `document.querySelector('#discardAssistantProposal').click(); document.querySelector('#newAssistantConversation').click(); document.querySelector('#closeAssistantPanel').click(); window.assistantHistory.clear()`);
         } finally {
             await evaluate(window, `window.aiProviders.removeConfiguration(${JSON.stringify(second.uuid)})`);
@@ -2000,9 +2005,9 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('.assistantTranscriptTurn:last-child [data-turn-action="changes"]').click()`);
         await waitFor(window, `Boolean(document.querySelector('.assistantTranscriptTurn:last-child .assistantTurnDiff'))`, 'What changed was not shown.');
         const lines = await evaluate(window, `[...document.querySelectorAll('.assistantTranscriptTurn:last-child .assistantTurnDiff li')].map((item) => item.textContent)`);
-        assert.ok(lines.includes('Added node “Heat sink”'), lines.join(' | '));
-        assert.ok(lines.some((line) => /^Added relationship “Heat to sink”/.test(line)), lines.join(' | '));
-        assert.match(await evaluate(window, `document.querySelector('#statusText').textContent`), /nodes? this change touched/);
+        assert.ok(lines.includes(tr('assistant.diff.added', { kind: 'node', name: 'Heat sink' })), lines.join(' | '));
+        assert.ok(lines.some((line) => line.startsWith(tr('assistant.diff.added', { kind: 'relationship', name: 'Heat to sink' }))), lines.join(' | '));
+        assert.match(await evaluate(window, `document.querySelector('#statusText').textContent`), trAnyCount('assistant.touched', {}, 'count', { within: true }));
 
         // Restored to before it, as one undoable step; then to after it.
         await evaluate(window, `(() => { window.confirm = () => true; document.querySelector('.assistantTranscriptTurn:last-child [data-turn-action="restoreBefore"]').click(); })()`);
@@ -2028,7 +2033,7 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('.assistantTranscriptTurn:last-child [data-turn-action="applyAgain"]').click()`);
         await waitFor(window, `!document.querySelector('#applyAssistantProposal').disabled`, 'Applying an earlier proposal again did not prepare it.');
         assert.equal(await evaluate(window, `window.konjugateAssistant.getTurnHistory().length`), turnsBefore + 1, 'Applying again was not a turn of its own.');
-        assert.match(await evaluate(window, `window.konjugateAssistant.getTurnHistory().at(-1).request`), /^Apply again: Add a heat sink/);
+        assert.match(await evaluate(window, `window.konjugateAssistant.getTurnHistory().at(-1).request`), /^Apply again: Add a heat sink/, 'The request is kept in English, as the model is asked; it is shown in the language chosen.');
         assert.equal(await evaluate(window, `document.querySelector('#assistantProposalNote').hidden`), true, 'A proposal made for this project was warned about.');
         await evaluate(window, `document.querySelector('#discardAssistantProposal').click()`);
 
@@ -2037,13 +2042,13 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('.documentTitle').textContent = 'Another project'`);
         await evaluate(window, `[...document.querySelectorAll('.assistantTranscriptTurn [data-turn-action="applyAgain"]')].at(-2).click()`);
         await waitFor(window, `!document.querySelector('#assistantProposalNote').hidden`, 'A proposal made for another project was not warned about.');
-        assert.match(await evaluate(window, `document.querySelector('#assistantProposalNote').textContent`), /made for “.+”.*by their ids.*Ask about this/);
+        assert.match(await evaluate(window, `document.querySelector('#assistantProposalNote').textContent`), trPattern('assistant.otherProject', { project: ANY }, { within: true }));
         await evaluate(window, `document.querySelector('#discardAssistantProposal').click(); document.querySelector('.documentTitle').textContent = ${JSON.stringify(title)}`);
 
         // Referred to: shown above the prompt, sent to the model with the request, and kept with the turn.
         await evaluate(window, `[...document.querySelectorAll('.assistantTranscriptTurn [data-turn-action="askAbout"]')].at(-1).click()`);
         assert.equal(await isRenderedVisible(window, '#assistantReference'), true, 'The proposal referred to was not shown above the prompt.');
-        assert.match(await evaluate(window, `document.querySelector('#assistantReference').textContent`), /About Add a heat sink/);
+        assert.match(await evaluate(window, `document.querySelector('#assistantReference').textContent`), new RegExp(`${escapeForPattern(tr('assistant.about'))}\\s*Add a heat sink`));
         const chatsBefore = fakeOllama.requests.filter((request) => request.path === '/api/chat').length;
         await evaluate(window, `(() => { document.querySelector('#assistantPrompt').value = 'Add a heat sink connected to the battery.'; document.querySelector('#assistantPromptForm').requestSubmit(); })()`);
         await waitFor(window, `!document.querySelector('#applyAssistantProposal').disabled`, 'The request referring to a proposal was not answered.', 20000);
@@ -2051,7 +2056,7 @@ export async function runInteractionTests(driver) {
         assert.match(sent, /REFERENCE PROPOSAL: .*Adapt it to the current model context/);
         assert.match(sent, /"summary":"Add a heat sink/);
         assert.equal(await evaluate(window, `document.querySelector('#assistantReference').hidden`), true, 'The reference stayed after the request was sent.');
-        assert.match(await evaluate(window, `[...document.querySelectorAll('.assistantTranscriptReference')].at(-1)?.textContent ?? ''`), /^About: Add a heat sink/);
+        assert.match(await evaluate(window, `[...document.querySelectorAll('.assistantTranscriptReference')].at(-1)?.textContent ?? ''`), new RegExp(`^${escapeForPattern(tr('assistant.aboutReference', { summary: 'VALUE' })).replace('VALUE', 'Add a heat sink')}`));
         await evaluate(window, `document.querySelector('#discardAssistantProposal').click(); document.querySelector('#closeAssistantPanel').click()`);
     }, { skip: !driver.capabilities.aiAssistant && 'AI-assisted authoring has no web-edition equivalent yet' });
 
@@ -2067,7 +2072,7 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `Boolean(document.querySelector('.assistantForkChoice [data-fork-where="here"]'))`, 'Forking did not ask where.');
         await evaluate(window, `(() => { window.confirm = () => true; document.querySelector('.assistantForkChoice [data-fork-where="here"]').click(); })()`);
         await waitFor(window, `!document.querySelector('#assistantForkNote').hidden && window.konjugateAssistant.getTurnHistory().length === 1`, 'The fork was not opened in this window.');
-        assert.match(await evaluate(window, `document.querySelector('#assistantForkNoteText').textContent`), new RegExp(`Forked from “${sourceTitle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}”`));
+        assert.match(await evaluate(window, `document.querySelector('#assistantForkNoteText').textContent`), trPattern('assistant.fork.from', { conversation: sourceTitle }, { within: true }));
         await waitFor(window, `!document.querySelector('#openForkSource').hidden`, 'The fork offered no way back to where it came from.');
         assert.equal((await evaluate(window, `window.assistantHistory.list()`)).length, conversationsBefore + 1);
         await waitFor(window, `[...document.querySelectorAll('.node-label-container')].some((label) => label.textContent.includes('Heat sink'))`, 'The model is not as the forked turn left it.');
@@ -2088,7 +2093,7 @@ export async function runInteractionTests(driver) {
         driver.clearDialogAnswers();
 
         // Each fork is its own copy: deleting where it came from leaves the fork whole.
-        const forkId = (await evaluate(window, `window.assistantHistory.list()`)).find((item) => item.title.endsWith('(fork)') && item.turnCount === 1).id;
+        const forkId = (await evaluate(window, `window.assistantHistory.list()`)).find((item) => trPattern('assistant.history.forkTitle', { conversation: ANY }).test(item.title) && item.turnCount === 1).id;
         const sourceId = (await evaluate(window, `window.assistantHistory.list()`)).find((item) => item.title === sourceTitle).id;
         await evaluate(window, `window.assistantHistory.remove(${JSON.stringify(sourceId)})`);
         assert.equal((await evaluate(window, `window.assistantHistory.get(${JSON.stringify(forkId)})`)).turns.length, 1, 'Deleting where a fork came from changed the fork.');
@@ -2208,14 +2213,14 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `!document.querySelector('#assistantClarification').hidden`, 'The assistant did not ask a clarifying question.');
         assert.equal(await evaluate(window, `document.querySelector('#assistantPrompt').value`), '', 'The prompt should be cleared once a response (a clarifying question) has arrived.');
         assert.equal(await evaluate(window, `getComputedStyle(document.querySelector('#assistantEmpty')).display`), 'none', "The empty-state placeholder must not render behind the clarification (regression: .assistantEmpty's own display:grid was overriding [hidden]).");
-        assert.equal(await evaluate(window, `document.querySelector('#generateAssistantProposal').textContent`), 'Answer');
+        assert.equal(await evaluate(window, `document.querySelector('#generateAssistantProposal').textContent`), tr('assistant.answer'));
         await evaluate(window, `document.querySelector('#dismissAssistantClarification').click()`);
         assert.equal(await evaluate(window, `document.querySelector('#assistantClarification').hidden`), true);
         // The conversation stays, so the placeholder for one not yet begun does not come back.
         assert.equal(await evaluate(window, `document.querySelector('#assistantEmpty').hidden`), true);
         assert.equal(await evaluate(window, `document.querySelector('#assistantTranscript').hidden`), false);
-        assert.equal(await evaluate(window, `document.querySelector('#generateAssistantProposal').textContent`), 'Generate proposal');
-        assert.match(await evaluate(window, `document.querySelector('.assistantTranscriptOutcome').textContent`), /did not answer/i);
+        assert.equal(await evaluate(window, `document.querySelector('#generateAssistantProposal').textContent`), tr('assistant.generateAssistantProposal'));
+        assert.match(await evaluate(window, `document.querySelector('.assistantTranscriptOutcome').textContent`), trPattern('assistant.outcome.unanswered', {}, { within: true }));
         assert.equal(await evaluate(window, `window.konjugateAssistant.getTurnHistory().length`), 1);
 
         // There's a turn in history to lose, so this must ask for confirmation first.
@@ -2233,7 +2238,7 @@ export async function runInteractionTests(driver) {
     await run('model configurations expose all provider adapters without renderer credential access', async () => {
         await evaluate(window, `document.querySelector('#assistantButton').click(); document.querySelector('#manageAssistantConfigurations').click()`);
         await waitFor(window, `document.querySelector('#settingsDialog').open && !document.querySelector('[data-settings-page="assistant"]').hidden`, 'The assistant\'s ⚙ did not open Settings › Model assistant.');
-        assert.equal(await evaluate(window, `document.querySelector('#settingsPageTitle').textContent`), 'Model assistant');
+        assert.equal(await evaluate(window, `document.querySelector('#settingsPageTitle').textContent`), tr('settings.page.assistant'));
         assert.deepEqual(await evaluate(window, `[...document.querySelector('#assistantConfigurationProvider').options].map((option) => option.value)`), [
             // ChatGPT is reached only by signing in, so it is not offered for a key; the vendor tools take none but are listed.
             'ollama', 'openAi', 'nvidia', 'huggingFace', 'openRouter', 'anthropic', 'gemini', 'claudeCode', 'copilotCli', 'antigravityCli'
@@ -2299,7 +2304,7 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', metaKey: true, ctrlKey: true, bubbles: true, cancelable: true }))`);
         await waitFor(window, `document.querySelector('#settingsDialog').open`, 'The shortcut did not open Settings.');
         // Push service only where the app can listen on a port: the desktop, not a web page.
-        const pages = ['General', 'Model assistant', 'Providers', 'Controllers', ...(driver.kind === 'electron' ? ['Push service'] : []), 'New projects'];
+        const pages = ['general', 'assistant', 'providers', 'controllers', ...(driver.kind === 'electron' ? ['pushService'] : []), 'newProjects'].map((page) => tr(`settings.page.${page}`));
         assert.deepEqual(await sidebar(), pages);
         assert.equal(await evaluate(window, `document.querySelectorAll('#settingsSidebarList .settingsSidebarIcon svg path').length`), pages.length, 'Each page has a drawn icon.');
         // It opens where it was last (General the first time); General is chosen here, as a click in the sidebar chooses a page.
@@ -2315,16 +2320,16 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(window, `document.querySelector('#settingsZoomReset').disabled`), true, 'Actual size is offered at actual size.');
         await evaluate(window, `document.querySelector('#settingsZoomIn').click()`);
         assert.equal(await zoom(), 110);
-        assert.equal(await evaluate(window, `document.querySelector('#zoomInButton').dataset.tooltip`), 'Zoom interface in · 110%', 'The titlebar does not follow Settings.');
+        assert.equal(await evaluate(window, `document.querySelector('#zoomInButton').dataset.tooltip`), tr('frame.zoomInTooltip', { zoom: 1.1 }), 'The titlebar does not follow Settings.');
         await evaluate(window, `document.querySelector('#zoomOutButton').click()`);
         assert.equal(await zoom(), 100, 'Settings does not follow the titlebar.');
 
         // A search narrows the pages, by what a page is about as well as its title; Enter opens the first.
         const search = (text) => evaluate(window, `(() => { const field = document.querySelector('#settingsSearch'); field.value = ${JSON.stringify(text)}; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
         await search('midi');
-        assert.deepEqual(await sidebar(), ['Controllers']);
+        assert.deepEqual(await sidebar(), [tr('settings.page.controllers')]);
         await evaluate(window, `document.querySelector('#settingsSearch').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
-        await waitFor(window, `!document.querySelector('[data-settings-page="controllers"]').hidden && document.querySelector('#settingsPageTitle').textContent === 'Controllers'`, 'Enter did not open the page found.');
+        await waitFor(window, `!document.querySelector('[data-settings-page="controllers"]').hidden && document.querySelector('#settingsPageTitle').textContent === ${trIn('settings.page.controllers')}`, 'Enter did not open the page found.');
         await search('nothing like this');
         assert.equal(await isRenderedVisible(window, '#settingsSearchEmpty'), true);
         await search('');
@@ -2491,11 +2496,11 @@ export async function runInteractionTests(driver) {
             await select('konjugate.poseVisualizer');
             await evaluate(window, `window.__installAnswer = () => [{ packageType: 'addon', packageId: 'konjugate.poseVisualizer', version: '1.0.6', verification: { status: 'verified' } }]`);
             await evaluate(window, `document.querySelector('#extensionsDiscoverInstall').click()`);
-            await waitFor(window, `/^Installed konjugate\\.poseVisualizer 1\\.0\\.6 \\(verified\\)/.test(document.querySelector('#extensionsRestartNotice').textContent)`, 'Installing from Discover was not reported.');
+            await waitFor(window, `${trPatternIn('dialogs.extensions.installedSome', { names: `konjugate.poseVisualizer 1.0.6 (${tr('dialogs.extensions.verification.verified')})`, heldBack: ANY, restart: ANY })}.test(document.querySelector('#extensionsRestartNotice').textContent)`, 'Installing from Discover was not reported.');
             assert.deepEqual(await evaluate(window, `window.__installCalls`), ['konjugate.poseVisualizer'], 'The selected entry, and only it, is installed.');
             await evaluate(window, `window.__installAnswer = () => { throw new Error('The download did not match the size the registry recorded.'); }`);
             await evaluate(window, `document.querySelector('#extensionsDiscoverInstall').click()`);
-            await waitFor(window, `/^Installation failed: The download did not match/.test(document.querySelector('#extensionsRestartNotice').textContent)`, 'A failed install was not reported.');
+            await waitFor(window, `${trPatternIn('dialogs.extensions.installFailed', { error: ANY })}.test(document.querySelector('#extensionsRestartNotice').textContent)`, 'A failed install was not reported.');
             assert.equal(await evaluate(window, `document.querySelector('#extensionsDiscoverInstall').disabled`), false, 'The button is usable again after a failure.');
 
             // Two installed packages with newer releases: listed under Updates.
@@ -2524,7 +2529,7 @@ export async function runInteractionTests(driver) {
             await evaluate(window, `document.querySelector('#extensionsResults [data-package-key="addon:konjugate.helloWorld:1.0.0"]').click()`);
             await waitFor(window, `!document.querySelector('#extensionsUpdate').hidden && !document.querySelector('#extensionsUpdate').disabled`, 'Update was not offered for the outdated package.');
             await evaluate(window, `document.querySelector('#extensionsUpdate').click()`);
-            await waitFor(window, `/^Updated konjugate\\.helloWorld 1\\.1\\.0/.test(document.querySelector('#extensionsRestartNotice').textContent)`, 'The update was not reported.');
+            await waitFor(window, `/konjugate\\.helloWorld 1\\.1\\.0/.test(document.querySelector('#extensionsRestartNotice').textContent) && ${trPatternIn('dialogs.extensions.updated', { names: ANY, heldBack: ANY, restart: ANY })}.test(document.querySelector('#extensionsRestartNotice').textContent)`, 'The update was not reported.');
             assert.deepEqual(await evaluate(window, `window.__installCalls`), ['konjugate.helloWorld']);
             assert.equal(await evaluate(window, `document.querySelector('#extensionsDetailVersion').textContent`), '1.1.0', 'The package stays selected, at its new version.');
 
@@ -2533,7 +2538,7 @@ export async function runInteractionTests(driver) {
             await evaluate(window, `document.querySelector('#extensionsResults [data-package-key="addon:konjugate.resultPlotViewer:1.0.0"]')?.click()`);
             await waitFor(window, `!document.querySelector('#extensionsUpdate').hidden && !document.querySelector('#extensionsUpdate').disabled`, 'Update was not offered for the second package.');
             await evaluate(window, `document.querySelector('#extensionsUpdate').click()`);
-            await waitFor(window, `/nothing was actually updated/.test(document.querySelector('#extensionsRestartNotice').textContent)`, 'A release that did not change the version was reported as an update.');
+            await waitFor(window, `${trPatternIn('dialogs.extensions.staleTag', { tag: ANY, found: ANY }, { within: true })}.test(document.querySelector('#extensionsRestartNotice').textContent)`, 'A release that did not change the version was reported as an update.');
 
             // Update all: each entry in turn, one failure said and the others still done.
             for (const item of ['konjugate.helloWorld', 'konjugate.resultPlotViewer']) await evaluate(window, `window.__fakeInstalled.find((entry) => entry.packageId === ${JSON.stringify(item)}).version = '1.0.0'`);
@@ -2543,12 +2548,12 @@ export async function runInteractionTests(driver) {
             await openExplorer('installed');
             await waitFor(window, `!document.querySelector('#extensionsUpdateAll').hidden && !document.querySelector('#extensionsUpdateAll').disabled`, 'Update all was not offered.');
             await evaluate(window, `document.querySelector('#extensionsUpdateAll').click()`);
-            await waitFor(window, `/Could not update konjugate\\.resultPlotViewer/.test(document.querySelector('#extensionsRestartNotice').textContent)`, 'Update all did not report its outcome.', 10000);
+            await waitFor(window, `${trPatternIn('dialogs.extensions.couldNotUpdate', { name: 'konjugate.resultPlotViewer', error: ANY }, { within: true })}.test(document.querySelector('#extensionsRestartNotice').textContent)`, 'Update all did not report its outcome.', 10000);
             const told = await notice();
             assert.match(told, /^Updated konjugate\.helloWorld 1\.1\.0\./, 'The one that worked is said to be updated.');
-            assert.match(told, /Could not update konjugate\.resultPlotViewer: The release has no package for this platform\./);
+            assert.match(told, trPattern('dialogs.extensions.couldNotUpdate', { name: 'konjugate.resultPlotViewer', error: 'The release has no package for this platform.' }, { within: true }));
             assert.deepEqual((await evaluate(window, `window.__installCalls`)).sort(), ['konjugate.helloWorld', 'konjugate.resultPlotViewer']);
-            assert.equal(await evaluate(window, `document.querySelector('#extensionsUpdateAll').textContent`), 'Update all', 'The button is itself again once done.');
+            assert.equal(await evaluate(window, `document.querySelector('#extensionsUpdateAll').textContent`), tr('dialogs.extensions.extensionsUpdateAll'), 'The button is itself again once done.');
         } finally {
             await evaluate(window, `(() => {
                 if (window.__realExtensions) Object.assign(window.extensions, window.__realExtensions);
@@ -7009,7 +7014,7 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `!document.querySelector('#parameterTuningEditAsObjective').hidden`, 'Matching measured data was not offered as an objective.', 5000);
         await evaluate(window, `document.querySelector('#parameterTuningEditAsObjective').click()`);
         await waitFor(window, `document.querySelector('#parameterTuningGoalObjective').getAttribute('aria-pressed') === 'true' && document.querySelector('#parameterTuningObjectiveDiagnostics').dataset.verdict === 'valid'`, 'The fit was not written as an objective.', 10000);
-        assert.match(await evaluate(window, `document.querySelector('#parameterTuningObjectiveDiagnostics').textContent`), new RegExp(`^Valid objective: the average of the squared difference between .*${targetState.name} and measured ${targetState.symbol} over the run$`));
+        assert.match(await evaluate(window, `document.querySelector('#parameterTuningObjectiveDiagnostics').textContent`), new RegExp(`^${escapeForPattern(tr('tuning.validObjective'))}: ${trPattern('objective.words.average', { a: tr('objective.words.squaredDifference', { a: `${ANY}${targetState.name}`, b: `${ANY}${targetState.symbol}` }) }, { within: true }).source}$`));
         assert.equal(await evaluate(window, `document.querySelector('#parameterTuningDirection').value`), 'minimise');
         await evaluate(window, `document.querySelector('#cancelParameterTuning').click()`);
         await evaluate(window, `document.querySelector('#parameterTuningButton').click()`);
@@ -7041,7 +7046,7 @@ export async function runInteractionTests(driver) {
         const objectiveLatex = await evaluate(window, `document.querySelector('#parameterTuningMathField').value`);
         assert.ok(objectiveLatex.includes('lim') && objectiveLatex.includes(stateName), `The buttons should have written a final value of the state: ${objectiveLatex}`);
         await waitFor(window, `document.querySelector('#parameterTuningObjectiveDiagnostics').dataset.verdict === 'valid'`, 'A final value of a state should read as a valid objective.', 10000);
-        assert.match(await evaluate(window, `document.querySelector('#parameterTuningObjectiveDiagnostics').textContent`), new RegExp(`^Valid objective: .*${targetState.name}.* at the end of the run$`), 'The line says what the objective computes, with the state called as its chip is.');
+        assert.match(await evaluate(window, `document.querySelector('#parameterTuningObjectiveDiagnostics').textContent`), new RegExp(`^${escapeForPattern(tr('tuning.validObjective'))}: ${trPattern('objective.words.atEnd', { a: `${ANY}${targetState.name}${ANY}` }, { within: true }).source}$`), 'The line says what the objective computes, with the state called as its chip is.');
 
         // A name that stands for something that changes over the run is refused as it is written, with the engine's reason, and Run stays
         // off until the objective reads: it cannot be started on something the engine would refuse.
@@ -7051,7 +7056,7 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(window, `document.querySelector('#parameterTuningTuneHint').textContent`), tr('tuning.notReady.objectiveUnreadable'));
         // The same for a name the model does not have, which used to leave Run on and wait for a fit that never started.
         await setLatex('#parameterTuningMathField', `\\mathrm{noSuchName}`);
-        assert.match(await evaluate(window, `document.querySelector('#parameterTuningObjectiveDiagnostics').textContent`), /Unknown symbol/);
+        assert.match(await evaluate(window, `document.querySelector('#parameterTuningObjectiveDiagnostics').textContent`), trPattern('formula.unknown', { count: 1, names: 'noSuchName' }, { within: true }));
         assert.equal(await evaluate(window, `document.querySelector('#runParameterTuning').disabled`), true, 'Run must stay off for a name the model does not have.');
         await evaluate(window, `document.querySelector('#parameterTuningMathField').value = ''; document.querySelector('#parameterTuningMathField').dispatchEvent(new Event('input', { bubbles: true }))`);
         assert.equal(await evaluate(window, `document.querySelector('#parameterTuningTuneHint').textContent`), tr('tuning.notReady.writeObjective'));
@@ -7076,7 +7081,7 @@ export async function runInteractionTests(driver) {
         assert.equal(objectiveReport.finalParameters.length, 2);
         assert.ok(Number.isFinite(objectiveReport.finalLoss), 'The objective ends on a number.');
         assert.ok((await evaluate(window, `document.querySelector('#parameterTuningProgress').textContent`)).includes(tr('tuning.word.objective')));
-        assert.match(await evaluate(window, `document.querySelector('#parameterTuningComparisonStatus').textContent`), new RegExp(`^${trPattern('tuning.outcome.plain', { direction: 'max', start: ANY, tuned: ANY }).source.slice(1, -1)} ${trPattern('tuning.limitOutcome.line', { number: 'only', bound: 'atMost', limit: ANY, tolerance: ANY, verdict: tr('tuning.limitOutcome.holds'), reached: ANY }).source.slice(1, -1)}$`));
+        assert.match(await evaluate(window, `document.querySelector('#parameterTuningComparisonStatus').textContent`), new RegExp(`^${trPattern('tuning.outcome.plain', { direction: 'max', start: ANY, tuned: ANY }).source.slice(1, -1)} ${trPattern('tuning.limitOutcome.line', { number: 'only', bound: 'atMost', limit: ANY, tolerance: ANY, verdict: tr('tuning.limitOutcome.holds'), reached: ANY }).source.slice(1, -1)}`));
         assert.equal(await evaluate(window, `document.querySelector('#parameterTuningStatImprovement').previousElementSibling.textContent`), tr('tuning.higherBy'));
         await waitFor(window, `document.querySelector('#parameterTuningComparisonPlot').data?.length === 2`, 'The before-and-after plot was not drawn for the state the objective names.', 60000);
         assert.deepEqual(await evaluate(window, `document.querySelector('#parameterTuningComparisonPlot').data.map((trace) => trace.name)`), [tr('results.compare.beforeTuning'), tr('results.compare.afterTuning')]);
@@ -7637,7 +7642,7 @@ export async function runInteractionTests(driver) {
         await setReplayField('#parameterTuningReplayFrom', '5');
         await setReplayField('#parameterTuningReplayTo', '6');
         await evaluate(opened, `document.querySelector('#runParameterTuningReplay').click()`);
-        await waitFor(opened, `/no readings in that stretch/.test(document.querySelector('#parameterTuningReplayStatus').textContent)`, 'A stretch past the end of the recording was not refused.');
+        await waitFor(opened, `${trPatternIn('dataLogReplay.noReadingsInStretch', {}, { within: true })}.test(document.querySelector('#parameterTuningReplayStatus').textContent)`, 'A stretch past the end of the recording was not refused.');
         assert.equal(await evaluate(opened, `window.__debugParameterTuning.replay()`), null, 'Nothing should have been replayed.');
         assert.equal(await evaluate(opened, `document.querySelector('#runParameterTuningReplay').disabled`), false, 'A refused stretch leaves the replay ready to run again.');
         await setReplayField('#parameterTuningReplayFrom', '');
@@ -7835,7 +7840,7 @@ export async function runInteractionTests(driver) {
         await setField(twin, '#sandboxInputs input[data-signal="heaterPower"]', '500');
         await setField(twin, '#sandboxMinutes', '90');
         await evaluate(twin, `document.querySelector('#sandboxRun').click()`);
-        await waitFor(twin, `/^Ran ahead to .* with Heater power 500 W\./.test(document.querySelector('#sandboxStatus').textContent)`, 'The sandbox did not run ahead.', 15000);
+        await waitFor(twin, `${inPage(atStart(trPattern('twin.room.sandbox.ranWith', { time: ANY, tried: tr('twin.tried.few', { name: 'Heater power', values: '500 W' }) }, { within: true })))}.test(document.querySelector('#sandboxStatus').textContent)`, 'The sandbox did not run ahead.', 15000);
         assert.equal(await evaluate(twin, `document.querySelector('#tiles .tile .plot').data.some((trace) => trace.name === ${trIn('twin.room.legendTried')})`), true, 'What was tried is drawn beside the forecast.');
         await evaluate(twin, `document.querySelector('#sandboxBack').click()`);
         await waitFor(opened, `window.__debugParameterTuning.scenarios().length === 1`, 'Going back to live did not keep the scenario.', 15000);
@@ -8027,7 +8032,7 @@ export async function runInteractionTests(driver) {
         await evaluate(opened, `document.querySelector('#parameterTuningGoalReplay').click()`);
         await evaluate(opened, `window.__debugParameterTuning.loadCsv(${JSON.stringify(text)}, 'vessel.csv')`);
         await waitFor(opened, `!document.querySelector('#parameterTuningLoggerSection').hidden`, 'Another logger\'s file was not offered to describe.');
-        assert.match(await evaluate(opened, `document.querySelector('#parameterTuningStatus').textContent`), trPattern('tuning.logger.otherTable', { saved: ANY }, { within: true }));
+        assert.match(await evaluate(opened, `document.querySelector('#parameterTuningStatus').textContent`), trPattern('tuning.logger.otherTableNamed', { fileName: 'vessel.csv', saved: 'false' }, { within: true }));
         assert.equal(await evaluate(opened, `document.querySelector('#loggerDelimiter').value`), ';');
         assert.equal(await evaluate(opened, `document.querySelector('#loggerDecimal').value`), ',');
         assert.equal(await evaluate(opened, `document.querySelector('#loggerTimeFormat').value`), 'DD.MM.YYYY HH:mm:ss');
@@ -8053,7 +8058,7 @@ export async function runInteractionTests(driver) {
         await set(`${column('Datum')} select`, 'time');
         await set(`${column('Uhrzeit')} select`, 'time');
         await evaluate(opened, `document.querySelector('#loggerRead').click()`);
-        await waitFor(opened, `/^Read: /.test(document.querySelector('#loggerStatus').textContent)`, 'The logger\'s file was not read.');
+        await waitFor(opened, `${inPage(atStart(trPattern('tuning.logger.read', { notes: ANY }, { within: true })))}.test(document.querySelector('#loggerStatus').textContent)`, 'The logger\'s file was not read.');
         const told = await evaluate(opened, `document.querySelector('#loggerStatus').textContent`);
         assert.ok([1, 2].some((count) => new RegExp(escapeForPattern(tr('tuning.logger.notes.missing', { count })).replace(String(count), '\\d+')).test(told)), told);
         assert.ok(told.includes(tr('tuning.logger.notes.repeatedHeaders', { count: 1 })));
@@ -8075,7 +8080,7 @@ export async function runInteractionTests(driver) {
         await evaluate(opened, `document.querySelector('#replayCalibrateRun').click()`);
         await waitFor(opened, `!document.querySelector('#replayCalibrateApply').hidden`, 'The calibration did not finish.', 120000);
         await evaluate(opened, `document.querySelector('#replayCalibrateApply').click()`);
-        await waitFor(opened, `/Calibrated values applied/.test(document.querySelector('#replayCalibrateStatus').textContent)`, 'The calibrated values were not applied.', 30000);
+        await waitFor(opened, `${trPatternIn('tuning.calibrate.applied', {}, { within: true })}.test(document.querySelector('#replayCalibrateStatus').textContent)`, 'The calibrated values were not applied.', 30000);
         const shared = (await evaluate(opened, `window.__debugProject.serialize()`)).sharedParameters;
         const capacitance = shared.find((parameter) => parameter.id === 43).value;
         const heatLoss = shared.find((parameter) => parameter.id === 44).value;
@@ -8094,14 +8099,14 @@ export async function runInteractionTests(driver) {
         // the end.
         assert.equal((await evaluate(opened, `window.__debugParameterTuning.setup()`)).replay.logger.time.zone, 'Europe/Berlin', 'How the logger\'s file is read is kept with the project.');
         const twin = await openTwinWindow(opened, '#replayLiveTwin');
-        await waitFor(twin, `/4 signals in vessel\.csv/.test(document.querySelector('#sourceStatus').textContent)`, 'The card\'s log did not come to the twin\'s window.');
+        await waitFor(twin, `${inPage(new RegExp(['twin.setup.source.log', 'twin.setup.source.logFrom'].map((key) => trPattern(key, { signals: 4, fileName: 'vessel.csv', readings: ANY, source: ANY }, { within: true }).source).join('|')))}.test(document.querySelector('#sourceStatus').textContent)`, 'The card\'s log did not come to the twin\'s window.');
         await waitFor(twin, `!document.querySelector('#openRoom').disabled`, 'The logger\'s signals were not matched.');
         assert.equal(await evaluate(twin, `document.querySelector('#mappingCount').textContent`), tr('twin.setup.mapping.count', { mapped: 4, total: 4, measured: 1, inputs: 3 }));
         await evaluate(twin, `window.__debugTwinWindow.setSpeed('Infinity')`);
         await evaluate(twin, `document.querySelector('#openRoom').click()`);
         await waitFor(twin, `window.__debugTwinWindow.summary()?.ended === 'played'`, 'The live twin did not play the logger\'s file through.', 120000);
         // Its timing follows the readings, about five seconds apart: a move every two minutes on a twelve-minute window.
-        assert.ok((await twinEvents(twin)).some((text) => /timing follows the readings.*a 12 min window, moving every 2 min/.test(text)), 'The twin did not say the timing it chose from the readings.');
+        assert.ok((await twinEvents(twin)).some((text) => new RegExp(`${trPattern('twin.room.event.timingFollows', {}, { within: true }).source}.*${trPattern('twin.common.timing', { window: '12 min', stride: '2 min' }, { within: true }).source}`).test(text)), 'The twin did not say the timing it chose from the readings.');
         // The trial is judged at the timing it was designed for (as tests/engine/labTrial.mjs runs it): an hour's window moving every
         // ten minutes, set under Engineer, Timing, and played again.
         const { startedAt } = await evaluate(twin, `window.__debugTwinWindow.summary()`);
@@ -8116,7 +8121,7 @@ export async function runInteractionTests(driver) {
         const live = await evaluate(twin, `window.__debugTwinWindow.summary()`);
         assert.equal(live.moves, 43);
         assert.equal(live.last.trend.direction, 'above', 'By the end the model runs warmer than the vessel: the heater has scaled up.');
-        assert.ok((await twinEvents(twin)).some((text) => /leaning above the readings|drifting past the warning/.test(text)), 'The room says so.');
+        assert.ok((await twinEvents(twin)).some((text) => new RegExp(`${trPattern('twin.room.event.leaning', { name: ANY, direction: 'above' }, { within: true }).source}|${trPattern('twin.room.event.pastWarning', { name: ANY }, { within: true }).source}`).test(text)), 'The room says so.');
         await twin.close();
         await evaluate(opened, `window.confirm = () => true; undefined`);
         await closeWhenValidated(opened);
@@ -8157,7 +8162,7 @@ export async function runInteractionTests(driver) {
             for (const [field, value] of Object.entries(fields)) await set(`${column(name)} input[data-field="${field}"]`, value);
         }
         await evaluate(opened, `document.querySelector('#loggerRead').click()`);
-        await waitFor(opened, `/^Read: /.test(document.querySelector('#loggerStatus').textContent)`, 'The logger\'s file was not read.');
+        await waitFor(opened, `${inPage(atStart(trPattern('tuning.logger.read', { notes: ANY }, { within: true })))}.test(document.querySelector('#loggerStatus').textContent)`, 'The logger\'s file was not read.');
 
         const twin = await openTwinWindow(opened, '#replayLiveTwin');
         await waitFor(twin, `!document.querySelector('#openRoom').disabled`, 'The logger\'s signals were not matched.');
@@ -8165,7 +8170,7 @@ export async function runInteractionTests(driver) {
         await evaluate(twin, `document.querySelector('#openRoom').click()`);
         await waitFor(twin, `window.__debugTwinWindow.summary()?.ended === 'played'`, 'The live twin did not play the logger\'s file through.', 120000);
         const events = await twinEvents(twin);
-        assert.ok(events.some((text) => /a 12 min window, moving every 2 min.*judges the drift over the last hour/.test(text)), `The twin did not say the timing it chose and the span it judges the drift over: ${events.join(' | ')}`);
+        assert.ok(events.some((text) => new RegExp(['twin.room.event.timingDetail', 'twin.setup.timingChosen'].map((key) => trPattern(key, { spacing: ANY, timing: tr('twin.common.timing', { window: '12 min', stride: '2 min' }), horizon: ANY, step: ANY, span: tr('twin.common.lastHour') }, { within: true }).source).join('|')).test(text)), `The twin did not say the timing it chose and the span it judges the drift over: ${events.join(' | ')}`);
         assert.equal((await evaluate(twin, `window.__debugTwinWindow.summary()`)).moves, 235);
         const hour = 3600;
         const moves = await evaluate(twin, `window.__debugTwinWindow.twin().cycles.map((cycle) => [cycle.now, cycle.trend?.direction ?? 'none', Boolean(cycle.trend?.alarm)])`);
@@ -8175,8 +8180,8 @@ export async function runInteractionTests(driver) {
         assert.ok(called[0] > 5 * hour && called[0] <= 8 * hour, `Found after the heater starts fouling at 5 h, not before: at ${called[0] / hour} h.`);
         assert.ok(moves.filter(([now]) => now >= called[0]).every(([, direction]) => direction === 'above'), 'Once found it is kept to the end.');
         assert.ok(moves.filter(([now]) => now >= warned[0]).every(([, , alarm]) => alarm), 'Once warned of, the warning is kept to the end.');
-        assert.ok(events.some((text) => /drifting past the warning.*drifts from the readings by .* °C an hour, judged over the last hour/.test(text)), 'The room says it is drifting past the warning, as a rate.');
-        assert.ok(!events.some((text) => /back in step/.test(text)), `The room never says it is back in step: ${events.filter((text) => /step/.test(text)).join(' | ')}`);
+        assert.ok(events.some((text) => new RegExp(`${trPattern('twin.room.event.pastWarning', { name: ANY }, { within: true }).source}.*${trPattern('twin.room.event.driftsBy', { rate: `${ANY}°C${ANY}`, span: tr('twin.common.lastHour') }, { within: true }).source}`).test(text)), 'The room says it is drifting past the warning, as a rate.');
+        assert.ok(!events.some((text) => trPattern('twin.room.event.backInStep', { name: ANY }, { within: true }).test(text)), `The room never says it is back in step: ${events.filter((text) => /step/.test(text)).join(' | ')}`);
         assert.match(await evaluate(twin, `document.querySelector('#tiles .tile .facts').textContent`), trPattern('twin.room.driftingPastWarning', {}, { within: true }));
         await twin.close();
         await evaluate(opened, `window.confirm = () => true; undefined`);
@@ -8213,10 +8218,10 @@ export async function runInteractionTests(driver) {
             // Signed and encrypted: the server's certificate is new to this computer, so the person is asked, and says yes.
             await evaluate(twin, `(() => { window.__asked = []; window.confirm = (message) => { window.__asked.push(message); return true; }; })()`);
             await evaluate(twin, `document.querySelector('#opcuaBrowse').click()`);
-            await waitFor(twin, `/^Found \\d+ tags/.test(document.querySelector('#sourceStatus').textContent)`, 'Browsing the server did not find its tags.', 30000);
+            await waitFor(twin, `${inPage(atStart(trAnyCount('twin.setup.source.foundTags', {}, 'count', { within: true })))}.test(document.querySelector('#sourceStatus').textContent)`, 'Browsing the server did not find its tags.', 30000);
             assert.match((await evaluate(twin, `window.__asked`))[0] ?? '', trPattern('liveTwin.source.opcuaUntrusted', { url: ANY }, { within: true }), 'The person was asked before the server was trusted.');
             const tag = (path) => `#mappingRows .mappingRow[data-signal="${server.nodeId(path)}"]`;
-            assert.match(await evaluate(twin, `document.querySelector('${tag('TankTemperature')} .signal small').textContent`), / K, 250 to 400/, 'The unit and range the server gives are shown.');
+            assert.match(await evaluate(twin, `document.querySelector('${tag('TankTemperature')} .signal small').textContent`), new RegExp(` K${escapeForPattern(tr('twin.setup.mapping.range', { low: 250, high: 400 }))}`), 'The unit and range the server gives are shown.');
             // The tags' names and units are matched to the rig's model by the suggestions.
             await waitFor(twin, `document.querySelector('${tag('TankTemperature')}').classList.contains('confident') && document.querySelector('${tag('HeaterPower')}').classList.contains('confident')`, 'The tags were not matched to the model.');
             await evaluate(twin, `document.querySelector('#openRoom').click()`);
@@ -8273,7 +8278,7 @@ export async function runInteractionTests(driver) {
         await evaluate(twin, `${demonstrations}.click()`);
         await waitFor(twin, `document.querySelector('#demosDialog').open`, 'The demonstrations did not open.');
         assert.match(await evaluate(twin, `document.querySelector('#demosDialog .hint').textContent`), trPattern('twin.demos.hint', {}, { within: true, parts: { 0: ANY } }));
-        assert.equal(await evaluate(twin, `document.querySelectorAll('#demosDialog [data-demo]').length`), 5);
+        assert.equal(await evaluate(twin, `document.querySelectorAll('#demosDialog [data-demo]').length`), 6);
         // At 1200× rather than its own 600×: the drift comes about eight seconds in, with the log still playing, so the twin is live when
         // its warning, its red edge, its event and the project window's chip are looked at.
         await setField(twin, '#demoPace', '1200');
@@ -8379,7 +8384,7 @@ export async function runInteractionTests(driver) {
         const twin = await openTwinWindow(opened);
         await evaluate(twin, `window.__debugTwinWindow.offerLog(${JSON.stringify(log)}, 'forty.csv')`);
         await waitFor(twin, `document.querySelectorAll('#mappingRows .mappingRow.confident').length === 3 && !document.querySelector('#stepFollow').hidden`, 'The log was not matched, or step 4 not shown.');
-        assert.equal(await evaluate(twin, `document.querySelector('#followSummary').textContent`), '39 states have no sensor. None is followed yet: add the few you want to see, or none.');
+        assert.equal(await evaluate(twin, `document.querySelector('#followSummary').textContent`), tr('twin.follow.noneYet', { count: 39 }));
         // Scrolled from the top of the setup to its foot, each step is marked on the left in turn, none passed over, the last at the foot.
         const marked = await evaluate(twin, `(async () => {
             const setup = document.querySelector('#setup');
@@ -8404,7 +8409,7 @@ export async function runInteractionTests(driver) {
         await setField(twin, '#followSearch', 'Mass 3', 'input');
         assert.deepEqual(await evaluate(twin, `[...document.querySelectorAll('#followRows .followRow span')].map((span) => span.textContent)`), ['Mass 3', 'Mass 13', 'Mass 23', ...Array.from({ length: 10 }, (_, index) => `Mass ${30 + index}`)].map((name) => `${name} · Temperature`));
         await evaluate(twin, `(() => { const boxes = document.querySelectorAll('#followRows input'); boxes[0].click(); boxes[1].click(); })()`);
-        assert.equal(await evaluate(twin, `document.querySelector('#followSummary').textContent`), '2 states of 39 without a sensor followed.');
+        assert.equal(await evaluate(twin, `document.querySelector('#followSummary').textContent`), tr('twin.follow.someFollowed', { followed: 2, count: 39 }));
         // Pick on the canvas: the project window comes forward with a banner, the model locked; a node clicked offers its states; what is
         // chosen glows. Cancel changes nothing; Back to the twin brings the choice back.
         // A node whose label is drawn (the project window draws those in view), neither measured nor chosen yet: its name.
@@ -8422,7 +8427,7 @@ export async function runInteractionTests(driver) {
         await pickNode();
         await waitFor(opened, `!document.querySelector('#twinPickMenu').hidden`, 'The node\'s states were not offered.');
         await evaluate(opened, `document.querySelector('#twinPickMenu input').click()`);
-        assert.equal(await evaluate(opened, `document.querySelector('#twinPickTitle').textContent`), 'Choosing what the twin follows · 3 chosen');
+        assert.equal(await evaluate(opened, `document.querySelector('#twinPickTitle').textContent`), tr('twinPick.titleCount', { count: 3 }));
         assert.ok((await evaluate(opened, `window.__debugTwinGlow()`)).length === 3, 'What is chosen glows.');
         await evaluate(opened, `document.querySelector('#twinPickCancel').click()`);
         await waitFor(opened, `document.querySelector('#twinPickBanner').hidden && !document.querySelector('#addButton').disabled`, 'Cancel did not end the picking.');
@@ -8438,7 +8443,7 @@ export async function runInteractionTests(driver) {
         // Back to the two chosen before, from the twin's own list.
         await setField(twin, '#followSearch', `${pickable} `, 'input');
         await evaluate(twin, `document.querySelector('#followRows input:checked').click()`);
-        assert.equal(await evaluate(twin, `document.querySelector('#followSummary').textContent`), '2 states of 39 without a sensor followed.');
+        assert.equal(await evaluate(twin, `document.querySelector('#followSummary').textContent`), tr('twin.follow.someFollowed', { followed: 2, count: 39 }));
         await evaluate(twin, `window.__debugTwinWindow.setSpeed('Infinity')`);
         await evaluate(twin, `document.querySelector('#openRoom').click()`);
         const inferred = `[...document.querySelectorAll('#inferredRows .inferredRow strong')].map((name) => name.textContent)`;
@@ -8454,6 +8459,7 @@ export async function runInteractionTests(driver) {
         await evaluate(twin, `document.querySelector('#followDialogRows input').click()`);
         await evaluate(twin, `document.querySelector('#followDialogApply').click()`);
         await waitFor(twin, `!document.querySelector('#followDialog').open`, 'The dialog did not close.');
+        await waitFor(opened, `window.__debugTwin.setup().live.follow.length === 3`, 'The state added in the room did not reach the setup.');
         assert.deepEqual(await evaluate(opened, `window.__debugTwin.setup().live.follow`), [nodes[2].states[0].id, nodes[6].states[0].id, nodes[12].states[0].id]);
         assert.match((await twinEvents(twin)).join('\n'), new RegExp(`${escapeForPattern(tr('twin.setup.followChanged'))}.*${escapeForPattern(tr('twin.follow.someFollowed', { followed: 3, count: 39 }))}`));
         // Follow more here, on a measured strip: the follow list narrowed to its node's states without a sensor; Show every state widens it.
@@ -8665,11 +8671,11 @@ export async function runInteractionTests(driver) {
         // is a fortieth of it (the gap between the start's handle and now), and says how much lies before; Everything shows it whole.
         const bar = `({ said: document.querySelector('#timeBarExtent').textContent, gap: parseFloat(document.querySelector('#timeBarNow').style.left) - parseFloat(document.querySelector('#timeBarStart').style.left), before: document.querySelector('#timeBarTrack').classList.contains('before') })`;
         await evaluate(twin, `document.querySelector('#timeBarStart').dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }))`);
-        await waitFor(twin, `/^20 s shown · .* before$/.test(document.querySelector('#timeBarExtent').textContent)`, 'The bar did not show part of the long record.');
+        await waitFor(twin, `${trPatternIn('twin.room.extentBefore', { shown: '20 s', before: ANY })}.test(document.querySelector('#timeBarExtent').textContent)`, 'The bar did not show part of the long record.');
         const zoomed = await evaluate(twin, bar);
         assert.ok(zoomed.before && zoomed.gap > 2 && zoomed.gap < 3.5, `What is shown is a fortieth of the bar: ${JSON.stringify(zoomed)}.`);
         await evaluate(twin, `document.querySelector('#timeBarStart').dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))`);
-        await waitFor(twin, `/ · record 3[.][0-9]+ h$/.test(document.querySelector('#timeBarExtent').textContent)`, 'Everything did not show the record whole.');
+        await waitFor(twin, `${inPage(new RegExp(`${trPattern('twin.room.extentRecord', { shown: ANY, record: 'RECORD' }, { within: true }).source.replace('RECORD', '3[.,][0-9]+ h')}$`))}.test(document.querySelector('#timeBarExtent').textContent)`, 'Everything did not show the record whole.');
         assert.equal((await evaluate(twin, bar)).before, false);
         await evaluate(twin, `(() => { const span = document.querySelector('#timeSpan'); span.value = '900'; span.dispatchEvent(new Event('change')); })()`);
         // The bar's now is under the plots' now while following, and the axis is as wide as the strips.
@@ -8766,7 +8772,7 @@ export async function runInteractionTests(driver) {
         await setField(twin, '#inputForecastRows .forecastPlan[data-input="solarGain"]', '07:30 0\n12:00 1500\n17:30 0');
         assert.equal(await evaluate(twin, `document.querySelector('#restartTwin').disabled`), false);
         await evaluate(twin, `document.querySelector('#restartTwin').click()`);
-        await waitFor(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => /started again with the engineer's settings/.test(item.textContent) && /ahead, Outdoor temperature hold the average, Solar gain from a plan, Living room heater automatic/.test(item.textContent))`, 'The twin was not started again with the inputs\' forecasts.', 30000);
+        await waitFor(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => ${trPatternIn('twin.setup.event.restarted', {}, { within: true })}.test(item.textContent) && ${trPatternIn('twin.setup.event.restartedAhead', { inputs: [['Outdoor temperature', 'mean'], ['Solar gain', 'plan'], ['Living room heater', 'automatic']].map(([name, forecast]) => `${name} ${tr(`inputForecast.label.${forecast}`).toLowerCase()}`).join(', ') }, { within: true })}.test(item.textContent))`, 'The twin was not started again with the inputs\' forecasts.', 30000);
         await waitFor(opened, `JSON.stringify(window.__debugTwin.setup()?.live?.inputs) === JSON.stringify({ outdoorTemperature: { forecast: 'mean' }, solarGain: { forecast: 'plan', plan: { repeat: 'daily', timeZone: 'UTC', points: [{ at: 27000, value: 0 }, { at: 43200, value: 1500 }, { at: 63000, value: 0 }] } }, livingRoomHeater: { forecast: 'automatic' } })`, 'The inputs\' forecasts were not kept with the project.');
         await waitFor(twin, `(window.__debugTwinWindow.summary()?.moves ?? 0) >= 12`, 'The twin did not move on after starting again.', 60000);
         const kindOf = (name) => evaluate(twin, `[...document.querySelectorAll('#inputRows .inputRow')].find((row) => row.querySelector('strong').textContent === ${JSON.stringify(name)}).querySelector('.inputKind').textContent`);
@@ -8779,8 +8785,8 @@ export async function runInteractionTests(driver) {
         // Back to Hold, the plan written is kept with the input (and scored beside it), so choosing From a plan again finds it.
         await setField(twin, '#inputForecastRows .forecastChoice[data-input="solarGain"]', 'hold');
         await evaluate(twin, `document.querySelector('#restartTwin').click()`);
-        await waitFor(twin, `[...document.querySelectorAll('#eventsList li')].filter((item) => /started again with the engineer's settings/.test(item.textContent)).length >= 2`, 'The twin was not started again with the sun held.', 30000);
-        assert.ok(await evaluate(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => /ahead, Outdoor temperature hold the average, Living room heater automatic/.test(item.textContent))`), 'A held input is not listed among the inputs carried ahead.');
+        await waitFor(twin, `[...document.querySelectorAll('#eventsList li')].filter((item) => ${trPatternIn('twin.setup.event.restarted', {}, { within: true })}.test(item.textContent)).length >= 2`, 'The twin was not started again with the sun held.', 30000);
+        assert.ok(await evaluate(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => ${trPatternIn('twin.setup.event.restartedAhead', { inputs: [['Outdoor temperature', 'mean'], ['Living room heater', 'automatic']].map(([name, forecast]) => `${name} ${tr(`inputForecast.label.${forecast}`).toLowerCase()}`).join(', ') }, { within: true })}.test(item.textContent))`), 'A held input is not listed among the inputs carried ahead.');
         await waitFor(opened, `JSON.stringify(window.__debugTwin.setup()?.live?.inputs?.solarGain) === JSON.stringify({ forecast: 'hold', plan: { repeat: 'daily', timeZone: 'UTC', points: [{ at: 27000, value: 0 }, { at: 43200, value: 1500 }, { at: 63000, value: 0 }] } })`, 'The sun\'s plan was not kept with it when held.');
         await evaluate(twin, `document.querySelector('#engineerToggle').click()`);
         await evaluate(twin, `document.querySelector('#roomStop').click()`);
@@ -8823,11 +8829,11 @@ export async function runInteractionTests(driver) {
         await evaluate(twin, `document.querySelector('#openRoom').click()`);
         // At a move whose forecast holds the heater at its limits for much of the hour, the chip says so in place of "In step", and the
         // heater's strip says for how much of it, in the warning's colour.
-        await waitFor(twin, `/^Forecast held at Living room heater's limits$/.test(document.querySelector('#healthDrift').textContent)`, 'The room did not say the forecast was held at the heater\'s limits.', 120000);
+        await waitFor(twin, `${trPatternIn('twin.room.drift.held', { name: 'Living room heater', others: 'false' })}.test(document.querySelector('#healthDrift').textContent)`, 'The room did not say the forecast was held at the heater\'s limits.', 120000);
         assert.match(await evaluate(twin, `document.querySelector('#healthDrift').className`), /\blean\b/);
         assert.match(await evaluate(twin, `document.querySelector('#healthDrift').title`), new RegExp(`^${escapeForPattern(tr('twin.room.drift.heldTitle', { name: 'Living room heater', furthest: 2000, minimum: 0, maximum: 500, share: 0.37 })).replace('37', '\\d+')}`));
         const strip = await evaluate(twin, `(() => { const kind = [...document.querySelectorAll('#inputRows .inputRow')].find((row) => row.querySelector('strong').textContent === 'Living room heater').querySelector('.inputKind'); return { text: kind.textContent, held: kind.classList.contains('held') }; })()`);
-        assert.match(strip.text, new RegExp(`^${escapeForPattern(tr('twin.room.inputAhead', { assumed: tr('inputForecast.name.model').toLowerCase(), automatic: 'false' }) + tr('twin.room.heldAtLimits', { share: 0.37 })).replace('37', '\\d+')}$`));
+        assert.match(strip.text, new RegExp(`^${escapeForPattern(tr('twin.room.inputAhead', { assumed: tr('inputForecast.label.model').toLowerCase(), automatic: 'false' }) + tr('twin.room.heldAtLimits', { share: 0.37 })).replace('37', '\\d+')}$`));
         assert.equal(strip.held, true);
         await evaluate(twin, `(() => { const stop = document.querySelector('#roomStop'); if (stop && !stop.hidden && !stop.disabled) stop.click(); })()`);
         await twin.close();
@@ -8908,7 +8914,7 @@ export async function runInteractionTests(driver) {
         await waitFor(twin, `!document.querySelector('#room').hidden`, 'The motor did not go into the control room.', 15000);
         assert.equal(await evaluate(twin, `document.querySelector('#healthSource').textContent`), tr('twin.setup.source.playedAt', { fileName: 'dcMotor.csv', speed: 1 }));
         // How it keeps up, in words (the engine's own speed, and the data's, in the tooltip).
-        await waitFor(twin, `/^Live · \\d+ moves? · keeping up easily$/.test(document.querySelector('#healthTwin').textContent)`, 'The motor\'s twin did not say how it keeps up.', 20000);
+        await waitFor(twin, `${trAnyCountIn('twin.room.health', { pace: tr('twin.room.pace.easily') }, 'moves')}.test(document.querySelector('#healthTwin').textContent)`, 'The motor\'s twin did not say how it keeps up.', 20000);
         assert.match(await evaluate(twin, `document.querySelector('#healthTwin').title`), new RegExp(trPattern('twin.room.speedTitle', { factor: ANY, arriving: 'ARRIVING', ms: ANY }).source.replace('ARRIVING', escapeForPattern(tr('twin.room.arrivingAt', { speed: 1 })))));
         // While the twin runs, a demonstration is not offered: it starts from the setup.
         await evaluate(twin, `document.querySelector('#moreMenu').click()`);
@@ -8924,16 +8930,16 @@ export async function runInteractionTests(driver) {
         assert.ok(Math.abs(last.jumps.motorSpeed.jump) < 0.67, `In step with the motor before its bearing warms (jump ${last.jumps.motorSpeed.jump}).`);
         assert.ok(moves >= 4);
         // Read in seconds, the scale it runs at: the axis, the time followed, and when its first move came.
-        assert.equal(await evaluate(twin, `document.querySelector('#timeAxis')._fullLayout.xaxis.title.text`), 'seconds');
+        assert.equal(await evaluate(twin, `document.querySelector('#timeAxis')._fullLayout.xaxis.title.text`), tr('twin.room.seconds'));
         assert.match(await evaluate(twin, `document.querySelector('#timeLabel').textContent`), new RegExp(trPattern('twin.room.followingNowAt', { time: 'TIME' }).source.replace('TIME', '[\\d.]+ s')));
-        assert.ok((await twinEvents(twin)).some((text) => /its first move is made.*at 5 s of data/.test(text)), 'The first move, at five seconds of data.');
+        assert.ok((await twinEvents(twin)).some((text) => new RegExp(`${trPattern('twin.room.event.live', {}, { within: true }).source}.*${trPattern('twin.common.dataTime', { time: '5 s' }, { within: true }).source}`).test(text)), 'The first move, at five seconds of data.');
         // The current, which nothing measures, inferred; the voltage the input to steer in a sandbox.
         await waitFor(twin, `/Motor · Current/.test(document.querySelector('#inferredRows').textContent)`, 'The motor\'s current was not inferred.');
         assert.deepEqual(await evaluate(twin, `[...document.querySelectorAll('#inputRows .inputRow strong')].map((name) => name.textContent)`), ['Voltage']);
         // A refit on its latest window: the speed read every 50 ms against the model's millisecond step is filled between, not
         // refused as a gap ("motorSpeed has no readings from 0 s to 0 s").
         await evaluate(twin, `document.querySelector('#refitRun').click()`);
-        await waitFor(twin, `document.querySelector('#refitRows').children.length > 0 || /could not run/.test(document.querySelector('#refitStatus').textContent)`, 'The motor\'s refit did not finish.', 60000);
+        await waitFor(twin, `document.querySelector('#refitRows').children.length > 0 || ${trPatternIn('twin.engineer.refitFailed', { error: ANY }, { within: true })}.test(document.querySelector('#refitStatus').textContent)`, 'The motor\'s refit did not finish.', 60000);
         assert.match(await evaluate(twin, `document.querySelector('#refitRows').textContent`), /Bearing friction: [\d.e-]+ → [\d.e-]+/, await evaluate(twin, `document.querySelector('#refitStatus').textContent`));
         await evaluate(twin, `document.querySelector('#trySomething').click()`);
         await waitFor(twin, `!document.querySelector('#sandboxBar').hidden && document.querySelector('#sandboxInputs').textContent.includes('Voltage')`, 'The sandbox did not offer the voltage to steer.', 15000);
@@ -8963,7 +8969,7 @@ export async function runInteractionTests(driver) {
         await setField(twin, '#sandboxInputs input[data-signal="motorVoltage"]', '0', 'input');
         const ranAt = Date.now();
         await evaluate(twin, `document.querySelector('#sandboxRun').click()`);
-        await waitFor(twin, `/^Ran ahead to /.test(document.querySelector('#sandboxStatus').textContent)`, 'An hour of the motor did not come back.', 120000);
+        await waitFor(twin, `${inPage(atStart(new RegExp(`${trPattern('twin.room.sandbox.ranWith', { time: ANY, tried: ANY }, { within: true }).source}|${trPattern('twin.room.sandbox.ranUnchanged', { time: ANY }, { within: true }).source}`)))}.test(document.querySelector('#sandboxStatus').textContent)`, 'An hour of the motor did not come back.', 120000);
         const tried = await evaluate(twin, `(() => { const trace = document.querySelector('#tiles .tile .plot').data.find((item) => item.name === ${trIn('twin.room.legendTried')}); return { points: trace.x.length, last: trace.x.at(-1) }; })()`);
         assert.ok(tried.points <= 2100, `What was tried is drawn from ${tried.points} points, not millions.`);
         // The limit catches the old freeze (every one of the 3.6 million steps kept, sent to the window and drawn), which took minutes; it
@@ -9039,7 +9045,7 @@ export async function runInteractionTests(driver) {
         // The control room: a tile for the measured signal, the twin moving, and the setup kept with the project.
         await evaluate(twin, `document.querySelector('#openRoom').click()`);
         await waitFor(twin, `!document.querySelector('#room').hidden && document.querySelectorAll('#tiles .tile').length === 1`, 'The control room did not open with a tile.');
-        await waitFor(twin, `/^Live · \\d+ move/.test(document.querySelector('#healthTwin').textContent)`, 'The twin did not move.', 60000);
+        await waitFor(twin, `${inPage(new RegExp(trAnyCount('twin.room.health', { pace: ANY }, 'moves').source))}.test(document.querySelector('#healthTwin').textContent)`, 'The twin did not move.', 60000);
         await waitFor(twin, `Boolean(document.querySelector('#tiles .tile .plot .main-svg'))`, 'The tile was not drawn.', 15000);
         // The plant's °C readings reach the twin in kelvin, as the model keeps them, and are shown in °C again: the same reading.
         // Both read in one go, the unit switched between: the twin moves on every half second here (ten minutes of the plant at
@@ -9059,7 +9065,7 @@ export async function runInteractionTests(driver) {
         assert.deepEqual(kept.mapping.find((entry) => entry.source === 'TK1_TT101_PV').conversion, { scale: 1, offset: 273.15 });
         assert.equal(await evaluate(opened, `document.querySelector('#saveButton')?.disabled ?? false`), false, 'The project has a change to save.');
         await evaluate(twin, `document.querySelector('#roomStop').click()`);
-        await waitFor(twin, `/Stopped after|whole log/.test(document.querySelector('#healthTwin').textContent)`, 'The twin did not stop.', 15000);
+        await waitFor(twin, `${inPage(new RegExp(`${trAnyCount('twin.room.stoppedAfter', {}, 'moves', { within: true }).source}|${trPattern('twin.room.event.played', {}, { within: true }).source}`))}.test(document.querySelector('#healthTwin').textContent)`, 'The twin did not stop.', 15000);
         await twin.close();
         await evaluate(opened, `window.confirm = () => true; undefined`);
         await closeWhenValidated(opened);
@@ -9103,7 +9109,7 @@ export async function runInteractionTests(driver) {
         await waitFor(twin, `!document.querySelector('#refitKeep').hidden`, 'The refit did not finish.', 60000);
         assert.match(await evaluate(twin, `document.querySelector('#refitRows').textContent`), /Heat loss coefficient: 24 → /);
         await evaluate(twin, `document.querySelector('#refitKeep').click()`);
-        await waitFor(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => /A refit was applied to the twin/.test(item.textContent))`, 'The refit was not applied.');
+        await waitFor(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => ${trPatternIn('twin.engineer.event.refitApplied', {}, { within: true })}.test(item.textContent))`, 'The refit was not applied.');
         const refitted = await heatLossOf();
         assert.ok(refitted !== 24, `The refit's heat loss is kept in the model: ${refitted}.`);
 
@@ -9116,7 +9122,7 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(twin, `document.querySelector('#modelBanner').hidden`), true);
 
         // The warning, a rate judged over the last hour (the drift's span for readings a minute apart), taken at once.
-        assert.equal(await evaluate(twin, `document.querySelector('#alertLabel').textContent`), 'Warn when it drifts faster than (°C an hour)');
+        assert.equal(await evaluate(twin, `document.querySelector('#alertLabel').textContent`), tr('twin.engineer.alertLabelOne', { rate: `°C ${tr('twin.common.perHour')}` }));
         await evaluate(twin, `(() => { const field = document.querySelector('#alertAmount'); field.value = '0.05'; field.dispatchEvent(new Event('change')); })()`);
         await waitFor(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => item.textContent.includes(${trIn('twin.engineer.event.warningSet', { rate: `0.05 °C ${tr('twin.common.perHour')}` })}) && ${trPatternIn('twin.engineer.event.warningDetail', { span: ANY }, { within: true })}.test(item.textContent))`, 'The warning was not set.');
 
@@ -9177,7 +9183,7 @@ export async function runInteractionTests(driver) {
         // Read with the move it was drawn for, in one go: the twin keeps moving, and each move is drawn as
         // it arrives, so a move read apart from the axis can be a later one than the axis shows.
         const axis = () => evaluate(twin, `(() => { const plot = document.querySelector('#timeAxis'); const { now, anchor } = window.__debugTwinWindow.summary().last; return { range: plot._fullLayout.xaxis.range, title: plot._fullLayout.xaxis.title.text, strip: document.querySelector('#tiles .tile .plot')._fullLayout.xaxis.range, last: { now, anchor } }; })()`);
-        const unitOf = { seconds: 1, minutes: 60, hours: 3600, days: 86400 };
+        const unitOf = { [tr('twin.room.seconds')]: 1, [tr('twin.room.minutes')]: 60, [tr('twin.room.hours')]: 3600, [tr('twin.room.days')]: 86400 };
         let shown = await axis();
         let { last } = shown;
         assert.deepEqual(shown.strip, shown.range, 'Each strip spans the time the axis shows.');
@@ -9186,7 +9192,7 @@ export async function runInteractionTests(driver) {
         shown = await axis();
         ({ last } = shown);
         // In hours, as the room's words give a time past an hour of data ("Following now · 2.5 h", the events), so the two agree.
-        assert.equal(shown.title, 'hours', 'An hour and its forecast, hours into the data, are read in hours.');
+        assert.equal(shown.title, tr('twin.room.hours'), 'An hour and its forecast, hours into the data, are read in hours.');
         assert.ok(Math.abs(shown.range[0] - (last.now - 3600) / 3600) < 0.001, `The last hour is shown (got ${JSON.stringify(shown)}).`);
         await waitFor(opened, `window.__debugTwin.setup().layout?.span === 3600`, 'The span was not kept with the project.');
         await setField(twin, '#timeSpan', 'all');
@@ -9213,7 +9219,7 @@ export async function runInteractionTests(driver) {
         await evaluate(twin, `window.__debugTwinWindow.setSpeed('Infinity')`);
         await evaluate(twin, `document.querySelector('#restartTwin').click()`);
         await waitFor(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => item.textContent.includes(${trIn('twin.setup.event.restarted')}) && item.textContent.includes(${trIn('twin.setup.event.restartedEstimating', { names: 'Water tank · Water temperature' }).replace(/^"[;,]?\s*/, '"')}))`, 'The twin was not started again.', 30000);
-        await waitFor(twin, `/The whole log has been played/.test(document.querySelector('#healthTwin').textContent)`, 'The tracking twin did not play the recording.', 240000);
+        await waitFor(twin, `${trPatternIn('twin.room.event.played', {}, { within: true })}.test(document.querySelector('#healthTwin').textContent)`, 'The tracking twin did not play the recording.', 240000);
         const tracked = await evaluate(twin, `[...document.querySelectorAll('#inferredRows .inferredRow')].map((row) => row.innerText.replace(/\\s+/g, ' ')).find((text) => /Heat loss coefficient/.test(text))`);
         assert.match(tracked ?? '', new RegExp(`${escapeForPattern(tr('twin.room.parameterTracked'))} .*±.* ${escapeForPattern(tr('twin.common.trend.rising'))}`), `The heat loss is tracked, rising: ${tracked}`);
         assert.ok((await events()).length > 10, 'The events from before the restart stay.');
@@ -9278,7 +9284,7 @@ export async function runInteractionTests(driver) {
             await new Promise((resolve) => setTimeout(resolve, 700));
         }
         assert.equal(await evaluate(twin, `document.querySelector('#sandboxInputs input[data-signal="heaterPower"]').value`), '2000', 'The field does not follow the fader.');
-        await waitFor(twin, `/^Following the controls: .* changes? tried/.test(document.querySelector('#sandboxStatus').textContent)`, 'The sandbox did not run ahead following the fader.', 30000);
+        await waitFor(twin, `${inPage(atStart(new RegExp([1, 2].map((count) => trPattern('twin.room.sandbox.following', { time: ANY, count }, { within: true }).source.replace(escapeForPattern(trNumber(count)), '\\d+')).join('|'))))}.test(document.querySelector('#sandboxStatus').textContent)`, 'The sandbox did not run ahead following the fader.', 30000);
         await waitFor(twin, `document.querySelector('#tiles .tile .plot').data.some((trace) => trace.name === ${trIn('twin.room.legendTried')})`, 'The sandbox\'s course was not drawn.', 15000);
 
         // Paused, then back to live: what was tried, as the fader set it, is kept as a draft scenario.
@@ -9336,7 +9342,7 @@ export async function runInteractionTests(driver) {
             await evaluate(twin, `document.querySelector('[data-source="mqtt"]').click()`);
             await setField(twin, '#mqttUrl', url);
             await evaluate(twin, `document.querySelector('#mqttListen').click()`);
-            await waitFor(twin, `/^Heard 2 topics/.test(document.querySelector('#sourceStatus').textContent)`, 'Listening did not find the two topics.', 15000);
+            await waitFor(twin, `${inPage(atStart(new RegExp(trPattern('twin.setup.source.heard', { count: 2, words: 'false' }, { within: true }).source.replace(/\\\.$/, ''))))}.test(document.querySelector('#sourceStatus').textContent)`, 'Listening did not find the two topics.', 15000);
             // The topics' words are matched to the rig's model: the heater's power to the shared parameter, the tank's temperature to its state.
             await evaluate(twin, `document.querySelector('#useAllSuggestions:not([hidden])')?.click()`);
             await waitFor(twin, `document.querySelector('#mappingCount').textContent === ${trIn('twin.setup.mapping.count', { mapped: 2, total: 2, measured: 1, inputs: 1 })}`, 'The topics were not matched to the model.');
@@ -9407,11 +9413,11 @@ export async function runInteractionTests(driver) {
             assert.ok((await evaluate(opened, `document.querySelector('#pushServiceState').textContent`)).startsWith(tr('settings.push.notListening')));
             assert.match(await evaluate(opened, `document.querySelector('#pushExamples details[open] code').textContent`), /urllib\.request/, 'The first example is plain Python sending JSON.');
             await set('#pushServicePort', String(port));
-            assert.equal(await evaluate(opened, `document.querySelector('#pushServiceGrpcPort').textContent`), `gRPC on ${port + 1}`);
+            assert.equal(await evaluate(opened, `document.querySelector('#pushServiceGrpcPort').textContent`), tr('settings.push.grpcPort', { port: String(port + 1) }));
             await evaluate(opened, `document.querySelector('#pushServiceToggle').click()`);
             await waitFor(opened, `document.querySelector('#pushServiceState').textContent.startsWith(${JSON.stringify(tr('settings.push.listeningHere', { host: '127.0.0.1', port: String(port), grpcPort: 'GRPC' }).split('GRPC')[0])})`, 'The push service did not start.', 15000);
             await waitFor(opened, `!document.querySelector('#pushServiceChip').hidden`, 'The chip did not say the service is listening.');
-            assert.equal(await evaluate(opened, `document.querySelector('#pushServiceChipText').textContent`), `Listening on 127.0.0.1:${port}, 0 clients`);
+            assert.equal(await evaluate(opened, `document.querySelector('#pushServiceChipText').textContent`), tr('settings.push.chip.on', { address: `127.0.0.1:${port}`, clients: tr('settings.push.clients', { count: 0 }) }));
 
             // A key, shown once, which the examples then use.
             await set('#pushKeyName', 'simulated rig');
@@ -9446,13 +9452,13 @@ export async function runInteractionTests(driver) {
             // The twin's window: the signals the key may send, matched and followed.
             const twin = await openTwinWindow(opened);
             await evaluate(twin, `document.querySelector('[data-source="push"]').click()`);
-            await waitFor(twin, `/^The push service is listening/.test(document.querySelector('#pushState').textContent)`, 'The twin window did not say the service is listening.');
+            await waitFor(twin, `${inPage(atStart(new RegExp(trPattern('twin.setup.source.pushListening', { encrypted: 'false' }, { within: true }).source.replace(/\\\.$/, ''))))}.test(document.querySelector('#pushState').textContent)`, 'The twin window did not say the service is listening.');
             await evaluate(twin, `document.querySelector('#pushRefresh').click()`);
             await waitFor(twin, `document.querySelector('#mappingCount').textContent === ${trIn('twin.setup.mapping.count', { mapped: 2, total: 2, measured: 1, inputs: 1 })}`, 'The signals the key may send were not matched.');
             await evaluate(twin, `document.querySelector('#openRoom').click()`);
             await waitFor(twin, `(window.__debugTwinWindow.summary()?.moves ?? 0) >= 3`, 'The live twin made no moves from the pushed readings.', 30000);
             assert.equal(refused, null, `A reading was refused: ${refused?.reason}`);
-            await waitFor(opened, `/, 1 client/.test(document.querySelector('#pushServiceChipText').textContent)`, 'The chip did not count the script.', 5000);
+            await waitFor(opened, `document.querySelector('#pushServiceChipText').textContent.endsWith(${trIn('settings.push.clients', { count: 1 })})`, 'The chip did not count the script.', 5000);
 
             // The twin window's link to the push service opens its page of Settings, in the project window.
             await evaluate(twin, `document.querySelector('#pushConnections').click()`);
@@ -9499,7 +9505,7 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `(() => { const box = document.querySelector('#pushServiceNetwork'); box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         await waitFor(window, `!document.querySelector('#pushCertificate').hidden`, 'Choosing the network did not show the certificate.', 15000);
         assert.match(await evaluate(window, `document.querySelector('#pushCertificateText').textContent`), new RegExp(trPattern('settings.push.konjugateCertificateFor', { names: ANY, until: ANY, fingerprint: 'FINGERPRINT' }).source.replace('FINGERPRINT', '([0-9A-F]{2}:){31}[0-9A-F]{2}')));
-        assert.equal(await evaluate(window, `document.querySelector('#pushServiceGrpcPort').textContent`), `HTTPS here, gRPC over TLS on ${port + 1}`);
+        assert.equal(await evaluate(window, `document.querySelector('#pushServiceGrpcPort').textContent`), tr('settings.push.grpcPortTls', { port: String(port + 1) }));
         assert.match(await evaluate(window, `document.querySelector('#pushExamples details[data-example="rig"] code').textContent`), new RegExp(`pushTankRig\\.py https://[^ ]+:${port} \\\\\\n    --key YOUR_KEY \\\\\\n    --certificate konjugate-push\\.pem \\\\\\n    --speed 600`), 'The demonstration is given filled in, encrypted.');
 
         await set('#pushKeyName', 'remote rig');
@@ -9509,9 +9515,9 @@ export async function runInteractionTests(driver) {
         const key = await evaluate(window, `document.querySelector('#pushKeyMadeValue').textContent`);
         await evaluate(window, `(() => { window.__confirmed = []; window.confirm = (message) => { window.__confirmed.push(message); return true; }; })()`);
         await evaluate(window, `document.querySelector('#pushServiceToggle').click()`);
-        await waitFor(window, `${trPatternIn('settings.push.listeningNetwork', { port: ANY, grpcPort: ANY }, { within: true })}.test(document.querySelector('#pushServiceState').textContent)`, 'The push service did not start on the network.', 15000);
+        await waitFor(window, `${inPage(new RegExp(`${trPattern('settings.push.listeningNetwork', { port: ANY, grpcPort: ANY }, { within: true }).source}|${trPattern('settings.push.listeningNetworkAt', { addresses: ANY, port: ANY, grpcPort: ANY }, { within: true }).source}`))}.test(document.querySelector('#pushServiceState').textContent)`, 'The push service did not start on the network.', 15000);
         assert.equal(await evaluate(window, `window.__confirmed[0] ?? ''`), tr('settings.push.confirmNetwork'));
-        assert.match(await evaluate(window, `document.querySelector('#pushServiceChipText').textContent`), new RegExp(`^Listening on the network at [^ ]+:${port}, 0 clients$`));
+        assert.match(await evaluate(window, `document.querySelector('#pushServiceChipText').textContent`), new RegExp(trPattern('settings.push.chip.networkAt', { address: 'ADDRESS', clients: tr('settings.push.clients', { count: 0 }) }).source.replace('ADDRESS', `[^ ]+:${port}`)));
 
         // A script on the network trusting the certificate the app reports, sending to this computer's address.
         const state = await evaluate(window, `window.engine.pushService.state()`);
@@ -9859,23 +9865,23 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `Boolean(document.querySelector('[data-package-key="addon:example.futureTool:1.0.0"]'))`, 'The incompatible add-on was not listed.');
         const row = `document.querySelector('[data-package-key="addon:example.futureTool:1.0.0"]')`;
         assert.equal(await evaluate(window, `${row}.classList.contains('isIncompatible')`), true);
-        assert.equal(await evaluate(window, `${row}.querySelector('.extensionsIncompatiblePill').textContent`), 'Incompatible');
-        assert.match(await evaluate(window, `${row}.querySelector('.extensionsItemMeta').textContent`), /Needs Konjugate 999\.0\.0 or later; this is Konjugate \d+\.\d+\.\d+/);
+        assert.equal(await evaluate(window, `${row}.querySelector('.extensionsIncompatiblePill').textContent`), tr('dialogs.extensions.incompatible'));
+        assert.match(await evaluate(window, `${row}.querySelector('.extensionsItemMeta').textContent`), trPattern('dialogs.extensions.needsLater', { required: '999.0.0', running: ANY }, { within: true }));
         // Other installed add-ons may have updates of their own; what matters is that this package is not offered one.
         assert.equal(await evaluate(window, `Boolean(${row}.querySelector('.extensionsUpdatePill'))`), false, 'an incompatible package is not an update');
         assert.equal(await evaluate(window, `${row}.classList.contains('hasUpdate')`), false);
-        assert.doesNotMatch(await evaluate(window, `${row}.querySelector('.extensionsItemMeta').textContent`), /Disabled/, 'it is incompatible, which is not something the user disabled');
+        assert.doesNotMatch(await evaluate(window, `${row}.querySelector('.extensionsItemMeta').textContent`), new RegExp(escapeForPattern(tr('dialogs.extensions.extensionsDetailEnabledBadge'))), 'it is incompatible, which is not something the user disabled');
         await evaluate(window, `${row}.click()`);
         await waitFor(window, `!document.querySelector('#extensionsDetailCompatibilityNote').hidden`, 'The compatibility note was not shown.');
-        assert.match(await evaluate(window, `document.querySelector('#extensionsDetailCompatibilityNote').textContent`), /Needs Konjugate 999\.0\.0 or later.*It is not loaded\. Installing a compatible version replaces it\./);
+        assert.match(await evaluate(window, `document.querySelector('#extensionsDetailCompatibilityNote').textContent`), new RegExp(trPattern('dialogs.extensions.notLoaded', { why: tr('dialogs.extensions.needsLater', { required: '999.0.0', running: 'VALUE' }) }, { within: true }).source.replace('VALUE', '[\\s\\S]*?')));
         assert.equal(await evaluate(window, `document.querySelector('#extensionsInstallCompatible').hidden`), false);
         assert.equal(await evaluate(window, `document.querySelector('#extensionsToggleEnabled').hidden`), true, 'an incompatible package cannot be enabled');
         assert.equal(await evaluate(window, `document.querySelector('#extensionsUpdate').hidden`), true);
 
         // A package that is not in the registry has no other release to install, and says so plainly.
         await evaluate(window, `document.querySelector('#extensionsInstallCompatible').click()`);
-        await waitFor(window, `/Could not install a compatible version/.test(document.querySelector('#extensionsRestartNotice').textContent)`, 'The failed install was not reported.');
-        assert.match(await evaluate(window, `document.querySelector('#extensionsRestartNotice').textContent`), /not in the registry|registry/i);
+        await waitFor(window, `${trPatternIn('dialogs.extensions.compatibleFailed', { error: ANY }, { within: true })}.test(document.querySelector('#extensionsRestartNotice').textContent)`, 'The failed install was not reported.');
+        assert.match(await evaluate(window, `document.querySelector('#extensionsRestartNotice').textContent`), trPattern('dialogs.extensions.compatibleFailed', { error: tr('dialogs.extensions.notInRegistry') }, { within: true }));
         assert.equal(await evaluate(window, `document.querySelector('#extensionsInstallCompatible').disabled`), false, 'the button is usable again after a failure');
 
         // The compatible plugin is listed as usual, with nothing wrong with it.
@@ -9916,35 +9922,35 @@ export async function runInteractionTests(driver) {
             await waitFor(window, `document.querySelector('#extensionsDialog').open`, 'The Extensions dialog did not open.');
 
             // Reviewed first: what it is and what it may do. Cancelled there, nothing is installed.
-            let asked = await driver.answerDialogs({ open: plugin, button: 'Cancel' }, async () => {
+            let asked = await driver.answerDialogs({ open: plugin, button: tr('common.cancel') }, async () => {
                 assert.equal(await evaluate(window, `window.extensions.install()`), null);
             });
             assert.deepEqual(asked.map((entry) => entry.kind), ['open', 'message']);
-            assert.match(asked[1].message, /Install Installed Node\?/);
+            assert.match(asked[1].message, trPattern('dialog.installNamed', { name: 'Installed Node' }, { within: true }));
             assert.match(asked[1].detail, /Installed Node 1\.0\.0/);
-            assert.match(asked[1].detail, /Permissions: none/);
+            assert.match(asked[1].detail, trPattern('dialog.package.noPermissions', {}, { within: true }));
             assert.deepEqual(await installed(), [], 'Cancelling the review must install nothing.');
 
             // Refused before the review, with the reason, when this Konjugate cannot run it; or when it is not a package at all.
             const future = await pluginFile('futureNode.kjp', { minimumKonjugateVersion: '999.0.0' });
-            asked = await driver.answerDialogs({ open: future, button: 'Install' }, async () => {
+            asked = await driver.answerDialogs({ open: future, button: tr('dialog.install') }, async () => {
                 await evaluate(window, `document.querySelector('#extensionsInstall').click()`);
-                await waitFor(window, `/^Installation failed/.test(document.querySelector('#extensionsRestartNotice').textContent)`, 'A package needing a newer Konjugate was not refused.');
+                await waitFor(window, `${trPatternIn('dialogs.extensions.installFailed', { error: ANY })}.test(document.querySelector('#extensionsRestartNotice').textContent)`, 'A package needing a newer Konjugate was not refused.');
             });
             assert.match(await notice(), /999\.0\.0/);
             assert.deepEqual(asked.map((entry) => entry.kind), ['open'], 'A package that cannot run is not offered for review.');
             const notAPackage = join(directory, 'notes.zip');
             await writeFile(notAPackage, 'not a package');
-            await driver.answerDialogs({ open: notAPackage, button: 'Install' }, async () => {
+            await driver.answerDialogs({ open: notAPackage, button: tr('dialog.install') }, async () => {
                 await evaluate(window, `document.querySelector('#extensionsInstall').click()`);
-                await waitFor(window, `/Only \.kja add-ons/.test(document.querySelector('#extensionsRestartNotice').textContent)`, 'A file that is not a package was not refused.');
+                await waitFor(window, `${trPatternIn('dialogs.extensions.installFailed', { error: tr('main.error.installableFiles') }, { within: true })}.test(document.querySelector('#extensionsRestartNotice').textContent)`, 'A file that is not a package was not refused.');
             });
             assert.deepEqual(await installed(), []);
 
             // Installed: written where packages live, listed and selected in its own tab, and a restart asked for.
-            asked = await driver.answerDialogs({ open: plugin, button: 'Install' }, async () => {
+            asked = await driver.answerDialogs({ open: plugin, button: tr('dialog.install') }, async () => {
                 await evaluate(window, `document.querySelector('#extensionsInstall').click()`);
-                await waitFor(window, `/^Installed interaction\.installedNode 1\.0\.0/.test(document.querySelector('#extensionsRestartNotice').textContent)`, 'The package was not installed.');
+                await waitFor(window, `${trPatternIn('dialogs.extensions.installedOne', { name: 'interaction.installedNode 1.0.0', restart: ANY })}.test(document.querySelector('#extensionsRestartNotice').textContent)`, 'The package was not installed.');
             });
             assert.deepEqual(asked.map((entry) => entry.kind), ['open', 'message']);
             assert.deepEqual(await installed(), ['1.0.0']);
@@ -9958,20 +9964,20 @@ export async function runInteractionTests(driver) {
             // Disabled and enabled again from its detail, each at once; the state is the main process's, not only the dialog's.
             const enabled = () => evaluate(window, `window.extensions.list().then((all) => all.find((entry) => entry.packageId === ${JSON.stringify(packageId)})?.enabled)`);
             await evaluate(window, `document.querySelector('#extensionsToggleEnabled').click()`);
-            await waitFor(window, `/^Disabled interaction\.installedNode 1\.0\.0/.test(document.querySelector('#extensionsRestartNotice').textContent)`, 'Disabling was not reported.');
+            await waitFor(window, `${inPage(atStart(trPattern('dialogs.extensions.toggled', { change: 'disabled', name: 'interaction.installedNode 1.0.0' }, { within: true })))}.test(document.querySelector('#extensionsRestartNotice').textContent)`, 'Disabling was not reported.');
             assert.equal(await enabled(), false);
             await evaluate(window, `document.querySelector('#extensionsToggleEnabled').click()`);
-            await waitFor(window, `/^Enabled interaction\.installedNode 1\.0\.0/.test(document.querySelector('#extensionsRestartNotice').textContent)`, 'Enabling was not reported.');
+            await waitFor(window, `${inPage(atStart(trPattern('dialogs.extensions.toggled', { change: 'enabled', name: 'interaction.installedNode 1.0.0' }, { within: true })))}.test(document.querySelector('#extensionsRestartNotice').textContent)`, 'Enabling was not reported.');
             assert.equal(await enabled(), true);
 
             // Uninstalled, asked first: kept when the question is answered no, gone from the list and from disk when yes.
             await evaluate(window, `(() => { window.__askedToConfirm = []; window.__confirmAnswer = false; window.confirm = (question) => { window.__askedToConfirm.push(question); return window.__confirmAnswer; }; })()`);
             await evaluate(window, `document.querySelector('#extensionsUninstall').click()`);
             await waitFor(window, `window.__askedToConfirm.length === 1`, 'Uninstall did not ask first.');
-            assert.match(await evaluate(window, `window.__askedToConfirm[0]`), /^Uninstall Installed Node 1\.0\.0\? This cannot be undone\./);
+            assert.match(await evaluate(window, `window.__askedToConfirm[0]`), atStart(trPattern('dialogs.extensions.confirmUninstall', { name: 'Installed Node 1.0.0' }, { within: true })));
             assert.deepEqual(await installed(), ['1.0.0'], 'Answering no must keep it.');
             await evaluate(window, `window.__confirmAnswer = true; document.querySelector('#extensionsUninstall').click()`);
-            await waitFor(window, `/^Uninstalled interaction\.installedNode 1\.0\.0/.test(document.querySelector('#extensionsRestartNotice').textContent)`, 'Uninstalling was not reported.');
+            await waitFor(window, `${inPage(atStart(new RegExp(['dialogs.extensions.uninstalledRestart', 'dialogs.extensions.uninstalled'].map((key) => trPattern(key, { name: 'interaction.installedNode 1.0.0' }, { within: true }).source).join('|'))))}.test(document.querySelector('#extensionsRestartNotice').textContent)`, 'Uninstalling was not reported.');
             assert.deepEqual(await installed(), []);
             assert.equal(await evaluate(window, `Boolean(document.querySelector('[data-package-key="plugin:${packageId}:1.0.0"]'))`), false, 'It should be gone from the list.');
             await assert.rejects(readFile(join(process.env.KONJUGATE_INTERACTION_USER_DATA, 'packages', 'plugins', packageId, '1.0.0', 'package.json')), 'Its files should be gone.');
@@ -15877,7 +15883,7 @@ class Heater(Node):
                 // The FMU tried beside its model, compared identical; Dahlquist feeding Feedthrough.
                 const names = saved.nodes.map((node) => node.name);
                 for (const name of ['Suspended mass', 'Fixed support', 'springMassDamper', 'Dahlquist', 'Feedthrough']) assert.ok(names.includes(name), `${name} is in the model.`);
-                assert.match(await evaluate(window, `document.querySelector('#compareOriginalTitle').textContent`), /^Identical to springMassDamper's run: largest difference 0/);
+                assert.match(await evaluate(window, `document.querySelector('#compareOriginalTitle').textContent`), trPattern('fmuComparison.identical', { model: 'springMassDamper', count: ANY }));
                 const dahlquist = saved.nodes.find((node) => node.name === 'Dahlquist');
                 assert.deepEqual(saved.nodes.find((node) => node.name === 'Feedthrough').implementation.bindings.find((binding) => binding.key === 'float64ContinuousInput'),
                     { key: 'float64ContinuousInput', kind: 'state', nodeId: dahlquist.id, stateId: dahlquist.states.find((state) => state.symbol === 'x').id });

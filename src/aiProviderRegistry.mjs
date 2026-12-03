@@ -2,7 +2,7 @@
 
 import { generateAssistantProposal } from './assistantProviders.mjs';
 import { addUsage } from './assistantUsage.mjs';
-import { LocalizedError, localizedMessage } from './i18n.mjs';
+import { LocalizedError, localizedMessage, t } from './i18n.mjs';
 import { AssistantProposalError, validateAssistantClarification, validateAssistantProposal } from './assistantOperations.mjs';
 
 const maximumRepairAttempts = 2;
@@ -34,7 +34,7 @@ export function createAIProviderRegistry(providers = [], { detectTimeoutMillisec
             // `signInDescription`; `signInOnly` when a key cannot be typed in for it (ChatGPT plan usage). `keyPage`: where its keys are made, for a person who will paste one, offered as `keyPageLabel`.
             return [...registry.values()].map(({ id, name, defaultEndpoint = '', defaultTimeoutSeconds = 60, credentialRequired = false, locality = 'local', reasoningSetting = false, signIn, signInOnly = false, signInDescription = '', keyPage = '', keyPageLabel = '', vendorTool = '', knownModels = null, confidentialNote = '' }) => ({
                 id, name, defaultEndpoint, defaultTimeoutSeconds, credentialRequired, locality, reasoningSetting,
-                signIn: typeof signIn === 'function', signInOnly, signInDescription, keyPage, keyPageLabel: keyPage ? keyPageLabel || `Get a key from ${name} ›` : '',
+                signIn: typeof signIn === 'function', signInOnly, signInDescription, keyPage, keyPageLabel: keyPage ? keyPageLabel || t('settings.assistant.keyPage', { site: name }) : '',
                 vendorTool,
                 // A note of the provider's own for a project marked confidential (Antigravity's: Google's people may review it).
                 confidentialNote,

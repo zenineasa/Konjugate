@@ -300,9 +300,9 @@ function claudeCodeProvider({ runner, configDirectory = null, accountsDirectory 
     return {
         id: 'claudeCode', name: 'Claude (through Claude Code)', defaultEndpoint: '', defaultTimeoutSeconds: 180,
         credentialRequired: false, locality: 'online', vendorTool: 'claude',
-        toolDescription: 'For a Claude subscription (Pro, Max and others). Anthropic\'s own tool.',
+        get toolDescription() { return t('vendorTools.claudeCode.description'); },
         installer: claudeInstaller,
-        installNotice: 'Konjugate will run Anthropic\'s installer for Claude Code. It installs into your own folders (~/.local), without administrator rights, and keeps itself up to date. Claude Code is Anthropic\'s software, under Anthropic\'s terms.',
+        get installNotice() { return t('vendorTools.claudeCode.installNotice'); },
         async install({ signal, onOutput }) { return runInstaller({ runner, installer: claudeInstaller, signal, onOutput }); },
         ownSignIn: Boolean(configDirectory),
         multipleAccounts: several,
@@ -536,12 +536,12 @@ function copilotProvider({ runner, accountsDirectory = null, uuidFactory = rando
     return {
         id: 'copilotCli', name: 'GitHub Copilot', defaultEndpoint: '', defaultTimeoutSeconds: 180,
         credentialRequired: false, locality: 'online', vendorTool: 'copilot',
-        toolDescription: 'For a GitHub Copilot subscription (free for students and many open-source maintainers). GitHub\'s own tool.',
+        get toolDescription() { return t('vendorTools.copilot.description'); },
         installer: (platform) => copilotInstaller(platform, runner.home),
-        installNotice: 'Konjugate will run GitHub\'s installer for the Copilot CLI. It installs into your own folders (~/.local/bin, or through WinGet on Windows), without administrator rights. The Copilot CLI is GitHub\'s software, under GitHub\'s terms, and needs a Copilot subscription.',
+        get installNotice() { return t('vendorTools.copilot.installNotice'); },
         async install({ signal, onOutput }) { return runInstaller({ runner, installer: (platform) => copilotInstaller(platform, runner.home), signal, onOutput }); },
         multipleAccounts: Boolean(accountsDirectory),
-        removalNote: 'GitHub keeps the sign-in on this computer until you revoke it in your GitHub settings, under Applications.',
+        get removalNote() { return t('vendorTools.copilot.removalNote'); },
         // With accounts of its own, a sign-in naming none adds one in a folder of its own ({ account }); one that does not
         // finish, or names no login, or a login Konjugate already has, is not kept. Naming one signs it in again.
         async signInWithTool({ signal, onOutput, account } = {}) {
@@ -597,7 +597,7 @@ function copilotProvider({ runner, accountsDirectory = null, uuidFactory = rando
         },
         async listModels() {
             await executable();
-            return [{ id: 'default', name: 'Copilot’s default' }];
+            return [{ id: 'default', get name() { return t('vendorTools.copilot.defaultModel'); } }];
         },
         suggestModel: () => 'default',
         async testConnection() {
@@ -671,7 +671,7 @@ const antigravitySignedOut = /authentication required|not (?:signed|logged) in|p
 const antigravityLimit = /quota|rate.?limit|resource.?exhausted|usage limit|limit (?:reached|exceeded)|out of (?:credits|quota)/i;
 // Said to the agent before the request: it is not asked to look at anything, and nothing it tries will run.
 const antigravityNoTools = 'Do not read or write files, list folders, run commands, browse or write a plan: every such action is refused and ends the run without an answer. Everything you need is in the MODEL CONTEXT below. Answer at once, in a single reply: one JSON object whose only key is "response", and whose value is the proposal or clarification object described by the OPERATION SCHEMA above, as an object itself (not a string holding JSON, and not wrapped in another "response").';
-const antigravityDefault = Object.freeze({ id: 'default', name: 'Antigravity’s default' });
+const antigravityDefault = Object.freeze({ id: 'default', get name() { return t('vendorTools.antigravity.defaultModel'); } });
 // What a model may be called on the command line: the slugs `agy models` lists, or a display name ("Orchestrator (Neon)"); never
 // anything that could read as a flag. It is given as --model=<name>, so it cannot be taken for the next argument either.
 const antigravityModelName = /^[A-Za-z0-9][A-Za-z0-9 ._:()/-]{0,99}$/;
@@ -749,11 +749,11 @@ function antigravityProvider({ runner, modelsFile = null }) {
     return {
         id: 'antigravityCli', name: 'Gemini (through Google\'s Antigravity CLI)', defaultEndpoint: '', defaultTimeoutSeconds: 180,
         credentialRequired: false, locality: 'online', vendorTool: 'agy',
-        toolDescription: 'For a Google account, free or with a Google AI Pro or Ultra plan. Google\'s own tool.',
+        get toolDescription() { return t('vendorTools.antigravity.description'); },
         // Said when a project marked confidential is about to be sent: Google's terms let its people review what is sent.
         confidentialNote: 'antigravity',
         installer: antigravityInstaller,
-        installNotice: 'Konjugate will run Google\'s installer for the Antigravity CLI, as Google publishes it. It installs into your own folders (~/.local/bin, or your AppData folder on Windows), without administrator rights; it updates with “agy update”. The Antigravity CLI is Google\'s software, under Google\'s terms, and you sign in to it with your own Google account. Google uses what is sent through it to improve its products, and people at Google may review it. Konjugate is not made or endorsed by Google.',
+        get installNotice() { return t('vendorTools.antigravity.installNotice'); },
         async install({ signal, onOutput }) { return runInstaller({ runner, installer: antigravityInstaller, signal, onOutput }); },
         // Signing in happens in the tool's own interactive session, in a terminal window of its own, opened in one folder of
         // Konjugate's that is used again each time (it must outlive the window, so it is not removed).

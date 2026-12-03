@@ -46,6 +46,8 @@
     "settings.assistant.huggingFaceSearchButton": "検索",
     "settings.assistant.huggingFaceSearchLabel": "Hugging Face のモデルを検索",
     "settings.assistant.keyNote": "使った分をプロバイダーに支払います。キーはこのコンピューターに暗号化して保存されます。キーがない場合は<0>サインイン</0>もできます。",
+    "settings.assistant.keyPage": "{site} でキーを取得 ›",
+    "settings.assistant.keyPageFree": "{site} で無料のキーを取得 ›",
     "settings.assistant.konjugateRunsModelsThrough": "Konjugate は、他社製の無料アプリ Ollama でモデルを実行します。Web サイトからインストールして開き、もう一度確認してください。",
     "settings.assistant.localModelsDesktopOnly": "このコンピューターでモデルを実行するにはデスクトップアプリが必要です。ここでは上の API キーを使ってください。",
     "settings.assistant.localModelsLinuxNote": "Linux では、Ollama の Web サイトに 1 行のインストールコマンドがあります。",

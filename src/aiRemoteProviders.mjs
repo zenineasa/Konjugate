@@ -1,7 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 import { AssistantProviderError } from './assistantProviders.mjs';
-import { englishText, messagePart } from './i18n.mjs';
+import { englishText, messagePart, t } from './i18n.mjs';
 import { isStreamingResponse, newlineDelimitedJson, serverSentEvents, streamLines } from './aiStreaming.mjs';
 import { loopbackAuthorization } from './aiOAuth.mjs';
 import Anthropic from '@anthropic-ai/sdk';
@@ -333,7 +333,7 @@ function geminiProvider() {
         id: 'gemini', name: 'Google Gemini', defaultEndpoint: defaults.gemini, defaultTimeoutSeconds: 60,
         credentialRequired: true, locality: 'online',
         // Keys made in Google AI Studio are free and have a free tier, the shortest way to a working Gemini configuration.
-        keyPage: 'https://aistudio.google.com/apikey', keyPageLabel: 'Get a free key from Google AI Studio ›',
+        keyPage: 'https://aistudio.google.com/apikey', get keyPageLabel() { return t('settings.assistant.keyPageFree', { site: 'Google AI Studio' }); },
         async listModels({ configuration, credential, signal, fetchImpl }) {
             requireCredential(credential, 'Google Gemini');
             const result = await responseJson(fetchImpl, `${baseUrl({ ...configuration, provider: 'gemini' })}/v1beta/models`, {
@@ -411,7 +411,7 @@ function openRouterProvider() {
         // The models this key may use, after the account's own guardrails and privacy settings.
         modelsPath: '/v1/models/user',
         extra: {
-            signInDescription: 'One account for Claude, GPT, Gemini and many more. Pay only for what you use.',
+            signInDescription: 'One account for Claude, GPT, Gemini and many more. Pay only for what you use.', // i18n-ignore: a fallback; the window shows settings.signIn.description.<id>
             keyPage: `${openRouterSite}/settings/keys`,
             suggestModel: (models) => suggestedModel(models),
             async signIn({ openExternal, signal, fetchImpl }) {
@@ -670,7 +670,7 @@ function chatGptProvider() {
     return {
         id: 'chatGpt', name: 'ChatGPT', defaultEndpoint: defaults.openAi, defaultTimeoutSeconds: 120, credentialRequired: true, locality: 'online',
         signInOnly: true,
-        signInDescription: 'Use your ChatGPT Plus or Pro plan, within its limits. No API key.',
+        signInDescription: 'Use your ChatGPT Plus or Pro plan, within its limits. No API key.', // i18n-ignore: a fallback; the window shows settings.signIn.description.<id>
         // The models the plan offers, in OpenAI's own order: its first is the one a sign-in starts with.
         suggestModel: (models) => models[0]?.id ?? '',
         async signIn({ openExternal, signal, fetchImpl, hostId, previous, registeredClientId = null, onClientIssued }) {
@@ -821,7 +821,7 @@ const huggingFaceSite = 'https://huggingface.co';
 function huggingFaceSignIn(clientId = process.env.KONJUGATE_HUGGING_FACE_CLIENT_ID || huggingFaceClientId) {
     if (!clientId) return {};
     return {
-        signInDescription: 'Your Hugging Face account, for the models its Inference Providers serve.',
+        signInDescription: 'Your Hugging Face account, for the models its Inference Providers serve.', // i18n-ignore: a fallback; the window shows settings.signIn.description.<id>
         async signIn({ openExternal, signal, fetchImpl }) {
             const { code, verifier, redirectUri } = await loopbackAuthorization({
                 host: '127.0.0.1', path: '/callback', openExternal, signal,

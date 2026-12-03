@@ -46,6 +46,8 @@
     "settings.assistant.huggingFaceSearchButton": "Cerca",
     "settings.assistant.huggingFaceSearchLabel": "Cercare modelli su Hugging Face",
     "settings.assistant.keyNote": "Si paga il fornitore per ciò che si usa. La chiave è conservata cifrata su questo computer. Nessuna chiave? È possibile <0>accedere invece</0>.",
+    "settings.assistant.keyPage": "Ottieni una chiave da {site} ›",
+    "settings.assistant.keyPageFree": "Ottieni una chiave gratuita da {site} ›",
     "settings.assistant.konjugateRunsModelsThrough": "Konjugate esegue i modelli tramite Ollama, un’app gratuita realizzata da altri. Installarla dal suo sito, aprirla, poi verificare di nuovo.",
     "settings.assistant.localModelsDesktopOnly": "Eseguire un modello su questo computer richiede l’app desktop. Qui, usare una chiave API qui sopra.",
     "settings.assistant.localModelsLinuxNote": "Su Linux, il sito di Ollama fornisce un comando di una riga per installarlo.",

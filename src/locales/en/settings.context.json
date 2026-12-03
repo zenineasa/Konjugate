@@ -30,6 +30,8 @@
     "settings.assistant.pasteKeyFrom": "Settings › Assistant, above the field for an API key. {providers} are the providers' names, joined with \"or\".",
     "settings.localModels.wontFit": "Settings › Assistant, local models: after a model file's size, when this computer has too little memory for it.",
     "settings.assistant.noModelChosen": "Settings › Assistant, a model on another computer: after its address, when no model is chosen for it.",
+    "settings.assistant.keyPage": "In Settings › Model assistant, a link under the key field to the page where the chosen provider makes keys. {site} is the provider's name (keep it).",
+    "settings.assistant.keyPageFree": "In Settings › Model assistant, a link under the key field to the page where the chosen provider makes free keys. {site} is the site's name (keep it).",
     "settings.push.endedAsStarted": "Why the push service could not start: its process ended before it was listening. {code} is the process's exit code.",
     "settings.push.endedUnexpectedly": "Why the push service stopped while listening, with nobody stopping it. {code} is the process's exit code.",
     "settings.push.log.connected": "A line of the push service's log in Settings › Push service. {name} is the name of the key the script connected with; {address} its network address.",

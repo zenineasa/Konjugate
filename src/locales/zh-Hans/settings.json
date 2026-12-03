@@ -46,6 +46,8 @@
     "settings.assistant.huggingFaceSearchButton": "搜索",
     "settings.assistant.huggingFaceSearchLabel": "搜索 Hugging Face 模型",
     "settings.assistant.keyNote": "您按使用量向提供商付费。密钥会加密保存在本机上。没有密钥？您可以<0>改为登录</0>。",
+    "settings.assistant.keyPage": "在 {site} 获取密钥 ›",
+    "settings.assistant.keyPageFree": "在 {site} 获取免费密钥 ›",
     "settings.assistant.konjugateRunsModelsThrough": "Konjugate 通过 Ollama 运行模型，这是一款由他人制作的免费应用。请从其网站安装并打开它，然后再次检查。",
     "settings.assistant.localModelsDesktopOnly": "在本机上运行模型需要桌面应用。在这里，请使用上面的 API 密钥。",
     "settings.assistant.localModelsLinuxNote": "在 Linux 上，Ollama 的网站提供了一行安装命令。",

@@ -151,3 +151,14 @@ test('a sentence returned for a window to show is counted, anywhere in what is r
     assert.equal(countScript("return [\n    '#include <cmath>',\n    `// Written by Konjugate for this model`\n].join('\\n');", { shared: true }), 0);
     assert.equal(countScript("return [`${a}`, `${b}`].join(' · ');", { shared: true }), 0);
 });
+
+test('a phrase naming something added to a list a person reads is counted, and so is a sentence under a name that ends in Description, Notice, Note or Label', () => {
+    assert.equal(countScript("for (const item of diff.added) lines.push(`Added ${noun} “${item.name}”`);", { shared: true }), 1);
+    assert.equal(countScript("for (const item of diff.added) lines.push(t('assistant.diff.added', { kind: noun, name: item.name }));", { shared: true }), 0);
+    assert.equal(countScript("lines.push(`${indent}${name}`);", { shared: true }), 0);
+    assert.equal(countScript("toolDescription: 'For a GitHub Copilot subscription. GitHub\\'s own tool.',", { shared: true }), 1);
+    assert.equal(countScript("removalNote: 'GitHub keeps the sign-in on this computer until you revoke it.',", { shared: true }), 1);
+    assert.equal(countScript("keyPageLabel: keyPage ? keyPageLabel || `Get a key from ${name} ›` : '',", { shared: true }), 1);
+    assert.equal(countScript("get toolDescription() { return t('vendorTools.copilot.description'); },", { shared: true }), 0);
+    assert.equal(countScript("removalNote: provider.removalNote ?? '',", { shared: true }), 0);
+});

@@ -392,7 +392,7 @@ export function buildModel(sourceDocument, options = {}) {
         for (const term of plan.node.sourceTerms ?? []) {
             const programmable = term.implementation != null;
             (term.setsValue === true ? (plan.updatesOncePerStep ? plan.oncePerStep : plan.algebraic) : plan.contributions).push(buildContribution({
-                entityLabel: `source term on node "${plan.node.name}"`, entity: messagePart('codeExport.entity.sourceTerm', { node: plan.node.name }), ownerPlan: plan, alwaysLocal: true,
+                entityLabel: `source term on node "${plan.node.name}"`, entity: messagePart('codeExport.entity.sourceTerm', { node: plan.node.name }), ownerPlan: plan, alwaysLocal: true, // i18n-ignore: entityLabel names the part in the exported code's comments and in bug errors
                 algebraic: term.setsValue === true,
                 bindings: programmable ? term.implementation.bindings : term.expressionModel.bindings,
                 outputStateId: programmable ? term.implementation.output.stateId : term.expressionModel.output.stateId,

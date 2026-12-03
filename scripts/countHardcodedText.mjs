@@ -70,7 +70,8 @@ const readsAsDefaultText = (text) => /^[A-Z][a-z]+(?:[\s'’-]+[A-Za-z][a-z]*)*[
 // literal taken as English when it reads as a sentence (three words or more, not a comment or a line of the code an export
 // writes), so a module's names, ids and code are not.
 const sharedPatterns = [
-    { pattern: /\b(?:problems|errors|notes|warnings|lines|reasons|parts|steps)\.push\(\s*/g },
+    // A line, reason or problem added to a list a person reads: a sentence, or a phrase that names something (Added node “${name}”).
+    { pattern: /\b(?:problems|errors|notes|warnings|lines|reasons|parts|steps)\.push\(\s*/g, says: isPhrase },
     { pattern: /(?<![\w.$])(?:reason|why|problem|error|note|hint|warning|summary|message)\s*(?::(?!:)|=(?![=>]))\s*/g },
     { pattern: /\bthrow new \w*Error\(\s*/g, wholeCall: true },
     // An error made and handed on rather than thrown: rejected, passed to onError, returned or kept for later.
@@ -83,7 +84,9 @@ const sharedPatterns = [
     { pattern: /\breturn\s+/g, startOnly: true },
     { pattern: /\breturn\s+(?=\[)/g, joined: true },
     // English given another name a window shows: a headline, a label, a title or a description, a sentence, a list of reasons.
-    { pattern: /(?<![\w.$'"])(?:headline|label|title|detail|details|description|caption|tooltip|heading|subtitle|explanation|advice|sentence|reasons|notes|problems|hints)\s*(?::(?!:)|=(?![=>]))\s*/g }
+    { pattern: /(?<![\w.$'"])(?:headline|label|title|detail|details|description|caption|tooltip|heading|subtitle|explanation|advice|sentence|reasons|notes|problems|hints)\s*(?::(?!:)|=(?![=>]))\s*/g },
+    // ... or a name that ends in one of those: a tool's toolDescription, an installNotice, a removalNote, a keyPageLabel.
+    { pattern: /(?<![\w.$'"])[a-z]\w*(?:Description|Notice|Note|Label)\s*(?::(?!:)|=(?![=>]))\s*/g }
 ];
 // Files that are not text for a person, or are generated from what is: the catalogs' own module, and the generated examples, SDK and
 // integrator sources (code whose strings hold code).
@@ -92,6 +95,10 @@ const isSentence = (text) => {
     const plain = String(text).replace(/\$\{[^}]*\}/g, ' x ').trim();
     return /[A-Za-z]+\s+[A-Za-z]+\s+[A-Za-z]+/.test(plain) && hasWords(plain) && !/^(?:\/\/|\/\*|\*|#)/.test(plain) && !/[;{}]$/.test(plain);
 };
+// A sentence, or a short phrase that starts with a word and names something in quotes: Added node “${name}”.
+function isPhrase(text) {
+    return isSentence(text) || /^[A-Z][a-z]+\b[^“\n]*“/.test(String(text));
+}
 
 // Whether the value starting at `offset` shows words: a literal there, else (unless `startOnly`) any literal in the value, but not a key
 // handed to t() or a literal it is compared with.

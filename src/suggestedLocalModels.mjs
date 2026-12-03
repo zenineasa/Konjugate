@@ -38,7 +38,7 @@ export const suggestedLocalModels = Object.freeze([
 }));
 
 // What turning reasoning on was measured to cost (docs/proposals/suggestedLocalModels.md#reasoning), shown under the setting.
-export const reasoningCostNote = 'Much slower. In a test on an 8 GB M1, Qwen3.5 4B took about 3½ to 10 minutes an answer with reasoning on, against about 20 seconds with it off, and fixed one of two requests it had got wrong. While the model reasons, the assistant shows its reasoning as it is written.';
+export const reasoningCostNote = 'Much slower. In a test on an 8 GB M1, Qwen3.5 4B took about 3½ to 10 minutes an answer with reasoning on, against about 20 seconds with it off, and fixed one of two requests it had got wrong. While the model reasons, the assistant shows its reasoning as it is written.'; // i18n-ignore: the window shows settings.assistant.reasoningCost, kept the same by tests/i18nSharedText.test.mjs
 
 // Ollama names a model pulled from Hugging Face by its repository and quantization.
 export const huggingFaceOllamaName = (repository, quantization) => `hf.co/${repository}${quantization ? `:${quantization}` : ''}`;

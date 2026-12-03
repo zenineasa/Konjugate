@@ -90,6 +90,8 @@
     "settings.assistant.theseModelsHaveNot": "These models have not been tried with Konjugate. Some will not follow the assistant's format, and their proposals may be wrong more often. Every proposal is still reviewed before it changes your model.",
     "settings.assistant.timeout": "Timeout",
     "settings.assistant.whetherTheModelReasons": "Whether the model reasons before it answers",
+    "settings.assistant.keyPage": "Get a key from {site} ›",
+    "settings.assistant.keyPageFree": "Get a free key from {site} ›",
     "settings.back": "‹ Settings",
     "settings.backLabel": "All settings",
     "settings.closeLabel": "Close settings",

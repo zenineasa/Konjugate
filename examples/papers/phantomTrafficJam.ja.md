@@ -23,6 +23,8 @@ $$\dot{x} = v \qquad \dot{v} = a\,(V(s) - v) + b\,\frac{v_\ell - v}{s^2}$$
 
 $$s = x_\ell - x - \ell_{car} \qquad V(s) = v_{max}\,\frac{\tanh(s/d - 2) + \tanh 2}{1 + \tanh 2}$$
 
+$V$ は Bando ら（1995、式 24）の最適速度関数で、彼らの単位では $\tanh(\Delta x - 2) + \tanh 2$ です。ここでは最高速度 $v_{max}$ と間隔の尺度 $d$ に合わせて伸ばしています。彼らは車間 $\Delta x$ を車から車まで測って車の長さを含めませんが、ここでの $s$ はバンパー間のすき間です。$b = 0$ なら法則は彼らのもので、一様な流れは $V'(s) > a/2$ のとき不安定になることが示されています（彼らの式 12）。追従項を加えると、同じ計算で $V'(s) > a/2 + b/s^2$ になります。このリングでは $V'(s)$ は毎秒 1.64 で 0.81 を上回るので、一様な流れは続きません。22 台で一様な流れを保つには、感度 $a$ が毎秒 2.05 を超える必要があります。
+
 300 秒からは、車 1 は代わりに FollowerStopper の指令 $u$ に 1 次の応答 $\dot{v} = (u - v)/\tau$ で従います。指令は、車間が停止境界の内側なら 0、安全境界の外側なら設定速度 $U$ で、その間では 3 つの境界にわたって $\bar{v} = \min(\max(v_\ell, 0), U)$、続いて $U$ へと線形に移ります。3 つの境界は、車が前車に近づいているときに広がります。
 
 $$\Delta x_j = \Delta x_j^0 + \frac{\min(v_\ell - v, 0)^2}{2\,d_j}, \qquad j = 1, 2, 3$$
@@ -54,6 +56,6 @@ Konjugate はこのモデルに 1 つの警告を出し、「ステップに関�
 
 - Y. Sugiyama et al. (2008), [Traffic jams without bottlenecks—experimental evidence for the physical mechanism of the formation of a jam](https://doi.org/10.1088/1367-2630/10/3/033001), New Journal of Physics 10, 033001：実験。
 - R. E. Stern et al. (2018), [Dissipation of stop-and-go waves via control of autonomous vehicles: Field experiments](https://doi.org/10.1016/j.trc.2018.02.005), Transportation Research Part C 89, 205–221：FollowerStopper とその計測結果。
-- M. Bando et al. (1995), [Dynamical model of traffic congestion and numerical simulation](https://doi.org/10.1103/PhysRevE.51.1035), Physical Review E 51, 1035：最適速度モデル。
+- M. Bando et al. (1995), [Dynamical model of traffic congestion and numerical simulation](https://doi.org/10.1103/PhysRevE.51.1035：最適速度モデル、その速度関数（式 24）と、一様な流れが不安定になる条件（式 12）。
 - N. Kardous et al. (2022), [A rigorous multi-population multi-lane hybrid traffic model and its mean-field limit for dissipation of waves via autonomous vehicles](https://arxiv.org/abs/2205.06913)：Bando-FtL モデルとその定数。
 - A. Hayat, B. Piccoli, S. Xiang (2022), [Stability of multi-population traffic flows](https://arxiv.org/abs/2201.00381)：最高速度を導く元になった安定余裕。

@@ -54,5 +54,5 @@ Worked out from the model's state in step, $K_c$ is 1.00045, 1.0042, 1.0144 and 
 
 ## Sources
 
-- D. Witthaut, M. Timme (2012), [Braess's paradox in oscillator networks, desynchronization and power outage](https://doi.org/10.1088/1367-2630/14/8/083036), New Journal of Physics 14, 083036 (open access): the model, the grid, its parameters, the critical capacity and its rise with an upgrade.
+- D. Witthaut, M. Timme (2012), [Braess's paradox in oscillator networks, desynchronization and power outage](https://doi.org/10.1088/1367-2630/14/8/083036), New Journal of Physics 14, 083036: the model, the grid, its parameters, the critical capacity and its rise with an upgrade.
 - D. Braess (1968), [Über ein Paradoxon aus der Verkehrsplanung](https://doi.org/10.1007/BF01918335), Unternehmensforschung 12, 258–268: the paradox as first found, in a road network.

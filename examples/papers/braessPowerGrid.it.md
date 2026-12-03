@@ -54,5 +54,5 @@ Calcolata dallo stato sincronizzato del modello, $K_c$ vale 1,00045, 1,0042, 1,0
 
 ## Fonti
 
-- D. Witthaut, M. Timme (2012), [Braess's paradox in oscillator networks, desynchronization and power outage](https://doi.org/10.1088/1367-2630/14/8/083036), New Journal of Physics 14, 083036 (accesso aperto): il modello, la rete, i suoi parametri, la capacità critica e come sale con un potenziamento.
+- D. Witthaut, M. Timme (2012), [Braess's paradox in oscillator networks, desynchronization and power outage](https://doi.org/10.1088/1367-2630/14/8/083036), New Journal of Physics 14, 083036: il modello, la rete, i suoi parametri, la capacità critica e come sale con un potenziamento.
 - D. Braess (1968), [Über ein Paradoxon aus der Verkehrsplanung](https://doi.org/10.1007/BF01918335), Unternehmensforschung 12, 258–268: il paradosso come fu scoperto, in una rete stradale.

@@ -23,6 +23,8 @@ $$\dot{x} = v \qquad \dot{v} = a\,(V(s) - v) + b\,\frac{v_\ell - v}{s^2}$$
 
 $$s = x_\ell - x - \ell_{car} \qquad V(s) = v_{max}\,\frac{\tanh(s/d - 2) + \tanh 2}{1 + \tanh 2}$$
 
+$V$는 Bando 등(1995, 식 24)의 최적 속도 함수로, 그들의 단위로는 $\tanh(\Delta x - 2) + \tanh 2$이며 여기서는 최고 속도 $v_{max}$와 간격 척도 $d$에 맞춰 늘였습니다. 그들은 차간 거리 $\Delta x$를 차에서 차까지 재고 차의 길이를 고려하지 않지만, 여기서 $s$는 범퍼 사이의 틈입니다. $b = 0$이면 법칙은 그들의 것이며, 그들은 $V'(s) > a/2$일 때 고른 흐름이 불안정함을 보였습니다(그들의 식 12). 선두 추종 항을 넣으면 같은 계산으로 $V'(s) > a/2 + b/s^2$가 됩니다. 이 고리에서 $V'(s)$는 초당 1.64로 0.81보다 커서 고른 흐름은 유지될 수 없습니다. 22대에서 고른 흐름을 유지하려면 민감도 $a$가 초당 2.05를 넘어야 합니다.
+
 300초부터 1번 차는 대신 FollowerStopper 명령 $u$를 1차 응답 $\dot{v} = (u - v)/\tau$로 따릅니다. 명령은 간격이 정지 경계 안이면 0, 안전 경계 너머면 설정 속도 $U$이며, 그 사이에서는 차가 다가오고 있을 때 넓어지는 세 경계에 걸쳐 $\bar{v} = \min(\max(v_\ell, 0), U)$로, 그다음 $U$로 선형으로 넘어갑니다:
 
 $$\Delta x_j = \Delta x_j^0 + \frac{\min(v_\ell - v, 0)^2}{2\,d_j}, \qquad j = 1, 2, 3$$
@@ -54,6 +56,6 @@ Konjugate는 이 모델에 경고 하나를 표시합니다. “스텝과 관계
 
 - Y. Sugiyama et al. (2008), [Traffic jams without bottlenecks—experimental evidence for the physical mechanism of the formation of a jam](https://doi.org/10.1088/1367-2630/10/3/033001), New Journal of Physics 10, 033001: 실험.
 - R. E. Stern et al. (2018), [Dissipation of stop-and-go waves via control of autonomous vehicles: Field experiments](https://doi.org/10.1016/j.trc.2018.02.005), Transportation Research Part C 89, 205–221: FollowerStopper와 그 측정 결과.
-- M. Bando et al. (1995), [Dynamical model of traffic congestion and numerical simulation](https://doi.org/10.1103/PhysRevE.51.1035), Physical Review E 51, 1035: 최적 속도 모델.
+- M. Bando et al. (1995), [Dynamical model of traffic congestion and numerical simulation](https://doi.org/10.1103/PhysRevE.51.1035: 최적 속도 모델, 그 속도 함수(식 24)와 고른 흐름이 불안정해지는 조건(식 12).
 - N. Kardous et al. (2022), [A rigorous multi-population multi-lane hybrid traffic model and its mean-field limit for dissipation of waves via autonomous vehicles](https://arxiv.org/abs/2205.06913): Bando-FtL 모델과 그 상수.
 - A. Hayat, B. Piccoli, S. Xiang (2022), [Stability of multi-population traffic flows](https://arxiv.org/abs/2201.00381): 최대 속도를 구하는 데 쓴 안정성 여유.

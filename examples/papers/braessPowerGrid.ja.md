@@ -54,5 +54,5 @@ $$\epsilon = 2\delta + \frac{1}{2}\left[2\delta + \left(2 + \sqrt{6}\right)\sqrt
 
 ## 出典
 
-- D. Witthaut, M. Timme (2012), [Braess's paradox in oscillator networks, desynchronization and power outage](https://doi.org/10.1088/1367-2630/14/8/083036), New Journal of Physics 14, 083036（オープンアクセス）：モデル、電力網、そのパラメーター、臨界容量と増強による上昇。
+- D. Witthaut, M. Timme (2012), [Braess's paradox in oscillator networks, desynchronization and power outage](https://doi.org/10.1088/1367-2630/14/8/083036), New Journal of Physics 14, 083036：モデル、電力網、そのパラメーター、臨界容量と増強による上昇。
 - D. Braess (1968), [Über ein Paradoxon aus der Verkehrsplanung](https://doi.org/10.1007/BF01918335), Unternehmensforschung 12, 258–268：最初に見つかったときのパラドックス、道路網でのもの。

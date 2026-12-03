@@ -23,6 +23,8 @@ $$\dot{x} = v \qquad \dot{v} = a\,(V(s) - v) + b\,\frac{v_\ell - v}{s^2}$$
 
 $$s = x_\ell - x - \ell_{car} \qquad V(s) = v_{max}\,\frac{\tanh(s/d - 2) + \tanh 2}{1 + \tanh 2}$$
 
+$V$ is the optimal velocity function of Bando et al. (1995, eq. 24), $\tanh(\Delta x - 2) + \tanh 2$ in their units, scaled here to the top speed $v_{max}$ and the spacing scale $d$; they measure the headway $\Delta x$ from car to car and leave out the cars' length, where $s$ here is the gap between bumpers. With $b = 0$ the law is theirs, and they show that the even flow is unstable when $V'(s) > a/2$ (their eq. 12); with the follow-the-leader term the same analysis gives $V'(s) > a/2 + b/s^2$. On this ring $V'(s)$ is 1.64 per second against 0.81, so the even flow cannot last; for 22 cars it would take a sensitivity $a$ above 2.05 per second to hold it.
+
 From 300 seconds car 1 instead follows the FollowerStopper command $u$ with a first-order response, $\dot{v} = (u - v)/\tau$. The command is 0 when the gap is inside the stop boundary, the set speed $U$ when it is beyond the safe boundary, and in between it blends linearly towards $\bar{v} = \min(\max(v_\ell, 0), U)$ and then $U$, across three boundaries that widen when the car is closing in:
 
 $$\Delta x_j = \Delta x_j^0 + \frac{\min(v_\ell - v, 0)^2}{2\,d_j}, \qquad j = 1, 2, 3$$
@@ -54,6 +56,6 @@ When car 1 switches to the autopilot at 300 seconds, the spread of speeds falls 
 
 - Y. Sugiyama et al. (2008), [Traffic jams without bottlenecks—experimental evidence for the physical mechanism of the formation of a jam](https://doi.org/10.1088/1367-2630/10/3/033001), New Journal of Physics 10, 033001: the experiment.
 - R. E. Stern et al. (2018), [Dissipation of stop-and-go waves via control of autonomous vehicles: Field experiments](https://doi.org/10.1016/j.trc.2018.02.005), Transportation Research Part C 89, 205–221: the FollowerStopper and its measured results.
-- M. Bando et al. (1995), [Dynamical model of traffic congestion and numerical simulation](https://doi.org/10.1103/PhysRevE.51.1035), Physical Review E 51, 1035: the optimal velocity model.
+- M. Bando et al. (1995), [Dynamical model of traffic congestion and numerical simulation](https://doi.org/10.1103/PhysRevE.51.1035: the optimal velocity model, its velocity function (eq. 24) and when the even flow is unstable (eq. 12).
 - N. Kardous et al. (2022), [A rigorous multi-population multi-lane hybrid traffic model and its mean-field limit for dissipation of waves via autonomous vehicles](https://arxiv.org/abs/2205.06913): the Bando-FtL model and its constants.
 - A. Hayat, B. Piccoli, S. Xiang (2022), [Stability of multi-population traffic flows](https://arxiv.org/abs/2201.00381): the stability margins from which the maximum speed is worked out.

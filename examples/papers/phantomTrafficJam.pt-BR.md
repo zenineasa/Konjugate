@@ -23,6 +23,8 @@ $$\dot{x} = v \qquad \dot{v} = a\,(V(s) - v) + b\,\frac{v_\ell - v}{s^2}$$
 
 $$s = x_\ell - x - \ell_{car} \qquad V(s) = v_{max}\,\frac{\tanh(s/d - 2) + \tanh 2}{1 + \tanh 2}$$
 
+$V$ é a função de velocidade ótima de Bando et al. (1995, eq. 24), $\tanh(\Delta x - 2) + \tanh 2$ nas unidades deles, escalada aqui para a velocidade máxima $v_{max}$ e a escala de espaçamento $d$; eles medem a distância $\Delta x$ de carro a carro e deixam de fora o comprimento dos carros, enquanto aqui $s$ é o espaço entre os para-choques. Com $b = 0$ a lei é a deles, e eles mostram que o fluxo uniforme é instável quando $V'(s) > a/2$ (a eq. 12 deles); com o termo de seguir o líder, a mesma conta dá $V'(s) > a/2 + b/s^2$. Neste anel $V'(s)$ vale 1,64 por segundo contra 0,81, então o fluxo uniforme não pode durar; com 22 carros seria preciso uma sensibilidade $a$ acima de 2,05 por segundo para mantê-lo.
+
 A partir de 300 segundos, o carro 1 passa a seguir o comando $u$ do FollowerStopper com uma resposta de primeira ordem, $\dot{v} = (u - v)/\tau$. O comando é 0 quando a distância está dentro da fronteira de parada, a velocidade definida $U$ quando está além da fronteira segura, e entre elas ele se mistura linearmente rumo a $\bar{v} = \min(\max(v_\ell, 0), U)$ e depois $U$, através de três fronteiras que se alargam quando o carro está se aproximando:
 
 $$\Delta x_j = \Delta x_j^0 + \frac{\min(v_\ell - v, 0)^2}{2\,d_j}, \qquad j = 1, 2, 3$$
@@ -54,6 +56,6 @@ Quando o carro 1 passa para o piloto automático aos 300 segundos, a dispersão 
 
 - Y. Sugiyama et al. (2008), [Traffic jams without bottlenecks—experimental evidence for the physical mechanism of the formation of a jam](https://doi.org/10.1088/1367-2630/10/3/033001), New Journal of Physics 10, 033001: o experimento.
 - R. E. Stern et al. (2018), [Dissipation of stop-and-go waves via control of autonomous vehicles: Field experiments](https://doi.org/10.1016/j.trc.2018.02.005), Transportation Research Part C 89, 205–221: o FollowerStopper e seus resultados medidos.
-- M. Bando et al. (1995), [Dynamical model of traffic congestion and numerical simulation](https://doi.org/10.1103/PhysRevE.51.1035), Physical Review E 51, 1035: o modelo de velocidade ótima.
+- M. Bando et al. (1995), [Dynamical model of traffic congestion and numerical simulation](https://doi.org/10.1103/PhysRevE.51.1035: o modelo de velocidade ótima, sua função de velocidade (eq. 24) e quando o fluxo uniforme é instável (eq. 12).
 - N. Kardous et al. (2022), [A rigorous multi-population multi-lane hybrid traffic model and its mean-field limit for dissipation of waves via autonomous vehicles](https://arxiv.org/abs/2205.06913): o modelo Bando-FtL e suas constantes.
 - A. Hayat, B. Piccoli, S. Xiang (2022), [Stability of multi-population traffic flows](https://arxiv.org/abs/2201.00381): as margens de estabilidade a partir das quais a velocidade máxima é calculada.

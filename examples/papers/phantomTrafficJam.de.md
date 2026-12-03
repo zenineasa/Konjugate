@@ -23,6 +23,8 @@ $$\dot{x} = v \qquad \dot{v} = a\,(V(s) - v) + b\,\frac{v_\ell - v}{s^2}$$
 
 $$s = x_\ell - x - \ell_{car} \qquad V(s) = v_{max}\,\frac{\tanh(s/d - 2) + \tanh 2}{1 + \tanh 2}$$
 
+$V$ ist die Optimalgeschwindigkeitsfunktion von Bando et al. (1995, Gl. 24), in ihren Einheiten $\tanh(\Delta x - 2) + \tanh 2$, hier auf die Höchstgeschwindigkeit $v_{max}$ und die Abstandsskala $d$ skaliert; sie messen den Abstand $\Delta x$ von Auto zu Auto und lassen die Länge der Autos weg, während $s$ hier die Lücke zwischen den Stoßstangen ist. Mit $b = 0$ ist das Gesetz ihres, und sie zeigen, dass der gleichmäßige Fluss instabil ist, wenn $V'(s) > a/2$ (ihre Gl. 12); mit dem Follow-the-Leader-Term ergibt dieselbe Rechnung $V'(s) > a/2 + b/s^2$. Auf diesem Ring ist $V'(s)$ 1,64 pro Sekunde gegenüber 0,81, also kann der gleichmäßige Fluss nicht bestehen; bei 22 Autos bräuchte es eine Empfindlichkeit $a$ über 2,05 pro Sekunde, um ihn zu halten.
+
 Ab 300 Sekunden folgt Auto 1 stattdessen dem FollowerStopper-Befehl $u$ mit einer Antwort erster Ordnung, $\dot{v} = (u - v)/\tau$. Der Befehl ist 0, wenn die Lücke innerhalb der Haltegrenze liegt, die Sollgeschwindigkeit $U$, wenn sie jenseits der sicheren Grenze liegt, und dazwischen geht er linear zu $\bar{v} = \min(\max(v_\ell, 0), U)$ und dann zu $U$ über, über drei Grenzen, die sich weiten, wenn das Auto aufschließt:
 
 $$\Delta x_j = \Delta x_j^0 + \frac{\min(v_\ell - v, 0)^2}{2\,d_j}, \qquad j = 1, 2, 3$$
@@ -54,6 +56,6 @@ Schaltet Auto 1 nach 300 Sekunden auf den Autopiloten, fällt die Streuung der G
 
 - Y. Sugiyama et al. (2008), [Traffic jams without bottlenecks—experimental evidence for the physical mechanism of the formation of a jam](https://doi.org/10.1088/1367-2630/10/3/033001), New Journal of Physics 10, 033001: das Experiment.
 - R. E. Stern et al. (2018), [Dissipation of stop-and-go waves via control of autonomous vehicles: Field experiments](https://doi.org/10.1016/j.trc.2018.02.005), Transportation Research Part C 89, 205–221: der FollowerStopper und seine gemessenen Ergebnisse.
-- M. Bando et al. (1995), [Dynamical model of traffic congestion and numerical simulation](https://doi.org/10.1103/PhysRevE.51.1035), Physical Review E 51, 1035: das Optimal-Velocity-Modell.
+- M. Bando et al. (1995), [Dynamical model of traffic congestion and numerical simulation](https://doi.org/10.1103/PhysRevE.51.1035: das Optimalgeschwindigkeitsmodell, seine Geschwindigkeitsfunktion (Gl. 24) und wann der gleichmäßige Fluss instabil ist (Gl. 12).
 - N. Kardous et al. (2022), [A rigorous multi-population multi-lane hybrid traffic model and its mean-field limit for dissipation of waves via autonomous vehicles](https://arxiv.org/abs/2205.06913): das Bando-FtL-Modell und seine Konstanten.
 - A. Hayat, B. Piccoli, S. Xiang (2022), [Stability of multi-population traffic flows](https://arxiv.org/abs/2201.00381): die Stabilitätsgrenzen, aus denen die Höchstgeschwindigkeit berechnet ist.

@@ -23,6 +23,8 @@ $$\dot{x} = v \qquad \dot{v} = a\,(V(s) - v) + b\,\frac{v_\ell - v}{s^2}$$
 
 $$s = x_\ell - x - \ell_{car} \qquad V(s) = v_{max}\,\frac{\tanh(s/d - 2) + \tanh 2}{1 + \tanh 2}$$
 
+$V$ 是 Bando 等人（1995，式 24）的最优速度函数，在他们的单位下为 $\tanh(\Delta x - 2) + \tanh 2$，这里按最高速度 $v_{max}$ 和间距尺度 $d$ 缩放；他们从车到车测量车头间距 $\Delta x$，不计车长，而这里的 $s$ 是保险杠之间的空隙。当 $b = 0$ 时这就是他们的模型，他们证明当 $V'(s) > a/2$ 时均匀车流不稳定（他们的式 12）；加上跟驰项后，同样的推导给出 $V'(s) > a/2 + b/s^2$。在这个环上 $V'(s)$ 为每秒 1.64，大于 0.81，所以均匀车流无法维持；对 22 辆车来说，灵敏度 $a$ 要超过每秒 2.05 才能保持它。
+
 从 300 秒起，车 1 改为以一阶响应 $\dot{v} = (u - v)/\tau$ 跟随 FollowerStopper 的指令 $u$。间距在停车边界以内时指令为 0，超出安全边界时为设定速度 $U$，在两者之间则跨越三条边界线性过渡，先趋向 $\bar{v} = \min(\max(v_\ell, 0), U)$，再趋向 $U$；车辆接近前车时这三条边界会变宽：
 
 $$\Delta x_j = \Delta x_j^0 + \frac{\min(v_\ell - v, 0)^2}{2\,d_j}, \qquad j = 1, 2, 3$$
@@ -54,6 +56,6 @@ Konjugate 会为该模型给出一条警告，说它“无论步长如何”都�
 
 - Y. Sugiyama et al. (2008), [Traffic jams without bottlenecks—experimental evidence for the physical mechanism of the formation of a jam](https://doi.org/10.1088/1367-2630/10/3/033001), New Journal of Physics 10, 033001：该实验。
 - R. E. Stern et al. (2018), [Dissipation of stop-and-go waves via control of autonomous vehicles: Field experiments](https://doi.org/10.1016/j.trc.2018.02.005), Transportation Research Part C 89, 205–221：FollowerStopper 及其实测结果。
-- M. Bando et al. (1995), [Dynamical model of traffic congestion and numerical simulation](https://doi.org/10.1103/PhysRevE.51.1035), Physical Review E 51, 1035：最优速度模型。
+- M. Bando et al. (1995), [Dynamical model of traffic congestion and numerical simulation](https://doi.org/10.1103/PhysRevE.51.1035：最优速度模型、其速度函数（式 24）以及均匀车流何时不稳定（式 12）。
 - N. Kardous et al. (2022), [A rigorous multi-population multi-lane hybrid traffic model and its mean-field limit for dissipation of waves via autonomous vehicles](https://arxiv.org/abs/2205.06913)：Bando-FtL 模型及其常数。
 - A. Hayat, B. Piccoli, S. Xiang (2022), [Stability of multi-population traffic flows](https://arxiv.org/abs/2201.00381)：推算最大速度所依据的稳定裕度。

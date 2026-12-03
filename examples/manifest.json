@@ -19,6 +19,7 @@
         { "id": "papers/phantomTrafficJam", "domains": ["transport"], "topics": ["papers", "driveItLive"] },
         { "id": "papers/climateTippingCascade", "domains": ["climate"], "topics": ["papers", "driveItLive"] },
         { "id": "papers/quadrupleTank", "domains": ["fluid", "control"], "topics": ["papers", "driveItLive"] },
-        { "id": "papers/lorenz96Ring", "domains": ["climate"], "topics": ["papers", "digitalTwin", "driveItLive"] }
+        { "id": "papers/lorenz96Ring", "domains": ["climate"], "topics": ["papers", "digitalTwin", "driveItLive"] },
+        { "id": "papers/braessPowerGrid", "domains": ["electrical"], "topics": ["papers", "driveItLive"] }
     ]
 }

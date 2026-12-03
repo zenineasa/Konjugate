@@ -33,6 +33,12 @@
                 "papers/quadrupleTank.kjt",
                 "papers/lorenz96Ring.kjt"
             ]
+        },
+        {
+            "recordedWith": "the engine built from f64f89a5 (its engine last changed in bdc65a9a), not a release: the v1.4.15 engine has no Adaptive method (Dormand–Prince, added in 66afcf5c)",
+            "examples": [
+                "papers/braessPowerGrid.kjt"
+            ]
         }
     ],
     "configuration": {
@@ -50,6 +56,7 @@
         "excavator.kjt": "f8f38e26f85b8f17b990b8becc37efedaba78ebe62de5a13370db072beb4c339",
         "fourBarLinkage.kjt": "3c79049bf0422af39c99543988657050d24435a0b17a3e2e7de1751d16860e83",
         "heatedWaterTank.kjt": "06ede4a50042916dcf8cdf0573f9ba33d6c21c8cd0a80b67e394c5c9f9c283a5",
+        "papers/braessPowerGrid.kjt": "79a3c881016fb6db653b9d666253f456b9950d57ba0eb604cf5ba98e784dae68",
         "papers/climateTippingCascade.kjt": "4e3ace5320a620452ebf29e5abf50260a9aacc474af885f2abb17789af75c7d7",
         "papers/lorenz96Ring.kjt": "a986b0e43be89e23cace19c1d9c85033d87865cd700b2c5f4bc1ea266ebfa9ae",
         "papers/phantomTrafficJam.kjt": "38a281b7888902465bee9b97147eda77e1093fbafcd3be7faa1ce9138ecef6aa",

@@ -10,11 +10,10 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { guideFileNames } from './exampleGuide/guideLanguage.mjs';
 import { languages, sourceLanguage } from './i18n.mjs';
+import { exampleCollections } from './exampleLink.mjs';
 
-// Collections: examples kept together in a folder of their own under examples/ (examples/papers/, models rebuilt from published
-// papers), listed with the others under the id "<collection>/<name>.kjt"; the explorer finds them by their categories (manifest topics).
-// Only these folders: the others under examples/ (dataSources/, pidController/, fmi/, ...) hold what tutorials and tests use, not examples.
-export const exampleCollections = ['papers'];
+// The collections (examples/papers/, ...) are named in src/exampleLink.mjs, which a link's check shares with the browser.
+export { exampleCollections };
 
 // The bundled examples' ids: examples/*.kjt, then each collection's own .kjt files.
 export async function listExampleFiles(examplesDirectory) {
@@ -80,6 +79,8 @@ export async function exampleCatalogEntry(examplesDirectory, fileName, manifest,
         suggestedFilename: fileName.split('/').at(-1),
         domains: manifest.get(stem)?.domains ?? [],
         topics: manifest.get(stem)?.topics ?? [],
+        // Ids it was published under before a rename, so a link to one still finds it (src/exampleLink.mjs).
+        ...(manifest.get(stem)?.formerIds?.length ? { formerIds: manifest.get(stem).formerIds } : {}),
         description: await exampleDescription(examplesDirectory, stem, language)
     };
 }

@@ -197,6 +197,16 @@
         </form>
     </dialog>
 
+    <!-- The first change to an example opened by a link, while this browser keeps another project not saved to a file (docs/proposals/openExampleLinks.md). -->
+    <dialog id="exampleLinkKeepDialog" class="passwordDialog">
+        <form method="dialog">
+            <span class="contextKicker" data-i18n="web.exampleLink.keepKicker">Kept in this browser</span>
+            <strong data-i18n="web.exampleLink.keepTitle">Keep your changes to this example?</strong>
+            <p id="exampleLinkKeepMessage"></p>
+            <footer><button id="exampleLinkKeepNot" type="button" data-i18n="web.exampleLink.keepNot">Don't keep this one</button><button id="exampleLinkKeepDownload" type="button"></button><button id="exampleLinkKeepReplace" class="doneButton" type="submit" data-i18n="web.exampleLink.keepReplace">Keep this one</button></footer>
+        </form>
+    </dialog>
+
     <dialog id="closeResultsDialog" class="passwordDialog">
         <form method="dialog">
             <span class="contextKicker" data-i18n="dialogs.closeResults.simulationResults">Simulation results</span>
@@ -1874,6 +1884,15 @@
                 <div id="emptyCanvasLanguage" class="emptyCanvasLanguage"></div>
                 <div class="emptyCanvasLater"><button id="emptyCanvasLater" type="button" title="Hide it until Konjugate is next opened" data-i18n="firstSteps.emptyCanvasLater" data-i18n-attr="title:firstSteps.emptyCanvasLaterTitle">Remind me later</button><button id="emptyCanvasDismiss" type="button" title="Never show this again in this browser" data-i18n="firstSteps.emptyCanvasDismiss" data-i18n-attr="title:firstSteps.emptyCanvasDismissTitle">Dismiss</button></div>
             </section>
+        </div>
+        <!-- An example opened by an "Open this example" link, in the web edition (docs/proposals/openExampleLinks.md). -->
+        <div id="exampleLinkBar" class="restoredNotice exampleLinkBar" role="status" hidden>
+            <span id="exampleLinkBarText"></span>
+            <a id="exampleLinkOpenInApp" class="exampleLinkAction" href="#" hidden data-i18n="web.exampleLink.openInApp">Open in the Konjugate app</a>
+            <button id="exampleLinkBack" type="button" hidden></button>
+            <button id="exampleLinkSeeAll" type="button" hidden data-i18n="web.exampleLink.seeAll">See all examples</button>
+            <a id="exampleLinkGet" class="exampleLinkAction" href="https://www.konjugate.com/#download" target="_blank" rel="noopener" data-i18n="web.exampleLink.get">Get Konjugate</a>
+            <button id="exampleLinkDismiss" class="restoredNoticeDismiss" type="button" aria-label="Dismiss" data-i18n-attr="aria-label:web.exampleLink.dismiss">×</button>
         </div>
         <div id="restoredNotice" class="restoredNotice" role="status" hidden>
             <span id="restoredNoticeText" data-i18n="canvas.restored.restoredNoticeText">Restored your last model.</span>

@@ -16412,6 +16412,88 @@ class Heater(Node):
         assert.equal(await evaluate(window, cardHidden), true, 'The card was offered again after an example was opened.');
     });
 
+    // "Open this example" links (docs/proposals/openExampleLinks.md): web.konjugate.com/open?example=<id> opens the example at once, in a
+    // page of its own; the project this browser keeps stays kept while the example is untouched, and its first change asks first.
+    await run('an "Open this example" link opens the example, leaves the kept project alone until it is changed, and asks before replacing it', async () => {
+        const { clean } = tutorialHelpers();
+        await clean();
+        const keptRecord = `new Promise((resolve) => { const request = indexedDB.open('konjugate.autosave', 1); request.onupgradeneeded = () => request.result.createObjectStore('projects'); request.onsuccess = () => { const get = request.result.transaction('projects').objectStore('projects').get('current'); get.onsuccess = () => { resolve(get.result ? { fileName: get.result.fileName, exampleId: get.result.exampleId ?? null, unsaved: Boolean(get.result.unsaved) } : null); request.result.close(); }; }; request.onerror = () => resolve('unavailable'); })`;
+        // A project of the person's own, kept and never saved to a file: an example opened and changed here.
+        await evaluate(window, `document.querySelector('#exampleButton').click()`);
+        await evaluate(window, showEveryExample);
+        await waitFor(window, `Boolean([...document.querySelectorAll('.examplesExplorerItem')].find((item) => item.querySelector('b').textContent === 'Spring Mass Damper'))`, 'Examples explorer did not populate.');
+        await evaluate(window, `[...document.querySelectorAll('.examplesExplorerItem')].find((item) => item.querySelector('b').textContent === 'Spring Mass Damper').click()`);
+        await evaluate(window, `document.querySelector('#examplesExplorerLoad').click()`);
+        await waitFor(window, `document.querySelector('.modelStatus span').dataset.count === '2'`, 'The example did not load.');
+        await evaluate(window, `document.querySelector('#closeGuidePanel')?.click()`);
+        await waitFor(window, `${keptRecord}.then((kept) => kept?.exampleId === 'springMassDamper.kjt' && kept.unsaved)`, 'The person\'s own project was not kept in the browser.', 10000);
+
+        const opened = [];
+        const openLink = async (path) => {
+            const before = driver.allHandles();
+            await evaluate(window, `(() => { window.open(new URL(${JSON.stringify(path)}, location.href).href, '_blank'); })()`);
+            const page = await driver.waitForNewHandle(before, {}, 15000);
+            opened.push(page);
+            for (let tries = 0; tries < 150; tries += 1) {
+                if (await evaluate(page, `document.readyState === 'complete' && Boolean(window.__debugTour) && location.pathname.endsWith('/renderer/index.html')`).catch(() => false)) break;
+                await new Promise((resolve) => setTimeout(resolve, 200));
+            }
+            return page;
+        };
+        const barText = (page) => evaluate(page, `document.querySelector('#exampleLinkBar').hidden ? null : document.querySelector('#exampleLinkBarText').textContent`);
+        try {
+            // Through the published page (/open), which hands its query on.
+            const link = await openLink('../open.html?example=papers/braessPowerGrid');
+            await waitFor(link, `document.querySelector('.modelStatus span').dataset.count !== '0' && !document.querySelector('#guidePanel')?.hidden && !document.querySelector('#exampleLinkBar').hidden`, 'The linked example did not open with its guide and the bar.', 30000);
+            assert.equal(await barText(link), tr('web.exampleLink.trying', { example: 'Braess Power Grid' }));
+            assert.equal(await evaluate(link, `document.querySelector('#exampleLinkBack').hidden ? null : document.querySelector('#exampleLinkBack').textContent`), tr('web.exampleLink.back', { project: 'springMassDamper' }));
+            assert.equal(await evaluate(link, `document.querySelector('#exampleLinkGet').getAttribute('href').startsWith('https://www.konjugate.com/')`), true);
+            // Nothing runs by itself, and the first steps are not offered over it.
+            assert.equal(await evaluate(link, `window.__debugTour.blockers().simulationRunning || window.__debugTour.blockers().hasResult`), false, 'Opening a linked example ran it.');
+            assert.equal(await evaluate(link, `document.querySelector('#emptyCanvasState').hidden`), true);
+            // Untouched, it is not kept, and the address keeps the link so a reload opens it again.
+            assert.equal(await evaluate(link, `new URLSearchParams(location.search).get('example')`), 'papers/braessPowerGrid');
+            await new Promise((resolve) => setTimeout(resolve, 1500));
+            assert.equal((await evaluate(link, keptRecord))?.exampleId, 'springMassDamper.kjt', 'An untouched linked example replaced the kept project.');
+            // Its first change asks, since what is kept was never saved to a file; "Don't keep this one" leaves it kept.
+            const change = (page) => evaluate(page, `(() => { const [id] = window.__debugTransform.allNodeIds(); window.__debugTransform.selectExactly([id]); document.querySelector('[data-tool="move"]').click(); const [x, y, z] = window.__debugTransform.nodeTransform(id, 'position'); window.__debugTransform.simulateDragTo(x + 3, y, z); })()`);
+            await change(link);
+            await waitFor(link, `document.querySelector('#exampleLinkKeepDialog').open`, 'The first change to a linked example did not ask about the kept project.', 5000);
+            assert.match(await evaluate(link, `document.querySelector('#exampleLinkKeepMessage').textContent`), /springMassDamper/);
+            await evaluate(link, `document.querySelector('#exampleLinkKeepNot').click()`);
+            await waitFor(link, `!document.querySelector('#exampleLinkKeepDialog').open`, 'The question did not close.');
+            await change(link);
+            await new Promise((resolve) => setTimeout(resolve, 1500));
+            assert.equal(await evaluate(link, `document.querySelector('#exampleLinkKeepDialog').open`), false, 'The question came again after "Don\'t keep this one".');
+            assert.equal((await evaluate(link, keptRecord))?.exampleId, 'springMassDamper.kjt', '"Don\'t keep this one" replaced the kept project.');
+
+            // Another link: "Keep this one" makes the example the kept project, and the address loses the link.
+            const second = await openLink('../open/?example=heatedWaterTank');
+            await waitFor(second, `!document.querySelector('#exampleLinkBar').hidden && document.querySelector('.modelStatus span').dataset.count !== '0'`, 'The second link did not open its example.', 30000);
+            assert.equal(await barText(second), tr('web.exampleLink.trying', { example: 'Heated Water Tank' }));
+            await change(second);
+            await waitFor(second, `document.querySelector('#exampleLinkKeepDialog').open`, 'The second link\'s first change did not ask.', 5000);
+            await evaluate(second, `document.querySelector('#exampleLinkKeepReplace').click()`);
+            await waitFor(second, `${keptRecord}.then((kept) => kept?.exampleId === 'heatedWaterTank.kjt')`, '"Keep this one" did not keep the example.', 10000);
+            assert.equal(await evaluate(second, `new URLSearchParams(location.search).has('example')`), false, 'A kept example still had its link in the address.');
+            assert.equal(await evaluate(second, `document.querySelector('#exampleLinkBack').hidden`), true);
+
+            // A link to anything that is not a bundled example opens nothing, fetches nothing for it, and says so.
+            for (const value of ['noSuchExample', '..%2Fsecret', 'dataSources/labVessel', 'https://example.org/model.kjt']) {
+                const refused = await openLink(`../renderer/index.html?example=${value}`);
+                await waitFor(refused, `!document.querySelector('#exampleLinkBar').hidden`, `The link to "${value}" did not say anything.`, 30000);
+                assert.equal(await barText(refused), tr('web.exampleLink.unknown'), value);
+                assert.equal(await evaluate(refused, `document.querySelector('#exampleLinkSeeAll').hidden`), false);
+                assert.equal(await evaluate(refused, `new URLSearchParams(location.search).has('example')`), false);
+                assert.equal(await evaluate(refused, `performance.getEntriesByType('resource').some((entry) => /secret|labVessel|noSuchExample|example\\.org/.test(entry.name))`), false, `The link to "${value}" fetched something for it.`);
+                await refused.close();
+                opened.splice(opened.indexOf(refused), 1);
+            }
+        } finally {
+            for (const page of opened) await page.close().catch(() => {});
+        }
+    }, { skip: driver.capabilities.multiWindow && 'links open the web edition; the desktop opens them with konjugate:// (stage 2)' });
+
     // Last, as it reloads the page: what follows a reload is a fresh page, with the project it kept.
     await run('the web edition keeps the open project across a reload, says so, and starts fresh on request', async () => {
         const { clean } = tutorialHelpers();

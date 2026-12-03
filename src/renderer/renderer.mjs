@@ -160,8 +160,9 @@ import {
     CSS2DRenderer
 } from 'three/addons/renderers/CSS2DRenderer.js';
 import { installNumberFields } from './numberFields.mjs';
-import { formatDate, formatDateTime, formatExactNumber, formatList, formatNumber as localizedNumber, formatTime, joinList, listSeparator, LocalizedError, localizedMessage, t, translateTree } from '../i18n.mjs';
+import { currentLanguage, formatDate, formatDateTime, formatExactNumber, formatList, formatNumber as localizedNumber, formatTime, joinList, listSeparator, LocalizedError, localizedMessage, t, translateTree } from '../i18n.mjs';
 import { isUntitledFilename, shownFilename, UNTITLED_FILENAME } from '../untitledProject.mjs';
+import { downloadPageUrl, exampleLinkFromSearch, linkValueForExample, resolveLinkedExample } from '../exampleLink.mjs';
 
 // A comma typed in a number field is a decimal point, in every language (numberFields.mjs).
 installNumberFields(window);
@@ -20626,6 +20627,7 @@ function flushAutosave() {
     clearTimeout(autosaveState.timer);
     if (!browserAutosave || !autosaveState.started) return autosaveState.writing;
     autosaveState.writing = autosaveState.writing.then(async () => {
+        if (!await mayKeepLinkedExample()) return;
         const snapshot = autosaveSnapshot();
         if (snapshot.key === autosaveState.kept) return;
         try {
@@ -20649,6 +20651,9 @@ function flushAutosave() {
 // Whether closing the tab now would lose work: a change not yet kept in the browser (or, where nothing can be kept there, any unsaved change).
 function changesNotKept() {
     if (!autosaveState.started) return false;
+    // An example opened by a link: nothing to lose while it is untouched (its link opens it again); once changed, until the person has
+    // said whether to keep it, or when they said not to, any change is unkept.
+    if (linkedExample && linkedExample.decision !== 'keep') return linkedExample.decision === 'notKept' ? documentController.dirty || addonDataUnsaved : !linkedExampleUntouched();
     if (autosaveState.failed || currentProjectPassword) return documentController.dirty || addonDataUnsaved;
     return autosaveSnapshot().key !== autosaveState.kept;
 }
@@ -20673,6 +20678,12 @@ async function restoreBrowserAutosave() {
     let restored = false;
     try {
         const projectOpen = documentController.dirty || model.nodes.some((node) => !node.deleted) || currentProjectPath !== null;
+        // Opened by an "Open this example" link: the example, not the project this browser kept (which stays kept, untouched).
+        const link = exampleLinkFromSearch(location.search);
+        if (link && !projectOpen && !tutorialResumePending && !tour.active && await openLinkedExample(link)) {
+            autosaveState.started = true;
+            return;
+        }
         const kept = freshTab || tutorialResumePending || projectOpen || tour.active ? null : await browserAutosave.read();
         if (kept) {
             await loadProjectDocument(JSON.parse(kept.content), { fileName: kept.fileName || UNTITLED_FILENAME, saved: !kept.unsaved });
@@ -20693,6 +20704,115 @@ async function restoreBrowserAutosave() {
     // A visitor whose project was brought back has been here before.
     if (!restored) await offerFirstSteps();
 }
+
+// ---- An example opened by an "Open this example" link (docs/proposals/openExampleLinks.md) -----------------------------------------
+// web.konjugate.com/open?example=papers/braessPowerGrid sends the browser here with ?example=: the bundled example opens at once, as the
+// Examples dialog's Open does (its guide too, nothing run), with a bar offering the desktop app and the download. The browser keeps
+// one project (above); an example from a link is not kept while it is untouched, since its link opens it again and keeping it would
+// only replace what was kept. Its first change asks first, if what is kept was never saved to a file. Until then ?example= stays in
+// the address, so a reload opens the example again; once it is the person's own, the address loses it and a reload restores it.
+
+// { id, label, loaded, decision }: the example the page opened from its link, as it was loaded, and what the person chose about keeping
+// it: null until its first change, 'keep' (it is kept from then on, like any project) or 'notKept' (this tab keeps nothing).
+let linkedExample = null;
+let linkedExampleDeciding = null;
+
+function linkedExampleUntouched() {
+    return Boolean(linkedExample) && JSON.stringify(serializeProjectDocument()) === linkedExample.loaded;
+}
+
+function setExampleInAddress(value) {
+    const address = new URL(location.href);
+    if (value) address.searchParams.set('example', value);
+    else address.searchParams.delete('example');
+    // The slash in a collection's id reads better as it is, and needs no escaping in a query.
+    history.replaceState(history.state, '', `${address.pathname}${address.search.replace(/%2F/gi, '/')}${address.hash}`);
+}
+
+function showExampleLinkBar({ text, back = null, seeAll = false }) {
+    $('#exampleLinkBarText').textContent = text;
+    $('#exampleLinkBack').hidden = !back;
+    if (back) $('#exampleLinkBack').textContent = back;
+    $('#exampleLinkSeeAll').hidden = !seeAll;
+    $('#exampleLinkGet').href = downloadPageUrl(currentLanguage());
+    $('#exampleLinkBar').hidden = false;
+}
+
+// Opens the example a link names; whether it did. A link to an example this version does not have (or to anything that is not a
+// bundled example) opens nothing and says so; the page then brings back what it kept, as without a link.
+async function openLinkedExample(link) {
+    const examples = (await window.projectFiles.listExamples().catch(() => [])).filter((example) => !example.source);
+    const example = resolveLinkedExample(link.fileId, examples);
+    if (!example) {
+        setExampleInAddress(null);
+        showExampleLinkBar({ text: t('web.exampleLink.unknown'), seeAll: true });
+        return false;
+    }
+    if (!await loadExample(example.id)) {
+        setExampleInAddress(null);
+        return false;
+    }
+    // A link to the example's former id: the address says its id now.
+    setExampleInAddress(linkValueForExample(example.id));
+    linkedExample = { id: example.id, label: example.label, loaded: JSON.stringify(serializeProjectDocument()), decision: null };
+    const kept = await browserAutosave.read().catch(() => null);
+    const keptName = kept && !isUntitledFilename(kept.fileName) ? String(kept.fileName ?? '').replace(/\.kjt$/i, '') : '';
+    showExampleLinkBar({
+        text: t('web.exampleLink.trying', { example: example.label }),
+        back: kept ? (keptName ? t('web.exampleLink.back', { project: keptName }) : t('web.exampleLink.backUnnamed')) : null
+    });
+    return true;
+}
+
+// Called before every autosave: whether this tab may keep its project now. While the linked example is untouched, no; at its first
+// change, yes unless the browser keeps a project never saved to a file and the person chooses not to replace it.
+async function mayKeepLinkedExample() {
+    if (!linkedExample || linkedExample.decision === 'keep') return true;
+    if (linkedExample.decision === 'notKept' || linkedExampleUntouched()) return false;
+    linkedExampleDeciding ??= decideLinkedExampleKeeping().finally(() => { linkedExampleDeciding = null; });
+    linkedExample.decision = await linkedExampleDeciding;
+    if (linkedExample.decision !== 'keep') return false;
+    // The person's own work from here on: a reload brings it back rather than the example as published.
+    setExampleInAddress(null);
+    $('#exampleLinkBack').hidden = true;
+    return true;
+}
+
+async function decideLinkedExampleKeeping() {
+    const kept = await browserAutosave.read().catch(() => null);
+    if (!kept?.unsaved) return 'keep';
+    const name = kept.fileName && !isUntitledFilename(kept.fileName) ? String(kept.fileName).replace(/\.kjt$/i, '') : shownFilename(UNTITLED_FILENAME).replace(/\.kjt$/i, '');
+    const dialog = $('#exampleLinkKeepDialog');
+    $('#exampleLinkKeepMessage').textContent = t('web.exampleLink.keepMessage', { project: name });
+    $('#exampleLinkKeepDownload').textContent = t('web.exampleLink.keepDownload', { project: name });
+    return new Promise((resolve) => {
+        const buttons = { exampleLinkKeepReplace: 'keep', exampleLinkKeepDownload: 'download', exampleLinkKeepNot: 'notKept' };
+        const finish = async (choice) => {
+            for (const id of Object.keys(buttons)) $(`#${id}`).removeEventListener('click', onClick);
+            dialog.removeEventListener('cancel', onCancel);
+            dialog.close();
+            if (choice === 'download') {
+                await browserAutosave.download().catch((error) => console.warn('The kept project could not be downloaded.', error));
+                choice = 'keep';
+            }
+            resolve(choice);
+        };
+        const onClick = (event) => { event.preventDefault(); finish(buttons[event.currentTarget.id]); };
+        // Escape keeps nothing for now: the question comes again with the next change.
+        const onCancel = (event) => { event.preventDefault(); dialog.removeEventListener('cancel', onCancel); for (const id of Object.keys(buttons)) $(`#${id}`).removeEventListener('click', onClick); dialog.close(); resolve(null); };
+        for (const id of Object.keys(buttons)) $(`#${id}`).addEventListener('click', onClick);
+        dialog.addEventListener('cancel', onCancel);
+        dialog.showModal();
+    });
+}
+
+$('#exampleLinkDismiss').addEventListener('click', () => { $('#exampleLinkBar').hidden = true; });
+$('#exampleLinkSeeAll').addEventListener('click', () => { $('#exampleLinkBar').hidden = true; openExamplesExplorer(); });
+// Back to the project this browser kept: the page again without the link, which brings it back (the example was never kept).
+$('#exampleLinkBack').addEventListener('click', () => {
+    setExampleInAddress(null);
+    location.reload();
+});
 
 // "Start fresh": an empty project in place of the one brought back (after the usual question, as it was never saved to a file).
 async function startFreshProject() {

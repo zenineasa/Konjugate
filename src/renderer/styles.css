@@ -1379,6 +1379,10 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 /* The web edition's word that it brought back the project kept in the browser (restoreBrowserAutosave in renderer.mjs). */
 .restoredNotice { position: absolute; z-index: 9; bottom: 48px; left: 50%; display: flex; align-items: center; gap: 10px; width: max-content; max-width: calc(100% - 24px); padding: 8px 8px 8px 14px; color: #d8e5ea; background: rgb(12 24 33 / 97%); border: 1px solid #2c6b66; border-radius: 9px; box-shadow: 0 12px 32px rgb(0 0 0 / 40%); font-size: 12.5px; line-height: 1.45; transform: translateX(-50%); }
 .restoredNotice[hidden] { display: none; }
+/* An example opened by a link: the same look as the restored notice, at the top of the canvas so the two never sit on each other. */
+.exampleLinkBar { top: 12px; bottom: auto; }
+.exampleLinkBar .exampleLinkAction { flex: 0 0 auto; display: inline-flex; align-items: center; height: 28px; padding: 0 12px; color: #74ddd3; background: rgb(66 201 188 / 10%); border: 1px solid #2c6b66; border-radius: 6px; font-size: 12px; font-weight: 600; text-decoration: none; }
+.exampleLinkBar .exampleLinkAction[hidden] { display: none; }
 .restoredNotice button { flex: 0 0 auto; height: 28px; padding: 0 12px; color: #74ddd3; background: rgb(66 201 188 / 10%); border: 1px solid #2c6b66; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; }
 .restoredNotice .restoredNoticeDismiss { width: 28px; padding: 0; color: #8da2ad; background: none; border-color: transparent; font-size: 16px; }
 .canvasHelp { position: absolute; z-index: 8; bottom: 13px; left: 50%; display: flex; align-items: center; gap: 8px; padding: 5px 9px; color: #4f6571; background: rgb(8 17 24 / 80%); border: 1px solid #22343f; border-radius: 5px; font-size: 7px; transform: translateX(-50%); }

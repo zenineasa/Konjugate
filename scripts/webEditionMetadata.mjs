@@ -171,3 +171,22 @@ export function webEditionRootPage({ url, target = 'renderer/index.html' }) {
         `<p><a href="${target}">Open the web edition</a></p>\n` +
         '</body></html>\n';
 }
+
+// The page an "Open this example" link goes to (docs/proposals/openExampleLinks.md): https://web.konjugate.com/open?example=<id>. It
+// sends the browser on to the application with the same query, which opens the example (src/renderer/renderer.mjs openLinkedExample).
+// Written twice, as open.html and open/index.html (`target` then one folder up), so /open and /open/ both arrive. Not to be indexed:
+// it is only a way in. A meta refresh could not carry the query, so the forwarding is the script's; without scripts the web edition
+// cannot run either, and the page says so with the two ways on.
+export function webEditionOpenPage({ target = 'renderer/index.html', downloadUrl = 'https://www.konjugate.com/#download' } = {}) {
+    return '<!doctype html>\n' +
+        '<html lang="en"><head><meta charset="utf-8">\n' +
+        '<meta name="viewport" content="width=device-width, initial-scale=1">\n' +
+        '<meta name="robots" content="noindex, follow">\n' +
+        '<title>Open an example · Konjugate</title>\n' +
+        `<script>location.replace('${target}' + location.search + location.hash);</script>\n` +
+        '</head><body>\n' +
+        '<h1>Open an example in Konjugate</h1>\n' +
+        '<noscript><p>The web edition needs JavaScript and WebAssembly.</p></noscript>\n' +
+        `<p><a href="${target}">Open the web edition</a> · <a href="${escapeHtml(downloadUrl)}">Get the free desktop app</a></p>\n` +
+        '</body></html>\n';
+}

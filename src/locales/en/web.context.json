@@ -58,5 +58,19 @@
     "webEdition.code.superseded": "In the web edition. In the code editor window. Why a program was not put back into the model: a later Apply replaced it.",
     "webEdition.code.notListening": "In the web edition. In the code editor window. The page with the model is not answering the code editor.",
     "web.program.sdkFile": "In the web edition, when a C++ or Python program is run or tested: why it could not start. {language} is C++ or Python.",
-    "web.program.compileFailed": "In the web edition, when a C++ or Python program is run or tested: why it could not start. {output} is the compiler's own messages, in English."
+    "web.program.compileFailed": "In the web edition, when a C++ or Python program is run or tested: why it could not start. {output} is the compiler's own messages, in English.",
+    "web.exampleLink.trying": "The bar at the top of the canvas when the web edition was opened by an \"Open this example\" link. {example} is the example's name, e.g. Braess Power Grid.",
+    "web.exampleLink.unknown": "The same bar when the link names no example the web edition has (renamed, removed, mistyped).",
+    "web.exampleLink.back": "A button in the bar: leaves the example and brings back the project this browser kept. {project} is its file name without .kjt. Short.",
+    "web.exampleLink.backUnnamed": "The same button when the kept project was never given a name. Short.",
+    "web.exampleLink.seeAll": "A button in the bar after an unknown link: opens the Examples dialog. Short.",
+    "web.exampleLink.get": "A link in the bar to the website's download section for the free desktop app. Short.",
+    "web.exampleLink.openInApp": "A link in the bar that opens this example in the desktop app, for someone who has it installed. Short.",
+    "web.exampleLink.dismiss": "The bar's × button, read out by screen readers.",
+    "web.exampleLink.keepKicker": "Small heading above a question asked at the first change to an example opened by a link.",
+    "web.exampleLink.keepTitle": "The question's title.",
+    "web.exampleLink.keepMessage": "The question's text. {project} is the kept project's file name without .kjt.",
+    "web.exampleLink.keepDownload": "A button: downloads the kept project as a file, then keeps the example's changes in its place. {project} is its file name without .kjt. Short.",
+    "web.exampleLink.keepReplace": "A button: keeps the changes to this example in place of the other project. Short.",
+    "web.exampleLink.keepNot": "A button: the other project stays kept; this tab keeps nothing, and closing it asks first. Short."
 }

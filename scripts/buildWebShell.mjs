@@ -22,7 +22,7 @@ import { buildRegistryMirror } from '../src/webRegistryMirror.mjs';
 import { exampleCatalogEntry, exampleIdFromFileName, listExampleFiles, translatedExampleDescriptions } from '../src/exampleCatalog.mjs';
 import { componentTemplateHasCppProgram, validateComponentTemplate } from '../src/componentTemplate.mjs';
 import { stripFrontmatter } from '../src/exampleGuide/markdown.mjs';
-import { RENDERER_TITLE_PATTERN, WEB_EDITION_FAVICON, WEB_EDITION_IMAGE, WEB_EDITION_MANIFEST, webEditionHead, webEditionManifest, webEditionNoscript, webEditionRootPage } from './webEditionMetadata.mjs';
+import { RENDERER_TITLE_PATTERN, WEB_EDITION_FAVICON, WEB_EDITION_IMAGE, WEB_EDITION_MANIFEST, webEditionHead, webEditionManifest, webEditionNoscript, webEditionOpenPage, webEditionRootPage } from './webEditionMetadata.mjs';
 
 const threads = process.argv[2] === 'threads';
 const srcDirectory = join(rootDirectory, 'src');
@@ -229,6 +229,10 @@ await writeFile(join(outputDirectory, 'renderer', 'index.html'), html);
 // 404s at the root, which is exactly what happened the first time this got deployed there. Ship a
 // root index.html that redirects client-side instead, so the root URL works on any static host.
 await writeFile(join(outputDirectory, 'index.html'), webEditionRootPage({ url: webEditionUrl }));
+// "Open this example" links (docs/proposals/openExampleLinks.md): /open and /open/, each forwarding its query to the application.
+await writeFile(join(outputDirectory, 'open.html'), webEditionOpenPage());
+await mkdir(join(outputDirectory, 'open'), { recursive: true });
+await writeFile(join(outputDirectory, 'open', 'index.html'), webEditionOpenPage({ target: '../renderer/index.html' }));
 // The tab icon at the root of the site, where browsers ask for /favicon.ico by default, and the link-preview image the metadata
 // above points at (the README's application screenshot). The rest of the icons the metadata links to are copied with assets/.
 await writeFile(join(outputDirectory, WEB_EDITION_MANIFEST), `${JSON.stringify(webEditionManifest(), null, 2)}\n`);

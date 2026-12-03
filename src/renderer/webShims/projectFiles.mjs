@@ -17,7 +17,7 @@ import { decodeResultFile } from '../../engineProtocol.mjs';
 import { pluginExampleBytes, pluginExampleEntries, pluginExampleGuide } from './packages.mjs';
 import { showGuidePanel } from './guidePanel.mjs';
 import { startTutorialInPage } from './misc.mjs';
-import { tutorialsForExample } from '../../tutorials/index.mjs';
+import { tutorialModelFiles, tutorialsForExample } from '../../tutorials/index.mjs';
 import { publicNoticeOf } from '../../ownership.mjs';
 import { fmuKeptInProject } from '../../nodeProgram.mjs';
 import { BrowserProjectFileError, decodeProjectContent, encodeProjectContent, inspectProjectContent } from '../../browserProjectCodec.mjs';
@@ -196,6 +196,9 @@ async function loadExample(id) {
     const bundledIds = new Set((await bundledExamples()).map((example) => example.id));
     const pluginBytes = await pluginExampleBytes(id, bundledIds);
     if (pluginBytes) return { ...await fileFromBytes(pluginBytes, id), suggestedFilename: id };
+    // Only a bundled example, or a model a tutorial starts from beside them, as on the desktop (src/main.mjs projectLoadExample): never
+    // whatever path the id happens to name.
+    if (!bundledIds.has(id) && !tutorialModelFiles.includes(id)) throw new LocalizedError('main.error.exampleUnavailable');
     const response = await fetch(new URL(`../../examples/${id}`, import.meta.url));
     if (!response.ok) throw new LocalizedError('main.error.exampleUnavailable');
     const file = await fileFromBytes(new Uint8Array(await response.arrayBuffer()), id);
@@ -287,7 +290,15 @@ const autosave = {
         const { bytes, ...details } = record;
         return { ...details, content: (await decodeProjectContent(bytes)).content };
     },
-    clear: () => autosaveRequest('readwrite', (store) => store.delete(autosaveKey))
+    clear: () => autosaveRequest('readwrite', (store) => store.delete(autosaveKey)),
+    // The kept project downloaded as a file (its bytes are what Save writes), before something else is kept in its place. Whether
+    // there was one.
+    download: async () => {
+        const record = await autosaveRequest('readonly', (store) => store.get(autosaveKey));
+        if (!record?.bytes) return false;
+        downloadBlob(record.bytes, record.fileName || untitledFilename(), 'application/octet-stream');
+        return true;
+    }
 };
 
 async function confirmDiscard() {

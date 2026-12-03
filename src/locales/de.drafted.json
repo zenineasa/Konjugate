@@ -1,0 +1,18 @@
+{
+    "canvas.bundle.equation": "aa8a105043d90127c760e67170853c2c",
+    "canvas.bundle.noEquation": "1b9a31901f25b42d7e751e8e8c0217e1",
+    "canvas.endpointPick.elsewhere": "6e01c6f90b7d711a40f502e3343219da",
+    "canvas.paste.linked": "3b8c665e58b234fbb742657f38c7cda5",
+    "canvas.paste.linkedToLibrary": "b27694b69daba902fd3673df6e4cbfe4",
+    "canvas.paste.ownCopy": "85376f922eace57acd3cd94a502590eb",
+    "canvas.ring.cutDone": "4aa0b7261431432670f60893bec7f5fb",
+    "canvas.ring.theLink": "e299976cf6ad72e9cd6eac4265aadae9",
+    "canvas.terminal.portMoved": "09af7643e890d27d9f436525906c99d3",
+    "cards.edge.outputGroup": "b846aed00bbddb317194be5753eedbc4",
+    "cards.subsystem.undo.instancesConnected": "bd7b5197101d721c3bd42e686da8dffd",
+    "codeEditor.pythonCouldNotCheck": "cdaeaa903db16320f7ff46997a9fbe6a",
+    "components.link.keptOld": "dc25cfcedc306fe8b77bbc216f3df820",
+    "components.link.updatedFrom": "542e3406cbec646f1d7a6fb91ec29bf4",
+    "components.link.updatedFromSaved": "67874686baa9913d35188ace9ca4cf64",
+    "components.link.updatedRemoved": "21011b00c4bfdc56ef5cdfaf87478c2d"
+}

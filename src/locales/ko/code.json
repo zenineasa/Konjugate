@@ -115,6 +115,7 @@
     "codeEditor.programSdk": "프로그램 SDK",
     "codeEditor.projectRefused": "프로젝트가 받아들이지 않았습니다.",
     "codeEditor.projectRefusedChange": "프로젝트가 변경을 받아들이지 않았습니다.",
+    "codeEditor.pythonCouldNotCheck": "Python이 프로그램을 검사하지 못했습니다.",
     "codeEditor.reachesNoState": "할당 안 됨: 닿는 상태 없음",
     "codeEditor.readsNothing": "읽는 것 없음",
     "codeEditor.removeBinding": "이 할당 제거",

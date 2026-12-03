@@ -194,5 +194,6 @@
     "codeEditor.blank.sampledNodeNote": "In the code editor's Template menu, under Blank: a program to start from, and what it has.",
     "codeEditor.blank.relationship": "In the code editor's Template menu, under Blank: a program to start from, and what it has.",
     "codeEditor.blank.relationshipNote": "In the code editor's Template menu, under Blank: a program to start from, and what it has.",
-    "codeEditor.portsSlow": "In the code editor, where the ports of the program being written are listed."
+    "codeEditor.portsSlow": "In the code editor, where the ports of the program being written are listed.",
+    "codeEditor.pythonCouldNotCheck": "Under a Python program in the code editor, when the Python interpreter gave no answer the check could read (it is not found, or failed to start)."
 }

@@ -423,5 +423,11 @@
     "cards.node.defaultType": "The type a node starts with (shown and edited on its card, under its name) when nothing more specific is known: a node made with Add › Node, placed from the library, or added by the assistant.",
     "cards.edge.defaultName": "The name a relationship made with Add › Relationship starts with, kept in the project as the person's own.",
     "cards.edgeGroup.untitled": "The name a relationship group gets when its name is emptied on its card, or when a project gives it no name.",
-    "cards.subsystem.untitled": "The name a subsystem gets when a project gives it none."
+    "cards.subsystem.untitled": "The name a subsystem gets when a project gives it none.",
+    "components.link.updatedFrom": "In the status bar, after a component linked from a file or my library takes in the changes there. {link} is the file's name or canvas.componentLink.inLibrary.",
+    "components.link.updatedFromSaved": "As components.link.updatedFrom, with the day and month the file was saved.",
+    "components.link.updatedRemoved": "In the status bar, after Update and remove: the component takes its new version and the relationships and bindings to what it no longer offers are removed.",
+    "components.link.keptOld": "In the status bar, after Keep the old version: the copy saved with the project stays, shown as behind its file.",
+    "cards.subsystem.undo.instancesConnected": "In the status bar, when a tutorial does its step for the person: a relationship is drawn from a node of one placed subsystem to the matching node of another placed from the same component.",
+    "cards.edge.outputGroup": "In a relationship's card, the heading over the states of one of its ends in the list of what its equation sets: its source or its target, then the node's name."
 }

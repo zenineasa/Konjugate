@@ -1682,7 +1682,7 @@ function moveRootPortTerminal(portKey, position) {
         const placed = placedTerminalPositions(document_.component.terminalPositions, portKey, position);
         if (placed) document_.component.terminalPositions = placed; else delete document_.component.terminalPositions;
         return document_;
-    }, 'Port terminal moved');
+    }, t('canvas.terminal.portMoved'));
 }
 
 // A root port's terminal clicked: its node selected where it is shown, and the Ports panel open on its row.
@@ -5569,7 +5569,7 @@ function renderEdgeEditor(definition) {
         const node = model.nodes.find((candidate) => candidate.id === nodeId);
         if (!node) return;
         const group = document.createElement('optgroup');
-        group.label = `${role === 'source' ? 'Source' : 'Target'} · ${node.title}`;
+        group.label = t('cards.edge.outputGroup', { role, node: node.title });
         node.states.forEach((state) => {
             const option = new Option(`${node.title} · ${state.label ?? state.symbol}`, equationOutputValue(role, state.id));
             option.title = `${role}.${state.symbol}`;
@@ -7070,7 +7070,7 @@ function endpointNodeChoices(except = null) {
     const choices = shown.map((node) => new Option(node.title, node.id));
     if (elsewhere.length) {
         const group = document.createElement('optgroup');
-        group.label = 'Elsewhere in the model';
+        group.label = t('canvas.endpointPick.elsewhere');
         group.append(...elsewhere.map((node) => new Option(`${node.title} · ${subsystemPathName(node.subsystemId)}`, node.id)));
         choices.push(group);
     }
@@ -7537,7 +7537,7 @@ async function cutRingAt(issue, cut) {
     applyDocumentChange((document_) => {
         const current = ringCutsOfIssue(document_, issue).find((candidate) => candidate.edgeId === cut.edgeId && candidate.readStateId === cut.readStateId);
         return current ? cutRingWithPreviousStep(document_, current, allocateModelEntityId) : null;
-    }, `Previous step put on ${model.relationships.find((relationship) => relationship.id === cut.edgeId)?.title ?? 'the link'}: it reads the step before, which cuts the ring · Undo to go back`);
+    }, t('canvas.ring.cutDone', { relationship: model.relationships.find((relationship) => relationship.id === cut.edgeId)?.title ?? t('canvas.ring.theLink') }));
 }
 
 // With a result shown the model is locked: the button says it closes the result first, and asks as Close and edit does.
@@ -11449,7 +11449,7 @@ function renderRelationshipBundle(overlay, bundle) {
         const parameter = relationship.parameters?.[0];
         const summary = parameter
             ? `${parameter.value}${parameter.unit ? ` ${parameter.unit}` : ''}`
-            : relationship.equation ? 'Equation' : 'No equation';
+            : relationship.equation ? t('canvas.bundle.equation') : t('canvas.bundle.noEquation');
         const enabled = isEdgeEffectivelyEnabled(relationship);
         row.className = 'relationshipRow';
         row.classList.toggle('disabled', !enabled);
@@ -20263,7 +20263,7 @@ const tour = createTour({
             const node = model.nodes.find((candidate) => !candidate.deleted && candidate.title === step.node && owningInstanceId(candidate.subsystemId) === subsystem.id);
             const state = node?.states.find((candidate) => candidate.symbol === step.symbol);
             if (!state) return;
-            applyDocumentChange((document) => declarePort(document, subsystem.id, { stateId: state.id, name: step.name }), 'Port named');
+            applyDocumentChange((document) => declarePort(document, subsystem.id, { stateId: state.id, name: step.name }), t('cards.subsystem.undo.portNamed'));
         },
         exposeParameter: async (step) => {
             const subsystem = model.subsystems.find((candidate) => !candidate.deleted && stepNamed(step, 'subsystem')(candidate.name) && candidate.parentSubsystemId == null);
@@ -20288,7 +20288,7 @@ const tour = createTour({
                 const second = shared[shared.length - 1];
                 const parameter = instanceParameters(document_, second.id).find((item) => item.symbol === step.symbol);
                 if (!parameter) continue;
-                applyDocumentChange((document) => setInstanceParameter(document, second.id, parameter.key, step.value), `${parameter.name} set`);
+                applyDocumentChange((document) => setInstanceParameter(document, second.id, parameter.key, step.value), t('cards.subsystem.undo.parameterSet', { parameter: parameter.name, subsystem: second.name }));
                 return;
             }
         },
@@ -20311,7 +20311,7 @@ const tour = createTour({
                 edge.name = step.name;
                 document.edges.push(edge);
                 return document;
-            }, `${step.name} connects the two`);
+            }, t('cards.subsystem.undo.instancesConnected', { relationship: step.name }));
         },
         placeFromLibrary: async (step) => {
             const template = (await window.componentLibrary.list()).find((item) => item.source === 'user' && item.kind === 'component' && stepNamed(step, 'subsystem')(item.name));
@@ -23010,7 +23010,7 @@ function pasteComponent(copy) {
         const result = pasteComponentCopy(document, copy, { parentSubsystemId: activeSubsystemId, name: t('canvas.paste.copyName', { name: copy.name }), position: base.map((value, index) => value + Number(offset[index] ?? 0) * 2) });
         placed = result.subsystemId;
         return result.document;
-    }, copy.link ? `${copy.name} pasted, linked to ${copy.link.kind === 'library' ? 'my library' : copy.link.fileName}` : `${copy.name} pasted as a copy of its own`);
+    }, !copy.link ? t('canvas.paste.ownCopy', { component: copy.name }) : copy.link.kind === 'library' ? t('canvas.paste.linkedToLibrary', { component: copy.name }) : t('canvas.paste.linked', { component: copy.name, link: copy.link.fileName }));
     if (placed !== null) selectSubsystem(placed);
     return placed !== null;
 }
@@ -24388,7 +24388,7 @@ function takeLinkedVersion(definitionId, source, { automatic = false } = {}) {
     }
     const savedAt = source.savedAt ? formatDate(source.savedAt, { day: 'numeric', month: 'short' }) : null;
     applyDocumentChange((document) => refreshDefinition(document, definitionId, source.document, { link, allocateId: allocateModelEntityId }).document,
-        `${definition.document.component?.name ?? 'Component'} updated from ${linkLabel(definition.link)}${savedAt ? ` (saved ${savedAt})` : ''}`);
+        t(savedAt ? 'components.link.updatedFromSaved' : 'components.link.updatedFrom', { component: definition.document.component?.name ?? t('canvas.component.component'), link: linkLabel(definition.link), date: savedAt }));
     componentLinkStates.set(definitionId, { state: 'ok' });
     if (!automatic) renderComponentLinkBar();
     return true;
@@ -24584,7 +24584,7 @@ $('#componentLinkDetach').addEventListener('click', () => {
     if (!definition) return;
     const instance = owningInstanceId(activeSubsystemId) ?? model.subsystems.find((subsystem) => !subsystem.deleted && subsystem.definitionId === definition.id)?.id;
     if (instance == null) return;
-    applyDocumentChange((document) => separateInstance(document, instance), 'Detached: it is now a copy kept in this model');
+    applyDocumentChange((document) => separateInstance(document, instance), t('cards.subsystem.undo.detached'));
     componentLinkStates.delete(definition.id);
     renderComponentLinkBar();
 });
@@ -24649,7 +24649,7 @@ $('#componentLinkRemove').addEventListener('click', async () => {
     if (!source) return;
     const link = { sha256: source.sha256, savedAt: source.savedAt, ...(source.path ? { path: source.path } : {}) };
     applyDocumentChange((document) => refreshDefinition(document, definition.id, source.document, { link, removeConflicts: true, allocateId: allocateModelEntityId }).document,
-        `${definition.document.component?.name ?? 'Component'} updated; what was connected to its removed ports and parameters was removed`);
+        t('components.link.updatedRemoved', { component: definition.document.component?.name ?? t('canvas.component.component') }));
     componentLinkStates.set(definition.id, { state: 'ok' });
     renderComponentLinkBar();
 });
@@ -24663,7 +24663,7 @@ $('#componentLinkOld').addEventListener('click', async () => {
         const target = document.subsystemDefinitions.find((item) => item.id === definition.id);
         target.link = { ...target.link, behind: { sha256: source.sha256, savedAt: source.savedAt } };
         return document;
-    }, `${definition.document.component?.name ?? 'Component'} keeps the old version`);
+    }, t('components.link.keptOld', { component: definition.document.component?.name ?? t('canvas.component.component') }));
     componentLinkStates.set(definition.id, { state: 'ok' });
     renderComponentLinkBar();
 });

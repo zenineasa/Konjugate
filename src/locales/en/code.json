@@ -115,6 +115,7 @@
     "codeEditor.programSdk": "program SDK",
     "codeEditor.projectRefused": "the project did not take it.",
     "codeEditor.projectRefusedChange": "The project did not take the change.",
+    "codeEditor.pythonCouldNotCheck": "Python could not check the program.",
     "codeEditor.reachesNoState": "not bound: reaches no state",
     "codeEditor.readsNothing": "reads nothing",
     "codeEditor.removeBinding": "Remove this binding",

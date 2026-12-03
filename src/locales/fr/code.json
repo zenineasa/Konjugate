@@ -115,6 +115,7 @@
     "codeEditor.programSdk": "SDK des programmes",
     "codeEditor.projectRefused": "le projet ne l’a pas accepté.",
     "codeEditor.projectRefusedChange": "Le projet n’a pas accepté la modification.",
+    "codeEditor.pythonCouldNotCheck": "Python n’a pas pu vérifier le programme.",
     "codeEditor.reachesNoState": "non affecté : n’atteint aucun état",
     "codeEditor.readsNothing": "ne lit rien",
     "codeEditor.removeBinding": "Supprimer cette affectation",

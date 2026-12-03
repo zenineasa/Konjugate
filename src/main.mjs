@@ -3269,7 +3269,7 @@ async function validatePythonSource(source, { signal, interpreter } = {}) {
             if (Array.isArray(answer?.diagnostics)) return { valid: Boolean(answer.valid), diagnostics: answer.diagnostics };
         } catch { /* reported below */ }
     }
-    const message = (result.stderr.trim() || result.stdout.trim()).split('\n').at(-1) || 'Python could not check the program.';
+    const message = (result.stderr.trim() || result.stdout.trim()).split('\n').at(-1) || t('codeEditor.pythonCouldNotCheck');
     return { valid: false, diagnostics: [{ line: 1, column: 1, severity: 'error', message }] };
 }
 

@@ -115,6 +115,7 @@
     "codeEditor.programSdk": "程序 SDK",
     "codeEditor.projectRefused": "项目未接受它。",
     "codeEditor.projectRefusedChange": "项目未接受此更改。",
+    "codeEditor.pythonCouldNotCheck": "Python 无法检查该程序。",
     "codeEditor.reachesNoState": "未绑定：不到达任何状态",
     "codeEditor.readsNothing": "不读取任何内容",
     "codeEditor.removeBinding": "移除此绑定",

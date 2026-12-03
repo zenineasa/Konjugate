@@ -115,6 +115,7 @@
     "codeEditor.programSdk": "プログラム SDK",
     "codeEditor.projectRefused": "プロジェクトに受け入れられませんでした。",
     "codeEditor.projectRefusedChange": "プロジェクトがこの変更を受け入れませんでした。",
+    "codeEditor.pythonCouldNotCheck": "Python でプログラムをチェックできませんでした。",
     "codeEditor.reachesNoState": "未割り当て：どの状態にも届きません",
     "codeEditor.readsNothing": "何も読み取りません",
     "codeEditor.removeBinding": "この割り当てを削除",

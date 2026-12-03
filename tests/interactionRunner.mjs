@@ -11220,7 +11220,7 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `!document.querySelector('#endpointPickBanner').hidden`, 'New relationship did not start its pick.');
         const choices = await evaluate(window, `[...document.querySelector('#endpointPickList').querySelectorAll('option, optgroup')].map((item) => item.tagName === 'OPTGROUP' ? '[' + item.label + ']' : item.textContent)`);
         const root = tr('cards.subsystem.modelRoot');
-        assert.deepEqual(choices, [tr('canvas.endpointPick.listFirst'), 'Tank', '[Elsewhere in the model]', `Pump motor · ${root} / Plant / Pump`, `Heater · ${root}`, `Sensor · ${root} / Controls`, `Ambient · ${root}`]);
+        assert.deepEqual(choices, [tr('canvas.endpointPick.listFirst'), 'Tank', `[${tr('canvas.endpointPick.elsewhere')}]`, `Pump motor · ${root} / Plant / Pump`, `Heater · ${root}`, `Sensor · ${root} / Controls`, `Ambient · ${root}`]);
         await evaluate(window, `document.querySelector('#cancelEndpointPick').click()`);
 
         // The relationship of a terminal shows both its ends, the outside one included.
@@ -11386,7 +11386,7 @@ export async function runInteractionTests(driver) {
             changed.nodes.find((item) => item.name === 'Tank').states[0].initialValue = 42;
             await writeFile(filePath, await encodeProjectFile(JSON.stringify(changed)));
             await focus();
-            await waitFor(window, `document.querySelector('#statusText').textContent.startsWith('Plant updated from Plant.kjt')`, 'The changed file was not taken in.');
+            await waitFor(window, `document.querySelector('#statusText').textContent.startsWith(${trIn('components.link.updatedFrom', { component: 'Plant', link: 'Plant.kjt' })}) || document.querySelector('#statusText').textContent.startsWith(${JSON.stringify(tr('components.link.updatedFromSaved', { component: 'Plant', link: 'Plant.kjt', date: ANY }).split(ANY)[0])})`, 'The changed file was not taken in.');
             assert.equal((await tankOf()).states[0].initialValue, 42);
 
             // An edit inside a linked instance is put back: it is changed in its file.
@@ -11823,7 +11823,7 @@ export async function runInteractionTests(driver) {
         assert.equal(back.source.nodeId, previous.id, 'Back pressure now reads the Previous step.');
         assert.deepEqual(back.equationModel.bindings.filter((binding) => binding.kind === 'state').map((binding) => [binding.symbol, binding.nodeId]), [['head', previous.id]], 'Its equation reads head, now the Previous step\'s.');
         assert.ok(document_.edges.some((item) => item.source.nodeId === 2 && item.target.nodeId === previous.id), 'A relationship copies Tank\'s head into it.');
-        assert.match(await evaluate(window, `document.querySelector('#statusText').textContent`), /Previous step put on Back pressure/);
+        assert.equal(await evaluate(window, `document.querySelector('#statusText').textContent`), tr('canvas.ring.cutDone', { relationship: 'Back pressure' }));
         await settle(window, 'validation');
         await waitFor(window, `document.querySelector('#validationSummary').dataset.validationSource === 'engine' && !${ringIssue}`, 'The ring was still warned of after the cut.', 15000);
 

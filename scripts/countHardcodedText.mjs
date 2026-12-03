@@ -2,9 +2,10 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 // Counts, per UI file, the English put on screen without src/i18n.mjs (docs/proposals/i18n.md, "Tests"): a string or
-// template with words given to textContent, innerText, innerHTML, title, placeholder, ariaLabel, alt or dataset.tooltip, set as one of
-// those attributes, shown by alert, confirm or prompt, given to a small helper that puts it in an element (text('p', '…'), a status setter; found in
-// each file by what it does with its parameter, see textHelpers), or a tutorial step's title, text or button; and in HTML, text and
+// template with words given to textContent, innerText, innerHTML, title, placeholder, ariaLabel, alt, dataset.tooltip or an option group's
+// label, set as one of those attributes, shown by alert, confirm or prompt, put in a variable named for what is drawn (const summary = …),
+// given to a small helper that puts it in an element (text('p', '…'), a status setter, an undoable change and what the status bar says of
+// it; found in each file by what it does with its parameter, see textHelpers), or a tutorial step's title, text or button; and in HTML, text and
 // those attributes on an element without data-i18n or data-i18n-attr, or inside one marked translate="no" (the name Konjugate, a key
 // cap, code). In the modules the windows and the main process share
 // (src/*.mjs), a sentence put together for a window to show: pushed onto a list of problems or notes, given as a reason, why or
@@ -15,7 +16,8 @@
 // tests/i18nHardcodedText.test.mjs fails when a file's count rises above tests/i18nHardcodedText.baseline.json: new
 // text goes into src/locales/en/<area>.json and through t(). Moving text out lowers a count; then
 //   node scripts/countHardcodedText.mjs --update
-// writes the lower counts as the new baseline, so they cannot rise again. Without --update it prints the counts.
+// writes the lower counts as the new baseline, so they cannot rise again. Without --update it prints the counts; with --where, the
+// line of each text counted too.
 
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
@@ -37,14 +39,18 @@ const shownProperties = 'textContent|innerText|innerHTML|title|placeholder|ariaL
 // (cond ? 'A' : 'B', plural(n, 'state')), as that expression (to its comma, semicolon or closing bracket, and on across lines a ? : is
 // split over), counted once if any literal there has words.
 const scriptPatterns = [
-    new RegExp(String.raw`\.(?:${shownProperties})\s*\+?=\s*`, 'g'),
+    new RegExp(String.raw`\.(?:${shownProperties}|label)\s*\+?=(?!=)\s*`, 'g'),
     new RegExp(String.raw`\b(?:${shownProperties}|message|detail|checkboxLabel|buttons)\s*:\s*`, 'g'),
-    // A field of what a window draws: an option's label, a step's headline, a choice's description.
-    /(?<![\w.$'"])(?:headline|label|description|caption|tooltip|heading|subtitle|hint|note|reason|summary|explanation)\s*:\s*/g,
+    // A field of what a window draws: an option's label, a step's headline, a choice's description; or a variable of that name
+    // given its words before they are drawn (const summary = … 'No equation').
+    /(?<![\w.$'"])(?:headline|label|description|caption|tooltip|heading|subtitle|hint|note|reason|summary|explanation)\s*:(?!:)\s*/g,
     /setAttribute\(\s*['"](?:title|aria-label|placeholder|alt|data-tooltip)['"]\s*,\s*/g,
     /\b(?:alert|confirm|prompt)\(\s*/g
 ];
 const tutorialPatterns = [/\b(?:text|nextLabel|hint)\s*:\s*/g];
+// A variable of such a name given its words before they are drawn (const summary = equation ? 'Equation' : 'No equation'): only a
+// literal at the value's own level counts, not one handed to a call there (document.createElement('label')).
+const declarationPattern = /\b(?:const|let|var)\s+(?:headline|label|description|caption|tooltip|heading|subtitle|hint|note|reason|summary|explanation|message|text|status)\s*=(?![=>])\s*/g;
 
 // The modules the windows and the main process share (src/*.mjs) put sentences together for a window to show: a problem or note
 // pushed onto a list, a reason, why or error given as a value, an error thrown, a sentence returned. Counted there, with a
@@ -68,14 +74,14 @@ const isSentence = (text) => {
 
 // Whether the value starting at `offset` shows words: a literal there, else (unless `startOnly`) any literal in the value, but not a key
 // handed to t() or a literal it is compared with.
-function showsWords(source, offset, { says = hasWords, startOnly = false, wholeCall = false } = {}) {
+function showsWords(source, offset, { says = hasWords, startOnly = false, wholeCall = false, top = false } = {}) {
     const value = source.slice(offset, valueEnd(source, offset, { commas: !wholeCall }));
     if ("'\"`".includes(value[0])) {
         const { text, inside } = readLiteral(value, 0);
         return says(text) || inside.some((code) => literalsIn(code, { top: true }).some(says));
     }
     if (startOnly) return false;
-    return literalsIn(value).some(says);
+    return literalsIn(value, { top }).some(says);
 }
 
 // Whether a "/" at `index` opens a regular expression (after an operator, a bracket or `return`), whose quotes are not strings.
@@ -232,7 +238,7 @@ export function textHelpers(source, known = {}) {
             return { name, rest };
         });
         const bodyStart = match.index + match[0].length;
-        const bodyEnd = nthLineEnd(source, bodyStart, 12);
+        const bodyEnd = functionEnd(source, bodyStart);
         return { name: match[1] ?? match[3], parameters, body: source.slice(bodyStart, bodyEnd) };
     });
     // A helper that hands its text on to another is found once that other one is, so look again until nothing new turns up.
@@ -242,6 +248,7 @@ export function textHelpers(source, known = {}) {
             parameters.forEach(({ name: parameter, rest }, index) => {
                 if (!parameter || found[name]) return;
                 const shown = new RegExp(String.raw`(?:\.(?:textContent|innerText|title)\s*=\s*|\b(?:textContent|innerText)\s*:\s*)${parameter}\s*[;,}\n]`).test(body)
+                    || shownValues(body).some((value) => new RegExp(String.raw`(?<![\w$.'"]|[=!]==?\s*)${parameter}(?![\w$(.]|\s*(?:[=!]==?|\?(?![?.])))`).test(value))
                     || (rest && new RegExp(String.raw`\.(?:append|replaceChildren)\(\s*\.\.\.${parameter}\b`).test(body));
                 const handedOn = Object.entries(found).some(([helper, { index: at, rest: many }]) => [...body.matchAll(new RegExp(String.raw`(?<![\w$.])${helper}\(`, 'g'))]
                     .some((call) => callArguments(body, call.index + call[0].length).some((argument, position) => (many ? position >= at : position === at) && argument === parameter)));
@@ -250,6 +257,25 @@ export function textHelpers(source, known = {}) {
         }
     }
     return found;
+}
+
+// Where the function whose declaration ends at `offset` ends: at the brace closing its body, or, for an arrow function without one,
+// at the end of its line.
+function functionEnd(source, offset) {
+    const open = /^\s*\{/.exec(source.slice(offset, offset + 40));
+    if (!open) return nthLineEnd(source, offset, 1);
+    return callEnd(source, offset + open[0].length - 1);
+}
+
+// The values a body gives to textContent, innerText or title, each without the t() calls in it (a key and its values are not the
+// words shown).
+function shownValues(body) {
+    return [...body.matchAll(/\.(?:textContent|innerText|title)\s*=\s*/g)].map((match) => {
+        const start = match.index + match[0].length;
+        let value = body.slice(start, valueEnd(body, start));
+        for (let call; (call = /(?<![\w$.])(?:t|localizedMessage)\(/.exec(value));) value = value.slice(0, call.index) + value.slice(callEnd(value, call.index + call[0].length - 1));
+        return value;
+    });
 }
 
 function nthLineEnd(source, offset, lines) {
@@ -263,13 +289,16 @@ function nthLineEnd(source, offset, lines) {
 export const shownLiterals = (argument) => literalsIn(argument, { top: true });
 
 // The calls of those helpers whose text is English: a literal with words in the text's place, or in an expression there.
-function countHelperCalls(source, helpers, ignored, lineOf) {
+function countHelperCalls(source, helpers, ignored, lineOf, where) {
     let count = 0;
     for (const [name, { index, rest }] of Object.entries(helpers)) {
         for (const call of source.matchAll(new RegExp(String.raw`(?<![\w$.])(?<!function\s)${name.replace(/\$/g, '\\$')}\(`, 'g'))) {
             if (ignored.has(lineOf(call.index))) continue;
             const texts = callArguments(source, call.index + call[0].length).filter((argument, position) => (rest ? position >= index : position === index));
-            if (texts.some((argument) => shownLiterals(argument).some(hasWords))) count++;
+            if (texts.some((argument) => shownLiterals(argument).some(hasWords))) {
+                count++;
+                where?.push(lineOf(call.index) + 1);
+            }
         }
     }
     return count;
@@ -323,9 +352,9 @@ function ignoredLines(lines) {
     return ignored;
 }
 
-export function countScript(source, { tutorial = false, shared = false, both = false, helpers = {} } = {}) {
+export function countScript(source, { tutorial = false, shared = false, both = false, helpers = {}, where = null } = {}) {
     let count = 0;
-    const windowPatterns = (tutorial ? [...scriptPatterns, ...tutorialPatterns] : scriptPatterns).map((pattern) => ({ pattern, says: hasWords }));
+    const windowPatterns = [...(tutorial ? [...scriptPatterns, ...tutorialPatterns] : scriptPatterns).map((pattern) => ({ pattern, says: hasWords })), { pattern: declarationPattern, says: hasWords, top: true }];
     const sharedOnes = sharedPatterns.map((entry) => ({ ...entry, says: isSentence }));
     const patterns = both ? [...windowPatterns, ...sharedOnes] : (shared ? sharedOnes : windowPatterns);
     const lines = source.split('\n');
@@ -343,18 +372,19 @@ export function countScript(source, { tutorial = false, shared = false, both = f
     };
     const counted = new Set();
     const notCode = textSpans(source);
-    for (const { pattern, startOnly = false, wholeCall = false, says } of patterns) {
+    for (const { pattern, startOnly = false, wholeCall = false, says, top = false } of patterns) {
         for (const match of source.matchAll(pattern)) {
             const at = match.index + match[0].length;
             // Words in a string ("reported an error: …") or a comment ("message: the engine's text") are not code naming a field.
             if (counted.has(at) || ignored.has(lineOf(match.index)) || notCode(match.index)) continue;
-            if (showsWords(source, at, { says, startOnly, wholeCall })) {
+            if (showsWords(source, at, { says, startOnly, wholeCall, top })) {
                 counted.add(at);
                 count++;
+                where?.push(lineOf(match.index) + 1);
             }
         }
     }
-    if (!shared || both) count += countHelperCalls(source, textHelpers(source, helpers), ignored, lineOf);
+    if (!shared || both) count += countHelperCalls(source, textHelpers(source, helpers), ignored, lineOf, where);
     return count;
 }
 
@@ -398,7 +428,7 @@ async function* filesIn(directory) {
     }
 }
 
-export async function countHardcodedText() {
+export async function countHardcodedText({ where = null } = {}) {
     const counts = {};
     const paths = [...uiFiles.map((file) => join(rootDirectory, file))];
     for (const directory of uiDirectories) for await (const path of filesIn(join(rootDirectory, directory))) paths.push(path);
@@ -422,14 +452,18 @@ export async function countHardcodedText() {
     for (const path of paths.sort()) {
         const source = sources.get(path);
         const file = relative(rootDirectory, path).split('\\').join('/');
-        const count = path.endsWith('.html') ? countHtml(source) : countScript(source, { tutorial: file.startsWith('src/tutorials/'), shared: shared.has(file), both: file.startsWith('src/renderer/webShims/'), helpers: importedHelpers(path, source) });
+        const lines = where ? [] : null;
+        const count = path.endsWith('.html') ? countHtml(source) : countScript(source, { tutorial: file.startsWith('src/tutorials/'), shared: shared.has(file), both: file.startsWith('src/renderer/webShims/'), helpers: importedHelpers(path, source), where: lines });
+        if (lines?.length) where.push(...lines.sort((a, b) => a - b).map((line) => `${file}:${line}`));
         if (count) counts[file] = count;
     }
     return counts;
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-    const counts = await countHardcodedText();
+    const where = process.argv.includes('--where') ? [] : null;
+    const counts = await countHardcodedText({ where });
+    if (where) for (const place of where) console.log(place);
     if (process.argv.includes('--update')) {
         await writeFile(baselinePath, `${JSON.stringify(counts, null, 4)}\n`);
         console.log(`Wrote ${relative(rootDirectory, baselinePath)}.`);

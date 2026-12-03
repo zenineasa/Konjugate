@@ -55,5 +55,14 @@
     "canvas.clipboard.pasted": "In the status bar after Paste.",
     "canvas.paste.invalid": "In the status bar, when something pasted onto the canvas, or placed from the library, cannot be.",
     "canvas.nodeMenu.offerAs": "In a node's menu on the canvas, before the buttons In, Out and In and out: how a state is offered as a port. <0></0> is the state's name, filled in by itself.",
-    "canvas.paste.copyName": "The name a pasted node, relationship or component gets: the copied one's name, then a word saying it is a copy. Kept in the project as the person's own."
+    "canvas.paste.copyName": "The name a pasted node, relationship or component gets: the copied one's name, then a word saying it is a copy. Kept in the project as the person's own.",
+    "canvas.ring.cutDone": "In the status bar, after a Previous step (the name of a component in the library: a unit delay) is put on one link of a ring of values set from each other within a step. {relationship} is the relationship's name, or canvas.ring.theLink.",
+    "canvas.ring.theLink": "In canvas.ring.cutDone, in place of the name of a relationship that has none.",
+    "canvas.endpointPick.elsewhere": "Inside a subsystem, the heading in the list of nodes a new relationship's end can be, over the nodes not shown in this view; each is then named with where it is.",
+    "canvas.bundle.equation": "In a label listing the relationships between two nodes, beside a relationship with an equation and no parameter to show; little room.",
+    "canvas.bundle.noEquation": "In a label listing the relationships between two nodes, beside a relationship with no equation yet; little room.",
+    "canvas.paste.linked": "In the status bar, after a copied subsystem that follows a component file is pasted: it still follows it. {link} is the file's name.",
+    "canvas.paste.linkedToLibrary": "In the status bar, after a copied subsystem that follows a component in my library is pasted: it still follows it.",
+    "canvas.paste.ownCopy": "In the status bar, after a copied subsystem is pasted as a copy of its own, following nothing.",
+    "canvas.terminal.portMoved": "In the status bar, after the terminal of one of the model's own ports is dragged elsewhere on the model's block (one undo step)."
 }

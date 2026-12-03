@@ -78,6 +78,22 @@ test('what the count takes as English given to a small helper that makes an elem
     assert.equal(textHelpers(handedOn).say.index, 1, 'a helper that hands its text on to another');
     assert.equal(countScript(`${handedOn}say(status, 'Checking for updates…');`), 1);
     assert.deepEqual(shownLiterals("ok ? 'Done' : `${n} left`"), ['Done', ' x  left']);
+    // A helper whose text is set far down its body, as one side of an expression: an undoable change and what the status bar says of it.
+    const change = `function applyChange(transform, message) {\n${'    step();\n'.repeat(20)}    if (message) status.textContent = typeof message === 'function' ? message(after) : message;\n}\n`;
+    assert.ok(textHelpers(change).applyChange, 'a parameter shown on any line of the body, inside an expression');
+    assert.equal(countScript(`${change}applyChange(() => null, \`\${name} pasted as a copy of its own\`);`), 1);
+    assert.equal(countScript(`${change}applyChange(() => null, t('canvas.paste.ownCopy', { component: name }));`), 0);
+    const chooses = "function pick(endpoint) {\n    title.textContent = endpoint === 'source' ? t('a') : t('b');\n}\n";
+    assert.equal(textHelpers(chooses).pick, undefined, 'a parameter only compared is not the text');
+});
+
+test('what the count takes as English on an option group, or in a variable before it is drawn', () => {
+    assert.equal(countScript("group.label = 'Elsewhere in the model';"), 1);
+    assert.equal(countScript("group.label = t('canvas.endpointPick.elsewhere');"), 0);
+    assert.equal(countScript("const found = candidate.label === 'Water tank · Water temperature';"), 0, 'a label compared is not set');
+    assert.equal(countScript("const summary = parameter ? value : equation ? 'Equation' : 'No equation';"), 1);
+    assert.equal(countScript("const label = document.createElement('label');"), 0, 'a literal handed to a call is not the words');
+    assert.equal(countScript("const message = (stderr || stdout).split('\\n').at(-1) || 'Python could not check the program.';"), 1);
 });
 
 test('the count reads a value to its own end, not the rest of the line, and not words inside strings or comments', () => {

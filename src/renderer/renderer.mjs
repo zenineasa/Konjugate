@@ -15606,7 +15606,7 @@ async function refreshAssistantPlanUsage({ force = false } = {}) {
         return;
     }
     renderAssistantModelChoice();
-    await assistantToolsFound();
+    await assistantToolsFound({ provider: configuration.provider });
     renderAssistantAccountChoice();
     // The versions the Model menu shows, for the account asked with, read in the background when missing or a day old.
     refreshAssistantResolvedModels(configuration);
@@ -15633,13 +15633,35 @@ async function refreshAssistantPlanUsage({ force = false } = {}) {
 // ---- Which account the assistant asks with, for a tool that keeps several (Claude's): chosen on the line under the prompt,
 // kept by the app, never in a project. Chosen in this window it stays chosen; otherwise a project marked confidential asks
 // with the account Settings names for those, and any other with the account chosen last, or the first signed in.
+// The tools are asked together, but each answers on its own: given a `provider`, this resolves once that one has answered (the
+// Antigravity CLI's twenty seconds do not hold Claude's account choice), with the others as last found until they answer too.
 let assistantTools = { tools: [], at: 0, pending: null };
-async function assistantToolsFound({ force = false } = {}) {
+let assistantToolsAsking = null; // while asked: { answered: Set of providers, waiting: [{ provider, resolve }] }
+async function assistantToolsFound({ force = false, provider = '' } = {}) {
     if (!window.aiProviders?.detectTools) return [];
     if (!force && Date.now() - assistantTools.at < 60_000) return assistantTools.tools;
-    assistantTools.pending ??= window.aiProviders.detectTools().catch(() => [])
-        .then((tools) => { assistantTools = { tools: Array.isArray(tools) ? tools : [], at: Date.now(), pending: null }; return assistantTools.tools; });
-    return assistantTools.pending;
+    if (!assistantTools.pending) {
+        const asking = { answered: new Set(), waiting: [] };
+        assistantToolsAsking = asking;
+        const heard = (found) => {
+            if (!Array.isArray(found)) return;
+            for (const tool of found) if (!tool.checking) asking.answered.add(tool.provider);
+            assistantTools.tools = found.map((tool) => (tool.checking ? assistantTools.tools.find((known) => known.provider === tool.provider) : tool)).filter(Boolean);
+            asking.waiting = asking.waiting.filter((waiter) => !(asking.answered.has(waiter.provider) && (waiter.resolve(assistantTools.tools), true)));
+        };
+        assistantTools.pending = window.aiProviders.detectTools(heard).catch(() => [])
+            .then((tools) => {
+                assistantTools = { tools: Array.isArray(tools) ? tools : [], at: Date.now(), pending: null };
+                for (const waiter of asking.waiting) waiter.resolve(assistantTools.tools);
+                asking.waiting = [];
+                if (assistantToolsAsking === asking) assistantToolsAsking = null;
+                return assistantTools.tools;
+            });
+    }
+    const asking = assistantToolsAsking;
+    if (!provider || !asking) return assistantTools.pending;
+    if (asking.answered.has(provider)) return assistantTools.tools;
+    return new Promise((resolve) => asking.waiting.push({ provider, resolve }));
 }
 let assistantAccountPicked = null; // { provider, account }: chosen in this window
 const assistantToolOf = (configuration) => assistantTools.tools.find((tool) => tool.provider === configuration?.provider && tool.multipleAccounts);
@@ -16458,7 +16480,7 @@ $('#signInAgainAssistant').addEventListener('click', async () => {
     const result = await window.aiProviders.signInWithTool(configuration.provider, assistantFailure.account ? { account: assistantFailure.account } : {}).catch((error) => ({ ok: false, error }));
     button.disabled = false;
     assistantTools.at = 0;
-    await assistantToolsFound({ force: true });
+    await assistantToolsFound({ force: true, provider: configuration.provider });
     refreshAssistantPlanUsage({ force: true });
     if (result?.ok) {
         // Signed in again: the request can go as it was.

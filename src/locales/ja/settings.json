@@ -354,6 +354,7 @@
     "settings.tools.addAccountTitle": "別のアカウントで {tool} にサインインし、ほかのアカウントと並べて保持",
     "settings.tools.addHint": "例えば仕事用と個人用のアカウント。それぞれ別にサインインします。",
     "settings.tools.anAccountSignedOut": "サインアウトしたアカウントがあります",
+    "settings.tools.checking": "確認中…",
     "settings.tools.chosenLast": "最後に選んだアカウント",
     "settings.tools.confidentialHint": "機密に指定されたプロジェクトでは、アシスタントはこのアカウントで質問します。",
     "settings.tools.confidentialLabel": "機密プロジェクトで使うアカウント",

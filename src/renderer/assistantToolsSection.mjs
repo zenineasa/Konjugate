@@ -168,9 +168,14 @@ export function createAssistantToolsSection({ root, api, providers = () => [], c
         const row = item('');
         row.dataset.toolRow = tool.provider;
         const text = element('div', 'settingsItemText');
-        text.append(element('span', 'settingsItemLabel', tool.name), element('small', 'settingsItemHint', describe(tool)));
+        // A tool not answered yet is named, with nothing to do until it has.
+        text.append(element('span', 'settingsItemLabel', tool.name), element('small', 'settingsItemHint', tool.checking ? t('settings.tools.checking') : describe(tool)));
         const control = element('div', 'settingsItemControl');
         row.append(text, control);
+        if (tool.checking) {
+            row.dataset.toolChecking = '';
+            return [row];
+        }
         const accounts = accountsOf(tool);
         if (task?.provider === tool.provider && (!task.account || !several(tool)) && task.kind !== 'add') progress(text, control);
         else if (!tool.installed) {
@@ -292,7 +297,7 @@ export function createAssistantToolsSection({ root, api, providers = () => [], c
     }
 
     function render() {
-        const shown = tools.filter((tool) => tool.installed || tool.installable);
+        const shown = tools.filter((tool) => tool.checking || tool.installed || tool.installable);
         root.hidden = !shown.length;
         find('#assistantToolList').replaceChildren(...shown.flatMap(rows));
         const line = find('#assistantToolStatus');
@@ -308,15 +313,23 @@ export function createAssistantToolsSection({ root, api, providers = () => [], c
         rendered();
     }
 
-    // Asks the main process what is installed. An ask while one is under way (asking Claude Code takes a few seconds) asks
-    // again once that one ends, since a tool may have been installed or signed in to in between.
+    // Asks the main process what is installed. Each tool's row shows at once, Checking… until that tool answers (asking Claude
+    // Code takes a few seconds, the Antigravity CLI up to twenty), and fills in as it does; a tool already found keeps what was
+    // found until it answers again. An ask while one is under way asks again once that one ends, since a tool may have been
+    // installed or signed in to in between.
     let askAgain = false;
+    function heard(found) {
+        if (!Array.isArray(found)) return;
+        tools = found.map((tool) => (tool.checking ? tools.find((known) => known.provider === tool.provider && !known.checking) ?? tool : tool));
+        render();
+        readPlanUsage();
+    }
     function check() {
         if (checking) {
             askAgain = true;
             return checking;
         }
-        checking = api.detectTools()
+        checking = api.detectTools(heard)
             .then((found) => { tools = Array.isArray(found) ? found : []; })
             .catch(() => { tools = []; })
             .finally(() => {

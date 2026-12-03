@@ -354,6 +354,7 @@
     "settings.tools.addAccountTitle": "다른 계정으로 {tool}에 로그인하여 다른 계정 옆에 보관",
     "settings.tools.addHint": "예를 들어 업무용과 개인용 계정: 각각 따로 로그인합니다.",
     "settings.tools.anAccountSignedOut": "로그아웃된 계정",
+    "settings.tools.checking": "확인 중…",
     "settings.tools.chosenLast": "마지막으로 선택한 계정",
     "settings.tools.confidentialHint": "기밀로 표시된 프로젝트에서는 어시스턴트가 이 계정으로 묻습니다.",
     "settings.tools.confidentialLabel": "기밀 프로젝트에 쓰는 계정",

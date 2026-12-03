@@ -1237,7 +1237,8 @@ export async function runInteractionTests(driver) {
     await run('a model tool found on this computer is offered first and used in one click', async () => {
         // Where the Copilot CLI is not installed, it is offered for install, and nothing is installed without the person agreeing.
         await evaluate(window, `document.querySelector('#assistantButton').click(); document.querySelector('#manageAssistantConfigurations').click()`);
-        await waitFor(window, `Boolean(document.querySelector('[data-tool-row="copilotCli"]'))`, 'The Copilot CLI was not offered.');
+        // Each tool's row shows at once, Checking… until that tool answers; a slow one (the Antigravity CLI) holds no other.
+        await waitFor(window, `Boolean(document.querySelector('[data-tool-row="copilotCli"]:not([data-tool-checking])'))`, 'The Copilot CLI was not offered.');
         if (await evaluate(window, `Boolean(document.querySelector('[data-tool-install="copilotCli"]'))`)) {
             assert.match(await evaluate(window, `document.querySelector('[data-tool-row="copilotCli"]').textContent`), /GitHub Copilot.*Copilot subscription.*Install…/);
             const asked = driver.waitForDialog({ kind: 'message', includes: 'Install GitHub Copilot?' });

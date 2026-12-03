@@ -354,6 +354,7 @@
     "settings.tools.addAccountTitle": "Entrar em {tool} com outra conta, guardada ao lado das outras",
     "settings.tools.addHint": "Uma conta de trabalho e uma pessoal, por exemplo: em cada uma se entra separadamente.",
     "settings.tools.anAccountSignedOut": "Uma conta desconectada",
+    "settings.tools.checking": "Verificando…",
     "settings.tools.chosenLast": "A última conta escolhida",
     "settings.tools.confidentialHint": "Para projetos marcados como confidenciais, o assistente pergunta com esta conta.",
     "settings.tools.confidentialLabel": "Conta que os projetos confidenciais usam",

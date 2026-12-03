@@ -354,6 +354,7 @@
     "settings.tools.addAccountTitle": "Accedere a {tool} con un altro account, conservato accanto agli altri",
     "settings.tools.addHint": "Un account di lavoro e uno personale, ad esempio: per ciascuno si accede separatamente.",
     "settings.tools.anAccountSignedOut": "Un account disconnesso",
+    "settings.tools.checking": "Verifica in corso…",
     "settings.tools.chosenLast": "L’ultimo account scelto",
     "settings.tools.confidentialHint": "Per i progetti contrassegnati come riservati, l’assistente usa questo account.",
     "settings.tools.confidentialLabel": "Account usato dai progetti riservati",

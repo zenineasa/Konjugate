@@ -354,6 +354,7 @@
     "settings.tools.addAccountTitle": "Sign in to {tool} with another account, kept beside the others",
     "settings.tools.addHint": "A work and a personal account, say: each is signed in to separately.",
     "settings.tools.anAccountSignedOut": "An account signed out",
+    "settings.tools.checking": "Checking…",
     "settings.tools.chosenLast": "The account chosen last",
     "settings.tools.confidentialHint": "For projects marked confidential, the assistant asks with this account.",
     "settings.tools.confidentialLabel": "Account confidential projects use",

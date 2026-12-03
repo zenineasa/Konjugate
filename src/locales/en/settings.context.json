@@ -40,5 +40,6 @@
     "settings.pushService.start.grpcPort": "In Settings › Push service: why it cannot start listening. {reason} is the operating system's words.",
     "settings.pushService.certificate.notCertificate": "In Settings › Push service: why a certificate and key chosen for encrypted connections cannot be used. PEM is the file format.",
     "settings.pushService.certificate.notKey": "In Settings › Push service: why a certificate and key chosen for encrypted connections cannot be used. PEM is the file format.",
-    "settings.pushService.certificate.mismatch": "In Settings › Push service: why a certificate and key chosen for encrypted connections cannot be used. PEM is the file format."
+    "settings.pushService.certificate.mismatch": "In Settings › Push service: why a certificate and key chosen for encrypted connections cannot be used. PEM is the file format.",
+    "settings.tools.checking": "Under a tool's name in Settings › Model assistant › Sign in, while Konjugate is still finding out whether the tool is installed and signed in; it fills in a few seconds later."
 }

@@ -3826,10 +3826,14 @@ ipcMain.handle('assistantForkInNewWindow', async (event, { conversationId, snaps
     return true;
 });
 
-// The vendors' own tools found on this computer, and who each is signed in as (docs/proposals/assistantSignIn.md).
-ipcMain.handle('aiDetectTools', async (event) => {
+// The vendors' own tools found on this computer, and who each is signed in as (docs/proposals/assistantSignIn.md). Given a
+// `requestId`, the list so far is sent to the window as 'aiToolsDetected' straight away and as each tool answers, tools not
+// answered yet marked `checking`, so a slow tool (Claude Code's status, `agy models`) does not hold the others' rows.
+ipcMain.handle('aiDetectTools', async (event, requestId) => {
     requireProjectWindow(event);
-    return aiProviderRegistry.detectTools();
+    const id = typeof requestId === 'string' ? requestId.slice(0, 100) : '';
+    const onUpdate = id ? (tools) => { if (!event.sender.isDestroyed()) event.sender.send('aiToolsDetected', { requestId: id, tools }); } : undefined;
+    return aiProviderRegistry.detectTools({ onUpdate });
 });
 
 // Installing a vendor's tool, or signing in with it, one task at a time: the person agrees to an install in a native dialog

@@ -23,5 +23,6 @@
     "results.compare.replayed": "16975e325bfe04e22cb91126bef15e30",
     "results.compare.residual": "9519f34fc40e443ef632d854ffb28060",
     "results.compare.simulated": "82abd462f92fed638828a450a2ba1f2a",
-    "results.compare.tolerance": "c7ed346ac45dbc346503b4bf6313d24c"
+    "results.compare.tolerance": "c7ed346ac45dbc346503b4bf6313d24c",
+    "settings.tools.checking": "cbe701b8da0ead3c572a60947a9280d9"
 }

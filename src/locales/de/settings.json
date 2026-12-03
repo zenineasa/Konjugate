@@ -354,6 +354,7 @@
     "settings.tools.addAccountTitle": "Mit einem weiteren Konto bei {tool} anmelden, das neben den anderen bleibt",
     "settings.tools.addHint": "Etwa ein berufliches und ein privates Konto: Bei jedem wird sich getrennt angemeldet.",
     "settings.tools.anAccountSignedOut": "Ein abgemeldetes Konto",
+    "settings.tools.checking": "Wird geprüft…",
     "settings.tools.chosenLast": "Das zuletzt gewählte Konto",
     "settings.tools.confidentialHint": "Bei als vertraulich markierten Projekten fragt der Assistent mit diesem Konto.",
     "settings.tools.confidentialLabel": "Konto für vertrauliche Projekte",

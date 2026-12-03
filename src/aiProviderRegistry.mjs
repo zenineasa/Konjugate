@@ -24,7 +24,7 @@ const listedModels = (known) => {
     return Array.isArray(models) ? models.map(({ id, name }) => ({ id, name })) : null;
 };
 
-export function createAIProviderRegistry(providers = []) {
+export function createAIProviderRegistry(providers = [], { detectTimeoutMilliseconds = 60_000 } = {}) {
     const registry = new Map(providers.map((provider) => [provider.id, provider]));
     return Object.freeze({
         descriptors() {
@@ -56,14 +56,30 @@ export function createAIProviderRegistry(providers = []) {
         // The model a configuration starts with when the person has not chosen one: the provider's pick from `models`, or the first.
         // What each vendor-tool provider finds on this computer: { provider, name, installed, signedIn (true, false or null for
         // unknown), account, plan }. A tool that cannot be asked is reported as installed with its sign-in unknown.
-        async detectTools() {
+        // Each tool is asked at once and on its own (Claude Code's status takes seconds, `agy models` up to twenty): `onUpdate(tools)`,
+        // where given, hears the whole list straight away, a tool not answered yet as { …, checking: true, installed: null }, and
+        // again each time one answers, so a slow tool does not hold the others. One that has not answered in
+        // `detectTimeoutMilliseconds` is reported as one that failed, so the list always ends.
+        async detectTools({ onUpdate } = {}) {
             const tools = [...registry.values()].filter((provider) => typeof provider.detect === 'function');
-            return Promise.all(tools.map(async (provider) => ({
+            const base = (provider) => ({
                 provider: provider.id, name: provider.name, account: '', plan: '', signedIn: null,
                 description: provider.toolDescription ?? '', installable: typeof provider.install === 'function',
-                ownSignIn: provider.ownSignIn === true, terminalSignIn: provider.terminalSignIn === true, multipleAccounts: provider.multipleAccounts === true, removalNote: provider.removalNote ?? '', signOutable: typeof provider.signOutOfTool === 'function', planUsage: typeof provider.planUsage === 'function',
-                ...(await provider.detect().catch(() => ({ installed: false })))
-            })));
+                ownSignIn: provider.ownSignIn === true, terminalSignIn: provider.terminalSignIn === true, multipleAccounts: provider.multipleAccounts === true, removalNote: provider.removalNote ?? '', signOutable: typeof provider.signOutOfTool === 'function', planUsage: typeof provider.planUsage === 'function'
+            });
+            const found = tools.map((provider) => ({ ...base(provider), checking: true, installed: null }));
+            const tell = () => { try { onUpdate?.(found.map((tool) => ({ ...tool }))); } catch { /* a listener's trouble is its own */ } };
+            tell();
+            const ask = (provider) => {
+                let timer;
+                const late = new Promise((resolve) => { timer = setTimeout(() => resolve({ installed: false }), detectTimeoutMilliseconds); timer.unref?.(); });
+                return Promise.race([Promise.resolve().then(() => provider.detect()).catch(() => ({ installed: false })), late]).finally(() => clearTimeout(timer));
+            };
+            return Promise.all(tools.map(async (provider, index) => {
+                found[index] = { ...base(provider), ...(await ask(provider)) };
+                tell();
+                return found[index];
+            }));
         },
         // What installing a vendor tool will do, for the person to agree to first: { name, notice, source }, or null.
         toolInstaller(id, platform = process.platform) {

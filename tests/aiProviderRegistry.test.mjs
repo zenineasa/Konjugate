@@ -299,3 +299,35 @@ test('A provider\'s models may be given by a function, asked each time the descr
     listed = [...listed, { id: 'm-1', name: 'Model 1', extra: true }];
     assert.deepEqual(registry.descriptors()[0].models, [{ id: 'default', name: 'Default' }, { id: 'm-1', name: 'Model 1' }]);
 });
+
+test('Each vendor tool is reported as it answers, a slow one shown as checking without holding the others', async () => {
+    const { createAIProviderRegistry } = await import('../src/aiProviderRegistry.mjs');
+    let answerSlow;
+    const registry = createAIProviderRegistry([
+        { id: 'slow', name: 'Slow', vendorTool: 's', generateProposal: async () => ({}), detect: () => new Promise((resolve) => { answerSlow = resolve; }) },
+        { id: 'fast', name: 'Fast', vendorTool: 'f', generateProposal: async () => ({}), detect: async () => ({ installed: true, signedIn: true, account: 'f@example.com' }) }
+    ]);
+    const heard = [];
+    const all = registry.detectTools({ onUpdate: (tools) => heard.push(tools.map(({ provider, checking = false, installed }) => ({ provider, checking, installed }))) });
+    // Straight away, every tool is listed as not answered yet.
+    assert.deepEqual(heard[0], [{ provider: 'slow', checking: true, installed: null }, { provider: 'fast', checking: true, installed: null }]);
+    await new Promise((resolve) => setImmediate(resolve));
+    // The fast one is in while the slow one is still being asked.
+    assert.deepEqual(heard.at(-1), [{ provider: 'slow', checking: true, installed: null }, { provider: 'fast', checking: false, installed: true }]);
+    answerSlow({ installed: false });
+    const tools = await all;
+    assert.deepEqual(heard.at(-1), [{ provider: 'slow', checking: false, installed: false }, { provider: 'fast', checking: false, installed: true }]);
+    // What everything resolves to is as it was: no `checking`, in the registry's order.
+    assert.deepEqual(tools.map((tool) => [tool.provider, 'checking' in tool, tool.installed, tool.account]), [['slow', false, false, ''], ['fast', false, true, 'f@example.com']]);
+    assert.equal(heard.length, 3);
+});
+
+test('A vendor tool that never answers is given up on, and a listener that throws does not stop the others', async () => {
+    const { createAIProviderRegistry } = await import('../src/aiProviderRegistry.mjs');
+    const registry = createAIProviderRegistry([
+        { id: 'hung', name: 'Hung', vendorTool: 'h', generateProposal: async () => ({}), detect: () => new Promise(() => {}) },
+        { id: 'fine', name: 'Fine', vendorTool: 'g', generateProposal: async () => ({}), detect: async () => ({ installed: true, signedIn: null }) }
+    ], { detectTimeoutMilliseconds: 20 });
+    const tools = await registry.detectTools({ onUpdate: () => { throw new Error('listener broke'); } });
+    assert.deepEqual(tools.map(({ provider, installed }) => ({ provider, installed })), [{ provider: 'hung', installed: false }, { provider: 'fine', installed: true }]);
+});

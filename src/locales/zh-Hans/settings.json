@@ -354,6 +354,7 @@
     "settings.tools.addAccountTitle": "用另一个账户登录 {tool}，与其他账户并存",
     "settings.tools.addHint": "比如工作账户和个人账户：每个都单独登录。",
     "settings.tools.anAccountSignedOut": "一个账户已退出登录",
+    "settings.tools.checking": "正在检查…",
     "settings.tools.chosenLast": "上次选择的账户",
     "settings.tools.confidentialHint": "对于标记为机密的项目，助手会用此账户询问。",
     "settings.tools.confidentialLabel": "机密项目使用的账户",

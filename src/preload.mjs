@@ -430,8 +430,15 @@ contextBridge.exposeInMainWorld('aiProviders', {
     cancelSignIn: () => invokePlainly('aiCancelSignIn'),
     // Opens the page where the provider's keys are made, in the browser.
     openKeyPage: (provider) => invokePlainly('aiOpenKeyPage', provider),
-    // The vendors' own tools on this computer (Claude Code, the Copilot CLI) and who each is signed in as.
-    detectTools: () => invokePlainly('aiDetectTools'),
+    // The vendors' own tools on this computer (Claude Code, the Copilot CLI) and who each is signed in as. `onUpdate(tools)`,
+    // where given, hears the list at once and again as each tool answers, a tool not answered yet marked `checking`.
+    detectTools: (onUpdate) => {
+        if (typeof onUpdate !== 'function') return invokePlainly('aiDetectTools');
+        const requestId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+        const listener = (_event, update) => { if (update?.requestId === requestId) onUpdate(update.tools); };
+        ipcRenderer.on('aiToolsDetected', listener);
+        return invokePlainly('aiDetectTools', requestId).finally(() => ipcRenderer.removeListener('aiToolsDetected', listener));
+    },
     // Installing a vendor's tool (after the person agrees in a dialog), or signing in with it: { ok, tools } or { ok: false, error }.
     installTool: (provider) => invokePlainly('aiInstallTool', provider),
     signInWithTool: (provider, options = {}) => invokePlainly('aiSignInWithTool', provider, options?.account ? { account: options.account } : {}),

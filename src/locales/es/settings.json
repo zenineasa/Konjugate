@@ -354,6 +354,7 @@
     "settings.tools.addAccountTitle": "Iniciar sesión en {tool} con otra cuenta, que se guarda junto a las demás",
     "settings.tools.addHint": "Una cuenta de trabajo y una personal, por ejemplo: en cada una se inicia sesión por separado.",
     "settings.tools.anAccountSignedOut": "Una cuenta con la sesión cerrada",
+    "settings.tools.checking": "Comprobando…",
     "settings.tools.chosenLast": "La última cuenta elegida",
     "settings.tools.confidentialHint": "En los proyectos marcados como confidenciales, el asistente consulta con esta cuenta.",
     "settings.tools.confidentialLabel": "Cuenta que usan los proyectos confidenciales",

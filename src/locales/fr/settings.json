@@ -354,6 +354,7 @@
     "settings.tools.addAccountTitle": "Se connecter à {tool} avec un autre compte, conservé à côté des autres",
     "settings.tools.addHint": "Un compte professionnel et un compte personnel, par exemple : chacun se connecte séparément.",
     "settings.tools.anAccountSignedOut": "Un compte déconnecté",
+    "settings.tools.checking": "Vérification…",
     "settings.tools.chosenLast": "Le dernier compte choisi",
     "settings.tools.confidentialHint": "Pour les projets marqués confidentiels, l’assistant interroge avec ce compte.",
     "settings.tools.confidentialLabel": "Compte utilisé par les projets confidentiels",

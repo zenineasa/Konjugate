@@ -6,18 +6,36 @@
 // words as a string literal for code run in a page. A check of a state or a count rather than of words reads the attribute
 // the app sets beside the words (data-count, data-state, ...) instead.
 
-import { languageEntry, t, useLanguage } from '../src/i18n.mjs';
+import { formatNumber, languageEntry, t, useLanguage } from '../src/i18n.mjs';
 import { interactionLanguage } from './interactionLanguage.mjs';
 
 await useLanguage(interactionLanguage, { unreviewed: !languageEntry(interactionLanguage)?.reviewed });
 
 export const tr = (key, values = {}) => t(key, values);
 export const trIn = (key, values = {}) => JSON.stringify(t(key, values));
+// A number as the app writes it in that language (0.5 is "0,5" in German).
+export const trNumber = (value, options = {}) => formatNumber(value, options);
 
 // A message with some of its values unknown to the check: each value given as ANY matches any text there. trPattern gives
-// a RegExp for the whole message; trPatternIn the same as code for a page.
+// a RegExp for the whole message, or for the message anywhere in the text with { within: true }; trPatternIn the same as
+// code for a page.
 export const ANY = '\uE000';
 const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const patternSource = (key, values) => `^${escaped(t(key, values)).split(ANY).join('[\\s\\S]*?')}$`;
-export const trPattern = (key, values = {}) => new RegExp(patternSource(key, values));
-export const trPatternIn = (key, values = {}) => `new RegExp(${JSON.stringify(patternSource(key, values))})`;
+// A value the message names but the check did not give is left as {name}: a mistake in the check, said at once.
+// A value given as ANY is formatted as a number no message holds, so a plural or a number takes it like any other, and the
+// number, however the language writes it, matches any text.
+const anyNumber = 7777777;
+const anyNumberWritten = /7[\s.,'\u00a0\u202f]?777[\s.,'\u00a0\u202f]?777/g;
+const patternSource = (key, values, within) => {
+    const text = t(key, Object.fromEntries(Object.entries(values).map(([name, value]) => [name, value === ANY ? anyNumber : value]))).replace(anyNumberWritten, ANY);
+    const missing = text.match(/\{[A-Za-z]\w*\}/);
+    if (missing) throw new Error(`trPattern('${key}') was given no value for ${missing[0]}: give one, or ANY.`);
+    const source = escaped(text).split(ANY).join('[\\s\\S]*?');
+    return within ? source : `^${source}$`;
+};
+export const trPattern = (key, values = {}, { within = false } = {}) => new RegExp(patternSource(key, values, within));
+export const trPatternIn = (key, values = {}, { within = false } = {}) => `new RegExp(${JSON.stringify(patternSource(key, values, within))})`;
+
+// The word a pasted copy's name adds to the copied one's (canvas.paste.copyName with no name): "copy", "Kopie", ... so a
+// check can tell the original from its copy in any language.
+export const copyWord = t('canvas.paste.copyName', { name: '' }).trim();

@@ -1,8 +1,11 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 import strictAssert from 'node:assert/strict';
-import { ANY, tr, trIn, trPattern, trPatternIn } from './interactionWords.mjs';
+import { ANY, copyWord, tr, trIn, trNumber, trPattern, trPatternIn } from './interactionWords.mjs';
 import { languages } from '../src/i18n.mjs';
+
+// The " · 1 shared" a parameters summary ends with (cards.parameters.summary), in the language the scenarios run in.
+const sharedSummaryEnd = (shared) => tr('cards.parameters.summary', { count: 1, shared }).slice(tr('cards.parameters.summary', { count: 1, shared: 0 }).length);
 import { auditPage, inAnotherLanguage, interactionLanguage, languageReport, screenshotPrefix, softAssert } from './interactionLanguage.mjs';
 import { join } from 'node:path';
 import { mulberry32, gaussianFrom, buildThermalSystemCsv } from './fixtures/thermalSystemCsv.mjs';
@@ -565,7 +568,7 @@ export async function runInteractionTests(driver) {
             // here with its name, rather than holding the run until a CI job's own limit ends it with nothing said. The
             // slowest, skipping through every tutorial, takes about 6.5 minutes on a slow runner.
             let timer;
-            if (buildsFmusWhenAsked) driver.setDialogPolicy?.((dialog) => (dialog.kind === 'message' && /^Build .+ from its sources\?$/.test(dialog.message) ? { button: 'Build' } : undefined));
+            if (buildsFmusWhenAsked) driver.setDialogPolicy?.((dialog) => (dialog.kind === 'message' && trPattern('dialog.fmuBuild.message', { name: ANY }).test(dialog.message) ? { button: tr('dialog.fmuBuild.build') } : undefined));
             try {
                 await Promise.race([task(), new Promise((resolve, reject) => {
                     timer = setTimeout(() => reject(new Error(`still running after ${scenarioMinutes} minutes, so it was given up`)), scenarioMinutes * 60_000);
@@ -871,7 +874,7 @@ export async function runInteractionTests(driver) {
         const welcomeHandles = async () => {
             const handles = [];
             for (const handle of driver.allHandles()) {
-                if (!(await handle.isDestroyed()) && (await handle.title()).includes('Welcome')) handles.push(handle);
+                if (!(await handle.isDestroyed()) && (await handle.title()).includes(tr('guide.kind.welcome'))) handles.push(handle);
             }
             return handles;
         };
@@ -921,12 +924,12 @@ export async function runInteractionTests(driver) {
             await evaluate(window, `document.querySelector('#examplesExplorerLoad').click()`);
         };
 
-        const asked = await driver.answerDialog({ button: 'Cancel' }, openSpringMassDamper);
+        const asked = await driver.answerDialog({ button: tr('common.cancel') }, openSpringMassDamper);
         assert.equal(asked.kind, 'message');
-        assert.equal(asked.message, 'Discard unsaved changes?');
-        assert.match(asked.detail, /cannot be recovered/);
-        assert.deepEqual(asked.buttons, ['Cancel', 'Discard changes']);
-        assert.equal(asked.answer, 'pressed "Cancel"');
+        assert.equal(asked.message, tr('dialog.discard.message'));
+        assert.equal(asked.detail, tr('dialog.discard.detail'));
+        assert.deepEqual(asked.buttons, [tr('common.cancel'), tr('dialog.discard.button')]);
+        assert.equal(asked.answer, `pressed "${tr('common.cancel')}"`);
         await evaluate(window, `(() => { const dialog = document.querySelector('#examplesExplorerDialog'); if (dialog.open) dialog.close(); })()`);
         await waitFor(window, `!document.querySelector('#examplesExplorerDialog').open`, 'The examples explorer did not close.');
         assert.equal(await evaluate(window, `document.querySelector('.modelStatus span').dataset.count`), '1', 'Cancel did not keep the changed project.');
@@ -934,16 +937,16 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(window, `document.querySelector('.documentTitle').textContent`), 'discardPrompt');
 
         // A label the prompt does not have is the script's mistake, said with the buttons it offers; the project is kept.
-        await assert.rejects(driver.answerDialog({ button: 'Discard' }, openSpringMassDamper), /has no "Discard" button; it offers "Cancel", "Discard changes"/);
+        await assert.rejects(driver.answerDialog({ button: 'Discard' }, openSpringMassDamper), new RegExp(`has no "Discard" button; it offers "${tr('common.cancel')}", "${tr('dialog.discard.button')}"`.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
         await evaluate(window, `(() => { const dialog = document.querySelector('#examplesExplorerDialog'); if (dialog.open) dialog.close(); })()`);
         assert.equal(await evaluate(window, `document.querySelector('.modelStatus span').dataset.count`), '1');
 
-        const discarded = await driver.answerDialog({ button: 'Discard changes', expect: 'Discard unsaved changes?' }, openSpringMassDamper);
-        assert.equal(discarded.answer, 'pressed "Discard changes"');
+        const discarded = await driver.answerDialog({ button: tr('dialog.discard.button'), expect: tr('dialog.discard.message') }, openSpringMassDamper);
+        assert.equal(discarded.answer, `pressed "${tr('dialog.discard.button')}"`);
         await waitFor(window, `document.querySelector('.modelStatus span').dataset.count === '2'`, 'Discard changes did not open the example.', 15000);
         assert.equal(await evaluate(window, `document.querySelector('.documentTitle').textContent`), 'springMassDamper');
         await waitFor(window, `!document.querySelector('#examplesExplorerDialog').open`, 'The examples explorer did not close after loading the example.');
-        assert.deepEqual(driver.takeNativeDialogs().map((record) => record.answer), ['pressed "Cancel"', 'cancelled', 'pressed "Discard changes"']);
+        assert.deepEqual(driver.takeNativeDialogs().map((record) => record.answer), [`pressed "${tr('common.cancel')}"`, 'cancelled', `pressed "${tr('dialog.discard.button')}"`]);
     }, { skip: driver.answerDialog ? null : 'the web edition asks with the page\'s own dialog, not a native one' });
 
     await run('the Welcome page suggests tutorials not yet done and starts one, opens the whole list, and has nothing to dismiss', async () => {
@@ -959,7 +962,7 @@ export async function runInteractionTests(driver) {
         const openWelcome = async () => {
             const before = driver.allHandles();
             await evaluate(window, `window.applicationInfo.openWelcome()`);
-            const welcomeWindow = await driver.waitForNewHandle(before, { titleIncludes: 'Welcome' });
+            const welcomeWindow = await driver.waitForNewHandle(before, { titleIncludes: tr('guide.kind.welcome') });
             await waitFor(welcomeWindow, `Boolean(document.querySelector('[data-open-tutorials]'))`, 'The Welcome page did not show Learn by doing.');
             return welcomeWindow;
         };
@@ -970,9 +973,9 @@ export async function runInteractionTests(driver) {
             dismiss: document.querySelectorAll('[data-highlight-dismiss], .highlightDismiss').length,
             tour: document.querySelectorAll('[data-start-tour]').length,
             languages: [...(document.querySelector('.welcomeHeading #welcomeLanguagePicker')?.closest('.languagePicker').querySelectorAll('[role="option"]') ?? [])].map((option) => option.dataset.code),
-            onRampCard: [...document.querySelectorAll('.cardTitle')].some((title) => /^Konjugate On-Ramp: the \\d+-episode video series$/.test(title.textContent))
+            onRampCard: [...document.querySelectorAll('.cardTitle')].some((title) => ${trPatternIn('welcome.onRamp', { count: ANY })}.test(title.textContent))
         })`);
-        assert.ok(page.headings.includes('Learn by doing') && page.headings.includes('Watch'), `The sections are there: ${page.headings.join(', ')}.`);
+        assert.ok(page.headings.includes(tr('welcome.learn.title')) && page.headings.includes(tr('welcome.watch.title')), `The sections are there: ${page.headings.join(', ')}.`);
         assert.deepEqual(page.languages, ['', ...languages.map((language) => language.code)], 'The heading did not offer every language.');
         assert.ok(!page.headings.some((heading) => /On-Ramp/.test(heading)), 'The On-Ramp is no longer a section of its own.');
         assert.equal(page.onRampCard, true, 'The On-Ramp is one card under Watch.');
@@ -982,7 +985,7 @@ export async function runInteractionTests(driver) {
         assert.ok(page.suggested.length <= 3, `At most three tutorials are suggested: ${page.suggested.join(', ')}.`);
         assert.ok(page.suggested.every((id) => !completed.includes(id)), `Only tutorials not yet done are suggested (done: ${completed.join(', ')}).`);
         // Run alone, or early in the suite, nothing is done yet; after the tutorial scenarios, everything may be.
-        if (!page.suggested.length) assert.match(await evaluate(welcomeWindow, `document.querySelector('#content').textContent`), /You have done every tutorial/, 'With nothing left, the page says so.');
+        if (!page.suggested.length) assert.ok((await evaluate(welcomeWindow, `document.querySelector('#content').textContent`)).includes(tr('welcome.learn.allDone')), 'With nothing left, the page says so.');
 
         // A video on the page can be remembered as opened; anything else is refused.
         assert.equal(await evaluate(welcomeWindow, `window.exampleGuide.markEpisodeOpened('eDHksSqKhFs')`), true);
@@ -1590,7 +1593,7 @@ export async function runInteractionTests(driver) {
     }, { skip: !driver.capabilities.aiAssistant && 'AI-assisted authoring has no web-edition equivalent yet' });
 
     await run('local assistant can disable and enable a node and a relationship', async () => {
-        const nodeLabel = `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Battery module') && !label.textContent.includes('copy'))`;
+        const nodeLabel = `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Battery module') && !label.textContent.includes(${JSON.stringify(copyWord)}))`;
         await evaluate(window, `document.querySelector('#assistantButton').click(); (() => {
             document.querySelector('#assistantPrompt').value = 'Disable the battery module.';
             document.querySelector('#assistantPromptForm').requestSubmit();
@@ -2071,7 +2074,7 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(forkWindow, `window.konjugateAssistant.getTurnHistory().length`), 0, 'Editing a turn forks from the turn before it.');
         // The new window draws its canvas's labels a moment after its panel opens.
         await waitFor(forkWindow, `document.querySelectorAll('.node-label-container').length > 0 && [...document.querySelectorAll('.node-label-container')].every((label) => !label.textContent.includes('Heat sink'))`, 'The new window does not hold the model as it was before that turn.');
-        driver.answerNextDialog({ button: 'Discard changes' });
+        driver.answerNextDialog({ button: tr('dialog.discard.button') });
         await forkWindow.close();
         driver.clearDialogAnswers();
 
@@ -3485,7 +3488,7 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('#copySelection').click()`);
         assert.equal(await evaluate(window, `document.querySelector('#pasteSelection').disabled`), false);
         await evaluate(window, `document.querySelector('#pasteSelection').click()`);
-        await waitFor(window, `[...document.querySelectorAll('.objectLabel')].some((label) => label.textContent.includes('Battery module copy')) && [...document.querySelectorAll('.objectLabel')].some((label) => label.textContent.includes('Enclosed air copy'))`, 'The copied graph fragment was not pasted.');
+        await waitFor(window, `[...document.querySelectorAll('.objectLabel')].some((label) => label.textContent.includes(${trIn('canvas.paste.copyName', { name: 'Battery module' })})) && [...document.querySelectorAll('.objectLabel')].some((label) => label.textContent.includes(${trIn('canvas.paste.copyName', { name: 'Enclosed air' })}))`, 'The copied graph fragment was not pasted.');
         assert.equal(await evaluate(window, `[...document.querySelectorAll('.node-label-container')].filter((label) => getComputedStyle(label).display !== 'none').length`), before.nodes + 2);
         assert.notEqual(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count`), before.relationships);
         await evaluate(window, `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }))`);
@@ -3509,7 +3512,7 @@ export async function runInteractionTests(driver) {
         // Excludes "... copy" labels: a soft-deleted "Battery module copy" from an earlier test
         // can still be present (hidden) in the DOM, and a plain .includes('Battery module')
         // would match it too.
-        await evaluate(window, `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Battery module') && !label.textContent.includes('copy')).click()`);
+        await evaluate(window, `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Battery module') && !label.textContent.includes(${JSON.stringify(copyWord)})).click()`);
         await waitFor(window, `document.querySelectorAll('.node-label-container.selected').length === 1`, 'Node selection did not register before the copy shortcut.');
         await evaluate(window, `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', metaKey: true, ctrlKey: true, bubbles: true }))`);
         await evaluate(window, `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', metaKey: true, ctrlKey: true, bubbles: true }))`);
@@ -3530,7 +3533,7 @@ export async function runInteractionTests(driver) {
         // this can still be settling when we read the label rects below, silently skewing the
         // computed drag rectangle. Wait for it to actually settle, like that test does.
         const labelRectsSelector = `[...document.querySelectorAll('.node-label-container')]
-            .filter((label) => (label.textContent.includes('Battery module') || label.textContent.includes('Enclosed air')) && !label.textContent.includes('copy'))
+            .filter((label) => (label.textContent.includes('Battery module') || label.textContent.includes('Enclosed air')) && !label.textContent.includes(${JSON.stringify(copyWord)}))
             .map((label) => label.getBoundingClientRect())`;
         await waitForCanvasAtRest(window, 'The node labels');
         const bounds = await evaluate(window, `(() => {
@@ -3538,8 +3541,8 @@ export async function runInteractionTests(driver) {
             // paste-undo test can still be present (hidden) in the DOM, and getBoundingClientRect()
             // on a display:none element returns all zeros, which would wreck these bounds.
             const labels = [...document.querySelectorAll('.node-label-container')];
-            const battery = labels.find((label) => label.textContent.includes('Battery module') && !label.textContent.includes('copy')).getBoundingClientRect();
-            const air = labels.find((label) => label.textContent.includes('Enclosed air') && !label.textContent.includes('copy')).getBoundingClientRect();
+            const battery = labels.find((label) => label.textContent.includes('Battery module') && !label.textContent.includes(${JSON.stringify(copyWord)})).getBoundingClientRect();
+            const air = labels.find((label) => label.textContent.includes('Enclosed air') && !label.textContent.includes(${JSON.stringify(copyWord)})).getBoundingClientRect();
             return {
                 start: { x: Math.round(Math.min(battery.left, air.left) - 220), y: Math.round(Math.min(battery.top, air.top) - 100) },
                 end: { x: Math.round(Math.max(battery.right, air.right) + 20), y: Math.round(Math.max(battery.bottom, air.bottom) + 100) }
@@ -3565,14 +3568,14 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `document.querySelector('#subsystemDialog').open`, 'Subsystem dialog did not open.');
         await evaluate(window, `(() => { document.querySelector('#subsystemName').value = 'Thermal enclosure'; document.querySelector('#subsystemCreate').click(); })()`);
         await waitFor(window, `[...document.querySelectorAll('.subsystemLabel')].some((label) => label.textContent.includes('Thermal enclosure'))`, 'Subsystem proxy did not appear.');
-        await waitFor(window, `[...document.querySelectorAll('.node-label-container')].filter((label) => /Battery module|Enclosed air/.test(label.textContent) && !label.textContent.includes('copy')).every((label) => getComputedStyle(label).display === 'none')`, 'Wrapped nodes remained visible outside the subsystem.');
+        await waitFor(window, `[...document.querySelectorAll('.node-label-container')].filter((label) => /Battery module|Enclosed air/.test(label.textContent) && !label.textContent.includes(${JSON.stringify(copyWord)})).every((label) => getComputedStyle(label).display === 'none')`, 'Wrapped nodes remained visible outside the subsystem.');
         // A click on the box selects it and opens its card; its Open button steps inside.
         await clickElement(window, `[...document.querySelectorAll('.subsystemLabel')].find((label) => label.textContent.includes('Thermal enclosure')).querySelector('strong')`);
         await waitFor(window, `!document.querySelector('#subsystemEditor').classList.contains('hidden') && document.querySelector('#subsystemEditorHeading').textContent === 'Thermal enclosure'`, 'Clicking the subsystem did not open its card.');
         assert.equal(await evaluate(window, `document.querySelector('#subsystemBreadcrumb').hidden`), true, 'A single click stepped inside.');
         await clickElement(window, `[...document.querySelectorAll('.subsystemLabel')].find((label) => label.textContent.includes('Thermal enclosure')).querySelector('.subsystemOpen')`);
         await waitFor(window, `!document.querySelector('#subsystemBreadcrumb').hidden`, 'Subsystem navigation did not enter the subsystem.');
-        await waitFor(window, `[...document.querySelectorAll('.node-label-container')].filter((label) => /Battery module|Enclosed air/.test(label.textContent) && !label.textContent.includes('copy')).every((label) => getComputedStyle(label).display !== 'none')`, 'Subsystem members did not appear after entering.');
+        await waitFor(window, `[...document.querySelectorAll('.node-label-container')].filter((label) => /Battery module|Enclosed air/.test(label.textContent) && !label.textContent.includes(${JSON.stringify(copyWord)})).every((label) => getComputedStyle(label).display !== 'none')`, 'Subsystem members did not appear after entering.');
         await evaluate(window, `document.querySelector('[data-subsystem-parent]').click()`);
         await waitFor(window, `document.querySelector('#subsystemBreadcrumb').hidden`, 'Subsystem navigation did not return to the model.');
         await evaluate(window, `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', metaKey: true, ctrlKey: true, bubbles: true }))`);
@@ -3618,7 +3621,7 @@ export async function runInteractionTests(driver) {
     await run('live parameters expose labelled live-range bounds with validation', async () => {
         await freshRelationshipEditor();
         const labels = await evaluate(window, `[...document.querySelectorAll('.editorParameterRow:first-child .parameterField > span')].map((label) => label.textContent)`);
-        assert.deepEqual(labels.slice(0, 5), ['Name', 'Symbol', 'Initial value', 'Unit', 'Mode']);
+        assert.deepEqual(labels.slice(0, 5), ['common.name', 'cards.node.state.symbol', 'cards.parameter.initialValue', 'cards.node.state.unit', 'cards.parameter.mode'].map((key) => tr(key)));
         await evaluate(window, `(() => {
             const mode = document.querySelector('.editorParameterRow:first-child [data-field="mode"]');
             mode.value = 'live';
@@ -3626,13 +3629,13 @@ export async function runInteractionTests(driver) {
         })()`);
         assert.equal(await evaluate(window, `!document.querySelector('.editorParameterRow:first-child .parameterControlFields').hidden`), true);
         const controlLabels = await evaluate(window, `[...document.querySelectorAll('.editorParameterRow:first-child .parameterControlFields .parameterField > span')].map((label) => label.textContent)`);
-        assert.deepEqual(controlLabels, ['Live minimum', 'Live maximum', 'Live step']);
+        assert.deepEqual(controlLabels, ['cards.parameter.liveMinimum', 'cards.parameter.liveMaximum', 'cards.parameter.liveStep'].map((key) => tr(key)));
         await evaluate(window, `(() => {
             const minimum = document.querySelector('.editorParameterRow:first-child [data-control-field="minimum"]');
             minimum.value = '30';
             minimum.dispatchEvent(new Event('input', { bubbles: true }));
         })()`);
-        assert.match(await evaluate(window, `document.querySelector('.editorParameterRow:first-child .parameterControlError').textContent`), /Minimum must be less than maximum/);
+        assert.equal(await evaluate(window, `document.querySelector('.editorParameterRow:first-child .parameterControlError').textContent`), tr('cards.parameter.error.minimumBelowMaximum'));
     });
 
     await run('a live-mode parameter cannot also be marked tunable, and switching to live clears any existing tuning bounds', async () => {
@@ -3968,7 +3971,7 @@ export async function runInteractionTests(driver) {
         // Copying gives every digit.
         assert.match(await evaluate(editor, `document.querySelector('#programEditorTestTable').dataset.text.split('\\n')[0]`), /^step\tt\tlevelRate/);
         // The card says it passed, for this exact source.
-        await waitFor(window, `document.querySelector('#nodeProgramSummary .programStatus').textContent === '✓ passed Test'`, 'The card did not say Test passed.');
+        await waitFor(window, `document.querySelector('#nodeProgramSummary .programStatus').textContent === ${trIn('cards.program.passedTest')}`, 'The card did not say Test passed.');
 
         // A program whose output is not a number: Test points at its line, which is underlined.
         const broken = (await evaluate(editor, `window.__providerEditorView.state.doc.toString()`)).replace('level_rate=x.effort,', 'level_rate=float("nan"),');
@@ -4007,7 +4010,7 @@ export async function runInteractionTests(driver) {
         await setEditorSource(editor, broken);
         await evaluate(editor, `document.querySelector('#programEditorApply').click()`);
         await waitFor(window, `document.querySelector('#editEdgeProviderSection .programStatus').classList.contains('problem')`, 'The card did not show the problem lint found.', 60000);
-        assert.equal(await evaluate(window, `document.querySelector('#editEdgeProviderSection .programStatus').textContent`), `1 problem · line ${brokenLine} ›`);
+        assert.equal(await evaluate(window, `document.querySelector('#editEdgeProviderSection .programStatus').textContent`), tr('cards.program.problemsAtLine', { count: 1, line: brokenLine }));
         await clickToClose(editor, '#programEditorCancel');
         await programEditorClosed(editor);
         editor = await openProgramEditor('#editEdgeProviderSection .programStatus');
@@ -4017,7 +4020,7 @@ export async function runInteractionTests(driver) {
         await setEditorSource(editor, original);
         await evaluate(editor, `document.querySelector('#programEditorApply').click()`);
         await evaluate(editor, `document.querySelector('#programEditorTest').click()`);
-        await waitFor(window, `document.querySelector('#editEdgeProviderSection .programStatus').textContent === '✓ passed Test'`, 'The card did not say Test passed.', 90000);
+        await waitFor(window, `document.querySelector('#editEdgeProviderSection .programStatus').textContent === ${trIn('cards.program.passedTest')}`, 'The card did not say Test passed.', 90000);
         await clickToClose(editor, '#programEditorCancel');
         await programEditorClosed(editor);
         await evaluate(window, writeRelationshipAs('equation'));
@@ -4530,7 +4533,7 @@ export async function runInteractionTests(driver) {
     // A node made as a person makes one: Add, then Node, then named and its one state filled in, in the card that opens.
     const makeNode = async (win, name, state) => {
         await evaluate(win, `document.querySelector('#addButton').click(); document.querySelector('[data-add-kind="node"]').click()`);
-        await waitFor(win, `!document.querySelector('#nodeEditor').classList.contains('hidden') && document.querySelector('#editNodeName').value === 'New node'`, 'New node did not open its card.');
+        await waitFor(win, `!document.querySelector('#nodeEditor').classList.contains('hidden') && document.querySelector('#editNodeName').value === ${trIn('cards.node.defaultName')}`, 'New node did not open its card.');
         await evaluate(win, `(() => {
             const set = (selector, value) => { const input = document.querySelector(selector); input.value = value; input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event('change', { bubbles: true })); };
             set('#editNodeName', ${JSON.stringify(name)});
@@ -4647,24 +4650,24 @@ export async function runInteractionTests(driver) {
     await run('disabling a node greys it out, cascades to its edges, and is undoable', async () => {
         await freshExample();
         await evaluate(window, `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Battery module')).click()`);
-        assert.equal(await evaluate(window, `document.querySelector('#toggleNodeEnabled').textContent`), 'Disable node');
+        assert.equal(await evaluate(window, `document.querySelector('#toggleNodeEnabled').textContent`), tr('cards.node.toggleNodeEnabled'));
         assert.equal(await evaluate(window, `document.querySelector('.node-label-container.disabled') === null`), true);
 
         await evaluate(window, `document.querySelector('#toggleNodeEnabled').click()`);
-        assert.equal(await evaluate(window, `document.querySelector('#toggleNodeEnabled').textContent`), 'Enable node');
+        assert.equal(await evaluate(window, `document.querySelector('#toggleNodeEnabled').textContent`), tr('cards.node.enable'));
         assert.equal(await evaluate(window, `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Battery module')).closest('.node-label-container').classList.contains('disabled')`), true);
 
         // The edge cascades (renders as disabled) even though its own `enabled` field never
         // changed -- only the node's did. Its own toggle button must still read "Disable relationship".
         await evaluate(window, `[...document.querySelectorAll('.bundleLabel')].find((label) => label.textContent.includes('Battery module')).click()`);
-        assert.equal(await evaluate(window, `document.querySelector('#toggleEdgeEnabled').textContent`), 'Disable relationship');
+        assert.equal(await evaluate(window, `document.querySelector('#toggleEdgeEnabled').textContent`), tr('cards.edge.toggleEdgeEnabled'));
         await evaluate(window, `document.querySelector('#edgeEditor [data-close-card]').click()`);
 
         // Undo restores the node (and, since nothing about the edge's own state changed, its
         // cascaded edges too) in one step.
         await evaluate(window, `document.querySelector('#undoButton').click()`);
         await evaluate(window, `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Battery module')).click()`);
-        assert.equal(await evaluate(window, `document.querySelector('#toggleNodeEnabled').textContent`), 'Disable node');
+        assert.equal(await evaluate(window, `document.querySelector('#toggleNodeEnabled').textContent`), tr('cards.node.toggleNodeEnabled'));
         assert.equal(await evaluate(window, `document.querySelector('.node-label-container.disabled') === null`), true);
         await evaluate(window, `document.querySelector('#nodeEditor [data-close-card]').click()`);
     });
@@ -4672,17 +4675,17 @@ export async function runInteractionTests(driver) {
     await run('disabling an edge directly is independent of its endpoint nodes and is undoable', async () => {
         await freshExample();
         await evaluate(window, `[...document.querySelectorAll('.bundleLabel')].find((label) => label.textContent.includes('Battery module')).click()`);
-        assert.equal(await evaluate(window, `document.querySelector('#toggleEdgeEnabled').textContent`), 'Disable relationship');
+        assert.equal(await evaluate(window, `document.querySelector('#toggleEdgeEnabled').textContent`), tr('cards.edge.toggleEdgeEnabled'));
 
         await evaluate(window, `document.querySelector('#toggleEdgeEnabled').click()`);
-        assert.equal(await evaluate(window, `document.querySelector('#toggleEdgeEnabled').textContent`), 'Enable relationship');
+        assert.equal(await evaluate(window, `document.querySelector('#toggleEdgeEnabled').textContent`), tr('cards.edge.enable'));
         // Its endpoint nodes are untouched -- only the edge itself is disabled.
         assert.equal(await evaluate(window, `document.querySelector('.node-label-container.disabled') === null`), true);
         await evaluate(window, `document.querySelector('#edgeEditor [data-close-card]').click()`);
 
         await evaluate(window, `document.querySelector('#undoButton').click()`);
         await evaluate(window, `[...document.querySelectorAll('.bundleLabel')].find((label) => label.textContent.includes('Battery module')).click()`);
-        assert.equal(await evaluate(window, `document.querySelector('#toggleEdgeEnabled').textContent`), 'Disable relationship');
+        assert.equal(await evaluate(window, `document.querySelector('#toggleEdgeEnabled').textContent`), tr('cards.edge.toggleEdgeEnabled'));
         await evaluate(window, `document.querySelector('#edgeEditor [data-close-card]').click()`);
     });
 
@@ -4692,14 +4695,14 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Electrical losses')).click()`);
         await evaluate(window, `document.querySelector('#connectFromNode').click()`);
         assert.equal(await evaluate(window, `!document.querySelector('#endpointPickBanner').hidden`), true);
-        assert.match(await evaluate(window, `document.querySelector('#endpointPickTitle').textContent`), /target/, 'Connect to did not start with the source chosen.');
+        assert.equal(await evaluate(window, `document.querySelector('#endpointPickTitle').textContent`), tr('canvas.endpointPick.target'), 'Connect to did not start with the source chosen.');
         await evaluate(window, `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Battery module')).click()`);
         assert.equal(await evaluate(window, `document.querySelector('#endpointPickBanner').hidden`), true);
         // Made at once, its card open on Equations with its part's field, and no parameters: one is made from what is typed.
         assert.equal(await evaluate(window, `!document.querySelector('#edgeEditor').classList.contains('hidden')`), true);
         assert.equal(await evaluate(window, `document.querySelector('#edgeEditor [data-editor-tab].active').dataset.editorTab`), 'equations');
         assert.notEqual(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count`), relationshipCountBefore);
-        const made = (await savedProject()).edges.find((edge) => edge.name === 'New relationship');
+        const made = (await savedProject()).edges.find((edge) => edge.name === tr('cards.edge.defaultName'));
         const nodes = (await savedProject()).nodes;
         assert.equal(nodes.find((node) => node.id === made.source.nodeId).name, 'Electrical losses');
         assert.equal(nodes.find((node) => node.id === made.target.nodeId).name, 'Battery module');
@@ -4713,10 +4716,10 @@ export async function runInteractionTests(driver) {
     // Excludes "... copy" matches: a soft-deleted "... copy" node from an earlier paste test can
     // still be present (hidden) in the DOM, and a plain .includes() would match it too, since
     // e.g. "Enclosed air copy" contains "Enclosed air" as a substring.
-    const electricalLossesLabel = `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Electrical losses') && !label.textContent.includes('copy'))`;
-    const batteryModuleLabel = `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Battery module') && !label.textContent.includes('copy'))`;
-    const enclosedAirLabel = `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Enclosed air') && !label.textContent.includes('copy'))`;
-    const batteryBundleLabel = `[...document.querySelectorAll('.bundleLabel')].find((label) => label.textContent.includes('Battery module') && !label.textContent.includes('copy'))`;
+    const electricalLossesLabel = `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Electrical losses') && !label.textContent.includes(${JSON.stringify(copyWord)}))`;
+    const batteryModuleLabel = `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Battery module') && !label.textContent.includes(${JSON.stringify(copyWord)}))`;
+    const enclosedAirLabel = `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Enclosed air') && !label.textContent.includes(${JSON.stringify(copyWord)}))`;
+    const batteryBundleLabel = `[...document.querySelectorAll('.bundleLabel')].find((label) => label.textContent.includes('Battery module') && !label.textContent.includes(${JSON.stringify(copyWord)}))`;
 
     await run('right-clicking a node opens a context menu with connect, disable and delete', async () => {
         await freshExample();
@@ -4726,13 +4729,13 @@ export async function runInteractionTests(driver) {
         assert.equal(await isRenderedVisible(window, '#nodeContextConnect'), true);
         assert.equal(await isRenderedVisible(window, '#nodeContextToggle'), true);
         assert.equal(await isRenderedVisible(window, '#nodeContextDisableAll'), false);
-        assert.equal(await evaluate(window, `document.querySelector('#nodeContextToggleLabel').textContent`), 'Disable node');
+        assert.equal(await evaluate(window, `document.querySelector('#nodeContextToggleLabel').textContent`), tr('canvas.nodeMenu.nodeContextToggleLabel'));
 
         // "Connect from here" reuses the editor's own endpoint-pick flow.
         await evaluate(window, `document.querySelector('#nodeContextConnect').click()`);
         assert.equal(await evaluate(window, `document.querySelector('#nodeContextMenu').classList.contains('hidden')`), true);
         assert.equal(await evaluate(window, `!document.querySelector('#endpointPickBanner').hidden`), true);
-        assert.match(await evaluate(window, `document.querySelector('#endpointPickTitle').textContent`), /target/, 'Connect from here did not take this node as the source.');
+        assert.equal(await evaluate(window, `document.querySelector('#endpointPickTitle').textContent`), tr('canvas.endpointPick.target'), 'Connect from here did not take this node as the source.');
         await evaluate(window, `${batteryModuleLabel}.click()`);
         assert.equal(await evaluate(window, `!document.querySelector('#edgeEditor').classList.contains('hidden')`), true);
         await evaluate(window, `document.querySelector('#undoButton').click()`);
@@ -4772,7 +4775,7 @@ export async function runInteractionTests(driver) {
         assert.equal(await isRenderedVisible(window, '#nodeContextToggle'), false);
         assert.equal(await isRenderedVisible(window, '#nodeContextDisableAll'), true);
         assert.equal(await isRenderedVisible(window, '#nodeContextEnableAll'), true);
-        assert.equal(await evaluate(window, `document.querySelector('#nodeContextDeleteLabel').textContent`), 'Delete 2 nodes');
+        assert.equal(await evaluate(window, `document.querySelector('#nodeContextDeleteLabel').textContent`), tr('canvas.nodeMenu.deleteSeveral', { count: 2 }));
 
         await evaluate(window, `document.querySelector('#nodeContextDisableAll').click()`);
         assert.equal(await evaluate(window, `document.querySelectorAll('.node-label-container.disabled').length`), 2);
@@ -4801,7 +4804,7 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `Boolean(${batteryBundleLabel})`, 'Battery module bundle label was not available.');
         await rightClickElement(window, batteryBundleLabel);
         await waitFor(window, `!document.querySelector('#edgeContextMenu').classList.contains('hidden')`, 'Right-clicking an edge did not open its context menu.');
-        assert.equal(await evaluate(window, `document.querySelector('#edgeContextToggleLabel').textContent`), 'Disable relationship');
+        assert.equal(await evaluate(window, `document.querySelector('#edgeContextToggleLabel').textContent`), tr('canvas.edgeMenu.edgeContextToggleLabel'));
 
         await evaluate(window, `document.querySelector('#edgeContextToggle').click()`);
         assert.equal(await evaluate(window, `document.querySelector('.node-label-container.disabled') === null`), true);
@@ -4895,11 +4898,11 @@ export async function runInteractionTests(driver) {
         assert.equal(await nodeCount(), '4');
         assert.equal(await evaluate(window, `!document.querySelector('#nodeEditor').classList.contains('hidden')`), true);
         assert.equal(await evaluate(window, `document.querySelector('#nodeEditor [data-editor-tab].active').dataset.editorTab`), 'equations');
-        assert.equal(await evaluate(window, `document.querySelector('#nodeEditorTitle').textContent`), 'New node');
+        assert.equal(await evaluate(window, `document.querySelector('#nodeEditorTitle').textContent`), tr('cards.node.defaultName'));
         // Its one state's line is open, its name the field a person types in first.
         assert.equal(await evaluate(window, `document.querySelectorAll('#nodeEditorStates .editorStateRow:not([hidden])').length`), 1);
         assert.equal(await evaluate(window, `document.activeElement?.matches('#nodeEditorStates .editorStateRow [data-field="name"]')`), true, 'The new state\'s name is not the field focused.');
-        const made = (await savedProject()).nodes.find((node) => node.name === 'New node');
+        const made = (await savedProject()).nodes.find((node) => node.name === tr('cards.node.defaultName'));
         assert.deepEqual(made.states.map((state) => [state.symbol, state.initialValue]), [['x', 0]]);
         // Named on Details, as any node is.
         await evaluate(window, `document.querySelector('#nodeEditor [data-editor-tab="details"]').click()`);
@@ -4917,9 +4920,9 @@ export async function runInteractionTests(driver) {
     await run('an invalid state symbol in a node\'s line shows a visible error and keeps the symbol it had', async () => {
         await freshExample();
         await evaluate(window, `document.querySelector('#addButton').click(); document.querySelector('[data-add-kind="node"]').click()`);
-        const symbol = async () => (await savedProject()).nodes.find((node) => node.name === 'New node').states[0].symbol;
+        const symbol = async () => (await savedProject()).nodes.find((node) => node.name === tr('cards.node.defaultName')).states[0].symbol;
         await typeInto(`document.querySelector('#nodeEditorStates .editorStateRow [data-field="symbol"]')`, 'T');
-        assert.match(await evaluate(window, `document.querySelector('#editNodeError').textContent`), /lowercase/);
+        assert.equal(await evaluate(window, `document.querySelector('#editNodeError').textContent`), tr('cards.parameter.invalidSymbol', { symbol: 'T' }));
         assert.equal(await symbol(), 'x');
         await typeInto(`document.querySelector('#nodeEditorStates .editorStateRow [data-field="symbol"]')`, 'temperature');
         assert.equal(await symbol(), 'temperature');
@@ -4934,7 +4937,7 @@ export async function runInteractionTests(driver) {
         // Esc during the pick: nothing made.
         await evaluate(window, `document.querySelector('#addButton').click(); document.querySelector('[data-add-kind="edge"]').click()`);
         assert.equal(await evaluate(window, `!document.querySelector('#endpointPickBanner').hidden`), true);
-        assert.match(await evaluate(window, `document.querySelector('#endpointPickTitle').textContent`), /source/);
+        assert.equal(await evaluate(window, `document.querySelector('#endpointPickTitle').textContent`), tr('canvas.endpointPick.source'));
         assert.ok((await evaluate(window, `[...document.querySelectorAll('#endpointPickList option')].map((option) => option.textContent)`)).includes('Enclosed air'));
         await evaluate(window, `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
         await waitFor(window, `document.querySelector('#endpointPickBanner').hidden`, 'Esc did not end the pick.');
@@ -4947,15 +4950,15 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(window, `document.querySelector('#editEdgeDirection [aria-checked="true"]')?.dataset.direction`), 'directed');
         // Its direction is offered there, in view at the top of its equation: One way, or Both ways.
         assert.ok(await evaluate(window, `(() => { const bounds = document.querySelector('#editEdgeDirection').getBoundingClientRect(), card = document.querySelector('#edgeEditor').getBoundingClientRect(); return bounds.height > 0 && bounds.top >= card.top && bounds.bottom <= card.bottom; })()`), 'The new relationship\'s Direction switch is not in view.');
-        assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#editEdgeDirection [data-direction]')].map((button) => button.textContent)`), ['One way', 'Both ways']);
+        assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#editEdgeDirection [data-direction]')].map((button) => button.textContent)`), [tr('cards.edge.oneWay'), tr('cards.edge.bothWays')]);
         // The other end is not offered as its own target.
-        const made = async () => (await savedProject()).edges.find((edge) => edge.name === 'New relationship');
+        const made = async () => (await savedProject()).edges.find((edge) => edge.name === tr('cards.edge.defaultName'));
         assert.equal((await made()).equationModel.output.role, 'target');
         // Its part 0 until written: valid, nothing red, the model still valid; the field empty to type in, a hint under it.
         assert.equal((await made()).equation, '0');
         assert.equal(await evaluate(window, `document.querySelector('#editEdgeMathField').value`), '');
         assert.deepEqual(await evaluate(window, `[...document.querySelector('#equationDiagnostics').classList]`), ['equationDiagnostics', 'valid', 'hint'], 'A new relationship\'s part is flagged before anything is typed.');
-        assert.match(await evaluate(window, `document.querySelector('#equationDiagnostics').textContent`), /Write this relationship's equation/);
+        assert.ok((await evaluate(window, `document.querySelector('#equationDiagnostics').textContent`)).includes(tr('cards.relationship.equationZeroHint')), 'The zero part did not say to write the equation.');
         await settle(window, 'validation');
         await waitFor(window, `document.querySelector('#validationSummary').dataset.validationSource === 'engine'`, 'The new relationship did not reach native validation.');
         assert.ok((await evaluate(window, `document.querySelector('#validationSummary').textContent`)).includes(tr('canvas.validation.valid')), 'A new relationship made the model invalid.');
@@ -4969,17 +4972,17 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `[...document.querySelectorAll('#editStateReferenceChips button')].find((button) => /_EL$/.test(button.textContent)).click()`);
         await waitFor(window, `document.querySelector('#editEdgeMathField').value.trim() !== ''`, 'The reference button wrote nothing.');
         await evaluate(window, `document.querySelector('#editEdgeMathField').dispatchEvent(new Event('change', { bubbles: true }))`);
-        await waitFor(window, `/^\\\\mathrm\\{source/.test(window.__debugProject.serialize().edges.find((edge) => edge.name === 'New relationship').equationModel.latex)`, 'The part typed with a reference was not stored in the relationship\'s own names.');
+        await waitFor(window, `/^\\\\mathrm\\{source/.test(window.__debugProject.serialize().edges.find((edge) => edge.name === ${trIn('cards.edge.defaultName')}).equationModel.latex)`, 'The part typed with a reference was not stored in the relationship\'s own names.');
         // A constant zero is a part too.
         await typeRelationshipPart('0');
-        await waitFor(window, `window.__debugProject.serialize().edges.find((edge) => edge.name === 'New relationship').equationModel.latex === '0'`, 'A constant zero was not kept.');
+        await waitFor(window, `window.__debugProject.serialize().edges.find((edge) => edge.name === ${trIn('cards.edge.defaultName')}).equationModel.latex === '0'`, 'A constant zero was not kept.');
         // A symbol nothing defines is said once, on the line under the field, with the action that makes it a parameter: named
         // from its symbol, set to 1, in one undoable step, and the line is clear again.
         await typeRelationshipPart('k');
         const addK = `document.querySelector('#equationDiagnostics .addParameterAction[data-symbol="k"]')`;
         await waitFor(window, `Boolean(${addK})`, 'An unknown symbol is not offered as a parameter.');
-        assert.match(await evaluate(window, `document.querySelector('#equationDiagnostics').firstChild.textContent`), /^Unknown symbol: k\.$/);
-        assert.equal(await evaluate(window, `${addK}.textContent`), 'Add k as a parameter');
+        assert.equal(await evaluate(window, `document.querySelector('#equationDiagnostics').firstChild.textContent`), tr('formula.unknown', { count: 1, names: 'k' }));
+        assert.equal(await evaluate(window, `${addK}.textContent`), tr('cards.equation.addAsParameter', { symbol: 'k' }));
         await evaluate(window, `${addK}.click()`);
         await waitFor(window, `document.querySelector('#equationDiagnostics').classList.contains('valid') && !${addK}`, 'The equation was not valid once k was a parameter.');
         assert.deepEqual((await made()).parameters.map((parameter) => [parameter.name, parameter.symbol, parameter.value]), [['Parameter k', 'k', 1]]);
@@ -5501,14 +5504,14 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('#componentLibraryButton').click()`);
         await waitFor(window, `!document.querySelector('#componentLibraryPanel').hidden`, 'Component library panel did not open.');
         await waitFor(window, `document.querySelectorAll('.componentLibraryItem').length > 0`, 'Component library did not load any templates.');
-        assert.ok(await evaluate(window, `[...document.querySelectorAll('.componentLibrarySection h3')].some((h) => h.textContent === 'Thermal')`), 'Templates were not sectioned by domain when idle.');
+        assert.ok(await evaluate(window, `[...document.querySelectorAll('.componentLibrarySection h3')].some((h) => h.textContent === ${trIn('library.domain.thermal')})`), 'Templates were not sectioned by domain when idle.');
 
         // Multi-select domain chips: filtering to "Mechanical" alone should hide the thermal-only
         // edge template but keep a mechanical one, and collapse from sectioned to a flat filtered list.
-        await evaluate(window, `[...document.querySelectorAll('#componentLibraryDomainChips button')].find((b) => b.textContent === 'Mechanical').click()`);
+        await evaluate(window, `[...document.querySelectorAll('#componentLibraryDomainChips button')].find((b) => b.textContent === ${trIn('library.domain.mechanical')}).click()`);
         assert.equal(await evaluate(window, `document.querySelector('[data-template-id="conduction"]')`), null);
         assert.notEqual(await evaluate(window, `document.querySelector('[data-template-id="rotationalDrive"]')`), null);
-        await evaluate(window, `[...document.querySelectorAll('#componentLibraryDomainChips button')].find((b) => b.textContent === 'Mechanical').click()`);
+        await evaluate(window, `[...document.querySelectorAll('#componentLibraryDomainChips button')].find((b) => b.textContent === ${trIn('library.domain.mechanical')}).click()`);
 
         const nodesBefore = await evaluate(window, `document.querySelectorAll('.modelStatus span')[0].dataset.count`);
         const relationshipsBefore = await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count`);
@@ -5550,7 +5553,7 @@ export async function runInteractionTests(driver) {
         };
 
         await clickThermalMass(0);
-        await waitFor(window, `document.querySelector('#endpointPickTitle').textContent.includes('target')`, 'Picking did not chain from the source to the target endpoint after the first click.');
+        await waitFor(window, `document.querySelector('#endpointPickTitle').textContent === ${trIn('canvas.endpointPick.target')}`, 'Picking did not chain from the source to the target endpoint after the first click.');
         await clickThermalMass(1);
         // Made once both ends are picked, its card open on it.
         await templateMade('Conduction', 'The Conduction relationship was not made and opened once both endpoints were picked.');
@@ -5611,7 +5614,7 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('[data-template-id="rotationalDrive"]').click()`);
         await waitFor(window, `!document.querySelector('#endpointPickBanner').hidden`, 'Applying the rotational drive edge template did not arm endpoint picking.');
         await clickLabelContaining('Motor');
-        await waitFor(window, `document.querySelector('#endpointPickTitle').textContent.includes('target')`, 'Picking did not chain to the target endpoint for rotational drive.');
+        await waitFor(window, `document.querySelector('#endpointPickTitle').textContent === ${trIn('canvas.endpointPick.target')}`, 'Picking did not chain to the target endpoint for rotational drive.');
         await clickLabelContaining('Rotational link');
         await templateMade('Rotational drive', 'The rotational drive relationship was not made once both endpoints were picked.');
         assert.equal(await landsOn('Rotational drive'), 'target.angularVelocity', "The template's own output did not land on angularVelocity over the target's first state, angle.");
@@ -5653,7 +5656,7 @@ export async function runInteractionTests(driver) {
         assert.match(await evaluate(window, `document.querySelector('#componentLibraryHint').textContent`),
             /"current"\/"angularVelocity"/, 'The hint did not list both target port symbols for a multi-symbol port.');
         await clickLabelContaining('Voltage source');
-        await waitFor(window, `document.querySelector('#endpointPickTitle').textContent.includes('target')`, 'Picking did not chain to the target endpoint for armature dynamics.');
+        await waitFor(window, `document.querySelector('#endpointPickTitle').textContent === ${trIn('canvas.endpointPick.target')}`, 'Picking did not chain to the target endpoint for armature dynamics.');
         await evaluate(window, `${visibleLabelsWith('Motor')}[0]?.click()`);
         await templateMade('Armature dynamics', 'The armature dynamics relationship was not made once both endpoints were picked.');
         assert.equal(await equationValid(), true, 'A latex expression referencing two states on the same side did not auto-bind to a valid equation.');
@@ -5665,7 +5668,7 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('[data-template-id="shaftDynamics"]').click()`);
         await waitFor(window, `!document.querySelector('#endpointPickBanner').hidden`, 'Applying the shaft dynamics edge template did not arm endpoint picking.');
         await clickLabelContaining('Torque load');
-        await waitFor(window, `document.querySelector('#endpointPickTitle').textContent.includes('target')`, 'Picking did not chain to the target endpoint for shaft dynamics.');
+        await waitFor(window, `document.querySelector('#endpointPickTitle').textContent === ${trIn('canvas.endpointPick.target')}`, 'Picking did not chain to the target endpoint for shaft dynamics.');
         await evaluate(window, `${visibleLabelsWith('Motor')}[0]?.click()`);
         await templateMade('Shaft dynamics', 'The shaft dynamics relationship was not made once both endpoints were picked.');
         assert.equal(await equationValid(), true);
@@ -5691,8 +5694,8 @@ export async function runInteractionTests(driver) {
         if (await evaluate(window, `document.querySelector('#componentLibraryPanel').hidden`)) await evaluate(window, `document.querySelector('#componentLibraryButton').click()`);
         await waitFor(window, `!document.querySelector('#componentLibraryPanel').hidden`, 'Component library panel did not open.');
         await waitFor(window, `Boolean(document.querySelector('[data-template-id="pidParallel"]'))`, 'The parallel PID assembly is not in the library.');
-        assert.ok(await evaluate(window, `[...document.querySelectorAll('#componentLibraryTypeChips button')].some((chip) => chip.textContent === 'Assemblies')`), 'The library has no Assemblies filter.');
-        assert.match(await evaluate(window, `document.querySelector('[data-template-id="pidParallel"] small').textContent`), /Assembly · 1 node/);
+        assert.ok(await evaluate(window, `[...document.querySelectorAll('#componentLibraryTypeChips button')].some((chip) => chip.textContent === ${trIn('library.type.assemblies')})`), 'The library has no Assemblies filter.');
+        assert.ok((await evaluate(window, `document.querySelector('[data-template-id="pidParallel"] small').textContent`)).startsWith(tr('library.kind.assembly', { contents: tr('counts.node', { count: 1 }) })));
         assert.notEqual(await evaluate(window, `document.querySelector('[data-template-id="pidIsa"]')`), null, 'The ISA PID assembly is not in the library.');
 
         await evaluate(window, `document.querySelector('[data-template-id="pidParallel"]').click()`);
@@ -6259,7 +6262,7 @@ export async function runInteractionTests(driver) {
     });
 
     await run('edge group meshes a selection, edits its shared definition (parameters, a program, bindings), and supports detach, add, delete and undo', async () => {
-        const nodeLabel = (name) => `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes(${JSON.stringify(name)}) && !label.textContent.includes('copy'))`;
+        const nodeLabel = (name) => `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes(${JSON.stringify(name)}) && !label.textContent.includes(${JSON.stringify(copyWord)}))`;
         const nodeIdFor = (name) => `Number(${nodeLabel(name)}.closest('.node-label-container').dataset.node)`;
         // The move tool is active so New node's own "attach the gizmo to whatever was just
         // created" behavior lets simulateDragTo spread each node to a distinct position --
@@ -6500,7 +6503,7 @@ export async function runInteractionTests(driver) {
             return `${lines.join('\n')}\n`;
         }
 
-        const nodeLabel = (name) => `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes(${JSON.stringify(name)}) && !label.textContent.includes('copy'))`;
+        const nodeLabel = (name) => `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes(${JSON.stringify(name)}) && !label.textContent.includes(${JSON.stringify(copyWord)}))`;
         const nodeCount = async () => Number(await evaluate(window, `document.querySelectorAll('.modelStatus span')[0].dataset.count`));
         const relationshipCount = async () => Number(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count`));
 
@@ -6645,7 +6648,7 @@ export async function runInteractionTests(driver) {
 
         // A node created by causal inference should default to a sphere (commitCausalInference's
         // addNode operations), not the generic assistant/manual default of a box.
-        const nodeLabel = (name) => `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes(${JSON.stringify(name)}) && !label.textContent.includes('copy'))`;
+        const nodeLabel = (name) => `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes(${JSON.stringify(name)}) && !label.textContent.includes(${JSON.stringify(copyWord)}))`;
         await waitFor(window, `Boolean(${nodeLabel('columnP')})`, 'The label for the newly-created "columnP" node did not render.');
         // Its label clicked directly, as openNode does: this is about what inference made, not about aiming at the screen.
         await evaluate(window, `${nodeLabel('columnP')}.click()`);
@@ -9601,7 +9604,7 @@ export async function runInteractionTests(driver) {
         await evaluate(opened, `document.querySelector('#parametersButton').click()`);
         await waitFor(opened, `!document.querySelector('#parametersPanel').hidden`, 'The parameters panel did not open.');
 
-        assert.equal(await evaluate(opened, `document.querySelector('#parametersSummary').textContent`), '2 parameters · 1 shared',
+        assert.equal(await evaluate(opened, `document.querySelector('#parametersSummary').textContent`), tr('cards.parameters.summary', { count: 2, shared: 1 }),
             'One shared parameter (with its three linked uses folded under it) plus one ordinary parameter.');
         assert.equal(await evaluate(opened, `document.querySelectorAll('#parametersBody tr').length`), 2);
         assert.match(await evaluate(opened, `document.querySelector('#parametersBody tr.sharedRow').textContent`), /Shared.*3 uses/,
@@ -9664,8 +9667,8 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(opened, `${termRow}.querySelector('[data-field="value"]').value`), '7', 'The source-term row must show the shared value.');
         await evaluate(opened, `(() => { const select = ${termRow}.querySelector('[data-shared-select]'); select.value = ''; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         await waitFor(opened, `${termRow}.querySelector('[data-shared-select]').value === ''`, 'Unlinking the source-term parameter did not take effect.');
-        assert.match(await evaluate(opened, `document.querySelector('#parametersSummary').textContent`), /· 1 shared/);
-        assert.match(await evaluate(opened, `document.querySelector('#parametersBody tr.sharedRow').textContent`), /2 uses/, 'Unlinking must drop the source term from the shared parameter\'s uses.');
+        assert.ok((await evaluate(opened, `document.querySelector('#parametersSummary').textContent`)).endsWith(sharedSummaryEnd(1)));
+        assert.ok((await evaluate(opened, `document.querySelector('#parametersBody tr.sharedRow').textContent`)).includes(tr('results.parameters.uses', { count: 2 })), 'Unlinking must drop the source term from the shared parameter\'s uses.');
         await closeWhenValidated(opened);
     }, { skip: !driver.capabilities.multiWindow && 'opens its own project window through an OS-style file open; no web-edition equivalent' });
 
@@ -9703,12 +9706,12 @@ export async function runInteractionTests(driver) {
 
         await send(',');
         assert.equal(await evaluate(window, `${field}.value`), '1.5', 'A second separator must not go in.');
-        assert.match(await said(), /already has a decimal point/);
+        assert.equal(await said(), tr('numberField.secondSeparator'));
 
         await clear();
         await send('1.000,5', 'insertFromPaste');
         assert.equal(await evaluate(window, `${field}.value`), '', 'A grouped number must not be pasted in.');
-        assert.match(await said(), /This is not a number/);
+        assert.equal(await said(), tr('numberField.notANumber'));
         await send('2,25', 'insertFromPaste');
         assert.equal(await evaluate(window, `${field}.value`), '2.25', 'A pasted comma must go in as a decimal point.');
 
@@ -9717,7 +9720,7 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(window, `${field}.validity.badInput`), true, 'A lone minus is something the field cannot read.');
         await commit();
         assert.equal(await sharedValue(), 1.5, 'A change the field cannot read must leave the parameter as it was, not 0.');
-        assert.match(await said(), /This is not a number/);
+        assert.equal(await said(), tr('numberField.notANumber'));
 
         await evaluate(window, `if (!document.querySelector('#parametersPanel').hidden) document.querySelector('#parametersButton').click()`);
         await leaveCleanProject();
@@ -9730,12 +9733,12 @@ export async function runInteractionTests(driver) {
         await waitFor(bundleWindow, `document.querySelector('.documentTitle')`, 'Bundle test window did not finish loading.');
         await evaluate(bundleWindow, `document.querySelector('#componentLibraryButton').click()`);
         await waitFor(bundleWindow, `document.querySelectorAll('.componentLibraryItem').length > 0`, 'Component library did not load any templates.');
-        assert.match(await evaluate(bundleWindow, `document.querySelector('[data-template-id="batteryMotorDrive"] small').textContent`), /Bundle · 3 relationships/);
+        assert.ok((await evaluate(bundleWindow, `document.querySelector('[data-template-id="batteryMotorDrive"] small').textContent`)).startsWith(tr('library.kind.bundle', { relationships: tr('counts.relationship', { count: 3 }) })));
         const edgeCount = `Number(document.querySelectorAll('.modelStatus span')[1].dataset.count)`;
 
         // Too few nodes selected: the bundle explains what it needs and changes nothing.
         await evaluate(bundleWindow, `document.querySelector('[data-template-id="batteryMotorDrive"]').click()`);
-        assert.match(await evaluate(bundleWindow, `document.querySelector('#componentLibraryHint').textContent`), /Select 3 nodes first \(Battery, Motor, Thermal mass\)/);
+        assert.match(await evaluate(bundleWindow, `document.querySelector('#componentLibraryHint').textContent`), trPattern('library.bundle.selectFirst', { count: 3, labels: 'Battery, Motor, Thermal mass', name: ANY }, { within: true }));
         assert.equal(await evaluate(bundleWindow, edgeCount), 0);
 
         // Place the three nodes, deliberately in an order that does not match the bundle's endpoints:
@@ -9763,10 +9766,10 @@ export async function runInteractionTests(driver) {
 
         await evaluate(bundleWindow, `document.querySelector('#parametersButton').click()`);
         await waitFor(bundleWindow, `!document.querySelector('#parametersPanel').hidden`, 'The parameters panel did not open.');
-        assert.match(await evaluate(bundleWindow, `document.querySelector('#parametersSummary').textContent`), /· 1 shared/);
+        assert.ok((await evaluate(bundleWindow, `document.querySelector('#parametersSummary').textContent`)).endsWith(sharedSummaryEnd(1)));
         const sharedRow = await evaluate(bundleWindow, `document.querySelector('#parametersBody tr.sharedRow').textContent`);
         assert.match(sharedRow, /Winding resistance/);
-        assert.match(sharedRow, /2 uses/, 'The armature and heating edges must both link the one winding resistance.');
+        assert.ok(sharedRow.includes(tr('results.parameters.uses', { count: 2 })), 'The armature and heating edges must both link the one winding resistance.');
 
         // One undo removes every edge and the shared parameter with them; redo restores both.
         await evaluate(bundleWindow, `document.querySelector('#undoButton').click()`);
@@ -9774,14 +9777,14 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(bundleWindow, `document.querySelectorAll('#parametersBody tr.sharedRow').length`), 0);
         await evaluate(bundleWindow, `document.querySelector('#redoButton').click()`);
         assert.equal(await evaluate(bundleWindow, edgeCount), 3);
-        assert.match(await evaluate(bundleWindow, `document.querySelector('#parametersBody tr.sharedRow').textContent`), /2 uses/);
+        assert.ok((await evaluate(bundleWindow, `document.querySelector('#parametersBody tr.sharedRow').textContent`)).includes(tr('results.parameters.uses', { count: 2 })));
 
         // Applying it again on nodes that cannot fit reports which endpoint has no match.
         await evaluate(bundleWindow, `document.querySelector('[data-template-id="thermalMass"]').click()`);
         await waitFor(bundleWindow, `document.querySelectorAll('.objectLabel').length >= 4`, 'The extra node was not placed.');
         await evaluate(bundleWindow, `document.querySelector('[data-action="select-all"]').click()`);
         await evaluate(bundleWindow, `document.querySelector('[data-template-id="batteryMotorDrive"]').click()`);
-        assert.match(await evaluate(bundleWindow, `document.querySelector('#componentLibraryHint').textContent`), /Select 3 nodes first/);
+        assert.match(await evaluate(bundleWindow, `document.querySelector('#componentLibraryHint').textContent`), trPattern('library.bundle.selectFirst', { count: 3, labels: ANY, name: ANY }, { within: true }));
         await closeWhenValidated(bundleWindow);
     }, { skip: !driver.capabilities.multiWindow && 'opens its own isolated window; no web-edition equivalent' });
 
@@ -9986,7 +9989,7 @@ export async function runInteractionTests(driver) {
             // Extended: the run goes on from where it ended, in the same result, not a new one.
             await evaluate(opened, `document.querySelector('#continueRun').click()`);
             await waitFor(opened, `document.querySelector('#runLaunchDialog').open`, 'Extend simulation did not open the Run dialog.');
-            assert.match(await evaluate(opened, `document.querySelector('#runLaunchDescription').textContent`), /^Continue from 2/);
+            assert.match(await evaluate(opened, `document.querySelector('#runLaunchDescription').textContent`), trPattern('run.continueDescription', { time: `2${ANY}` }));
             await evaluate(opened, `(() => { document.querySelector('#runTargetTime').value = '4'; document.querySelector('#startRun').click(); })()`);
             await waitFor(opened, `!document.querySelector('#continueRun').hidden && Number(document.querySelector('#resultTimeline').max) === 4`, 'The extended run did not reach 4 s.', 30000);
             assert.equal(await evaluate(opened, `document.querySelector('#branchesButtonCount').textContent`), '', 'Extending is not a fork.');
@@ -10002,17 +10005,18 @@ export async function runInteractionTests(driver) {
             // Forked at 1 s: a second branch, made the active one, running from there.
             await evaluate(opened, `(() => { const timeline = document.querySelector('#resultTimeline'); timeline.value = '1'; timeline.dispatchEvent(new Event('input', { bubbles: true })); })()`);
             await evaluate(opened, `document.querySelector('#branchesButton').click()`);
-            await waitFor(opened, `!document.querySelector('#branchesPanel').hidden && /^Fork at 1/.test(document.querySelector('#forkHereLabel').textContent)`, 'The branches panel did not offer a fork at 1 s.');
+            await waitFor(opened, `!document.querySelector('#branchesPanel').hidden && ${trPatternIn('results.branches.forkAt', { time: `1${ANY}` })}.test(document.querySelector('#forkHereLabel').textContent)`, 'The branches panel did not offer a fork at 1 s.');
             await evaluate(opened, `document.querySelector('#forkHereButton').click()`);
             await waitFor(opened, `document.querySelector('#runLaunchDialog').open || !document.querySelector('#forkParameterPanel').hidden`, 'Fork here did not ask how to run the fork.');
             if (await evaluate(opened, `!document.querySelector('#forkParameterPanel').hidden`)) {
                 await evaluate(opened, `document.querySelector('#confirmForkParameters').click()`);
                 await waitFor(opened, `document.querySelector('#runLaunchDialog').open`, 'The fork\'s Run dialog did not open.');
             }
-            assert.match(await evaluate(opened, `document.querySelector('#runLaunchDescription').textContent`), /^Fork from 1/);
+            const forkText = await evaluate(opened, `document.querySelector('#runLaunchDescription').textContent`);
+            assert.ok(['run.forkDescription', 'run.forkChangedDescription'].some((key) => trPattern(key, { time: `1${ANY}` }).test(forkText)), forkText);
             await evaluate(opened, `(() => { document.querySelector('#runTargetTime').value = '3'; document.querySelector('#startRun').click(); })()`);
             await waitFor(opened, `document.querySelector('#branchesButtonCount').textContent === '2' && !document.querySelector('#continueRun').hidden && Number(document.querySelector('#resultTimeline').max) === 3`, 'The fork did not run to 3 s.', 30000);
-            assert.match(await evaluate(opened, `document.querySelector('#branchesButtonLabel').textContent`), /^Fork · 1/);
+            assert.match(await evaluate(opened, `document.querySelector('#branchesButtonLabel').textContent`), new RegExp(`^${trPattern('results.branches.forkShort', { time: `1${ANY}` }, { within: true }).source}`));
 
             // Compared: with a node selected, checking the baseline adds its series beside the fork's.
             await evaluate(opened, `document.querySelector('.objectLabel').click()`);
@@ -10027,7 +10031,7 @@ export async function runInteractionTests(driver) {
             // Switched back to the baseline: its own, longer result.
             await evaluate(opened, `document.querySelector('#branchTree .branchTreeButton:not(.active)').click()`);
             await waitFor(opened, `Number(document.querySelector('#resultTimeline').max) === 4`, 'Switching to the baseline did not show its result.');
-            assert.equal(await evaluate(opened, `document.querySelector('#branchesButtonLabel').textContent`), 'Baseline');
+            assert.equal(await evaluate(opened, `document.querySelector('#branchesButtonLabel').textContent`), tr('results.branches.baseline'));
 
             // Saved with its results: asked what to keep, model and results chosen.
             await evaluate(opened, `document.querySelector('#saveButton').click()`);
@@ -10053,14 +10057,14 @@ export async function runInteractionTests(driver) {
 
             // Opened again: the results are there, both branches with them, the baseline active and the fork where it was made.
             opened = await openProject();
-            await waitFor(opened, `document.querySelector('.resultMode b').textContent === 'Results' && document.querySelector('#branchesButtonCount').textContent === '2'`, 'The saved results and branches did not come back.', 15000);
+            await waitFor(opened, `document.querySelector('.resultMode b').textContent === ${trIn('results.results')} && document.querySelector('#branchesButtonCount').textContent === '2'`, 'The saved results and branches did not come back.', 15000);
             assert.equal(await timelineEnd(opened), 4, 'The baseline opens active, with its whole result.');
-            assert.equal(await shownTimeAt(opened, 0.5), '0.5 s', 'The saved result keeps the run from its start, not only from where it was extended.');
+            assert.equal(await shownTimeAt(opened, 0.5), `${trNumber(0.5)} s`, 'The saved result keeps the run from its start, not only from where it was extended.');
             await evaluate(opened, `document.querySelector('#branchesButton').click()`);
             await waitFor(opened, `document.querySelectorAll('#branchTree .branchTreeItem').length === 2`, 'The reopened branch tree did not list both branches.');
             await evaluate(opened, `document.querySelector('#branchTree .branchTreeButton:not(.active)').click()`);
             await waitFor(opened, `Number(document.querySelector('#resultTimeline').max) === 3`, 'The reopened fork did not show its own result.');
-            assert.match(await evaluate(opened, `document.querySelector('#branchesButtonLabel').textContent`), /^Fork · 1/);
+            assert.match(await evaluate(opened, `document.querySelector('#branchesButtonLabel').textContent`), new RegExp(`^${trPattern('results.branches.forkShort', { time: `1${ANY}` }, { within: true }).source}`));
         } finally {
             if (opened && !await opened.isDestroyed()) {
                 await closeResultsIn(opened).catch(() => {});
@@ -10109,7 +10113,7 @@ export async function runInteractionTests(driver) {
         // The project-scoped cover target is shared by both nodes; each node gets its own drain time.
         const rows = await evaluate(stockWindow, sharedRows);
         assert.equal(rows.length, 3, `Expected one shared cover target and two drain times, got: ${rows.join(' | ')}`);
-        assert.match(rows.find((row) => row.includes('Cover target')), /2 uses/);
+        assert.ok(rows.find((row) => row.includes('Cover target')).includes(tr('results.parameters.uses', { count: 2 })));
         assert.equal(rows.filter((row) => row.includes('Drain time') && /1 use/.test(row)).length, 2);
 
         await settle(stockWindow, 'validation');
@@ -10647,7 +10651,7 @@ export async function runInteractionTests(driver) {
             await waitFor(tried, `window.__debugProject?.serialize().nodes[0]?.implementation?.kind === 'fmi'`, 'The FMU was not placed in the new window.', 30000);
             // The FMU's box: its inputs on the left, keeping the FMU's own start, its output on the right.
             await waitFor(tried, `Boolean(${boxTerminal('input', 'setpoint')}) && Boolean(${boxTerminal('input', 'measurement')}) && Boolean(${boxTerminal('output', 'command')})`, 'The FMU node has no terminals.', 15000);
-            assert.match(await evaluate(tried, `${boxTerminal('input', 'setpoint')}.textContent`), /the FMU's own start · 20 degC/);
+            assert.match(await evaluate(tried, `${boxTerminal('input', 'setpoint')}.textContent`), trPattern('boxPorts.fmuStartAt', { start: '20 degC' }, { within: true }));
             // A node of ours holding 20 °C, as a Rate nothing changes, beside the FMU; its value read by the setpoint, dragged.
             await evaluate(tried, `document.querySelector('#addButton').click()`);
             await waitFor(tried, `!document.querySelector('#addPalette').classList.contains('hidden')`, 'The Add menu did not open.');
@@ -10663,19 +10667,19 @@ export async function runInteractionTests(driver) {
             await evaluate(tried, `(() => { window.__debugTransform.simulateDragTo(-9, -0.7, 0); document.querySelector('[data-tool="select"]').click(); })()`);
             await evaluate(tried, `(() => { document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden')); const button = document.querySelector('[data-detail="nodes"]'); for (let guard = 0; guard < 3 && button.dataset.mode !== 'expanded'; guard += 1) button.click(); document.querySelector('[data-nav-action="fit"]').click(); })()`);
             await waitForCanvasAtRest(tried);
-            await dragBetween(tried, await centreOf(tried, boxTerminal('input', 'setpoint')), await centreOf(tried, stateRow('New node', 0)));
+            await dragBetween(tried, await centreOf(tried, boxTerminal('input', 'setpoint')), await centreOf(tried, stateRow(tr('cards.node.defaultName'), 0)));
             await waitFor(tried, `window.__debugProject.serialize().nodes[0].implementation.bindings.some((binding) => binding.key === 'setpoint' && binding.kind === 'state' && binding.nodeId === window.__debugProject.serialize().nodes[1].id)`,
                 `The setpoint was not connected. ${await evaluate(tried, `document.querySelector('#statusText').textContent`)}`);
-            await waitFor(tried, `/reads New node\\.x/.test(${boxTerminal('input', 'setpoint')}?.title ?? '') || /reads New node\\.x/.test(${boxTerminal('input', 'setpoint')}?.textContent ?? '')`, 'The terminal does not say what it reads.');
-            assert.match(await evaluate(tried, `${boxTerminal('input', 'setpoint')}.title`), /at the start of each step: one step late/);
+            await waitFor(tried, `[${boxTerminal('input', 'setpoint')}?.title ?? '', ${boxTerminal('input', 'setpoint')}?.textContent ?? ''].some((text) => text.includes(${trIn('cards.node.defaultName')} + '.x'))`, 'The terminal does not say what it reads.');
+            assert.match(await evaluate(tried, `${boxTerminal('input', 'setpoint')}.title`), trPattern('boxPorts.readsTooltip', { input: ANY, source: ANY }, { within: true }));
             // Run as the FMU suggests: the same numbers as the original, its setpoint read from a Rate state holding 20 °C.
             await openRunDialog(tried);
             await waitFor(tried, `!document.querySelector('#runFmuSuggestion').hidden`, 'The FMU\'s run was not suggested.', 10000);
             await evaluate(tried, `document.querySelector('#runFmuSuggestionUse').click()`);
             await evaluate(tried, `document.querySelector('#startRun').click()`);
-            await waitFor(tried, `document.querySelector('#statusText').textContent === 'Simulation complete'`, 'The FMU did not run.', 180000);
+            await waitFor(tried, `document.querySelector('#statusText').textContent === ${trIn('run.complete')}`, 'The FMU did not run.', 180000);
             await waitFor(tried, `!document.querySelector('#compareOriginalPanel').hidden`, 'The run was not compared with the original.', 10000);
-            assert.match(await evaluate(tried, `document.querySelector('#compareOriginalTitle').textContent`), /^Identical to Ported controller's run: largest difference 0/);
+            assert.match(await evaluate(tried, `document.querySelector('#compareOriginalTitle').textContent`), trPattern('fmuComparison.identical', { model: 'Ported controller', count: ANY }));
         } finally {
             if (tried && !await tried.isDestroyed()) {
                 await evaluate(tried, `window.__debugProject.load({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, nodes: [], edges: [], subsystems: [], edgeGroups: [] }, 'empty.kjt')`).catch(() => {});
@@ -10780,7 +10784,7 @@ export async function runInteractionTests(driver) {
                 // Run: compared with the instance's kept run, identical; the valve it drives follows bit for bit.
                 const fmuRun = await runTwoSeconds(`The FMI ${version} FMU`);
                 await waitFor(window, `!document.querySelector('#compareOriginalPanel').hidden`, 'The run was not compared with the instance\'s.', 10000);
-                assert.match(await evaluate(window, `document.querySelector('#compareOriginalTitle').textContent`), /^Identical to Ported controller's run: largest difference 0 over 21 values/);
+                assert.equal(await evaluate(window, `document.querySelector('#compareOriginalTitle').textContent`), tr('fmuComparison.identical', { model: 'Ported controller', count: 21 }));
                 assert.deepEqual(fmuRun.map((sample) => sample.time), instanceRun.map((sample) => sample.time));
                 const same = (a, b) => a.length === b.length && a.every((value, index) => Object.is(value, b[index]));
                 assert.ok(same(series(fmuRun, fmuCommandStateId), series(instanceRun, commandStateId)), `FMI ${version}: the command differs.`);
@@ -10904,11 +10908,11 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `!document.querySelector('#subsystemBreadcrumb').hidden`, 'Plant was not entered.');
         await waitFor(window, `document.querySelectorAll('.subsystemTerminal').length === 5`, 'Plant did not show a terminal for each crossing.');
         assert.deepEqual(await terminals(), [
-            [11, '→ In Heater temperature · Model'],
-            [12, 'Out → Sensor reading · Model / Controls'],
-            [13, '→ In Sensor reading · Model / Controls'],
-            [15, 'Out → Ambient temperature · Model · group Losses'],
-            [16, '→ In Ambient temperature · Model · group Losses']
+            [11, `${tr('ports.badge.in')} Heater temperature · ${tr('cards.subsystem.modelRoot')}`],
+            [12, `${tr('ports.badge.out')} Sensor reading · ${tr('cards.subsystem.modelRoot')} / Controls`],
+            [13, `${tr('ports.badge.in')} Sensor reading · ${tr('cards.subsystem.modelRoot')} / Controls`],
+            [15, `${tr('ports.badge.out')} Ambient temperature · ${tr('cards.subsystem.modelRoot')} · ${tr('canvas.terminal.group', { name: 'Losses' })}`],
+            [16, `${tr('ports.badge.in')} Ambient temperature · ${tr('cards.subsystem.modelRoot')} · ${tr('canvas.terminal.group', { name: 'Losses' })}`]
         ]);
         assert.equal(await evaluate(window, `document.querySelector('.subsystemTerminal[data-terminal-edge="11"]').classList.contains('left') && document.querySelector('.subsystemTerminal[data-terminal-edge="12"]').classList.contains('right')`), true, 'Incoming terminals stand on the left and outgoing ones on the right.');
         for (const title of ['Heating', 'Sense level', 'Drive', 'Fill', 'Loss out', 'Loss in']) {
@@ -10930,7 +10934,7 @@ export async function runInteractionTests(driver) {
         // Nested: inside Pump, the relationship from Sensor (in the sibling Controls) and the one to Tank (in the parent) are terminals.
         await clickElement(window, open('Pump'));
         await waitFor(window, `document.querySelector('#subsystemBreadcrumb').textContent.includes('Pump') && document.querySelectorAll('.subsystemTerminal').length === 2`, 'Pump did not show its two crossings.');
-        assert.deepEqual(await terminals(), [[13, '→ In Sensor reading · Model / Controls'], [14, 'Out → Tank level · Model / Plant']]);
+        assert.deepEqual(await terminals(), [[13, `${tr('ports.badge.in')} Sensor reading · ${tr('cards.subsystem.modelRoot')} / Controls`], [14, `${tr('ports.badge.out')} Tank level · ${tr('cards.subsystem.modelRoot')} / Plant`]]);
 
         // The ↗ beside a terminal goes to the view showing the outside node, and selects it.
         await clickElement(window, terminal(14, 'subsystemTerminalJump'));
@@ -10998,7 +11002,7 @@ export async function runInteractionTests(driver) {
         // Moved in from the node menu: Heating no longer crosses, so the count follows; undo.
         await rightClickElement(window, label('Heater'));
         await waitFor(window, `Boolean(document.querySelector('#nodeContextMoveTargets [data-move-target="20"]'))`, 'The node menu offered no move into Tank farm.');
-        assert.equal(await evaluate(window, `document.querySelector('#nodeContextMoveTargets [data-move-target="20"] strong').textContent`), 'Move into “Tank farm”');
+        assert.equal(await evaluate(window, `document.querySelector('#nodeContextMoveTargets [data-move-target="20"] strong').textContent`), tr('canvas.nodeMenu.moveInto', { name: 'Tank farm' }));
         assert.equal(await evaluate(window, `Boolean(document.querySelector('#nodeContextMoveTargets [data-move-target="model"]'))`), false, 'At the top level there is no parent to move to.');
         await evaluate(window, `document.querySelector('#nodeContextMoveTargets [data-move-target="20"]').click()`);
         await waitFor(window, `${proxy('Tank farm')}.querySelector('small').textContent === ${trIn('canvas.subsystem.boundaryPorts', { count: 4 })}`, 'Moving Heater in did not change the count.');
@@ -11010,7 +11014,7 @@ export async function runInteractionTests(driver) {
         // The node editor's Subsystem field lists every place by path, nested ones too, and moves the node there.
         await evaluate(window, `${label('Ambient')}.click()`);
         await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden') && document.querySelector('#nodeEditorTitle').textContent === 'Ambient'`, 'Ambient\'s editor did not open.');
-        assert.deepEqual(await evaluate(window, `[...document.querySelector('#editNodeSubsystem').options].map((option) => option.textContent)`), ['Model', 'Model / Controls', 'Model / Tank farm', 'Model / Tank farm / Pump']);
+        assert.deepEqual(await evaluate(window, `[...document.querySelector('#editNodeSubsystem').options].map((option) => option.textContent)`), ['', ' / Controls', ' / Tank farm', ' / Tank farm / Pump'].map((path) => `${tr('cards.subsystem.modelRoot')}${path}`));
         assert.equal(await evaluate(window, `document.querySelector('#editNodeSubsystem').value`), '');
         await evaluate(window, `(() => { const select = document.querySelector('#editNodeSubsystem'); select.value = '21'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         await waitFor(window, `document.querySelector('#statusText').textContent === ${trIn('cards.subsystem.movedTo', { what: 'Ambient', place: `${tr('cards.subsystem.modelRoot')} / Tank farm / Pump` })}`, 'The editor did not move Ambient into Pump.');
@@ -11056,7 +11060,7 @@ export async function runInteractionTests(driver) {
             await waitFor(window, `!document.querySelector('#subsystemEditor').classList.contains('hidden')`, 'Plant\'s card did not open.');
             await evaluate(window, `document.querySelector('#subsystemEditorDelete').click()`);
             await waitFor(window, `!${proxy('Plant')}`, 'Plant was not deleted.');
-            assert.deepEqual(await evaluate(window, `window.__confirmed`), ['Delete “Plant”? This also deletes 2 nodes, 1 nested subsystem, 1 relationship inside it, 5 relationships connecting it to the rest of the model. Undo brings them back.']);
+            assert.deepEqual(await evaluate(window, `window.__confirmed`), [tr('cards.subsystem.confirmDelete', { subsystem: 'Plant', parts: [tr('counts.node', { count: 2 }), tr('counts.nestedSubsystem', { count: 1 }), tr('cards.subsystem.relationshipsInside', { count: 1 }), tr('cards.subsystem.relationshipsConnecting', { count: 5 })].join(tr('common.listSeparator')) })]);
             const after = await saved();
             assert.deepEqual([after.subsystems.map((subsystem) => subsystem.name), after.nodes.map((item) => item.name).sort(), after.edges.length], [['Controls'], ['Ambient', 'Heater', 'Sensor'], 0]);
             await undo();
@@ -11069,7 +11073,7 @@ export async function runInteractionTests(driver) {
             await waitFor(window, `${proxy('Controls')}.classList.contains('selected')`, 'Controls was not selected.');
             await key({ key: 'Delete' });
             await waitFor(window, `window.__confirmed.length === 2`, 'Delete did not ask about the selected subsystem.');
-            assert.match(await evaluate(window, `window.__confirmed[1]`), /^Delete “Controls”\? This also deletes 1 node, 2 relationships connecting it/);
+            assert.equal(await evaluate(window, `window.__confirmed[1]`), tr('cards.subsystem.confirmDelete', { subsystem: 'Controls', parts: [tr('counts.node', { count: 1 }), tr('cards.subsystem.relationshipsConnecting', { count: 2 })].join(tr('common.listSeparator')) }));
             assert.deepEqual(await names(), ['Controls', 'Plant', 'Pump']);
         } finally {
             await evaluate(window, `(() => { window.confirm = window.__realConfirm; })()`);
@@ -11227,7 +11231,7 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `Boolean(document.querySelector('.subsystemTerminal[data-terminal-edge="11"] .subsystemTerminalEdge'))`, 'The terminal\'s label was not drawn.');
         await evaluate(window, `document.querySelector('.subsystemTerminal[data-terminal-edge="11"] .subsystemTerminalEdge').click()`);
         await waitFor(window, `document.querySelector('#editEdgeName').value === 'Heating'`, 'The terminal did not open its relationship.');
-        assert.deepEqual(await evaluate(window, `[document.querySelector('#editEdgeSource').value, document.querySelector('#editEdgeSource').selectedOptions[0].textContent, document.querySelector('#editEdgeTarget').value]`), ['5', 'Heater · Model', '1']);
+        assert.deepEqual(await evaluate(window, `[document.querySelector('#editEdgeSource').value, document.querySelector('#editEdgeSource').selectedOptions[0].textContent, document.querySelector('#editEdgeTarget').value]`), ['5', `Heater · ${tr('cards.subsystem.modelRoot')}`, '1']);
 
         // Pointed from inside at a node outside, a relationship crosses the boundary and gets a terminal; undo takes it back.
         // Fill runs from Pump motor, in the nested Pump, to Tank: inside Plant, it has no terminal there.
@@ -11301,7 +11305,7 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `document.querySelector('#componentPlaceDialog').open`, 'The review card did not open.');
         assert.equal(await evaluate(window, `document.querySelector('#componentPlaceName').textContent`), 'Plant');
         assert.equal(await evaluate(window, `document.querySelectorAll('#componentPlacePorts li').length`), 2, 'The review card lists the ports.');
-        assert.match(await evaluate(window, `document.querySelector('#componentPlaceSource').textContent`), /^From Plant\.kjt/);
+        assert.ok((await evaluate(window, `document.querySelector('#componentPlaceSource').textContent`)).startsWith(tr('dialogs.componentPlace.fromFile', { file: 'Plant.kjt' })));
         await evaluate(window, `(() => { document.querySelector('#componentPlaceCopy').checked = true; document.querySelector('#componentPlaceConfirm').click(); })()`);
         // Placed beside the Plant already there, it is numbered (as the same FMU added twice is): "Plant 2".
         const plants = (expression) => `${expression}.subsystems.filter((item) => /^Plant( \\d+)?$/.test(item.name))`;
@@ -11478,7 +11482,7 @@ export async function runInteractionTests(driver) {
             await evaluate(window, `document.querySelector('#componentLibraryButton').click()`);
             await waitFor(window, `Boolean(document.querySelector('[data-template-id=${JSON.stringify(entry.id)}]'))`, 'The component is not in the library panel.');
             await evaluate(window, `document.querySelector('[data-template-id=${JSON.stringify(entry.id)}]').click()`);
-            await waitFor(window, `document.querySelector('#componentPlaceDialog').open && document.querySelector('#componentPlaceSource').textContent.startsWith('From my library')`, 'Placing from the library did not review it first.');
+            await waitFor(window, `document.querySelector('#componentPlaceDialog').open && document.querySelector('#componentPlaceSource').textContent.startsWith(${trIn('dialogs.componentPlace.fromLibrary')})`, 'Placing from the library did not review it first.');
             await evaluate(window, `(() => { document.querySelector('#componentPlaceCopy').checked = false; document.querySelector('#componentPlaceConfirm').click(); })()`);
             await waitFor(window, `window.__debugProject.serialize().subsystemDefinitions.some((definition) => definition.link?.kind === 'library')`, 'The component was not placed linked to the library.');
             await focus();
@@ -11580,15 +11584,15 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('#copySelection').click()`);
         await waitFor(window, `!document.querySelector('#pasteSelection').disabled`, 'Paste was not offered.');
         await evaluate(window, `document.querySelector('#pasteSelection').click()`);
-        await waitFor(window, `Boolean(${proxy('Plant copy')})`, 'The copy was not pasted.');
+        await waitFor(window, `Boolean(${proxy(tr('canvas.paste.copyName', { name: 'Plant' }))})`, 'The copy was not pasted.');
         const after = await saved();
-        const copy = after.subsystems.find((item) => item.name === 'Plant copy');
+        const copy = after.subsystems.find((item) => item.name === tr('canvas.paste.copyName', { name: 'Plant' }));
         const pump = after.subsystems.find((item) => item.parentSubsystemId === copy.id && item.name === 'Pump');
         const copiedFill = after.edges.find((item) => item.name === 'Fill' && after.nodes.find((entry) => entry.id === item.source.nodeId)?.subsystemId === pump.id);
         assert.ok(copiedFill && copiedFill.id !== 14, 'The copy has a Fill of its own.');
         assert.deepEqual(pump.terminalPositions, [{ edgeId: copiedFill.id, position: moved }], 'The moved terminal follows the copied Fill.');
         assert.deepEqual(copy.parameterValues?.map((value) => value.value), [5], 'The copy keeps the instance\'s own value.');
-        await clickElement(window, open('Plant copy'));
+        await clickElement(window, open(tr('canvas.paste.copyName', { name: 'Plant' })));
         await waitFor(window, `[...document.querySelectorAll('.subsystemLabel')].some((label) => label.querySelector('strong').textContent === 'Pump' && getComputedStyle(label.parentElement).display !== 'none')`, 'The copy was not entered.');
         await clickElement(window, open('Pump'));
         await waitFor(window, `JSON.stringify(window.__terminalPosition(${copiedFill.id})) === ${JSON.stringify(JSON.stringify(moved))}`, 'Inside the copy, the terminal is not where it was moved.');
@@ -11617,13 +11621,13 @@ export async function runInteractionTests(driver) {
         assert.ok(first.subsystems.find((subsystem) => subsystem.name === 'Plant').definitionId);
         await select('Plant');
         assert.equal(await evaluate(window, `document.querySelector('#subsystemEditorComponent').hidden`), false);
-        assert.match(await evaluate(window, `document.querySelector('#subsystemEditorUsage').textContent`), /^Used once in this model/);
+        assert.ok((await evaluate(window, `document.querySelector('#subsystemEditorUsage').textContent`)).startsWith(tr('cards.subsystem.uses', { count: 1 })));
 
         // Another instance, numbered as a placement from a file is, so the two can be told apart, and placed clear of the first, in view.
         await evaluate(window, `document.querySelector('#subsystemPlaceAnother').click()`);
         await waitFor(window, `Boolean(${proxy('Plant 2')}) && getComputedStyle(${proxy('Plant 2')}.closest('.subsystem-label')).display !== 'none'`, 'No second instance named Plant 2 appeared.');
         assert.equal(await evaluate(window, `document.querySelector('#subsystemEditorHeading').textContent`), 'Plant 2', 'The new instance\'s card is open.');
-        assert.match(await evaluate(window, `document.querySelector('#subsystemEditorUsage').textContent`), /^Used 2 times/);
+        assert.ok((await evaluate(window, `document.querySelector('#subsystemEditorUsage').textContent`)).startsWith(tr('cards.subsystem.uses', { count: 2 })));
         // Brought into view by fitting it, which moves the camera over a moment.
         await waitForCanvasAtRest(window);
         const boxRect = (name) => `(() => {
@@ -11655,9 +11659,9 @@ export async function runInteractionTests(driver) {
         await select('Plant');
         await waitFor(window, `document.querySelectorAll('#subsystemEditorPortList .subsystemRow').length > 0`, 'The card lists no ports.');
         const portStates = await evaluate(window, `[...document.querySelectorAll('#subsystemEditorPortList .subsystemRow')].map((row) => row.querySelector('small').textContent)`);
-        assert.ok(portStates.every((text) => text.includes('connected')), 'Ports found from what is connected are listed.');
+        assert.ok(portStates.every((text) => ['cards.subsystem.port.connected', 'cards.subsystem.port.notConnected', 'cards.subsystem.port.found'].some((key) => text.includes(tr(key)))), 'Ports found from what is connected are listed.');
         await typeIn(`document.querySelector('#subsystemEditorPortList .subsystemRow [data-port-name]')`, 'Inlet');
-        await waitFor(window, `${proxy('Plant')}.querySelector('small').textContent.includes('ports: Inlet')`, 'The named port is not on the box.');
+        await waitFor(window, `${trPatternIn('canvas.subsystem.boundaryAndPorts', { boundary: ANY, ports: `Inlet${ANY}` }, { within: true })}.test(${proxy('Plant')}.querySelector('small').textContent)`, 'The named port is not on the box.');
         assert.equal((await saved()).subsystemDefinitions.find((definition) => definition.document.component.ports?.some((port) => port.name === 'Inlet')) !== undefined, true);
 
         // An exposed parameter takes a value per instance.
@@ -11678,7 +11682,7 @@ export async function runInteractionTests(driver) {
         // Made separate, an instance no longer shares the component.
         await select('Plant 2');
         await evaluate(window, `document.querySelector('#subsystemMakeSeparate').click()`);
-        await waitFor(window, `document.querySelector('#subsystemEditorUsage').textContent.startsWith('Used once')`, 'Plant 2 was not made separate.');
+        await waitFor(window, `document.querySelector('#subsystemEditorUsage').textContent.startsWith(${trIn('cards.subsystem.uses', { count: 1 })})`, 'Plant 2 was not made separate.');
         assert.equal(new Set((await saved()).subsystems.filter((item) => item.name.startsWith('Plant')).map((item) => item.definitionId)).size, 2);
 
         // Copied and pasted, a subsystem is a copy of its own.
@@ -11686,15 +11690,15 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('#copySelection').click()`);
         await waitFor(window, `!document.querySelector('#pasteSelection').disabled`, 'Paste was not offered.');
         await evaluate(window, `document.querySelector('#pasteSelection').click()`);
-        await waitFor(window, `Boolean(${proxy('Plant copy')})`, 'The copy was not pasted.');
+        await waitFor(window, `Boolean(${proxy(tr('canvas.paste.copyName', { name: 'Plant' }))})`, 'The copy was not pasted.');
         const afterPaste = await saved();
-        const copy = afterPaste.subsystems.find((item) => item.name === 'Plant copy');
+        const copy = afterPaste.subsystems.find((item) => item.name === tr('canvas.paste.copyName', { name: 'Plant' }));
         assert.ok(copy.definitionId && afterPaste.subsystems.filter((item) => item.definitionId === copy.definitionId).length === 1, 'The copy has a component of its own.');
         assert.equal(afterPaste.nodes.filter((item) => item.subsystemId === copy.id).length, 1, 'The copy holds Tank (Pump motor is in its nested Pump).');
 
         // Saved and opened, the components are kept.
         await evaluate(window, `window.__debugProject.load(${JSON.stringify('__SAVED__')}, 'Hierarchy.kjt')`.replace(JSON.stringify('__SAVED__'), JSON.stringify(afterPaste)));
-        await waitFor(window, `Boolean(${proxy('Plant copy')})`, 'The saved project did not open.');
+        await waitFor(window, `Boolean(${proxy(tr('canvas.paste.copyName', { name: 'Plant' }))})`, 'The saved project did not open.');
         const reopened = await saved();
         assert.deepEqual(reopened.subsystemDefinitions.map((definition) => definition.id).sort(), afterPaste.subsystemDefinitions.map((definition) => definition.id).sort());
         assert.deepEqual(reopened.nodes.map((item) => item.id).sort(), afterPaste.nodes.map((item) => item.id).sort(), 'Opening keeps every id.');
@@ -11743,8 +11747,8 @@ export async function runInteractionTests(driver) {
             options: [...select.options].filter((option) => !option.hidden).map((option) => option.textContent), setBy: document.querySelector('#editNodeUpdatesSetBy').hidden ? '' : document.querySelector('#editNodeUpdatesSetBy').textContent,
             hint: document.querySelector('#editNodeUpdatesHint').textContent }; })()`);
         let shown = await setting();
-        assert.deepEqual([shown.value, shown.disabled, shown.options, shown.setBy], ['asSubsystem', false, ['As Loop says (settle within the step)', 'Once per step', 'Settle within the step'], 'set by subsystem Loop ›']);
-        assert.match(shown.hint, /Choose Once per step/);
+        assert.deepEqual([shown.value, shown.disabled, shown.options, shown.setBy], ['asSubsystem', false, [tr('cards.node.updates.asNamed', { subsystem: 'Loop', says: 'settle' }), tr('cards.node.oncePerStep'), tr('cards.node.settleWithinTheStep')], `${tr('cards.node.updates.setBySubsystem')} Loop ›`]);
+        assert.ok(shown.hint.includes(tr('cards.node.updates.hintSetBy', { subsystem: 'Loop' })), shown.hint);
 
         // Once per step: written on Tank, which no longer follows Loop; undo takes it back.
         await choose('#editNodeUpdates', 'oncePerStep');
@@ -11752,7 +11756,7 @@ export async function runInteractionTests(driver) {
         assert.equal((await saved()).nodes.find((node) => node.id === 2).updates, 'oncePerStep', 'Once per step inside a settling subsystem is written.');
         shown = await setting();
         assert.equal(shown.setBy, '', 'Saying it itself, Tank is not set by Loop.');
-        assert.match(shown.hint, /though Loop, which it is in, says settle within the step/);
+        assert.ok(shown.hint.includes(tr('cards.node.updates.hintOptedOut', { subsystem: 'Loop', says: 'settle' })), shown.hint);
         await undo();
         await waitFor(window, `window.__debugProject.serialize().nodes.find((node) => node.id === 2).updates === undefined`, 'Undo did not take Tank\'s Once per step back.');
         await openTank();
@@ -11770,12 +11774,12 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `document.querySelector('#subsystemBreadcrumb').hidden && Boolean(${proxy('Loop')})`, 'Leaving Loop did not show its box.');
         await clickElement(window, `${proxy('Loop')}.querySelector('strong')`);
         await waitFor(window, `!document.querySelector('#subsystemEditor').classList.contains('hidden') && document.querySelector('#subsystemEditorHeading').textContent === 'Loop'`, 'Loop\'s card did not open.');
-        assert.deepEqual(await evaluate(window, `[...document.querySelector('#subsystemEditorUpdates').options].map((option) => option.textContent)`), ['As each node says', 'Once per step', 'Settle within the step']);
+        assert.deepEqual(await evaluate(window, `[...document.querySelector('#subsystemEditorUpdates').options].map((option) => option.textContent)`), [tr('cards.subsystem.asEachNodeSays'), tr('cards.subsystem.oncePerStep'), tr('cards.subsystem.settleWithinTheStep')]);
         assert.equal(await evaluate(window, `document.querySelector('#subsystemEditorUpdates').value`), 'settle');
         await choose('#subsystemEditorUpdates', 'oncePerStep');
         await waitFor(window, `document.querySelector('#subsystemEditorUpdates').value === 'oncePerStep'`, 'Loop did not take Once per step.');
         assert.equal((await saved()).subsystems[0].updates, 'oncePerStep');
-        assert.match(await evaluate(window, `document.querySelector('#subsystemEditorUpdatesHint').textContent`), /once per step unless it, or a subsystem inside, says otherwise/);
+        assert.ok((await evaluate(window, `document.querySelector('#subsystemEditorUpdatesHint').textContent`)).includes(tr('cards.subsystem.updates.onceHint')));
         await undo();
         await waitFor(window, `window.__debugProject.serialize().subsystems[0].updates === 'settle'`, 'Undo did not bring Loop back to settling.');
         await clickElement(window, `${proxy('Loop')}.querySelector('strong')`);
@@ -11797,7 +11801,7 @@ export async function runInteractionTests(driver) {
             edges: [edge(5, 'Fill', [1, 11, 'flow'], [2, 21], 'flow'), edge(6, 'Back pressure', [2, 21, 'head'], [1, 11], ['Add', ['Divide', 'head', 2], 1])]
         };
         const saved = () => evaluate(window, `window.__debugProject.serialize()`);
-        const ringIssue = `[...document.querySelectorAll('#validationIssues .validationIssue')].find((item) => item.textContent.includes('set from each other in a ring'))`;
+        const ringIssue = `[...document.querySelectorAll('#validationIssues .validationIssue')].find((item) => ${trPatternIn('engine.issue.updatesRing', { states: ANY, limit: ANY }, { within: true })}.test(item.textContent))`;
         const openIssues = async () => {
             if (await evaluate(window, `document.querySelector('#validationPanel').hidden`)) await evaluate(window, `document.querySelector('#validationSummary').click()`);
             await waitFor(window, `!document.querySelector('#validationPanel').hidden`, 'The issues list did not open.');
@@ -11807,7 +11811,7 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `document.querySelector('#validationSummary').dataset.validationSource === 'engine' && Boolean(${ringIssue})`, 'The ring was not warned of.', 15000);
         await openIssues();
         const cutAction = `${ringIssue}.closest('.issueWithAction').querySelector(':scope > .issueAction')`;
-        assert.equal(await evaluate(window, `${cutAction}.textContent`), 'Cut the ring with a Previous step…');
+        assert.equal(await evaluate(window, `${cutAction}.textContent`), tr('canvas.ring.cut'));
         await evaluate(window, `${cutAction}.click()`);
         const choices = `[...${ringIssue}.closest('.issueWithAction').querySelectorAll('.ringCutChoices button')]`;
         await waitFor(window, `${choices}.length === 2`, 'The ring\'s two links were not listed.');
@@ -11876,9 +11880,11 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden') && document.querySelector('#editNodeName').value === 'Second'`, 'Second\'s card did not open.');
         const card = `document.querySelector('#nodeEditorStates .stateCard[data-state-id="21"]')`;
         await waitFor(window, `Boolean(${card}?.querySelector('.lateReads'))`, 'Second\'s equation did not mark its late read.');
-        assert.equal(await evaluate(window, `${card}.querySelector('.lateReads').textContent`), 'Read a step back:↶ First · A');
-        assert.equal(await evaluate(window, `${card}.querySelector('.lateRead').title`), 'A step back: Second works its updates out once per step');
-        assert.equal(await evaluate(window, `${card}.querySelector('.stateBehind').textContent`), '· up to 1 step behind First · A');
+        assert.equal(await evaluate(window, `${card}.querySelector('.lateReads').textContent`), `${tr('cards.node.readStepBack')}↶ First · A`);
+        // The why of a late read is its sentence with a capital first letter, as the card shows it.
+        const capitalised = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+        assert.equal(await evaluate(window, `${card}.querySelector('.lateRead').title`), capitalised(tr('ratesAndUpdates.stepBack.once', { owner: 'Second' })));
+        assert.equal(await evaluate(window, `${card}.querySelector('.stateBehind').textContent`), tr('cards.node.behind.steps', { steps: 1, from: 'First · A' }));
         await evaluate(window, `document.querySelector('#nodeEditor [data-close-card]').click()`);
         // First, read late by nothing, is behind nothing and has no mark.
         await evaluate(window, `${label('First')}.click()`);
@@ -11888,7 +11894,7 @@ export async function runInteractionTests(driver) {
 
         // The ring's warning: Show on canvas selects Pump and Tank.
         await settle(window, 'validation');
-        const ringIssue = `[...document.querySelectorAll('#validationIssues .validationIssue')].find((item) => item.textContent.includes('set from each other in a ring'))`;
+        const ringIssue = `[...document.querySelectorAll('#validationIssues .validationIssue')].find((item) => ${trPatternIn('engine.issue.updatesRing', { states: ANY, limit: ANY }, { within: true })}.test(item.textContent))`;
         await waitFor(window, `document.querySelector('#validationSummary').dataset.validationSource === 'engine' && Boolean(${ringIssue})`, 'The ring was not warned of.', 15000);
         if (await evaluate(window, `document.querySelector('#validationPanel').hidden`)) await evaluate(window, `document.querySelector('#validationSummary').click()`);
         const show = `[...${ringIssue}.closest('.issueWithAction').querySelectorAll(':scope > .issueAction')].find((button) => button.textContent === ${trIn('canvas.ring.show')})`;
@@ -11912,9 +11918,9 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'))`);
         // The older-format program and the FMU: what they read is a step late, said why, and the Numerics tab says settling does not
         // cover them, with what to do: convert the program; for the FMU, a Previous step or the delay accepted.
-        for (const [title, stateId, why, hint, not] of [
-            ['Older', 81, 'A step back: Older\'s program, in the older format, advances over the step from what it read at its start', /convert it to the current format/, null],
-            ['Imported', 91, 'A step back: Imported\'s FMU advances over the step from what it read at its start', /Previous step/, /relationship program/]
+        for (const [title, stateId, why, hint] of [
+            ['Older', 81, capitalised(tr('ratesAndUpdates.stepBack.olderProgram', { owner: 'Older' })), 'cards.node.updates.programOlderFormat'],
+            ['Imported', 91, capitalised(tr('ratesAndUpdates.stepBack.olderFmu', { owner: 'Imported' })), 'cards.node.updates.fmuNotSettled']
         ]) {
             await waitFor(window, `Boolean(${label(title)})`, `${title}'s label was not on the canvas.`);
             await evaluate(window, `${label(title)}.click()`);
@@ -11926,8 +11932,7 @@ export async function runInteractionTests(driver) {
             await evaluate(window, `document.querySelector('[data-editor-tab="numerics"]').click()`);
             await waitFor(window, `!document.querySelector('#editNodeUpdatesProgramHint').hidden`, `${title}'s Numerics tab did not say settling does not cover it.`);
             const text = await evaluate(window, `document.querySelector('#editNodeUpdatesProgramHint').textContent`);
-            assert.match(text, hint);
-            if (not) assert.doesNotMatch(text, not, 'An FMU cannot be written as a relationship program.');
+            assert.equal(text, tr(hint));
             await evaluate(window, `document.querySelector('#nodeEditor [data-close-card]').click()`);
         }
     });
@@ -11972,7 +11977,7 @@ class Heater(Node):
         assert.equal(await evaluate(window, `document.querySelector('#editNodeProgramUpdatesField').hidden`), false, 'The program\'s values are offered.');
         assert.equal(await evaluate(window, `document.querySelector('#editNodeProgramUpdates').value`), 'stepAfter');
         assert.equal(await evaluate(window, `document.querySelector('#editNodeUpdatesProgramHint').hidden`), false);
-        assert.match(await evaluate(window, `document.querySelector('#editNodeUpdatesProgramHint').textContent`), /Choose Settle within the step for the program's values/);
+        assert.ok((await evaluate(window, `document.querySelector('#editNodeUpdatesProgramHint').textContent`)).includes(tr('cards.node.updates.programStepAfter')));
         // Settle within the step: the file says it, and says so in its requires; the hint goes.
         await evaluate(window, `(() => { const select = document.querySelector('#editNodeProgramUpdates'); select.value = 'settle'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         await waitFor(window, `window.__debugProject.serialize().nodes[0].implementation.updates === 'settle'`, 'The program\'s values did not settle.');
@@ -12059,10 +12064,10 @@ class Heater(Node):
         // Saving: the dialog asks for a name, a description and a section, and refuses a section it cannot use.
         await evaluate(window, `document.querySelector('#saveTemplateButton').click()`);
         await waitFor(window, `document.querySelector('#templateDialog').open`, 'The save dialog did not open.');
-        assert.equal(await evaluate(window, `document.querySelector('#templateName').value`), 'My component');
+        assert.equal(await evaluate(window, `document.querySelector('#templateName').value`), tr('dialogs.template.defaultName'));
         await fillAndSubmit({ templateName: 'Spring pair', templateDescription: 'Two nodes and a link.', templateSection: 'Mechanics / a/b/c/d/e' });
         await waitFor(window, `document.querySelector('#templateDialogError').textContent !== ''`, 'A section nested too deep was accepted.');
-        assert.match(await evaluate(window, `document.querySelector('#templateDialogError').textContent`), /at most 4 deep/);
+        assert.match(await evaluate(window, `document.querySelector('#templateDialogError').textContent`), trPattern('library.section.depth', { depth: 4 }, { within: true }));
         assert.equal(await evaluate(window, `document.querySelector('#templateDialog').open`), true);
         await fillAndSubmit({ templateSection: 'Mechanics / Springs' });
         await waitFor(window, `!document.querySelector('#templateDialog').open`, 'The save dialog did not close.');
@@ -12082,7 +12087,7 @@ class Heater(Node):
         assert.equal(await nodeCount(), nodesBefore);
 
         // Editing renames, re-describes and moves it; the section it left disappears with its last template.
-        await evaluate(window, action('Edit Spring pair'));
+        await evaluate(window, action(tr('library.editNamed', { name: 'Spring pair' })));
         await waitFor(window, `document.querySelector('#templateDialog').open && document.querySelector('#templateName').value === 'Spring pair'`, 'The edit dialog did not open on the template.');
         await fillAndSubmit({ templateName: 'Spring pair v2', templateDescription: '', templateSection: 'Mechanics' });
         await waitFor(window, `!document.querySelector('#templateDialog').open`, 'The edit dialog did not close.');
@@ -12091,7 +12096,7 @@ class Heater(Node):
         assert.equal(await evaluate(window, `Boolean(document.querySelector('[data-section-path="Mechanics / Springs"]'))`), false, 'An emptied section is still listed.');
 
         // Renaming a section files everything in it under the new name.
-        await evaluate(window, action('Rename section Mechanics'));
+        await evaluate(window, action(tr('library.renameSection', { section: 'Mechanics' })));
         await waitFor(window, `document.querySelector('#templateDialog').open && document.querySelector('#templateSection').value === 'Mechanics'`, 'The rename dialog did not open on the section.');
         assert.equal(await evaluate(window, `document.querySelector('[data-template-field="name"]').hidden`), true);
         await fillAndSubmit({ templateSection: 'Machines / Mechanics' });
@@ -12101,13 +12106,13 @@ class Heater(Node):
 
         // Deleting asks first, then removes it from the library and the panel.
         await evaluate(window, `(() => { window.confirm = () => false; })()`);
-        await evaluate(window, action('Delete Spring pair v2'));
+        await evaluate(window, action(tr('library.deleteNamed', { name: 'Spring pair v2' })));
         assert.equal((await userTemplates()).length, 1, 'A declined delete removed the template.');
         await evaluate(window, `(() => { window.confirm = () => true; })()`);
-        await evaluate(window, action('Delete Spring pair v2'));
+        await evaluate(window, action(tr('library.deleteNamed', { name: 'Spring pair v2' })));
         await waitFor(window, `!document.querySelector('[data-template-id="user_spring_pair"]')`, 'The deleted template is still listed.');
         assert.equal((await userTemplates()).length, 0);
-        assert.match(await evaluate(window, `document.querySelector('#componentLibraryEmpty').textContent`), /Nothing saved yet/);
+        assert.match(await evaluate(window, `document.querySelector('#componentLibraryEmpty').textContent`), trPattern('library.nothingSaved', {}, { within: true }));
         await evaluate(window, `document.querySelector('#closeComponentLibraryPanel').click()`);
     });
 
@@ -12428,7 +12433,7 @@ class Heater(Node):
         await waitFor(window, `!document.querySelector('#endpointPickBanner').hidden`, 'Applying the edge template did not arm endpoint picking.');
         const pick = (name) => evaluate(window, `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes(${JSON.stringify(name)}))?.click()`);
         await pick('Boundary');
-        await waitFor(window, `document.querySelector('#endpointPickTitle').textContent.includes('target')`, 'Picking did not move on to the target.');
+        await waitFor(window, `document.querySelector('#endpointPickTitle').textContent === ${trIn('canvas.endpointPick.target')}`, 'Picking did not move on to the target.');
         await pick('Mass');
         await waitFor(window, `window.__debugProject.serialize().edges.length === 1`, 'One-way conduction was not made once both bodies were picked.');
         await waitFor(window, `!document.querySelector('#edgeEditor').classList.contains('hidden')`, 'One-way conduction did not open its card.');
@@ -12741,7 +12746,7 @@ class Heater(Node):
     await run('every editor card has one order of tabs, one width, its actions on every tab, the tab last chosen for its kind, and nothing to change while results are open', async () => {
         await freshExample();
         const openNode = async (title) => {
-            await clickElement(window, `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes(${JSON.stringify(title)}) && !label.textContent.includes('copy'))`);
+            await clickElement(window, `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes(${JSON.stringify(title)}) && !label.textContent.includes(${JSON.stringify(copyWord)}))`);
             await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden') && document.querySelector('#editNodeName').value === ${JSON.stringify(title)}`, `${title} did not open.`);
         };
         const openRelationship = async (title) => {
@@ -12863,9 +12868,9 @@ class Heater(Node):
         await loadAuthoringProject();
         await clickElement(window, `document.querySelector('#addButton')`);
         await clickElement(window, `document.querySelector('[data-add-kind="edge"]')`);
-        await waitFor(window, `!document.querySelector('#endpointPickBanner').hidden && /source/.test(document.querySelector('#endpointPickTitle').textContent)`, 'New relationship did not start by picking its source.');
+        await waitFor(window, `!document.querySelector('#endpointPickBanner').hidden && document.querySelector('#endpointPickTitle').textContent === ${trIn('canvas.endpointPick.source')}`, 'New relationship did not start by picking its source.');
         await clickElement(window, nodeLabel('Probe'));
-        await waitFor(window, `/target/.test(document.querySelector('#endpointPickTitle').textContent)`, 'Clicking Probe did not pick the source.');
+        await waitFor(window, `document.querySelector('#endpointPickTitle').textContent === ${trIn('canvas.endpointPick.target')}`, 'Clicking Probe did not pick the source.');
         await clickElement(window, nodeLabel('Mass'));
         await waitFor(window, `document.querySelector('#endpointPickBanner').hidden`, 'Clicking Mass did not pick the target.');
         await waitFor(window, `!document.querySelector('#edgeEditor').classList.contains('hidden')`, 'The new relationship did not open its card.');
@@ -13105,7 +13110,7 @@ class Heater(Node):
         await freshExample('thermalEquilibrium');
         await openRelationship((await savedProject()).edges.find((edge) => edge.directionality !== 'directed').name);
         assert.equal(await evaluate(window, `document.querySelector('#edgeOtherEndRow').hidden`), false, 'A relationship running both ways has no row for its other end.');
-        assert.match(await evaluate(window, `document.querySelector('#edgeOtherEndRow .partChip.live small').textContent`), /negated/);
+        assert.match(await evaluate(window, `document.querySelector('#edgeOtherEndRow .partChip.live small').textContent`), trPattern('cards.edge.part.thisRelationshipNegated', {}, { within: true }));
         assert.ok(await evaluate(window, `document.querySelector('#edgeOtherEndRow').getBoundingClientRect().height > 0`), 'The other end\'s row is not on screen.');
         // Taken away whole, its minus stands before it, outside the chip.
         assert.equal(await evaluate(window, `document.querySelector('#edgeOtherEndRow .partChip.live').previousElementSibling?.textContent`), '−');
@@ -13117,7 +13122,7 @@ class Heater(Node):
         assert.equal((await savedProject()).edges.find((edge) => edge.name === conduction).directionality, 'directed');
         assert.equal(await evaluate(window, `document.querySelector('#editEdgeDirection [aria-checked="true"]')?.dataset.direction`), 'directed');
         await evaluate(window, `document.querySelector('#edgeEditor [data-editor-tab="details"]').click()`);
-        assert.match(await evaluate(window, `document.querySelector('#edgeDirectionReadout').textContent`), /^One way: .+ → .+ · set on the Equations tab/);
+        assert.match(await evaluate(window, `document.querySelector('#edgeDirectionReadout').textContent`), trPattern('cards.edge.direction.readoutOne', { from: ANY, to: ANY }));
         assert.equal(await evaluate(window, `document.querySelectorAll('#edgeEditor select[id*="Direction"], #edgeEditor [data-editor-panel="details"] [data-direction]').length`), 0, 'Direction is editable in two places.');
         await evaluate(window, `document.querySelector('#edgeDirectionReadout').click()`);
         assert.equal(await evaluate(window, `document.querySelector('#edgeEditor [data-editor-tab].active').dataset.editorTab`), 'equations');
@@ -13130,12 +13135,12 @@ class Heater(Node):
         const conductionRow = `document.querySelector('.relationshipRow[data-relationship="' + window.__debugProject.serialize().edges.find((edge) => edge.name === ${JSON.stringify(conduction)}).id + '"]').closest('.bundleLabel')`;
         await rightClickElement(window, conductionRow);
         await waitFor(window, `!document.querySelector('#edgeContextMenu').classList.contains('hidden')`, 'Right-clicking the relationship did not open its menu.');
-        assert.equal(await evaluate(window, `document.querySelector('#edgeContextDirectionLabel').textContent`), 'Make it one way');
+        assert.equal(await evaluate(window, `document.querySelector('#edgeContextDirectionLabel').textContent`), tr('canvas.edgeMenu.oneWay'));
         await evaluate(window, `document.querySelector('#edgeContextDirection').click()`);
         assert.equal((await savedProject()).edges.find((edge) => edge.name === conduction).directionality, 'directed');
         await rightClickElement(window, conductionRow);
         await waitFor(window, `!document.querySelector('#edgeContextMenu').classList.contains('hidden')`, 'Right-clicking the relationship again did not open its menu.');
-        assert.equal(await evaluate(window, `document.querySelector('#edgeContextDirectionLabel').textContent`), 'Make it act both ways');
+        assert.equal(await evaluate(window, `document.querySelector('#edgeContextDirectionLabel').textContent`), tr('canvas.edgeMenu.edgeContextDirectionLabel'));
         await evaluate(window, `document.querySelector('#edgeContextDirection').click()`);
         assert.equal((await savedProject()).edges.find((edge) => edge.name === conduction).directionality, 'bidirectional');
         await undoRedo('undo');
@@ -13155,7 +13160,7 @@ class Heater(Node):
         })})`);
         await waitFor(window, `document.querySelectorAll('.node-label-container').length === 1`, 'The mixer did not load.');
         await openNode('Mixer');
-        assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#nodeEditorStates .partChip[data-term-type="program"] .partChipBody')].map((body) => body.textContent.trim())`), ['Python · output 1 of 2', 'Python · output 2 of 2']);
+        assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#nodeEditorStates .partChip[data-term-type="program"] .partChipBody')].map((body) => body.textContent.trim())`), [1, 2].map((position) => `Python · ${tr('cards.node.part.outputOf', { position, count: 2 })}`));
     });
 
     await run('a parameter given a display symbol is written by it in every equation it is in, and what is typed with it is stored by its symbol', async () => {
@@ -13467,10 +13472,10 @@ class Heater(Node):
         assert.equal(await evaluate(window, `document.querySelector('#scheduleSamples').value`), '0, 2', 'A new schedule starts from the constant it replaces.');
         // Times that do not increase cannot be saved, and the dialog says why.
         await typeInto(`document.querySelector('#scheduleSamples')`, 'time, price\n0, 2\n10, 3\n10, 4', 'input');
-        assert.match(await evaluate(window, `document.querySelector('#scheduleError').textContent`), /times must increase/);
+        assert.match(await evaluate(window, `document.querySelector('#scheduleError').textContent`), trPattern('parameterSchedule.timesIncrease', { sample: ANY, time: ANY, previous: ANY, previousTime: ANY }));
         assert.equal(await evaluate(window, `document.querySelector('#scheduleSave').disabled`), true);
         await typeInto(`document.querySelector('#scheduleSamples')`, 'time, price\n0, 2\n10, 3\n20, 4', 'input');
-        assert.match(await evaluate(window, `document.querySelector('#scheduleSummary').textContent`), /3 samples, linearly interpolated/);
+        assert.match(await evaluate(window, `document.querySelector('#scheduleSummary').textContent`), trPattern('parameterSchedule.summary.linear', { count: 3, n: '3', first: ANY, last: ANY, low: ANY, high: ANY }, { within: true }));
         // Saved by key, as by the button.
         await evaluate(window, `document.querySelector('#scheduleSamples').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: !/Mac/.test(navigator.platform), metaKey: /Mac/.test(navigator.platform), bubbles: true }))`);
         await waitFor(window, `!document.querySelector('#scheduleDialog').open`, 'Ctrl+Enter did not save the schedule.');
@@ -13500,7 +13505,7 @@ class Heater(Node):
         await select(`document.querySelector('#editNodeProgramKind')`, 'python');
         await waitFor(window, `!document.querySelector('#nodeProgramFields').hidden`, 'The program fields did not open.');
         assert.match((await program()).source, /class Mass\(Node\)/, 'A new program starts from a template.');
-        assert.match(await evaluate(window, `document.querySelector('#nodeProgramError').textContent`), /Add an output/);
+        assert.ok((await evaluate(window, `document.querySelector('#nodeProgramError').textContent`)).includes(tr('nodeProgram.error.addOutput')));
         // An output setting a value; its inputs are bound in the code editor's Ports, not on the card.
         assert.equal(await isRenderedVisible(window, '#nodeProgramInputs'), false, 'A program\'s inputs have rows on the card.');
         await evaluate(window, `document.querySelector('#editAddNodeProgramOutput').click()`);
@@ -13653,7 +13658,7 @@ class Heater(Node):
         await evaluate(window, `window.__debugProject.load(${JSON.stringify(reciprocal(1))}, 'Reciprocal.kjt')`);
         await waitFor(window, `document.querySelector('#runFailurePanel').hidden`, 'Loading a project did not clear the panel.');
         await runTo(1);
-        await waitFor(window, `document.querySelector('#statusText').textContent === 'Simulation complete'`, 'The fixed model did not run.', 60000);
+        await waitFor(window, `document.querySelector('#statusText').textContent === ${trIn('run.complete')}`, 'The fixed model did not run.', 60000);
         assert.equal(await evaluate(window, `document.querySelector('#runFailurePanel').hidden`), true);
     });
 
@@ -13778,7 +13783,7 @@ class Heater(Node):
             await openRunDialog(window);
             await evaluate(window, `(() => { const field = document.querySelector('#runTargetTime'); field.value = '1'; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
             await evaluate(window, `document.querySelector('#startRun').click()`);
-            await waitFor(window, `document.querySelector('#statusText').textContent === 'Simulation complete'`, 'The FMU with no bindings did not run.', 180000);
+            await waitFor(window, `document.querySelector('#statusText').textContent === ${trIn('run.complete')}`, 'The FMU with no bindings did not run.', 180000);
             // With the FMU's own k = 1, every value equals FMPy's run of the FMU at its defaults, bit for bit
             // (dahlquistReference: the committed run on Apple Silicon, this computer's binary's own arithmetic elsewhere; k = 1, steps of 0.1).
             const fmpy = dahlquistReference();
@@ -13863,7 +13868,7 @@ class Heater(Node):
                 }
             })()`);
             await evaluate(window, `document.querySelector('#startRun').click()`);
-            await waitFor(window, `document.querySelector('#statusText').textContent === 'Simulation complete'`, 'The FMU node did not run.', 180000);
+            await waitFor(window, `document.querySelector('#statusText').textContent === ${trIn('run.complete')}`, 'The FMU node did not run.', 180000);
             const fmpy = dahlquistReference();
             const samples = await evaluate(window, `window.__debugSteering.result().samples.map((sample) => sample.states[0].value)`);
             assert.equal(samples.length, 11);
@@ -13968,7 +13973,7 @@ class Heater(Node):
             // 4. Run  5. Start: the result is plotted for the node, which is still selected.
             await openRunDialog(window);
             await evaluate(window, `document.querySelector('#startRun').click()`);
-            await waitFor(window, `document.querySelector('#statusText').textContent === 'Simulation complete'`, 'The FMU node did not run.', 180000);
+            await waitFor(window, `document.querySelector('#statusText').textContent === ${trIn('run.complete')}`, 'The FMU node did not run.', 180000);
             await waitFor(window, `document.querySelector('.nodeResultsPanel').classList.contains('hasResults') && document.querySelector('#nodeResultPlot').data?.length > 0`, 'The FMU node\'s result was not plotted without another click.', 10000);
             await evaluate(window, `(() => {
                 document.querySelector('#closeResults').click();
@@ -14169,7 +14174,7 @@ class Heater(Node):
             // It runs.
             await openRunDialog(window);
             await evaluate(window, `document.querySelector('#startRun').click()`);
-            await waitFor(window, `document.querySelector('#statusText').textContent === 'Simulation complete'`, 'The FMU built from its sources did not run.', 180000);
+            await waitFor(window, `document.querySelector('#statusText').textContent === ${trIn('run.complete')}`, 'The FMU built from its sources did not run.', 180000);
             await evaluate(window, `document.querySelector('#closeResults').click()`);
             await waitFor(window, `document.querySelector('#closeResultsDialog').open`, 'Closing did not ask.');
             await evaluate(window, `document.querySelector('#confirmCloseResults').click()`);
@@ -14207,7 +14212,7 @@ class Heater(Node):
             assert.equal(await evaluate(window, `document.querySelector('#nodeProgramFmuBuild').textContent`), 'Rebuild');
             await openRunDialog(window);
             await evaluate(window, `document.querySelector('#startRun').click()`);
-            await waitFor(window, `document.querySelector('#statusText').textContent === 'Simulation complete'`, 'The FMU did not run on its build.', 180000);
+            await waitFor(window, `document.querySelector('#statusText').textContent === ${trIn('run.complete')}`, 'The FMU did not run on its build.', 180000);
             await evaluate(window, `document.querySelector('#closeResults').click()`);
             await waitFor(window, `document.querySelector('#closeResultsDialog').open`, 'Closing did not ask.');
             await evaluate(window, `document.querySelector('#confirmCloseResults').click()`);
@@ -14363,7 +14368,7 @@ class Heater(Node):
                 }
             })()`);
             await evaluate(window, `document.querySelector('#startRun').click()`);
-            await waitFor(window, `document.querySelector('#statusText').textContent === 'Simulation complete'`, 'The two FMUs did not run.', 180000);
+            await waitFor(window, `document.querySelector('#statusText').textContent === ${trIn('run.complete')}`, 'The two FMUs did not run.', 180000);
             const output = feedthrough.states.find((state) => state.symbol === 'float64ContinuousOutput');
             const series = await evaluate(window, `window.__debugSteering.result().samples.map((sample) => [sample.states.find((state) => state.stateId === ${x.id}).value, sample.states.find((state) => state.stateId === ${output.id}).value])`);
             assert.equal(series.length, 11);
@@ -14415,7 +14420,7 @@ class Heater(Node):
             assert.deepEqual(await evaluate(window, `[document.querySelector('#runTargetTime').value, document.querySelector('#runGlobalTimeStep').value]`), ['10', '0.1']);
             await waitFor(window, `document.querySelector('#runFmuSuggestion').hidden`, 'The suggestion stayed once used.');
             await evaluate(window, `document.querySelector('#startRun').click()`);
-            await waitFor(window, `document.querySelector('#statusText').textContent === 'Simulation complete'`, 'The run did not complete.', 180000);
+            await waitFor(window, `document.querySelector('#statusText').textContent === ${trIn('run.complete')}`, 'The run did not complete.', 180000);
             assert.equal((await evaluate(window, `window.__debugSteering.result().samples`)).length, 101);
             await evaluate(window, `(() => {
                 document.querySelector('#closeResults').click();
@@ -14443,7 +14448,7 @@ class Heater(Node):
             await openRunDialog(window);
             await evaluate(window, `(() => { const field = document.querySelector('#runTargetTime'); field.value = '10'; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
             await evaluate(window, `document.querySelector('#startRun').click()`);
-            await waitFor(window, `document.querySelector('#statusText').textContent === 'Simulation complete'`, 'The example did not run.', 120000);
+            await waitFor(window, `document.querySelector('#statusText').textContent === ${trIn('run.complete')}`, 'The example did not run.', 120000);
             const original = await evaluate(window, `window.__debugSteering.result().samples.length`);
             // Kept to compare, as the results are closed.
             await evaluate(window, `document.querySelector('#closeResults').click()`);
@@ -14487,7 +14492,7 @@ class Heater(Node):
             assert.equal(await evaluate(tried, `document.querySelector('#runFmuSuggestionText').textContent`), '\'springMassDamper\' suggests running to 10 s in steps of 0.1 s.');
             await evaluate(tried, `document.querySelector('#runFmuSuggestionUse').click()`);
             await evaluate(tried, `document.querySelector('#startRun').click()`);
-            await waitFor(tried, `document.querySelector('#statusText').textContent === 'Simulation complete'`, 'The FMU did not run.', 180000);
+            await waitFor(tried, `document.querySelector('#statusText').textContent === ${trIn('run.complete')}`, 'The FMU did not run.', 180000);
             await waitFor(tried, `!document.querySelector('#compareOriginalPanel').hidden`, 'The run was not compared with the original.', 10000);
             assert.equal(await evaluate(tried, `document.querySelector('#compareOriginalTitle').textContent`), `Identical to springMassDamper's run: largest difference 0 over ${4 * original} values.`);
             assert.match(await evaluate(tried, `document.querySelector('#compareOriginalLines').textContent`), /Suspended mass\.Displacement: 101 samples, largest difference 0 \(identical\)\./);
@@ -14557,7 +14562,7 @@ class Heater(Node):
             assert.equal((await installedFmus()).length, 1);
             await openRunDialog(window);
             await evaluate(window, `document.querySelector('#startRun').click()`);
-            await waitFor(window, `document.querySelector('#statusText').textContent === 'Simulation complete'`, 'The project did not run from its kept FMU.', 180000);
+            await waitFor(window, `document.querySelector('#statusText').textContent === ${trIn('run.complete')}`, 'The project did not run from its kept FMU.', 180000);
             await evaluate(window, `(() => { document.querySelector('#closeResults').click(); document.querySelector('#closeResultsDialog[open] #confirmCloseResults')?.click(); })()`);
             await waitFor(window, `document.querySelector('#resultTransport').hidden`, 'The results did not close.');
 
@@ -14655,11 +14660,11 @@ class Heater(Node):
         await waitFor(window, `document.querySelectorAll('#nodeParts .nodePartRow').length === 1`, 'The part was not added.');
         let saved = await parts();
         assert.deepEqual(saved, [{ prefix: '', color: '#888888', mesh: { position: [0, 0, 0, 1, 0, 0, 0, 1, 0], normal: [0, 0, 1, 0, 0, 1, 0, 0, 1], index: [0, 1, 2] } }]);
-        assert.match(await evaluate(window, `document.querySelector('#nodeParts .nodePartProblem').textContent`), /no state x, y, z/, 'A part its node cannot place says so.');
+        assert.match(await evaluate(window, `document.querySelector('#nodeParts .nodePartProblem').textContent`), trPattern('cards.parts.missingStates', { states: 'x, y, z', count: 3 }, { within: true }), 'A part its node cannot place says so.');
         await typeInto(`document.querySelector('#nodeParts [data-field="prefix"]')`, 'arm');
         await typeInto(`document.querySelector('#nodeParts [data-field="color"]')`, '#d08b4a');
         await choose(`document.querySelector('#nodeParts .partMesh input')`, 500);
-        await waitFor(window, `document.querySelector('#nodeParts .partMesh')?.textContent.startsWith('1 triangle ')`, 'The replaced mesh was not shown.');
+        await waitFor(window, `document.querySelector('#nodeParts .partMesh')?.textContent.startsWith(${trIn('cards.node.parts.triangles', { count: 1 })} + ' ')`, 'The replaced mesh was not shown.');
         saved = await parts();
         assert.equal(saved[0].prefix, 'arm');
         assert.equal(saved[0].color, '#d08b4a');
@@ -15119,7 +15124,7 @@ class Heater(Node):
         await press('[data-template-id="armatureDynamics"]');
         await waitFor(window, `!document.querySelector('#endpointPickBanner').hidden`, 'The template did not ask for its ends.');
         await clickLabel('Voltage source');
-        await waitFor(window, `document.querySelector('#endpointPickTitle').textContent.includes('target')`, 'The source end was not taken.');
+        await waitFor(window, `document.querySelector('#endpointPickTitle').textContent === ${trIn('canvas.endpointPick.target')}`, 'The source end was not taken.');
         await clickLabel('Motor');
         await waitFor(window, `!document.querySelector('#edgeEditor').classList.contains('hidden') && document.querySelector('#equationDiagnostics').classList.contains('valid')`, 'The template\'s equation did not bind itself.', 10000);
         await waitForStep('shaft');
@@ -15973,7 +15978,7 @@ class Heater(Node):
             assert.deepEqual(bindings.find((binding) => binding.key === 'setpoint'), { key: 'setpoint', kind: 'state', nodeId: 1, stateId: 2 }, 'The setpoint\'s connection was kept.');
             assert.equal(bindings.find((binding) => binding.key === 'k')?.kind, 'value', 'k kept its value.');
             assert.deepEqual(bindings.map((binding) => binding.key).sort(), ['k', 'measurement', 'setpoint'], 'No input is written twice, none lost.');
-            await waitFor(window, `!/Two inputs/.test(document.querySelector('#nodeProgramInputs').textContent)`, 'The card says two inputs share a name.');
+            await waitFor(window, `!${trPatternIn('nodeProgram.error.twoCalled.input', { key: ANY }, { within: true })}.test(document.querySelector('#nodeProgramInputs').textContent)`, 'The card says two inputs share a name.');
         } finally {
             await evaluate(window, `(() => { delete window.__staleMeasurement; })()`).catch(() => {});
             await putAwayLeftovers();

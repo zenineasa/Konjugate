@@ -2,6 +2,7 @@
 
 * [Web Edition](webEdition.md) - WebAssembly and web-worker architecture for running Konjugate in the browser
 * [Web Edition Packages](webEditionPackages.md) - Installing and running add-ons and plugins in the web edition: storage, a sandbox for third-party code, a mirrored registry, and a staged plan
+* [Open Example Links](openExampleLinks.md) - Proposed, design only: "Open this example" links from the blog and the docs: web.konjugate.com/open, ?example= in the web edition, konjugate:// on the desktop and in every package, bundled examples by name only
 * [Numerical Stability Diagnostics](numericalStabilityDiagnostics.md) - Runtime stability monitoring, divergence detection, and convergence checks
 * [Causal Inference Input Replay](causalInferenceInputReplay.md) - Replaying external time series inputs through candidate relationships
 * [Causal Inference Interaction Terms](causalInferenceInteractionTerms.md) - Multi-variable interaction term discovery

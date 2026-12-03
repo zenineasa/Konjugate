@@ -19484,7 +19484,7 @@ const tour = createTour({
             const fileName = tour.tutorial?.data?.[0];
             if (!fileName) return undefined;
             const saved = await window.tutorials.downloadData(fileName);
-            return saved.path ? `Saved to ${saved.path}` : `Downloaded ${saved.fileName}: your browser saved it, usually to your Downloads folder.`;
+            return saved.path ? t('tutorials.action.dataSaved', { path: saved.path }) : t('tutorials.action.dataDownloaded', { file: saved.fileName });
         },
         loadTutorialData: async () => {
             if ($('#parameterTuning').classList.contains('hidden')) openParameterTuning();
@@ -20122,7 +20122,7 @@ const tour = createTour({
             installedFmus = null;
             // Named as the tutorial names its FMUs (Dahlquist and Feedthrough; PidController).
             const names = (tour.tutorial?.fmus ?? []).map((fileName) => fileName.split('/').pop().replace(/\.fmu$/, ''));
-            return names.length === 1 ? `${names[0]} is in your library: press Add (+) to add it.` : `${names.slice(0, -1).join(', ')} and ${names.at(-1)} are in your library: press Add (+) to add each.`;
+            return t('tutorials.action.fmusInLibrary', { count: names.length, names: formatList(names) });
         },
         addExampleFmus: async () => {
             await waitUntil(() => !simulationRunning, 60000);

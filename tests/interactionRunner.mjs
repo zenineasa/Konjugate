@@ -10518,12 +10518,12 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `document.querySelectorAll('.rootPortTerminal').length === 3`, 'The ported controller did not load.');
         await openFmuExport();
         const lines = await summary();
-        assert.equal(lines[0], 'Inputs: setpoint (degC), measurement (degC) · Outputs: command · Parameters: g (tunable) · 1 other state observable · Steps: whole multiples of 0.1 s');
+        assert.equal(lines[0], [tr('fmuInterface.summary.inputs', { names: ['setpoint (degC)', 'measurement (degC)'].join(tr('common.listSeparator')) }), tr('fmuInterface.summary.outputs', { names: 'command' }), tr('fmuInterface.summary.parameters', { names: 'g' }), tr('fmuInterface.summary.otherStates', { count: 1 }), tr('fmuInterface.summary.steps', { step: 0.1 })].join(' · '));
         assert.ok(lines.some((line) => line === tr('dialogs.exportCode.liveBaked', { count: 1 })), 'The live rate is said to be baked.');
         assert.ok(lines.some((line) => line.startsWith(tr('dialogs.exportCode.constantBaked', { count: 1 }))), 'The constant rate is said to be baked.');
         // Expose them: the counter's constant rate becomes an exposed parameter, offered to a host; undone, it is baked again.
         await evaluate(window, `document.querySelector('#exportExposeParameters').click()`);
-        await waitFor(window, `!document.querySelector('#exportExposeParameters') && document.querySelector('#exportFmuSummary li').textContent.includes('Parameters: g, a (tunable)')`, 'Expose them did not offer the constant rate.');
+        await waitFor(window, `!document.querySelector('#exportExposeParameters') && document.querySelector('#exportFmuSummary li').textContent.includes(${trIn('fmuInterface.summary.parameters', { names: ['g', 'a'].join(tr('common.listSeparator')) })})`, 'Expose them did not offer the constant rate.');
         assert.ok((await savedProject()).sharedParameters.some((shared) => shared.symbol === 'a' && shared.exposed), 'The rate is an exposed parameter of the model.');
         await evaluate(window, `document.querySelector('#exportCodeDialog').close()`);
         await undoRedo('undo');
@@ -14973,8 +14973,10 @@ class Heater(Node):
         if (driver.capabilities.multiWindow) {
             // On the desktop it is saved straight to the Downloads folder (the test's own, beside its user data), and the card says where.
             await press('.tourFloating .tourContentLink');
-            await waitFor(window, `/^Saved to .*Downloads/.test(document.querySelector('.tourFloating .tourLinkNote').textContent)`, 'The card did not say where the file was saved.');
-            const savedPath = (await evaluate(window, `document.querySelector('.tourFloating .tourLinkNote').textContent`)).replace(/^Saved to /, '');
+            await waitFor(window, `${trPatternIn('tutorials.action.dataSaved', { path: `${ANY}Downloads${ANY}` })}.test(document.querySelector('.tourFloating .tourLinkNote').textContent)`, 'The card did not say where the file was saved.');
+            const [savedBefore, savedAfter] = tr('tutorials.action.dataSaved', { path: ANY }).split(ANY);
+            const savedNote = await evaluate(window, `document.querySelector('.tourFloating .tourLinkNote').textContent`);
+            const savedPath = savedNote.slice(savedBefore.length, savedNote.length - savedAfter.length);
             assert.equal(await readFile(savedPath, 'utf8'), shipped, 'The downloaded copy is not the example\'s measurements.');
             // Downloading it again keeps the first copy and saves another beside it, as a browser does.
             await press('.tourFloating .tourContentLink');
@@ -15241,8 +15243,10 @@ class Heater(Node):
         const recording = await readFile(join(process.cwd(), 'examples', 'heatingRecord.csv'), 'utf8');
         if (driver.capabilities.multiWindow) {
             await press('.tourFloating .tourContentLink');
-            await waitFor(window, `/^Saved to .*heatingRecord.*\\.csv$/.test(document.querySelector('.tourFloating .tourLinkNote').textContent)`, 'The card did not say where the recording was saved.');
-            const savedPath = (await evaluate(window, `document.querySelector('.tourFloating .tourLinkNote').textContent`)).replace(/^Saved to /, '');
+            await waitFor(window, `${trPatternIn('tutorials.action.dataSaved', { path: `${ANY}heatingRecord${ANY}.csv` })}.test(document.querySelector('.tourFloating .tourLinkNote').textContent)`, 'The card did not say where the recording was saved.');
+            const [savedBefore, savedAfter] = tr('tutorials.action.dataSaved', { path: ANY }).split(ANY);
+            const savedNote = await evaluate(window, `document.querySelector('.tourFloating .tourLinkNote').textContent`);
+            const savedPath = savedNote.slice(savedBefore.length, savedNote.length - savedAfter.length);
             assert.equal(await readFile(savedPath, 'utf8'), recording);
         } else {
             const downloaded = await driver.captureExport(() => press('.tourFloating .tourContentLink'));
@@ -15587,7 +15591,7 @@ class Heater(Node):
             await press('.tourFloating .tourPrimary');
             await waitForStep('connect');
             // The card says what Konjugate sees, as it changes: nothing, then one joystick (two axes, not yet four), then two.
-            await waitFor(window, `/sees no joystick/.test(document.querySelector('.tourFloating .tourStatus').textContent)`, 'The card did not say no joystick is seen.');
+            await waitFor(window, `document.querySelector('.tourFloating .tourStatus').textContent.includes(${trIn('tutorials.driveWithJoysticks.connect.status.none')})`, 'The card did not say no joystick is seen.');
             await press('#settingsButton');
             await waitFor(window, `document.querySelector('#settingsDialog').open`, 'Settings did not open.');
             await press('[data-settings-target="controllers"]');
@@ -15605,10 +15609,10 @@ class Heater(Node):
             await waitFor(window, `document.querySelector('#controllerDevices .controllerNoDevice').textContent.includes(${trIn('settings.controllers.noneConnected')})`, 'Settings did not say nothing is connected to the computer.');
             await evaluate(window, `window.__debugSteering.setConnectedControllers([{ name: ${JSON.stringify(left)}, vendorId: 0, productId: 0 }])`);
             await waitFor(window, `(document.querySelector('#controllerDevices .controllerNotSeen')?.textContent ?? '').includes(${trIn('settings.controllers.notSeenHint')})`, 'Settings did not name the controller that is connected but not seen.');
-            await waitFor(window, `/This computer has Left joystick \\(simulated\\) connected: press one of its buttons/.test(document.querySelector('.tourFloating .tourStatus').textContent)`, 'The card did not say to press a button on the connected joystick.');
+            await waitFor(window, `document.querySelector('.tourFloating .tourStatus').textContent.includes(${trIn('tutorials.driveWithJoysticks.connect.status.connectedNotSeen', { names: left })})`, 'The card did not say to press a button on the connected joystick.');
             await evaluate(window, `(() => { const devices = window.__debugSteering.devices; devices.connectGamepad(${JSON.stringify(left)}, { axes: 2, buttons: 4 }); devices.poll(); })()`);
             await waitFor(window, `!document.querySelector('#controllerDevices .controllerNotSeen')`, 'The joystick, once seen, was still listed as not seen.');
-            await waitFor(window, `/one controller .*2 axes in all: four are needed/.test(document.querySelector('.tourFloating .tourStatus').textContent)`, 'The card did not say one joystick is not enough.');
+            await waitFor(window, `[${trPatternIn('tutorials.driveWithJoysticks.connect.status.tooFew', { count: 1, names: left, axes: 2 }, { within: true })}, ${trPatternIn('tutorials.driveWithJoysticks.connect.status.tooFewAnotherConnected', { count: 1, names: left, axes: 2, notSeen: ANY }, { within: true })}].some((pattern) => pattern.test(document.querySelector('.tourFloating .tourStatus').textContent))`, 'The card did not say one joystick is not enough.');
             assert.equal(await evaluate(window, `window.__debugTour.step()`), 'connect', 'One joystick of two axes is not four.');
             await evaluate(window, `(() => { const devices = window.__debugSteering.devices; devices.connectGamepad(${JSON.stringify(right)}, { axes: 2, buttons: 4 }); devices.poll(); })()`);
             await waitForStep('bind');
@@ -15659,14 +15663,14 @@ class Heater(Node):
             // their true size and moving them as the joysticks move the machine. Without the add-on the card says so and Next carries on.
             await waitForStep('watch3d', 20000);
             if (driver.capabilities.addons && installedAddons.has('konjugate.poseVisualizer')) {
-                await waitFor(window, `/Press Pose/.test(document.querySelector('.tourFloating .tourStatus').textContent)`, 'The card did not say to press Pose.');
+                await waitFor(window, `document.querySelector('.tourFloating .tourStatus').textContent.includes(${trIn('tutorials.driveWithJoysticks.watch3d.status.press')})`, 'The card did not say to press Pose.');
                 const before = driver.allHandles();
                 await evaluate(window, `[...document.querySelectorAll('.tourFloating button')].find((button) => button.textContent === ${trIn('tutorials.driveWithJoysticks.watch3d.fill')}).click()`);
                 const poseWindow = await driver.waitForNewHandle(before);
                 const bodies = () => evaluate(poseWindow, `window.__debugPoseVisualizer?.bodies() ?? []`);
                 await waitFor(poseWindow, `(window.__debugPoseVisualizer?.bodies() ?? []).filter((body) => body.part).length === 4`, 'The 3D view did not draw the four parts at their true size.');
                 assert.deepEqual((await bodies()).map((body) => body.name).sort(), ['Machine pose · boom', 'Machine pose · bucket', 'Machine pose · cab', 'Machine pose · stick']);
-                await waitFor(window, `/^Open\\./.test(document.querySelector('.tourFloating .tourStatus').textContent)`, 'The card did not see the 3D view open.');
+                await waitFor(window, `document.querySelector('.tourFloating .tourStatus').textContent.includes(${trIn('tutorials.driveWithJoysticks.watch3d.status.open')})`, 'The card did not see the 3D view open.');
                 // With the 3D view in front, the project window keeps its controllers (a real gamepad is read then too; a simulated one always is).
                 await waitFor(window, `window.__debugSteering.followsFocus()`, 'The project window was not handed the controllers while the 3D view had focus.');
                 const stickAt = async () => (await bodies()).find((body) => body.name.endsWith('stick')).position;
@@ -15678,7 +15682,9 @@ class Heater(Node):
                 await closeWhenValidated(poseWindow);
                 await waitFor(window, `!window.__debugSteering.followsFocus()`, 'The controllers were still handed to the project window once the 3D view closed.');
             } else {
-                assert.match(await evaluate(window, `document.querySelector('.tourFloating .tourStatus').textContent`), /not installed|installed/);
+                const poseStatus = await evaluate(window, `document.querySelector('.tourFloating .tourStatus').textContent`);
+                const poseName = 'Pose Visualizer';
+                assert.ok([trPattern('tutorials.driveWithJoysticks.watch3d.status.notInstalled', { name: poseName }, { within: true }), trPattern('tutorials.driveWithJoysticks.watch3d.status.restart', { name: poseName }, { within: true }), trPattern('tutorials.driveWithJoysticks.watch3d.status.tooOld', { name: poseName, version: ANY, since: ANY }, { within: true })].some((pattern) => pattern.test(poseStatus)), `The card did not say why the 3D view is not there: ${poseStatus}`);
             }
             await press('.tourFloating .tourPrimary');
             await waitForStep('dig', 20000);
@@ -15933,7 +15939,7 @@ class Heater(Node):
             // Put in the library from the card, then added from Add (+), where the library's FMUs are listed under FMU….
             // Where it has no binary for this computer (an Intel Mac), putting it in the library builds it from its sources first.
             await press('.tourFloating .tourSecondary');
-            await waitFor(window, `/PidController is in your library/.test(document.querySelector('.tourFloating').textContent) || /PidController is in your library/.test(document.querySelector('#statusText').textContent)`, 'The FMU was not put in the library.', 180000).catch(() => {});
+            await waitFor(window, `${trPatternIn('tutorials.action.fmusInLibrary', { count: 1, names: 'PidController' }, { within: true })}.test(document.querySelector('.tourFloating').textContent) || ${trPatternIn('tutorials.action.fmusInLibrary', { count: 1, names: 'PidController' }, { within: true })}.test(document.querySelector('#statusText').textContent)`, 'The FMU was not put in the library.', 180000).catch(() => {});
             await evaluate(window, `document.querySelector('#addButton').click()`);
             await waitFor(window, `!document.querySelector('#addFmuRecent').hidden && [...document.querySelectorAll('#addFmuRecent button')].some((button) => button.textContent.startsWith('PidController'))`, 'The library\'s FMU was not offered under FMU….', 15000);
             await evaluate(window, `[...document.querySelectorAll('#addFmuRecent button')].find((button) => button.textContent.startsWith('PidController')).click()`);

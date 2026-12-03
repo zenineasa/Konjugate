@@ -9,7 +9,7 @@
 
 import { latch } from './latches.mjs';
 import { onlineRunTarget } from './steps.mjs';
-import { t } from '../i18n.mjs';
+import { formatList, joinList, t } from '../i18n.mjs';
 
 export const driveWithJoysticksValues = Object.freeze({
     // Which joystick and axis drives which command (`move` says so, in the person's language): joystick 0 is the left one, 1 the right; axis 0 is left and right, 1 forward and back.
@@ -60,11 +60,18 @@ const steps = Object.freeze([
         get title() { return t('tutorials.driveWithJoysticks.connect.title'); },
         get text() { return t('tutorials.driveWithJoysticks.connect.text'); },
         target: (ui) => (ui.controllersShown ? '#controllerDevices' : ui.settingsOpen ? '[data-settings-target="controllers"]' : '#settingsButton'),
-        status: (ui) => (ui.gamepadNames.length
-            ? `Konjugate sees ${ui.gamepadNames.length === 1 ? 'one controller' : `${ui.gamepadNames.length} controllers`} (${ui.gamepadNames.join(', ')}), with ${ui.gamepadAxes} ${ui.gamepadAxes === 1 ? 'axis' : 'axes'} in all${ui.gamepadAxes >= 4 ? '.' : ui.controllersNotSeen?.length ? `: four are needed, and ${ui.controllersNotSeen.join(' and ')} is connected too, so press one of its buttons.` : ': four are needed, so connect the second joystick.'}`
-            : ui.controllersNotSeen?.length
-                ? `This computer has ${ui.controllersNotSeen.join(' and ')} connected: press one of its buttons while Konjugate is in front.`
-                : 'Konjugate sees no joystick or gamepad yet.'),
+        status: (ui) => {
+            if (!ui.gamepadNames.length) {
+                return ui.controllersNotSeen?.length
+                    ? t('tutorials.driveWithJoysticks.connect.status.connectedNotSeen', { names: formatList(ui.controllersNotSeen) })
+                    : t('tutorials.driveWithJoysticks.connect.status.none');
+            }
+            const seen = { count: ui.gamepadNames.length, names: joinList(ui.gamepadNames), axes: ui.gamepadAxes };
+            if (ui.gamepadAxes >= 4) return t('tutorials.driveWithJoysticks.connect.status.enough', seen);
+            return ui.controllersNotSeen?.length
+                ? t('tutorials.driveWithJoysticks.connect.status.tooFewAnotherConnected', { ...seen, notSeen: formatList(ui.controllersNotSeen) })
+                : t('tutorials.driveWithJoysticks.connect.status.tooFew', seen);
+        },
         link: { get label() { return t('tutorials.driveWithJoysticks.connect.link'); }, action: 'showControllerHelp' },
         skip: 'bindKeyboardFallback', commands: values.commands,
         // Four axes in all: two joysticks, or one gamepad with two sticks.
@@ -108,11 +115,11 @@ const steps = Object.freeze([
         status: (ui) => {
             // An older version opens, but finds no bodies on Machine pose: that is said first, opened or not.
             const version = ui.installedVersion(pose.prefix);
-            if (ui.addonActive(pose.prefix) && version && !atLeast(version, pose.since)) return `${pose.name} ${version} is installed, and only ${pose.since} or later draws the machine's parts: its window stays empty. Update it from Extensions › Installed after this tutorial.`;
-            if (ui.addonsOpened.includes(pose.prefix)) return 'Open. It follows the run as it goes, and the joysticks keep driving while its window is in front: drag in its view to look around, or press Fit in its corner to frame the whole machine. Press Next to dig.';
-            if (ui.addonActive(pose.prefix)) return 'Press Pose (◈) on the left rail.';
-            if (ui.installed.includes(pose.prefix)) return `${pose.name} is installed and starts when Konjugate restarts. Restart after this tutorial; a restart now would end the run.`;
-            return `${pose.name} is not installed. It is free in Extensions › Discover (it needs the internet, and a restart, so install it after this tutorial). Press Next to carry on without it.`;
+            if (ui.addonActive(pose.prefix) && version && !atLeast(version, pose.since)) return t('tutorials.driveWithJoysticks.watch3d.status.tooOld', { name: pose.name, version, since: pose.since });
+            if (ui.addonsOpened.includes(pose.prefix)) return t('tutorials.driveWithJoysticks.watch3d.status.open');
+            if (ui.addonActive(pose.prefix)) return t('tutorials.driveWithJoysticks.watch3d.status.press');
+            if (ui.installed.includes(pose.prefix)) return t('tutorials.driveWithJoysticks.watch3d.status.restart', { name: pose.name });
+            return t('tutorials.driveWithJoysticks.watch3d.status.notInstalled', { name: pose.name });
         },
         fill: 'openPoseVisualizer', get fillLabel() { return t('tutorials.driveWithJoysticks.watch3d.fill'); }, prefix: pose.prefix,
         advance: 'next', done: () => true

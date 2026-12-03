@@ -7,7 +7,7 @@
 // FMU export takes today's path, byte for byte. No DOM, so `npm test` runs it.
 
 import { rootPorts } from './components.mjs';
-import { t } from './i18n.mjs';
+import { joinList, t } from './i18n.mjs';
 
 const everyParameter = (document) => [
     ...(document.edges ?? []).flatMap((edge) => (edge.parameters ?? []).map((parameter) => ({ parameter, owner: edge.name }))),
@@ -58,14 +58,16 @@ export function fmuExportInterface(document) {
 // The export dialog's summary of what a host gets, in the interface's own words: "Inputs: setpoint (°C), measurement (°C) ·
 // Outputs: command · Parameters: kp, ti (tunable) · 4 other states observable · Steps: whole multiples of 0.01 s".
 export function fmuInterfaceSummary(fmuInterface, { stateCount, globalTimeStep }) {
-    const named = (items) => items.map((item) => (item.unit ? `${item.name} (${item.unit})` : item.name)).join(', ');
+    const named = (items) => (items.length ? joinList(items.map((item) => (item.unit ? `${item.name} (${item.unit})` : item.name))) : t('fmuInterface.summary.none'));
     const locals = stateCount - fmuInterface.inputs.length - fmuInterface.outputs.length;
     return [
-        `Inputs: ${fmuInterface.inputs.length ? named(fmuInterface.inputs) : 'none'}`,
-        `Outputs: ${fmuInterface.outputs.length ? named(fmuInterface.outputs) : 'none'}`,
-        `Parameters: ${fmuInterface.parameters.length ? `${fmuInterface.parameters.map((parameter) => parameter.symbol).join(', ')} (tunable)` : 'none'}`,
-        `${locals} other state${locals === 1 ? '' : 's'} observable`,
-        `Steps: whole multiples of ${globalTimeStep} s`
+        t('fmuInterface.summary.inputs', { names: named(fmuInterface.inputs) }),
+        t('fmuInterface.summary.outputs', { names: named(fmuInterface.outputs) }),
+        fmuInterface.parameters.length
+            ? t('fmuInterface.summary.parameters', { names: joinList(fmuInterface.parameters.map((parameter) => parameter.symbol)) })
+            : t('fmuInterface.summary.parametersNone'),
+        t('fmuInterface.summary.otherStates', { count: locals }),
+        t('fmuInterface.summary.steps', { step: globalTimeStep })
     ].join(' · ');
 }
 

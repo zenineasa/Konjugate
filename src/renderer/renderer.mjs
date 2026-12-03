@@ -8368,6 +8368,8 @@ function updateLiveResultControls() {
     $('#simulationProgress').hidden = !live;
     $('.resultMode b').textContent = live ? t('run.simulation') : t('results.results');
     $('.resultMode small').textContent = live ? t(paused ? 'results.pausedLocked' : 'results.runningLocked') : lifecycle === 'stopped' ? t('results.stoppedLocked') : t('results.modelLocked');
+    // What the words say, for a check that reads the state rather than the words: running, paused, stopped or locked (done).
+    $('.resultMode').dataset.state = live ? (paused ? 'paused' : 'running') : lifecycle === 'stopped' ? 'stopped' : 'locked';
     $('#simulationExecutionControls').hidden = !live;
     $('#resultPlaybackControls').hidden = live;
     $('#simulationPauseResume').innerHTML = `<span aria-hidden="true">${paused ? '▶' : '❚❚'}</span> ${escapeHtml(paused ? t('results.resume') : t('results.simulationPauseResume'))}`;

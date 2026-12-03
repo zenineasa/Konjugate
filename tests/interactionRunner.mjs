@@ -1,8 +1,9 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 import strictAssert from 'node:assert/strict';
-import { ANY, copyWord, tr, trIn, trNumber, trPattern, trPatternIn } from './interactionWords.mjs';
+import { ANY, copyWord, escapeForPattern, tr, trIn, trNumber, trPattern, trPatternIn, trShown } from './interactionWords.mjs';
 import { languages } from '../src/i18n.mjs';
+import { pickerName } from '../src/languageChoice.mjs';
 
 // The " · 1 shared" a parameters summary ends with (cards.parameters.summary), in the language the scenarios run in.
 const sharedSummaryEnd = (shared) => tr('cards.parameters.summary', { count: 1, shared }).slice(tr('cards.parameters.summary', { count: 1, shared: 0 }).length);
@@ -43,7 +44,14 @@ function screenLocked() {
     const name = spawnSync('lsappinfo', ['info', '-only', 'name', front], { encoding: 'utf8' }).stdout ?? '';
     return /loginwindow/i.test(name) || !name.trim();
 }
-const assert = inAnotherLanguage ? softAssert(strictAssert, (error) => checksNotHeld.push(error.message.split('\n')[0].slice(0, 200))) : strictAssert;
+// A check that did not hold is kept with the runner's line it is on and, where the check compared values, what it saw and expected.
+const shortValue = (value) => String(value instanceof RegExp ? value : JSON.stringify(value) ?? value).slice(0, 160);
+const checkNotHeld = (error) => {
+    const line = /interactionRunner\.mjs:(\d+)/.exec(error.stack ?? '')?.[1];
+    const compared = error.generatedMessage !== false && 'expected' in error ? ` (saw ${shortValue(error.actual)}, expected ${shortValue(error.expected)})` : '';
+    return `${line ? `line ${line}: ` : ''}${error.message.split('\n')[0].slice(0, 200)}${compared}`;
+};
+const assert = inAnotherLanguage ? softAssert(strictAssert, (error) => checksNotHeld.push(checkNotHeld(error))) : strictAssert;
 
 // What a scenario checks: what it is about, by ids, data attributes and state (a row's count, a control's value, a
 // [data-state]), and words only where the words are the point (a message's facts, a name the person typed, the cost a
@@ -2357,17 +2365,24 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('[data-settings-target="general"]').click()`);
         await waitFor(window, `!document.querySelector('[data-settings-page="general"]').hidden`, 'General did not open.');
         assert.equal(await isRenderedVisible(window, '#settingsLanguage'), true, 'General did not show the language.');
-        // The desktop runner starts the app with --lang=en, which the picker shows as the language in use; the web edition is asked for none.
-        assert.equal(await evaluate(window, `document.querySelector('#settingsLanguage').textContent`), driver.kind === 'electron' ? 'English' : 'Browser language (English)');
-        assert.deepEqual(await options(), [['', `${driver.kind === 'electron' ? 'System' : 'Browser'} language (English)`, null], ['en', 'English', null], ['de', 'German (Deutsch)', 'unreviewed']]);
-        assert.equal(await evaluate(window, `${picker}.querySelector('[data-code="de"] sub.languageUnreviewed') !== null`), true, 'German\'s mark was not set low beside it.');
+        // The desktop runner starts the app with --lang=<the run's language>, which the picker shows as the language in use; the web
+        // edition is asked for none. The system's (and browser's) language here is English. Every language is listed, by its names,
+        // which read the same in any language; one not yet checked by a person carries the mark.
+        const inUse = languages.find((language) => language.code === interactionLanguage) ?? languages[0];
+        const other = languages.find((language) => !language.reviewed && language.code !== inUse.code);
+        const english = pickerName(languages[0]);
+        const unreviewed = tr('language.unreviewed');
+        assert.equal(await evaluate(window, `document.querySelector('#settingsLanguage').textContent`), driver.kind === 'electron' ? `${pickerName(inUse)}${inUse.reviewed ? '' : unreviewed}` : tr('language.browser', { language: english }));
+        assert.deepEqual(await options(), [['', tr(driver.kind === 'electron' ? 'language.system' : 'language.browser', { language: english }), null],
+            ...languages.map((language) => [language.code, pickerName(language), language.reviewed ? null : unreviewed])]);
+        assert.equal(await evaluate(window, `${picker}.querySelector('[data-code=${JSON.stringify(other.code)}] sub.languageUnreviewed') !== null`), true, `${other.englishName}'s mark was not set low beside it.`);
 
         // A pick waits for a restart, and says so; picking the language in use again takes the offer back.
-        await pick('de');
-        await waitFor(window, `!document.querySelector('#settingsLanguageControl .languageRestart').hidden`, 'Picking German did not offer Restart now.');
-        assert.equal(await evaluate(window, `document.querySelector('#settingsLanguageControl .languagePickerNote').textContent`), 'German (Deutsch) once Konjugate restarts.');
-        assert.equal(await evaluate(window, `document.querySelector('#settingsLanguage .languageUnreviewed')?.textContent`), 'unreviewed', 'The button did not carry German\'s mark.');
-        assert.equal(await evaluate(window, `document.querySelector('#settingsLanguage').getAttribute('aria-label')`), 'Language: German (Deutsch), unreviewed');
+        await pick(other.code);
+        await waitFor(window, `!document.querySelector('#settingsLanguageControl .languageRestart').hidden`, `Picking ${other.englishName} did not offer Restart now.`);
+        assert.equal(await evaluate(window, `document.querySelector('#settingsLanguageControl .languagePickerNote').textContent`), tr('language.appliesOnRestart', { language: pickerName(other) }));
+        assert.equal(await evaluate(window, `document.querySelector('#settingsLanguage .languageUnreviewed')?.textContent`), unreviewed, `The button did not carry ${other.englishName}'s mark.`);
+        assert.equal(await evaluate(window, `document.querySelector('#settingsLanguage').getAttribute('aria-label')`), tr('language.currentUnreviewed', { language: pickerName(other) }));
 
         // By keyboard: the list opens on Down, Escape closes it without leaving Settings, Enter picks.
         await evaluate(window, `(() => { const button = document.querySelector('#settingsLanguage'); button.focus(); button.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); })()`);
@@ -2375,9 +2390,15 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `${picker}.querySelector('[role="listbox"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
         await waitFor(window, `${picker}.querySelector('[role="listbox"]').hidden && document.querySelector('#settingsDialog').open`, 'Escape did not close only the list.');
         await evaluate(window, `document.querySelector('#settingsLanguage').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))`);
-        await evaluate(window, `(() => { const list = ${picker}.querySelector('[role="listbox"]'); for (const key of ['Home', 'Enter']) list.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })); })()`);
+        // Home and Enter pick the first, the system's language: the one in use when the run is in English. In another language, the one
+        // in use is picked from the list instead.
+        if (inUse.code === languages[0].code) await evaluate(window, `(() => { const list = ${picker}.querySelector('[role="listbox"]'); for (const key of ['Home', 'Enter']) list.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })); })()`);
+        else {
+            await evaluate(window, `${picker}.querySelector('[role="listbox"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+            await pick(inUse.code);
+        }
         await waitFor(window, `document.querySelector('#settingsLanguageControl .languageRestart').hidden`, 'Going back to the language in use still offered a restart.');
-        assert.equal(await evaluate(window, `${picker}.querySelector('[aria-selected="true"]').dataset.code`), '');
+        assert.equal(await evaluate(window, `${picker}.querySelector('[aria-selected="true"]').dataset.code`), inUse.code === languages[0].code ? '' : inUse.code);
         await evaluate(window, `document.querySelector('#settingsClose').click()`);
         await waitFor(window, `!document.querySelector('#settingsDialog').open`, 'Settings did not close.');
     });
@@ -2943,8 +2964,8 @@ export async function runInteractionTests(driver) {
         // Euler, node by node, by default: no steps per global step, and the line under the choice says what it is.
         await openRunDialog(window);
         assert.equal(await evaluate(window, `document.querySelector('#runMethod').value`), 'nodeByNode');
-        assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#runMethod option')].map((option) => option.textContent)`), ['Euler, node by node', 'Runge–Kutta 4', 'Adaptive', 'Stiff']);
-        assert.match(await evaluate(window, `document.querySelector('#runMethodDescription').textContent`), /Each node steps on its own/);
+        assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#runMethod option')].map((option) => option.textContent)`), ['nodeByNode', 'rungeKutta4', 'dormandPrince54', 'rodas4'].map((method) => tr(`run.methods.${method}.name`)));
+        assert.ok((await evaluate(window, `document.querySelector('#runMethodDescription').textContent`)).includes(tr('run.methods.nodeByNode.description')));
         assert.equal(await evaluate(window, `document.querySelector('#runStepsPerGlobalStepField').hidden`), true);
         // Runge–Kutta 4 with two steps per global step, saved with the model.
         await evaluate(window, `(() => {
@@ -2956,8 +2977,8 @@ export async function runInteractionTests(driver) {
             steps.dispatchEvent(new Event('input', { bubbles: true }));
         })()`);
         assert.equal(await evaluate(window, `document.querySelector('#runStepsPerGlobalStepField').hidden`), false);
-        assert.match(await evaluate(window, `document.querySelector('#runMethodDescription').textContent`), /evaluated at four points in each step/);
-        assert.match(await evaluate(window, `document.querySelector('#runGlobalStepMeaning').textContent`), /takes 2 steps within it/);
+        assert.ok((await evaluate(window, `document.querySelector('#runMethodDescription').textContent`)).includes(tr('run.methods.rungeKutta4.description')));
+        assert.equal(await evaluate(window, `document.querySelector('#runGlobalStepMeaning').textContent`), tr('run.globalStep.steps', { steps: 2 }));
         await evaluate(window, `document.querySelector('#saveRunConfiguration').click()`);
         assert.equal(await evaluate(window, `document.querySelector('#runLaunchDialog').open`), false);
         assert.deepEqual(await evaluate(window, activeConfiguration), { ...before, method: 'rungeKutta4', stepsPerGlobalStep: 2 });
@@ -2969,7 +2990,7 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `Boolean(document.querySelector('[data-editor-tab="numerics"]')) && !document.querySelector('#nodeEditor').classList.contains('hidden')`, 'The node editor did not open.');
         await evaluate(window, `document.querySelector('[data-editor-tab="numerics"]').click()`);
         await waitFor(window, `!document.querySelector('#nodeMethodNote').hidden`, 'The Numerics tab did not say the model is run with Runge–Kutta 4.');
-        assert.match(await evaluate(window, `document.querySelector('#nodeMethodNote').textContent`), /run with Runge–Kutta 4 \(Run settings ›\); substeps and the node's integration don't apply/);
+        assert.equal(await evaluate(window, `document.querySelector('#nodeMethodNote').textContent`), trShown('cards.node.methodNote', {}, { 0: tr('codeExport.method.rungeKutta4') }));
         await evaluate(window, `document.querySelector('#nodeEditor [data-close-card]').click()`);
         // Back to Euler: the run configuration is the one the example had, with neither field.
         await openRunDialog(window);
@@ -2993,7 +3014,7 @@ export async function runInteractionTests(driver) {
         })()`);
         assert.equal(await evaluate(window, `document.querySelector('#runStiffSolverField').hidden`), false);
         assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#runStiffSolver option')].map((option) => option.textContent)`),
-            ['Rosenbrock (Rodas4): best for most models', 'Rosenbrock, fifth order (Rodas5P): for tight tolerances', 'BDF (NDF): for large models, thousands of states']);
+            ['rodas4', 'rodas5p', 'bdf'].map((solver) => tr(`run.stiffSolvers.${solver}.name`)));
         assert.equal(await evaluate(window, `document.querySelector('#runStiffSolver').value`), 'rodas4');
         // Until the solver is chosen by hand, Rosenbrock follows the relative tolerance: its fifth-order form tighter than 1e-6.
         const typeRelativeTolerance = (value) => evaluate(window, `(() => {
@@ -3009,7 +3030,7 @@ export async function runInteractionTests(driver) {
             solver.value = 'rodas5p';
             solver.dispatchEvent(new Event('change', { bubbles: true }));
         })()`);
-        assert.match(await evaluate(window, `document.querySelector('#runStiffSolverDescription').textContent`), /far fewer of them/);
+        assert.ok((await evaluate(window, `document.querySelector('#runStiffSolverDescription').textContent`)).includes(tr('run.stiffSolvers.rodas5p.description')));
         assert.equal(await typeRelativeTolerance('1e-5'), 'rodas5p', 'A solver chosen by hand is kept.');
         assert.equal(await typeRelativeTolerance('1e-6'), 'rodas5p');
         await evaluate(window, `(() => {
@@ -3017,13 +3038,13 @@ export async function runInteractionTests(driver) {
             solver.value = 'bdf';
             solver.dispatchEvent(new Event('change', { bubbles: true }));
         })()`);
-        assert.match(await evaluate(window, `document.querySelector('#runStiffSolverDescription').textContent`), /Factorises its equations less often, keeping them from step to step/);
+        assert.ok((await evaluate(window, `document.querySelector('#runStiffSolverDescription').textContent`)).includes(tr('run.stiffSolvers.bdf.description')));
         // The solver's "?" opens Choosing a method over the Run dialog, Stiff's signs marked, each with its benchmark; Close goes back.
         await evaluate(window, `document.querySelector('#runStiffSolverHelp').click()`);
         assert.equal(await evaluate(window, `document.querySelector('#methodGuideDialog').open && document.querySelector('#runLaunchDialog').open`), true);
-        assert.equal(await evaluate(window, `document.querySelector('#methodGuideTitle').textContent`), 'Choosing a method');
+        assert.equal(await evaluate(window, `document.querySelector('#methodGuideTitle').textContent`), tr('run.methodGuide.title'));
         assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#methodGuideSigns .methodGuideHighlight')].map((item) => item.dataset.topic)`), ['stiff', 'stiff', 'stiff']);
-        assert.match(await evaluate(window, `document.querySelector('#methodGuideSigns').textContent`), /Energy grows in an oscillator.*Evidence: Harmonic oscillator ›/s);
+        assert.match(await evaluate(window, `document.querySelector('#methodGuideSigns').textContent`), new RegExp(`${escapeForPattern(tr('run.methodGuide.signs.energyGrows.sign'))}[\\s\\S]*${escapeForPattern(`${tr('run.methodGuide.evidence')} ${tr('run.methodGuide.benchmarks.harmonicOscillator')} ›`)}`));
         await evaluate(window, `document.querySelector('#methodGuideClose').click()`);
         assert.equal(await evaluate(window, `!document.querySelector('#methodGuideDialog').open && document.querySelector('#runLaunchDialog').open`), true);
         await evaluate(window, `document.querySelector('#saveRunConfiguration').click()`);
@@ -3048,9 +3069,9 @@ export async function runInteractionTests(driver) {
         })()`);
         assert.equal(await evaluate(window, `document.querySelector('#runAdaptiveSolverField').hidden || !document.querySelector('#runStiffSolverField').hidden`), false);
         assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#runAdaptiveSolver option')].map((option) => option.textContent)`),
-            ['Tsitouras (Tsit5): best for most models', 'Dormand–Prince (DP5): the classic']);
+            ['tsit5', 'dormandPrince54'].map((solver) => tr(`run.adaptiveSolvers.${solver}.name`)));
         assert.equal(await evaluate(window, `document.querySelector('#runAdaptiveSolver').value`), 'tsit5');
-        assert.match(await evaluate(window, `document.querySelector('#runAdaptiveSolverDescription').textContent`), /coefficients chosen for a smaller error/);
+        assert.ok((await evaluate(window, `document.querySelector('#runAdaptiveSolverDescription').textContent`)).includes(tr('run.adaptiveSolvers.tsit5.description')));
         await evaluate(window, `document.querySelector('#saveRunConfiguration').click()`);
         assert.deepEqual(await evaluate(window, activeConfiguration), { ...before, method: 'tsit5' });
         await openRunDialog(window);
@@ -3082,14 +3103,14 @@ export async function runInteractionTests(driver) {
         })()`);
         assert.equal(await evaluate(window, `document.querySelector('#runStiffJacobianField').hidden`), false);
         assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#runStiffJacobian option')].map((option) => option.textContent)`),
-            ['Exact (from the equations)', 'By small changes (finite differences)', 'Exact, checked by small changes']);
+            ['analytic', 'finiteDifference', 'check'].map((jacobian) => tr(`run.jacobians.${jacobian}.name`)));
         assert.equal(await evaluate(window, `document.querySelector('#runStiffJacobian').value`), 'analytic');
         await evaluate(window, `(() => {
             const jacobian = document.querySelector('#runStiffJacobian');
             jacobian.value = 'finiteDifference';
             jacobian.dispatchEvent(new Event('change', { bubbles: true }));
         })()`);
-        assert.match(await evaluate(window, `document.querySelector('#runStiffJacobianDescription').textContent`), /Each state changed a little/);
+        assert.ok((await evaluate(window, `document.querySelector('#runStiffJacobianDescription').textContent`)).includes(tr('run.jacobians.finiteDifference.description')));
         await evaluate(window, `document.querySelector('#saveRunConfiguration').click()`);
         assert.deepEqual(await evaluate(window, activeConfiguration), { ...before, method: 'rodas4', jacobian: 'finiteDifference' });
         await openRunDialog(window);
@@ -3112,11 +3133,11 @@ export async function runInteractionTests(driver) {
             document.querySelector('#runOnlineMode').dispatchEvent(new Event('change', { bubbles: true }));
             document.querySelector('#startRun').click();
         })()`);
-        await waitFor(window, `document.querySelector('.resultMode small').textContent === 'Model locked'`, 'The Runge–Kutta 4 run did not complete.', 30000);
+        await waitFor(window, `document.querySelector('.resultMode')?.dataset.state === 'locked'`, 'The Runge–Kutta 4 run did not complete.', 30000);
         await evaluate(window, `document.querySelector('#executionSummaryButton').click()`);
         // The summary is drawn from the finished result, a moment after the run is shown as finished.
-        await waitFor(window, `document.querySelector('#executionSummaryMethod').textContent.startsWith('Method:')`, 'The execution summary did not name the method.');
-        assert.match(await evaluate(window, `document.querySelector('#executionSummaryMethod').textContent`), /^Method: Runge–Kutta 4 \(classical, four stages, fourth order\)\.$/);
+        await waitFor(window, `document.querySelector('#executionSummaryMethod').textContent.startsWith(${JSON.stringify(tr('results.execution.method', { method: ANY, stepsShown: 'no', toleranceShown: 'no' }).split(ANY)[0])})`, 'The execution summary did not name the method.');
+        assert.equal(await evaluate(window, `document.querySelector('#executionSummaryMethod').textContent`), tr('results.execution.method', { method: tr('results.execution.methods.rungeKutta4'), stepsShown: 'no', toleranceShown: 'no' }));
         await evaluate(window, `document.querySelector('#closeExecutionSummary').click()`);
     });
 
@@ -3132,17 +3153,17 @@ export async function runInteractionTests(driver) {
             method.value = 'dormandPrince54';
             method.dispatchEvent(new Event('change', { bubbles: true }));
         })()`);
-        assert.match(await evaluate(window, `document.querySelector('#runMethodDescription').textContent`), /Chooses its own steps to keep the error within a tolerance/);
+        assert.ok((await evaluate(window, `document.querySelector('#runMethodDescription').textContent`)).includes(tr('run.methods.dormandPrince54.description')));
         assert.equal(await evaluate(window, `!document.querySelector('#runRelativeToleranceField').hidden && !document.querySelector('#runAbsoluteToleranceField').hidden`), true);
         assert.equal(await evaluate(window, `document.querySelector('#runStepsPerGlobalStepField').hidden`), true);
         // Its solver is Tsit5 unless another is chosen (src/integrationMethods.mjs defaultAdaptiveSolver, docs/choosingAMethod.md).
         assert.equal(await evaluate(window, `!document.querySelector('#runAdaptiveSolverField').hidden && document.querySelector('#runAdaptiveSolver').value`), 'tsit5');
         assert.equal(Number(await evaluate(window, `document.querySelector('#runRelativeTolerance').value`)), 1e-6);
         assert.equal(Number(await evaluate(window, `document.querySelector('#runAbsoluteTolerance').value`)), 1e-9);
-        assert.match(await evaluate(window, `document.querySelector('#runGlobalStepMeaning').textContent`), /Adaptive chooses smaller steps within it/);
+        assert.equal(await evaluate(window, `document.querySelector('#runGlobalStepMeaning').textContent`), tr('run.globalStep.tolerance', { method: tr('run.methods.dormandPrince54.name') }));
         // A tolerance out of range is said in plain words, and nothing is saved.
         await evaluate(window, `(() => { const field = document.querySelector('#runRelativeTolerance'); field.value = '2'; document.querySelector('#saveRunConfiguration').click(); })()`);
-        assert.match(await evaluate(window, `document.querySelector('#runLaunchError').textContent`), /relative tolerance must be a number greater than 0 and less than 1/);
+        assert.match(await evaluate(window, `document.querySelector('#runLaunchError').textContent`), trPattern('run.method.relativeTolerance', {}, { within: true }));
         assert.deepEqual(await evaluate(window, activeConfiguration), before);
         // Only the relative tolerance changed: only it is written.
         await evaluate(window, `(() => { document.querySelector('#runRelativeTolerance').value = '1e-8'; document.querySelector('#saveRunConfiguration').click(); })()`);
@@ -3157,7 +3178,7 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `Boolean(document.querySelector('[data-editor-tab="numerics"]')) && !document.querySelector('#nodeEditor').classList.contains('hidden')`, 'The node editor did not open.');
         await evaluate(window, `document.querySelector('[data-editor-tab="numerics"]').click()`);
         await waitFor(window, `!document.querySelector('#nodeToleranceSection').hidden`, 'The Numerics tab did not offer the states\' tolerances under Adaptive.');
-        assert.match(await evaluate(window, `document.querySelector('#nodeMethodNote').textContent`), /run with Adaptive/);
+        assert.equal(await evaluate(window, `document.querySelector('#nodeMethodNote').textContent`), trShown('cards.node.methodNote', {}, { 0: tr('codeExport.method.tsit5') }));
         assert.equal(await evaluate(window, `document.querySelector('#nodeRunAbsoluteTolerance').textContent`), '1e-9');
         const firstState = await evaluate(window, `(() => { const input = document.querySelector('#nodeStateTolerances input'); return { id: Number(input.dataset.toleranceState), placeholder: input.placeholder, value: input.value }; })()`);
         assert.deepEqual({ placeholder: firstState.placeholder, value: firstState.value }, { placeholder: '1e-9', value: '' });
@@ -3171,7 +3192,7 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('#parameterTuningButton').click()`);
         await waitFor(window, `!document.querySelector('#parameterTuning').classList.contains('hidden')`, 'The tuning card did not open.');
         assert.equal(await evaluate(window, `document.querySelector('#parameterTuningMethodNote').hidden`), false);
-        assert.match(await evaluate(window, `document.querySelector('#parameterTuningMethodNote').textContent`), /use a tighter tolerance or Runge–Kutta 4/);
+        assert.equal(await evaluate(window, `document.querySelector('#parameterTuningMethodNote').textContent`), trShown('tuning.methodNote', {}, { 0: tr('codeExport.method.tsit5') }));
         await evaluate(window, `document.querySelector('#parameterTuning [data-close-card]').click()`);
         // A run under Adaptive: the execution summary names it and counts its work.
         await openRunDialog(window);
@@ -3182,12 +3203,15 @@ export async function runInteractionTests(driver) {
             document.querySelector('#runOnlineMode').dispatchEvent(new Event('change', { bubbles: true }));
             document.querySelector('#startRun').click();
         })()`);
-        await waitFor(window, `document.querySelector('.resultMode small').textContent === 'Model locked'`, 'The Adaptive run did not complete.', 30000);
+        await waitFor(window, `document.querySelector('.resultMode')?.dataset.state === 'locked'`, 'The Adaptive run did not complete.', 30000);
         await evaluate(window, `document.querySelector('#executionSummaryButton').click()`);
         // The card may still show the run before's summary for a moment: wait for this run's.
-        await waitFor(window, `document.querySelector('#executionSummaryMethod').textContent.startsWith('Method: Adaptive')`, 'The execution summary did not name Adaptive.');
-        assert.match(await evaluate(window, `document.querySelector('#executionSummaryMethod').textContent`),
-            /^Method: Adaptive: Tsit5 \(Tsitouras 5\(4\), seven stages, fifth order, with a fourth-order error estimate\), relative tolerance 1e-8, absolute 1e-9\. [\d,]+ steps? taken, [\d,]+ steps? rejected, [\d,]+ evaluations? of the model; steps from .+ s to .+ s\.$/);
+        await waitFor(window, `document.querySelector('#executionSummaryMethod').textContent.includes(${trIn('results.execution.methods.tsit5')})`, 'The execution summary did not name Adaptive.');
+        // The method with its tolerances, then the work it did: counts read by number, the words from the catalog.
+        const adaptiveSummary = await evaluate(window, `document.querySelector('#executionSummaryMethod').textContent`);
+        const adaptiveMethod = tr('results.execution.method', { method: tr('results.execution.methods.tsit5'), stepsShown: 'no', toleranceShown: 'yes', relative: '1e-8', absolute: '1e-9' });
+        assert.ok(adaptiveSummary.startsWith(adaptiveMethod), adaptiveSummary);
+        assert.ok((adaptiveSummary.slice(adaptiveMethod.length).match(/\d[\d,.\s]*/g) ?? []).length >= 5, `The steps taken and rejected, evaluations and step range were not given: ${adaptiveSummary}`);
         await evaluate(window, `document.querySelector('#closeExecutionSummary').click()`);
         // Dormand–Prince, Adaptive's method before Tsit5, is still there to choose, and saved as itself.
         await evaluate(window, `(() => {
@@ -3295,38 +3319,39 @@ export async function runInteractionTests(driver) {
         const before = await evaluate(window, `document.querySelector('.node-label-container dd').textContent`);
         await openRunDialog(window);
         await evaluate(window, `(() => { document.querySelector('#runTargetTime').value = '1.5'; document.querySelector('#runOnlineMode').checked = true; document.querySelector('#runOnlineMode').dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('#runPacingMode').value = 'realTime'; document.querySelector('#startRun').click(); })()`);
-        await waitFor(window, `!document.querySelector('#resultTransport').hidden && document.querySelector('.resultMode small').textContent === 'Running · model locked'`, 'C++ simulation did not enter its running state.', 10000);
+        await waitFor(window, `!document.querySelector('#resultTransport').hidden && document.querySelector('.resultMode')?.dataset.state === 'running'`, 'C++ simulation did not enter its running state.', 10000);
         assert.equal(await evaluate(window, `!document.querySelector('#simulationPacing').hidden && document.querySelector('#resultPlaybackRate').hidden`), true);
         assert.equal(await evaluate(window, `document.querySelector('#resultPlaybackControls').hidden && !document.querySelector('#simulationExecutionControls').hidden`), true);
         assert.equal(await evaluate(window, `[...document.querySelectorAll('.reviewControl')].every((control) => control.hidden) && document.querySelector('#continueRun').hidden`), true);
         assert.equal(await evaluate(window, `[...document.querySelectorAll('.reviewControl, #continueRun')].every((control) => getComputedStyle(control).display === 'none')`), true);
-        assert.equal(await evaluate(window, `document.querySelector('.resultMode b').textContent`), 'Simulation');
+        assert.equal(await evaluate(window, `document.querySelector('.resultMode b').textContent`), tr('run.simulation'));
         assert.equal(await evaluate(window, `getComputedStyle(document.querySelector('#simulationProgress')).display !== 'none' && document.querySelector('#simulationProgress').value.includes('/')`), true);
-        assert.equal(await evaluate(window, `document.querySelector('.resultMode small').textContent`), 'Running · model locked');
+        assert.equal(await evaluate(window, `document.querySelector('.resultMode').dataset.state`), 'running');
         await evaluate(window, `document.querySelector('#simulationPauseResume').click()`);
-        await waitFor(window, `document.querySelector('.resultMode small').textContent === 'Paused · model locked'`, 'Simulation did not pause at a synchronization boundary.', 3000);
+        await waitFor(window, `document.querySelector('.resultMode')?.dataset.state === 'paused'`, 'Simulation did not pause at a synchronization boundary.', 3000);
         assert.equal(await evaluate(window, `document.querySelector('#closeResults').hidden`), true);
         await evaluate(window, `document.querySelector('#simulationPauseResume').click()`);
         // A 1.5 s real-time run, but a slow runner (GitHub's Intel Macs) takes well over 5 s from resume to the end.
-        await waitFor(window, `document.querySelector('.resultMode small').textContent === 'Model locked'`, 'Live simulation did not complete.', 15000);
+        await waitFor(window, `document.querySelector('.resultMode')?.dataset.state === 'locked'`, 'Live simulation did not complete.', 15000);
         assert.equal(await evaluate(window, `document.querySelector('#simulationPacing').hidden && !document.querySelector('#resultPlaybackRate').hidden`), true);
         assert.equal(await evaluate(window, `!document.querySelector('#resultPlaybackControls').hidden && document.querySelector('#simulationExecutionControls').hidden`), true);
         assert.equal(await evaluate(window, `[...document.querySelectorAll('.reviewControl')].every((control) => !control.hidden) && !document.querySelector('#continueRun').hidden`), true);
-        assert.equal(await evaluate(window, `getComputedStyle(document.querySelector('#continueRun')).display !== 'none' && document.querySelector('#continueRun').textContent === 'Extend simulation' && getComputedStyle(document.querySelector('#resultTimeline')).display !== 'none'`), true);
-        assert.equal(await evaluate(window, `document.querySelector('.resultMode b').textContent`), 'Results');
+        assert.equal(await evaluate(window, `getComputedStyle(document.querySelector('#continueRun')).display !== 'none' && document.querySelector('#continueRun').textContent === ${trIn('results.extend')} && getComputedStyle(document.querySelector('#resultTimeline')).display !== 'none'`), true);
+        assert.equal(await evaluate(window, `document.querySelector('.resultMode b').textContent`), tr('results.results'));
         assert.equal(await evaluate(window, `getComputedStyle(document.querySelector('#simulationProgress')).display === 'none'`), true);
         assert.equal(await evaluate(window, `document.querySelector('#executionSummaryButton').hidden`), false);
         assert.equal(await evaluate(window, `!document.querySelector('#saveButton').disabled`), true);
         assert.equal(await evaluate(window, `!document.querySelector('#branchesButton').hidden && document.querySelector('#branchesPanel').hidden`), true);
         await evaluate(window, `document.querySelector('#branchesButton').click()`);
-        assert.equal(await evaluate(window, `!document.querySelector('#branchesPanel').hidden && !document.querySelector('#forkHereButton').hidden && document.querySelector('#forkHereLabel').textContent.startsWith('Fork at ')`), true);
+        assert.equal(await evaluate(window, `!document.querySelector('#branchesPanel').hidden && !document.querySelector('#forkHereButton').hidden && ${trPatternIn('results.branches.forkAt', { time: ANY })}.test(document.querySelector('#forkHereLabel').textContent)`), true);
         await evaluate(window, `document.querySelector('#branchesButton').click()`);
         assert.equal(await evaluate(window, `document.querySelector('#branchesPanel').hidden`), true);
         await evaluate(window, `document.querySelector('#executionSummaryButton').click()`);
         assert.equal(await evaluate(window, `!document.querySelector('#executionSummaryCard').classList.contains('hidden')`), true);
-        assert.match(await evaluate(window, `document.querySelector('#executionSummaryTitle').textContent`), /(Serial|Thread pool|Partitioned) · \d+ workers?/);
+        // One worker or several: the title's count, whichever plural form it takes.
+        assert.match(await evaluate(window, `document.querySelector('#executionSummaryTitle').textContent`), new RegExp([1, 2].map((workers) => trPattern('results.execution.title', { backend: ANY, workers }).source.replace(String(workers), '\\d+')).join('|')));
         assert.ok(await evaluate(window, `document.querySelectorAll('#executionSummaryMetrics dt').length`) >= 8);
-        assert.match(await evaluate(window, `document.querySelector('#executionSummaryMetrics').textContent`), /Partitioner.*Communication cut/);
+        assert.match(await evaluate(window, `document.querySelector('#executionSummaryMetrics').textContent`), new RegExp(`${escapeForPattern(tr('run.partitioner'))}[\\s\\S]*${escapeForPattern(tr('results.execution.communicationCut'))}`));
         await evaluate(window, `document.querySelector('#closeExecutionSummary').click()`);
         assert.equal(await evaluate(window, `document.querySelector('[data-detail="nodes"]').classList.contains('active')`), true);
         assert.equal(await evaluate(window, `document.querySelector('#canvas').classList.contains('showNodesDetails')`), true);
@@ -5786,7 +5811,7 @@ export async function runInteractionTests(driver) {
         await openRunDialog(window);
         await evaluate(window, `(() => { document.querySelector('#runTargetTime').value = '1'; document.querySelector('#startRun').click(); })()`);
         // The label already reads "Results" before the run starts, so wait for the completed run's Extend button instead.
-        await waitFor(window, `!document.querySelector('#continueRun').hidden && document.querySelector('#continueRun').textContent === 'Extend simulation'`, 'Offline run did not complete.', 30000);
+        await waitFor(window, `!document.querySelector('#continueRun').hidden && document.querySelector('#continueRun').textContent === ${trIn('results.extend')}`, 'Offline run did not complete.', 30000);
     });
 
     await run('Pose Visualizer add-on inspects a completed run with two free bodies', async () => {
@@ -7092,7 +7117,7 @@ export async function runInteractionTests(driver) {
         // exactly, rather than the near-instantaneous runs the rest of this suite uses.
         await openRunDialog(diagnosticWindow);
         await evaluate(diagnosticWindow, `(() => { document.querySelector('#runTargetTime').value = '10'; document.querySelector('#runOnlineMode').checked = true; document.querySelector('#runOnlineMode').dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('#runPacingMode').value = 'realTime'; document.querySelector('#startRun').click(); })()`);
-        await waitFor(diagnosticWindow, `document.querySelector('.resultMode small').textContent === 'Running · model locked'`, 'C++ simulation did not enter its running state in the diagnostic window.', 10000);
+        await waitFor(diagnosticWindow, `document.querySelector('.resultMode')?.dataset.state === 'running'`, 'C++ simulation did not enter its running state in the diagnostic window.', 10000);
 
         // Pause rather than staying live: while running, the Analysis window's own timeline
         // value keeps auto-advancing on its own (a separate visualizerHostTimelineChange
@@ -7100,7 +7125,7 @@ export async function runInteractionTests(driver) {
         // effect indistinguishable from just the natural clock ticking during this test's own
         // waits. Paused, the timeline is static, so any redraw can only be the seek itself.
         await evaluate(diagnosticWindow, `document.querySelector('#simulationPauseResume').click()`);
-        await waitFor(diagnosticWindow, `document.querySelector('.resultMode small').textContent === 'Paused · model locked'`, 'Simulation did not pause.', 5000);
+        await waitFor(diagnosticWindow, `document.querySelector('.resultMode')?.dataset.state === 'paused'`, 'Simulation did not pause.', 5000);
 
         await waitFor(diagnosticWindow, `Boolean(document.querySelector('.addonTool[data-addon-id="konjugate.resultPlotViewer"][data-command-id="openAnalysis"]:not([hidden])'))`, 'Analysis toolstrip command did not appear during a live run.');
         await evaluate(diagnosticWindow, `document.querySelector('.addonTool[data-addon-id="konjugate.resultPlotViewer"][data-command-id="openAnalysis"]').click()`);
@@ -7147,7 +7172,7 @@ export async function runInteractionTests(driver) {
 
         await evaluate(diagnosticWindow, `document.querySelector('#simulationPauseResume').click()`);
         // Up to 9 more seconds of real-time run after the pause, with room to spare on a busy machine.
-        await waitFor(diagnosticWindow, `document.querySelector('.resultMode small').textContent === 'Model locked'`, 'Live simulation did not complete in the diagnostic window.', 30000);
+        await waitFor(diagnosticWindow, `document.querySelector('.resultMode')?.dataset.state === 'locked'`, 'Live simulation did not complete in the diagnostic window.', 30000);
         await waitFor(analysisWindow, `document.querySelector('.readOnlyBadge').textContent === 'Completed'`, 'Analysis window did not observe run completion.', 5000);
 
         // Compare two deliberately-targeted positions rather than "before vs. after one drag":
@@ -7231,7 +7256,7 @@ export async function runInteractionTests(driver) {
         // "Results" before any run has ever happened, so checking it alone can pass instantly
         // without actually waiting for anything -- #resultTransport itself starts `hidden` and
         // is only unhidden once a real result exists, which is the genuine signal.
-        await waitFor(diagnosticWindow, `!document.querySelector('#resultTransport').hidden && document.querySelector('.resultMode b').textContent === 'Results'`,
+        await waitFor(diagnosticWindow, `!document.querySelector('#resultTransport').hidden && document.querySelector('.resultMode b').textContent === ${trIn('results.results')}`,
             'Offline run did not complete.', 15000);
 
         // Bottom-bar indicator: present, colored, and counting at least one finding -- during-run
@@ -7421,7 +7446,7 @@ export async function runInteractionTests(driver) {
             document.querySelector('#runStabilityMonitoring').checked = false;
             document.querySelector('#startRun').click();
         })()`);
-        await waitFor(diagnosticWindow, `!document.querySelector('#resultTransport').hidden && document.querySelector('.resultMode b').textContent === 'Results'`,
+        await waitFor(diagnosticWindow, `!document.querySelector('#resultTransport').hidden && document.querySelector('.resultMode b').textContent === ${trIn('results.results')}`,
             'Offline run did not complete.', 15000);
 
         // Findings panel still opens (the post-run fingerprint check is unconditional and
@@ -7430,9 +7455,9 @@ export async function runInteractionTests(driver) {
         await evaluate(diagnosticWindow, `document.querySelector('#stabilitySummaryButton').click()`);
         await waitFor(diagnosticWindow, `!document.querySelector('#stabilityFindingsCard').classList.contains('hidden')`, 'Stability findings card did not open.');
         const listText = await evaluate(diagnosticWindow, `document.querySelector('#stabilityFindingsList').textContent`);
-        assert.doesNotMatch(listText, /re-check of its current dynamics|has grown for \d+ consecutive/,
+        assert.ok(![trPattern('engine.finding.duringRunPotentiallyUnstable', { amplification: ANY }, { within: true }), trPattern('engine.finding.duringRunGrowthTrend', { steps: ANY }, { within: true })].some((pattern) => pattern.test(listText)),
             'Unchecking stability monitoring should suppress during-run findings.');
-        assert.match(listText, /grew substantially across the completed run|classic Explicit Euler instability signature/,
+        assert.ok([tr('results.finding.growth'), tr('results.finding.sawtooth')].some((finding) => listText.includes(finding)),
             'The post-run fingerprint check should still independently catch the same instability.');
 
         await closeWhenValidated(diagnosticWindow);
@@ -7503,9 +7528,9 @@ export async function runInteractionTests(driver) {
         await waitFor(opened, `document.querySelector('#editEdgeName').value === 'Warm room'`, 'The edge editor did not open.');
 
         // The time chip is offered alongside the state chips and inserts t.
-        const timeChip = `[...document.querySelectorAll('#editStateReferenceChips button')].find((button) => button.textContent === 't (time)')`;
-        assert.ok(await evaluate(opened, `Boolean(${timeChip})`), 'The edge editor must offer a t (time) chip.');
-        assert.equal(await evaluate(opened, `${timeChip}.title`), 'Insert simulation time (seconds)');
+        const timeChip = `[...document.querySelectorAll('#editStateReferenceChips button')].find((button) => button.textContent === ${trIn('cards.equation.timeChip', { symbol: 't' })})`;
+        assert.ok(await evaluate(opened, `Boolean(${timeChip})`), `The edge editor must offer a t (time) chip; it offers ${JSON.stringify(await evaluate(opened, `[...document.querySelectorAll('#editStateReferenceChips button')].map((button) => button.textContent)`))}.`);
+        assert.equal(await evaluate(opened, `${timeChip}.title`), tr('cards.equation.insertTime'));
         await setEdgeEquation('');
         await evaluate(opened, `${timeChip}.click()`);
         await waitFor(opened, `document.querySelector('#editEdgeMathField').value.trim() === 't'`, 'Clicking the time chip did not insert t.');
@@ -7514,9 +7539,10 @@ export async function runInteractionTests(driver) {
         await setEdgeEquation(String.raw`\begin{cases} 1 & t \ge 1.95 \end{cases}`);
         assert.match(await diagnostics(), /otherwise/, 'A cases expression without an otherwise branch must be rejected.');
         await setEdgeEquation('t > 1');
-        assert.match(await diagnostics(), /condition of a cases expression/, 'A bare comparison must be rejected.');
+        const comparisonText = await diagnostics();
+        assert.ok(comparisonText.includes(tr('formula.comparison')) || trPattern('engine.problem.comparisonOutsideCases', { detail: ANY }, { within: true }).test(comparisonText), 'A bare comparison must be rejected.');
         await setEdgeEquation(String.raw`\begin{cases} 1 & t \ge 1.95 \\ 0 & \text{otherwise} \end{cases}`);
-        assert.equal(await diagnostics(), 'Valid expression · MathJSON ready');
+        assert.equal(await diagnostics(), tr('cards.equation.valid'));
         await settle(opened, 'validation');
         await waitFor(opened, `document.querySelector('#validationSummary').dataset.validationSource === 'engine' && !document.querySelector('#validationSummary').classList.contains('error')`,
             'The engine must accept a cases expression using t.');
@@ -7529,18 +7555,18 @@ export async function runInteractionTests(driver) {
         await evaluate(opened, writeRelationshipAs('equation'));
         await waitFor(opened, `!document.querySelector('#editEdgeMathField').hidden || !document.querySelector('#editEdgeEquation').hidden`, 'The edge editor did not return to equation mode.');
         await setEdgeEquation(String.raw`\begin{cases} 1 & t \ge 1.95 \\ 0 & \text{otherwise} \end{cases}`);
-        assert.equal(await diagnostics(), 'Valid expression · MathJSON ready');
+        assert.equal(await diagnostics(), tr('cards.equation.valid'));
         await evaluate(opened, `document.querySelector('#edgeEditor [data-close-card]').click()`);
 
         // The node's own part offers the same reference, and the loaded cases-on-t part is valid.
         await evaluate(opened, `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Heater')).click()`);
-        await waitFor(opened, `[...document.querySelectorAll('#nodeEditorStates .ownPartReferences button')].some((button) => button.textContent === 't (time)')`, 'A node\'s own part must offer a t (time) reference.');
-        assert.equal(await evaluate(opened, `[...document.querySelectorAll('#nodeEditorStates .ownPartDiagnostics')].find((element) => element.textContent)?.textContent`), 'Valid expression · MathJSON ready');
+        await waitFor(opened, `[...document.querySelectorAll('#nodeEditorStates .ownPartReferences button')].some((button) => button.textContent === ${trIn('cards.equation.timeChip', { symbol: 't' })})`, 'A node\'s own part must offer a t (time) reference.');
+        assert.equal(await evaluate(opened, `[...document.querySelectorAll('#nodeEditorStates .ownPartDiagnostics')].find((element) => element.textContent)?.textContent`), tr('cards.equation.valid'));
 
         // Run and check both time-dependent rates switched where they should.
         await openRunDialog(opened);
         await evaluate(opened, `(() => { document.querySelector('#runTargetTime').value = '5'; document.querySelector('#startRun').click(); })()`);
-        await waitFor(opened, `document.querySelector('.resultMode b').textContent === 'Results'`, 'The run did not complete.', 15000);
+        await waitFor(opened, `document.querySelector('.resultMode b').textContent === ${trIn('results.results')}`, 'The run did not complete.', 15000);
         await waitFor(opened, `Number(document.querySelector('#resultTimeline').max) === 5 && Number(document.querySelector('#resultTimeline').value) === 5`, 'The results did not load to the end of the run.', 15000);
         const finalValue = (nodeId) => evaluate(opened, `Number.parseFloat(document.querySelector('.node-label-container[data-node="${nodeId}"] dd').textContent)`);
         assert.ok(Math.abs(await finalValue(1) - 4) < 1e-6, `Heater energy should be 4 (got ${await finalValue(1)}).`);
@@ -12200,9 +12226,9 @@ class Heater(Node):
 
         // Bind…, then the stick pushed down: the stick now drives Drive, and says so on its chip.
         await evaluate(window, `document.querySelector('#liveParameterRows [data-bind]').click()`);
-        await waitFor(window, `document.querySelector('#liveParameterRows [data-bind]').textContent.startsWith('Move a control')`, 'Bind… did not wait for a control.');
+        await waitFor(window, `document.querySelector('#liveParameterRows [data-bind]').textContent.startsWith(${trIn('steering.moveControl')})`, 'Bind… did not wait for a control.');
         await stick(-1);
-        await waitFor(window, `document.querySelector('#liveParameterRows .inputBindingChip')?.textContent === '🎮 Left stick ↕'`, 'The stick was not bound.');
+        await waitFor(window, `document.querySelector('#liveParameterRows .inputBindingChip')?.textContent === ${JSON.stringify(`🎮 ${tr('controls.gamepad.leftStickY')}`)}`, 'The stick was not bound.');
         const [kept] = (await evaluate(window, `window.__debugSteering.steering.document`)).bindings;
         assert.deepEqual([kept.device.kind, kept.control, kept.parameter, kept.model], ['gamepad', { type: 'axis', index: 1 }, { symbol: 'k', name: 'Drive' }, null]);
 
@@ -12226,12 +12252,12 @@ class Heater(Node):
         await waitFor(window, `document.querySelector('#liveParameterRows input[type=range]').value === '5.9'`, 'The slider did not follow the stick.');
         // Moved by hand, the slider takes over until the stick moves again.
         await evaluate(window, `(() => { const slider = document.querySelector('#liveParameterRows input[type=range]'); slider.value = '5'; slider.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-        await waitFor(window, `/the slider took over/.test(document.querySelector('#liveParameterRows .inputBindingChip').textContent)`, 'The chip did not say the slider took over.');
+        await waitFor(window, `document.querySelector('#liveParameterRows .inputBindingChip').textContent.includes(${trIn('steering.sliderTookOver')})`, 'The chip did not say the slider took over.');
         await stick(0.7);
-        await waitFor(window, `!/the slider took over/.test(document.querySelector('#liveParameterRows .inputBindingChip').textContent)`, 'Moving the stick again did not take the parameter back.');
+        await waitFor(window, `!document.querySelector('#liveParameterRows .inputBindingChip').textContent.includes(${trIn('steering.sliderTookOver')})`, 'Moving the stick again did not take the parameter back.');
         // Let go to its end.
         await evaluate(window, `document.querySelector('#simulationPauseResume').click()`);
-        await waitFor(window, `document.querySelector('.resultMode small').textContent === 'Model locked'`, 'The steered run did not finish.', 30000);
+        await waitFor(window, `document.querySelector('.resultMode')?.dataset.state === 'locked'`, 'The steered run did not finish.', 30000);
 
         // Recorded by the size of each change, and once where the stick came to rest.
         const steered = await evaluate(window, `window.__debugSteering.result()`);
@@ -12256,10 +12282,10 @@ class Heater(Node):
             await evaluate(window, `window.__debugSteering.devices.disconnectGamepad(${JSON.stringify(pad)}); window.__debugSteering.devices.poll()`);
             await evaluate(window, `document.querySelector('#repeatFromRecord').click()`);
             await waitFor(window, `document.querySelector('#runLaunchDialog').open`, 'Repeating did not open the Run dialog.');
-            assert.match(await evaluate(window, `document.querySelector('#runLaunchDescription').textContent`), new RegExp(`^Repeat the run from its start with its record: ${values.length} changes`));
+            assert.ok((await evaluate(window, `document.querySelector('#runLaunchDescription').textContent`)).startsWith(tr('run.repeatDescription', { count: values.length })), 'The Run dialog did not say it repeats the run from its record.');
             await evaluate(window, `(() => { document.querySelector('#runOnlineMode').checked = false; document.querySelector('#runOnlineMode').dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('#startRun').click(); })()`);
             await waitFor(window, `(() => { const result = window.__debugSteering.result(); return result && result.jobId !== ${JSON.stringify(steered.jobId)} && result.lifecycle === 'completed'; })()`, 'The repeat did not finish.', 15000);
-            await waitFor(window, `document.querySelector('.resultMode small').textContent === 'Model locked'`, 'The window did not leave the repeat\'s run.', 15000);
+            await waitFor(window, `document.querySelector('.resultMode')?.dataset.state === 'locked'`, 'The window did not leave the repeat\'s run.', 15000);
             const repeated = await evaluate(window, `window.__debugSteering.result()`);
             assert.deepEqual(repeated.interventions, steered.interventions, 'The repeat did not make the same changes at the same steps.');
             assert.equal(repeated.samples.length, steered.samples.length);
@@ -12305,7 +12331,7 @@ class Heater(Node):
         await waitFor(window, `!document.querySelector('#liveParameterPanel').hidden && Boolean(document.querySelector('#liveParameterRows [data-schedule-mode]'))`, 'The live parameter has no transition controls.', 10000);
 
         // The menu offers the waveforms, each with the fields that shape it and no others.
-        assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#liveParameterRows [data-schedule-mode] optgroup[label="Waveform"] option')].map((option) => option.value)`),
+        assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#liveParameterRows [data-schedule-mode] optgroup[label=${JSON.stringify(tr('results.live.waveform'))}] option')].map((option) => option.value)`),
             ['waveform:sine', 'waveform:square', 'waveform:triangle', 'waveform:sawtooth', 'waveform:noise']);
         const visible = (names) => evaluate(window, `${JSON.stringify(names)}.map((name) => document.querySelector('#liveParameterRows [data-wave="' + name + '"]').getBoundingClientRect().width > 0)`);
         const labelsShown = () => evaluate(window, `[...document.querySelectorAll('#liveParameterRows .scheduleField > span')].filter((label) => label.getBoundingClientRect().width > 0).map((label) => label.textContent)`);
@@ -12313,13 +12339,13 @@ class Heater(Node):
         await choose('waveform:sine');
         assert.deepEqual(await visible(['amplitude', 'frequency', 'phaseDegrees', 'dutyCycle', 'seed']), [true, true, true, false, false]);
         // Every number in the row says what it is, in words that stay when it holds a value.
-        assert.deepEqual(await labelsShown(), ['Duration (s)', 'Amplitude', 'Frequency (Hz)', 'Phase (°)']);
+        assert.deepEqual(await labelsShown(), ['duration', 'amplitude', 'frequency', 'phase'].map((label) => tr(`results.live.${label}`)));
         await choose('waveform:square');
         assert.deepEqual(await visible(['amplitude', 'frequency', 'phaseDegrees', 'dutyCycle', 'seed']), [true, true, true, true, false]);
-        assert.deepEqual(await labelsShown(), ['Duration (s)', 'Amplitude', 'Frequency (Hz)', 'Phase (°)', 'Duty cycle']);
+        assert.deepEqual(await labelsShown(), ['duration', 'amplitude', 'frequency', 'phase', 'duty'].map((label) => tr(`results.live.${label}`)));
         await choose('waveform:noise');
         assert.deepEqual(await visible(['amplitude', 'frequency', 'phaseDegrees', 'dutyCycle', 'seed']), [true, true, false, false, true]);
-        assert.deepEqual(await labelsShown(), ['Duration (s)', 'Amplitude', 'Frequency (Hz)', 'Seed']);
+        assert.deepEqual(await labelsShown(), ['duration', 'amplitude', 'frequency', 'seed'].map((label) => tr(`results.live.${label}`)));
         await choose('step');
         assert.equal(await evaluate(window, `document.querySelector('#liveParameterRows .parameterWaveformFields').hidden`), true);
         assert.equal(await evaluate(window, `document.querySelector('#liveParameterRows input[type=range]').hidden`), false, 'The slider is gone with no waveform chosen.');
@@ -12329,7 +12355,7 @@ class Heater(Node):
         const type = (value) => evaluate(window, `(() => { const input = ${centre}; input.value = ${JSON.stringify(String(value))}; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         await type(100);
         assert.equal(await evaluate(window, `${centre}.value`), '10');
-        assert.match(await evaluate(window, `document.querySelector('#statusText').textContent`), /limited to its live range, -10 to 10/);
+        assert.match(await evaluate(window, `document.querySelector('#statusText').textContent`), trPattern('results.live.limited', { parameter: ANY, minimum: trNumber(-10), maximum: trNumber(10) }, { within: true }));
         await type(0);
         assert.equal(await evaluate(window, `${centre}.value`), '0');
 
@@ -12344,13 +12370,13 @@ class Heater(Node):
         assert.ok(await plot('plot.getBoundingClientRect().height > 30 && plot.getBoundingClientRect().width > 100'), 'The plot has no size on screen.');
         assert.equal(await plot('document.querySelector("#liveParameterRows input[type=range]").hidden'), true);
         assert.equal(await plot('plot.previousElementSibling === document.querySelector("#liveParameterRows input[type=range]")'), true, 'The plot is not where the slider is.');
-        assert.equal(await plot('caption.textContent'), 'Around 0: -2 to 2, 4 s shown');
+        assert.equal(await plot('caption.textContent'), tr('results.live.waveCaption', { centre: '0', low: '-2', high: '2', window: '4', beyond: 'no' }));
         await set('amplitude', 15);
-        assert.match(await plot('caption.textContent'), /-15 to 15, 4 s shown · goes beyond the live range/);
+        assert.equal(await plot('caption.textContent'), tr('results.live.waveCaption', { centre: '0', low: '-15', high: '15', window: '4', beyond: 'yes' }));
         await set('amplitude', -1);
         assert.equal(await plot('plot.getBoundingClientRect().height'), 0, 'A waveform that cannot be started is still drawn.');
         assert.equal(await plot('document.querySelector("#liveParameterRows input[type=range]").hidden'), false, 'With nothing to draw, the slider should be back.');
-        assert.match(await plot('caption.textContent'), /amplitude/);
+        assert.ok((await plot('caption.textContent')).includes(tr('parameterSchedule.waveform.amplitude')));
         await choose('waveform:square');
         await set('amplitude', 1);
         assert.ok(await plot('plot.getBoundingClientRect().height > 30'), 'A square wave is not drawn.');
@@ -12359,7 +12385,7 @@ class Heater(Node):
         await choose('waveform:noise');
         await set('amplitude', -1);
         await evaluate(window, `document.querySelector('#liveParameterRows [data-schedule-start]').click()`);
-        assert.match(await evaluate(window, `document.querySelector('#statusText').textContent`), /amplitude/);
+        assert.ok((await evaluate(window, `document.querySelector('#statusText').textContent`)).includes(tr('parameterSchedule.waveform.amplitude')));
 
         // Seeded noise around 0 now: the area under it is a random walk, which moves X away from 0.
         await set('amplitude', 5);
@@ -12374,9 +12400,9 @@ class Heater(Node):
         const firstMarker = await markerAt();
         await evaluate(window, `window.__debugRun.advanceTo(2)`);
         await waitFor(window, `Number(document.querySelector('#liveParameterRows .waveformDot').getAttribute('cx')) !== ${firstMarker}`, 'The marker did not move as the simulation advanced.');
-        assert.match(await plot('caption.querySelector(".waveformNow").textContent'), /^ · now -?\d/);
+        assert.match(await plot('caption.querySelector(".waveformNow").textContent'), new RegExp(`^ · ${trPattern('ports.panel.now', { value: 'VALUE' }, { within: true }).source.replace('VALUE', '-?\\d')}`));
         await evaluate(window, `document.querySelector('#simulationPauseResume').click()`);
-        await waitFor(window, `document.querySelector('.resultMode small').textContent === 'Model locked'`, 'The run did not complete.', 15000);
+        await waitFor(window, `document.querySelector('.resultMode')?.dataset.state === 'locked'`, 'The run did not complete.', 15000);
         const finalValue = Number((await evaluate(window, `document.querySelector('.node-label-container dd').textContent`)).replace(/[^0-9eE+.-]/g, ''));
         assert.ok(Number.isFinite(finalValue) && finalValue !== 0, `The noise did not move X: it ended at ${finalValue}.`);
         assert.ok(Math.abs(finalValue) <= 5 * 4, `X ended further than the noise could take it: ${finalValue}.`);
@@ -12475,17 +12501,17 @@ class Heater(Node):
         await evaluate(window, `document.querySelector('#startRunPaused').click()`);
 
         // Held before the first step, with the controls already open.
-        await waitFor(window, `document.querySelector('.resultMode small').textContent === 'Paused · model locked'`, 'The run was not paused.', 10000);
+        await waitFor(window, `document.querySelector('.resultMode')?.dataset.state === 'paused'`, 'The run was not paused.', 10000);
         await waitFor(window, `!document.querySelector('#liveParameterPanel').hidden && Boolean(document.querySelector('#liveParameterRows input[type="number"]'))`, 'The live controls did not open by themselves.');
         await new Promise((resolve) => setTimeout(resolve, 800));
         assert.equal(await evaluate(window, `document.querySelector('#resultCurrentTime').value`), '0 s', 'The run moved while it was meant to be held.');
-        assert.match(await evaluate(window, `document.querySelector('#simulationProgress').value`), /^0 s \/ 1\.5 s$/);
+        assert.equal(await evaluate(window, `document.querySelector('#simulationProgress').value`), `${trNumber(0)} s / ${trNumber(1.5)} s`);
         assert.equal(await shownValue(), 0);
 
         // A value set while held, then resume: it applied from step zero, so the area is exactly 5 x 1.5.
         await evaluate(window, `(() => { const input = document.querySelector('#liveParameterRows input[type="number"]:not([data-wave]):not([data-schedule-duration])'); input.value = '5'; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         await evaluate(window, `document.querySelector('#simulationPauseResume').click()`);
-        await waitFor(window, `document.querySelector('.resultMode small').textContent === 'Model locked'`, 'The run did not complete after it was resumed.', 15000);
+        await waitFor(window, `document.querySelector('.resultMode')?.dataset.state === 'locked'`, 'The run did not complete after it was resumed.', 15000);
         assert.ok(Math.abs(await shownValue() - 7.5) < 1e-6, `Expected 5 x 1.5 = 7.5, got ${await shownValue()}.`);
 
         await evaluate(window, `document.querySelector('#closeResults').click()`);
@@ -12523,7 +12549,7 @@ class Heater(Node):
         await waitFor(window, `document.querySelector('#controlHistoryPanel').getBoundingClientRect().width > 0`, 'The changes panel did not open by default in live mode.');
         assert.equal(await visible('#controlHistoryButton'), true, 'The changes button is not offered in live mode.');
         assert.equal(await evaluate(window, `document.querySelectorAll('#controlHistoryList .controlHistoryCard').length`), 0);
-        assert.match(await evaluate(window, `document.querySelector('#controlHistoryEmpty').textContent`), /No control has been changed yet/);
+        assert.ok((await evaluate(window, `document.querySelector('#controlHistoryEmpty').textContent`)).includes(tr('results.controlHistory.noneYet')));
         assert.ok(await visible('#controlHistoryEmpty'));
 
         // One change while held: its plot appears by itself, in the panel that is already open.
@@ -12541,7 +12567,7 @@ class Heater(Node):
         await type(2);
         assert.equal(await visible('#controlHistoryPanel'), false, 'The panel opened itself again after it was closed.');
         await evaluate(window, `document.querySelector('#simulationPauseResume').click()`);
-        await waitFor(window, `document.querySelector('.resultMode small').textContent === 'Model locked'`, 'The run did not complete.', 20000);
+        await waitFor(window, `document.querySelector('.resultMode')?.dataset.state === 'locked'`, 'The run did not complete.', 20000);
         assert.equal(await evaluate(window, `document.querySelector('#controlHistoryCount').textContent`), '1', 'One parameter was changed.');
 
         // Opened again, the panel has one card for the one parameter, a plot with a size, and a marker for each change saying what it was.
@@ -12553,10 +12579,10 @@ class Heater(Node):
         assert.ok(await evaluate(window, `document.querySelector('.controlHistoryLine').getAttribute('points').split(' ').length > 100`));
         const marks = await evaluate(window, `[...document.querySelectorAll('.controlHistoryMark title')].map((title) => title.textContent)`);
         assert.equal(marks.length, 2);
-        assert.equal(marks[0], '0 s · Set to 5 m/s');
-        assert.match(marks[1], /^[0-9.]+ s · Set to 2 m\/s$/);
-        assert.ok(Number(marks[1].split(' s')[0]) > 0.4, `The second change was recorded at ${marks[1]}.`);
-        assert.match(await evaluate(window, `document.querySelector('.controlHistoryCaption').textContent`), /2 changes · from 2 to 5 m\/s/);
+        assert.equal(marks[0], `${trNumber(0)} s · ${tr('run.history.set', { value: `${trNumber(5)} m/s` })}`);
+        assert.match(marks[1], new RegExp(`^[0-9.,]+ s · ${escapeForPattern(tr('run.history.set', { value: `${trNumber(2)} m/s` }))}$`));
+        assert.ok(Number(marks[1].split(' s')[0].replace(',', '.')) > 0.4, `The second change was recorded at ${marks[1]}.`);
+        assert.ok((await evaluate(window, `document.querySelector('.controlHistoryCaption').textContent`)).includes(tr('results.controlHistory.caption', { count: 2, low: trNumber(2), high: `${trNumber(5)} m/s` })), 'The caption did not count the changes and their span.');
         assert.equal((await evaluate(window, `document.querySelectorAll('.controlHistoryChanges li').length`)), 2);
 
         // It starts from the model's own value (1) and ends at 2: the line is drawn from the left edge to the right.
@@ -12798,7 +12824,7 @@ class Heater(Node):
         await openRunDialog(window);
         await evaluate(window, `(() => { document.querySelector('#runTargetTime').value = '0.5'; document.querySelector('#startRun').click(); })()`);
         // The line under Results keeps its words after results close, so the transport showing says these are this run's.
-        await waitFor(window, `!document.querySelector('#resultTransport').hidden && document.querySelector('.resultMode small')?.textContent === 'Model locked'`, 'The run did not finish.', 30000);
+        await waitFor(window, `!document.querySelector('#resultTransport').hidden && document.querySelector('.resultMode')?.dataset.state === 'locked'`, 'The run did not finish.', 30000);
         await openNode('Battery module');
         assert.equal(await activeTab('nodeEditor'), 'results', 'A node does not open on Results while results are open.');
         assert.equal(await evaluate(window, `document.querySelector('#editNodeName').disabled && [...document.querySelectorAll('#nodeModelActions button')].every((button) => button.disabled)`), true);
@@ -13383,7 +13409,7 @@ class Heater(Node):
         await waitFor(window, `!document.querySelector('#runButton').disabled`, 'Run was not available.', 15000);
         await openRunDialog(window);
         await evaluate(window, `(() => { document.querySelector('#runTargetTime').value = '5'; document.querySelector('#startRun').click(); })()`);
-        await waitFor(window, `!document.querySelector('#continueRun').hidden && document.querySelector('#continueRun').textContent === 'Extend simulation'`, 'The run did not complete.', 30000);
+        await waitFor(window, `!document.querySelector('#continueRun').hidden && document.querySelector('#continueRun').textContent === ${trIn('results.extend')}`, 'The run did not complete.', 30000);
 
         // A relationship's card opens on its Results: what it added to the air's temperature over the run.
         await openRelationship('Air convection gain');
@@ -13418,7 +13444,7 @@ class Heater(Node):
         await waitFor(window, `document.querySelector('#resultTransport').hidden`, 'The results did not close.');
         assert.equal(await evaluate(window, `[...document.querySelectorAll('.partValue')].every((element) => element.hidden)`), true, 'A value stayed once results were closed.');
         // Closed: the own part invites typing again.
-        await waitFor(window, `${ownPart}?.getAttribute('placeholder')?.includes('type this node\\'s own term') && !${ownPart}.classList.contains('lockedEmpty')`, 'The own part did not invite typing again once results were closed.');
+        await waitFor(window, `${ownPart}?.getAttribute('placeholder')?.includes(${trIn('cards.ownPart.placeholder')}) && !${ownPart}.classList.contains('lockedEmpty')`, 'The own part did not invite typing again once results were closed.');
     });
 
     await run('a relationship a toolbox wrote with several equations opens readable, and editing one equation keeps the others exactly', async () => {
@@ -13646,13 +13672,13 @@ class Heater(Node):
         assert.equal(await evaluate(window, `document.querySelector('#runFailurePanel').hidden`), true, 'Nothing is shown before a run.');
         await runTo(1);
         await waitFor(window, `!document.querySelector('#runFailurePanel').hidden`, 'The reason the run stopped was not shown.', 60000);
-        assert.equal(await evaluate(window, `document.querySelector('#statusText').textContent`), 'Simulation failed');
+        assert.equal(await evaluate(window, `document.querySelector('#statusText').textContent`), tr('run.failed'));
         // Said from the engine's code and values (src/engineMessages.mjs): the part and the state, by their names in the project.
-        const said = 'The run stopped: Reciprocal\'s own part gave Reciprocal · X a rate that is infinite or not a number.';
+        const said = tr('runFailure.engineSaid', { said: tr('engine.failure.contributionNonFinite', { source: tr('engine.part.ownPart', { node: 'Reciprocal' }), state: 'Reciprocal · X' }) });
         assert.equal(await evaluate(window, `document.querySelector('#runFailureTitle').textContent`), said);
         // The Run button's tooltip says the same, never the engine's raw English.
         await waitFor(window, `document.querySelector('#runButton').title === ${JSON.stringify(said)}`, 'The Run button\'s tooltip does not say why the run stopped.');
-        assert.match(await evaluate(window, `document.querySelector('#runFailureLines').textContent`), /division by zero/);
+        assert.match(await evaluate(window, `document.querySelector('#runFailureLines').textContent`), trPattern('runFailure.nonFinite', {}, { within: true }));
         assert.equal(await evaluate(window, `document.querySelector('#runFailureOpenNode').hidden`), true, 'No one node is named, so none is offered.');
         assert.equal(await evaluate(window, `getComputedStyle(document.querySelector('#runFailurePanel')).display !== 'none' && document.querySelector('#runFailurePanel').getBoundingClientRect().height > 0`), true, 'The panel is on screen.');
         // Fixed (x starts at 1), the project loaded again clears the panel, and the run completes.
@@ -15468,7 +15494,7 @@ class Heater(Node):
         await waitForStep('makeGroup');
         await press('#createEdgeGroup');
         await waitForStep('groupEquation');
-        await waitFor(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count === '6 relationships'`, 'The group did not mesh three bodies into six relationships.');
+        await waitFor(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count === '6'`, 'The group did not mesh three bodies into six relationships.');
         await press('.tourFloating .tourSkipStep');
         await waitForStep('makeSubsystem', 15000);
         if (await evaluate(window, `document.querySelectorAll('.node-label-container.selected').length < 3`)) await evaluate(window, `(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', metaKey: true, ctrlKey: true, bubbles: true, cancelable: true })); })()`);

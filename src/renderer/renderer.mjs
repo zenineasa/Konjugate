@@ -25154,7 +25154,7 @@ function renderNodeContextMoveTargets() {
 // The node editor's Subsystem field: every place the node can be, by path, nested ones included.
 function renderNodeEditorSubsystem(definition) {
     const select = $('#editNodeSubsystem');
-    const locations = subsystemLocations({ subsystems: model.subsystems });
+    const locations = subsystemLocations({ subsystems: model.subsystems, rootName: t('cards.subsystem.modelRoot') });
     select.replaceChildren(...locations.map((location) => new Option(location.path, location.id === null ? '' : String(location.id))));
     select.value = definition.subsystemId === null || definition.subsystemId === undefined ? '' : String(definition.subsystemId);
 }

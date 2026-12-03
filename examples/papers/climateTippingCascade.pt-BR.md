@@ -34,7 +34,7 @@ Sozinho, um elemento deixa seu estado inferior quando $\Delta T$ passa da sua te
 
 Com 1,6 °C e $d$ = 0,16, a Groenlândia passa do meio da sua dobra ($x$ = 0) depois de 51.700 anos, e a Antártida Ocidental, puxada por ela, depois de 75.200 anos; as duas se estabilizam perto de +1,16. A AMOC enfraquece até −0,74 sem virar, e a Amazônia fica em −0,91. Um elemento conta como virado quando se estabiliza acima de $1/\sqrt{3}$, como no artigo.
 
-Executado com 1,4, 1,5, 1,6 e 1,7 °C e com intensidades de interação 0,08, 0,16 e 0,24, o modelo reproduz todos os painéis da Fig. 3 do artigo: nada vira com 1,4 ou 1,5 °C; com 1,6 e 1,7 °C a Groenlândia vira sozinha com 0,08, leva a Antártida Ocidental junto com 0,16, e a Antártida Ocidental e a AMOC com 0,24. Com a interação mais forte, a Groenlândia vira mais tarde, depois de 95.300 anos em vez de 51.700 com 1,6 °C, porque a AMOC enfraquecida a resfria mais, mas depois leva dois elementos junto. Em todas essas simulações, os estados diferem no máximo 0,000027 de uma solução independente com o DOP853 do SciPy a uma tolerância de 1e-10.
+Executado com 1,4, 1,5, 1,6 e 1,7 °C e com intensidades de interação 0,08, 0,16 e 0,24, o modelo reproduz todos os painéis da Fig. 3 do artigo: nada vira com 1,4 ou 1,5 °C; com 1,6 e 1,7 °C a Groenlândia vira sozinha com 0,08, leva a Antártida Ocidental junto com 0,16, e a Antártida Ocidental e a AMOC com 0,24. Com a interação mais forte, a Groenlândia vira mais tarde, depois de 95.300 anos em vez de 51.700 com 1,6 °C, porque a AMOC enfraquecida a resfria mais, mas depois leva dois elementos junto.
 
 ## Simplificações
 

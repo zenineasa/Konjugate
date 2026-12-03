@@ -34,7 +34,7 @@ Da solo, un elemento lascia il suo stato inferiore quando $\Delta T$ supera la s
 
 A 1,6 °C con $d$ = 0,16, la Groenlandia supera il centro della sua piega ($x$ = 0) dopo 51.700 anni e l’Antartide occidentale, trascinata da essa, dopo 75.200 anni; entrambe si assestano vicino a +1,16. L’AMOC si indebolisce fino a −0,74 senza ribaltarsi, e l’Amazzonia resta a −0,91. Un elemento conta come ribaltato quando si assesta sopra $1/\sqrt{3}$, come nell’articolo.
 
-Simulato a 1,4, 1,5, 1,6 e 1,7 °C e con intensità d’interazione di 0,08, 0,16 e 0,24, il modello riproduce ogni pannello della fig. 3 dell’articolo: nulla si ribalta a 1,4 o 1,5 °C; a 1,6 e 1,7 °C la Groenlandia si ribalta da sola a 0,08, porta con sé l’Antartide occidentale a 0,16, e l’Antartide occidentale e l’AMOC a 0,24. Con l’interazione più forte la Groenlandia si ribalta più tardi, dopo 95.300 anni invece di 51.700 a 1,6 °C, perché l’AMOC che si indebolisce la raffredda di più, ma poi porta con sé due elementi. In tutte queste simulazioni gli stati differiscono al massimo di 0,000027 da una soluzione indipendente ottenuta con DOP853 di SciPy a una tolleranza di 1e-10.
+Simulato a 1,4, 1,5, 1,6 e 1,7 °C e con intensità d’interazione di 0,08, 0,16 e 0,24, il modello riproduce ogni pannello della fig. 3 dell’articolo: nulla si ribalta a 1,4 o 1,5 °C; a 1,6 e 1,7 °C la Groenlandia si ribalta da sola a 0,08, porta con sé l’Antartide occidentale a 0,16, e l’Antartide occidentale e l’AMOC a 0,24. Con l’interazione più forte la Groenlandia si ribalta più tardi, dopo 95.300 anni invece di 51.700 a 1,6 °C, perché l’AMOC che si indebolisce la raffredda di più, ma poi porta con sé due elementi.
 
 ## Semplificazioni
 

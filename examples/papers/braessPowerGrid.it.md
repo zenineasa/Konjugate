@@ -42,7 +42,7 @@ Partendo da ferma la rete si sincronizza: dopo 7,9 s ogni scarto di frequenza è
 
 Portate il potenziamento della linea 3–4 a 1,03, come se accanto fosse costruita una seconda linea, e non esiste più uno stato sincronizzato: la capacità critica sale da $K_c = P$ a $1{,}045\,P$, sopra l’1,03 della rete. Fatto a 100 s su una rete in funzione, le macchine iniziano a derivare in una frazione di secondo e gli scarti di frequenza superano 1 rad/s a 106,6 s. La rete si spacca in due: le cinque macchine a sinistra vanno 0,223 rad/s troppo veloci, le utenze 5, 6 e 8 vanno 0,371 rad/s troppo lente, e le due metà scivolano di un giro intero l’una rispetto all’altra ogni 10,6 s, con scarti fino a 1,5 rad/s. Riportate il potenziamento a 0 e la rete si risincronizza: tolto a 200 s, ogni scarto torna entro 0,01 rad/s 20,7 s dopo.
 
-Calcolata dallo stato sincronizzato del modello, $K_c$ vale 1,00045, 1,0042, 1,0144 e 1,0443 per un potenziamento $\Delta K$ di 0,005, 0,05, 0,2 e 1, contro 1,00045, 1,0043, 1,0166 e 1,0742 dall’eq. 8 dell’articolo, valida solo per un piccolo potenziamento. In queste simulazioni le fasi differiscono al massimo di 0,00000003 rad da una soluzione indipendente con DOP853 di SciPy a una tolleranza di 1e-10.
+Calcolata dallo stato sincronizzato del modello, $K_c$ vale 1,00045, 1,0042, 1,0144 e 1,0443 per un potenziamento $\Delta K$ di 0,005, 0,05, 0,2 e 1, contro 1,00045, 1,0043, 1,0166 e 1,0742 dall’eq. 8 dell’articolo, valida solo per un piccolo potenziamento.
 
 ## Semplificazioni
 

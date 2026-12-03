@@ -34,7 +34,7 @@ $$\dot{x}_i = \frac{1}{\tau_i}\left(-x_i^3 + x_i + \sqrt{\frac{4}{27}}\,\frac{\D
 
 À 1,6 °C avec $d$ = 0,16, le Groenland passe le milieu de son pli ($x$ = 0) après 51 700 ans, et l’Antarctique de l’Ouest, entraîné par lui, après 75 200 ans ; tous deux se stabilisent près de +1,16. L’AMOC s’affaiblit jusqu’à −0,74 sans basculer, et l’Amazonie reste à −0,91. Un élément est considéré comme basculé une fois stabilisé au-dessus de $1/\sqrt{3}$, comme dans l’article.
 
-Simulé à 1,4, 1,5, 1,6 et 1,7 °C et avec des forces d’interaction de 0,08, 0,16 et 0,24, le modèle donne chaque panneau de la fig. 3 de l’article : rien ne bascule à 1,4 ou 1,5 °C ; à 1,6 et 1,7 °C, le Groenland bascule seul à 0,08, entraîne l’Antarctique de l’Ouest à 0,16, et l’Antarctique de l’Ouest et l’AMOC à 0,24. Avec l’interaction plus forte, le Groenland bascule plus tard, après 95 300 ans au lieu de 51 700 à 1,6 °C, car l’AMOC qui s’affaiblit le refroidit davantage, mais il entraîne alors deux éléments avec lui. Sur toutes ces simulations, les états diffèrent d’au plus 0,000027 d’une solution indépendante obtenue avec DOP853 de SciPy à une tolérance de 1e-10.
+Simulé à 1,4, 1,5, 1,6 et 1,7 °C et avec des forces d’interaction de 0,08, 0,16 et 0,24, le modèle donne chaque panneau de la fig. 3 de l’article : rien ne bascule à 1,4 ou 1,5 °C ; à 1,6 et 1,7 °C, le Groenland bascule seul à 0,08, entraîne l’Antarctique de l’Ouest à 0,16, et l’Antarctique de l’Ouest et l’AMOC à 0,24. Avec l’interaction plus forte, le Groenland bascule plus tard, après 95 300 ans au lieu de 51 700 à 1,6 °C, car l’AMOC qui s’affaiblit le refroidit davantage, mais il entraîne alors deux éléments avec lui.
 
 ## Simplifications
 

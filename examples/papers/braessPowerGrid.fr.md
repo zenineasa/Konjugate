@@ -42,7 +42,7 @@ Depuis le repos, le réseau se synchronise : après 7,9 s, chaque écart de fré
 
 Mettez le renforcement de la ligne 3–4 à 1,03, comme si une deuxième ligne était construite à côté, et il n’existe plus d’état synchronisé : la capacité critique passe de $K_c = P$ à $1{,}045\,P$, au-dessus du 1,03 du réseau. Fait à 100 s sur un réseau en marche, les machines commencent à dériver en une fraction de seconde et les écarts de fréquence dépassent 1 rad/s à 106,6 s. Le réseau se scinde en deux : les cinq machines de gauche tournent 0,223 rad/s trop vite, les consommateurs 5, 6 et 8 tournent 0,371 rad/s trop lentement, et les deux moitiés glissent d’un tour entier l’une par rapport à l’autre toutes les 10,6 s, avec des écarts allant jusqu’à 1,5 rad/s. Remettez le renforcement à 0 et le réseau se resynchronise : retiré à 200 s, chaque écart est revenu sous 0,01 rad/s 20,7 s plus tard.
 
-Calculée à partir de l’état synchronisé du modèle, $K_c$ vaut 1,00045, 1,0042, 1,0144 et 1,0443 pour un renforcement $\Delta K$ de 0,005, 0,05, 0,2 et 1, contre 1,00045, 1,0043, 1,0166 et 1,0742 selon l’éq. 8 de l’article, valable seulement pour un petit renforcement. Sur ces simulations, les phases s’écartent au plus de 0,00000003 rad d’une solution indépendante avec DOP853 de SciPy à une tolérance de 1e-10.
+Calculée à partir de l’état synchronisé du modèle, $K_c$ vaut 1,00045, 1,0042, 1,0144 et 1,0443 pour un renforcement $\Delta K$ de 0,005, 0,05, 0,2 et 1, contre 1,00045, 1,0043, 1,0166 et 1,0742 selon l’éq. 8 de l’article, valable seulement pour un petit renforcement.
 
 ## Simplifications
 

@@ -34,7 +34,7 @@ Für sich allein verlässt ein Element seinen unteren Zustand, wenn $\Delta T$ s
 
 Bei 1,6 °C und $d$ = 0,16 überschreitet Grönland nach 51.700 Jahren die Mitte seiner Falte ($x$ = 0) und die Westantarktis, von ihm gezogen, nach 75.200 Jahren; beide kommen bei etwa +1,16 zur Ruhe. Die AMOC schwächt sich auf −0,74 ab, ohne zu kippen, und der Amazonas bleibt bei −0,91. Ein Element gilt als gekippt, sobald es oberhalb von $1/\sqrt{3}$ zur Ruhe kommt, wie im Paper.
 
-Bei 1,4, 1,5, 1,6 und 1,7 °C und Kopplungsstärken von 0,08, 0,16 und 0,24 ergibt das Modell jedes Feld von Abb. 3 des Papers: Bei 1,4 und 1,5 °C kippt nichts; bei 1,6 und 1,7 °C kippt Grönland bei 0,08 allein, nimmt bei 0,16 die Westantarktis mit und bei 0,24 die Westantarktis und die AMOC. Mit der stärkeren Kopplung kippt Grönland später, bei 1,6 °C nach 95.300 statt 51.700 Jahren, weil die schwächer werdende AMOC es stärker kühlt, nimmt dann aber zwei Elemente mit. Über alle diese Läufe weichen die Zustände höchstens um 0,000027 von einer unabhängigen Lösung mit SciPys DOP853 bei einer Toleranz von 1e-10 ab.
+Bei 1,4, 1,5, 1,6 und 1,7 °C und Kopplungsstärken von 0,08, 0,16 und 0,24 ergibt das Modell jedes Feld von Abb. 3 des Papers: Bei 1,4 und 1,5 °C kippt nichts; bei 1,6 und 1,7 °C kippt Grönland bei 0,08 allein, nimmt bei 0,16 die Westantarktis mit und bei 0,24 die Westantarktis und die AMOC. Mit der stärkeren Kopplung kippt Grönland später, bei 1,6 °C nach 95.300 statt 51.700 Jahren, weil die schwächer werdende AMOC es stärker kühlt, nimmt dann aber zwei Elemente mit.
 
 ## Vereinfachungen
 

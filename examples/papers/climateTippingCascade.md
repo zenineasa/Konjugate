@@ -34,7 +34,7 @@ On its own, an element leaves its lower state when $\Delta T$ passes its critica
 
 At 1.6 °C with $d$ = 0.16, Greenland passes the middle of its fold ($x$ = 0) after 51,700 years and West Antarctica, pulled by it, after 75,200 years; both settle near +1.16. The AMOC weakens to −0.74 without tipping, and the Amazon stays at −0.91. An element counts as tipped once it settles above $1/\sqrt{3}$, as in the paper.
 
-Run at 1.4, 1.5, 1.6 and 1.7 °C and at interaction strengths 0.08, 0.16 and 0.24, the model gives every panel of Fig. 3 of the paper: nothing tips at 1.4 or 1.5 °C; at 1.6 and 1.7 °C Greenland tips alone at 0.08, takes West Antarctica with it at 0.16, and West Antarctica and the AMOC at 0.24. With the stronger interaction Greenland tips later, after 95,300 years rather than 51,700 at 1.6 °C, because the weakening AMOC cools it more, but it then takes two elements with it. Over all these runs the states differ by at most 0.000027 from an independent solution with SciPy's DOP853 at a tolerance of 1e-10.
+Run at 1.4, 1.5, 1.6 and 1.7 °C and at interaction strengths 0.08, 0.16 and 0.24, the model gives every panel of Fig. 3 of the paper: nothing tips at 1.4 or 1.5 °C; at 1.6 and 1.7 °C Greenland tips alone at 0.08, takes West Antarctica with it at 0.16, and West Antarctica and the AMOC at 0.24. With the stronger interaction Greenland tips later, after 95,300 years rather than 51,700 at 1.6 °C, because the weakening AMOC cools it more, but it then takes two elements with it.
 
 ## Simplifications
 

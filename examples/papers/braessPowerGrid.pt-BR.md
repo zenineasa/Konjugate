@@ -42,7 +42,7 @@ A partir do repouso a rede se sincroniza: depois de 7,9 s cada desvio de frequê
 
 Ponha o reforço da linha 3–4 em 1,03, como se uma segunda linha fosse construída ao lado, e não existe mais um estado sincronizado: a capacidade crítica sobe de $K_c = P$ para $1{,}045\,P$, acima do 1,03 da rede. Feito aos 100 s em uma rede em funcionamento, as máquinas começam a derivar em uma fração de segundo e os desvios de frequência passam de 1 rad/s aos 106,6 s. A rede se parte em duas: as cinco máquinas da esquerda giram 0,223 rad/s rápido demais, os consumidores 5, 6 e 8 giram 0,371 rad/s devagar demais, e as duas metades escorregam uma volta inteira uma em relação à outra a cada 10,6 s, com desvios de até 1,5 rad/s. Ponha o reforço de volta em 0 e a rede se sincroniza de novo: retirado aos 200 s, cada desvio volta a ficar abaixo de 0,01 rad/s 20,7 s depois.
 
-Calculada a partir do estado sincronizado do modelo, $K_c$ vale 1,00045, 1,0042, 1,0144 e 1,0443 para um reforço $\Delta K$ de 0,005, 0,05, 0,2 e 1, contra 1,00045, 1,0043, 1,0166 e 1,0742 pela eq. 8 do artigo, que vale só para um reforço pequeno. Nestas simulações as fases diferem no máximo 0,00000003 rad de uma solução independente com o DOP853 do SciPy a uma tolerância de 1e-10.
+Calculada a partir do estado sincronizado do modelo, $K_c$ vale 1,00045, 1,0042, 1,0144 e 1,0443 para um reforço $\Delta K$ de 0,005, 0,05, 0,2 e 1, contra 1,00045, 1,0043, 1,0166 e 1,0742 pela eq. 8 do artigo, que vale só para um reforço pequeno.
 
 ## Simplificações
 

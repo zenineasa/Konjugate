@@ -42,7 +42,7 @@ From rest the grid locks in step: every frequency deviation is within 0.01 rad/s
 
 Set the upgrade of line 3–4 to 1.03, as if a second line were built beside it, and there is no longer a state in step: the critical capacity rises from $K_c = P$ to $1.045\,P$, above the grid's 1.03. Done at 100 s in a running grid, the machines start to drift within a fraction of a second and the frequency deviations pass 1 rad/s at 106.6 s. The grid splits in two: the five machines on the left run 0.223 rad/s fast, consumers 5, 6 and 8 run 0.371 rad/s slow, and the two halves slip a whole turn against each other every 10.6 s, with deviations of up to 1.5 rad/s. Set the upgrade back to 0 and the grid locks in step again: taken away at 200 s, every deviation is back within 0.01 rad/s 20.7 s later.
 
-Worked out from the model's state in step, $K_c$ is 1.00045, 1.0042, 1.0144 and 1.0443 for an upgrade $\Delta K$ of 0.005, 0.05, 0.2 and 1, against 1.00045, 1.0043, 1.0166 and 1.0742 from the paper's eq. 8, which holds for a small upgrade only. Over these runs the phases differ by at most 0.00000003 rad from an independent solution with SciPy's DOP853 at a tolerance of 1e-10.
+Worked out from the model's state in step, $K_c$ is 1.00045, 1.0042, 1.0144 and 1.0443 for an upgrade $\Delta K$ of 0.005, 0.05, 0.2 and 1, against 1.00045, 1.0043, 1.0166 and 1.0742 from the paper's eq. 8, which holds for a small upgrade only.
 
 ## Simplifications
 

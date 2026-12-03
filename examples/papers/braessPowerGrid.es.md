@@ -42,7 +42,7 @@ Desde el reposo la red se sincroniza: tras 7,9 s cada desviación de frecuencia 
 
 Ponga la ampliación de la línea 3–4 en 1,03, como si se construyera una segunda línea a su lado, y ya no existe un estado sincronizado: la capacidad crítica sube de $K_c = P$ a $1{,}045\,P$, por encima del 1,03 de la red. Hecho a los 100 s en una red en marcha, las máquinas empiezan a derivar en una fracción de segundo y las desviaciones de frecuencia superan 1 rad/s a los 106,6 s. La red se parte en dos: las cinco máquinas de la izquierda van 0,223 rad/s más rápido, los consumidores 5, 6 y 8 van 0,371 rad/s más lento, y las dos mitades se desfasan una vuelta entera cada 10,6 s, con desviaciones de hasta 1,5 rad/s. Vuelva a poner la ampliación en 0 y la red se sincroniza de nuevo: retirada a los 200 s, cada desviación vuelve a estar por debajo de 0,01 rad/s 20,7 s después.
 
-Calculada a partir del estado sincronizado del modelo, $K_c$ vale 1,00045, 1,0042, 1,0144 y 1,0443 para una ampliación $\Delta K$ de 0,005, 0,05, 0,2 y 1, frente a 1,00045, 1,0043, 1,0166 y 1,0742 según la ec. 8 del artículo, válida solo para una ampliación pequeña. En estas simulaciones las fases difieren como mucho 0,00000003 rad de una solución independiente con DOP853 de SciPy a una tolerancia de 1e-10.
+Calculada a partir del estado sincronizado del modelo, $K_c$ vale 1,00045, 1,0042, 1,0144 y 1,0443 para una ampliación $\Delta K$ de 0,005, 0,05, 0,2 y 1, frente a 1,00045, 1,0043, 1,0166 y 1,0742 según la ec. 8 del artículo, válida solo para una ampliación pequeña.
 
 ## Simplificaciones
 

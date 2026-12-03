@@ -42,7 +42,7 @@ Aus der Ruhe rastet das Netz im Gleichtakt ein: Nach 7,9 s liegt jede Frequenzab
 
 Stellt man den Ausbau der Leitung 3–4 auf 1,03, als wäre daneben eine zweite Leitung gebaut, gibt es keinen Zustand im Gleichtakt mehr: Die kritische Kapazität steigt von $K_c = P$ auf $1{,}045\,P$, über die 1,03 des Netzes. Geschieht das nach 100 s in einem laufenden Netz, beginnen die Maschinen innerhalb von Sekundenbruchteilen zu driften, und die Frequenzabweichungen überschreiten bei 106,6 s 1 rad/s. Das Netz zerfällt in zwei Teile: Die fünf Maschinen links laufen 0,223 rad/s zu schnell, die Verbraucher 5, 6 und 8 laufen 0,371 rad/s zu langsam, und die beiden Hälften verschieben sich alle 10,6 s um eine ganze Umdrehung gegeneinander, mit Abweichungen bis 1,5 rad/s. Setzt man den Ausbau wieder auf 0, rastet das Netz wieder ein: Nach 200 s zurückgenommen, liegt jede Abweichung 20,7 s später wieder innerhalb von 0,01 rad/s.
 
-Aus dem Zustand im Gleichtakt des Modells berechnet, ist $K_c$ 1,00045, 1,0042, 1,0144 und 1,0443 für einen Ausbau $\Delta K$ von 0,005, 0,05, 0,2 und 1, gegenüber 1,00045, 1,0043, 1,0166 und 1,0742 nach Gl. 8 des Papers, die nur für einen kleinen Ausbau gilt. Über diese Läufe weichen die Phasen höchstens um 0,00000003 rad von einer unabhängigen Lösung mit SciPys DOP853 bei einer Toleranz von 1e-10 ab.
+Aus dem Zustand im Gleichtakt des Modells berechnet, ist $K_c$ 1,00045, 1,0042, 1,0144 und 1,0443 für einen Ausbau $\Delta K$ von 0,005, 0,05, 0,2 und 1, gegenüber 1,00045, 1,0043, 1,0166 und 1,0742 nach Gl. 8 des Papers, die nur für einen kleinen Ausbau gilt.
 
 ## Vereinfachungen
 

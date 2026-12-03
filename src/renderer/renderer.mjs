@@ -13,7 +13,7 @@ import { convertLatexToMarkup } from 'mathlive';
 import { DocumentController } from './documentController.mjs';
 import { EntityEditor, resultLockedControls, resultLockedMathFields } from './entityEditor.mjs';
 import { createTour } from './tour.mjs';
-import { bindingInsertTitle, EquationEditor, letMathFieldsWrap, ReferenceChips, showAddParameterActions } from './equationEditor.mjs';
+import { bindingInsertTitle, EquationEditor, referenceLabel, letMathFieldsWrap, ReferenceChips, showAddParameterActions } from './equationEditor.mjs';
 import { LimitEditor, ObjectiveEditor } from './objectiveEditor.mjs';
 import { objectiveNameLatex, objectiveSummaries } from '../objectiveText.mjs';
 import { ProgramSourceSection, ProgramSummaryView } from './programSourceSection.mjs';
@@ -5671,7 +5671,7 @@ function renderSeveralEquations(definition) {
     [...candidates, ...(equationModel.definitions ?? []).map(({ symbol }) => ({ kind: 'definition', symbol, label: symbol }))].forEach((binding) => {
         const button = document.createElement('button');
         button.type = 'button';
-        button.textContent = binding.label;
+        button.textContent = referenceLabel(binding);
         button.title = binding.kind === 'definition' ? t('cards.edge.several.insertQuantity') : bindingInsertTitle(binding);
         // Pressing a chip leaves the focus, and the caret, in the equation it inserts into.
         button.addEventListener('mousedown', (event) => event.preventDefault());
@@ -6127,7 +6127,7 @@ function renderRelationshipReferences(definition, bindings) {
     const context = relationshipEquationContext(definition);
     const endId = (role) => (role === 'source' ? definition.source : definition.target);
     edgeEquation.chips?.render(bindings.map((binding) => {
-        if (binding.kind !== 'state') return { label: binding.label, title: bindingInsertTitle(binding), onClick: () => edgeEquation.insertBinding(binding) };
+        if (binding.kind !== 'state') return { label: referenceLabel(binding), title: bindingInsertTitle(binding), onClick: () => edgeEquation.insertBinding(binding) };
         const nodeId = binding.nodeId ?? endId(binding.role);
         const state = context.equations.nodes.find((node) => node.id === nodeId)?.states.find((candidate) => Number(candidate.id) === Number(binding.stateId));
         const short = context.names.get(nodeId) ?? '';

@@ -10,6 +10,12 @@ import { latexForBinding, validateEquationLatex } from '../equationModel.mjs';
 import { t } from '../i18n.mjs';
 import { symbolsToAddAsParameters } from '../stateEquations.mjs';
 
+// A reference chip's name: the time's label, as timeBinding writes it (and as a model keeps it), in the reader's language; any
+// other reference by its own label.
+export function referenceLabel(binding) {
+    return binding.kind === 'time' && binding.label === `${binding.symbol} (time)` ? t('cards.equation.timeChip', { symbol: binding.symbol }) : binding.label;
+}
+
 export function bindingInsertTitle(binding) {
     if (binding.kind === 'time') return t('cards.equation.insertTime');
     return binding.kind === 'parameter' ? t('cards.equation.insertParameter') : t('cards.equation.insertState');
@@ -243,11 +249,10 @@ export class EquationEditor {
         return validation;
     }
 
-    // Draws one button per reference; each inserts that reference's LaTeX. The time's label, as timeBinding writes it (and as a
-    // model keeps it), is shown in the reader's language.
+    // Draws one button per reference (named by referenceLabel); each inserts that reference's LaTeX.
     renderReferences(bindings) {
         this.chips?.render(bindings.map((binding) => ({
-            label: binding.kind === 'time' && binding.label === `${binding.symbol} (time)` ? t('cards.equation.timeChip', { symbol: binding.symbol }) : binding.label, title: bindingInsertTitle(binding), onClick: () => this.insertBinding(binding)
+            label: referenceLabel(binding), title: bindingInsertTitle(binding), onClick: () => this.insertBinding(binding)
         })));
     }
 }

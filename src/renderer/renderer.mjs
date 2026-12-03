@@ -2142,7 +2142,7 @@ function setNodeEnabled(id, enabled) {
     // keep the open editor's button label truthful either way, same as applyEdgeModel does for
     // its own fields.
     if (selectedNode?.userData.definition.id === id && !$('#nodeEditor').classList.contains('hidden')) {
-        $('#toggleNodeEnabled').textContent = enabled ? t('canvas.nodeMenu.nodeContextToggleLabel') : t('canvas.nodeMenu.enableNode');
+        $('#toggleNodeEnabled').textContent = enabled ? t('cards.node.toggleNodeEnabled') : t('cards.node.enable');
     }
 }
 
@@ -2154,7 +2154,7 @@ function setRelationshipEnabled(id, enabled) {
     invalidateRelationshipBundles();
     syncContextualOverlays();
     if (selectedRelationship?.id === id && !$('#edgeEditor').classList.contains('hidden')) {
-        $('#toggleEdgeEnabled').textContent = enabled ? t('canvas.edgeMenu.edgeContextToggleLabel') : t('canvas.edgeMenu.enableRelationship');
+        $('#toggleEdgeEnabled').textContent = enabled ? t('cards.edge.toggleEdgeEnabled') : t('cards.edge.enable');
     }
 }
 

@@ -7,27 +7,28 @@
 // of the app.
 
 import { AssistantProviderError } from '../../src/assistantProviders.mjs';
-import { readdirSync, readFileSync } from 'node:fs';
+import { english, languages, loadCatalog, sourceLanguage } from '../../src/i18n.mjs';
 
 // A request the app filled in from its own words (a tutorial's request, a starter) is read in English whatever language the
 // app runs in, so this model's rules, written for English, answer it the same: each message of every language's catalogs that
-// is plain text (no {values}) maps back to the English one. A request typed in a test stays as it is.
+// is plain text (no {values}) maps back to the English one. A request typed in a test stays as it is. The catalogs come through
+// src/i18n.mjs, as the app's own do, so they are found in the packaged app too, where this file is bundled into main.mjs and no
+// src/locales folder sits beside it; learnTranslations reads them once, before the first request (fakeOllama.mjs waits for it).
 let englishOf = null;
-function inEnglish(text) {
-    if (!englishOf) {
-        englishOf = new Map();
-        const locales = new URL('../../src/locales/', import.meta.url);
-        const catalog = (code) => Object.assign({}, ...readdirSync(new URL(`${code}/`, locales)).filter((file) => file.endsWith('.json') && !file.endsWith('.context.json'))
-            .map((file) => JSON.parse(readFileSync(new URL(`${code}/${file}`, locales), 'utf8'))));
-        const english = catalog('en');
-        for (const entry of readdirSync(locales, { withFileTypes: true })) {
-            if (!entry.isDirectory() || entry.name === 'en') continue;
-            for (const [key, message] of Object.entries(catalog(entry.name))) {
-                if (typeof message === 'string' && !message.includes('{') && typeof english[key] === 'string') englishOf.set(message.trim(), english[key].trim());
-            }
+export async function learnTranslations() {
+    if (englishOf) return;
+    const map = new Map();
+    for (const language of languages) {
+        if (language.code === sourceLanguage || language.pseudo) continue;
+        const { messages } = await loadCatalog(language.code);
+        for (const [key, message] of Object.entries(messages)) {
+            if (typeof message === 'string' && !message.includes('{') && typeof english[key] === 'string') map.set(message.trim(), english[key].trim());
         }
     }
-    return englishOf.get(text.trim()) ?? text;
+    englishOf = map;
+}
+function inEnglish(text) {
+    return englishOf?.get(text.trim()) ?? text;
 }
 
 function finiteValue(request, pattern, fallback) {

@@ -8,7 +8,7 @@
 // `startFakeOllama({ models, pullSteps, pullDelayMilliseconds })` → { endpoint, requests, models, close() }.
 
 import { createServer } from 'node:http';
-import { demonstrationAnswer } from './demonstrationAssistant.mjs';
+import { demonstrationAnswer, learnTranslations } from './demonstrationAssistant.mjs';
 
 const json = (response, status, body) => {
     response.writeHead(status, { 'Content-Type': 'application/json' });
@@ -46,6 +46,7 @@ export function readPrompt(content) {
 const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 export async function startFakeOllama({ models = ['qwen3.5:4b'], pullSteps = 4, pullDelayMilliseconds = 20, version = '0.12.0' } = {}) {
+    await learnTranslations();
     const installed = new Set(models);
     const requests = [];
     const server = createServer(async (request, response) => {

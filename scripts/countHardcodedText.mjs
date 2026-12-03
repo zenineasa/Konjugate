@@ -183,7 +183,7 @@ function literalsIn(text, { top = false } = {}) {
     const said = [];
     let depth = 0;
     for (let index = 0; index < text.length;) {
-        const translation = /^(?:t|englishText|LocalizedError|messagePart)\(/.exec(text.slice(index, index + 20));
+        const translation = /^(?:t|englishText|messageIn|LocalizedError|messagePart)\(/.exec(text.slice(index, index + 20));
         if (translation && !/[\w$.]/.test(text[index - 1] ?? '')) {
             index = callEnd(text, index + translation[0].length - 1);
             continue;

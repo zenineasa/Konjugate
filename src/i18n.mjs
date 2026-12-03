@@ -116,6 +116,14 @@ export function t(key, values = {}) {
     return key;
 }
 
+// The message for `key` in language `code` from `messages` (that language's catalog, as shownMessages gives it), else in English: t() for
+// a language other than the current one, as the language picker says Restart now in the language it is going to.
+export function messageIn(code, messages, key, values = {}) {
+    const own = messages?.[key];
+    if (typeof own === 'string') return formatParsed(parseMessage(own), values, languageEntry(code)?.intl ?? code);
+    return englishText(key, values);
+}
+
 // A language's catalog, its area files fetched together and merged, and what of it its reviewer has signed off
 // (<code>.sources.json: for each key, the fingerprint of the English it was reviewed against). The same dynamic import serves
 // Node, Electron's windows and the web edition.
@@ -125,7 +133,9 @@ export async function loadCatalog(code) {
     if (!entry) throw new Error(`Konjugate has no language '${code}'.`);
     if (entry.pseudo) return { messages: pseudoCatalog(code, english), sources: {} };
     const [sources, ...areas] = await Promise.all([
-        import(`./locales/${code}.sources.json`, { with: { type: 'json' } }).then((module) => module.default).catch(() => ({})),
+        // A language nobody has reviewed has no .sources.json. In the packaged main process, which esbuild bundles, importing a
+        // file the bundle lacks throws at once rather than rejecting, so the import is made inside a promise for .catch to see it.
+        Promise.resolve().then(() => import(`./locales/${code}.sources.json`, { with: { type: 'json' } })).then((module) => module.default).catch(() => ({})),
         ...catalogAreas.map((area) => import(`./locales/${code}/${area}.json`, { with: { type: 'json' } }).then((module) => module.default))
     ]);
     return { messages: Object.assign({}, ...areas), sources };

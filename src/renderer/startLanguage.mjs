@@ -12,7 +12,7 @@
 // waiting, since the app's words are set when a window opens. A native <select> cannot hold the small label, so the list
 // is a button and a listbox of its own, worked by mouse or keyboard.
 
-import { languageEntry, loadCatalog, setLanguage, shownMessages, sourceLanguage, t, translateTree } from '../i18n.mjs';
+import { languageEntry, loadCatalog, messageIn, setLanguage, shownMessages, sourceLanguage, t, translateTree } from '../i18n.mjs';
 import { pickerLanguages, pickerName } from '../languageChoice.mjs';
 
 const fallback = { code: sourceLanguage, unreviewed: false, how: 'system', chosen: null, systemCode: sourceLanguage };
@@ -32,6 +32,20 @@ if (languageAtStart.code !== sourceLanguage) {
 }
 document.documentElement.lang = languageAtStart.code;
 translateTree(document);
+
+// `element` saying `coming` (in language `code`, the one picked) above `current` (in the language Konjugate is in now), or `current`
+// alone when the two say the same or `coming` could not be had.
+function sayInBoth(element, code, coming, current) {
+    const line = (text, className, lang = null) => {
+        const span = element.ownerDocument.createElement('span');
+        span.className = className;
+        span.textContent = text;
+        if (lang) span.lang = lang;
+        return span;
+    };
+    if (!coming || coming === current) element.replaceChildren(line(current, 'languageSaid'));
+    else element.replaceChildren(line(coming, 'languageSaid', code), line(current, 'languageSaidNow'));
+}
 
 // A language's name in the picker, with the small "unreviewed" beside it when no person has yet checked its translation.
 function nameWithMark(document, label, unreviewed) {
@@ -95,6 +109,7 @@ export function createLanguagePicker(document, { api = window.i18n, id = null, c
     let value = (languageAtStart.how === 'argument' ? languageAtStart.code : languageAtStart.chosen) ?? '';
     if (!choices.some((choice) => choice.code === value)) value = '';
     let active = 0;
+    let chosenCount = 0;
     const show = () => {
         const choice = choices.find((each) => each.code === value);
         button.replaceChildren(...nameWithMark(document, choice.label, choice.unreviewed));
@@ -106,13 +121,32 @@ export function createLanguagePicker(document, { api = window.i18n, id = null, c
         active = (index + options.length) % options.length;
         options.forEach((option, each) => option.classList.toggle('active', each === active));
         list.setAttribute('aria-activedescendant', options[active].id);
-        options[active].scrollIntoView?.({ block: 'nearest' });
+        // Scrolled within the list only: scrollIntoView would scroll the page too whenever the list reaches past it.
+        const option = options[active];
+        if (option.offsetTop < list.scrollTop) list.scrollTop = option.offsetTop;
+        else if (option.offsetTop + option.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = option.offsetTop + option.offsetHeight - list.clientHeight;
+    };
+    // The list opens below the button, from its left edge, unless that would reach past the window: then from its right edge, or
+    // above it when there is more room there, and never taller than the room it has, so the page never scrolls to show it.
+    const place = () => {
+        const view = document.defaultView;
+        const margin = 8;
+        list.classList.remove('opensLeftward', 'opensUpward');
+        list.style.maxHeight = '';
+        let box = list.getBoundingClientRect();
+        if (box.right > view.innerWidth - margin) list.classList.add('opensLeftward');
+        const anchor = button.getBoundingClientRect();
+        const below = view.innerHeight - anchor.bottom - margin;
+        const above = anchor.top - margin;
+        if (box.height > below && above > below) list.classList.add('opensUpward');
+        list.style.maxHeight = `${Math.max(120, Math.min(box.height, list.classList.contains('opensUpward') ? above : below) - 4)}px`;
     };
     const open = () => {
         list.hidden = false;
+        place();
         button.setAttribute('aria-expanded', 'true');
         highlight(Math.max(0, choices.findIndex((choice) => choice.code === value)));
-        list.focus();
+        list.focus({ preventScroll: true });
     };
     const close = (refocus = true) => {
         if (list.hidden) return;
@@ -130,9 +164,25 @@ export function createLanguagePicker(document, { api = window.i18n, id = null, c
         await api?.choose?.(chosen);
         const next = chosen ?? languageAtStart.systemCode;
         const waiting = next !== languageAtStart.code;
+        const asked = ++chosenCount;
+        if (waiting) {
+            const entry = languageEntry(next) ?? { name: next, englishName: next };
+            const current = { restart: t('language.restartNow'), note: t('language.appliesOnRestart', { language: pickerName(entry) }) };
+            // Said in the language it is going to as well, first, for whoever cannot read the one Konjugate is in now: their own
+            // language picked from a system language they do not read, or a language picked by mistake and picked back.
+            let coming = null;
+            try {
+                const messages = shownMessages(next, await loadCatalog(next), { unreviewed: !entry.reviewed });
+                coming = { restart: messageIn(next, messages, 'language.restartNow'), note: messageIn(next, messages, 'language.appliesOnRestart', { language: entry.name }) };
+            } catch {
+                // Its catalog could not be read: said in the current language only.
+            }
+            if (asked !== chosenCount) return;
+            sayInBoth(restart, next, coming?.restart, current.restart);
+            sayInBoth(note, next, coming?.note, current.note);
+        }
         restart.hidden = !waiting;
         note.hidden = !waiting;
-        if (waiting) note.textContent = t('language.appliesOnRestart', { language: pickerName(languageEntry(next) ?? { name: next, englishName: next }) });
         onChosen?.(chosen);
     };
     show();

@@ -2,7 +2,7 @@
 
 import strictAssert from 'node:assert/strict';
 import { ANY, copyWord, escapeForPattern, tr, trAnyCount, trAnyCountIn, trIn, trNumber, trPattern, trPatternIn, trShown } from './interactionWords.mjs';
-import { formatList, languages } from '../src/i18n.mjs';
+import { formatList, languages, loadCatalog, messageIn, shownMessages } from '../src/i18n.mjs';
 import { pickerName } from '../src/languageChoice.mjs';
 
 // The " · 1 shared" a parameters summary ends with (cards.parameters.summary), in the language the scenarios run in.
@@ -1002,6 +1002,39 @@ export async function runInteractionTests(driver) {
         assert.ok(page.suggested.every((id) => !completed.includes(id)), `Only tutorials not yet done are suggested (done: ${completed.join(', ')}).`);
         // Run alone, or early in the suite, nothing is done yet; after the tutorial scenarios, everything may be.
         if (!page.suggested.length) assert.ok((await evaluate(welcomeWindow, `document.querySelector('#content').textContent`)).includes(tr('welcome.learn.allDone')), 'With nothing left, the page says so.');
+
+        // The heading's picker stays where it is: its list opens inside the window without scrolling the page sideways, and a language
+        // picked (Restart now and the note appearing) leaves the picker on the heading's line, where it was. The language is picked
+        // back at the end, so nothing waits for a restart.
+        const pickerState = () => evaluate(welcomeWindow, `(() => {
+            const button = document.querySelector('#welcomeLanguagePicker');
+            const heading = document.querySelector('.welcomeHeading h1');
+            const list = button.closest('.languagePicker').querySelector('[role="listbox"]');
+            const box = button.getBoundingClientRect();
+            const listBox = list.getBoundingClientRect();
+            return {
+                left: Math.round(box.left), top: Math.round(box.top), besideHeading: Math.abs(box.top - heading.getBoundingClientRect().top) < heading.getBoundingClientRect().height,
+                scrolled: Math.round(document.scrollingElement.scrollLeft) + Math.round(document.querySelector('main')?.scrollLeft ?? 0),
+                listInside: list.hidden || (listBox.left >= 0 && listBox.right <= innerWidth && listBox.top >= 0 && listBox.bottom <= innerHeight),
+                current: [...button.closest('.languagePicker').querySelectorAll('[role="option"]')].find((option) => option.getAttribute('aria-selected') === 'true').dataset.code,
+                restart: !button.closest('.languagePicker').querySelector('.languageRestart').hidden
+            };
+        })()`);
+        const before = await pickerState();
+        await evaluate(welcomeWindow, `document.querySelector('#welcomeLanguagePicker').click()`);
+        const opened = await pickerState();
+        assert.equal(opened.scrolled, 0, 'Opening the language list scrolled the Welcome page.');
+        assert.equal(opened.listInside, true, 'The language list reached past the Welcome window.');
+        assert.deepEqual([opened.left, opened.top], [before.left, before.top], 'Opening the language list moved the picker.');
+        const other = languages.find((language) => language.code !== 'en' && language.code !== before.current)?.code;
+        await evaluate(welcomeWindow, `document.querySelector('#welcomeLanguagePicker').closest('.languagePicker').querySelector('[role="option"][data-code=${JSON.stringify(other)}]').click()`);
+        await waitFor(welcomeWindow, `!document.querySelector('#welcomeLanguagePicker').closest('.languagePicker').querySelector('.languageRestart').hidden`, 'Picking a language did not offer Restart now.');
+        const picked = await pickerState();
+        assert.equal(picked.besideHeading, before.besideHeading, 'Restart now and its note moved the picker off the heading\'s line.');
+        assert.deepEqual([picked.top, picked.scrolled], [before.top, 0], 'Picking a language moved the picker.');
+        await evaluate(welcomeWindow, `document.querySelector('#welcomeLanguagePicker').click()`);
+        await evaluate(welcomeWindow, `document.querySelector('#welcomeLanguagePicker').closest('.languagePicker').querySelector('[role="option"][data-code=${JSON.stringify(before.current)}]').click()`);
+        await waitFor(welcomeWindow, `document.querySelector('#welcomeLanguagePicker').closest('.languagePicker').querySelector('.languageRestart').hidden`, 'Picking the language back still offered Restart now.');
 
         // A video on the page can be remembered as opened; anything else is refused.
         assert.equal(await evaluate(welcomeWindow, `window.exampleGuide.markEpisodeOpened('eDHksSqKhFs')`), true);
@@ -2389,7 +2422,13 @@ export async function runInteractionTests(driver) {
         // A pick waits for a restart, and says so; picking the language in use again takes the offer back.
         await pick(other.code);
         await waitFor(window, `!document.querySelector('#settingsLanguageControl .languageRestart').hidden`, `Picking ${other.englishName} did not offer Restart now.`);
-        assert.equal(await evaluate(window, `document.querySelector('#settingsLanguageControl .languagePickerNote').textContent`), tr('language.appliesOnRestart', { language: pickerName(other) }));
+        // Restart now and its note are said in the language picked, first, by its own name, then in the language in use.
+        const otherMessages = shownMessages(other.code, await loadCatalog(other.code), { unreviewed: !other.reviewed });
+        const lines = (selector) => evaluate(window, `[...document.querySelectorAll('#settingsLanguageControl ${selector} > span')].map((line) => [line.lang, line.textContent])`);
+        assert.deepEqual(await lines('.languagePickerNote'), [[other.code, messageIn(other.code, otherMessages, 'language.appliesOnRestart', { language: other.name })],
+            ['', tr('language.appliesOnRestart', { language: pickerName(other) })]], 'The note was not said in both languages.');
+        assert.deepEqual(await lines('.languageRestart'), [[other.code, messageIn(other.code, otherMessages, 'language.restartNow')], ['', tr('language.restartNow')]],
+            'Restart now was not said in both languages.');
         assert.equal(await evaluate(window, `document.querySelector('#settingsLanguage .languageUnreviewed')?.textContent`), unreviewed, `The button did not carry ${other.englishName}'s mark.`);
         assert.equal(await evaluate(window, `document.querySelector('#settingsLanguage').getAttribute('aria-label')`), tr('language.currentUnreviewed', { language: pickerName(other) }));
 

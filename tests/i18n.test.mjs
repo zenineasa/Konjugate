@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
     LocalizedError, currentLanguage, englishText, errorForWindow, formatDate, formatDateTime, formatList, formatMessage, formatNumber, formatTime, languageEntry,
-    languages, loadCatalog, localizedMessage, matchLanguage, messageArguments, messagePart, parseMessage, parseNumberInput, setLanguage, t
+    languages, loadCatalog, localizedMessage, matchLanguage, messageIn, messageArguments, messagePart, parseMessage, parseNumberInput, setLanguage, t
 } from '../src/i18n.mjs';
 import { numberFieldText } from '../src/renderer/numberFields.mjs';
 
@@ -711,4 +711,39 @@ test('a value a person set is shown with every digit and the language\'s decimal
     } finally {
         setLanguage('en');
     }
+});
+
+// The packaged main process is src/i18n.mjs bundled by esbuild (scripts/bundlePackagedApp.mjs), where an import() of a file the bundle
+// lacks throws at once instead of rejecting: every language, the ones without a .sources.json included, must still load there.
+test('every language loads in the bundled main process, with or without a reviewed .sources.json', async () => {
+    const { build } = await import('esbuild');
+    const { mkdtemp, rm, writeFile } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { pathToFileURL } = await import('node:url');
+    const result = await build({
+        entryPoints: [new URL('../src/i18n.mjs', import.meta.url).pathname], bundle: true, format: 'esm', platform: 'node', target: 'node24', write: false, logLevel: 'error'
+    });
+    const folder = await mkdtemp(join(tmpdir(), 'konjugate-i18n-bundle-'));
+    try {
+        const file = join(folder, 'i18n.mjs');
+        await writeFile(file, result.outputFiles[0].contents);
+        const bundled = await import(pathToFileURL(file).href);
+        for (const language of bundled.languages) {
+            const { messages } = await bundled.loadCatalog(language.code);
+            assert.ok(Object.keys(messages).length > 1000, `${language.code} gave no catalog when bundled.`);
+        }
+    } finally {
+        await rm(folder, { recursive: true, force: true });
+    }
+});
+
+// The language picker says Restart now in the language picked as well as the one in use: a message from another language's catalog,
+// with that language's numbers, and the English where that catalog lacks the key.
+test('a message is said in a language other than the current one, falling back to English', () => {
+    const before = currentLanguage();
+    assert.equal(messageIn('de', { 'language.restartNow': 'Jetzt neu starten' }, 'language.restartNow'), 'Jetzt neu starten');
+    assert.equal(messageIn('de', { greeting: '{count, number} Schritte' }, 'greeting', { count: 1234.5 }), '1.234,5 Schritte');
+    assert.equal(messageIn('de', {}, 'language.restartNow'), 'Restart now');
+    assert.equal(currentLanguage(), before, 'Saying a message in another language changed the current one.');
 });

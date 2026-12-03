@@ -5,9 +5,9 @@
 
 /* Fonts for scripts Inter does not draw: the system's own for each, so nothing is shipped. Code and numbers keep their monospace. */
 /* A window whose body sets its own font (the twin's) is given the stack there too. */
-:root:lang(zh-Hans), :root:lang(zh-Hans) body { font-family: Inter, "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", "Noto Sans SC", sans-serif; }
-:root:lang(ja), :root:lang(ja) body { font-family: Inter, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", Meiryo, "Noto Sans CJK JP", "Source Han Sans JP", "Noto Sans JP", sans-serif; }
-:root:lang(ko), :root:lang(ko) body { font-family: Inter, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", "Source Han Sans KR", "Noto Sans KR", sans-serif; }
+:root:lang(zh-Hans), :root:lang(zh-Hans) body, .languagePicker [lang="zh-Hans"] { font-family: Inter, "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", "Noto Sans SC", sans-serif; }
+:root:lang(ja), :root:lang(ja) body, .languagePicker [lang="ja"] { font-family: Inter, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", Meiryo, "Noto Sans CJK JP", "Source Han Sans JP", "Noto Sans JP", sans-serif; }
+:root:lang(ko), :root:lang(ko) body, .languagePicker [lang="ko"] { font-family: Inter, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", "Source Han Sans KR", "Noto Sans KR", sans-serif; }
 
 /* Han and kana have no italic or bold of their own to fake: no synthetic slant or weight. Japanese keeps its strict line-breaking rules
    (no small kana or prolonged sound mark at a line's start). */
@@ -18,22 +18,30 @@
 
 /* The picker: a button naming the language, its list, Restart now once a change waits, and a line saying when it applies. A language no
    person has yet checked has a small "unreviewed" set low beside its name. */
-.languagePicker { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; -webkit-app-region: no-drag; }
+/* A grid: the button and Restart now on one row, the note on the next as wide as that row (its own text never widens the picker, so
+   a change waiting does not push the picker off the line it shares, as the Welcome window's heading). */
+.languagePicker { display: inline-grid; grid-template-columns: auto auto; justify-content: start; align-items: center; gap: 4px 6px; -webkit-app-region: no-drag; }
 .languagePicker .languageList { position: relative; display: inline-flex; }
 .languagePicker .languageButton { display: inline-flex; align-items: baseline; gap: 4px; min-width: 150px; padding: 4px 22px 4px 8px; color: #dbe7ec; background: #0c1821 no-repeat right 7px center / 8px 5px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 5'%3E%3Cpath d='M0 0h8L4 5z' fill='%238ea2ad'/%3E%3C/svg%3E"); border: 1px solid #2b3d48; border-radius: 5px; font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
 .languagePicker .languageButton:focus-visible { outline: 2px solid #42c9bc; outline-offset: 1px; }
 .languagePicker.compact .languageButton { min-width: 0; font-size: 11px; }
 .languagePicker .languageOptions { position: absolute; z-index: 1000; top: calc(100% + 3px); left: 0; min-width: 100%; max-height: 280px; overflow-y: auto; margin: 0; padding: 4px; list-style: none; color: #dbe7ec; background: #0c1821; border: 1px solid #2b3d48; border-radius: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, .45); font-size: 12px; white-space: nowrap; }
 .languagePicker .languageOptions:focus { outline: none; }
-/* At a row's right edge (Settings), the list opens leftward so it stays inside the card. */
-.settingsItemControl .languagePicker .languageOptions { left: auto; right: 0; }
+/* At a row's right edge (Settings), the list opens leftward so it stays inside the card; anywhere else it does when it would reach past
+   the window, and upward when there is more room above (startLanguage.mjs). */
+.settingsItemControl .languagePicker .languageOptions, .languagePicker .languageOptions.opensLeftward { left: auto; right: 0; }
+.languagePicker .languageOptions.opensUpward { top: auto; bottom: calc(100% + 3px); }
 .languagePicker .languageOptions [role="option"] { display: flex; align-items: baseline; gap: 4px; padding: 5px 8px; border-radius: 4px; cursor: pointer; }
 .languagePicker .languageOptions [role="option"].active { background: #18303b; }
 .languagePicker .languageOptions [role="option"][aria-selected="true"] { color: #42c9bc; }
 .languagePicker .languageUnreviewed { color: #ed9f52; font-size: .75em; }
+/* Restart now and its note say it in the language picked, above it in the language Konjugate is in now (startLanguage.mjs). */
+.languagePicker .languageSaid, .languagePicker .languageSaidNow { display: block; }
+.languagePicker .languageRestart .languageSaidNow { font-size: 10px; font-weight: 500; opacity: .75; }
+.languagePicker .languagePickerNote .languageSaidNow { opacity: .8; }
 .languagePicker .languageRestart { padding: 4px 9px; color: #06231f; background: #42c9bc; border: 0; border-radius: 5px; font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }
 .languagePicker .languageRestart:disabled { opacity: .6; cursor: default; }
-.languagePicker .languagePickerNote { flex-basis: 100%; color: #8ea2ad; font-size: 11px; }
+.languagePicker .languagePickerNote { grid-column: 1 / -1; contain: inline-size; color: #8ea2ad; font-size: 11px; }
 .languagePicker [hidden] { display: none; }
 
 /* Where the picker sits: the Welcome window's heading, the tour's first card and the web's first-steps card. */

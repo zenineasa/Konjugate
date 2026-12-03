@@ -23,7 +23,9 @@ import { rootDirectory } from './developmentEnvironment.mjs';
 import { installInteractionAddons } from './interactionAddons.mjs';
 import { artifactsDirectory, failureLine, spawnLogged, summarize } from './interactionArtifacts.mjs';
 import { combineOutcomes, onlyFilter, scenariosToRetry } from './interactionRetry.mjs';
+import { ensureMacSoftwareWebgl } from './macSoftwareWebgl.mjs';
 import { packagedAppExecutable } from './packagedPaths.mjs';
+import { interactionLanguage } from '../tests/interactionLanguage.mjs';
 
 const executable = packagedAppExecutable(rootDirectory);
 // A pass takes 10 to 25 minutes; one still going after this is stuck (a dialog nothing answers, a run that never
@@ -32,6 +34,7 @@ const passMinutes = Number(process.env.KONJUGATE_INTERACTION_PASS_MINUTES) || 60
 if (!existsSync(executable)) {
     throw new Error(`No packaged app binary found at ${executable}. Run "make verifyPackagedInteraction", which packages the app with the test runner and runs this.`);
 }
+ensureMacSoftwareWebgl(executable);
 
 // One run of the suite in a fresh user-data folder, or of the scenarios `only` names. Returns how each scenario went,
 // or null when the app ended without saying (it crashed, or never reached the end).
@@ -48,8 +51,11 @@ async function runPass(only, passName) {
     try {
         // --use-mock-keychain: listing model configurations asks Electron's safeStorage whether encryption is
         // available, which on macOS looks up (or creates) an item in the login Keychain and prompts for access.
-        // The tests do not need the real Keychain, so Chromium's mock one keeps them from asking.
-        const child = await spawnLogged(executable, ['--interaction-test', '--disable-gpu', '--enable-unsafe-swiftshader', '--use-mock-keychain'], {
+        // The tests do not need the real Keychain, so Chromium's mock one keeps them from asking. --lang and the software WebGL
+        // link are as scripts/runInteractionTests.mjs has them: the app in the run's language (English unless
+        // KONJUGATE_INTERACTION_LANG says otherwise, tests/interactionLanguage.mjs), and on macOS a Vulkan loader for SwiftShader,
+        // without which no canvas gets WebGL under --disable-gpu (scripts/macSoftwareWebgl.mjs).
+        const child = await spawnLogged(executable, ['--interaction-test', `--lang=${interactionLanguage}`, '--disable-gpu', '--enable-unsafe-swiftshader', '--use-mock-keychain'], {
             cwd: rootDirectory,
             env: environment
         }, `${passName}.log`);

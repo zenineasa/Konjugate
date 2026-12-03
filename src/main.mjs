@@ -92,7 +92,7 @@ import { controllerFocus } from './inputFocus.mjs';
 import { publicNoticeOf, stampProjectContent } from './ownership.mjs';
 import { keepAddonData, requestAddonData } from './projectAddonData.mjs';
 import { normalizeShapeLibraryEntry, uploadedShapeEntry, uploadedShapeFileName, uploadedShapeFormat } from './shapeLibraryCatalog.mjs';
-import { currentLanguage, englishText, errorForWindow, formatDateTime, languageEntry, LocalizedError, localizedMessage, messagePart, t, useLanguage } from './i18n.mjs';
+import { currentLanguage, englishText, errorForWindow, formatDateTime, languageEntry, listSeparator, LocalizedError, localizedMessage, messagePart, t, useLanguage } from './i18n.mjs';
 import { untitledFilename } from './untitledProject.mjs';
 import { languageArgument, resolveLanguage, withoutLanguageArgument } from './languageChoice.mjs';
 
@@ -2142,7 +2142,7 @@ ipcMain.handle('packageInstall', async (event) => {
         `${inspected.packageManifest.name} ${inspected.packageManifest.version}`,
         t('dialog.package.publisher', { packageId: inspected.packageManifest.packageId }),
         t('dialog.package.type', { type: inspected.packageManifest.packageType }),
-        permissions.length ? t('dialog.package.permissions', { permissions: permissions.join(', ') }) : t('dialog.package.noPermissions')
+        permissions.length ? t('dialog.package.permissions', { permissions: permissions.join(listSeparator()) }) : t('dialog.package.noPermissions')
     ].join('\n');
     const confirmation = await dialog.showMessageBox(targetWindow, {
         type: 'question',
@@ -2211,8 +2211,8 @@ async function confirmFmuBuild(window, summary) {
                     summary.exporter ? t('dialog.fmuBuild.exportedBy', { name: summary.exporter.name, version: summary.exporter.version }) : '',
                     summary.recipe ? t('dialog.fmuBuild.withRecipe', { recipe: summary.recipe }) : ''
                 ].join('') + '.',
-                summary.definitions.length ? t('dialog.fmuBuild.definitions', { definitions: summary.definitions.join(', ') }) : t('dialog.fmuBuild.noDefinitions'),
-                t('dialog.fmuBuild.files', { files: shown.join(', ') }),
+                summary.definitions.length ? t('dialog.fmuBuild.definitions', { definitions: summary.definitions.join(listSeparator()) }) : t('dialog.fmuBuild.noDefinitions'),
+                t('dialog.fmuBuild.files', { files: shown.join(listSeparator()) }),
                 t('dialog.fmuBuild.guaranteed'),
                 t('dialog.fmuBuild.notGuaranteed')
             ].join('\n\n')
@@ -3631,7 +3631,7 @@ const aiCredentialOptions = (provider) => ({
 // adapter puts a token in a message. A cancel is not a failure and is not logged.
 const logAIIssue = (context, error, credential = null) => {
     if (!error || error.name === 'AbortError') return;
-    const codes = [error.code, error.status && `HTTP ${error.status}`, error.providerCode].filter(Boolean).join(', ');
+    const codes = [error.code, error.status && `HTTP ${error.status}`, error.providerCode].filter(Boolean).join(listSeparator());
     let message = String(error.message ?? error);
     // A provider may repeat a key it refused; the configuration's own is taken out wherever it appears.
     if (typeof credential === 'string' && credential.length >= 8) message = message.replaceAll(credential, '[redacted]');
@@ -4434,7 +4434,7 @@ if (process.argv.includes('--interaction-test') && process.env.KONJUGATE_INTERAC
         const twinsHeld = [...liveTwins.entries()].map(([ownerId, twin]) => {
             const owner = webContents.fromId(ownerId);
             return `#${ownerId}${owner && !owner.isDestroyed() ? '' : ' (window gone)'} ${twin.session?.cycles?.length ?? '?'} moves${twin.session?.sandbox ? ' +sandbox' : ''}`;
-        }).join(', ');
+        }).join(', '); // i18n-ignore: a debugging log
         console.error(`  [held] twins: ${twinsHeld || 'none'}`);
         console.error(`  [held] heap ${Math.round(heap.heapUsed / 1048576)} MB (external ${Math.round(heap.external / 1048576)} MB) · results ${completedEngineResults.size} (${samples} samples) · jobs ${activeEngineJobs.size} · twins ${liveTwins.size} · windows ${BrowserWindow.getAllWindows().length} · validations ${activeValidationOperations.size} · fits ${activeFittingOperations.size} · inference ${activeInferenceOperations.size} · twin requests ${twinRequests.size}`);
     }, 15000).unref();

@@ -846,14 +846,17 @@ function huggingFaceSignIn(clientId = process.env.KONJUGATE_HUGGING_FACE_CLIENT_
 
 export function createRemoteAIProviders({ fetchImpl = globalThis.fetch, operationSchema } = {}) {
     if (typeof fetchImpl !== 'function' || !operationSchema) throw new Error('Remote AI providers require fetch and an operation schema.'); // i18n-ignore: a fault in how the app calls this, not for a person
-    const bind = (provider) => Object.freeze({
-        ...provider,
-        listModels: (input) => provider.listModels({ ...input, fetchImpl, operationSchema }),
-        testConnection: (input) => provider.testConnection({ ...input, fetchImpl, operationSchema }),
-        generateProposal: (input) => provider.generateProposal({ ...input, fetchImpl, operationSchema }),
-        ...(provider.signIn ? { signIn: (input) => provider.signIn({ ...input, fetchImpl }) } : {}),
-        ...(provider.signOut ? { signOut: (input) => provider.signOut({ ...input, fetchImpl }) } : {})
-    });
+    // Copied with its getters (a label in the person's language), read each time rather than once here, before the language is known.
+    const bind = (provider) => Object.freeze(Object.defineProperties({}, {
+        ...Object.getOwnPropertyDescriptors(provider),
+        ...Object.getOwnPropertyDescriptors({
+            listModels: (input) => provider.listModels({ ...input, fetchImpl, operationSchema }),
+            testConnection: (input) => provider.testConnection({ ...input, fetchImpl, operationSchema }),
+            generateProposal: (input) => provider.generateProposal({ ...input, fetchImpl, operationSchema }),
+            ...(provider.signIn ? { signIn: (input) => provider.signIn({ ...input, fetchImpl }) } : {}),
+            ...(provider.signOut ? { signOut: (input) => provider.signOut({ ...input, fetchImpl }) } : {})
+        })
+    }));
     return [
         ollamaProvider(),
         chatGptProvider(),

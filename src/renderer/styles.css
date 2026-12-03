@@ -897,7 +897,8 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .subsystemTerminal.left .subsystemTerminalEdge { text-align: right; }
 .subsystemTerminalEdge b { grid-row: span 2; align-self: center; color: #86ddd5; font-size: 9px; white-space: nowrap; }
 .subsystemTerminalEdge strong { overflow: hidden; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
-.subsystemTerminalEdge small { overflow: hidden; color: #6fa89f; font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
+/* The hint under a port's name wraps rather than losing its end ("… stays at 21 °C"): longer in most languages than in English. */
+.subsystemTerminalEdge small { color: #6fa89f; font-size: 8px; line-height: 1.3; overflow-wrap: anywhere; }
 .subsystemTerminalJump { padding: 0 7px; color: #86ddd5; font-size: 11px; }
 .subsystemTerminal.emptyPort button { border-style: dotted; opacity: .85; }
 /* A model's own port at the top level (docs/proposals/rootPorts.md): a terminal like a subsystem's, in the port's own colour. */
@@ -2915,7 +2916,7 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .boxPort span { display: grid; min-width: 0; }
 .boxPort strong { overflow: hidden; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
 .boxPort strong em { color: #8aa5c9; font-size: 7.5px; font-style: normal; font-weight: 400; }
-.boxPort small { overflow: hidden; color: #8aa5c9; font-size: 7.5px; text-overflow: ellipsis; white-space: nowrap; }
+.boxPort small { color: #8aa5c9; font-size: 7.5px; line-height: 1.3; overflow-wrap: anywhere; }
 .boxPort.unconnected small { color: #d8b878; }
 .boxPort:hover, .boxPort:focus-visible, .boxPort.dropTarget { border-color: #9cc1f5; }
 .node-label-container.dropTarget .objectLabel { outline: 2px solid #9cc1f5; outline-offset: 2px; }

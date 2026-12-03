@@ -5,9 +5,9 @@
 // `npm test` can run it. A user template is an ordinary `fragment` template (see src/componentTemplate.mjs) with a
 // `section` path; it is validated by the same function as a bundled one, and nothing here knows a second format.
 
-import { fragmentTemplateProblems, validateComponentTemplate } from './componentTemplate.mjs';
+import { fragmentTemplateProblems, referenceById, validateComponentTemplate } from './componentTemplate.mjs';
 import { createGraphFragment } from './graphClipboard.mjs';
-import { LocalizedError, t } from './i18n.mjs';
+import { LocalizedError } from './i18n.mjs';
 import { sectionPathProblem } from './librarySections.mjs';
 
 // The selection cannot be stored, and why, each reason a sentence that says what to change.
@@ -31,14 +31,14 @@ export function userTemplateId(name, takenIds) {
 
 const round = (value) => Math.round(value * 1e6) / 1e6;
 
-// Words for an id in the selection's document, so "refers to state 12" can say whose state.
+// What an id in the selection's document names, so "refers to state 12" can say whose state (fragmentTemplateProblems).
 function referenceDescriber(document) {
     const nodes = new Map((document.nodes ?? []).map((node) => [node.id, node]));
     const states = new Map((document.nodes ?? []).flatMap((node) => (node.states ?? []).map((state) => [state.id, { state, node }])));
     return (key, id) => {
-        if (key === 'nodeId' && nodes.has(id)) return t('library.reference.node', { name: nodes.get(id).name });
-        if (key === 'stateId' && states.has(id)) return t('library.reference.state', { state: states.get(id).state.name, node: states.get(id).node.name });
-        return `${key.replace(/Id$/, '')} ${id}`;
+        if (key === 'nodeId' && nodes.has(id)) return { kind: 'node', name: nodes.get(id).name };
+        if (key === 'stateId' && states.has(id)) return { kind: 'state', state: states.get(id).state.name, node: states.get(id).node.name };
+        return referenceById(key, id);
     };
 }
 

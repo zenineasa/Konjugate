@@ -5,15 +5,15 @@
 // plugin"). The model is already open behind it; "Continue without" leaves it so, and the run says the same thing if tried. The desktop
 // does not ask: it reads the plugin directory when a model runs and its own tests open such models.
 
-import { localizedMessage, t } from '../i18n.mjs';
+import { listSeparator, localizedMessage, t } from '../i18n.mjs';
 import { missingPluginReferences } from '../pluginReferences.mjs';
 
 const sentence = (item) => {
-    const provides = item.providerIds.length ? ` ${t('dialogs.missingPlugins.provides', { providers: item.providerIds.join(', ') })}` : '';
+    const provides = item.providerIds.length ? ` ${t('dialogs.missingPlugins.provides', { providers: item.providerIds.join(listSeparator()) })}` : '';
     const values = { plugin: item.pluginId, version: item.pluginVersion, provides };
     if (item.reason === 'disabled') return t('dialogs.missingPlugins.turnedOff', values);
     if (item.reason === 'incompatible') return t('dialogs.missingPlugins.needsNewer', values);
-    if (item.reason === 'other-version') return t('dialogs.missingPlugins.otherVersion', { ...values, installed: item.installedVersions.join(', ') });
+    if (item.reason === 'other-version') return t('dialogs.missingPlugins.otherVersion', { ...values, installed: item.installedVersions.join(listSeparator()) });
     return t('dialogs.missingPlugins.notInstalled', values);
 };
 

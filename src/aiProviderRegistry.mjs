@@ -32,8 +32,10 @@ export function createAIProviderRegistry(providers = [], { detectTimeoutMillisec
             // `signIn`: whether a person can sign in to it in their browser instead of pasting a key, described by
             // `vendorTool`: the vendor's own tool it runs ('claude', 'copilot', 'agy'), which signs in by itself and has no endpoint or key.
             // `signInDescription`; `signInOnly` when a key cannot be typed in for it (ChatGPT plan usage). `keyPage`: where its keys are made, for a person who will paste one, offered as `keyPageLabel`.
-            return [...registry.values()].map(({ id, name, defaultEndpoint = '', defaultTimeoutSeconds = 60, credentialRequired = false, locality = 'local', reasoningSetting = false, signIn, signInOnly = false, signInDescription = '', keyPage = '', keyPageLabel = '', vendorTool = '', knownModels = null, confidentialNote = '' }) => ({
+            return [...registry.values()].map(({ id, name, shortName = '', through = '', defaultEndpoint = '', defaultTimeoutSeconds = 60, credentialRequired = false, locality = 'local', reasoningSetting = false, signIn, signInOnly = false, signInDescription = '', keyPage = '', keyPageLabel = '', vendorTool = '', knownModels = null, confidentialNote = '' }) => ({
                 id, name, defaultEndpoint, defaultTimeoutSeconds, credentialRequired, locality, reasoningSetting,
+                // A vendor tool's model's own name ("Claude") and how it is reached ("through Claude Code"), where it has them.
+                ...(shortName ? { shortName } : {}), ...(through ? { through } : {}),
                 signIn: typeof signIn === 'function', signInOnly, signInDescription, keyPage, keyPageLabel: keyPage ? keyPageLabel || t('settings.assistant.keyPage', { site: name }) : '',
                 vendorTool,
                 // A note of the provider's own for a project marked confidential (Antigravity's: Google's people may review it).
@@ -63,7 +65,7 @@ export function createAIProviderRegistry(providers = [], { detectTimeoutMillisec
         async detectTools({ onUpdate } = {}) {
             const tools = [...registry.values()].filter((provider) => typeof provider.detect === 'function');
             const base = (provider) => ({
-                provider: provider.id, name: provider.name, account: '', plan: '', signedIn: null,
+                provider: provider.id, name: provider.name, ...(provider.shortName ? { shortName: provider.shortName } : {}), account: '', plan: '', signedIn: null,
                 description: provider.toolDescription ?? '', installable: typeof provider.install === 'function',
                 ownSignIn: provider.ownSignIn === true, terminalSignIn: provider.terminalSignIn === true, multipleAccounts: provider.multipleAccounts === true, removalNote: provider.removalNote ?? '', signOutable: typeof provider.signOutOfTool === 'function', planUsage: typeof provider.planUsage === 'function'
             });

@@ -5,7 +5,7 @@
 // send from a script: the simulated rig to try it, then JSON (nothing to install), protobuf and gRPC under their own headings.
 // Desktop only: a web page cannot listen on a port.
 
-import { formatDate, formatNumber, formatTime, localizedMessage, t } from '../i18n.mjs';
+import { formatDate, formatNumber, formatTime, listSeparator, localizedMessage, t } from '../i18n.mjs';
 
 const escapeHtml = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -157,7 +157,7 @@ export function pushServiceSentence(state) {
     if (state.encrypted) {
         const where = (state.addresses ?? []).filter((address) => !address.includes(':'));
         const ports = { port: String(state.port), grpcPort: String(state.grpcPort) };
-        return `${where.length ? t('settings.push.listeningNetworkAt', { ...ports, addresses: where.join(', ') }) : t('settings.push.listeningNetwork', ports)} ${clients}${rate}.${unclaimed}`;
+        return `${where.length ? t('settings.push.listeningNetworkAt', { ...ports, addresses: where.join(listSeparator()) }) : t('settings.push.listeningNetwork', ports)} ${clients}${rate}.${unclaimed}`;
     }
     return `${t('settings.push.listeningHere', { host: state.host, port: String(state.port), grpcPort: String(state.grpcPort) })} ${clients}${rate}.${unclaimed}`;
 }
@@ -275,7 +275,7 @@ export class ConnectionsPanel {
         const info = this.#certificate;
         // Each name or address once, without this computer's own loopback ones (in any of the forms they are written in).
         const loopback = (name) => name === 'localhost' || /^127\./.test(name) || /^(0+:){7}0*1$|^::1$/i.test(name);
-        const names = [...new Set(info.names.filter((name) => !loopback(name)))].join(', ');
+        const names = [...new Set(info.names.filter((name) => !loopback(name)))].join(listSeparator());
         certificateText.textContent = t(info.own ? (names ? 'settings.push.ownCertificateFor' : 'settings.push.ownCertificate') : (names ? 'settings.push.konjugateCertificateFor' : 'settings.push.konjugateCertificate'), { names, until: formatDate(info.notAfter), fingerprint: info.fingerprint });
         certificateKonjugate.hidden = !info.own;
     }
@@ -342,7 +342,7 @@ export class ConnectionsPanel {
             row.className = `settingsItem connectionsKey${key.revoked ? ' revoked' : ''}`;
             row.dataset.key = key.name;
             const used = lastUsed[key.name] ? t('settings.push.lastUsed', { time: formatTime(lastUsed[key.name]) }) : t('settings.push.notUsed');
-            row.innerHTML = `<span class="settingsItemText"><strong class="settingsItemLabel">${escapeHtml(key.name)}</strong><small class="settingsItemHint">${escapeHtml(key.signals.join(', '))}</small><small class="settingsItemHint">${escapeHtml(key.revoked ? t('settings.push.revoked') : used)}</small></span>`
+            row.innerHTML = `<span class="settingsItemText"><strong class="settingsItemLabel">${escapeHtml(key.name)}</strong><small class="settingsItemHint">${escapeHtml(key.signals.join(listSeparator()))}</small><small class="settingsItemHint">${escapeHtml(key.revoked ? t('settings.push.revoked') : used)}</small></span>`
                 + (key.revoked ? '' : `<span class="settingsItemControl"><button class="settingsButton danger" type="button" data-revoke>${escapeHtml(t('settings.push.revoke'))}</button></span>`);
             row.querySelector('[data-revoke]')?.addEventListener('click', async () => {
                 if (!this.#confirm(t('settings.push.confirmRevoke', { name: key.name }))) return;
@@ -365,7 +365,7 @@ export class ConnectionsPanel {
             made.hidden = false;
             keyName.value = '';
             keySignals.value = '';
-            keyStatus.textContent = t('settings.push.keyMade', { name: record.name, signals: record.signals.join(', ') });
+            keyStatus.textContent = t('settings.push.keyMade', { name: record.name, signals: record.signals.join(listSeparator()) });
             await this.#refreshKeys();
         } catch (error) {
             keyStatus.textContent = localizedMessage(error);

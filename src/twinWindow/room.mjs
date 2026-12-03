@@ -15,7 +15,7 @@ import { arrangeTabs } from './tabs.mjs';
 import { isStateStrip } from '../twinTabs.mjs';
 import { createHumanInput } from '../renderer/humanInput.mjs';
 import { createSteering } from '../renderer/inputSteering.mjs';
-import { formatNumber, t } from '../i18n.mjs';
+import { formatNumber, listSeparator, t } from '../i18n.mjs';
 
 const keptCycles = 1000;
 // Readings of a signal held here, between this many and twice as many: what came before them is read from the twin's record to be drawn.
@@ -1363,7 +1363,7 @@ function driftsIn(cycle, names) {
     }
     return counts;
 }
-const countLabel = ({ lean, bad }) => [bad ? t('twin.room.countPastWarning', { count: bad }) : '', lean ? t('twin.room.countLeaning', { count: lean }) : ''].filter(Boolean).join(', ');
+const countLabel = ({ lean, bad }) => [bad ? t('twin.room.countPastWarning', { count: bad }) : '', lean ? t('twin.room.countLeaning', { count: lean }) : ''].filter(Boolean).join(listSeparator());
 function renderTabs() {
     const tabs = twin.layout.tabs ?? null;
     $('#roomTabs').hidden = !tabs;
@@ -1743,7 +1743,7 @@ export function handleEvent(update) {
         const worst = twin.tiles.find((tile) => tile.signal === cycle.trend?.signal);
         $('#healthDrift').title = alarm || leaningNow ? t('twin.room.drift.who', { name: worst?.target?.label ?? cycle.trend?.signal, others: String(twin.tiles.filter((tile) => driftOf(trendOfSignal(cycle, tile.signal)) !== 'good').length > 1) })
             : held.length ? held.map((entry) => t('twin.room.drift.heldTitle', { name: heldName(entry), furthest: Number(entry.held.furthest.toPrecision(4)), minimum: entry.held.limits.minimum, maximum: entry.held.limits.maximum, share: Math.round(100 * entry.held.share) / 100 })).join(' ')
-            : narrow.length ? t('twin.room.drift.narrowTitle', { names: narrow.map((tile) => tile.target?.label ?? tile.signal).join(', ') })
+            : narrow.length ? t('twin.room.drift.narrowTitle', { names: narrow.map((tile) => tile.target?.label ?? tile.signal).join(listSeparator()) })
             : t('twin.room.drift.allInStep');
         cycleEvents(cycle, stats);
         // The moves that may be looked back at, kept current whether or not this move is drawn yet.
@@ -1926,7 +1926,7 @@ async function runSandbox() {
         const result = await host.api.liveTwin.sandboxRunFor(seconds);
         takeSandboxResult(sandbox, result);
         $('#sandboxStatus').className = 'status good';
-        $('#sandboxStatus').textContent = result.tried.length ? t('twin.room.sandbox.ranWith', { time: dataClock(result.time), tried: result.tried.map((step) => `${inputName(step.signal)} ${Number(Number(step.value).toPrecision(4))}${inputUnit(step.signal)}`).join(', ') }) : t('twin.room.sandbox.ranUnchanged', { time: dataClock(result.time) });
+        $('#sandboxStatus').textContent = result.tried.length ? t('twin.room.sandbox.ranWith', { time: dataClock(result.time), tried: result.tried.map((step) => `${inputName(step.signal)} ${Number(Number(step.value).toPrecision(4))}${inputUnit(step.signal)}`).join(listSeparator()) }) : t('twin.room.sandbox.ranUnchanged', { time: dataClock(result.time) });
         renderView();
     } catch (error) {
         $('#sandboxStatus').className = 'status warning';

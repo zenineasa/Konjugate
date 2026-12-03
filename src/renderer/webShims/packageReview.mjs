@@ -3,7 +3,7 @@
 // The review a person sees before a package is installed in the web edition: what it is, what it adds and what it may do. The desktop
 // shows the same facts in a native message box (packageInstall in src/main.mjs); a browser has none to match, so this is a <dialog>.
 
-import { t } from '../../i18n.mjs';
+import { listSeparator, t } from '../../i18n.mjs';
 
 // What each permission a package may ask for lets it do, in words (read when shown, so in the language chosen); one not listed here is
 // shown by its id.
@@ -101,7 +101,7 @@ export function reviewPackage({ packageManifest, contributionManifest, notes = [
         if (additions.some((item) => item.python)) form.append(text('p', t('packages.review.pythonAccess')));
         if (packageManifest.packageType === 'addon') form.append(text('p', t('packages.review.addonWalled')));
         const hosts = contributionManifest.network?.hosts ?? [];
-        if (permissions.includes('network.fetch') && hosts.length) form.append(text('p', t('packages.review.network', { hosts: hosts.join(', ') })));
+        if (permissions.includes('network.fetch') && hosts.length) form.append(text('p', t('packages.review.network', { hosts: hosts.join(listSeparator()) })));
         form.append(text('p', t('packages.review.storedHere')));
         const footer = document.createElement('footer');
         const cancel = text('button', t('common.cancel'));

@@ -289,8 +289,11 @@ export function formatList(items, type = 'conjunction') {
     return new Intl.ListFormat(locale, { type }).format(items.map(String));
 }
 
+// The language's separator between items of a list with no "and" (", "; "、" in Japanese).
+export const listSeparator = () => t('common.listSeparator');
+
 // Items listed with only the language's separator between them: "2 in, 1 out".
-export const joinList = (items) => items.join(t('common.listSeparator'));
+export const joinList = (items) => items.join(listSeparator());
 
 // ---- Numbers and dates --------------------------------------------------------------------------------------------------
 
@@ -298,6 +301,13 @@ export const joinList = (items) => items.join(t('common.listSeparator'));
 // code, files and exports keep the dot and never come through here.
 export function formatNumber(value, options = {}) {
     return new Intl.NumberFormat(intlLocale(), options).format(value);
+}
+
+// A number with every digit it has, as JavaScript writes it ("1.5e-7", "-273.15"), with the language's decimal separator ("-273,15"
+// in German): for a value a person set, which rounding would change.
+export function formatExactNumber(value) {
+    const decimal = new Intl.NumberFormat(intlLocale()).formatToParts(1.5).find((part) => part.type === 'decimal')?.value ?? '.';
+    return String(value).replace('.', decimal);
 }
 
 // A date and time, a date, or a time shown to the person, in the current language's way. With no options, as

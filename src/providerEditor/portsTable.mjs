@@ -93,7 +93,7 @@ export function portsTable(description, context = {}) {
 // A value as the panel shows it: six significant figures, a list as its first values.
 export function formatPortValue(value) {
     if (value === null || value === undefined) return '';
-    if (Array.isArray(value)) return value.slice(0, 3).map(formatPortValue).join(', ') + (value.length > 3 ? ', …' : '');
+    if (Array.isArray(value)) return value.slice(0, 3).map(formatPortValue).join(', ') + (value.length > 3 ? ', …' : ''); // i18n-ignore: a value as code writes it
     if (typeof value === 'boolean') return value ? 'true' : 'false';
     const number = Number(value);
     return Number.isFinite(number) ? String(Number(number.toPrecision(6))) : String(value);

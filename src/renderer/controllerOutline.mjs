@@ -5,6 +5,8 @@
 // stick in its gate for anything else (a joystick), with its other buttons beneath. Each part carries what it shows (`data-pad` with
 // `data-button`, `data-stick` or `data-trigger`), and moveControllerOutlines() moves every drawing on a page to what its controller reads.
 
+import { listSeparator } from '../i18n.mjs';
+
 const svgNamespace = 'http://www.w3.org/2000/svg';
 
 function svgElement(tag, attributes = {}, title) {
@@ -86,7 +88,7 @@ function joystickOutline(pad, label) {
         svg.append(svgElement('path', { d: 'M60 18V86M26 52H94', class: 'controllerGate' }));
         const axes = pad.axes.length > 1 ? [0, 1] : [0];
         svg.append(svgElement('circle', { cx: 60, cy: 52, r: 12, class: 'controllerPart controllerKnob', 'data-pad': pad.id, 'data-stick': axes.join(','), 'data-travel': joystickTravel },
-            axes.map((index) => label({ type: 'axis', index })).join(', ')));
+            axes.map((index) => label({ type: 'axis', index })).join(listSeparator())));
     }
     pad.buttons.forEach((_button, index) => {
         const row = Math.floor(index / 10);

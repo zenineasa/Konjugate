@@ -29,7 +29,7 @@ import { draggableCard } from '../dragCard.mjs';
 import { eventFromText } from '../twinEventText.mjs';
 import { enhanceSelect } from './picker.mjs';
 import { installNumberFields } from '../renderer/numberFields.mjs';
-import { formatNumber, t } from '../i18n.mjs';
+import { formatNumber, listSeparator, t } from '../i18n.mjs';
 
 // A comma typed in a number field is a decimal point, in every language (numberFields.mjs).
 installNumberFields(window);
@@ -654,7 +654,7 @@ function renderRows() {
                     group: candidate ? whereIs(candidate) : '',
                     words: candidate ? `${candidate.words?.join(' ') ?? ''} ${candidate.symbol ?? ''} ${candidate.unit ?? ''}` : '',
                     suggested: Boolean(offered),
-                    reason: offered ? `${Math.round(offered.confidence * 100)}%${offered.reasons?.length ? `, ${offered.reasons.join(', ')}` : ''}` : '',
+                    reason: offered ? `${Math.round(offered.confidence * 100)}%${offered.reasons?.length ? `, ${offered.reasons.join(listSeparator())}` : ''}` : '',
                     warning: unitCheck?.error ? t('twin.setup.mapping.unitMismatch', { to: candidate.unit, from: row.signal.unit }) : ''
                 };
             }
@@ -685,7 +685,7 @@ function renderTabsStep() {
     const tabs = setup ? tabsFor(setup) : null;
     $('#stepTabs').hidden = $('#stepMapping').hidden || (measured <= tabsAbove && !tabs);
     $('#tabsSummary').textContent = tabs
-        ? t('twin.setup.tabsSummary', { count: tabs.length, names: tabs.map((tab) => tab.name).join(', ') })
+        ? t('twin.setup.tabsSummary', { count: tabs.length, names: tabs.map((tab) => tab.name).join(listSeparator()) })
         : t('twin.setup.oneColumn');
 }
 $('#stepTabsArrange').addEventListener('click', async () => {
@@ -932,7 +932,7 @@ initEngineer({
         const estimated = Object.entries(corrections).filter(([, correction]) => correction.estimate).map(([name]) => name);
         await startTwin({
             events: twin?.events ?? [],
-            said: [t('twin.setup.event.restarted'), `${t('twin.setup.event.restartedSettings', { timing: timingText({ window, stride }), horizon: formatSpan(horizon), span: formatSpan(trendSpan), timeStep: formatSpan(timeStep) })}${estimated.length ? t('twin.setup.event.restartedEstimating', { names: estimated.map((name) => state.rows.find((row) => row.name === name)?.target?.label ?? name).join(', ') }) : ''}${Object.values(inputs).some((setting) => setting.forecast !== 'hold') ? t('twin.setup.event.restartedAhead', { inputs: Object.entries(inputs).filter(([, setting]) => setting.forecast !== 'hold').map(([name, setting]) => `${state.rows.find((row) => row.name === name)?.target?.label?.replace(/^Shared · /, '') ?? name} ${labelInSentence(forecastLabels[setting.forecast])}`).join(', ') }) : ''}`]
+            said: [t('twin.setup.event.restarted'), `${t('twin.setup.event.restartedSettings', { timing: timingText({ window, stride }), horizon: formatSpan(horizon), span: formatSpan(trendSpan), timeStep: formatSpan(timeStep) })}${estimated.length ? t('twin.setup.event.restartedEstimating', { names: estimated.map((name) => state.rows.find((row) => row.name === name)?.target?.label ?? name).join(listSeparator()) }) : ''}${Object.values(inputs).some((setting) => setting.forecast !== 'hold') ? t('twin.setup.event.restartedAhead', { inputs: Object.entries(inputs).filter(([, setting]) => setting.forecast !== 'hold').map(([name, setting]) => `${state.rows.find((row) => row.name === name)?.target?.label?.replace(/^Shared · /, '') ?? name} ${labelInSentence(forecastLabels[setting.forecast])}`).join(listSeparator()) }) : ''}`]
         });
     }
 });

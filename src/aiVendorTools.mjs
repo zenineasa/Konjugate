@@ -298,7 +298,8 @@ function claudeCodeProvider({ runner, configDirectory = null, accountsDirectory 
         return { signedIn, account: signedIn ? String(said.email ?? '') : '', plan: signedIn ? String(said.subscriptionType ?? said.planTier ?? '') : '' };
     };
     return {
-        id: 'claudeCode', name: 'Claude (through Claude Code)', defaultEndpoint: '', defaultTimeoutSeconds: 180,
+        // `shortName` is the model's own name, kept in every language; `through` says how it is reached, on its card.
+        id: 'claudeCode', get name() { return t('vendorTools.claudeCode.name'); }, shortName: 'Claude', get through() { return t('vendorTools.claudeCode.through'); }, defaultEndpoint: '', defaultTimeoutSeconds: 180,
         credentialRequired: false, locality: 'online', vendorTool: 'claude',
         get toolDescription() { return t('vendorTools.claudeCode.description'); },
         installer: claudeInstaller,
@@ -747,7 +748,7 @@ function antigravityProvider({ runner, modelsFile = null }) {
         return listing;
     };
     return {
-        id: 'antigravityCli', name: 'Gemini (through Google\'s Antigravity CLI)', defaultEndpoint: '', defaultTimeoutSeconds: 180,
+        id: 'antigravityCli', get name() { return t('vendorTools.antigravity.name'); }, shortName: 'Gemini', get through() { return t('vendorTools.antigravity.through'); }, defaultEndpoint: '', defaultTimeoutSeconds: 180,
         credentialRequired: false, locality: 'online', vendorTool: 'agy',
         get toolDescription() { return t('vendorTools.antigravity.description'); },
         // Said when a project marked confidential is about to be sent: Google's terms let its people review what is sent.
@@ -868,5 +869,10 @@ export function createVendorToolProviders({ runner = createVendorToolRunner(), o
         claudeCodeProvider({ runner, configDirectory: claudeConfigDirectory, accountsDirectory: claudeAccountsDirectory, ...(uuidFactory ? { uuidFactory } : {}) }),
         copilotProvider({ runner, accountsDirectory: copilotAccountsDirectory, ...(uuidFactory ? { uuidFactory } : {}) }),
         antigravityProvider({ runner, modelsFile: antigravityModelsFile })
-    ].map((provider) => Object.freeze({ ...provider, generateProposal: (input) => provider.generateProposal({ ...input, operationSchema }) }));
+    // Copied with their getters (a name, a description, a note in the person's language), which are read each time, not once here
+    // before the language is known.
+    ].map((provider) => Object.freeze(Object.defineProperties({}, {
+        ...Object.getOwnPropertyDescriptors(provider),
+        generateProposal: { value: (input) => provider.generateProposal({ ...input, operationSchema }), enumerable: true }
+    })));
 }

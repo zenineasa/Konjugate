@@ -162,3 +162,11 @@ test('a phrase naming something added to a list a person reads is counted, and s
     assert.equal(countScript("get toolDescription() { return t('vendorTools.copilot.description'); },", { shared: true }), 0);
     assert.equal(countScript("removalNote: provider.removalNote ?? '',", { shared: true }), 0);
 });
+
+test('a list joined with an English comma for a person to read is counted, inside a template too; the language\'s separator and an ignored line are not', () => {
+    assert.equal(countScript("summary.textContent = t('twin.setup.tabsSummary', { names: tabs.map((tab) => tab.name).join(', ') });"), 1);
+    assert.equal(countScript("hint.textContent = `${t('settings.push.keys')}: ${key.signals.join(', ')}`;"), 1);
+    assert.equal(countScript("summary.textContent = t('twin.setup.tabsSummary', { names: tabs.map((tab) => tab.name).join(listSeparator()) });"), 0);
+    assert.equal(countScript("element.style.setProperty('--marks', marks.join(', ')); // i18n-ignore: a CSS value"), 0);
+    assert.equal(countScript("const csv = row.join(',');"), 0);
+});

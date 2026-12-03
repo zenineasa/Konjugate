@@ -419,7 +419,17 @@ export function countScript(source, { tutorial = false, shared = false, both = f
             }
         }
     }
-    if (!shared || both) count += countHelperCalls(source, textHelpers(source, helpers), ignored, lineOf, where);
+    if (!shared || both) {
+        count += countHelperCalls(source, textHelpers(source, helpers), ignored, lineOf, where);
+        // A list joined with an English comma for a person to read: joinList (src/i18n.mjs) puts the language's own separator ("、" in
+        // Japanese). A list that is not read (a CSS value, text a person edits and that is read back) says i18n-ignore.
+        // Inside a template's ${…} too, so not judged by notCode, which takes a whole template for text.
+        for (const match of source.matchAll(/\.join\(\s*(['"`]), \1\s*\)/g)) {
+            if (ignored.has(lineOf(match.index))) continue;
+            count++;
+            where?.push(lineOf(match.index) + 1);
+        }
+    }
     return count;
 }
 

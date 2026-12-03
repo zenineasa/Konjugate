@@ -651,3 +651,64 @@ test('a replayed output\'s summary, the assistant\'s proposed changes and the su
         setLanguage('en');
     }
 });
+
+test('a reference outside a template is said whole in each language, its preposition and article contracted where the language does', async () => {
+    const { fragmentTemplateProblems } = await import('../src/componentTemplate.mjs');
+    const fragment = { nodes: [{ id: 1, name: 'Tank', states: [], sourceNodeId: 9, readsStateId: 12 }], edges: [], sharedParameters: [] };
+    const describeReference = (key) => (key === 'sourceNodeId' ? { kind: 'node', name: 'Plant' } : { kind: 'state', state: 'Level', node: 'Plant' });
+    assert.deepEqual(fragmentTemplateProblems(fragment, { describeReference }), [
+        'Node "Tank" refers to the node "Plant", which is not in the template.',
+        'Node "Tank" refers to the state "Level" of the node "Plant", which is not in the template.'
+    ]);
+    // Without words for it, the key and the id, as the file writes them.
+    assert.deepEqual(fragmentTemplateProblems(fragment), ['Node "Tank" refers to sourceNode 9, which is not in the template.', 'Node "Tank" refers to readsState 12, which is not in the template.']);
+    const said = {
+        de: ['Der Knoten „Tank“ verweist auf den Knoten „Plant“; das ist nicht Teil der Vorlage.', 'Der Knoten „Tank“ verweist auf den Zustand „Level“ des Knotens „Plant“; das ist nicht Teil der Vorlage.'],
+        es: ['El nodo «Tank» hace referencia al nodo «Plant», que no está en la plantilla.', 'El nodo «Tank» hace referencia al estado «Level» del nodo «Plant», que no está en la plantilla.'],
+        fr: ['Le nœud «\u00a0Tank\u00a0» fait référence au nœud «\u00a0Plant\u00a0», qui n’est pas dans le gabarit.', 'Le nœud «\u00a0Tank\u00a0» fait référence à l’état «\u00a0Level\u00a0» du nœud «\u00a0Plant\u00a0», qui n’est pas dans le gabarit.'],
+        it: ['Il nodo «Tank» fa riferimento al nodo «Plant», che non è nel template.', 'Il nodo «Tank» fa riferimento allo stato «Level» del nodo «Plant», che non è nel template.'],
+        'pt-BR': ['Nó “Tank” se refere ao nó “Plant”, que não está no template.', 'Nó “Tank” se refere ao estado “Level” do nó “Plant”, que não está no template.']
+    };
+    try {
+        for (const [code, expected] of Object.entries(said)) {
+            setLanguage(code, (await loadCatalog(code)).messages);
+            assert.deepEqual(fragmentTemplateProblems(fragment, { describeReference }), expected, code);
+        }
+    } finally {
+        setLanguage('en');
+    }
+});
+
+test('what saving a linked component asks about reads as one sentence in German and Italian, and a kind and a name are told apart in German', async () => {
+    const { linkedChangeWarning } = await import('../src/rootPortTerminals.mjs');
+    const conflicts = [{ name: 'Inlet', change: 'removed' }, { name: 'reference', change: 'changed' }];
+    try {
+        setLanguage('de', (await loadCatalog('de')).messages);
+        assert.equal(linkedChangeWarning(conflicts, ['Heated room']), 'Speichern ändert seine Schnittstelle: 1 geöffnetes Projekt, das diese Datei verknüpft (Heated room), wird zu dem Entfernen von ‚Inlet‘ und der Änderung an ‚reference‘ gefragt.');
+        assert.equal(t('cardEdit.addedTo', { kind: 'state', name: 'Neuer Zustand', owner: 'Mass' }), 'Zustand „Neuer Zustand“ zu Mass hinzugefügt');
+        assert.equal(t('cardEdit.renamed', { kind: 'state', from: 'Neuer Zustand', to: 'Batman' }), 'Zustand „Neuer Zustand“ in „Batman“ umbenannt');
+        setLanguage('it', (await loadCatalog('it')).messages);
+        assert.match(linkedChangeWarning(conflicts, ['Heated room']), / riguardo alla rimozione di «Inlet» e alla modifica di «reference»\.$/);
+        assert.match(linkedChangeWarning(conflicts), / riguardo alla rimozione di «Inlet» e alla modifica di «reference»\.$/);
+    } finally {
+        setLanguage('en');
+    }
+});
+
+test('a value a person set is shown with every digit and the language\'s decimal separator; a list without "and" takes the language\'s separator', async () => {
+    const { formatExactNumber, joinList, listSeparator } = await import('../src/i18n.mjs');
+    assert.equal(formatExactNumber(-273.15), '-273.15');
+    assert.equal(formatExactNumber(1.5e-7), '1.5e-7');
+    assert.equal(listSeparator(), ', ');
+    try {
+        setLanguage('de', (await loadCatalog('de')).messages);
+        assert.equal(formatExactNumber(-273.15), '-273,15');
+        assert.equal(formatExactNumber(0.123456789012), '0,123456789012');
+        assert.equal(formatExactNumber(1.5e-7), '1,5e-7');
+        setLanguage('ja', (await loadCatalog('ja')).messages);
+        assert.equal(formatExactNumber(-273.15), '-273.15');
+        assert.equal(joinList(['Furnace', 'Cooling']), 'Furnace、Cooling');
+    } finally {
+        setLanguage('en');
+    }
+});

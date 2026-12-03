@@ -1287,7 +1287,7 @@ export async function runInteractionTests(driver) {
             // Use it is the main step; Sign in, beside it, is not.
             assert.deepEqual(await evaluate(window, `['toolUse', 'toolSignIn'].map((key) => document.querySelector('[data-tool-row="copilotCli"] [data-' + key.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase()) + ']').classList.contains('primary'))`), [true, false]);
             // The person's own Claude Code is offered too: found and signed in, found and not signed in, or ready to install.
-            assert.match(await evaluate(window, `document.querySelector('[data-tool-row="claudeCode"]').textContent`), /Claude \(through Claude Code\)/);
+            assert.match(await evaluate(window, `document.querySelector('[data-tool-row="claudeCode"]').textContent`), new RegExp(escapeForPattern(tr('vendorTools.claudeCode.name'))));
             await evaluate(window, `document.querySelector('[data-tool-use="copilotCli"]').click()`);
             await waitFor(window, `document.querySelector('[data-tool-row="copilotCli"] .settingsBadge')?.textContent === ${trIn('settings.inUse')}`, 'Use it did not put Copilot in use.');
             const after = await evaluate(window, `window.aiProviders.listConfigurations()`);
@@ -1322,7 +1322,7 @@ export async function runInteractionTests(driver) {
         const saved = new Map(['aiDetectTools', 'aiPlanUsage', 'aiSignInWithTool', 'aiRemoveToolAccount', 'aiGenerateProposal', 'aiResolveModels'].map((channel) => [channel, handlers.get(channel)]));
         const personal = '1a2b3c4d-0000-4000-8000-000000000001';
         const work = '1a2b3c4d-0000-4000-8000-000000000002';
-        const claude = { provider: 'claudeCode', name: 'Claude (through Claude Code)', description: '', installable: true, installed: true, ownSignIn: true, multipleAccounts: true, signOutable: true, planUsage: true,
+        const claude = { provider: 'claudeCode', name: tr('vendorTools.claudeCode.name'), shortName: 'Claude', description: '', installable: true, installed: true, ownSignIn: true, multipleAccounts: true, signOutable: true, planUsage: true,
             signedIn: false, account: '', plan: '', elsewhere: 'person@example.com', accounts: [] };
         const toSignIn = [{ id: personal, account: 'person@example.com', plan: 'pro' }, { id: work, account: 'me@work.example', plan: 'team' }];
         const usageAsked = [];
@@ -1381,7 +1381,7 @@ export async function runInteractionTests(driver) {
             assert.equal(await evaluate(window, `Boolean(document.querySelector('[data-tool-switch], [data-tool-add-account="claudeCode"]'))`), false, 'With no account yet, Settings offered more than Sign in.');
             // Signed in: an account of its own, named by its email, with its plan's limits.
             await evaluate(window, `document.querySelector('[data-tool-sign-in="claudeCode"]').click()`);
-            await waitFor(window, `${trPatternIn('settings.tools.signedInToAs', { tool: 'Claude (through Claude Code)', account: 'person@example.com' }, { within: true })}.test(document.querySelector('#assistantToolStatus').textContent)`, 'Signing in did not say who as.');
+            await waitFor(window, `${trPatternIn('settings.tools.signedInToAs', { tool: tr('vendorTools.claudeCode.name'), account: 'person@example.com' }, { within: true })}.test(document.querySelector('#assistantToolStatus').textContent)`, 'Signing in did not say who as.');
             assert.equal(await evaluate(window, `document.querySelector('[data-tool-account="${personal}"] .settingsItemLabel').textContent`), 'person@example.com');
             await waitFor(window, `Boolean(document.querySelector('[data-tool-account="${personal}"] .planUsage'))`, 'The account showed no plan limits.');
             assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('[data-tool-account="${personal}"] .planUsageWindow')].map((item) => [item.dataset.planWindow, item.querySelector('[role="meter"]').getAttribute('aria-valuenow'), item.querySelector('.planUsageValue').textContent])`),
@@ -1409,7 +1409,7 @@ export async function runInteractionTests(driver) {
             await evaluate(window, `document.querySelector('[data-tool-use="claudeCode"]').click()`);
             await waitFor(window, `Boolean(document.querySelector('[data-tool-row="claudeCode"] .settingsBadge'))`, 'Claude was not put in use.', 15000);
             // Your models: Claude first, in use, with its accounts on its card.
-            await waitFor(window, `(() => { const card = document.querySelector('#assistantConfigurationList .assistantModelCard'); return card?.classList.contains('inUse') && /Claude \\(through Claude Code\\)/.test(card.textContent) && card.querySelectorAll('.assistantToolAccount').length === 2; })()`, 'Your models did not show Claude in use, with its accounts.');
+            await waitFor(window, `(() => { const card = document.querySelector('#assistantConfigurationList .assistantModelCard'); return card?.classList.contains('inUse') && ${inPage(new RegExp(escapeForPattern(tr('vendorTools.claudeCode.name'))))}.test(card.textContent) && card.querySelectorAll('.assistantToolAccount').length === 2; })()`, 'Your models did not show Claude in use, with its accounts.');
             await evaluate(window, `document.querySelector('#settingsClose').click()`);
 
             // In the panel: which account asks, chosen on the line with its limits; the first to begin with, then the one chosen.
@@ -8534,7 +8534,7 @@ export async function runInteractionTests(driver) {
         const twin = await openTwinWindow(opened);
         await evaluate(twin, `window.__debugTwinWindow.offerLog(${JSON.stringify(log)}, 'plant.csv')`);
         await waitFor(twin, `document.querySelectorAll('#mappingRows .mappingRow.confident').length === 13 && !document.querySelector('#stepTabs').hidden`, 'The log was not matched, or step 5 not shown.');
-        assert.equal(await evaluate(twin, `document.querySelector('#tabsSummary').textContent`), tr('twin.setup.tabsSummary', { count: 2, names: 'Boiler, Cooling' }));
+        assert.equal(await evaluate(twin, `document.querySelector('#tabsSummary').textContent`), tr('twin.setup.tabsSummary', { count: 2, names: ['Boiler', 'Cooling'].join(tr('common.listSeparator')) }));
         // A large model's first step gives its counts and a search, not a chip for every state.
         assert.equal(await evaluate(twin, `document.querySelector('.modelCounts').textContent`), tr('twin.setup.modelCounts', { states: 40, parameters: 1 }));
         assert.equal(await evaluate(twin, `document.querySelectorAll('#modelSummary .chip').length`), 0);
@@ -8774,7 +8774,7 @@ export async function runInteractionTests(driver) {
         await setField(twin, '#inputForecastRows .forecastPlan[data-input="solarGain"]', '07:30 0\n12:00 1500\n17:30 0');
         assert.equal(await evaluate(twin, `document.querySelector('#restartTwin').disabled`), false);
         await evaluate(twin, `document.querySelector('#restartTwin').click()`);
-        await waitFor(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => ${trPatternIn('twin.setup.event.restarted', {}, { within: true })}.test(item.textContent) && ${trPatternIn('twin.setup.event.restartedAhead', { inputs: [['Outdoor temperature', 'mean'], ['Solar gain', 'plan'], ['Living room heater', 'automatic']].map(([name, forecast]) => `${name} ${labelInSentence(tr(`inputForecast.label.${forecast}`), interactionLanguage)}`).join(', ') }, { within: true })}.test(item.textContent))`, 'The twin was not started again with the inputs\' forecasts.', 30000);
+        await waitFor(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => ${trPatternIn('twin.setup.event.restarted', {}, { within: true })}.test(item.textContent) && ${trPatternIn('twin.setup.event.restartedAhead', { inputs: [['Outdoor temperature', 'mean'], ['Solar gain', 'plan'], ['Living room heater', 'automatic']].map(([name, forecast]) => `${name} ${labelInSentence(tr(`inputForecast.label.${forecast}`), interactionLanguage)}`).join(tr('common.listSeparator')) }, { within: true })}.test(item.textContent))`, 'The twin was not started again with the inputs\' forecasts.', 30000);
         await waitFor(opened, `JSON.stringify(window.__debugTwin.setup()?.live?.inputs) === JSON.stringify({ outdoorTemperature: { forecast: 'mean' }, solarGain: { forecast: 'plan', plan: { repeat: 'daily', timeZone: 'UTC', points: [{ at: 27000, value: 0 }, { at: 43200, value: 1500 }, { at: 63000, value: 0 }] } }, livingRoomHeater: { forecast: 'automatic' } })`, 'The inputs\' forecasts were not kept with the project.');
         await waitFor(twin, `(window.__debugTwinWindow.summary()?.moves ?? 0) >= 12`, 'The twin did not move on after starting again.', 60000);
         const kindOf = (name) => evaluate(twin, `[...document.querySelectorAll('#inputRows .inputRow')].find((row) => row.querySelector('strong').textContent === ${JSON.stringify(name)}).querySelector('.inputKind').textContent`);
@@ -8788,7 +8788,7 @@ export async function runInteractionTests(driver) {
         await setField(twin, '#inputForecastRows .forecastChoice[data-input="solarGain"]', 'hold');
         await evaluate(twin, `document.querySelector('#restartTwin').click()`);
         await waitFor(twin, `[...document.querySelectorAll('#eventsList li')].filter((item) => ${trPatternIn('twin.setup.event.restarted', {}, { within: true })}.test(item.textContent)).length >= 2`, 'The twin was not started again with the sun held.', 30000);
-        assert.ok(await evaluate(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => ${trPatternIn('twin.setup.event.restartedAhead', { inputs: [['Outdoor temperature', 'mean'], ['Living room heater', 'automatic']].map(([name, forecast]) => `${name} ${labelInSentence(tr(`inputForecast.label.${forecast}`), interactionLanguage)}`).join(', ') }, { within: true })}.test(item.textContent))`), 'A held input is not listed among the inputs carried ahead.');
+        assert.ok(await evaluate(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => ${trPatternIn('twin.setup.event.restartedAhead', { inputs: [['Outdoor temperature', 'mean'], ['Living room heater', 'automatic']].map(([name, forecast]) => `${name} ${labelInSentence(tr(`inputForecast.label.${forecast}`), interactionLanguage)}`).join(tr('common.listSeparator')) }, { within: true })}.test(item.textContent))`), 'A held input is not listed among the inputs carried ahead.');
         await waitFor(opened, `JSON.stringify(window.__debugTwin.setup()?.live?.inputs?.solarGain) === JSON.stringify({ forecast: 'hold', plan: { repeat: 'daily', timeZone: 'UTC', points: [{ at: 27000, value: 0 }, { at: 43200, value: 1500 }, { at: 63000, value: 0 }] } })`, 'The sun\'s plan was not kept with it when held.');
         await evaluate(twin, `document.querySelector('#engineerToggle').click()`);
         await evaluate(twin, `document.querySelector('#roomStop').click()`);
@@ -12181,8 +12181,8 @@ class Heater(Node):
         await saveSelection('Reads a probe');
         await waitFor(window, `document.querySelector('#templateDialogError').textContent !== ''`, 'A selection that reads an unselected node was accepted.');
         const reason = await evaluate(window, `document.querySelector('#templateDialogError').textContent`);
-        assert.match(reason, trPattern('componentTemplate.fragment.outside', { owner: tr('componentTemplate.owner.node', { name: 'Mass' }), reference: tr('library.reference.node', { name: 'Probe' }) }, { within: true }));
-        assert.match(reason, trPattern('library.reference.state', { state: 'angle', node: 'Probe' }, { within: true }));
+        assert.match(reason, trPattern('componentTemplate.fragment.outside', { owner: tr('componentTemplate.owner.node', { name: 'Mass' }), kind: 'node', name: 'Probe' }, { within: true }));
+        assert.match(reason, trPattern('componentTemplate.fragment.outside', { owner: ANY, kind: 'state', state: 'angle', node: 'Probe' }, { within: true }));
         assert.equal(await evaluate(window, `document.querySelector('#templateDialog').open`), true);
         assert.equal((await userTemplates()).length, 0, 'A refused selection was saved anyway.');
         await evaluate(window, `document.querySelector('#templateCancel').click()`);

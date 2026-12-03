@@ -46,9 +46,12 @@ function validateSharedParameters(sharedParameters, owner) {
 // format to keep in step with the canvas. It must stand alone: everything it links to travels with it. A program in it is
 // source it carries (cpp or python), never a reference to something installed on one machine (an FMU, a plugin).
 // Why a fragment cannot stand alone as a template, each reason as a sentence a person can act on. `describeReference`
-// (key, id) may turn an id the fragment does not contain into words (the node or state it names); without it the key and
-// id are shown. Used both to refuse a bad template and to tell someone saving a selection what to change.
-export function fragmentTemplateProblems(fragment, { describeReference = (key, id) => `${key.replace(/Id$/, '')} ${id}` } = {}) {
+// (key, id) may say what an id the fragment does not contain names, as values for componentTemplate.fragment.outside: { kind:
+// 'node', name } or { kind: 'state', state, node }, so each language says "refers to the node" in its own words ("al nodo");
+// without it, { kind: 'other', reference } shows the key and id. Used both to refuse a bad template and to tell someone saving a
+// selection what to change.
+export const referenceById = (key, id) => ({ kind: 'other', reference: `${key.replace(/Id$/, '')} ${id}` });
+export function fragmentTemplateProblems(fragment, { describeReference = referenceById } = {}) {
     const problems = [];
     const carried = new Set((fragment.sharedParameters ?? []).map((shared) => shared.id));
     fragmentSharedParameterReferences(fragment).forEach((id) => {
@@ -62,18 +65,21 @@ export function fragmentTemplateProblems(fragment, { describeReference = (key, i
     };
     const inside = fragmentIdSet(fragment);
     // Anything else it refers to by id must be inside it, since the place it is put will not have that.
-    const outsideReferences = (value, found = new Set()) => {
+    // Each named once, however often it is referred to.
+    const outsideReferences = (value, found = new Map()) => {
         if (Array.isArray(value)) value.forEach((item) => outsideReferences(item, found));
         else if (value && typeof value === 'object') {
             for (const [key, child] of Object.entries(value)) {
-                if (key.endsWith('Id') && !templateOwnReferenceKeys.has(key) && typeof child === 'number' && !inside.has(child)) found.add(describeReference(key, child));
-                else outsideReferences(child, found);
+                if (key.endsWith('Id') && !templateOwnReferenceKeys.has(key) && typeof child === 'number' && !inside.has(child)) {
+                    const reference = describeReference(key, child);
+                    found.set(JSON.stringify(reference), reference);
+                } else outsideReferences(child, found);
             }
         }
         return found;
     };
     const checkReferences = (entity, owner) => {
-        outsideReferences(entity).forEach((reference) => problems.push(t('componentTemplate.fragment.outside', { owner, reference })));
+        outsideReferences(entity).forEach((reference) => problems.push(t('componentTemplate.fragment.outside', { owner, ...reference })));
     };
     fragment.nodes.forEach((node) => {
         checkProgram(node.implementation, messagePart('componentTemplate.owner.node', { name: node.name }));

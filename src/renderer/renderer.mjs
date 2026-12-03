@@ -160,7 +160,7 @@ import {
     CSS2DRenderer
 } from 'three/addons/renderers/CSS2DRenderer.js';
 import { installNumberFields } from './numberFields.mjs';
-import { formatDate, formatDateTime, formatList, formatNumber as localizedNumber, formatTime, joinList, LocalizedError, localizedMessage, t, translateTree } from '../i18n.mjs';
+import { formatDate, formatDateTime, formatExactNumber, formatList, formatNumber as localizedNumber, formatTime, joinList, listSeparator, LocalizedError, localizedMessage, t, translateTree } from '../i18n.mjs';
 import { isUntitledFilename, shownFilename, UNTITLED_FILENAME } from '../untitledProject.mjs';
 
 // A comma typed in a number field is a decimal point, in every language (numberFields.mjs).
@@ -3421,7 +3421,7 @@ function ownParts(definition, state, equations) {
 function stateSummaryText(state) {
     return t('cards.node.state.summary', { symbol: state.symbol, start: `${formatNumber(state.initialValue ?? 0)}${shownUnit(state.unit) ? ` ${shownUnit(state.unit)}` : ''}` });
 }
-const formatNumber = (value) => (Number.isFinite(Number(value)) ? String(Number(value)) : String(value));
+const formatNumber = (value) => (Number.isFinite(Number(value)) ? formatExactNumber(Number(value)) : String(value));
 
 // The left side of a state's equation, which is also where its order is chosen: x = (its value, set each step) or dx/dt =
 // (how fast it changes), and, not yet run by the engine, d²x/dt² =.
@@ -3478,13 +3478,13 @@ function partChip(entry, node, equations, names, { reader = node.userData.id, st
     if (entry.type === 'relationship') {
         const edge = equations.edges.find((candidate) => candidate.id === entry.edgeId);
         chip.dataset.edgeId = String(entry.edgeId);
-        label = edge?.title ?? 'Relationship';
+        label = edge?.title ?? t('cards.edge.edgeEditorTitle');
         const program = edge?.implementation?.kind;
         if (program && program !== 'equation') {
             chip.classList.add('program');
             // A program with several outputs says which one reaches this state ("output 1 of 2").
             const outputs = edge.implementation.outputs ?? [];
-            body = escapeHtml(`${programLanguage(program)} program${entry.programOutput && outputs.length > 1 ? ` · output ${entry.outputIndex + 1} of ${outputs.length}` : ''}`);
+            body = escapeHtml(`${t('cards.node.part.program', { language: programLanguage(program) })}${entry.programOutput && outputs.length > 1 ? ` · ${t('cards.node.part.outputOf', { position: entry.outputIndex + 1, count: outputs.length })}` : ''}`);
         } else {
             const model = entry.outputIndex !== undefined ? edge?.equationModel?.outputs?.[entry.outputIndex] : edge?.equationModel;
             const latex = relationshipLatexInReaderNames(termLatex(entry, equations), edge?.equationModel?.bindings, edge ?? {}, equations.nodes, reader, names, edge?.parameters);
@@ -3503,7 +3503,7 @@ function partChip(entry, node, equations, names, { reader = node.userData.id, st
         label = definition.title;
         if (isProgramTerm(term)) {
             chip.classList.add('program');
-            body = escapeHtml(`its own ${programLanguage(term.implementation.kind)} program`);
+            body = escapeHtml(t('cards.node.part.itsOwnProgram', { language: programLanguage(term.implementation.kind) }));
         } else {
             const renames = new Map([...definition.states.map((state) => [state.symbol, stateInReaderNames(state.symbol, definition.id, reader, names)]), ...displaySymbols(term?.parameters)]);
             const latex = renameSymbols(termLatex(entry, equations), renames, term ? sourceTermExpressionBindingCandidates(definition, term) : []);
@@ -3520,7 +3520,7 @@ function partChip(entry, node, equations, names, { reader = node.userData.id, st
         // A part of this node's own written as a program per state, as files before decision 3 could hold.
         const term = node.userData.definition.sourceTerms.find((candidate) => candidate.id === entry.termId);
         chip.classList.add('own', 'program');
-        label = 'its own program';
+        label = t('cards.node.part.itsOwnProgramLabel');
         body = escapeHtml(programLanguage(term?.implementation?.kind));
         open = () => term && openSourceTermEditor(node, term);
     } else {
@@ -3579,7 +3579,7 @@ function setByProgramLine(entry, node) {
     line.className = 'setByProgram';
     line.dataset.navigation = '';
     line.dataset.outputKey = entry.outputKey;
-    const which = outputs.length > 1 ? ` · output ${position + 1} of ${outputs.length}` : '';
+    const which = outputs.length > 1 ? ` · ${t('cards.node.outputOf', { position: position + 1, count: outputs.length })}` : '';
     // An FMU's output is named by the FMU's own variable ("set by FMU · Suspended mass.Displacement ›").
     const fmuName = program?.kind === 'fmi' ? fmuPortsFor(program)?.outputs?.find((port) => port.key === entry.outputKey)?.name : null;
     line.innerHTML = program?.kind === 'fmi'
@@ -6068,7 +6068,7 @@ function renderRelationshipRows(definition) {
         context.outputs.forEach((output) => {
             const owner = context.equations.nodes.find((node) => node.states.some((state) => Number(state.id) === output.stateId));
             const state = owner?.states.find((candidate) => Number(candidate.id) === output.stateId);
-            const which = `output ${output.entry.outputIndex + 1} of ${context.outputs.length}`;
+            const which = t('cards.node.outputOf', { position: output.entry.outputIndex + 1, count: context.outputs.length });
             const head = document.createElement('span');
             head.className = 'relationshipRowHead';
             head.textContent = `${which} · ${owner?.title ?? ''} · ${state?.label ?? state?.symbol ?? ''}`;
@@ -6348,7 +6348,7 @@ function renderShapeLibraryResults() {
         button.dataset.shapeId = shape.id;
         button.classList.toggle('selected', shape.id === shapeLibrarySelectedId);
         const domains = shapeDomains(shape);
-        const domainText = domains.map(domainLabel).join(', ');
+        const domainText = domains.map(domainLabel).join(listSeparator());
         button.innerHTML = `${shapeLibraryThumbnailMarkup(shape.id)}<b>${escapeHtml(shape.name)}</b><small>${escapeHtml(domainText)}<span class="shapeFormatBadge">${escapeHtml(shape.format.toUpperCase())}</span></small>`;
         if (!shapeLibraryThumbnailCache.has(shape.id)) observer.observe(button);
         return button;
@@ -6913,7 +6913,7 @@ function assignBundleEndpoints(template, nodes) {
     const match = permutations(nodes).find((candidate) => template.endpoints.every((endpoint, index) => fits(endpoint, candidate[index])));
     if (match) return { assignment: new Map(template.endpoints.map((endpoint, index) => [endpoint.id, match[index]])) };
     const missing = template.endpoints.filter((endpoint) => !nodes.some((node) => fits(endpoint, node)))
-        .map((endpoint) => t('canvas.bundle.needsStates', { endpoint: endpoint.label, states: [...required.get(endpoint.id)].map((symbol) => `"${symbol}"`).join(', ') }));
+        .map((endpoint) => t('canvas.bundle.needsStates', { endpoint: endpoint.label, states: [...required.get(endpoint.id)].map((symbol) => `"${symbol}"`).join(listSeparator()) }));
     return { error: missing.length ? t('canvas.bundle.noFit', { missing: missing.join('; ') }) : t('canvas.bundle.noOneToOne') };
 }
 
@@ -6967,7 +6967,7 @@ function applyBundleTemplate(template) {
         $('#statusText').textContent = message;
     };
     const selected = [...selectedNodeIds].map((id) => model.nodes.find((node) => node.id === id)).filter((node) => node && !node.deleted);
-    const labels = template.endpoints.map((endpoint) => endpoint.label).join(', ');
+    const labels = template.endpoints.map((endpoint) => endpoint.label).join(listSeparator());
     if (selected.length !== template.endpoints.length) {
         fail(t('library.bundle.selectFirst', { count: template.endpoints.length, labels, name: template.name }));
         return;
@@ -8218,7 +8218,7 @@ function renderStabilityFindings() {
             const color = isEarlyStabilityFinding(finding) ? 'var(--early-finding)' : 'var(--orange)';
             return `linear-gradient(to right, transparent calc(${percent}% - 1px), ${color} calc(${percent}% - 1px), ${color} calc(${percent}% + 1px), transparent calc(${percent}% + 1px))`;
         });
-        $('#resultTimeline').style.setProperty('--stability-marks', marks.join(', '));
+        $('#resultTimeline').style.setProperty('--stability-marks', marks.join(', ')); // i18n-ignore: a CSS value
     } else {
         $('#resultTimeline').style.removeProperty('--stability-marks');
     }
@@ -14626,7 +14626,7 @@ async function runParameterTuningReplay() {
         replay.lastRun = { plan, series: resultSeriesForStateIds(run.result, plan.outputs.map((output) => output.stateId)) };
         status.className = 'equationDiagnostics valid';
         status.textContent = plan.inputs.length
-            ? t('tuning.replay.replayedDriven', { span: formatDuration(plan.configuration.targetTime), step: formatDuration(plan.configuration.globalTimeStep), inputs: plan.inputs.join(', ') })
+            ? t('tuning.replay.replayedDriven', { span: formatDuration(plan.configuration.targetTime), step: formatDuration(plan.configuration.globalTimeStep), inputs: plan.inputs.join(listSeparator()) })
             : t('tuning.replay.replayedUndriven', { span: formatDuration(plan.configuration.targetTime), step: formatDuration(plan.configuration.globalTimeStep) });
         await renderParameterTuningReplayOutcome();
     } catch (error) {
@@ -14774,7 +14774,7 @@ function describeLoggerFile(content, fileName) {
         const label = document.createElement('span');
         label.textContent = column.name;
         const sample = document.createElement('small');
-        sample.textContent = column.texts.length ? column.texts.join(', ') : column.samples.join(', ');
+        sample.textContent = column.texts.length ? column.texts.join(listSeparator()) : column.samples.join(listSeparator());
         label.append(sample);
         const use = document.createElement('select');
         use.dataset.field = 'use';
@@ -14795,8 +14795,8 @@ function describeLoggerFile(content, fileName) {
         const unit = field('unit', t('tuning.logger.unit'), kept?.unit ?? (unitGuess?.[1] ?? unitGuess?.[2] ?? ''));
         const scale = field('scale', t('tuning.logger.scale'), kept?.scale ?? '');
         const offset = field('offset', t('tuning.logger.offset'), kept?.offset ?? '');
-        const values = field('values', column.texts.length ? column.texts.map((text) => `${text}=…`).join(', ') : t('tuning.logger.wordValue'),
-            kept?.values ? Object.entries(kept.values).map(([word, value]) => `${word}=${value}`).join(', ') : '');
+        const values = field('values', column.texts.length ? column.texts.map((text) => `${text}=…`).join(', ') : t('tuning.logger.wordValue'), // i18n-ignore: the field's text, read back
+            kept?.values ? Object.entries(kept.values).map(([word, value]) => `${word}=${value}`).join(', ') : ''); // i18n-ignore: the field's text, read back
         values.hidden = !column.texts.length;
         const details = document.createElement('div');
         details.className = 'loggerColumnDetails';
@@ -14861,7 +14861,7 @@ function readLoggerFile() {
         t('tuning.logger.notes.rows', { count: notes.rows }),
         notes.missing ? t('tuning.logger.notes.missing', { count: notes.missing }) : '',
         notes.repeatedHeaders ? t('tuning.logger.notes.repeatedHeaders', { count: notes.repeatedHeaders }) : '',
-        notes.gaps.length ? t('tuning.logger.notes.gaps', { count: notes.gaps.length, spans: notes.gaps.map((gap) => t('tuning.logger.notes.gap', { from: formatDuration(gap.from), to: formatDuration(gap.to) })).join(', ') }) : '',
+        notes.gaps.length ? t('tuning.logger.notes.gaps', { count: notes.gaps.length, spans: notes.gaps.map((gap) => t('tuning.logger.notes.gap', { from: formatDuration(gap.from), to: formatDuration(gap.to) })).join(listSeparator()) }) : '',
         notes.clockChanges ? t('tuning.logger.notes.clockChanges', { count: notes.clockChanges }) : '',
         notes.skippedClockGap ? t('tuning.logger.notes.skippedClockGap', { count: notes.skippedClockGap }) : ''
     ].filter(Boolean);
@@ -14903,7 +14903,7 @@ async function calibrateOnStretch() {
     $('#replayCalibrateRun').disabled = true;
     $('#replayCalibrateApply').hidden = true;
     $('#replayCalibrateRows').replaceChildren();
-    status.textContent = t('tuning.calibrate.running', { span: formatDuration(plan.steps * Number($('#replayCalibrateStep').value)), outputs: plan.outputs.join(', ') });
+    status.textContent = t('tuning.calibrate.running', { span: formatDuration(plan.steps * Number($('#replayCalibrateStep').value)), outputs: plan.outputs.join(listSeparator()) });
     try {
         const result = await window.engine.fit(JSON.stringify(plan.document), plan.csv, { backend: $('#parameterTuningBackend').value || 'nlopt-bobyqa', maxIterations: 400 });
         if (!result.available) throw new Error(t('engineUnavailable.fitting'));
@@ -15800,8 +15800,13 @@ function assistantConfigurationLabel(configuration, { short = false } = {}) {
     const name = short ? assistantShortName(configuration) : configuration.name;
     return `${name} · ${locality}${configuration.think === true ? ` · ${short ? t('assistant.reasonsFirst') : t('assistant.reasonsSlow')}` : ''}`;
 }
-// A configuration's name without how it is reached ("Claude", not "Claude (through Claude Code)").
+// A configuration's name without how it is reached ("Claude", not "Claude (through Claude Code)"): its tool's own short name while it
+// keeps the name it was set up with, in whichever language that was (the short name, then how, in brackets); else without an
+// English "(through …)".
 function assistantShortName(configuration) {
+    const provider = assistantConfigurationCatalog.providers?.find((item) => item.id === configuration.provider);
+    const name = String(configuration.name ?? '');
+    if (provider?.shortName && name.startsWith(provider.shortName) && /^\s*[(（].*[)）]\s*$/.test(name.slice(provider.shortName.length))) return provider.shortName;
     return configuration.name.replace(/\s*\(through [^)]*\)\s*/i, ' ').replace(/\s+/g, ' ').trim();
 }
 
@@ -15947,7 +15952,7 @@ const assistantOnThisComputer = (configuration) => {
 // How a model was set up, said on its card: "Signed in · through Claude Code", "API key · Anthropic", "On this computer · Ollama".
 function assistantRouteTag(configuration, provider) {
     const route = assistantRouteOf(configuration);
-    if (route === 'signIn' && provider?.vendorTool) return `${t('settings.signIn.signedIn')} · ${(/\((through [^)]*)\)/.exec(provider.name)?.[1]) ?? provider.name}`;
+    if (route === 'signIn' && provider?.vendorTool) return `${t('settings.signIn.signedIn')} · ${provider.through || provider.name}`;
     if (route === 'signIn') return `${configuration.account ? t('settings.signIn.signedInAs', { account: configuration.account }) : t('settings.signIn.signedIn')} · ${provider?.name ?? configuration.provider}`;
     if (route === 'local' && !assistantOnThisComputer(configuration)) {
         let host = '';
@@ -16033,7 +16038,7 @@ function renderAssistantConfigurationList() {
         text.className = 'settingsItemText';
         const provider = assistantConfigurationCatalog.providers.find((item) => item.id === tool.provider);
         text.append(Object.assign(document.createElement('strong'), { className: 'settingsItemLabel', textContent: tool.name }),
-            Object.assign(document.createElement('small'), { className: 'settingsItemHint', textContent: `${t('settings.signIn.signedIn')}${provider?.vendorTool ? ` · ${(/\((through [^)]*)\)/.exec(tool.name)?.[1]) ?? tool.name}` : ''} · ${t('settings.assistant.notUsedYet')}` }));
+            Object.assign(document.createElement('small'), { className: 'settingsItemHint', textContent: `${t('settings.signIn.signedIn')}${provider?.vendorTool ? ` · ${provider.through || tool.name}` : ''} · ${t('settings.assistant.notUsedYet')}` }));
         const control = document.createElement('span');
         control.className = 'settingsItemControl';
         const use = Object.assign(document.createElement('button'), { type: 'button', className: 'settingsButton primary', textContent: t('settings.useIt') });

@@ -563,3 +563,20 @@ test('Sign in for the Antigravity CLI says it opened a terminal, and Google\'s i
     assert.deepEqual(agy.installer('darwin'), { command: '/bin/bash', args: ['-c', 'curl -fsSL https://antigravity.google/cli/install.sh | bash'], source: 'https://antigravity.google/cli/install.sh' });
     assert.equal(agy.installer('win32').source, 'https://antigravity.google/cli/install.ps1');
 }));
+
+test('Claude and Gemini through their tools are named in the person\'s language, their models\' own names kept', async () => {
+    const { loadCatalog, setLanguage } = await import('../src/i18n.mjs');
+    // Made once, before the language is chosen, as the main process makes them: what they say follows the language chosen after.
+    const { claudeCode, antigravityCli, copilotCli } = Object.fromEntries(createVendorToolProviders({ operationSchema: schema }).map((provider) => [provider.id, provider]));
+    assert.deepEqual([claudeCode.name, claudeCode.shortName, claudeCode.through], ['Claude (through Claude Code)', 'Claude', 'through Claude Code']);
+    assert.deepEqual([antigravityCli.name, antigravityCli.shortName, antigravityCli.through], ['Gemini (through Google\'s Antigravity CLI)', 'Gemini', 'through Google\'s Antigravity CLI']);
+    try {
+        setLanguage('de', (await loadCatalog('de')).messages);
+        assert.deepEqual([claudeCode.name, claudeCode.shortName, claudeCode.through], ['Claude (über Claude Code)', 'Claude', 'über Claude Code']);
+        assert.equal(antigravityCli.name, 'Gemini (über Googles Antigravity CLI)');
+        assert.equal(copilotCli.removalNote, 'GitHub behält die Anmeldung auf diesem Computer, bis Sie sie in Ihren GitHub-Einstellungen unter „Applications“ widerrufen.');
+        assert.equal(typeof claudeCode.generateProposal, 'function');
+    } finally {
+        setLanguage('en');
+    }
+});

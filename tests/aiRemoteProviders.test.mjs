@@ -737,3 +737,15 @@ test('The model a provider says answered is told, from Ollama\'s and OpenAI-comp
     await adapter.generateProposal(input('ollama', { onEvent: (event) => { if (event.type === 'model') told.push(event.id); } }));
     assert.deepEqual(told, ['qwen3.5:4b-q4']);
 });
+
+test('a provider\'s words follow the language chosen after it was made, as the main process makes it before choosing one', async () => {
+    const { loadCatalog, setLanguage, t } = await import('../src/i18n.mjs');
+    const gemini = provider('gemini', async () => { throw new Error('not asked'); });
+    try {
+        setLanguage('de', (await loadCatalog('de')).messages);
+        assert.equal(gemini.keyPageLabel, t('settings.assistant.keyPageFree', { site: 'Google AI Studio' }));
+        assert.equal(gemini.keyPageLabel, 'Kostenlosen Schlüssel bei Google AI Studio holen ›');
+    } finally {
+        setLanguage('en');
+    }
+});

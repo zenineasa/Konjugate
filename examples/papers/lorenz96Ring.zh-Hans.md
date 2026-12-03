@@ -36,7 +36,7 @@ $$\frac{dx_k}{dt} = \underbrace{x_{k+1}\,\ell_k}_{\text{来自站点 } k+1} \; \
 
 ## 预期行为
 
-从静止的 8 出发并轻推 Site 1，这一推动沿环增长：到 $t = 1$ 值分布在 4.4 到 10.9 之间，到 $t = 2$ 在 −7.8 到 10.2 之间，此后便是混沌的。$t = 10$ 之后，值的平均为 2.46，标准差为 3.69（Lorenz 和 Emanuel：在长得多的运行中为 2.34 和 3.66）。运行时降低强迫，可以看到 Lorenz 所描述的：强迫很小时每个站点衰减到稳态值 $F$，稍大时大多数运行会自我重复，再大时环就是混沌的。
+从静止的 8 出发并轻推 Site 1，这一推动沿环增长：到 $t = 1$ 值分布在 4.4 到 10.9 之间，到 $t = 2$ 在 −7.8 到 10.2 之间，此后便是混沌的。$t = 10$ 之后，值的平均为 2.46，标准差为 3.69（Sakov 和 Oke：在长得多的运行中为 2.34 和 3.66）。运行时降低强迫，可以看到 Lorenz 所描述的：强迫很小时每个站点衰减到稳态值 $F$，稍大时大多数运行会自我重复，再大时环就是混沌的。
 
 Sakov 和 Oke 的孪生实验：从吸引子上的一个状态出发的环的“真值”运行，在 50 个时间单位内每 0.05 在每个站点以噪声 1 读取，就是 `examples/dataSources/lorenz96Readings.csv`。示例为它保存了一个实时孪生的设置：在每个站点以该噪声 **估计**，40 个成员，每个读数一次更新，并且每个站点每次更新可以在模型所给之外漂移 0.06（按工程师视图的写法为每小时 16.1）。在孪生窗口中，**演示** › **混沌的环** 会打开示例，并以孪生能跟上的最快速度向它回放记录，约三分钟，因为每次更新所需时间比它所覆盖的 0.05 数据更长。它的漂移警告是关闭的：在混沌的环上，无论孪生做什么，模型自身都会在一两秒内偏离读数，因此警告会一直亮着。说明孪生在工作的是它的估计离真值有多近，而测量这一点需要已知的真值；在控制室里，每个站点每次更新的跳变都保持在其读数的离散范围之内。不过出于同样的原因，某个站点仍会不时显示为偏向读数之上或之下，随后又回来；估计始终保持同步。对 20 个时间单位之后的更新取平均，孪生的估计距真值 0.30（对站点取均方根），是读数本身误差 1.0 的三分之一；用长期平均值来猜会偏离 3.6。用 NumPy 编写的独立集合卡尔曼滤波器，使用相同的漂移，在相同读数上五次运行得到 0.290 ± 0.017。Sakov 和 Oke 的滤波器在每次更新后把成员的离散度乘以 1.06 来代替漂移，得到 0.22（在这些读数上为 0.217）。漂移为 0.03 时孪生的运行保持了跟踪（0.34），但五次 NumPy 运行中有一次失去了跟踪；漂移增大时孪生的误差也增大（0.1 时 0.33，0.25 时 0.44）。用 28 个成员时，漂移 0.06 会失去跟踪，0.1 得到 0.47，而 Sakov 和 Oke 用 1.08 的膨胀得到 0.24。只读取每隔一个的站点时，漂移 0.06 会失去跟踪；在 0.1 时，孪生在它读取的站点上距真值 0.43，在从不读取的站点上 0.51（膨胀 1.10 得到 0.36 和 0.43）。
 
@@ -50,6 +50,6 @@ Sakov 和 Oke 的孪生实验：从吸引子上的一个状态出发的环的“
 
 - E. N. Lorenz (1996), [Predictability: a problem partly solved](https://www.ecmwf.int/en/elibrary/75462-predictability-problem-partly-solved), Seminar on Predictability, 1995 年 9 月 4–8 日, ECMWF, 1–18：模型、其 5 天的时间单位及其倍增时间。
 - E. N. Lorenz, K. A. Emanuel (1998), [Optimal sites for supplementary weather observations: simulation with a small model](https://doi.org/10.1175/1520-0469(1998)055%3C0399:OSFSWO%3E2.0.CO;2), Journal of the Atmospheric Sciences 55, 399–414：强迫为 8 的 40 站点环。
-- P. Sakov, P. R. Oke (2008), [A deterministic formulation of the ensemble Kalman filter: an alternative to ensemble square root filters](https://doi.org/10.1111/j.1600-0870.2007.00299.x), Tellus A 60, 361–371：每 0.05 读取每个站点的孪生实验，以及其中集合卡尔曼滤波器的误差（其图 4 和图 5）；引用的 Lorenz 和 Emanuel 的倍增时间、平均值和标准差。
+- P. Sakov, P. R. Oke (2008), [A deterministic formulation of the ensemble Kalman filter: an alternative to ensemble square root filters](https://doi.org/10.1111/j.1600-0870.2007.00299.x), Tellus A 60, 361–371：每 0.05 读取每个站点的孪生实验，以及其中集合卡尔曼滤波器的误差（其图 4 和图 5）；模型在长时间运行中的平均值和标准差。
 - P. N. Raanes 等, [DAPPER](https://github.com/nansencenter/DAPPER)（MIT 许可证）：在 `dapper/mods/Lorenz96/sakov2008.py` 中设置的 Sakov 和 Oke 的设定与误差。
 - G. Burgers, P. J. van Leeuwen, G. Evensen (1998), [Analysis scheme in the ensemble Kalman filter](https://doi.org/10.1175/1520-0493(1998)126%3C1719:ASITEK%3E2.0.CO;2), Monthly Weather Review 126, 1719–1724：孪生所用的扰动观测滤波器。

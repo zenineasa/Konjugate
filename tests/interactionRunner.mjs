@@ -1,7 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 import strictAssert from 'node:assert/strict';
-import { ANY, copyWord, escapeForPattern, tr, trIn, trNumber, trPattern, trPatternIn, trShown } from './interactionWords.mjs';
+import { ANY, copyWord, escapeForPattern, tr, trAnyCount, trAnyCountIn, trIn, trNumber, trPattern, trPatternIn, trShown } from './interactionWords.mjs';
 import { languages } from '../src/i18n.mjs';
 import { pickerName } from '../src/languageChoice.mjs';
 
@@ -2623,8 +2623,8 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `!document.querySelector('[data-settings-page="controllers"]').hidden`, 'Settings › Controllers did not open.');
         // The model's one live parameter is listed, not bound yet, with Bind beside it; nothing else is.
         assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#controllerParameters .controllerParameter')].map((row) => row.querySelector('.settingsItemLabel').textContent)`), ['Drive']);
-        assert.match(await evaluate(window, `document.querySelector('${drive} .settingsItemHint').textContent`), /^k · live from −10 to 10 · not bound$/);
-        assert.equal(await evaluate(window, `document.querySelector('${drive} [data-bind-symbol]').textContent`), 'Bind');
+        assert.equal(await evaluate(window, `document.querySelector('${drive} .settingsItemHint').textContent`), `${tr('settings.controllers.liveRange', { symbol: 'k', minimum: '−10', maximum: '10', unit: '' })} · ${tr('settings.controllers.notBound')}`);
+        assert.equal(await evaluate(window, `document.querySelector('${drive} [data-bind-symbol]').textContent`), tr('settings.controllers.bind'));
         assert.equal(await evaluate(window, `document.querySelector('#controllerOtherBindings').hidden`), true, 'With no other bindings, their section is hidden.');
         assert.equal(await evaluate(window, `document.querySelector('#controllerThreshold').value`), '1', 'The threshold is 1% of the live range unless changed.');
 
@@ -2643,23 +2643,23 @@ export async function runInteractionTests(driver) {
         // Bound before any run: the next key pressed drives Drive, and the key does nothing else meanwhile.
         await evaluate(window, `document.querySelector('${drive} [data-bind-symbol]').click()`);
         await waitFor(window, `document.querySelector('${drive}').classList.contains('listening')`, 'Bind did not wait for a control.');
-        assert.match(await evaluate(window, `document.querySelector('${drive} .settingsItemHint').textContent`), /^Listening for Drive/);
-        assert.equal(await evaluate(window, `document.querySelector('${drive} [data-bind-symbol]').textContent`), 'Stop listening');
+        assert.equal(await evaluate(window, `document.querySelector('${drive} .settingsItemHint').textContent`), tr('settings.controllers.listeningFor', { target: 'Drive' }));
+        assert.equal(await evaluate(window, `document.querySelector('${drive} [data-bind-symbol]').textContent`), tr('settings.controllers.stopListening'));
         await key('keydown', 'KeyW');
         await key('keyup', 'KeyW');
         await waitFor(window, `document.querySelectorAll('${drive} .controllerBindingRow').length === 1`, 'The key was not bound.');
-        assert.deepEqual(await rows(), ['⌨ WKeyboardRebindOptions…Remove']);
+        assert.deepEqual(await rows(), [`⌨ W${tr('settings.controllers.keyboard')}${tr('settings.controllers.rebind')}${tr('settings.controllers.options')}${tr('common.remove')}`]);
         // Saying what was bound (the only live parameter, so nothing is listened for next), and the row marked as the one just made.
-        await waitFor(window, `/^Bound ⌨ W to Drive\\. Move it/.test(document.querySelector('#controllerBindStatus').textContent)`, 'The page did not say what was bound.');
+        await waitFor(window, `document.querySelector('#controllerBindStatus').textContent.startsWith(${trIn('settings.controllers.bound', { control: '⌨ W', target: 'Drive' })})`, 'The page did not say what was bound.');
         assert.equal(await evaluate(window, `document.querySelector('${drive}').classList.contains('listening')`), false);
         assert.equal(await evaluate(window, `document.querySelector('${drive} .controllerBindingRow').classList.contains('justBound')`), true);
-        assert.equal(await evaluate(window, `document.querySelector('${drive} [data-bind-symbol]').textContent`), 'Add another', 'A bound parameter offers another control.');
+        assert.equal(await evaluate(window, `document.querySelector('${drive} [data-bind-symbol]').textContent`), tr('settings.controllers.addAnother'), 'A bound parameter offers another control.');
         assert.equal(await evaluate(window, `document.querySelector('#settingsDialog').open`), true, 'Pressing a key to bind it closed Settings.');
 
         // Its settings: a second key makes the two one control, ramping the value up and down.
         await evaluate(window, `document.querySelector('${drive} [data-change]').click()`);
         await waitFor(window, `document.querySelector('.inputBindingDialog')?.open`, 'The binding\'s settings did not open.');
-        await evaluate(window, `[...document.querySelectorAll('.inputBindingDialog footer button')].find((button) => button.textContent.startsWith('Add a key')).click()`);
+        await evaluate(window, `[...document.querySelectorAll('.inputBindingDialog footer button')].find((button) => button.textContent === ${trIn('steering.addDownKey')}).click()`);
         await key('keydown', 'KeyS');
         await key('keyup', 'KeyS');
         await waitFor(window, `document.querySelector('.inputBindingDialog strong')?.textContent === '⌨ W / S'`, 'The second key was not added.');
@@ -2673,13 +2673,13 @@ export async function runInteractionTests(driver) {
         // Rebind gives it another control in place: the same binding, its name and model kept, its mapping the new control's own.
         await evaluate(window, `document.querySelector('${drive} [data-rebind]').click()`);
         await waitFor(window, `document.querySelector('${drive} .controllerBindingRow').classList.contains('listening')`, 'Rebind did not wait for a control.');
-        assert.equal(await evaluate(window, `document.querySelector('${drive} [data-rebind]').textContent`), 'Stop');
+        assert.equal(await evaluate(window, `document.querySelector('${drive} [data-rebind]').textContent`), tr('settings.tools.stop'));
         await key('keydown', 'KeyQ');
         await key('keyup', 'KeyQ');
         await waitFor(window, `window.__debugSteering.steering.document.bindings[0]?.control.code === 'KeyQ'`, 'Rebind did not take the new key.');
         const rebound = (await evaluate(window, `window.__debugSteering.steering.document`)).bindings;
         assert.deepEqual([rebound.length, rebound[0].id, rebound[0].label, rebound[0].model, rebound[0].mapping.kind], [1, kept.id, 'Throttle', 'Keys', 'momentary']);
-        await waitFor(window, `/now drives Drive, with the rest of the binding as it was/.test(document.querySelector('#controllerBindStatus').textContent)`, 'The page did not say what the binding was changed to.');
+        await waitFor(window, `${trPatternIn('settings.controllers.rebound', { control: ANY, target: 'Drive' }, { within: true })}.test(document.querySelector('#controllerBindStatus').textContent)`, 'The page did not say what the binding was changed to.');
 
         // A stick bound as another control for Drive maps across its range, and Invert, in its row, turns it round at once.
         const stick = 'Stick pad (simulated)';
@@ -2693,7 +2693,7 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(window, `document.querySelector('${stickRow} [data-invert]').getAttribute('aria-pressed')`), 'false');
         await evaluate(window, `document.querySelector('${stickRow} [data-invert]').click()`);
         await waitFor(window, `window.__debugSteering.steering.document.bindings[1]?.mapping.invert === true`, 'Invert was not kept.');
-        await waitFor(window, `document.querySelector('${stickRow} [data-invert]')?.textContent === 'Inverted' && document.querySelector('${stickRow} .controllerAxisMeter').dataset.inverted === 'true'`, 'The row did not show the binding inverted.');
+        await waitFor(window, `document.querySelector('${stickRow} [data-invert]')?.textContent === ${trIn('steering.inverted')} && document.querySelector('${stickRow} .controllerAxisMeter').dataset.inverted === 'true'`, 'The row did not show the binding inverted.');
         await evaluate(window, `document.querySelector('${stickRow} [data-remove]').click()`);
         await waitFor(window, `window.__debugSteering.steering.document.bindings.length === 1`, 'The stick binding was not removed.');
         await pad(`devices.disconnectGamepad(${JSON.stringify(stick)})`);
@@ -2701,8 +2701,8 @@ export async function runInteractionTests(driver) {
         // A binding for a parameter this model does not have waits, and says so; the threshold is kept as a fraction.
         await evaluate(window, `window.__debugSteering.steering.save({ ...window.__debugSteering.steering.document, bindings: [...window.__debugSteering.steering.document.bindings, { id: 'elsewhere', device: { kind: 'keyboard' }, control: { type: 'key', code: 'KeyH' }, parameter: { symbol: 'heaterPower', name: 'Heater power' } }] })`);
         await waitFor(window, `document.querySelectorAll('#controllerBindingList .controllerBindingRow').length === 1`, 'The binding for another model was not listed apart.');
-        assert.equal(await evaluate(window, `!document.querySelector('#controllerOtherBindings').hidden && document.querySelector('#controllerOtherBindingsTitle').textContent`), 'Bindings for other models (1)');
-        assert.match((await rows('#controllerBindingList'))[0], /→ Heater power.*heaterPower · not in this model/);
+        assert.equal(await evaluate(window, `!document.querySelector('#controllerOtherBindings').hidden && document.querySelector('#controllerOtherBindingsTitle').textContent`), tr('settings.controllers.otherModels', { count: 1 }));
+        assert.ok((await rows('#controllerBindingList'))[0].includes(`heaterPower · ${tr('settings.controllers.notInThisModel')}`) && (await rows('#controllerBindingList'))[0].includes('→ Heater power'));
         await evaluate(window, `(() => { const input = document.querySelector('#controllerThreshold'); input.value = '0.5'; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         await waitFor(window, `window.__debugSteering.steering.document.threshold === 0.005`, 'The threshold was not kept.');
 
@@ -6936,18 +6936,18 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('#runParameterTuning').click()`);
         await waitFor(window, `window.__debugParameterTuning.simulations() >= 8`, 'The fit reported no progress.', 60000);
         assert.equal(await evaluate(window, `document.querySelector('#parameterTuningStats').hidden`), false, 'The numbers beside the plot should be showing.');
-        assert.match(await evaluate(window, `document.querySelector('#parameterTuningEstimate').textContent`), /^One simulation takes .+ up to 100000 simulations/);
+        assert.match(await evaluate(window, `document.querySelector('#parameterTuningEstimate').textContent`), trPattern('tuning.estimate.upTo', { one: ANY, count: 100000, total: ANY }));
         assert.equal(await evaluate(window, `document.querySelector('#parameterTuningChip').hidden`), false, 'The toolbar chip should show while a fit runs.');
-        assert.equal(await evaluate(window, `document.querySelector('#cancelParameterTuning').textContent`), 'Discard');
+        assert.equal(await evaluate(window, `document.querySelector('#cancelParameterTuning').textContent`), tr('tuning.discard'));
         await waitFor(window, `document.querySelector('#parameterTuningConvergencePlot').data?.length === 2`, 'The convergence plot was not drawn.', 15000);
         await evaluate(window, `document.querySelector('#stopParameterTuning').click()`);
         await waitFor(window, `!document.querySelector('#parameterTuningReviewSection').hidden`, 'Stopping the fit did not lead to the review.', 60000);
         const stoppedReport = await evaluate(window, `window.__debugParameterTuning.report()`);
         assert.equal(stoppedReport.stopped, true);
         assert.equal(stoppedReport.terminationReason, 'stoppedByUser');
-        assert.match(await evaluate(window, `document.querySelector('#parameterTuningProgress').textContent`), /^Stopped: using the best found/);
+        assert.match(await evaluate(window, `document.querySelector('#parameterTuningProgress').textContent`), trPattern('tuning.end.stopped', { word: ANY, value: ANY, took: ANY }));
         assert.equal(await evaluate(window, `document.querySelector('#parameterTuningChip').hidden`), true, 'The chip should go when the fit has ended.');
-        assert.equal(await evaluate(window, `document.querySelector('#cancelParameterTuning').textContent`), 'Cancel');
+        assert.equal(await evaluate(window, `document.querySelector('#cancelParameterTuning').textContent`), tr('common.cancel'));
         await evaluate(window, `(() => { const backend = document.querySelector('#parameterTuningBackend'); backend.value = 'nlopt-bobyqa'; document.querySelector('#parameterTuningMaxSimulations').value = '200'; })()`);
         await waitFor(window, `!document.querySelector('#runParameterTuning').disabled`, 'The fit could not be run again.', 30000);
 
@@ -6963,7 +6963,7 @@ export async function runInteractionTests(driver) {
         // message rather than throwing, so this checks the plot actually rendered rather than
         // just that nothing threw.
         await waitFor(window,
-            `!document.querySelector('#parameterTuningComparisonStatus').textContent.includes('Running the fitted model')`,
+            `document.querySelector('#parameterTuningComparisonStatus').textContent !== ${trIn('tuning.review.comparing')}`,
             'The measured-vs-simulated comparison never finished.', 30000);
         assert.equal(await evaluate(window, `document.querySelector('#parameterTuningComparisonStatus').textContent`), '',
             'Expected the measured-vs-simulated comparison to succeed with no error status.');
@@ -7024,7 +7024,7 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `(() => { const box = ${tuneBox(0)}; box.checked = false; box.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         await evaluate(window, `(() => { const box = ${tuneBox(0)}; box.checked = false; box.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         assert.equal(await evaluate(window, `document.querySelector('#runParameterTuning').disabled`), true, 'With nothing ticked there is nothing to run.');
-        assert.match(await evaluate(window, `document.querySelector('#parameterTuningTuneHint').textContent`), /Tick Tune/);
+        assert.equal(await evaluate(window, `document.querySelector('#parameterTuningTuneHint').textContent`), tr('tuning.notReady.tickTune'));
         assert.equal((await evaluate(window, `window.__debugCausalInference.document()`)).edges.flatMap((edge) => edge.parameters ?? []).some((parameter) => parameter.tuning), false, 'Unticking edits the model\'s own tuning field.');
         for (let ticked = 0; ticked < 2; ticked += 1) {
             await evaluate(window, `(() => { const box = [...document.querySelectorAll('#parameterTuningParameterRows input[data-field="tune"]')].find((candidate) => !candidate.checked && !candidate.disabled); box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true })); })()`);
@@ -7032,7 +7032,7 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(window, `document.querySelectorAll('#parameterTuningParameterRows input[data-field="tune"]:checked').length`), 2);
         // Something to tune is not enough for an objective: Run waits for one that reads.
         assert.equal(await evaluate(window, `document.querySelector('#runParameterTuning').disabled`), true);
-        assert.match(await evaluate(window, `document.querySelector('#parameterTuningTuneHint').textContent`), /Write an objective/);
+        assert.equal(await evaluate(window, `document.querySelector('#parameterTuningTuneHint').textContent`), tr('tuning.notReady.writeObjective'));
         // The objective is written in the equation editor an edge uses: a summary button opens an empty summary, a state button fills it.
         const stateName = await evaluate(window, `window.__debugParameterTuning.vocabulary().states.find((state) => state.label.includes(${JSON.stringify(targetState.name)})).name`);
         const setLatex = (selector, latex) => evaluate(window, `(() => { const field = document.querySelector(${JSON.stringify(selector)}); field.value = ${JSON.stringify(latex)}; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
@@ -7048,13 +7048,13 @@ export async function runInteractionTests(driver) {
         await setLatex('#parameterTuningMathField', `\\mathrm{${stateName}}`);
         await waitFor(window, `document.querySelector('#parameterTuningObjectiveDiagnostics').textContent.includes('needs a summary')`, 'A bare state should be explained as it is written.', 15000);
         assert.equal(await evaluate(window, `document.querySelector('#runParameterTuning').disabled`), true, 'Run must stay off for an objective the engine refuses.');
-        assert.match(await evaluate(window, `document.querySelector('#parameterTuningTuneHint').textContent`), /cannot be run yet/);
+        assert.equal(await evaluate(window, `document.querySelector('#parameterTuningTuneHint').textContent`), tr('tuning.notReady.objectiveUnreadable'));
         // The same for a name the model does not have, which used to leave Run on and wait for a fit that never started.
         await setLatex('#parameterTuningMathField', `\\mathrm{noSuchName}`);
         assert.match(await evaluate(window, `document.querySelector('#parameterTuningObjectiveDiagnostics').textContent`), /Unknown symbol/);
         assert.equal(await evaluate(window, `document.querySelector('#runParameterTuning').disabled`), true, 'Run must stay off for a name the model does not have.');
         await evaluate(window, `document.querySelector('#parameterTuningMathField').value = ''; document.querySelector('#parameterTuningMathField').dispatchEvent(new Event('input', { bubbles: true }))`);
-        assert.match(await evaluate(window, `document.querySelector('#parameterTuningTuneHint').textContent`), /Write an objective/);
+        assert.equal(await evaluate(window, `document.querySelector('#parameterTuningTuneHint').textContent`), tr('tuning.notReady.writeObjective'));
         await setLatex('#parameterTuningMathField', objectiveLatex);
         assert.equal(await evaluate(window, `document.querySelector('#runParameterTuning').disabled`), false, 'A good objective turns Run back on.');
         await evaluate(window, `(() => { document.querySelector('#parameterTuningRunTime').value = '10'; document.querySelector('#parameterTuningTimeStep').value = '1'; })()`);
@@ -7064,7 +7064,7 @@ export async function runInteractionTests(driver) {
         await setLatex('#parameterTuningConstraintRows math-field', `\\max\\left(\\mathrm{${stateName}}\\right)`);
         await setLatex('#parameterTuningMathField', objectiveLatex);
         await evaluate(window, `document.querySelector('#runParameterTuning').click()`);
-        await waitFor(window, `document.querySelector('#parameterTuningObjectiveStatus').textContent.includes('Limit 1 needs a number')`, 'A limit without a number should be explained.', 5000);
+        await waitFor(window, `document.querySelector('#parameterTuningObjectiveStatus').textContent.includes(${trIn('tuning.limitError.needsNumber', { number: 1 })})`, 'A limit without a number should be explained.', 5000);
         await evaluate(window, `document.querySelector('#parameterTuningConstraintRows [data-field="limit"]').value = '1000000000'`);
         await evaluate(window, `(() => {
             document.querySelector('#parameterTuningDirection').value = 'maximise';
@@ -7075,11 +7075,11 @@ export async function runInteractionTests(driver) {
         const objectiveReport = await evaluate(window, `window.__debugParameterTuning.report()`);
         assert.equal(objectiveReport.finalParameters.length, 2);
         assert.ok(Number.isFinite(objectiveReport.finalLoss), 'The objective ends on a number.');
-        assert.match(await evaluate(window, `document.querySelector('#parameterTuningProgress').textContent`), /objective/);
-        assert.match(await evaluate(window, `document.querySelector('#parameterTuningComparisonStatus').textContent`), /^Maximised objective: .* Limit: stays at most 1000000000( K)? \(±\d+\): holds, at /);
-        assert.equal(await evaluate(window, `document.querySelector('#parameterTuningStatImprovement').previousElementSibling.textContent`), 'Higher by');
+        assert.ok((await evaluate(window, `document.querySelector('#parameterTuningProgress').textContent`)).includes(tr('tuning.word.objective')));
+        assert.match(await evaluate(window, `document.querySelector('#parameterTuningComparisonStatus').textContent`), new RegExp(`^${trPattern('tuning.outcome.plain', { direction: 'max', start: ANY, tuned: ANY }).source.slice(1, -1)} ${trPattern('tuning.limitOutcome.line', { number: 'only', bound: 'atMost', limit: ANY, tolerance: ANY, verdict: tr('tuning.limitOutcome.holds'), reached: ANY }).source.slice(1, -1)}$`));
+        assert.equal(await evaluate(window, `document.querySelector('#parameterTuningStatImprovement').previousElementSibling.textContent`), tr('tuning.higherBy'));
         await waitFor(window, `document.querySelector('#parameterTuningComparisonPlot').data?.length === 2`, 'The before-and-after plot was not drawn for the state the objective names.', 60000);
-        assert.deepEqual(await evaluate(window, `document.querySelector('#parameterTuningComparisonPlot').data.map((trace) => trace.name)`), ['Before tuning', 'After tuning']);
+        assert.deepEqual(await evaluate(window, `document.querySelector('#parameterTuningComparisonPlot').data.map((trace) => trace.name)`), [tr('results.compare.beforeTuning'), tr('results.compare.afterTuning')]);
         await evaluate(window, `document.querySelector('#cancelParameterTuning').click()`);
 
         // The setup of that run was kept with the project: opening the card again finds the objective as it was written.
@@ -7608,7 +7608,7 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(opened, `document.querySelector('#parameterTuningGoalReplay').getAttribute('aria-pressed')`), 'true');
         assert.equal(await evaluate(opened, `document.querySelector('#parameterTuningParametersSection').hidden`), true, 'Replaying tunes nothing.');
         assert.equal(await evaluate(opened, `document.querySelector('#runParameterTuning').hidden`), true);
-        assert.match(await evaluate(opened, `document.querySelector('#parameterTuningStatus').textContent`), /^This is a data log, so it is replayed.*2 signals, 123 readings over 2 h 00 min, from Interaction test\. Matched 2 of 2 by name/);
+        assert.match(await evaluate(opened, `document.querySelector('#parameterTuningStatus').textContent`), new RegExp(`^${escapeForPattern(tr('tuning.logIsReplayed'))}${trPattern('tuning.replay.readFrom', { signals: 2, readings: 123, span: ANY, source: 'Interaction test', matched: 2, total: 2 }).source.slice(1)}`));
         const target = (signal) => `document.querySelector('.parameterTuningReplayRow[data-signal="${signal}"] select').value`;
         assert.equal(await evaluate(opened, target('heaterPower')), '40', 'The heater power drives the shared Heater power.');
         assert.equal(await evaluate(opened, target('tankTemperature')), '2', 'The thermometer is compared with the water temperature.');
@@ -7625,7 +7625,7 @@ export async function runInteractionTests(driver) {
         const [inStep] = await evaluate(opened, `window.__debugParameterTuning.replay()`);
         assert.deepEqual(inStep.stretches, [], `The model the log was made with should stay in step: ${inStep.sentence}`);
         assert.ok(inStep.rms < 0.1, `It should miss by little more than the rounding: ${inStep.sentence}`);
-        assert.match(inStep.sentence, /^Water tank · Water temperature stayed within 0\.2 K for the whole 2 h 00 min\..* 1 bad reading was left out\.$/);
+        assert.match(inStep.sentence, new RegExp(`^${trPattern('twin.replay.stayedWhole', { name: 'Water tank · Water temperature', within: '0.2 K', duration: ANY }).source.slice(1, -1)}\\.[\\s\\S]* ${escapeForPattern(tr('twin.replay.leftOut', { count: 1 }))}$`));
         await waitFor(opened, `document.querySelector('#parameterTuningReplayPlot').data?.length === 5`, 'The plot of measured against replayed, with the tolerance band, was not drawn.');
 
         // A tighter tolerance judges the same run again, without running it.
@@ -7658,7 +7658,7 @@ export async function runInteractionTests(driver) {
     const openTwinWindow = async (opened, button = '#liveTwinButton') => {
         const beforeTwin = driver.allHandles();
         await evaluate(opened, `document.querySelector('${button}').click()`);
-        const twin = await driver.waitForNewHandle(beforeTwin, { titleIncludes: 'Live twin' }, 15000);
+        const twin = await driver.waitForNewHandle(beforeTwin, { titleIncludes: tr('twin.titleBar.liveTwin') }, 15000);
         await waitFor(twin, `document.querySelector('#modelSummary').textContent.length > 0`, 'The twin window did not show the model.');
         await twinWindowSettled(twin);
         return twin;
@@ -7766,21 +7766,21 @@ export async function runInteractionTests(driver) {
         assert.equal(played.moves, 31, 'A one-hour window moving every ten minutes over six hours makes 31 moves.');
         assert.equal(played.last.now, 21600);
         assert.ok(Math.abs(played.last.jumps.tankTemperature.jump) < 0.2, `The true model jumps by little: ${played.last.jumps.tankTemperature.jump}.`);
-        assert.deepEqual(await evaluate(twin, `document.querySelector('#tiles .tile .plot').data.map((trace) => trace.name)`), ['Measured', 'Model, as each move ran it', 'Model', 'Forecast']);
+        assert.deepEqual(await evaluate(twin, `document.querySelector('#tiles .tile .plot').data.map((trace) => trace.name)`), ['twin.room.measured', 'twin.room.trace.modelAsRun', 'twin.room.model', 'twin.room.forecast'].map((key) => tr(key)));
         // The model's past, as each move ran it, is kept: with everything shown, it runs from the start of the log to the latest window,
         // so the model is seen staying in step for the whole six hours, and not only over its last hour.
         await setField(twin, '#timeSpan', 'all');
-        const modelSpan = await evaluate(twin, `(() => { const plot = document.querySelector('#tiles .tile .plot'); const xs = (name) => plot.data.find((trace) => trace.name === name).x.filter((x) => x !== null); return { earlier: [Math.min(...xs('Model, as each move ran it')), Math.max(...xs('Model, as each move ran it'))], latest: Math.min(...xs('Model')) }; })()`);
+        const modelSpan = await evaluate(twin, `(() => { const plot = document.querySelector('#tiles .tile .plot'); const xs = (name) => plot.data.find((trace) => trace.name === name).x.filter((x) => x !== null); return { earlier: [Math.min(...xs(${trIn('twin.room.trace.modelAsRun')})), Math.max(...xs(${trIn('twin.room.trace.modelAsRun')}))], latest: Math.min(...xs(${trIn('twin.room.model')})) }; })()`);
         assert.ok(modelSpan.earlier[0] < 0.2 && Math.abs(modelSpan.earlier[1] - modelSpan.latest) < 0.2, `The model's past runs from the start to the latest window (got ${JSON.stringify(modelSpan)}).`);
         await setField(twin, '#timeSpan', 'recent');
-        assert.match(await evaluate(twin, `document.querySelector('#healthTwin').textContent`), /^The whole log has been played: 31 moves/);
+        assert.match(await evaluate(twin, `document.querySelector('#healthTwin').textContent`), new RegExp(`^${escapeForPattern(tr('twin.room.playedMoves', { moves: 31 }))}`));
         // Played to its end, the twin is not running: Try something is not offered, and says why.
         assert.equal(await evaluate(twin, `document.querySelector('#trySomething').disabled`), true);
-        assert.match(await evaluate(twin, `document.querySelector('#trySomething').title`), /^Not available: the whole log has been played\. Setup, then Start, plays it again\.$/);
-        assert.equal(await evaluate(twin, `document.querySelector('#tryWhy').textContent`), 'only while the twin runs', 'Beside it, the room says why it is off, in a few words.');
-        assert.match(await evaluate(twin, `document.querySelector('#tryWhy').title`), /^Not available: /, 'The whole sentence is its tooltip.');
-        assert.equal(await evaluate(twin, `document.querySelector('#healthDrift').textContent`), 'In step');
-        assert.match(await evaluate(twin, `document.querySelector('#inferredRows').innerText`), /Ambient air · Temperature\s+carried by the model/, 'The room says what the readings do not reach.');
+        assert.equal(await evaluate(twin, `document.querySelector('#trySomething').title`), tr('twin.room.wait.notAvailable', { reason: tr('twin.room.wait.played') }));
+        assert.equal(await evaluate(twin, `document.querySelector('#tryWhy').textContent`), tr('twin.room.wait.shortRunning'), 'Beside it, the room says why it is off, in a few words.');
+        assert.match(await evaluate(twin, `document.querySelector('#tryWhy').title`), trPattern('twin.room.wait.notAvailable', { reason: ANY }), 'The whole sentence is its tooltip.');
+        assert.equal(await evaluate(twin, `document.querySelector('#healthDrift').textContent`), tr('twin.room.drift.inStep'));
+        assert.match(await evaluate(twin, `document.querySelector('#inferredRows').innerText`), new RegExp(`Ambient air · Temperature\\s+${escapeForPattern(tr('twin.room.carried'))}`), 'The room says what the readings do not reach.');
 
         // Watched only: after the first move the model runs on unaided, and the choice is kept with the project.
         await evaluate(twin, `document.querySelector('#engineerToggle').click()`);
@@ -7795,7 +7795,7 @@ export async function runInteractionTests(driver) {
         await setField(twin, '#timingWindow', '20');
         await setField(twin, '#timingStride', '30');
         assert.equal(await evaluate(twin, `document.querySelector('#restartTwin').disabled`), true, 'Start again is not offered with timing that cannot run.');
-        assert.match(await evaluate(twin, `document.querySelector('#restartNote').textContent`), /^The twin moves at least once a window: with a 20 min window, move every 20 min or less \(now every 30 min\)\.$/);
+        assert.equal(await evaluate(twin, `document.querySelector('#restartNote').textContent`), tr('twin.timing.strideTooLong', { window: '20 min', stride: '30 min' }));
         await setField(twin, '#timingWindow', windowWas);
         await setField(twin, '#timingStride', strideWas);
         assert.equal(await evaluate(twin, `document.querySelector('#restartTwin').disabled`), false);
@@ -7814,9 +7814,9 @@ export async function runInteractionTests(driver) {
         assert.deepEqual(estimated.last.estimate.parameters.map((parameter) => parameter.parameterId), [10], 'The rig\'s tunable heat loss is tracked unless unticked.');
         assert.equal(await evaluate(twin, `document.querySelector('#tiles .tile .plot').data.some((trace) => trace.fill === 'tonexty')`), true, 'The forecast is drawn with its band.');
         const inferred = await evaluate(twin, `document.querySelector('#inferredRows').innerText`);
-        assert.match(inferred, /Heat loss coefficient\s+a parameter, tracked\s+[\d.]+ W\/K\s*±/);
-        assert.match(inferred, /Ambient air · Temperature\s+estimated\s+[\d.]+ °C\s*±/);
-        assert.match(await evaluate(twin, `document.querySelector('#tiles .tile .facts').textContent`), /band (honest|too narrow|too wide) · \d+% outside/);
+        assert.match(inferred, new RegExp(`Heat loss coefficient\\s+${escapeForPattern(tr('twin.room.parameterTracked'))}\\s+[\\d.]+ W/K\\s*±`));
+        assert.match(inferred, new RegExp(`Ambient air · Temperature\\s+${escapeForPattern(tr('twin.room.estimated'))}\\s+[\\d.]+ °C\\s*±`));
+        assert.match(await evaluate(twin, `document.querySelector('#tiles .tile .facts').textContent`), new RegExp(['narrow', 'wide', 'honest'].map((word) => trPattern('twin.room.band.text', { word, share: 0.07 }, { within: true }).source.replace(escapeForPattern(tr('twin.room.band.text', { word, share: 0.07 }).match(/\d+/)[0]), '\\d+')).join('|')));
         await waitFor(opened, `window.__debugTwin.setup()?.live?.corrections?.tankTemperature?.estimate === true && window.__debugTwin.setup().live.members === 12`, 'The estimate was not kept with the project.');
         await setField(twin, '#correctionRows select', 'reset');
         assert.equal(await evaluate(twin, `document.querySelector('#trackBlock').hidden`), true);
@@ -7836,13 +7836,13 @@ export async function runInteractionTests(driver) {
         await setField(twin, '#sandboxMinutes', '90');
         await evaluate(twin, `document.querySelector('#sandboxRun').click()`);
         await waitFor(twin, `/^Ran ahead to .* with Heater power 500 W\./.test(document.querySelector('#sandboxStatus').textContent)`, 'The sandbox did not run ahead.', 15000);
-        assert.equal(await evaluate(twin, `document.querySelector('#tiles .tile .plot').data.some((trace) => trace.name === 'Tried')`), true, 'What was tried is drawn beside the forecast.');
+        assert.equal(await evaluate(twin, `document.querySelector('#tiles .tile .plot').data.some((trace) => trace.name === ${trIn('twin.room.legendTried')})`), true, 'What was tried is drawn beside the forecast.');
         await evaluate(twin, `document.querySelector('#sandboxBack').click()`);
         await waitFor(opened, `window.__debugParameterTuning.scenarios().length === 1`, 'Going back to live did not keep the scenario.', 15000);
         const scenarios = await evaluate(opened, `window.__debugParameterTuning.scenarios()`);
         assert.deepEqual(scenarios[0].tried.map(({ signal, value }) => [signal, value]), [['heaterPower', 500]]);
         assert.equal(scenarios[0].ranFor, 5400);
-        assert.match((await twinEvents(twin))[0], /kept as a draft scenario/);
+        assert.match((await twinEvents(twin))[0], trPattern('twin.room.event.scenarioKept', { name: ANY }, { within: true }));
         await playedThrough('The live twin did not carry on to the end after the sandbox.', 60000);
         const afterSandbox = await summary();
         assert.equal(afterSandbox.moves, 31, 'The live twin made every move, sandbox or not.');
@@ -7856,27 +7856,27 @@ export async function runInteractionTests(driver) {
         await evaluate(twin, `document.querySelector('#refitRun').click()`);
         await waitFor(twin, `!document.querySelector('#refitApply').hidden`, 'The refit did not finish.', 60000);
         const refitRow = await evaluate(twin, `document.querySelector('#refitRows').textContent`);
-        const room = refitRow.match(/Ambient air · Temperature at [\d.]+ (?:s|min|h): 293\.15 → ([\d.]+)/);
+        const room = refitRow.match(new RegExp(trPattern('twin.engineer.refitState', { name: 'Ambient air · Temperature', time: ANY, from: '293.15', to: 'REFITTED' }, { within: true }).source.replace('REFITTED', '([\\d.]+)')));
         const refittedLoss = refitRow.match(/Heat loss coefficient: 20 → ([\d.]+) W\/K/);
         assert.ok(refittedLoss && Math.abs(Number(refittedLoss[1]) - 20) < 1, `The heat loss is refitted near the truth: ${refitRow}`);
         assert.ok(room && Math.abs(Number(room[1]) - 293.15) < 0.5, `The room is fitted at the window's anchor, and found again near the truth: ${refitRow}`);
         assert.equal(await evaluate(twin, `document.querySelector('#refitKeep').hidden`), false, 'With the heat loss refitted, it can be kept in the model too.');
         await evaluate(twin, `document.querySelector('#refitApply').click()`);
-        await waitFor(twin, `/^Applied: the twin runs with the new values from /.test(document.querySelector('#refitStatus').textContent)`, 'The refit was not applied.', 15000);
+        await waitFor(twin, `${trPatternIn('twin.engineer.refitApplied', { time: ANY })}.test(document.querySelector('#refitStatus').textContent)`, 'The refit was not applied.', 15000);
         await waitFor(twin, `Boolean(window.__debugTwinWindow.summary()?.last?.refit)`, 'The next move did not say a refit was applied.', 30000);
         // Where the new values took effect is marked on the strip, so the drop that follows reads as the refit's doing.
-        await waitFor(twin, `document.querySelector('#tiles .tile .plot').layout.annotations?.some((note) => note.text === 'new values')`, 'Where the refit took effect is not marked.', 15000);
+        await waitFor(twin, `document.querySelector('#tiles .tile .plot').layout.annotations?.some((note) => note.text === ${trIn('twin.room.newValues')})`, 'Where the refit took effect is not marked.', 15000);
         // A refit that finishes once the twin has stopped (a log played to its end while it ran) is not offered to apply, and says why;
         // what it found can still be kept in the model.
         await evaluate(twin, `document.querySelector('#refitRun').click()`);
         await waitFor(twin, `document.querySelector('#refitRows').children.length > 0`, 'The second refit did not finish.', 60000);
         await evaluate(twin, `document.querySelector('#roomStop').click()`);
         await waitFor(twin, `window.__debugTwinWindow.summary()?.running === false`, 'The live twin did not stop.', 15000);
-        await waitFor(twin, `document.querySelector('#refitApply').hidden && /^The twin has stopped/.test(document.querySelector('#refitStatus').textContent)`, 'Apply was still offered with the twin stopped.');
-        assert.equal(await evaluate(twin, `document.querySelector('#refitKeep').textContent`), 'Keep in the model');
+        await waitFor(twin, `document.querySelector('#refitApply').hidden && document.querySelector('#refitStatus').textContent.startsWith(${JSON.stringify(tr('twin.engineer.stoppedValues', { parameters: 'none' }).slice(0, -1))})`, 'Apply was still offered with the twin stopped.');
+        assert.equal(await evaluate(twin, `document.querySelector('#refitKeep').textContent`), tr('twin.engineer.keepInModel'));
 
         // The scenario renamed and deleted from the room's list.
-        await waitFor(twin, `document.querySelector('#scenariosToggle').textContent === 'Scenarios (1)'`, 'The scenario was not listed.');
+        await waitFor(twin, `document.querySelector('#scenariosToggle').textContent === ${trIn('twin.room.scenarios', { count: 1 })}`, 'The scenario was not listed.');
         await evaluate(twin, `document.querySelector('#scenariosToggle').click()`);
         await setField(twin, '#scenarioList .scenarioRow input', 'Heater off at the start');
         await waitFor(opened, `window.__debugParameterTuning.scenarios()[0]?.name === 'Heater off at the start'`, 'The scenario was not renamed.');
@@ -8027,7 +8027,7 @@ export async function runInteractionTests(driver) {
         await evaluate(opened, `document.querySelector('#parameterTuningGoalReplay').click()`);
         await evaluate(opened, `window.__debugParameterTuning.loadCsv(${JSON.stringify(text)}, 'vessel.csv')`);
         await waitFor(opened, `!document.querySelector('#parameterTuningLoggerSection').hidden`, 'Another logger\'s file was not offered to describe.');
-        assert.match(await evaluate(opened, `document.querySelector('#parameterTuningStatus').textContent`), /not a Konjugate data log, but another logger's table/);
+        assert.match(await evaluate(opened, `document.querySelector('#parameterTuningStatus').textContent`), trPattern('tuning.logger.otherTable', { saved: ANY }, { within: true }));
         assert.equal(await evaluate(opened, `document.querySelector('#loggerDelimiter').value`), ';');
         assert.equal(await evaluate(opened, `document.querySelector('#loggerDecimal').value`), ',');
         assert.equal(await evaluate(opened, `document.querySelector('#loggerTimeFormat').value`), 'DD.MM.YYYY HH:mm:ss');
@@ -8048,17 +8048,17 @@ export async function runInteractionTests(driver) {
         await set(`${column('Datum')} select`, '');
         await set(`${column('Uhrzeit')} select`, '');
         await evaluate(opened, `document.querySelector('#loggerRead').click()`);
-        assert.match(await evaluate(opened, `document.querySelector('#loggerStatus').textContent`), /hold the time/);
+        assert.match(await evaluate(opened, `document.querySelector('#loggerStatus').textContent`), trPattern('tuning.logger.chooseTime', {}, { within: true }));
         assert.equal(await evaluate(opened, `document.querySelector('#parameterTuningReplaySection').hidden`), true, 'Nothing should have been read.');
         await set(`${column('Datum')} select`, 'time');
         await set(`${column('Uhrzeit')} select`, 'time');
         await evaluate(opened, `document.querySelector('#loggerRead').click()`);
         await waitFor(opened, `/^Read: /.test(document.querySelector('#loggerStatus').textContent)`, 'The logger\'s file was not read.');
         const told = await evaluate(opened, `document.querySelector('#loggerStatus').textContent`);
-        assert.match(told, /failed readings? left out/);
-        assert.match(told, /header written again once \(a restart\?\) skipped/);
-        assert.match(told, /1 gap in the readings/);
-        assert.match(told, /the clocks changed once and the times were kept in order/);
+        assert.ok([1, 2].some((count) => new RegExp(escapeForPattern(tr('tuning.logger.notes.missing', { count })).replace(String(count), '\\d+')).test(told)), told);
+        assert.ok(told.includes(tr('tuning.logger.notes.repeatedHeaders', { count: 1 })));
+        assert.match(told, trPattern('tuning.logger.notes.gaps', { count: 1, spans: ANY }, { within: true }));
+        assert.ok(told.includes(tr('tuning.logger.notes.clockChanges', { count: 1 })));
         const target = (signal) => `document.querySelector('.parameterTuningReplayRow[data-signal="${signal}"] select').value`;
         assert.equal(await evaluate(opened, target('waterTemperature')), '2');
         assert.equal(await evaluate(opened, target('heaterPower')), '40');
@@ -8087,7 +8087,7 @@ export async function runInteractionTests(driver) {
         await set('#parameterTuningReplayFrom', '3.5');
         await set('#parameterTuningReplayTo', '5');
         await evaluate(opened, `document.querySelector('#runParameterTuningReplay').click()`);
-        await waitFor(opened, `(window.__debugParameterTuning.replay()?.[0]?.sentence ?? '').includes('for the whole')`, 'The calibrated model did not stay in step on the stretch it was not calibrated on.', 30000);
+        await waitFor(opened, `${trPatternIn('twin.replay.stayedWhole', { name: ANY, within: ANY, duration: ANY }, { within: true })}.test(window.__debugParameterTuning.replay()?.[0]?.sentence ?? '')`, 'The calibrated model did not stay in step on the stretch it was not calibrated on.', 30000);
 
         // The whole log as a live twin, from the card in one click: the twin's window opens with the logger's file as the card read
         // it (its columns named, scaled and its words given values), and played as fast as it can go, the heater's scaling found by
@@ -8096,7 +8096,7 @@ export async function runInteractionTests(driver) {
         const twin = await openTwinWindow(opened, '#replayLiveTwin');
         await waitFor(twin, `/4 signals in vessel\.csv/.test(document.querySelector('#sourceStatus').textContent)`, 'The card\'s log did not come to the twin\'s window.');
         await waitFor(twin, `!document.querySelector('#openRoom').disabled`, 'The logger\'s signals were not matched.');
-        assert.match(await evaluate(twin, `document.querySelector('#mappingCount').textContent`), /^4 of 4 signals mapped: 1 measured, 3 inputs\.$/);
+        assert.equal(await evaluate(twin, `document.querySelector('#mappingCount').textContent`), tr('twin.setup.mapping.count', { mapped: 4, total: 4, measured: 1, inputs: 3 }));
         await evaluate(twin, `window.__debugTwinWindow.setSpeed('Infinity')`);
         await evaluate(twin, `document.querySelector('#openRoom').click()`);
         await waitFor(twin, `window.__debugTwinWindow.summary()?.ended === 'played'`, 'The live twin did not play the logger\'s file through.', 120000);
@@ -8177,7 +8177,7 @@ export async function runInteractionTests(driver) {
         assert.ok(moves.filter(([now]) => now >= warned[0]).every(([, , alarm]) => alarm), 'Once warned of, the warning is kept to the end.');
         assert.ok(events.some((text) => /drifting past the warning.*drifts from the readings by .* °C an hour, judged over the last hour/.test(text)), 'The room says it is drifting past the warning, as a rate.');
         assert.ok(!events.some((text) => /back in step/.test(text)), `The room never says it is back in step: ${events.filter((text) => /step/.test(text)).join(' | ')}`);
-        assert.match(await evaluate(twin, `document.querySelector('#tiles .tile .facts').textContent`), /drifting past the warning/);
+        assert.match(await evaluate(twin, `document.querySelector('#tiles .tile .facts').textContent`), trPattern('twin.room.driftingPastWarning', {}, { within: true }));
         await twin.close();
         await evaluate(opened, `window.confirm = () => true; undefined`);
         await closeWhenValidated(opened);
@@ -8214,7 +8214,7 @@ export async function runInteractionTests(driver) {
             await evaluate(twin, `(() => { window.__asked = []; window.confirm = (message) => { window.__asked.push(message); return true; }; })()`);
             await evaluate(twin, `document.querySelector('#opcuaBrowse').click()`);
             await waitFor(twin, `/^Found \\d+ tags/.test(document.querySelector('#sourceStatus').textContent)`, 'Browsing the server did not find its tags.', 30000);
-            assert.match((await evaluate(twin, `window.__asked`))[0] ?? '', /does not trust yet/, 'The person was asked before the server was trusted.');
+            assert.match((await evaluate(twin, `window.__asked`))[0] ?? '', trPattern('liveTwin.source.opcuaUntrusted', { url: ANY }, { within: true }), 'The person was asked before the server was trusted.');
             const tag = (path) => `#mappingRows .mappingRow[data-signal="${server.nodeId(path)}"]`;
             assert.match(await evaluate(twin, `document.querySelector('${tag('TankTemperature')} .signal small').textContent`), / K, 250 to 400/, 'The unit and range the server gives are shown.');
             // The tags' names and units are matched to the rig's model by the suggestions.
@@ -8230,7 +8230,7 @@ export async function runInteractionTests(driver) {
             await evaluate(twin, `document.querySelector('#roomStop').click()`);
             await waitFor(twin, `Boolean(window.__debugTwinWindow.summary()?.recordedTo)`, 'Stopping did not say where the readings were recorded.', 15000);
             const recordedTo = (await evaluate(twin, `window.__debugTwinWindow.summary()`)).recordedTo;
-            assert.match(await evaluate(twin, `document.querySelector('#roomStatus').textContent`), /recorded in .*recordings/);
+            assert.match(await evaluate(twin, `document.querySelector('#roomStatus').textContent`), new RegExp(trPattern('twin.room.recordedIn', { path: 'PATH' }, { within: true }).source.replace('PATH', '[\\s\\S]*recordings[\\s\\S]*')));
             const recorded = readDataLog(await readFile(recordedTo, 'utf8'));
             // The subscription starts with each tag's value as it is then (the PLC ran on while the tags were chosen), and from there
             // every reading is recorded: a minute apart, none missing.
@@ -8258,7 +8258,7 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(opened, `document.querySelector('#liveTwinButton').hidden`), false, 'The toolbar offers the live twin.');
         const beforeTwin = driver.allHandles();
         await evaluate(opened, `document.querySelector('#liveTwinButton').click()`);
-        const twin = await driver.waitForNewHandle(beforeTwin, { titleIncludes: 'Live twin' }, 15000);
+        const twin = await driver.waitForNewHandle(beforeTwin, { titleIncludes: tr('twin.titleBar.liveTwin') }, 15000);
         await waitFor(twin, `document.querySelector('#modelSummary').textContent.length > 0`, 'The twin window did not show the model.');
         await twinWindowSettled(twin);
         assert.equal(await evaluate(twin, `document.querySelectorAll('.sourceTiles [data-source]').length`), 4, 'Four places the readings can come from.');
@@ -8268,11 +8268,11 @@ export async function runInteractionTests(driver) {
         // The demonstrations are in the title bar's More menu, out of the setup's way; the dialog says the project will be replaced.
         await evaluate(twin, `document.querySelector('#moreMenu').click()`);
         await waitFor(twin, `Boolean(document.querySelector('.tileMenu'))`, 'The More menu did not open.');
-        const demonstrations = `[...document.querySelectorAll('.tileMenu button')].find((item) => item.textContent === 'Demonstrations…')`;
+        const demonstrations = `[...document.querySelectorAll('.tileMenu button')].find((item) => item.textContent === ${trIn('twin.setup.demosMenu')})`;
         assert.equal(await evaluate(twin, `${demonstrations}.disabled`), false);
         await evaluate(twin, `${demonstrations}.click()`);
         await waitFor(twin, `document.querySelector('#demosDialog').open`, 'The demonstrations did not open.');
-        assert.match(await evaluate(twin, `document.querySelector('#demosDialog .hint').textContent`), /replacing the current project/);
+        assert.match(await evaluate(twin, `document.querySelector('#demosDialog .hint').textContent`), trPattern('twin.demos.hint', {}, { within: true, parts: { 0: ANY } }));
         assert.equal(await evaluate(twin, `document.querySelectorAll('#demosDialog [data-demo]').length`), 5);
         // At 1200× rather than its own 600×: the drift comes about eight seconds in, with the log still playing, so the twin is live when
         // its warning, its red edge, its event and the project window's chip are looked at.
@@ -8281,16 +8281,16 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(twin, `document.querySelector('#demosDialog').open`), false, 'Choosing one closes the dialog.');
         await waitFor(opened, `document.querySelector('.documentTitle').textContent === 'simulatedTankRig'`, 'The rig\'s model did not open in the project window.', 15000);
         await waitFor(twin, `!document.querySelector('#room').hidden`, 'The demonstration did not go into the control room.', 15000);
-        assert.match(await evaluate(twin, `document.querySelector('#fileName').textContent`), /^simulatedTankRigDrifting\.csv \(a demonstration recording\)$/, 'The file field says what is playing.');
+        assert.equal(await evaluate(twin, `document.querySelector('#fileName').textContent`), tr('twin.setup.source.demoFile', { fileName: 'simulatedTankRigDrifting.csv' }), 'The file field says what is playing.');
 
         // The control room warns once the drift passes the default warning, on the health strip and on the tile.
-        await waitFor(twin, `document.querySelector('#healthDrift').textContent === 'Drifting past the warning'`, 'The control room did not warn of the drift.', 120000);
+        await waitFor(twin, `document.querySelector('#healthDrift').textContent === ${trIn('twin.room.drift.pastWarning')}`, 'The control room did not warn of the drift.', 120000);
         // A legend and a unit on the tile; temperatures in °C, or in kelvin as the model keeps them. (How it keeps up, in words, is checked
         // on the motor, which is still running when it is looked at.)
         const plot = `document.querySelector('#tiles .tile .plot')`;
         // One legend for the column, naming what is drawn: no band (nothing is estimated) and nothing tried.
-        assert.deepEqual(await evaluate(twin, `[...document.querySelectorAll('.trendLegend span:not([hidden])')].map((item) => item.textContent)`), ['Measured', 'Model', 'Forecast', 'Input']);
-        assert.deepEqual(await evaluate(twin, `${plot}.data.filter((trace) => trace.showlegend !== false).map((trace) => trace.name)`), ['Measured', 'Model', 'Forecast']);
+        assert.deepEqual(await evaluate(twin, `[...document.querySelectorAll('.trendLegend span:not([hidden])')].map((item) => item.textContent)`), ['twin.room.measured', 'twin.room.model', 'twin.room.forecast', 'twin.room.input'].map((key) => tr(key)));
+        assert.deepEqual(await evaluate(twin, `${plot}.data.filter((trace) => trace.showlegend !== false).map((trace) => trace.name)`), ['twin.room.measured', 'twin.room.model', 'twin.room.forecast'].map((key) => tr(key)));
         assert.equal(await evaluate(twin, `${plot}.layout.yaxis.title.text`), '°C');
         assert.match(await evaluate(twin, `document.querySelector('#tiles .tile .value').textContent`), /^\d+(\.\d+)? °C$/);
         await evaluate(twin, `document.querySelector('#temperatureUnit').click()`);
@@ -8308,13 +8308,14 @@ export async function runInteractionTests(driver) {
         assert.match(await evaluate(twin, `document.querySelector('#inputRows .inputRow .latest').textContent`), /^\d[\d.]* W$/);
         assert.equal(await evaluate(twin, `document.querySelector('#inputRows .inputRow .plot svg') !== null`), true, 'Drawn as a timeline.');
         const inferred = await evaluate(twin, `[...document.querySelectorAll('#inferredRows .inferredRow')].map((row) => row.innerText.replace(/\\s+/g, ' '))`);
-        assert.ok(inferred.length > 0 && inferred.every((text) => /carried by the model/.test(text) && /(steady|rising|falling|dropped|rose|—)/.test(text)), 'Each unmeasured state with its value and trend (or the step it took).');
+        const trends = new RegExp([...['steady', 'rising', 'falling'].map((trend) => escapeForPattern(tr(`twin.common.trend.${trend}`))), ...['dropped', 'rose'].map((step) => trPattern(`twin.room.${step}`, { ago: ANY }, { within: true }).source), '—'].join('|'));
+        assert.ok(inferred.length > 0 && inferred.every((text) => text.includes(tr('twin.room.carried')) && trends.test(text)), 'Each unmeasured state with its value and trend (or the step it took).');
         const events = await evaluate(twin, `[...document.querySelectorAll('#eventsList li')].map((item) => item.className + ': ' + item.innerText.replace(/\\s+/g, ' '))`);
-        assert.match(events.at(-1), /^info: .*The twin started/);
-        assert.ok(events.some((text) => /^good: .*The twin is live/.test(text)));
-        assert.match(events[0], /^bad: .*Water temperature is drifting past the warning/);
+        assert.ok(events.at(-1).startsWith('info: ') && events.at(-1).includes(tr('twin.room.event.started')), events.at(-1));
+        assert.ok(events.some((text) => text.startsWith('good: ') && text.includes(tr('twin.room.event.live'))));
+        assert.ok(events[0].startsWith('bad: ') && events[0].includes(tr('twin.room.event.pastWarning', { name: 'Water temperature' })), events[0]);
         // The project window's toolbar chip says so too, and brings the twin's window forward.
-        await waitFor(opened, `!document.querySelector('#liveTwinChip').hidden && document.querySelector('#liveTwinChipText').textContent === 'Live twin: drifting'`, 'The toolbar chip did not show the drift.');
+        await waitFor(opened, `!document.querySelector('#liveTwinChip').hidden && document.querySelector('#liveTwinChipText').textContent === ${trIn('toolstrip.liveTwinDrifting')}`, 'The toolbar chip did not show the drift.');
         await evaluate(twin, `document.querySelector('#roomStop').click()`);
         await waitFor(opened, `document.querySelector('#liveTwinChip').hidden`, 'The chip stayed after the twin stopped.');
         // Another take: the demonstration's model changed since (its heat loss kept in it, as Keep in the model after a refit leaves it),
@@ -8328,7 +8329,7 @@ export async function runInteractionTests(driver) {
         await waitFor(opened, `window.__debugProject.serialize().edges.flatMap((edge) => edge.parameters ?? []).find((parameter) => parameter.id === 10).value !== ${shipped}`, 'The heat loss was not kept in the model.');
         await evaluate(twin, `document.querySelector('#moreMenu').click()`);
         await waitFor(twin, `Boolean(document.querySelector('.tileMenu'))`, 'The More menu did not open in the stopped room.');
-        await evaluate(twin, `[...document.querySelectorAll('.tileMenu button')].find((item) => item.textContent === 'Demonstrations…').click()`);
+        await evaluate(twin, `[...document.querySelectorAll('.tileMenu button')].find((item) => item.textContent === ${trIn('twin.setup.demosMenu')}).click()`);
         assert.equal(await evaluate(twin, `Boolean(document.querySelector('.tileMenu'))`), false, 'The menu closes as the demonstrations open.');
         await setField(twin, '#demoPace', 'Infinity');
         await evaluate(twin, `document.querySelector('[data-demo="drifting"]').click()`);
@@ -8417,7 +8418,7 @@ export async function runInteractionTests(driver) {
         };
         await evaluate(twin, `document.querySelector('#followOnCanvas').click()`);
         await waitFor(opened, `!document.querySelector('#twinPickBanner').hidden`, 'Picking on the canvas did not start.');
-        assert.deepEqual(await evaluate(opened, `[document.querySelector('#twinPickTitle').textContent, document.querySelector('#addButton').disabled]`), ['Choosing what the twin follows · 2 chosen', true]);
+        assert.deepEqual(await evaluate(opened, `[document.querySelector('#twinPickTitle').textContent, document.querySelector('#addButton').disabled]`), [tr('twinPick.titleCount', { count: 2 }), true]);
         await pickNode();
         await waitFor(opened, `!document.querySelector('#twinPickMenu').hidden`, 'The node\'s states were not offered.');
         await evaluate(opened, `document.querySelector('#twinPickMenu input').click()`);
@@ -8425,14 +8426,14 @@ export async function runInteractionTests(driver) {
         assert.ok((await evaluate(opened, `window.__debugTwinGlow()`)).length === 3, 'What is chosen glows.');
         await evaluate(opened, `document.querySelector('#twinPickCancel').click()`);
         await waitFor(opened, `document.querySelector('#twinPickBanner').hidden && !document.querySelector('#addButton').disabled`, 'Cancel did not end the picking.');
-        assert.equal(await evaluate(twin, `document.querySelector('#followSummary').textContent`), '2 states of 39 without a sensor followed.', 'Cancel changes nothing.');
+        assert.equal(await evaluate(twin, `document.querySelector('#followSummary').textContent`), tr('twin.follow.someFollowed', { followed: 2, count: 39 }), 'Cancel changes nothing.');
         await evaluate(twin, `document.querySelector('#followOnCanvas').click()`);
         await waitFor(opened, `!document.querySelector('#twinPickBanner').hidden`, 'Picking on the canvas did not start again.');
         await pickNode();
         await waitFor(opened, `!document.querySelector('#twinPickMenu').hidden`, 'The node\'s states were not offered again.');
         await evaluate(opened, `document.querySelector('#twinPickMenu input').click()`);
         await evaluate(opened, `document.querySelector('#twinPickBack').click()`);
-        await waitFor(twin, `document.querySelector('#followSummary').textContent === '3 states of 39 without a sensor followed.'`, 'What was picked did not come back to the twin.');
+        await waitFor(twin, `document.querySelector('#followSummary').textContent === ${trIn('twin.follow.someFollowed', { followed: 3, count: 39 })}`, 'What was picked did not come back to the twin.');
         assert.equal(await evaluate(opened, `document.querySelector('#twinPickBanner').hidden`), true);
         // Back to the two chosen before, from the twin's own list.
         await setField(twin, '#followSearch', `${pickable} `, 'input');
@@ -8454,13 +8455,13 @@ export async function runInteractionTests(driver) {
         await evaluate(twin, `document.querySelector('#followDialogApply').click()`);
         await waitFor(twin, `!document.querySelector('#followDialog').open`, 'The dialog did not close.');
         assert.deepEqual(await evaluate(opened, `window.__debugTwin.setup().live.follow`), [nodes[2].states[0].id, nodes[6].states[0].id, nodes[12].states[0].id]);
-        assert.match((await twinEvents(twin)).join('\n'), /What the twin follows changed.*3 states of 39 without a sensor followed/);
+        assert.match((await twinEvents(twin)).join('\n'), new RegExp(`${escapeForPattern(tr('twin.setup.followChanged'))}.*${escapeForPattern(tr('twin.follow.someFollowed', { followed: 3, count: 39 }))}`));
         // Follow more here, on a measured strip: the follow list narrowed to its node's states without a sensor; Show every state widens it.
         await evaluate(twin, `document.querySelector('#tiles .tile[data-signal="mass20"] .tileMenuButton').click()`);
-        await waitFor(twin, `[...document.querySelectorAll('.tileMenu button')].some((item) => item.textContent === 'Follow more here…')`, 'The strip did not offer Follow more here.');
-        await evaluate(twin, `[...document.querySelectorAll('.tileMenu button')].find((item) => item.textContent === 'Follow more here…').click()`);
+        await waitFor(twin, `[...document.querySelectorAll('.tileMenu button')].some((item) => item.textContent === ${trIn('twin.room.menu.followMore')})`, 'The strip did not offer Follow more here.');
+        await evaluate(twin, `[...document.querySelectorAll('.tileMenu button')].find((item) => item.textContent === ${trIn('twin.room.menu.followMore')}).click()`);
         await waitFor(twin, `document.querySelector('#followDialog').open`, 'Follow more here did not open the list.');
-        assert.deepEqual(await evaluate(twin, `[document.querySelector('#followDialogTitle').textContent, [...document.querySelectorAll('#followDialogRows .followRow span')].map((row) => row.textContent)]`), ['Follow more of Mass 20', ['Mass 20 · Wall']]);
+        assert.deepEqual(await evaluate(twin, `[document.querySelector('#followDialogTitle').textContent, [...document.querySelectorAll('#followDialogRows .followRow span')].map((row) => row.textContent)]`), [tr('twin.follow.moreOf', { name: 'Mass 20' }), ['Mass 20 · Wall']]);
         await evaluate(twin, `document.querySelector('#followDialogEvery').click()`);
         assert.ok(await evaluate(twin, `document.querySelectorAll('#followDialogRows .followRow').length`) > 30, 'Show every state lists them all again.');
         await setField(twin, '#followDialogSearch', 'wall', 'input');
@@ -8475,11 +8476,11 @@ export async function runInteractionTests(driver) {
         const mass3 = nodes[2].states[0].id;
         const inferredRow = (label) => `[...document.querySelectorAll('#inferredRows .inferredRow')].find((row) => row.querySelector('strong')?.textContent.includes(${JSON.stringify(label)}))`;
         await evaluate(twin, `${inferredRow('Mass 3 · Temperature')}.querySelector('.stripButton').click()`);
-        await waitFor(twin, `Boolean(document.querySelector('#tiles .tile.followed[data-signal="state:${mass3}"] .plot')?.data?.find((trace) => trace.name === 'Model')?.x.length)`, 'The followed state was not drawn as a strip.', 10000);
+        await waitFor(twin, `Boolean(document.querySelector('#tiles .tile.followed[data-signal="state:${mass3}"] .plot')?.data?.find((trace) => trace.name === ${trIn('twin.room.model')})?.x.length)`, 'The followed state was not drawn as a strip.', 10000);
         assert.equal(await evaluate(twin, `Boolean(${inferredRow('Mass 3 · Temperature')})`), false, 'A state drawn as a strip leaves the list.');
         assert.deepEqual(await evaluate(opened, `window.__debugTwin.setup().layout.strips`), [`state:${mass3}`]);
         await evaluate(twin, `document.querySelector('#tiles .tile[data-signal="state:${mass3}"] .tileMenuButton').click()`);
-        await evaluate(twin, `[...document.querySelectorAll('.tileMenu button')].find((item) => item.textContent === 'Remove the strip').click()`);
+        await evaluate(twin, `[...document.querySelectorAll('.tileMenu button')].find((item) => item.textContent === ${trIn('twin.room.menu.removeStrip')}).click()`);
         await waitFor(twin, `!document.querySelector('#tiles .tile.followed') && Boolean(${inferredRow('Mass 3 · Temperature')})`, 'Removing the strip did not list the state again.');
         assert.equal(await evaluate(opened, `window.__debugTwin.setup().layout?.strips ?? null`), null);
         await twin.close();
@@ -8557,7 +8558,7 @@ export async function runInteractionTests(driver) {
         assert.deepEqual(await evaluate(twin, tabs), ['Overview', 'Boiler', 'Cooling*']);
         assert.equal(await evaluate(twin, `document.querySelectorAll('#tiles .tile').length`), 6);
         // Its strips draw the model's line all the same, from the twin's record.
-        await waitFor(twin, `(document.querySelector('#tiles .tile .plot')?.data ?? []).some((trace) => trace.name === 'Model, as each move ran it' && trace.x.length > 10)`, 'A strip opened after its moves did not draw the model from the record.', 10000);
+        await waitFor(twin, `(document.querySelector('#tiles .tile .plot')?.data ?? []).some((trace) => trace.name === ${trIn('twin.room.trace.modelAsRun')} && trace.x.length > 10)`, 'A strip opened after its moves did not draw the model from the record.', 10000);
         assert.equal(await evaluate(twin, `document.querySelectorAll('#inputRows .inputRow').length`), 0, 'The heater is read in the Boiler only.');
         await evaluate(twin, `document.querySelector('#roomTabs [aria-selected=true]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))`);
         assert.deepEqual(await evaluate(twin, tabs), ['Overview', 'Boiler*', 'Cooling']);
@@ -8650,7 +8651,7 @@ export async function runInteractionTests(driver) {
         assert.ok(held >= 4000 && held <= 8000, `Of 12,600 readings the window holds ${held}.`);
         // Everything: from the first reading, the one that stands out among them.
         await evaluate(twin, `(() => { const span = document.querySelector('#timeSpan'); span.value = 'all'; span.dispatchEvent(new Event('change')); })()`);
-        const measured = `document.querySelector('#tiles .tile .plot').data.find((trace) => trace.name === 'Measured')`;
+        const measured = `document.querySelector('#tiles .tile .plot').data.find((trace) => trace.name === ${trIn('twin.room.measured')})`;
         await waitFor(twin, `${measured}.x[0] < 0.01 && ${measured}.y.some((value) => value > 70)`, 'What came long ago was not drawn from the record.', 15000);
         const drawn = await evaluate(twin, `(() => { const trace = ${measured}; return { points: trace.x.length, high: Math.max(...trace.y), inOrder: trace.x.every((x, index) => !index || x >= trace.x[index - 1]) }; })()`);
         assert.ok(drawn.points <= held + 2000 && drawn.points > held, `${drawn.points} points.`);
@@ -8774,7 +8775,7 @@ export async function runInteractionTests(driver) {
         assert.match(await kindOf('Living room heater'), /^input · ahead: .+ \(automatic\)$/);
         assert.equal(await kindOf('Solar gain'), 'input · ahead: from a plan');
         assert.equal(await kindOf('Kitchen heater'), 'input');
-        assert.ok(await evaluate(twin, `[...document.querySelectorAll('#inputRows .inputRow')].find((row) => row.querySelector('strong').textContent === 'Outdoor temperature').querySelector('.plot').data.some((trace) => trace.name === 'Assumed' && trace.line.dash === 'dot')`), 'What the forecast assumed is drawn dotted past now.');
+        assert.ok(await evaluate(twin, `[...document.querySelectorAll('#inputRows .inputRow')].find((row) => row.querySelector('strong').textContent === 'Outdoor temperature').querySelector('.plot').data.some((trace) => trace.name === ${trIn('twin.room.trace.assumed')} && trace.line.dash === 'dot')`), 'What the forecast assumed is drawn dotted past now.');
         // Back to Hold, the plan written is kept with the input (and scored beside it), so choosing From a plan again finds it.
         await setField(twin, '#inputForecastRows .forecastChoice[data-input="solarGain"]', 'hold');
         await evaluate(twin, `document.querySelector('#restartTwin').click()`);
@@ -8824,9 +8825,9 @@ export async function runInteractionTests(driver) {
         // heater's strip says for how much of it, in the warning's colour.
         await waitFor(twin, `/^Forecast held at Living room heater's limits$/.test(document.querySelector('#healthDrift').textContent)`, 'The room did not say the forecast was held at the heater\'s limits.', 120000);
         assert.match(await evaluate(twin, `document.querySelector('#healthDrift').className`), /\blean\b/);
-        assert.match(await evaluate(twin, `document.querySelector('#healthDrift').title`), /^Living room heater follows the model past now, but what it follows went past its limits \(to 2000, against 0 to 500\) for \d+% of the forecast/);
+        assert.match(await evaluate(twin, `document.querySelector('#healthDrift').title`), new RegExp(`^${escapeForPattern(tr('twin.room.drift.heldTitle', { name: 'Living room heater', furthest: 2000, minimum: 0, maximum: 500, share: 0.37 })).replace('37', '\\d+')}`));
         const strip = await evaluate(twin, `(() => { const kind = [...document.querySelectorAll('#inputRows .inputRow')].find((row) => row.querySelector('strong').textContent === 'Living room heater').querySelector('.inputKind'); return { text: kind.textContent, held: kind.classList.contains('held') }; })()`);
-        assert.match(strip.text, /^input · ahead: from the model, held at its limits for \d+% of it$/);
+        assert.match(strip.text, new RegExp(`^${escapeForPattern(tr('twin.room.inputAhead', { assumed: tr('inputForecast.name.model').toLowerCase(), automatic: 'false' }) + tr('twin.room.heldAtLimits', { share: 0.37 })).replace('37', '\\d+')}$`));
         assert.equal(strip.held, true);
         await evaluate(twin, `(() => { const stop = document.querySelector('#roomStop'); if (stop && !stop.hidden && !stop.disabled) stop.click(); })()`);
         await twin.close();
@@ -8864,8 +8865,8 @@ export async function runInteractionTests(driver) {
         await waitFor(twin, `!document.querySelector('#openRoom').disabled`, 'The kept mapping did not come back with the log.', 15000);
         await evaluate(twin, `window.__debugTwinWindow.setSpeed('Infinity')`);
         await evaluate(twin, `document.querySelector('#openRoom').click()`);
-        const refusal = 'bedroomHeater cannot follow Outdoor air · Temperature past now: an input sets it. Choose a controller\'s output in the input\'s unit, in the engineer\'s view.';
-        await waitFor(twin, `document.querySelector('#healthTwin').textContent === ${JSON.stringify(`Stopped: ${refusal}`)}`, 'The twin did not stop and say why.', 15000);
+        const refusal = tr('twin.session.cannotFollow', { signal: 'bedroomHeater', state: 'Outdoor air · Temperature', why: tr('twin.forecast.why.setByInput') });
+        await waitFor(twin, `document.querySelector('#healthTwin').textContent === ${trIn('twin.room.stoppedBecause', { message: refusal })}`, 'The twin did not stop and say why.', 15000);
         assert.equal(await evaluate(twin, `document.querySelector('#room').hidden`), false, 'The room stays open, saying why.');
         assert.doesNotMatch(await evaluate(twin, `document.querySelector('#setupStatus').textContent`), /could not start|ReferenceError/);
         assert.ok(await evaluate(twin, `[...document.querySelectorAll('#eventsList li.bad')].some((item) => item.textContent.includes(${JSON.stringify(refusal)}))`), 'The refusal is an event.');
@@ -8874,7 +8875,7 @@ export async function runInteractionTests(driver) {
         await evaluate(twin, `document.querySelector('#engineerToggle').click()`);
         await waitFor(twin, `Boolean(document.querySelector('#inputForecastRows .forecastState[data-input="bedroomHeater"]'))`, 'The engineer\'s view did not list the inputs.');
         assert.deepEqual(await evaluate(twin, `(() => { const option = document.querySelector('#inputForecastRows .forecastState[data-input="bedroomHeater"]').selectedOptions[0]; return [option.textContent, option.disabled]; })()`),
-            ['Outdoor air · Temperature (an input sets it)', true]);
+            [`Outdoor air · Temperature (${tr('twin.forecast.why.setByInput')})`, true]);
         await setField(twin, '#inputForecastRows .forecastChoice[data-input="bedroomHeater"]', 'hold');
         assert.equal(await evaluate(twin, `document.querySelector('#restartTwin').disabled`), false);
         await evaluate(twin, `document.querySelector('#restartTwin').click()`);
@@ -8905,14 +8906,14 @@ export async function runInteractionTests(driver) {
         // Its twin is set up with the project: the recording's two signals mapped, and timing for a system that answers in a second.
         assert.deepEqual(await evaluate(opened, `(() => { const live = window.__debugTwin.setup().live; return [live.window, live.stride, live.horizon]; })()`), [5, 1, 5]);
         await waitFor(twin, `!document.querySelector('#room').hidden`, 'The motor did not go into the control room.', 15000);
-        assert.equal(await evaluate(twin, `document.querySelector('#healthSource').textContent`), 'dcMotor.csv, played at 1×');
+        assert.equal(await evaluate(twin, `document.querySelector('#healthSource').textContent`), tr('twin.setup.source.playedAt', { fileName: 'dcMotor.csv', speed: 1 }));
         // How it keeps up, in words (the engine's own speed, and the data's, in the tooltip).
         await waitFor(twin, `/^Live · \\d+ moves? · keeping up easily$/.test(document.querySelector('#healthTwin').textContent)`, 'The motor\'s twin did not say how it keeps up.', 20000);
-        assert.match(await evaluate(twin, `document.querySelector('#healthTwin').title`), /times faster than real time, and the data arrives at 1×/);
+        assert.match(await evaluate(twin, `document.querySelector('#healthTwin').title`), new RegExp(trPattern('twin.room.speedTitle', { factor: ANY, arriving: 'ARRIVING', ms: ANY }).source.replace('ARRIVING', escapeForPattern(tr('twin.room.arrivingAt', { speed: 1 })))));
         // While the twin runs, a demonstration is not offered: it starts from the setup.
         await evaluate(twin, `document.querySelector('#moreMenu').click()`);
         await waitFor(twin, `Boolean(document.querySelector('.tileMenu'))`, 'The More menu did not open in the room.');
-        assert.equal(await evaluate(twin, `[...document.querySelectorAll('.tileMenu button')].find((item) => item.textContent === 'Demonstrations…').disabled`), true);
+        assert.equal(await evaluate(twin, `[...document.querySelectorAll('.tileMenu button')].find((item) => item.textContent === ${trIn('twin.setup.demosMenu')}).disabled`), true);
         await evaluate(twin, `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
         // A second a second: the first move once five seconds of readings are in, then one a second.
         await waitFor(twin, `(window.__debugTwinWindow.summary()?.moves ?? 0) >= 4`, 'The motor\'s twin made no moves.', 30000);
@@ -8924,7 +8925,7 @@ export async function runInteractionTests(driver) {
         assert.ok(moves >= 4);
         // Read in seconds, the scale it runs at: the axis, the time followed, and when its first move came.
         assert.equal(await evaluate(twin, `document.querySelector('#timeAxis')._fullLayout.xaxis.title.text`), 'seconds');
-        assert.match(await evaluate(twin, `document.querySelector('#timeLabel').textContent`), /^Following now · [\d.]+ s$/);
+        assert.match(await evaluate(twin, `document.querySelector('#timeLabel').textContent`), new RegExp(trPattern('twin.room.followingNowAt', { time: 'TIME' }).source.replace('TIME', '[\\d.]+ s')));
         assert.ok((await twinEvents(twin)).some((text) => /its first move is made.*at 5 s of data/.test(text)), 'The first move, at five seconds of data.');
         // The current, which nothing measures, inferred; the voltage the input to steer in a sandbox.
         await waitFor(twin, `/Motor · Current/.test(document.querySelector('#inferredRows').textContent)`, 'The motor\'s current was not inferred.');
@@ -8935,14 +8936,14 @@ export async function runInteractionTests(driver) {
         await waitFor(twin, `document.querySelector('#refitRows').children.length > 0 || /could not run/.test(document.querySelector('#refitStatus').textContent)`, 'The motor\'s refit did not finish.', 60000);
         assert.match(await evaluate(twin, `document.querySelector('#refitRows').textContent`), /Bearing friction: [\d.e-]+ → [\d.e-]+/, await evaluate(twin, `document.querySelector('#refitStatus').textContent`));
         await evaluate(twin, `document.querySelector('#trySomething').click()`);
-        await waitFor(twin, `!document.querySelector('#sandboxBar').hidden && /Voltage/.test(document.querySelector('#sandboxInputs').textContent)`, 'The sandbox did not offer the voltage to steer.', 15000);
+        await waitFor(twin, `!document.querySelector('#sandboxBar').hidden && document.querySelector('#sandboxInputs').textContent.includes('Voltage')`, 'The sandbox did not offer the voltage to steer.', 15000);
         // Run ahead starts at the twin's own horizon (a minute, for a motor whose forecast is five seconds), and even an hour of it, 3.6
         // million steps at a millisecond, comes back at once, drawn from about two thousand points: keeping and drawing every step froze
         // the app.
         assert.equal(await evaluate(twin, `document.querySelector('#sandboxMinutes').value`), '1');
         // Steered by hand, it follows the controls in real time, the pace its data arrives at.
         assert.equal(await evaluate(twin, `document.querySelector('#sandboxPace').value`), '1');
-        assert.match(await evaluate(twin, `document.querySelector('#sandboxStatus').textContent`), /^From \d[^,]* of data\.$/);
+        assert.match(await evaluate(twin, `document.querySelector('#sandboxStatus').textContent`), new RegExp(trPattern('twin.room.sandbox.from', { time: 'TIME' }).source.replace('TIME', '\\d[^,]*')));
         // A key bound to the voltage, then Follow pressed after the live twin has moved on, the voltage still ramping: the copy starts again
         // from the latest move with that move's voltage, and nothing is tried that nobody chose. (The field's old value, read earlier in
         // the ramp, was once carried over and applied.)
@@ -8963,19 +8964,20 @@ export async function runInteractionTests(driver) {
         const ranAt = Date.now();
         await evaluate(twin, `document.querySelector('#sandboxRun').click()`);
         await waitFor(twin, `/^Ran ahead to /.test(document.querySelector('#sandboxStatus').textContent)`, 'An hour of the motor did not come back.', 120000);
-        const tried = await evaluate(twin, `(() => { const trace = document.querySelector('#tiles .tile .plot').data.find((item) => item.name === 'Tried'); return { points: trace.x.length, last: trace.x.at(-1) }; })()`);
+        const tried = await evaluate(twin, `(() => { const trace = document.querySelector('#tiles .tile .plot').data.find((item) => item.name === ${trIn('twin.room.legendTried')}); return { points: trace.x.length, last: trace.x.at(-1) }; })()`);
         assert.ok(tried.points <= 2100, `What was tried is drawn from ${tried.points} points, not millions.`);
         // The limit catches the old freeze (every one of the 3.6 million steps kept, sent to the window and drawn), which took minutes; it
         // is loose because a slow CI runner takes 30 s for what takes 4 s on a developer's Mac.
         assert.ok(Date.now() - ranAt < 60000, `An hour of the motor ran ahead in ${((Date.now() - ranAt) / 1000).toFixed(1)} s.`);
         // The voltage tried is on the Voltage strip, dotted, beside the voltage received: the cause of what the speed does.
-        const triedVoltage = await evaluate(twin, `(() => { const trace = document.querySelector('#inputRows .inputRow .plot').data.find((item) => item.name === 'Tried'); return trace ? trace.y : null; })()`);
+        const triedVoltage = await evaluate(twin, `(() => { const trace = document.querySelector('#inputRows .inputRow .plot').data.find((item) => item.name === ${trIn('twin.room.legendTried')}); return trace ? trace.y : null; })()`);
         assert.ok(triedVoltage && triedVoltage.at(-1) === 0, `The voltage tried is drawn on its strip: ${JSON.stringify(triedVoltage)}.`);
         await evaluate(twin, `document.querySelector('#sandboxBack').click()`);
         // Kept as a draft named in the motor's terms: its input's name and unit, and times in seconds.
-        await waitFor(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => /kept as a draft scenario/.test(item.textContent))`, 'What was tried was not kept.', 15000);
-        const draftEvent = (await twinEvents(twin)).find((text) => /kept as a draft scenario/.test(text));
-        assert.match(draftEvent, /"Tried from \d+(\.\d)? s: Voltage 0 V at \d+(\.\d)? s"/);
+        await waitFor(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => ${trPatternIn('twin.room.event.scenarioKept', { name: ANY }, { within: true })}.test(item.textContent))`, 'What was tried was not kept.', 15000);
+        const draftEvent = (await twinEvents(twin)).find((text) => trPattern('twin.room.event.scenarioKept', { name: ANY }, { within: true }).test(text));
+        const draftName = tr('twin.tried.name', { from: 'FROM', tried: tr('twin.tried.few', { name: 'Voltage', values: tr('twin.tried.at', { value: '0 V', time: 'TIME' }) }) });
+        assert.ok(new RegExp(escapeForPattern(draftName).replace('FROM', '\\d+(\\.\\d)? s').replace('TIME', '\\d+(\\.\\d)? s')).test(draftEvent), draftEvent);
         // A demonstration's project is not the person's work: what its twin keeps in it as it runs leaves it saved, so another
         // demonstration follows it from the room's More menu with no question asked, and goes into its room.
         const unsaved = await evaluate(opened, `(({ dirty, addonDataUnsaved }) => ({ dirty, addonDataUnsaved }))(window.__debugTour.blockers())`);
@@ -8984,7 +8986,7 @@ export async function runInteractionTests(driver) {
         driver.takeNativeDialogs?.();
         await evaluate(twin, `document.querySelector('#moreMenu').click()`);
         await waitFor(twin, `Boolean(document.querySelector('.tileMenu'))`, 'The More menu did not open in the stopped room.');
-        await evaluate(twin, `[...document.querySelectorAll('.tileMenu button')].find((item) => item.textContent === 'Demonstrations…').click()`);
+        await evaluate(twin, `[...document.querySelectorAll('.tileMenu button')].find((item) => item.textContent === ${trIn('twin.setup.demosMenu')}).click()`);
         await evaluate(twin, `document.querySelector('[data-demo="house"]').click()`);
         await waitFor(opened, `document.querySelector('.documentTitle').textContent === 'smartHouse'`, 'The house did not follow the motor.', 15000);
         assert.deepEqual(driver.takeNativeDialogs?.() ?? [], [], 'No question about unsaved work.');
@@ -9013,7 +9015,7 @@ export async function runInteractionTests(driver) {
         // The Live twin button opens the twin's own window, with the model summarised.
         const beforeTwin = driver.allHandles();
         await evaluate(opened, `document.querySelector('#liveTwinButton').click()`);
-        const twin = await driver.waitForNewHandle(beforeTwin, { titleIncludes: 'Live twin' }, 15000);
+        const twin = await driver.waitForNewHandle(beforeTwin, { titleIncludes: tr('twin.titleBar.liveTwin') }, 15000);
         await waitFor(twin, `/Water temperature/.test(document.querySelector('#modelSummary').textContent)`, 'The twin window did not show the model.');
         assert.match(await evaluate(twin, `document.querySelector('#modelSummary').textContent`), /Heater power/, 'The shared parameter to drive is offered.');
 
@@ -9031,7 +9033,7 @@ export async function runInteractionTests(driver) {
         assert.match(await evaluate(twin, `${row('TK1_TT101_PV')}.querySelector('.conversion').textContent`), /°C → K/);
         assert.equal(await evaluate(twin, `${row('TK1_JI101_PV')}.querySelector('[data-field="role"]').value`), 'input');
         assert.match(await evaluate(twin, `${row('TK1_JI101_PV')}.querySelector('[data-field="target"]').selectedOptions[0].textContent`), /Heater power/);
-        assert.match(await evaluate(twin, `${row('TK1_JI101_PV')}.querySelector('.why').textContent`), /kW converts to W/);
+        assert.match(await evaluate(twin, `${row('TK1_JI101_PV')}.querySelector('.why').textContent`), trPattern('twin.match.converts', { from: 'kW', to: 'W' }, { within: true }));
         assert.equal(await evaluate(twin, `document.querySelector('#openRoom').disabled`), false);
 
         // The control room: a tile for the measured signal, the twin moving, and the setup kept with the project.
@@ -9073,7 +9075,7 @@ export async function runInteractionTests(driver) {
         await waitFor(opened, `document.querySelectorAll('.node-label-container').length === 3`, 'The rig model did not load.');
         const beforeTwin = driver.allHandles();
         await evaluate(opened, `document.querySelector('#liveTwinButton').click()`);
-        const twin = await driver.waitForNewHandle(beforeTwin, { titleIncludes: 'Live twin' }, 15000);
+        const twin = await driver.waitForNewHandle(beforeTwin, { titleIncludes: tr('twin.titleBar.liveTwin') }, 15000);
         await waitFor(twin, `/Water temperature/.test(document.querySelector('#modelSummary').textContent)`, 'The twin window did not show the model.');
         // The drifting rig's recording, handed over as a file would be (the demonstration button goes into the room at 600× at once).
         const drifting = await readFile(join(process.cwd(), 'examples', 'dataSources', 'simulatedTankRigDrifting.csv'), 'utf8');
@@ -9091,7 +9093,7 @@ export async function runInteractionTests(driver) {
         await evaluate(twin, `document.querySelector('#engineerToggle').click()`);
         assert.match(await evaluate(twin, `document.querySelector('#tunableRows').textContent`), /Heat loss coefficient/);
         await evaluate(twin, `(() => { const field = document.querySelector('#tunableRows [data-parameter-id="10"] input[type="number"]'); field.value = '24'; field.dispatchEvent(new Event('change')); })()`);
-        await waitFor(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => /Heat loss coefficient set from 20 to 24/.test(item.textContent) && /kept in the model too/.test(item.textContent))`, 'The heat loss was not set and kept.');
+        await waitFor(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => ${trPatternIn('twin.engineer.event.set', { name: 'Heat loss coefficient', from: 20, to: ANY }, { within: true })}.test(item.textContent) && item.textContent.includes('24') && item.textContent.includes(${trIn('twin.engineer.keptToo')}))`, 'The heat loss was not set and kept.');
         assert.equal(await heatLossOf(), 24, 'The model keeps it.');
         await new Promise((resolve) => setTimeout(resolve, 900));
         assert.equal(await evaluate(twin, `document.querySelector('#modelBanner').hidden`), true, 'A value kept from here is not offered back as a change.');
@@ -9110,13 +9112,13 @@ export async function runInteractionTests(driver) {
         await waitFor(twin, `!document.querySelector('#modelBanner').hidden`, 'The model\'s change was not offered.', 15000);
         assert.match(await evaluate(twin, `document.querySelector('#modelBannerText').textContent`), /Heat loss coefficient .* → 30 W\/K/);
         await evaluate(twin, `document.querySelector('#modelApply').click()`);
-        await waitFor(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => /The model's change was applied to the twin/.test(item.textContent))`, 'The model\'s change was not applied.');
+        await waitFor(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => item.textContent.includes(${trIn('twin.room.event.changeApplied')}))`, 'The model\'s change was not applied.');
         assert.equal(await evaluate(twin, `document.querySelector('#modelBanner').hidden`), true);
 
         // The warning, a rate judged over the last hour (the drift's span for readings a minute apart), taken at once.
         assert.equal(await evaluate(twin, `document.querySelector('#alertLabel').textContent`), 'Warn when it drifts faster than (°C an hour)');
         await evaluate(twin, `(() => { const field = document.querySelector('#alertAmount'); field.value = '0.05'; field.dispatchEvent(new Event('change')); })()`);
-        await waitFor(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => /The warning set to 0.05 °C an hour/.test(item.textContent) && /judged over the last hour/.test(item.textContent))`, 'The warning was not set.');
+        await waitFor(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => item.textContent.includes(${trIn('twin.engineer.event.warningSet', { rate: `0.05 °C ${tr('twin.common.perHour')}` })}) && ${trPatternIn('twin.engineer.event.warningDetail', { span: ANY }, { within: true })}.test(item.textContent))`, 'The warning was not set.');
 
         // Trying something: the heater at half power for an hour, drawn dotted, and kept as a draft scenario. Half: the recording turns
         // the heater off at 2 h, and a slow runner can open the sandbox after that, when "off" is what it already has (nothing changed).
@@ -9127,14 +9129,14 @@ export async function runInteractionTests(driver) {
         await waitFor(twin, `!document.querySelector('#sandboxBar').hidden && document.querySelector('#sandboxInputs input') !== null`, 'The sandbox did not open.');
         await evaluate(twin, `(() => { const field = document.querySelector('#sandboxInputs input'); field.value = '500'; })()`);
         await evaluate(twin, `document.querySelector('#sandboxRun').click()`);
-        await waitFor(twin, `/Ran ahead to .* with Heater power 500 W/.test(document.querySelector('#sandboxStatus').textContent)`, 'The sandbox did not run ahead.', 30000).catch(async (error) => { throw new Error(`${error.message} It said: ${await evaluate(twin, `document.querySelector('#sandboxStatus').textContent`)}`); });
-        assert.equal(await evaluate(twin, `document.querySelector('#tiles .tile .plot').data.some((trace) => trace.name === 'Tried')`), true, 'What was tried is drawn on the tile.');
-        await waitFor(twin, `document.querySelector('#tiles .tile.followed .plot')?.data?.some((trace) => trace.name === 'Tried' && trace.x.length > 1)`, 'What was tried is not drawn on the followed state\'s strip.');
+        await waitFor(twin, `${trPatternIn('twin.room.sandbox.ranWith', { time: ANY, tried: tr('twin.tried.few', { name: 'Heater power', values: '500 W' }) }, { within: true })}.test(document.querySelector('#sandboxStatus').textContent)`, 'The sandbox did not run ahead.', 30000).catch(async (error) => { throw new Error(`${error.message} It said: ${await evaluate(twin, `document.querySelector('#sandboxStatus').textContent`)}`); });
+        assert.equal(await evaluate(twin, `document.querySelector('#tiles .tile .plot').data.some((trace) => trace.name === ${trIn('twin.room.legendTried')})`), true, 'What was tried is drawn on the tile.');
+        await waitFor(twin, `document.querySelector('#tiles .tile.followed .plot')?.data?.some((trace) => trace.name === ${trIn('twin.room.legendTried')} && trace.x.length > 1)`, 'What was tried is not drawn on the followed state\'s strip.');
         await evaluate(twin, `document.querySelector('#tiles .tile.followed .tileMenuButton').click()`);
-        await evaluate(twin, `[...document.querySelectorAll('.tileMenu button')].find((item) => item.textContent === 'Remove the strip').click()`);
+        await evaluate(twin, `[...document.querySelectorAll('.tileMenu button')].find((item) => item.textContent === ${trIn('twin.room.menu.removeStrip')}).click()`);
         await waitFor(twin, `!document.querySelector('#tiles .tile.followed')`, 'The followed state\'s strip was not removed.');
         await evaluate(twin, `document.querySelector('#sandboxBack').click()`);
-        await waitFor(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => /kept as a draft scenario/.test(item.textContent)) && document.querySelector('#scenariosToggle').textContent === 'Scenarios (1)'`, 'What was tried was not kept.');
+        await waitFor(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => ${trPatternIn('twin.room.event.scenarioKept', { name: ANY }, { within: true })}.test(item.textContent)) && document.querySelector('#scenariosToggle').textContent === ${trIn('twin.room.scenarios', { count: 1 })}`, 'What was tried was not kept.');
 
         // The layout, from a strip's options menu: the strip drawn taller, then pinned, kept with the project; the menu says what is on.
         const tileMenu = async () => {
@@ -9144,14 +9146,14 @@ export async function runInteractionTests(driver) {
         const choose = (label) => evaluate(twin, `[...document.querySelectorAll('.tileMenu button')].find((item) => item.textContent === ${JSON.stringify(label)}).click()`);
         const checked = (label) => evaluate(twin, `[...document.querySelectorAll('.tileMenu button')].find((item) => item.textContent === ${JSON.stringify(label)}).getAttribute('aria-checked')`);
         await tileMenu();
-        assert.equal(await checked('Taller'), 'false');
-        await choose('Taller');
+        assert.equal(await checked(tr('twin.room.menu.taller')), 'false');
+        await choose(tr('twin.room.menu.taller'));
         assert.equal(await evaluate(twin, `Boolean(document.querySelector('.tileMenu'))`), false, 'Choosing closes the menu.');
         assert.equal(await evaluate(twin, `document.querySelector('#tiles .tile').classList.contains('tall')`), true);
         await waitFor(opened, `JSON.stringify(window.__debugTwin.setup().layout?.tall) === '["tankTemperature"]'`, 'The layout was not kept with the project.');
         await tileMenu();
-        assert.equal(await checked('Taller'), 'true');
-        await choose('Pin to the top');
+        assert.equal(await checked(tr('twin.room.menu.taller')), 'true');
+        await choose(tr('twin.room.menu.pin'));
         assert.equal(await evaluate(twin, `Boolean(document.querySelector('#tiles .tile .pinMark'))`), true, 'A pinned tile is marked.');
         await waitFor(opened, `JSON.stringify(window.__debugTwin.setup().layout?.pinned) === '["tankTemperature"]'`, 'The pin was not kept with the project.');
         // Escape closes the menu without choosing.
@@ -9163,7 +9165,7 @@ export async function runInteractionTests(driver) {
         const latest = await evaluate(twin, `document.querySelector('#tiles .tile .value').textContent`);
         await evaluate(twin, `(() => { const plot = document.querySelector('#tiles .tile .plot'); const box = plot.getBoundingClientRect(); plot.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: box.left + 64 + 4, clientY: box.top + box.height / 2 })); })()`);
         assert.equal(await evaluate(twin, `document.querySelector('#trendCursor').hidden`), false, 'Pointing at a time marks it through the column.');
-        assert.match(await evaluate(twin, `document.querySelector('#trendCursorTime').textContent`), /^at [\d.]+ (?:s|min|h) of data$/);
+        assert.match(await evaluate(twin, `document.querySelector('#trendCursorTime').textContent`), new RegExp(trPattern('twin.common.dataTime', { time: 'TIME' }).source.replace('TIME', '[\\d.]+ (?:s|min|h)')));
         assert.notEqual(await evaluate(twin, `document.querySelector('#tiles .tile .value').textContent`), latest, 'The strip says its value at the time pointed at (the start of the span, cooler than now).');
         assert.match(await evaluate(twin, `document.querySelector('#inputRows .inputRow .latest').textContent`), /W$/);
         await evaluate(twin, `document.querySelector('#trendColumn').dispatchEvent(new PointerEvent('pointerleave'))`);
@@ -9195,13 +9197,13 @@ export async function runInteractionTests(driver) {
 
         // Time scrubbed back to the first move, and following again.
         await evaluate(twin, `(() => { const scrub = document.querySelector('#timeScrub'); scrub.value = '0'; scrub.dispatchEvent(new Event('input')); })()`);
-        assert.match(await evaluate(twin, `document.querySelector('#timeLabel').textContent`), /^at 1 h of data · \d+ moves? ago$/);
-        assert.deepEqual(await evaluate(twin, `[document.querySelector('#timeBarMode b').textContent, /^\\d+ moves? ago$/.test(document.querySelector('#timeBarSaid').textContent)]`), ['Looking back', true], 'The time bar says it looks back.');
+        assert.match(await evaluate(twin, `document.querySelector('#timeLabel').textContent`), trAnyCount('twin.room.movesAgo', { time: tr('twin.common.dataTime', { time: '1 h' }) }, 'moves'));
+        assert.deepEqual(await evaluate(twin, `[document.querySelector('#timeBarMode b').textContent, ${trAnyCountIn('twin.room.movesAgoShort', {}, 'moves')}.test(document.querySelector('#timeBarSaid').textContent)]`), [tr('twin.room.lookingBack'), true], 'The time bar says it looks back.');
         assert.equal(await evaluate(twin, `document.querySelector('#tiles').classList.contains('past')`), true);
         // Back to now: End on the bar's end handle.
         await evaluate(twin, `document.querySelector('#timeBarEnd').dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }))`);
-        assert.match(await evaluate(twin, `document.querySelector('#timeLabel').textContent`), /^Following now/);
-        assert.equal(await evaluate(twin, `document.querySelector('#timeBarMode b').textContent`), 'Live');
+        assert.match(await evaluate(twin, `document.querySelector('#timeLabel').textContent`), trPattern('twin.room.followingNowAt', { time: ANY }));
+        assert.equal(await evaluate(twin, `document.querySelector('#timeBarMode b').textContent`), tr('twin.room.live'));
 
         // The estimator, tracking the heat loss: started again with the engineer's settings, and the heat loss found rising.
         await evaluate(twin, `(() => { const choice = document.querySelector('#correctionRows select'); choice.value = 'estimate'; choice.dispatchEvent(new Event('change')); })()`);
@@ -9210,10 +9212,10 @@ export async function runInteractionTests(driver) {
         // Started again as fast as it can go: what the estimator finds is checked, not the minute the log takes at 300×.
         await evaluate(twin, `window.__debugTwinWindow.setSpeed('Infinity')`);
         await evaluate(twin, `document.querySelector('#restartTwin').click()`);
-        await waitFor(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => /started again with the engineer's settings/.test(item.textContent) && /estimating Water tank · Water temperature/.test(item.textContent))`, 'The twin was not started again.', 30000);
+        await waitFor(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => item.textContent.includes(${trIn('twin.setup.event.restarted')}) && item.textContent.includes(${trIn('twin.setup.event.restartedEstimating', { names: 'Water tank · Water temperature' }).replace(/^"[;,]?\s*/, '"')}))`, 'The twin was not started again.', 30000);
         await waitFor(twin, `/The whole log has been played/.test(document.querySelector('#healthTwin').textContent)`, 'The tracking twin did not play the recording.', 240000);
         const tracked = await evaluate(twin, `[...document.querySelectorAll('#inferredRows .inferredRow')].map((row) => row.innerText.replace(/\\s+/g, ' ')).find((text) => /Heat loss coefficient/.test(text))`);
-        assert.match(tracked ?? '', /a parameter, tracked .*±.* rising/, `The heat loss is tracked, rising: ${tracked}`);
+        assert.match(tracked ?? '', new RegExp(`${escapeForPattern(tr('twin.room.parameterTracked'))} .*±.* ${escapeForPattern(tr('twin.common.trend.rising'))}`), `The heat loss is tracked, rising: ${tracked}`);
         assert.ok((await events()).length > 10, 'The events from before the restart stay.');
         await waitFor(opened, `(window.__debugTwin.setup().record?.events.length ?? 0) > 10 && window.__debugTwin.setup().live.corrections.tankTemperature.estimate === true`, 'The record and the settings were not kept with the project.');
         await twin.close();
@@ -9233,7 +9235,7 @@ export async function runInteractionTests(driver) {
         await waitFor(opened, `document.querySelectorAll('.node-label-container').length === 3`, 'The rig model did not load.');
         const beforeTwin = driver.allHandles();
         await evaluate(opened, `document.querySelector('#liveTwinButton').click()`);
-        const twin = await driver.waitForNewHandle(beforeTwin, { titleIncludes: 'Live twin' }, 15000);
+        const twin = await driver.waitForNewHandle(beforeTwin, { titleIncludes: tr('twin.titleBar.liveTwin') }, 15000);
         await waitFor(twin, `/Water temperature/.test(document.querySelector('#modelSummary').textContent)`, 'The twin window did not show the model.');
         await evaluate(twin, `window.__debugSteering.steering.save({ bindings: [] })`);
         const recording = await readFile(join(process.cwd(), 'examples', 'dataSources', 'simulatedTankRigDrifting.csv'), 'utf8');
@@ -9254,7 +9256,7 @@ export async function runInteractionTests(driver) {
         await evaluate(twin, `document.querySelector('#sandboxInputs [data-bind]').click()`);
         await fader(0);
         await fader(20);
-        await waitFor(twin, `document.querySelector('#sandboxInputs .inputBindingChip')?.textContent === '🎛 Control 7'`, 'The fader was not bound.');
+        await waitFor(twin, `document.querySelector('#sandboxInputs .inputBindingChip')?.textContent === ${JSON.stringify(`🎛 ${tr('controls.midi.control', { number: 7 })}`)}`, 'The fader was not bound.');
         await waitFor(twin, `!document.querySelector('#sandboxFollowControls').hidden`, 'Follow the controls was not offered once the fader was bound.');
         const [kept] = (await evaluate(twin, `window.__debugSteering.steering.document`)).bindings;
         assert.deepEqual([kept.device.kind, kept.control, kept.parameter.symbol], ['midi', { type: 'cc', channel: 1, number: 7 }, 'heaterPower']);
@@ -9277,13 +9279,13 @@ export async function runInteractionTests(driver) {
         }
         assert.equal(await evaluate(twin, `document.querySelector('#sandboxInputs input[data-signal="heaterPower"]').value`), '2000', 'The field does not follow the fader.');
         await waitFor(twin, `/^Following the controls: .* changes? tried/.test(document.querySelector('#sandboxStatus').textContent)`, 'The sandbox did not run ahead following the fader.', 30000);
-        await waitFor(twin, `document.querySelector('#tiles .tile .plot').data.some((trace) => trace.name === 'Tried')`, 'The sandbox\'s course was not drawn.', 15000);
+        await waitFor(twin, `document.querySelector('#tiles .tile .plot').data.some((trace) => trace.name === ${trIn('twin.room.legendTried')})`, 'The sandbox\'s course was not drawn.', 15000);
 
         // Paused, then back to live: what was tried, as the fader set it, is kept as a draft scenario.
         await evaluate(twin, `document.querySelector('#sandboxFollow').click()`);
         await waitFor(twin, `document.querySelector('#sandboxFollow').getAttribute('aria-pressed') === 'false' && !document.querySelector('#sandboxRun').disabled`, 'Pause did not hold the sandbox.');
         await evaluate(twin, `document.querySelector('#sandboxBack').click()`);
-        await waitFor(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => /kept as a draft scenario/.test(item.textContent))`, 'What was tried was not kept.', 15000);
+        await waitFor(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => ${trPatternIn('twin.room.event.scenarioKept', { name: ANY }, { within: true })}.test(item.textContent))`, 'What was tried was not kept.', 15000);
         const scenarios = await evaluate(opened, `window.__debugParameterTuning.scenarios()`);
         const tried = scenarios.at(-1)?.tried ?? [];
         assert.ok(tried.length >= 2 && tried.every((step) => step.signal === 'heaterPower'), `What was tried: ${JSON.stringify(tried)}.`);
@@ -9337,12 +9339,12 @@ export async function runInteractionTests(driver) {
             await waitFor(twin, `/^Heard 2 topics/.test(document.querySelector('#sourceStatus').textContent)`, 'Listening did not find the two topics.', 15000);
             // The topics' words are matched to the rig's model: the heater's power to the shared parameter, the tank's temperature to its state.
             await evaluate(twin, `document.querySelector('#useAllSuggestions:not([hidden])')?.click()`);
-            await waitFor(twin, `document.querySelector('#mappingCount').textContent === '2 of 2 signals mapped: 1 measured, 1 input.'`, 'The topics were not matched to the model.');
+            await waitFor(twin, `document.querySelector('#mappingCount').textContent === ${trIn('twin.setup.mapping.count', { mapped: 2, total: 2, measured: 1, inputs: 1 })}`, 'The topics were not matched to the model.');
             assert.match(await evaluate(twin, `document.querySelector('#mappingRows .mappingRow[data-signal="lab/rig/tank/temperature"] select[data-field="target"]').selectedOptions[0].textContent`), /Water temperature/);
             await evaluate(twin, `document.querySelector('#openRoom').click()`);
             await waitFor(twin, `(window.__debugTwinWindow.summary()?.moves ?? 0) >= 3`, 'The live twin made no moves from the broker.', 30000);
             // A broker says nothing of how often its readings come: with no timing kept, the twin chose it from the first few readings.
-            assert.ok((await twinEvents(twin)).some((text) => /timing follows the readings.*The readings come every/.test(text)), 'The twin did not say the timing it chose from the readings.');
+            assert.ok((await twinEvents(twin)).some((text) => new RegExp(`${escapeForPattern(tr('twin.room.event.timingFollows'))}.*${trPattern('twin.room.event.timingDetail', { spacing: ANY, timing: ANY, horizon: ANY, step: ANY, span: ANY }, { within: true }).source}`).test(text)), 'The twin did not say the timing it chose from the readings.');
             await evaluate(twin, `document.querySelector('#roomStop').click()`);
             await waitFor(twin, `Boolean(window.__debugTwinWindow.summary()?.recordedTo)`, 'Stopping did not say where the readings were recorded.', 15000);
             const recordedTo = (await evaluate(twin, `window.__debugTwinWindow.summary()`)).recordedTo;
@@ -9351,8 +9353,8 @@ export async function runInteractionTests(driver) {
             assert.equal(recorded.header.signals.length, 2);
             assert.ok(recorded.observations.length >= 61, `The recording holds at least the hour of readings the first move needed: ${recorded.observations.length}.`);
             // The recording opens again in one click, as the twin's log, from MQTT's broker.
-            await evaluate(twin, `[...document.querySelectorAll('#eventsList button')].find((button) => button.textContent === 'Replay this recording').click()`);
-            await waitFor(twin, `!document.querySelector('#setup').hidden && /signals in .*\\.csv, \\d+ readings, from MQTT /.test(document.querySelector('#sourceStatus').textContent)`, 'The recording did not open as the twin\'s log.', 15000);
+            await evaluate(twin, `[...document.querySelectorAll('#eventsList button')].find((button) => button.textContent === ${trIn('twin.room.event.replay')}).click()`);
+            await waitFor(twin, `!document.querySelector('#setup').hidden && new RegExp(${JSON.stringify(trPattern('twin.setup.source.logFrom', { signals: ANY, fileName: ANY, readings: ANY, source: 'SOURCE' }).source.replace('SOURCE', 'MQTT [\\s\\S]*'))}).test(document.querySelector('#sourceStatus').textContent)`, 'The recording did not open as the twin\'s log.', 15000);
             await waitFor(twin, `!document.querySelector('#openRoom').disabled`, 'The recording\'s signals were not matched again.');
             await twin.close();
             await evaluate(opened, `window.confirm = () => true; undefined`);
@@ -9401,13 +9403,13 @@ export async function runInteractionTests(driver) {
             await evaluate(opened, `document.querySelector('#settingsButton').click()`);
             await waitFor(opened, `document.querySelector('#settingsDialog').open`, 'Settings did not open.');
             await evaluate(opened, `document.querySelector('[data-settings-target="pushService"]').click()`);
-            await waitFor(opened, `!document.querySelector('[data-settings-page="pushService"]').hidden && /^Not listening/.test(document.querySelector('#pushServiceState').textContent)`, 'Settings › Push service did not open.');
-            assert.match(await evaluate(opened, `document.querySelector('#pushServiceState').textContent`), /^Not listening/);
+            await waitFor(opened, `!document.querySelector('[data-settings-page="pushService"]').hidden && document.querySelector('#pushServiceState').textContent.startsWith(${trIn('settings.push.notListening')})`, 'Settings › Push service did not open.');
+            assert.ok((await evaluate(opened, `document.querySelector('#pushServiceState').textContent`)).startsWith(tr('settings.push.notListening')));
             assert.match(await evaluate(opened, `document.querySelector('#pushExamples details[open] code').textContent`), /urllib\.request/, 'The first example is plain Python sending JSON.');
             await set('#pushServicePort', String(port));
             assert.equal(await evaluate(opened, `document.querySelector('#pushServiceGrpcPort').textContent`), `gRPC on ${port + 1}`);
             await evaluate(opened, `document.querySelector('#pushServiceToggle').click()`);
-            await waitFor(opened, `document.querySelector('#pushServiceState').textContent.startsWith('Listening on 127.0.0.1:${port} ')`, 'The push service did not start.', 15000);
+            await waitFor(opened, `document.querySelector('#pushServiceState').textContent.startsWith(${JSON.stringify(tr('settings.push.listeningHere', { host: '127.0.0.1', port: String(port), grpcPort: 'GRPC' }).split('GRPC')[0])})`, 'The push service did not start.', 15000);
             await waitFor(opened, `!document.querySelector('#pushServiceChip').hidden`, 'The chip did not say the service is listening.');
             assert.equal(await evaluate(opened, `document.querySelector('#pushServiceChipText').textContent`), `Listening on 127.0.0.1:${port}, 0 clients`);
 
@@ -9446,7 +9448,7 @@ export async function runInteractionTests(driver) {
             await evaluate(twin, `document.querySelector('[data-source="push"]').click()`);
             await waitFor(twin, `/^The push service is listening/.test(document.querySelector('#pushState').textContent)`, 'The twin window did not say the service is listening.');
             await evaluate(twin, `document.querySelector('#pushRefresh').click()`);
-            await waitFor(twin, `document.querySelector('#mappingCount').textContent === '2 of 2 signals mapped: 1 measured, 1 input.'`, 'The signals the key may send were not matched.');
+            await waitFor(twin, `document.querySelector('#mappingCount').textContent === ${trIn('twin.setup.mapping.count', { mapped: 2, total: 2, measured: 1, inputs: 1 })}`, 'The signals the key may send were not matched.');
             await evaluate(twin, `document.querySelector('#openRoom').click()`);
             await waitFor(twin, `(window.__debugTwinWindow.summary()?.moves ?? 0) >= 3`, 'The live twin made no moves from the pushed readings.', 30000);
             assert.equal(refused, null, `A reading was refused: ${refused?.reason}`);
@@ -9463,16 +9465,16 @@ export async function runInteractionTests(driver) {
             await evaluate(opened, `document.querySelector('#pushServiceChip').click()`);
             await waitFor(opened, `document.querySelector('#settingsDialog').open && !document.querySelector('[data-settings-page="pushService"]').hidden`, 'The chip did not open Settings › Push service.');
             await evaluate(opened, `document.querySelector('#pushServiceToggle').click()`);
-            await waitFor(opened, `document.querySelector('#pushServiceState').textContent.startsWith('Not listening')`, 'The push service did not stop.', 15000);
-            assert.match(await evaluate(opened, `window.__confirmed[0] ?? ''`), /^1 live twin is following/);
+            await waitFor(opened, `document.querySelector('#pushServiceState').textContent.startsWith(${trIn('settings.push.notListening')})`, 'The push service did not stop.', 15000);
+            assert.equal(await evaluate(opened, `window.__confirmed[0] ?? ''`), tr('settings.push.stopFollowers', { count: 1 }));
             await evaluate(opened, `document.querySelector('#settingsClose').click()`);
             await waitFor(twin, `Boolean(window.__debugTwinWindow.summary()?.recordedTo)`, 'The twin did not say where the readings are.', 15000);
-            assert.ok((await twinEvents(twin)).some((text) => /^bad: .*The twin stopped .*The push service stopped: Konjugate stopped listening/.test(text)), 'The twin says why it stopped.');
+            assert.ok((await twinEvents(twin)).some((text) => text.startsWith('bad: ') && text.includes(tr('twin.room.event.twinStopped')) && text.includes(tr('liveTwin.push.stopped', { reason: tr('liveTwin.push.stoppedListening') }))), 'The twin says why it stopped.');
             assert.equal(await evaluate(opened, `document.querySelector('#pushServiceChip').hidden`), true, 'Stopped on purpose, the chip goes.');
             const recordedTo = (await evaluate(twin, `window.__debugTwinWindow.summary()`)).recordedTo;
             assert.ok(recordedTo.startsWith(join(directory, 'recordings', 'pushed ')), `The recording is beside the project: ${recordedTo}.`);
             const recorded = readDataLog(await readFile(recordedTo, 'utf8'));
-            assert.equal(recorded.header.source, 'Konjugate push service');
+            assert.equal(recorded.header.source, tr('liveTwin.source.pushService'));
             assert.deepEqual(recorded.header.signals.map((entry) => entry.name), ['heaterPower', 'tankTemperature']);
             assert.ok(recorded.observations.length >= 61, `The recording holds at least the hour the first move needed: ${recorded.observations.length}.`);
             await twin.close();
@@ -9496,7 +9498,7 @@ export async function runInteractionTests(driver) {
         await set('#pushServicePort', String(port));
         await evaluate(window, `(() => { const box = document.querySelector('#pushServiceNetwork'); box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         await waitFor(window, `!document.querySelector('#pushCertificate').hidden`, 'Choosing the network did not show the certificate.', 15000);
-        assert.match(await evaluate(window, `document.querySelector('#pushCertificateText').textContent`), /^Konjugate's own certificate, for .*SHA-256 fingerprint: ([0-9A-F]{2}:){31}[0-9A-F]{2}$/);
+        assert.match(await evaluate(window, `document.querySelector('#pushCertificateText').textContent`), new RegExp(trPattern('settings.push.konjugateCertificateFor', { names: ANY, until: ANY, fingerprint: 'FINGERPRINT' }).source.replace('FINGERPRINT', '([0-9A-F]{2}:){31}[0-9A-F]{2}')));
         assert.equal(await evaluate(window, `document.querySelector('#pushServiceGrpcPort').textContent`), `HTTPS here, gRPC over TLS on ${port + 1}`);
         assert.match(await evaluate(window, `document.querySelector('#pushExamples details[data-example="rig"] code').textContent`), new RegExp(`pushTankRig\\.py https://[^ ]+:${port} \\\\\\n    --key YOUR_KEY \\\\\\n    --certificate konjugate-push\\.pem \\\\\\n    --speed 600`), 'The demonstration is given filled in, encrypted.');
 
@@ -9507,8 +9509,8 @@ export async function runInteractionTests(driver) {
         const key = await evaluate(window, `document.querySelector('#pushKeyMadeValue').textContent`);
         await evaluate(window, `(() => { window.__confirmed = []; window.confirm = (message) => { window.__confirmed.push(message); return true; }; })()`);
         await evaluate(window, `document.querySelector('#pushServiceToggle').click()`);
-        await waitFor(window, `document.querySelector('#pushServiceState').textContent.startsWith('Listening on the network, encrypted')`, 'The push service did not start on the network.', 15000);
-        assert.match(await evaluate(window, `window.__confirmed[0] ?? ''`), /^Listen on the network\? Any computer that can reach this one/);
+        await waitFor(window, `${trPatternIn('settings.push.listeningNetwork', { port: ANY, grpcPort: ANY }, { within: true })}.test(document.querySelector('#pushServiceState').textContent)`, 'The push service did not start on the network.', 15000);
+        assert.equal(await evaluate(window, `window.__confirmed[0] ?? ''`), tr('settings.push.confirmNetwork'));
         assert.match(await evaluate(window, `document.querySelector('#pushServiceChipText').textContent`), new RegExp(`^Listening on the network at [^ ]+:${port}, 0 clients$`));
 
         // A script on the network trusting the certificate the app reports, sending to this computer's address.
@@ -9525,10 +9527,10 @@ export async function runInteractionTests(driver) {
             request.end(JSON.stringify({ readings: [{ signal: 'level', value: 1.25 }] }));
         });
         assert.equal(answer.status, 202, `A script at ${address} trusting the certificate was taken.`);
-        await waitFor(window, `document.querySelector('#pushServiceState').textContent.includes('1 client')`, 'The panel did not count the script.', 5000);
+        await waitFor(window, `document.querySelector('#pushServiceState').textContent.includes(${trIn('settings.push.clients', { count: 1 })})`, 'The panel did not count the script.', 5000);
 
         await evaluate(window, `document.querySelector('#pushServiceToggle').click()`);
-        await waitFor(window, `document.querySelector('#pushServiceState').textContent.startsWith('Not listening')`, 'The push service did not stop.', 15000);
+        await waitFor(window, `document.querySelector('#pushServiceState').textContent.startsWith(${trIn('settings.push.notListening')})`, 'The push service did not stop.', 15000);
         assert.equal(await evaluate(window, `document.querySelector('#pushServiceNetwork').disabled`), false, 'Stopped, the choice can be changed again.');
         await evaluate(window, `(() => { const box = document.querySelector('#pushServiceNetwork'); box.checked = false; box.dispatchEvent(new Event('change', { bubbles: true })); window.confirm = () => true; })()`);
         await evaluate(window, `document.querySelector('#settingsClose').click()`);
@@ -10552,7 +10554,7 @@ export async function runInteractionTests(driver) {
         // The setpoint: a schedule, through the schedule dialog, stepping from 20 to 21 at 1 s.
         await evaluate(window, `(() => { const select = document.querySelector('#portsList [data-port-key="1"] [data-port-signal]'); select.value = 'schedule'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         await waitFor(window, `document.querySelector('#scheduleDialog').open`, 'The schedule dialog did not open for the port.');
-        assert.equal(await evaluate(window, `document.querySelector('#scheduleDialogKicker').textContent`), 'In port');
+        assert.equal(await evaluate(window, `document.querySelector('#scheduleDialogKicker').textContent`), tr('dialogs.schedule.portKicker'));
         assert.equal(await evaluate(window, `document.querySelector('#scheduleSamples').value`), '0, 20', 'A new schedule starts at the port\'s start.');
         await evaluate(window, `(() => {
             const interpolation = document.querySelector('#scheduleInterpolation'); interpolation.value = 'hold'; interpolation.dispatchEvent(new Event('change', { bubbles: true }));
@@ -10569,22 +10571,22 @@ export async function runInteractionTests(driver) {
         for (const typed of ['', '1e400']) {
             await typeInto(`document.querySelector('#portsList [data-port-key="2"] [data-port-signal-value]')`, typed);
             await waitFor(window, `document.querySelector('#portsList [data-port-key="2"] [data-port-signal-value]').value === '17'`, `After "${typed}", the field does not show the constant still used.`);
-            assert.match(await evaluate(window, `document.querySelector('#statusText').textContent`), /still set to 17 degC when run here: give the constant a number/);
+            assert.match(await evaluate(window, `document.querySelector('#statusText').textContent`), trPattern('ports.signal.stillSetTo', { port: ANY, value: '17 degC' }, { within: true }));
             assert.equal(await evaluate(window, `window.__debugProject.serialize().component.ports[1].signal.value`), 17);
         }
         const saved = await savedProject();
         assert.deepEqual(saved.component.ports[0].signal, { kind: 'schedule', interpolation: 'hold', samples: [[0, 20], [1, 21]] });
         assert.deepEqual(saved.requires, ['rootPortSignals'], 'The file says it needs a Konjugate that applies port signals.');
-        await waitFor(window, `/run here, follows its schedule/.test(${rootPortTerminal(1)}?.textContent ?? '') && /run here, set to 17 degC/.test(${rootPortTerminal(2)}?.textContent ?? '')`, 'The terminals do not say what their signals do.');
+        await waitFor(window, `new RegExp(${JSON.stringify(trPattern('ports.status.runHere', { signal: 'SIGNAL' }, { within: true }).source.replace('SIGNAL', `(?:${trAnyCount('ports.signal.followsSchedule', {}, 'count', { within: true }).source})`))}).test(${rootPortTerminal(1)}?.textContent ?? '') && ${trPatternIn('ports.status.runHere', { signal: tr('ports.signal.setTo', { value: '17 degC' }) }, { within: true })}.test(${rootPortTerminal(2)}?.textContent ?? '')`, 'The terminals do not say what their signals do.');
         // Run on its own: the setpoint has stepped to 21 and the measurement holds 17; the command has risen.
         await evaluate(window, `document.querySelector('#closePortsPanel').click()`);
         await openRunDialog(window);
         await evaluate(window, `(() => { const box = document.querySelector('#runOnlineMode'); if (box.checked) { box.checked = false; box.dispatchEvent(new Event('change', { bubbles: true })); } const field = document.querySelector('#runTargetTime'); field.value = '2'; field.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#startRun').click(); })()`);
         await waitFor(window, `!window.__debugTour.blockers().simulationRunning && window.__debugTour.blockers().hasResult`, `The step test did not run. ${await evaluate(window, `document.querySelector('#runLaunchError').textContent`)}`, 60000);
         await waitFor(window, `!document.querySelector('#portsPanel').hidden && Boolean(document.querySelector('#portsList [data-port-value="1"]'))`, 'The result did not open the Ports list.');
-        assert.equal(await evaluate(window, `document.querySelector('#portsList [data-port-value="1"]').textContent`), 'now 21 degC', 'The setpoint followed its step.');
-        assert.equal(await evaluate(window, `document.querySelector('#portsList [data-port-value="2"]').textContent`), 'now 17 degC', 'The measurement held its constant.');
-        assert.match(await evaluate(window, `document.querySelector('#portsList [data-port-value="3"]').textContent`), /^now [1-9]/, 'The command rose.');
+        assert.equal(await evaluate(window, `document.querySelector('#portsList [data-port-value="1"]').textContent`), tr('ports.panel.now', { value: '21 degC' }), 'The setpoint followed its step.');
+        assert.equal(await evaluate(window, `document.querySelector('#portsList [data-port-value="2"]').textContent`), tr('ports.panel.now', { value: '17 degC' }), 'The measurement held its constant.');
+        assert.match(await evaluate(window, `document.querySelector('#portsList [data-port-value="3"]').textContent`), new RegExp(trPattern('ports.panel.now', { value: 'VALUE' }).source.replace('VALUE', '[1-9][\\s\\S]*')), 'The command rose.');
         await putAwayLeftovers();
         await evaluate(window, `document.querySelector('#closePortsPanel')?.click()`);
     });

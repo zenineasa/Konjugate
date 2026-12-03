@@ -40,6 +40,17 @@ const patternSource = (key, values, within, parts = {}) => {
 };
 export const trPattern = (key, values = {}, { within = false, parts = {} } = {}) => new RegExp(patternSource(key, values, within, parts));
 export const trPatternIn = (key, values = {}, { within = false, parts = {} } = {}) => `new RegExp(${JSON.stringify(patternSource(key, values, within, parts))})`;
+// A message whose count (the value `name`) is not known to the check: a RegExp for each plural form it may take, the count any number.
+// The other words given stand aside while the count is found, so a number in them is not taken for it.
+const anyCountSource = (key, values, name, options) => [1, 2, 5].map((count) => {
+    const standIns = Object.entries(values).filter(([, value]) => typeof value === 'string' && value !== ANY);
+    const marked = { ...values, ...Object.fromEntries(standIns.map(([field], index) => [field, `\uE001${index}\uE001`])), [name]: count };
+    let source = patternSource(key, marked, options.within ?? false, options.parts ?? {}).replace(escapeForPattern(formatNumber(count)), '\\d+');
+    standIns.forEach(([, value], index) => { source = source.replace(`\uE001${index}\uE001`, escapeForPattern(value)); });
+    return `(?:${source})`;
+}).join('|');
+export const trAnyCount = (key, values, name, options = {}) => new RegExp(anyCountSource(key, values, name, options));
+export const trAnyCountIn = (key, values, name, options = {}) => `new RegExp(${JSON.stringify(anyCountSource(key, values, name, options))})`;
 
 // The word a pasted copy's name adds to the copied one's (canvas.paste.copyName with no name): "copy", "Kopie", ... so a
 // check can tell the original from its copy in any language.

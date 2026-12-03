@@ -6,7 +6,7 @@
 // the twin has made. "Try something" opens a sandbox from now, which never changes the twin, and keeps what was tried as a draft
 // scenario. A change to the model in the project window is offered to the engineer to apply.
 
-import { $, $$, ago, clock, cleanError, dataClock, dataTime, element, formatSpan, plotLayout, plural, rateUnit, readable, shown, spanText, sparkline, stepOf, timingText, trendFloor, trendOf, valueAt } from './common.mjs';
+import { $, $$, ago, cleanError, clock, dataClock, dataTime, element, formatSpan, labelInSentence, plotLayout, plural, rateUnit, readable, shown, spanText, sparkline, stepOf, timingText, trendFloor, trendOf, valueAt } from './common.mjs';
 import { engineerCycle, engineerOpened, engineerTabChanged, engineerWaits, showEngineer, showTiming, engineerOn } from './engineer.mjs';
 import { liveRange } from '../inputBindings.mjs';
 import { forecastLabels } from '../inputForecast.mjs';
@@ -948,7 +948,7 @@ function drawInputs(cycle, time = visibleTime(cycle)) {
         const projection = cycle.projections?.[input.signal] ?? null;
         const assumed = projection && readings.length ? projectedInput(projection, cycle, readings.at(-1)[1], shownAs) : [];
         const kind = $('.inputKind', input.element);
-        kind.textContent = projection && projection.choice !== 'hold' ? t('twin.room.inputAhead', { assumed: forecastLabels[projection.using].toLowerCase(), automatic: String(projection.choice === 'automatic') }) : t('twin.room.inputKind');
+        kind.textContent = projection && projection.choice !== 'hold' ? t('twin.room.inputAhead', { assumed: labelInSentence(forecastLabels[projection.using]), automatic: String(projection.choice === 'automatic') }) : t('twin.room.inputKind');
         // Followed past its limits (a controller asking for more than the input can give, or a state that is no controller's output):
         // said on the strip, not only in its tooltip.
         if (projection?.held) kind.textContent += t('twin.room.heldAtLimits', { share: Math.max(1, Math.round(100 * projection.held.share)) / 100 });

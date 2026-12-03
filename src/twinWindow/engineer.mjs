@@ -6,7 +6,7 @@
 // measured signal, the parameters the estimator tracks, and the twin's timing take effect when it starts again.
 
 import { enhanceSelect } from './picker.mjs';
-import { $, $$, cleanError, dataClock, element, formatSpan, rateUnit, shown, spanText } from './common.mjs';
+import { $, $$, cleanError, dataClock, element, formatSpan, labelInSentence, rateUnit, shown, spanText } from './common.mjs';
 import { withOutlineValues } from '../twinOutline.mjs';
 import { addEvent, currentTwin, notYet, onTabShown, whyNotYet } from './room.mjs';
 import { followableStatesIn, forecastChoices, forecastLabels, parsePlan, planText, scoreSentence } from '../inputForecast.mjs';
@@ -299,7 +299,7 @@ function showInputScores(twin, cycle) {
         const scored = cycle?.inputScores?.[score.dataset.input];
         const projection = cycle?.projections?.[score.dataset.input];
         const parts = [];
-        if (projection && projection.choice !== 'hold') parts.push(projection.reason ? t('twin.engineer.forecast.nowBecause', { assumed: forecastLabels[projection.using].toLowerCase(), reason: projection.reason }) : t('twin.engineer.forecast.now', { assumed: forecastLabels[projection.using].toLowerCase() }));
+        if (projection && projection.choice !== 'hold') parts.push(projection.reason ? t('twin.engineer.forecast.nowBecause', { assumed: labelInSentence(forecastLabels[projection.using]), reason: projection.reason }) : t('twin.engineer.forecast.now', { assumed: labelInSentence(forecastLabels[projection.using]) }));
         if (scored?.projections) parts.push(scoreSentence(scored, (value) => `${shown(Number(value.toPrecision(3)))}${unit}`));
         else parts.push(t('twin.engineer.forecast.notScored'));
         score.textContent = parts.join(' ');

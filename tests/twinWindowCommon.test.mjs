@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ago, dataClock, dataTime, reasonInSentence, stepOf, trendOf } from '../src/twinWindow/common.mjs';
+import { ago, dataClock, dataTime, labelInSentence, reasonInSentence, stepOf, trendOf } from '../src/twinWindow/common.mjs';
 
 // A point a minute, for `hours` hours, valued by `at(time)`.
 const series = (hours, at) => Array.from({ length: hours * 60 + 1 }, (_, minute) => [minute * 60, at(minute * 60)]);
@@ -74,4 +74,13 @@ test('a reason put inside a sentence loses its closing stop everywhere, and its 
     // A German noun keeps its capital; other languages keep the reason as written.
     assert.equal(reasonInSentence('Verbindung zum Server fehlt.', 'de'), 'Verbindung zum Server fehlt');
     assert.equal(reasonInSentence('No hay ningún modelo abierto.', 'es'), 'No hay ningún modelo abierto');
+});
+
+test('a choice\'s label put inside a sentence is made small only in English', () => {
+    assert.equal(labelInSentence('Hold the average', 'en'), 'hold the average');
+    assert.equal(labelInSentence('From the model', 'en'), 'from the model');
+    // A German noun keeps its capital; other languages keep the label as written.
+    assert.equal(labelInSentence('Mittelwert halten', 'de'), 'Mittelwert halten');
+    assert.equal(labelInSentence('Aus dem Modell', 'de'), 'Aus dem Modell');
+    assert.equal(labelInSentence('Mantener el promedio', 'es'), 'Mantener el promedio');
 });

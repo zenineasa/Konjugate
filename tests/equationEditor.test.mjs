@@ -167,10 +167,10 @@ test('an objective is checked as one: summaries are allowed, and the engine text
     const { editor, diagnostics } = makeObjective();
     assert.equal(editor.diagnose([], '\\max\\left(\\mathrm{tank}\\right)+k').valid, true);
     assert.equal(editor.text, 'max(tank) + k', 'a sum keeps the order it is written in');
-    assert.equal(diagnostics.textContent, 'Valid objective: the highest tank reached in the run, plus k', 'it says what it computes');
+    assert.equal(diagnostics.textContent, 'Valid objective: the highest value of tank reached in the run, plus k', 'it says what it computes');
     editor.setNames(['tank', 'k'], new Map([['tank', 'Water tank · Temperature']]));
     editor.diagnose([], '\\max\\left(\\mathrm{tank}\\right)');
-    assert.equal(diagnostics.textContent, 'Valid objective: the highest Water tank · Temperature reached in the run', 'names are called as their chips are');
+    assert.equal(diagnostics.textContent, 'Valid objective: the highest value of Water tank · Temperature reached in the run', 'names are called as their chips are');
     assert.equal(editor.diagnose([], 'k+').valid, false);
     assert.equal(editor.text, null, 'nothing to run while it does not read');
     assert.ok(!diagnostics.classList.contains('valid'));
@@ -180,7 +180,7 @@ test('a limit is the same editor with its own wording', () => {
     const { editor, diagnostics } = makeObjective({}, LimitEditor);
     assert.ok(editor instanceof ObjectiveEditor);
     editor.diagnose([], '\\max\\left(\\mathrm{tank}\\right)');
-    assert.equal(diagnostics.textContent, 'Valid limit: the highest tank reached in the run');
+    assert.equal(diagnostics.textContent, 'Valid limit: the highest value of tank reached in the run');
 });
 
 test('the engine is asked once the formula reads, and its answer replaces the line, unless it is stale', async () => {

@@ -14,6 +14,9 @@ export const reasonInSentence = (text, language = currentLanguage()) => {
     const reason = text.trim().replace(/[.:…]+$/, '');
     return language.split('-')[0] === 'en' ? reason.replace(/^[A-Z](?=[a-z])/, (first) => first.toLowerCase()) : reason;
 };
+// A choice's label put inside a sentence ("input · ahead: hold the average"): in English its first letter made small; other languages
+// keep it as written, so a German noun keeps its capital ("Mittelwert halten").
+export const labelInSentence = (label, language = currentLanguage()) => (language.split('-')[0] === 'en' ? label.replace(/^[A-Z](?=[a-z])/, (first) => first.toLowerCase()) : label);
 export const cleanError = (error) => localizedMessage(error).replace(/^(ReplayError|ENGINE_FAILURE): /, '');
 // A value read across a room: four figures.
 export const readable = (value) => (Number.isFinite(value) ? Number(value.toPrecision(4)).toString() : '—');

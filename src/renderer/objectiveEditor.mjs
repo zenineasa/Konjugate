@@ -35,7 +35,7 @@ export class ObjectiveEditor extends EquationEditor {
         this.onVerdict?.(this);
     }
 
-    // What the formula computes, in words, after what it is: "Valid objective: the highest Water tank · Temperature reached in the run".
+    // What the formula computes, in words, after what it is: "Valid objective: the highest value of Water tank · Temperature reached in the run".
     get validMessage() {
         return this.#sentence ? `${this.kindLabel}: ${this.#sentence}` : this.kindLabel;
     }

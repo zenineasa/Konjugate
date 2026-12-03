@@ -19,6 +19,7 @@ import { unzipSync, zipSync } from 'fflate';
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { decodeProjectFile, encodeProjectFile } from '../src/projectFile.mjs';
+import { labelInSentence } from '../src/twinWindow/common.mjs';
 import { describeDialog } from './drivers/nativeDialogAnswers.mjs';
 import { createServer } from 'node:net';
 import { request as httpsRequest } from 'node:https';
@@ -7014,7 +7015,7 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `!document.querySelector('#parameterTuningEditAsObjective').hidden`, 'Matching measured data was not offered as an objective.', 5000);
         await evaluate(window, `document.querySelector('#parameterTuningEditAsObjective').click()`);
         await waitFor(window, `document.querySelector('#parameterTuningGoalObjective').getAttribute('aria-pressed') === 'true' && document.querySelector('#parameterTuningObjectiveDiagnostics').dataset.verdict === 'valid'`, 'The fit was not written as an objective.', 10000);
-        assert.match(await evaluate(window, `document.querySelector('#parameterTuningObjectiveDiagnostics').textContent`), new RegExp(`^${escapeForPattern(tr('tuning.validObjective'))}: ${trPattern('objective.words.average', { a: tr('objective.words.squaredDifference', { a: `${ANY}${targetState.name}`, b: `${ANY}${targetState.symbol}` }) }, { within: true }).source}$`));
+        assert.match(await evaluate(window, `document.querySelector('#parameterTuningObjectiveDiagnostics').textContent`), new RegExp(`^${escapeForPattern(tr('tuning.validObjective'))}: ${trPattern('objective.words.average', { a: tr('objective.words.squaredDifference', { a: `${ANY}${targetState.name}`, b: `${ANY}${targetState.symbol}`, form: 'of' }), form: 'other' }, { within: true }).source}$`));
         assert.equal(await evaluate(window, `document.querySelector('#parameterTuningDirection').value`), 'minimise');
         await evaluate(window, `document.querySelector('#cancelParameterTuning').click()`);
         await evaluate(window, `document.querySelector('#parameterTuningButton').click()`);
@@ -7046,7 +7047,7 @@ export async function runInteractionTests(driver) {
         const objectiveLatex = await evaluate(window, `document.querySelector('#parameterTuningMathField').value`);
         assert.ok(objectiveLatex.includes('lim') && objectiveLatex.includes(stateName), `The buttons should have written a final value of the state: ${objectiveLatex}`);
         await waitFor(window, `document.querySelector('#parameterTuningObjectiveDiagnostics').dataset.verdict === 'valid'`, 'A final value of a state should read as a valid objective.', 10000);
-        assert.match(await evaluate(window, `document.querySelector('#parameterTuningObjectiveDiagnostics').textContent`), new RegExp(`^${escapeForPattern(tr('tuning.validObjective'))}: ${trPattern('objective.words.atEnd', { a: `${ANY}${targetState.name}${ANY}` }, { within: true }).source}$`), 'The line says what the objective computes, with the state called as its chip is.');
+        assert.match(await evaluate(window, `document.querySelector('#parameterTuningObjectiveDiagnostics').textContent`), new RegExp(`^${escapeForPattern(tr('tuning.validObjective'))}: ${trPattern('objective.words.atEnd', { a: `${ANY}${targetState.name}${ANY}`, form: 'other' }, { within: true }).source}$`), 'The line says what the objective computes, with the state called as its chip is.');
 
         // A name that stands for something that changes over the run is refused as it is written, with the engine's reason, and Run stays
         // off until the objective reads: it cannot be started on something the engine would refuse.
@@ -8772,7 +8773,7 @@ export async function runInteractionTests(driver) {
         await setField(twin, '#inputForecastRows .forecastPlan[data-input="solarGain"]', '07:30 0\n12:00 1500\n17:30 0');
         assert.equal(await evaluate(twin, `document.querySelector('#restartTwin').disabled`), false);
         await evaluate(twin, `document.querySelector('#restartTwin').click()`);
-        await waitFor(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => ${trPatternIn('twin.setup.event.restarted', {}, { within: true })}.test(item.textContent) && ${trPatternIn('twin.setup.event.restartedAhead', { inputs: [['Outdoor temperature', 'mean'], ['Solar gain', 'plan'], ['Living room heater', 'automatic']].map(([name, forecast]) => `${name} ${tr(`inputForecast.label.${forecast}`).toLowerCase()}`).join(', ') }, { within: true })}.test(item.textContent))`, 'The twin was not started again with the inputs\' forecasts.', 30000);
+        await waitFor(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => ${trPatternIn('twin.setup.event.restarted', {}, { within: true })}.test(item.textContent) && ${trPatternIn('twin.setup.event.restartedAhead', { inputs: [['Outdoor temperature', 'mean'], ['Solar gain', 'plan'], ['Living room heater', 'automatic']].map(([name, forecast]) => `${name} ${labelInSentence(tr(`inputForecast.label.${forecast}`), interactionLanguage)}`).join(', ') }, { within: true })}.test(item.textContent))`, 'The twin was not started again with the inputs\' forecasts.', 30000);
         await waitFor(opened, `JSON.stringify(window.__debugTwin.setup()?.live?.inputs) === JSON.stringify({ outdoorTemperature: { forecast: 'mean' }, solarGain: { forecast: 'plan', plan: { repeat: 'daily', timeZone: 'UTC', points: [{ at: 27000, value: 0 }, { at: 43200, value: 1500 }, { at: 63000, value: 0 }] } }, livingRoomHeater: { forecast: 'automatic' } })`, 'The inputs\' forecasts were not kept with the project.');
         await waitFor(twin, `(window.__debugTwinWindow.summary()?.moves ?? 0) >= 12`, 'The twin did not move on after starting again.', 60000);
         const kindOf = (name) => evaluate(twin, `[...document.querySelectorAll('#inputRows .inputRow')].find((row) => row.querySelector('strong').textContent === ${JSON.stringify(name)}).querySelector('.inputKind').textContent`);
@@ -8786,7 +8787,7 @@ export async function runInteractionTests(driver) {
         await setField(twin, '#inputForecastRows .forecastChoice[data-input="solarGain"]', 'hold');
         await evaluate(twin, `document.querySelector('#restartTwin').click()`);
         await waitFor(twin, `[...document.querySelectorAll('#eventsList li')].filter((item) => ${trPatternIn('twin.setup.event.restarted', {}, { within: true })}.test(item.textContent)).length >= 2`, 'The twin was not started again with the sun held.', 30000);
-        assert.ok(await evaluate(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => ${trPatternIn('twin.setup.event.restartedAhead', { inputs: [['Outdoor temperature', 'mean'], ['Living room heater', 'automatic']].map(([name, forecast]) => `${name} ${tr(`inputForecast.label.${forecast}`).toLowerCase()}`).join(', ') }, { within: true })}.test(item.textContent))`), 'A held input is not listed among the inputs carried ahead.');
+        assert.ok(await evaluate(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => ${trPatternIn('twin.setup.event.restartedAhead', { inputs: [['Outdoor temperature', 'mean'], ['Living room heater', 'automatic']].map(([name, forecast]) => `${name} ${labelInSentence(tr(`inputForecast.label.${forecast}`), interactionLanguage)}`).join(', ') }, { within: true })}.test(item.textContent))`), 'A held input is not listed among the inputs carried ahead.');
         await waitFor(opened, `JSON.stringify(window.__debugTwin.setup()?.live?.inputs?.solarGain) === JSON.stringify({ forecast: 'hold', plan: { repeat: 'daily', timeZone: 'UTC', points: [{ at: 27000, value: 0 }, { at: 43200, value: 1500 }, { at: 63000, value: 0 }] } })`, 'The sun\'s plan was not kept with it when held.');
         await evaluate(twin, `document.querySelector('#engineerToggle').click()`);
         await evaluate(twin, `document.querySelector('#roomStop').click()`);
@@ -8833,7 +8834,7 @@ export async function runInteractionTests(driver) {
         assert.match(await evaluate(twin, `document.querySelector('#healthDrift').className`), /\blean\b/);
         assert.match(await evaluate(twin, `document.querySelector('#healthDrift').title`), new RegExp(`^${escapeForPattern(tr('twin.room.drift.heldTitle', { name: 'Living room heater', furthest: 2000, minimum: 0, maximum: 500, share: 0.37 })).replace('37', '\\d+')}`));
         const strip = await evaluate(twin, `(() => { const kind = [...document.querySelectorAll('#inputRows .inputRow')].find((row) => row.querySelector('strong').textContent === 'Living room heater').querySelector('.inputKind'); return { text: kind.textContent, held: kind.classList.contains('held') }; })()`);
-        assert.match(strip.text, new RegExp(`^${escapeForPattern(tr('twin.room.inputAhead', { assumed: tr('inputForecast.label.model').toLowerCase(), automatic: 'false' }) + tr('twin.room.heldAtLimits', { share: 0.37 })).replace('37', '\\d+')}$`));
+        assert.match(strip.text, new RegExp(`^${escapeForPattern(tr('twin.room.inputAhead', { assumed: labelInSentence(tr('inputForecast.label.model'), interactionLanguage), automatic: 'false' }) + tr('twin.room.heldAtLimits', { share: 0.37 })).replace('37', '\\d+')}$`));
         assert.equal(strip.held, true);
         await evaluate(twin, `(() => { const stop = document.querySelector('#roomStop'); if (stop && !stop.hidden && !stop.disabled) stop.click(); })()`);
         await twin.close();

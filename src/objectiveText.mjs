@@ -65,18 +65,27 @@ function write(expression, names) {
 // engine's text is written from, after that has succeeded, so it describes exactly what will be run; `labels` maps a name to how people
 // call it. Sums read left to right as the reader orders them, and an argument that is itself a sum is put in brackets, so "the total
 // over the run of (a plus b)" and "the total over the run of a, plus b" cannot be confused.
+//
+// Each piece is a whole message, told the place it stands in (`form`), so a language can inflect it there: "of" after a word such as
+// "the average" (it carries the "of" itself, so French writes "du carré", German "des Quadrats"), "between" in a difference (German's
+// dative), "by" after "divided by" (German's accusative), and "other" anywhere else. A piece that starts with what it is given (x at the
+// end of the run, x divided by y) hands its own place on to it.
 const superscripts = { 2: '²', 3: '³' };
 const numberWords = (value) => formatNumber(value, { maximumSignificantDigits: 6, useGrouping: false });
 const isNegative = (expression) => (typeof expression === 'number' && expression < 0) || (Array.isArray(expression) && expression[0] === 'Negate');
 const positive = (expression) => (typeof expression === 'number' ? -expression : expression[1]);
 const isSimple = (expression) => typeof expression === 'number' || typeof expression === 'string';
+// A name, a number, a product or a bracketed sum, in its place: "of k" where a piece takes it as its "of".
+const term = (text, form) => t('objective.words.term', { term: text, form });
+// The functions read "the sine of x", "the square of x", ...: what they are given is their "of".
+const ofPieces = { Sqrt: 'squareRoot', Abs: 'size', Exp: null, Ln: 'ln', Sin: 'sin', Cos: 'cos', Tan: 'tan', Max: 'highest', Min: 'lowest', Mean: 'average', Integrate: 'total' };
 
-function describe(expression, labels) {
-    if (typeof expression === 'number') return expression < 0 ? t('objective.words.minusValue', { value: numberWords(-expression) }) : numberWords(expression);
-    if (typeof expression === 'string') return labels.get(expression) ?? expression;
+function describe(expression, labels, form = 'other') {
+    if (typeof expression === 'number') return term(expression < 0 ? t('objective.words.minusValue', { value: numberWords(-expression) }) : numberWords(expression), form);
+    if (typeof expression === 'string') return term(labels.get(expression) ?? expression, form);
     const [operator, ...operands] = expression;
-    // An argument: a sum or a difference in brackets, anything else as it reads.
-    const argument = (operand) => (Array.isArray(operand) && operand[0] === 'Add' ? `(${describe(operand, labels)})` : describe(operand, labels));
+    // An argument: a sum or a difference in brackets, anything else as it reads, in the place it is given.
+    const argument = (operand, place) => (Array.isArray(operand) && operand[0] === 'Add' ? term(`(${describe(operand, labels)})`, place) : describe(operand, labels, place));
     switch (operator) {
     case 'Add': {
         // A comma between terms only when one of them is more than a name or a number, minus or not.
@@ -84,42 +93,36 @@ function describe(expression, labels) {
         // A sum reads from a term that is added, when there is one: "a, minus b" rather than "minus b, plus a".
         const first = operands.findIndex((operand) => !isNegative(operand));
         const ordered = first > 0 ? [operands[first], ...operands.filter((_, index) => index !== first)] : operands;
-        return ordered.map((operand, index) => {
+        return term(ordered.map((operand, index) => {
             if (index === 0) return describe(operand, labels);
-            const term = argument(isNegative(operand) ? positive(operand) : operand);
-            return `${compound ? ', ' : ' '}${t(isNegative(operand) ? 'objective.words.minusTerm' : 'objective.words.plusTerm', { term })}`;
-        }).join('');
+            const added = argument(isNegative(operand) ? positive(operand) : operand);
+            return `${compound ? ', ' : ' '}${t(isNegative(operand) ? 'objective.words.minusTerm' : 'objective.words.plusTerm', { term: added })}`;
+        }).join(''), form);
     }
-    case 'Multiply': return operands.map(argument).join(' × ');
-    case 'Divide': return isSimple(operands[0]) && isSimple(operands[1]) && typeof operands[0] === 'number' && typeof operands[1] === 'number'
-        ? `${numberWords(operands[0])}/${numberWords(operands[1])}`
-        : t('objective.words.dividedBy', { a: argument(operands[0]), b: argument(operands[1]) });
-    case 'Negate': return t('objective.words.minusTerm', { term: argument(operands[0]) });
+    case 'Multiply': return term(operands.map((operand) => argument(operand)).join(' × '), form);
+    case 'Divide': return typeof operands[0] === 'number' && typeof operands[1] === 'number'
+        ? term(`${numberWords(operands[0])}/${numberWords(operands[1])}`, form)
+        : t('objective.words.dividedBy', { a: argument(operands[0], form), b: argument(operands[1], 'by'), form });
+    case 'Negate': return term(t('objective.words.minusTerm', { term: argument(operands[0]) }), form);
     case 'Power': {
         const [base, exponent] = operands;
         // (a − b)², whichever order they were written in.
         if (exponent === 2 && Array.isArray(base) && base[0] === 'Add' && base.length === 3 && isNegative(base[1]) !== isNegative(base[2])) {
             const [added, taken] = isNegative(base[2]) ? [base[1], base[2]] : [base[2], base[1]];
-            return t('objective.words.squaredDifference', { a: argument(added), b: argument(positive(taken)) });
+            return t('objective.words.squaredDifference', { a: argument(added, 'between'), b: argument(positive(taken), 'between'), form });
         }
         // k², but not "Heater · gain²", where the square would seem to belong to the last word only.
-        if (superscripts[exponent] && isSimple(base) && !(typeof base === 'number' && base < 0) && !describe(base, labels).includes(' ')) return `${describe(base, labels)}${superscripts[exponent]}`;
-        if (exponent === 2) return t('objective.words.square', { a: argument(base) });
-        if (exponent === 3) return t('objective.words.cube', { a: argument(base) });
-        if (exponent === 0.5) return t('objective.words.squareRoot', { a: argument(base) });
-        return t('objective.words.power', { a: argument(base), b: argument(exponent) });
+        if (superscripts[exponent] && isSimple(base) && !(typeof base === 'number' && base < 0) && !describe(base, labels).includes(' ')) return term(`${describe(base, labels)}${superscripts[exponent]}`, form);
+        if (exponent === 2) return t('objective.words.square', { a: argument(base, 'of'), form });
+        if (exponent === 3) return t('objective.words.cube', { a: argument(base, 'of'), form });
+        if (exponent === 0.5) return t('objective.words.squareRoot', { a: argument(base, 'of'), form });
+        return t('objective.words.power', { a: argument(base, form), b: argument(exponent), form });
     }
-    case 'Sqrt': return t('objective.words.squareRoot', { a: argument(operands[0]) });
-    case 'Abs': return t('objective.words.size', { a: argument(operands[0]) });
-    case 'Exp': return t('objective.words.exp', { a: argument(operands[0]) });
-    case 'Ln': return t('objective.words.ln', { a: argument(operands[0]) });
-    case 'Sin': case 'Cos': case 'Tan': return t(`objective.words.${operator.toLowerCase()}`, { a: argument(operands[0]) });
-    case 'Max': return t('objective.words.highest', { a: argument(operands[0]) });
-    case 'Min': return t('objective.words.lowest', { a: argument(operands[0]) });
-    case 'Mean': return t('objective.words.average', { a: argument(operands[0]) });
-    case 'Final': return t('objective.words.atEnd', { a: argument(operands[0]) });
-    case 'Integrate': return t('objective.words.total', { a: argument(operands[0]) });
-    default: return operator;
+    case 'Exp': return t('objective.words.exp', { a: argument(operands[0]), form });
+    case 'Final': return t('objective.words.atEnd', { a: argument(operands[0], form), form });
+    default:
+        if (ofPieces[operator]) return t(`objective.words.${ofPieces[operator]}`, { a: argument(operands[0], 'of'), form });
+        return operator;
     }
 }
 

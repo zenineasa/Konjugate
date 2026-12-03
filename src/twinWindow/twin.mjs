@@ -18,7 +18,7 @@ import { forecastLabels } from '../inputForecast.mjs';
 import { alertRateOf, defaultTiming, defaultTrendSpan, medianGap, normalizeTwinSetup, timingProblem, twinSessionMapping } from '../twinSetup.mjs';
 import { twinDemonstrations } from '../twinDemonstrations.mjs';
 import { unitConversion } from '../units.mjs';
-import { $, $$, cleanError, formatSpan, reasonInSentence, shown, spanText, sparkline, timingText } from './common.mjs';
+import { $, $$, cleanError, formatSpan, labelInSentence, reasonInSentence, shown, spanText, sparkline, timingText } from './common.mjs';
 import { abandonRoom, addEvent, addPast, closeRoom, closeTileMenu, currentTwin, handleEvent, initRoom, modelChanged, openRoom, openTileMenu } from './room.mjs';
 import { initEngineer } from './engineer.mjs';
 import { followCandidates, followPicker, followSummary, openFollowDialog } from './follow.mjs';
@@ -932,7 +932,7 @@ initEngineer({
         const estimated = Object.entries(corrections).filter(([, correction]) => correction.estimate).map(([name]) => name);
         await startTwin({
             events: twin?.events ?? [],
-            said: [t('twin.setup.event.restarted'), `${t('twin.setup.event.restartedSettings', { timing: timingText({ window, stride }), horizon: formatSpan(horizon), span: formatSpan(trendSpan), timeStep: formatSpan(timeStep) })}${estimated.length ? t('twin.setup.event.restartedEstimating', { names: estimated.map((name) => state.rows.find((row) => row.name === name)?.target?.label ?? name).join(', ') }) : ''}${Object.values(inputs).some((setting) => setting.forecast !== 'hold') ? t('twin.setup.event.restartedAhead', { inputs: Object.entries(inputs).filter(([, setting]) => setting.forecast !== 'hold').map(([name, setting]) => `${state.rows.find((row) => row.name === name)?.target?.label?.replace(/^Shared · /, '') ?? name} ${forecastLabels[setting.forecast].toLowerCase()}`).join(', ') }) : ''}`]
+            said: [t('twin.setup.event.restarted'), `${t('twin.setup.event.restartedSettings', { timing: timingText({ window, stride }), horizon: formatSpan(horizon), span: formatSpan(trendSpan), timeStep: formatSpan(timeStep) })}${estimated.length ? t('twin.setup.event.restartedEstimating', { names: estimated.map((name) => state.rows.find((row) => row.name === name)?.target?.label ?? name).join(', ') }) : ''}${Object.values(inputs).some((setting) => setting.forecast !== 'hold') ? t('twin.setup.event.restartedAhead', { inputs: Object.entries(inputs).filter(([, setting]) => setting.forecast !== 'hold').map(([name, setting]) => `${state.rows.find((row) => row.name === name)?.target?.label?.replace(/^Shared · /, '') ?? name} ${labelInSentence(forecastLabels[setting.forecast])}`).join(', ') }) : ''}`]
         });
     }
 });

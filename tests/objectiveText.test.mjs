@@ -2,6 +2,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { useLanguage } from '../src/i18n.mjs';
 import { latexToObjectiveText, objectiveSummaries } from '../src/objectiveText.mjs';
 
 const names = ['tank', 'k', 'reading'];
@@ -61,11 +62,27 @@ test('what an objective computes is said in a sentence, with names called as peo
     assert.equal(sentence('\\lim_{t\\to T}\\left(\\mathrm{tank}\\right)'), 'Water tank · Temperature at the end of the run');
     assert.equal(sentence('\\operatorname{mean}\\left(\\left|\\mathrm{tank}-300\\right|\\right)'), 'the average of the size of (Water tank · Temperature minus 300) over the run');
     assert.equal(sentence('\\max\\left(\\mathrm{tank}\\right)-\\min\\left(\\mathrm{tank}\\right)'),
-        'the highest Water tank · Temperature reached in the run, minus the lowest Water tank · Temperature reached in the run', 'a sum reads from a term that is added');
+        'the highest value of Water tank · Temperature reached in the run, minus the lowest value of Water tank · Temperature reached in the run', 'a sum reads from a term that is added');
     // Brackets keep a sum inside a summary apart from a sum of summaries.
     assert.equal(sentence('\\int_{0}^{T}\\left(\\mathrm{tank}+k\\right)\\,dt'), 'the total over the run of (Water tank · Temperature plus Heater · gain)');
     assert.equal(sentence('\\int_{0}^{T}\\mathrm{tank}\\,dt+k'), 'the total over the run of Water tank · Temperature, plus Heater · gain');
     assert.equal(sentence('\\frac{k}{2}'), 'Heater · gain divided by 2');
     assert.equal(sentence('\\sqrt{k}'), 'the square root of Heater · gain');
     assert.equal(sentence('k-3'), 'Heater · gain minus 3');
+});
+
+test('each piece of the sentence is inflected where it stands, so a language can read it whole', async (context) => {
+    context.after(() => useLanguage('en'));
+    const names = ['tank', 'k'];
+    const labels = new Map([['tank', 'Tank · Level'], ['k', 'gain']]);
+    const sentence = (latex) => latexToObjectiveText(latex, names, labels).sentence;
+    await useLanguage('de', { unreviewed: true });
+    // The genitive after "der Mittelwert", the dative in a difference, the accusative after "geteilt durch"; a name takes "von".
+    assert.equal(sentence('\\operatorname{mean}\\left(\\left(\\mathrm{tank}-320\\right)^{2}\\right)'), 'der Mittelwert der quadrierten Differenz zwischen Tank · Level und 320 über den Lauf');
+    assert.equal(sentence('\\left(\\operatorname{mean}\\left(\\mathrm{tank}\\right)-320\\right)^{2}'), 'die quadrierte Differenz zwischen dem Mittelwert von Tank · Level über den Lauf und 320');
+    assert.equal(sentence('\\frac{\\mathrm{k}}{\\max\\left(\\mathrm{tank}\\right)}'), 'gain geteilt durch den höchsten im Lauf erreichten Wert von Tank · Level');
+    await useLanguage('fr', { unreviewed: true });
+    assert.equal(sentence('\\operatorname{mean}\\left(\\sin\\left(\\mathrm{tank}\\right)\\right)'), 'la moyenne du sinus de Tank · Level sur la simulation', '"de le" is written "du"');
+    await useLanguage('pt-BR', { unreviewed: true });
+    assert.equal(sentence('\\frac{\\mathrm{k}}{\\max\\left(\\mathrm{tank}\\right)}'), 'gain dividido pelo maior valor de Tank · Level alcançado na simulação', '"por o" is written "pelo"');
 });

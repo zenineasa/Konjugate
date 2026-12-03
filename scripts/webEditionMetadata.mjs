@@ -177,16 +177,59 @@ export function webEditionRootPage({ url, target = 'renderer/index.html' }) {
 // Written twice, as open.html and open/index.html (`target` then one folder up), so /open and /open/ both arrive. Not to be indexed:
 // it is only a way in. A meta refresh could not carry the query, so the forwarding is the script's; without scripts the web edition
 // cannot run either, and the page says so with the two ways on.
-export function webEditionOpenPage({ target = 'renderer/index.html', downloadUrl = 'https://www.konjugate.com/#download' } = {}) {
+//
+// When this browser chose to open links in the desktop app (the bar's "Always open links in the app", kept under `choiceKey`), the page
+// tries konjugate://open?example=… first and stays, saying so, with the browser and the download a click away. Its words are the
+// catalogs' web.openPage.* (`messages`, by language code; English for any missing), in the language the application would pick:
+// ?lang=, else the one picked in this browser (`languageKey`), else the browser's own.
+export function webEditionOpenPage({
+    target = 'renderer/index.html', downloadUrl = 'https://www.konjugate.com/#download', messages = {}, pattern = '^$',
+    choiceKey = 'konjugate.openLinksIn', languageKey = 'konjugate.language'
+} = {}) {
+    const script = `(() => {
+    const target = ${JSON.stringify(target)};
+    const go = () => location.replace(target + location.search + location.hash);
+    const stored = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+    const query = new URLSearchParams(location.search);
+    const value = query.get('example');
+    if (stored(${JSON.stringify(choiceKey)}) !== 'app' || query.getAll('example').length !== 1 || !new RegExp(${JSON.stringify(pattern)}).test(value)) { go(); return; }
+    const messages = ${JSON.stringify(messages).replace(/</g, '\\u003c')};
+    const codes = Object.keys(messages);
+    const match = (wanted) => {
+        if (!wanted) return null;
+        const lower = String(wanted).toLowerCase();
+        return codes.find((code) => code.toLowerCase() === lower) ?? codes.find((code) => code.split('-')[0].toLowerCase() === lower.split('-')[0]) ?? null;
+    };
+    const language = match(query.get('lang')) ?? match(stored(${JSON.stringify(languageKey)})) ?? (navigator.languages ?? [navigator.language]).map(match).find(Boolean) ?? 'en';
+    const words = { ...messages.en, ...messages[language] };
+    const show = () => {
+        document.documentElement.lang = language;
+        for (const element of document.querySelectorAll('[data-words]')) element.textContent = words[element.dataset.words];
+        document.getElementById('appChoice').hidden = false;
+        document.getElementById('here').addEventListener('click', (event) => {
+            event.preventDefault();
+            if (document.getElementById('fromNowOn').checked) { try { localStorage.removeItem(${JSON.stringify(choiceKey)}); } catch {} }
+            go();
+        });
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show); else show();
+    location.href = 'konjugate://open?example=' + value;
+})();`;
     return '<!doctype html>\n' +
         '<html lang="en"><head><meta charset="utf-8">\n' +
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n' +
         '<meta name="robots" content="noindex, follow">\n' +
         '<title>Open an example · Konjugate</title>\n' +
-        `<script>location.replace('${target}' + location.search + location.hash);</script>\n` +
+        '<style>body { margin: 0; padding: 48px 24px; color: #d8e5ea; background: #08111f; font: 15px/1.5 system-ui, sans-serif; text-align: center; } ' +
+        'a { color: #74ddd3; } h1 { font-size: 20px; font-weight: 600; } label { color: #b9c9cf; font-size: 13px; }</style>\n' +
+        `<script>${script}</script>\n` +
         '</head><body>\n' +
-        '<h1>Open an example in Konjugate</h1>\n' +
-        '<noscript><p>The web edition needs JavaScript and WebAssembly.</p></noscript>\n' +
-        `<p><a href="${target}">Open the web edition</a> · <a href="${escapeHtml(downloadUrl)}">Get the free desktop app</a></p>\n` +
+        '<div id="appChoice" hidden>\n' +
+        '<h1 data-words="web.openPage.opening"></h1>\n' +
+        `<p><a id="here" href="${escapeHtml(target)}" data-words="web.openPage.here"></a> <label><input id="fromNowOn" type="checkbox"> <span data-words="web.openPage.fromNowOn"></span></label></p>\n` +
+        `<p><a href="${escapeHtml(downloadUrl)}" data-words="web.openPage.get"></a></p>\n` +
+        '</div>\n' +
+        '<noscript><h1>Open an example in Konjugate</h1><p>The web edition needs JavaScript and WebAssembly.</p>\n' +
+        `<p><a href="${escapeHtml(target)}">Open the web edition</a> · <a href="${escapeHtml(downloadUrl)}">Get the free desktop app</a></p></noscript>\n` +
         '</body></html>\n';
 }

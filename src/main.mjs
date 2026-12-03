@@ -1,11 +1,11 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, safeStorage, screen, session, shell, utilityProcess, webContents } from 'electron';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { access, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
-import { release as osRelease, tmpdir, totalmem } from 'node:os';
+import { homedir, release as osRelease, tmpdir, totalmem } from 'node:os';
 import { basename, delimiter, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { decodeProjectBundle, encodeProjectFile, inspectProjectFile } from './projectFile.mjs';
@@ -57,7 +57,9 @@ import { shouldSkipWelcomeTrigger } from './welcomeTrigger.mjs';
 import { guideKindSuffix } from './exampleGuide/guideKind.mjs';
 import { auxiliaryWindowPresentation, auxiliaryWindowBounds } from './windowLifecycle.mjs';
 import { windowShowOption } from './drivenWindows.mjs';
-import { parseKjtPathFromArgv } from './fileAssociation.mjs';
+import { parseKjtPathFromArgv, parseOpenLinkFromArgv } from './fileAssociation.mjs';
+import { parseAppLink, resolveLinkedExample } from './exampleLink.mjs';
+import { APPIMAGE_LINK_DESKTOP_FILE, appImageLinkDesktopEntry, LINK_SCHEME, linkHandlerKind } from './linkHandler.mjs';
 import { LiveTwin } from './liveTwinHost.mjs';
 import { describeRefit } from './twinOutline.mjs';
 import { twinDemonstrations, twinDemonstrationVariants } from './twinDemonstrations.mjs';
@@ -137,11 +139,23 @@ const isCliMode = process.argv.includes('--cli');
 // defined further down; referencing them here is safe since neither handler below can run
 // before the rest of this module (and their const dependencies) has finished evaluating.
 const openFileQueue = [];
+// "Open this example" links (konjugate://open?example=…, docs/proposals/openExampleLinks.md): macOS hands them over as 'open-url',
+// on a cold launch before 'ready' as well, so they wait here like files. (A development or driven run is never the scheme's handler
+// unless asked, see registerLinkHandlerForDevelopment, and a driven run has a lock of its own: it hears only the links its tests send.)
+const openLinkQueue = [];
+const takesLinks = !isCliMode;
 if (!isCliMode) {
     app.on('open-file', (event, path) => {
         event.preventDefault();
         if (app.isReady()) openOrFocusProjectFile(path);
         else openFileQueue.push(path);
+    });
+    app.on('open-url', (event, url) => {
+        event.preventDefault();
+        const link = takesLinks ? parseAppLink(url) : null;
+        if (!link) return;
+        if (app.isReady()) openExampleFromLink(link);
+        else openLinkQueue.push(link);
     });
 
     // Must run after the userData override above (requestSingleInstanceLock's lock file lives
@@ -153,6 +167,12 @@ if (!isCliMode) {
         process.exit(0);
     }
     app.on('second-instance', (_event, argv) => {
+        // Windows and Linux hand a link to a second instance, which quits under the lock above.
+        const link = takesLinks ? parseOpenLinkFromArgv(argv) : null;
+        if (link) {
+            openExampleFromLink(link);
+            return;
+        }
         const path = parseKjtPathFromArgv(argv);
         if (path) {
             openOrFocusProjectFile(path);
@@ -443,6 +463,135 @@ function openOrFocusProjectFile(path) {
         return;
     }
     createProjectWindow(readProjectFilePayload(path).catch((error) => ({ error: errorForWindow(error).message })));
+}
+
+// ---- "Open this example" links: konjugate://open?example=<id> (docs/proposals/openExampleLinks.md) --------------------------------
+// The link names a bundled example and nothing else (src/exampleLink.mjs): the example opens as the Examples dialog opens it, guide and
+// all, never run. It goes to a new project window, so a project already open is never asked about, unless the window in front is
+// empty, untitled and unchanged, which takes it. A name this version does not have is said in a window, with the web edition's copy a
+// click away. Any page can send such a link, so the same one within two seconds only brings back the window it opened.
+const recentExampleLinks = new Map();
+const exampleLinkRepeatMs = 2000;
+
+async function bundledExampleEntries() {
+    const manifest = await examplesManifest();
+    return (await exampleFiles()).map((id) => ({ id, formerIds: manifest.get(exampleIdFromFileName(id))?.formerIds ?? [] }));
+}
+
+// What the window opening a link is to do: { example: id } or { exampleLinkUnknown: value }; null when the link names no example.
+async function linkedExamplePending(link) {
+    if (link?.action !== 'open' || !link.value) return null;
+    const example = resolveLinkedExample(link.fileId, await bundledExampleEntries().catch(() => []));
+    return example ? { example: example.id } : { exampleLinkUnknown: link.fileId ? link.value : null };
+}
+
+// `window` is the window, or a promise of it while the link is still being opened: remembered the moment the link arrives, so the
+// same link again before its window exists does not open a second one.
+function rememberExampleLink(link, window) {
+    if (link?.value) recentExampleLinks.set(link.value, { window: Promise.resolve(window), at: Date.now() });
+}
+
+function bringToFront(window) {
+    if (window.isMinimized()) window.restore();
+    window.show();
+    window.focus();
+}
+
+function frontProjectWindow() {
+    const focused = BrowserWindow.getFocusedWindow();
+    return focused && projectWindows.has(focused) ? focused : [...projectWindows].at(-1) ?? null;
+}
+
+// Offers the link to a window already open: its page takes it only when its project is empty, untitled and unchanged, and nothing is
+// running (or, for a name this version lacks, to say so). Whether it did; no answer within a few seconds is a no.
+const linkOffersWaiting = new Map();
+let linkOfferCount = 0;
+function offerLinkToWindow(window, pending) {
+    if (window.isDestroyed() || window.webContents.isLoading()) return Promise.resolve(false);
+    const token = ++linkOfferCount;
+    return new Promise((resolve) => {
+        const timer = setTimeout(() => { linkOffersWaiting.delete(token); resolve(false); }, 4000);
+        linkOffersWaiting.set(token, { sender: window.webContents, settle: (taken) => { clearTimeout(timer); linkOffersWaiting.delete(token); resolve(taken === true); } });
+        window.webContents.send('exampleLinkOffer', token, pending);
+    });
+}
+ipcMain.handle('exampleLinkOfferAnswer', (event, token, taken) => {
+    const waiting = linkOffersWaiting.get(token);
+    if (!waiting || waiting.sender !== event.sender) return false;
+    waiting.settle(taken);
+    return true;
+});
+
+async function openExampleFromLink(link) {
+    const recent = link?.value ? recentExampleLinks.get(link.value) : null;
+    if (recent && Date.now() - recent.at < exampleLinkRepeatMs) {
+        const window = await recent.window.catch(() => null);
+        if (window && !window.isDestroyed()) {
+            bringToFront(window);
+            return window;
+        }
+    }
+    const opening = openExampleFromLinkNow(link);
+    rememberExampleLink(link, opening);
+    return opening;
+}
+
+async function openExampleFromLinkNow(link) {
+    const pending = await linkedExamplePending(link);
+    const front = frontProjectWindow();
+    if (!pending?.example && !pending?.exampleLinkUnknown) {
+        // A link that names nothing this app opens: the app comes to the front, and that is all.
+        const window = front ?? createProjectWindow();
+        bringToFront(window);
+        return window;
+    }
+    const window = front && await offerLinkToWindow(front, pending) ? front : createProjectWindow(Promise.resolve(pending));
+    bringToFront(window);
+    return window;
+}
+
+// Which copy opens konjugate:// links, for the copies no installer registered (src/linkHandler.mjs): Settings › General shows whether
+// this one does, and makes it the one on request. Nothing is registered without the person asking, since a zip copy or an AppImage
+// moved or deleted afterwards would leave a handler that opens nothing.
+const linkHandlerCopy = linkHandlerKind({ packaged: app.isPackaged });
+const runQuietly = (command, args) => new Promise((resolve) => {
+    execFile(command, args, { timeout: 5000 }, (error, stdout) => resolve(error ? null : String(stdout).trim()));
+});
+const appImageLinkEntryPath = () => join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'applications', APPIMAGE_LINK_DESKTOP_FILE);
+
+async function linkHandlerStatus() {
+    if (!linkHandlerCopy) return { kind: null, registered: false };
+    if (linkHandlerCopy === 'windows') return { kind: 'windows', registered: app.isDefaultProtocolClient(LINK_SCHEME) };
+    const written = await readFile(appImageLinkEntryPath(), 'utf8').catch(() => null);
+    const handler = await runQuietly('xdg-mime', ['query', 'default', `x-scheme-handler/${LINK_SCHEME}`]);
+    return { kind: 'appimage', registered: written === appImageLinkDesktopEntry(process.env.APPIMAGE) && handler === APPIMAGE_LINK_DESKTOP_FILE, entryPath: appImageLinkEntryPath() };
+}
+
+ipcMain.handle('linkHandlerStatus', () => linkHandlerStatus());
+ipcMain.handle('linkHandlerRegister', async () => {
+    if (linkHandlerCopy === 'windows') app.setAsDefaultProtocolClient(LINK_SCHEME);
+    if (linkHandlerCopy === 'appimage') {
+        const path = appImageLinkEntryPath();
+        await mkdir(dirname(path), { recursive: true });
+        await writeFile(path, appImageLinkDesktopEntry(process.env.APPIMAGE));
+        await runQuietly('xdg-mime', ['default', APPIMAGE_LINK_DESKTOP_FILE, `x-scheme-handler/${LINK_SCHEME}`]);
+        await runQuietly('update-desktop-database', [dirname(path)]);
+    }
+    return linkHandlerStatus();
+});
+ipcMain.handle('linkHandlerUnregister', async () => {
+    if (linkHandlerCopy === 'windows') app.removeAsDefaultProtocolClient(LINK_SCHEME);
+    if (linkHandlerCopy === 'appimage') {
+        await rm(appImageLinkEntryPath(), { force: true });
+        await runQuietly('update-desktop-database', [dirname(appImageLinkEntryPath())]);
+    }
+    return linkHandlerStatus();
+});
+
+// A development run takes links only when asked (KONJUGATE_REGISTER_LINKS=1): otherwise it would take them from the installed app.
+function registerLinkHandlerForDevelopment() {
+    if (app.isPackaged || isCliMode || process.env.KONJUGATE_REGISTER_LINKS !== '1') return;
+    app.setAsDefaultProtocolClient(LINK_SCHEME, process.execPath, [resolve(process.argv[1])]);
 }
 
 // What the app knows about updates, and when to ask GitHub again -- see src/updateCoordinator.mjs and
@@ -1795,7 +1944,9 @@ const allowedExternalLinkPrefixes = [
     'https://github.com/zenineasa/Konjugate/',
     'https://www.youtube.com/',
     'https://youtu.be/',
-    'https://www.konjugate.com/'
+    'https://www.konjugate.com/',
+    // An example a link named that this version does not have, opened in the web edition instead (docs/proposals/openExampleLinks.md).
+    'https://web.konjugate.com/open?'
 ];
 ipcMain.handle('applicationOpenExternal', (event, url) => {
     if (typeof url !== 'string' || !allowedExternalLinkPrefixes.some((prefix) => url.startsWith(prefix))) return false;
@@ -4787,7 +4938,11 @@ app.whenReady().then(async () => {
     // handed us via process.argv) opens directly into the first window rather than opening
     // blank and then a second one; any additional macOS open-file paths queued before ready
     // get their own window each via the normal open-or-focus routing.
+    registerLinkHandlerForDevelopment();
     const initialPath = parseKjtPathFromArgv(process.argv) ?? openFileQueue.shift() ?? null;
+    // A launch from a link opens its example in the first window (the Welcome window and the tour then wait for another launch: the
+    // person asked for something specific).
+    const initialLink = initialPath ? null : ((takesLinks ? parseOpenLinkFromArgv(process.argv) : null) ?? openLinkQueue.shift() ?? null);
     // A driven run (the interaction tests, scripts/exploreApp.mjs) answers the operating system's dialogs itself, from before the first
     // window opens, so none is left on the screen for a person to close (docs/drivingTheApp.md).
     // Its windows open off the screen unless it asks for them on it (src/drivenWindows.mjs): the driver shows and focuses them there from
@@ -4799,8 +4954,10 @@ app.whenReady().then(async () => {
     }
     const firstWindow = initialPath
         ? createProjectWindow(readProjectFilePayload(initialPath).catch((error) => ({ error: errorForWindow(error).message })))
-        : createProjectWindow();
+        : createProjectWindow(initialLink ? linkedExamplePending(initialLink) : undefined);
+    if (initialLink) rememberExampleLink(initialLink, firstWindow);
     for (const queuedPath of openFileQueue.splice(0)) openOrFocusProjectFile(queuedPath);
+    for (const queuedLink of openLinkQueue.splice(0)) openExampleFromLink(queuedLink);
 
     // These CLI-driven harness hooks are wired only for this one, first-created window --
     // never inside createProjectWindow() itself, since that factory is also used for every
@@ -4843,7 +5000,7 @@ app.whenReady().then(async () => {
             }
         });
     }
-    if (!shouldSkipWelcomeTrigger()) openWelcomeOrOfferTour(firstWindow, { projectOpened: Boolean(initialPath) });
+    if (!shouldSkipWelcomeTrigger() && !initialLink) openWelcomeOrOfferTour(firstWindow, { projectOpened: Boolean(initialPath) });
 
     app.on('activate', () => {
         if (projectWindows.size === 0) {

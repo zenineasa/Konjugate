@@ -1,1 +1,5 @@
-{}
+{
+    "examples.link.checkUpdates": "A button beside that sentence: checks for a newer Konjugate and opens the Welcome window, which shows the result. Short.",
+    "examples.link.inBrowser": "A button beside that sentence: opens the example in the web edition, which always has the latest examples. Short.",
+    "examples.link.newer": "The desktop app, when an \"Open this example\" link names an example this version does not have (it came in a later release)."
+}

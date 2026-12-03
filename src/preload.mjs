@@ -84,6 +84,18 @@ contextBridge.exposeInMainWorld('tour', {
     recordCompleted: () => ipcRenderer.invoke('tourRecordCompleted')
 });
 
+// "Open this example" links (docs/proposals/openExampleLinks.md): main offers a link's example to the window in front, which says whether it
+// took it (only when its project is empty, untitled and unchanged, and nothing is running).
+contextBridge.exposeInMainWorld('exampleLinks', {
+    onOffer: (callback) => ipcRenderer.on('exampleLinkOffer', (_event, token, pending) => callback(token, pending)),
+    answerOffer: (token, taken) => ipcRenderer.invoke('exampleLinkOfferAnswer', token, taken === true),
+    // Settings › General, for a copy no installer registered (the Windows zip, an AppImage): whether this copy opens links, and making
+    // it the one (or no longer).
+    handlerStatus: () => ipcRenderer.invoke('linkHandlerStatus'),
+    useThisCopy: () => ipcRenderer.invoke('linkHandlerRegister'),
+    stopUsingThisCopy: () => ipcRenderer.invoke('linkHandlerUnregister')
+});
+
 // The tutorials (docs/proposals/tutorials.md): which are finished (for the Tutorials list's ticks), reporting one finished, downloading a
 // tutorial's data file (its measurements) for the person to choose, reading it (for "Skip this step"), and main telling this window to start one (an example guide's "Take the tutorial").
 contextBridge.exposeInMainWorld('tutorials', {

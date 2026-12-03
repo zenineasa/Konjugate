@@ -71,9 +71,20 @@ test('the shipped desktop file names the window class GNOME needs to show the ap
     assert.match(desktopEntry(source), /^StartupWMClass=konjugate$/m);
 });
 
+// "Open this example" links (docs/proposals/openExampleLinks.md): %u passes a konjugate:// URL (a %f entry is handed no URLs), and the
+// scheme is declared as a MIME type, which the .deb, the AppImage, the Snap and the Flatpak all take from this one file.
+test('the shipped desktop file opens .kjt files and konjugate:// links, for the AppImage and the .deb alike', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const source = await readFile(new URL('../packaging/linux/com.konjugate.Konjugate.desktop', import.meta.url), 'utf8');
+    for (const entry of [source, desktopEntry(source)]) {
+        assert.match(entry, /^Exec=\S+ %u$/m);
+        assert.match(entry, /^MimeType=(?=.*\bapplication\/x-konjugate;)(?=.*\bx-scheme-handler\/konjugate;).*$/m);
+    }
+});
+
 test('the desktop entry points at the launcher on the PATH and keeps everything else', () => {
-    const entry = desktopEntry('[Desktop Entry]\nName=Konjugate\nExec=Konjugate %f\nIcon=com.konjugate.Konjugate\n');
-    assert.equal(entry, '[Desktop Entry]\nName=Konjugate\nExec=konjugate %f\nIcon=com.konjugate.Konjugate\n');
+    const entry = desktopEntry('[Desktop Entry]\nName=Konjugate\nExec=Konjugate %u\nIcon=com.konjugate.Konjugate\n');
+    assert.equal(entry, '[Desktop Entry]\nName=Konjugate\nExec=konjugate %u\nIcon=com.konjugate.Konjugate\n');
     assert.throws(() => desktopEntry('[Desktop Entry]\nName=Konjugate\n'), /no Exec=/);
 });
 

@@ -162,7 +162,7 @@ import {
 import { installNumberFields } from './numberFields.mjs';
 import { currentLanguage, formatDate, formatDateTime, formatExactNumber, formatList, formatNumber as localizedNumber, formatTime, joinList, listSeparator, LocalizedError, localizedMessage, t, translateTree } from '../i18n.mjs';
 import { isUntitledFilename, shownFilename, UNTITLED_FILENAME } from '../untitledProject.mjs';
-import { downloadPageUrl, exampleLinkFromSearch, linkValueForExample, resolveLinkedExample } from '../exampleLink.mjs';
+import { APP_LINKS_AVAILABLE, downloadPageUrl, exampleAppLinkUrl, exampleLinkFromSearch, exampleLinkUrl, linkValueForExample, OPEN_LINKS_IN_KEY, resolveLinkedExample } from '../exampleLink.mjs';
 
 // A comma typed in a number field is a decimal point, in every language (numberFields.mjs).
 installNumberFields(window);
@@ -10888,6 +10888,7 @@ window.addEventListener('keydown', (event) => {
 // Settings › General: the version, the interface size, and the ways back to the Welcome window and the tour.
 async function refreshGeneralSettings() {
     updateUiZoomControls();
+    refreshLinkHandlerSetting();
     const launch = await window.assistantLaunch?.get().catch(() => null);
     $('#settingsAssistantOnLaunch').closest('.settingsItem').hidden = !window.assistantLaunch || !window.aiProviders;
     $('#settingsAssistantOnLaunch').checked = launch?.opens !== false;
@@ -10908,6 +10909,31 @@ $('#settingsZoomIn').addEventListener('click', () => updateUiZoomControls(window
 $('#settingsZoomReset').addEventListener('click', () => updateUiZoomControls(window.uiZoom.reset()));
 $('#settingsOpenWelcome').addEventListener('click', async () => { if (await settings.close()) window.applicationInfo.openWelcome(); });
 $('#settingsStartTour').addEventListener('click', async () => { if (await settings.close()) startTour(); });
+
+// Settings › General › "Open this example" links, for a copy no installer registered (src/linkHandler.mjs): whether this copy opens
+// them, Use this copy, and Stop.
+let linkHandlerRegistered = false;
+function showLinkHandlerStatus(status) {
+    $('#settingsLinkHandler').hidden = !status?.kind;
+    if (!status?.kind) return;
+    linkHandlerRegistered = status.registered;
+    $('#settingsLinkHandlerState').textContent = status.registered ? t('settings.general.linksOpenHere') : t('settings.general.linksOpenElsewhere');
+    $('#settingsLinkHandlerButton').textContent = status.registered ? t('settings.general.stopUsingThisCopy') : t('settings.general.useThisCopy');
+}
+async function refreshLinkHandlerSetting() {
+    showLinkHandlerStatus(await window.exampleLinks?.handlerStatus?.().catch(() => null));
+}
+$('#settingsLinkHandlerButton').addEventListener('click', async () => {
+    const button = $('#settingsLinkHandlerButton');
+    button.disabled = true;
+    try {
+        showLinkHandlerStatus(await (linkHandlerRegistered ? window.exampleLinks.stopUsingThisCopy() : window.exampleLinks.useThisCopy()));
+    } catch (error) {
+        $('#settingsLinkHandlerState').textContent = localizedMessage(error);
+    } finally {
+        button.disabled = false;
+    }
+});
 
 // Settings › New projects: the defaults a new project's ownership starts from, kept as they are typed (a moment after the last key,
 // and at once when Settings closes).
@@ -20588,6 +20614,10 @@ async function checkPendingProjectOpen() {
         await openAssistantForkWindow(pending.assistantFork);
         return;
     }
+    if ('example' in pending || 'exampleLinkUnknown' in pending) {
+        await openPendingExampleLink(pending);
+        return;
+    }
     if (pending.error) {
         $('#statusText').textContent = t('dialogs.load.failed', { error: localizedMessage(pending.error) });
         return;
@@ -20729,14 +20759,57 @@ function setExampleInAddress(value) {
     history.replaceState(history.state, '', `${address.pathname}${address.search.replace(/%2F/gi, '/')}${address.hash}`);
 }
 
-function showExampleLinkBar({ text, back = null, seeAll = false }) {
+function showExampleLinkBar({ text, back = null, seeAll = false, newerVersion = null, appLink = null }) {
     $('#exampleLinkBarText').textContent = text;
+    // The desktop app, for someone who has it: a plain konjugate:// link, which the browser asks about itself.
+    $('#exampleLinkOpenInApp').hidden = !appLink;
+    $('#exampleLinkIfInstalled').hidden = !appLink;
+    $('#exampleLinkRemember').hidden = true;
+    if (appLink) $('#exampleLinkOpenInApp').href = appLink;
     $('#exampleLinkBack').hidden = !back;
     if (back) $('#exampleLinkBack').textContent = back;
     $('#exampleLinkSeeAll').hidden = !seeAll;
     $('#exampleLinkGet').href = downloadPageUrl(currentLanguage());
+    // On the desktop, a name this version lacks: check for an update, or open the web edition's copy (always the latest release).
+    $('#exampleLinkGet').hidden = Boolean(newerVersion);
+    $('#exampleLinkCheckUpdates').hidden = !newerVersion;
+    $('#exampleLinkInBrowser').hidden = !newerVersion;
+    if (newerVersion) $('#exampleLinkInBrowser').href = newerVersion;
     $('#exampleLinkBar').hidden = false;
 }
+
+// ---- On the desktop: a konjugate://open?example=… link (src/main.mjs openExampleFromLink) ---------------------------------------------
+// A window opened for the link, or the window in front when it was empty, opens the example as the Examples dialog does (its guide too,
+// nothing run). A name this version of Konjugate does not have is said in the bar, with Check for updates and the web edition's copy.
+async function openPendingExampleLink(pending) {
+    if (pending.example) {
+        await loadExample(pending.example);
+        return;
+    }
+    if (!pending.exampleLinkUnknown) return;
+    let inBrowser = null;
+    try { inBrowser = exampleLinkUrl(`${pending.exampleLinkUnknown}.kjt`); } catch { return; }
+    showExampleLinkBar({ text: t('examples.link.newer'), newerVersion: inBrowser });
+}
+
+// Main offers a link to the window in front: taken only over an empty, untitled, unchanged project with nothing running.
+window.exampleLinks?.onOffer(async (token, pending) => {
+    const projectDocument = serializeProjectDocument();
+    const empty = !projectDocument.nodes.length && !projectDocument.edges.length && !projectDocument.subsystems.length;
+    const idle = empty && !documentController.dirty && currentProjectPath === null && !simulationRunning && !activeResult && !tour.active && !addonDataUnsaved;
+    const taken = Boolean(pending?.exampleLinkUnknown) || (idle && Boolean(pending?.example));
+    await window.exampleLinks.answerOffer(token, taken);
+    if (taken) await openPendingExampleLink(pending);
+});
+$('#exampleLinkCheckUpdates').addEventListener('click', () => {
+    $('#exampleLinkBar').hidden = true;
+    window.appUpdate?.checkNow();
+    window.applicationInfo?.openWelcome?.();
+});
+$('#exampleLinkInBrowser').addEventListener('click', (event) => {
+    event.preventDefault();
+    window.applicationInfo?.openExternal(event.currentTarget.href);
+});
 
 // Opens the example a link names; whether it did. A link to an example this version does not have (or to anything that is not a
 // bundled example) opens nothing and says so; the page then brings back what it kept, as without a link.
@@ -20759,6 +20832,7 @@ async function openLinkedExample(link) {
     const keptName = kept && !isUntitledFilename(kept.fileName) ? String(kept.fileName ?? '').replace(/\.kjt$/i, '') : '';
     showExampleLinkBar({
         text: t('web.exampleLink.trying', { example: example.label }),
+        appLink: APP_LINKS_AVAILABLE ? exampleAppLinkUrl(example.id) : null,
         back: kept ? (keptName ? t('web.exampleLink.back', { project: keptName }) : t('web.exampleLink.backUnnamed')) : null
     });
     return true;
@@ -20807,6 +20881,21 @@ async function decideLinkedExampleKeeping() {
 }
 
 $('#exampleLinkDismiss').addEventListener('click', () => { $('#exampleLinkBar').hidden = true; });
+// After Open in the Konjugate app: a page cannot tell whether an app took the link, so the bar says what to do either way, and only now
+// offers to open links in the app from now on (the person has seen whether it answers).
+$('#exampleLinkOpenInApp').addEventListener('click', () => {
+    $('#exampleLinkBarText').textContent = t('web.exampleLink.afterApp');
+    $('#exampleLinkIfInstalled').hidden = true;
+    $('#exampleLinkBack').hidden = true;
+    $('#exampleLinkRemember').hidden = false;
+    try { $('#exampleLinkRememberBox').checked = window.localStorage.getItem(OPEN_LINKS_IN_KEY) === 'app'; } catch { /* storage blocked: unchecked */ }
+});
+$('#exampleLinkRememberBox').addEventListener('change', (event) => {
+    try {
+        if (event.currentTarget.checked) window.localStorage.setItem(OPEN_LINKS_IN_KEY, 'app');
+        else window.localStorage.removeItem(OPEN_LINKS_IN_KEY);
+    } catch { /* storage blocked: nothing is remembered */ }
+});
 $('#exampleLinkSeeAll').addEventListener('click', () => { $('#exampleLinkBar').hidden = true; openExamplesExplorer(); });
 // Back to the project this browser kept: the page again without the link, which brings it back (the example was never kept).
 $('#exampleLinkBack').addEventListener('click', () => {

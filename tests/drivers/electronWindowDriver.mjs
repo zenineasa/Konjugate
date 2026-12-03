@@ -565,6 +565,11 @@ export function createElectronDriver(mainWindow) {
         async simulateOsFileOpen(path) {
             app.emit('open-file', { preventDefault() {} }, path);
         },
+        // A konjugate:// link as the operating system hands it over: macOS as 'open-url', Windows and Linux in a second instance's argv.
+        async simulateOsLinkOpen(url, { via = 'open-url' } = {}) {
+            if (via === 'second-instance') app.emit('second-instance', {}, [process.execPath, url], process.cwd());
+            else app.emit('open-url', { preventDefault() {} }, url);
+        },
         // Every open window as a PNG in `directory`, named from `prefix`: what a failed scenario left on screen, for a CI run
         // nobody watched. Best effort: a window that is gone, hidden or slow to draw is left out rather than holding the run.
         async captureWindows(directory, prefix) {

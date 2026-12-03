@@ -410,5 +410,10 @@
     "settings.usage.session": "Session",
     "settings.usage.used": "{label}: {percent}% used",
     "settings.use": "Use",
-    "settings.useIt": "Use it"
+    "settings.useIt": "Use it",
+    "settings.general.exampleLinks": "\"Open this example\" links",
+    "settings.general.linksOpenHere": "Links from the blog and the docs open in this copy",
+    "settings.general.linksOpenElsewhere": "Links open in another copy or app, or not at all yet",
+    "settings.general.useThisCopy": "Use this copy",
+    "settings.general.stopUsingThisCopy": "Stop"
 }

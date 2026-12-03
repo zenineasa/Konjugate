@@ -109,10 +109,10 @@ exec "$appDir/Konjugate" "$@"
 }
 
 // The desktop file is shared with the AppImage, where Exec= is the AppImage's own binary name. In
-// the .deb the launcher is on the PATH as "konjugate".
+// the .deb the launcher is on the PATH as "konjugate". %u, not %f, so konjugate:// links reach it too.
 export function desktopEntry(source) {
     if (!/^Exec=.*$/m.test(source)) throw new Error('The desktop file has no Exec= line to point at the launcher.');
-    return source.replace(/^Exec=.*$/m, 'Exec=konjugate %f');
+    return source.replace(/^Exec=.*$/m, 'Exec=konjugate %u');
 }
 
 // The same two substitutions the Makefile's distributableLinux target applies to the AppImage's

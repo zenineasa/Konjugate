@@ -87,6 +87,12 @@ const manifest = `<?xml version="1.0" encoding="utf-8"?>
             <uap:DisplayName>Konjugate Project</uap:DisplayName>
           </uap:FileTypeAssociation>
         </uap:Extension>
+        <!-- "Open this example" links, konjugate://open?example=... (docs/proposals/openExampleLinks.md): the URL reaches the app as its argument. -->
+        <uap:Extension Category="windows.protocol">
+          <uap:Protocol Name="konjugate">
+            <uap:DisplayName>Konjugate</uap:DisplayName>
+          </uap:Protocol>
+        </uap:Extension>
         <uap3:Extension Category="windows.appExecutionAlias" Executable="${escapeXml(metadata.name)}.exe" EntryPoint="Windows.FullTrustApplication">
           <uap3:AppExecutionAlias>
             <desktop:ExecutionAlias Alias="konjugate.exe" />

@@ -528,6 +528,8 @@
                             <h3 class="settingsSectionTitle" data-i18n="settings.general.about">About</h3>
                             <div class="settingsCard">
                                 <div class="settingsItem"><div class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.general.version">Version</span></div><div class="settingsItemControl"><span id="settingsVersion" class="settingsItemValue"></span></div></div>
+                                <!-- Which copy opens "Open this example" links, for one no installer registered (the Windows zip, an AppImage; docs/proposals/openExampleLinks.md). -->
+                                <div id="settingsLinkHandler" class="settingsItem" hidden><div class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.general.exampleLinks">"Open this example" links</span><small id="settingsLinkHandlerState" class="settingsItemHint"></small></div><div class="settingsItemControl"><button id="settingsLinkHandlerButton" class="settingsButton" type="button"></button></div></div>
                                 <div class="settingsItem"><div class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.general.welcomeWindow">Welcome window</span><small class="settingsItemHint" data-i18n="settings.general.examplesTutorialsAndWhat">Examples, tutorials and what is new</small></div><div class="settingsItemControl"><button id="settingsOpenWelcome" class="settingsButton" type="button" data-i18n="settings.general.openWelcome">Open</button></div></div>
                                 <div class="settingsItem"><div class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.general.guidedTour">Guided tour</span><small class="settingsItemHint" data-i18n="settings.general.aFirstModelStep">A first model, step by step</small></div><div class="settingsItemControl"><button id="settingsStartTour" class="settingsButton" type="button" data-i18n="settings.general.startTour">Start</button></div></div>
                                 <label class="settingsItem"><span class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.general.openTheModelAssistant">Open the model assistant at start</span><small class="settingsItemHint" data-i18n="settings.general.whenKonjugateStartsWith">When Konjugate starts with no project, the assistant opens beside the canvas, to describe a model in words</small></span><input id="settingsAssistantOnLaunch" class="settingsSwitch" type="checkbox" role="switch"></label>
@@ -1885,12 +1887,16 @@
                 <div class="emptyCanvasLater"><button id="emptyCanvasLater" type="button" title="Hide it until Konjugate is next opened" data-i18n="firstSteps.emptyCanvasLater" data-i18n-attr="title:firstSteps.emptyCanvasLaterTitle">Remind me later</button><button id="emptyCanvasDismiss" type="button" title="Never show this again in this browser" data-i18n="firstSteps.emptyCanvasDismiss" data-i18n-attr="title:firstSteps.emptyCanvasDismissTitle">Dismiss</button></div>
             </section>
         </div>
-        <!-- An example opened by an "Open this example" link, in the web edition (docs/proposals/openExampleLinks.md). -->
+        <!-- An example opened by an "Open this example" link (docs/proposals/openExampleLinks.md): in the web edition, and on the desktop for a name this version does not have. -->
         <div id="exampleLinkBar" class="restoredNotice exampleLinkBar" role="status" hidden>
             <span id="exampleLinkBarText"></span>
             <a id="exampleLinkOpenInApp" class="exampleLinkAction" href="#" hidden data-i18n="web.exampleLink.openInApp">Open in the Konjugate app</a>
+            <small id="exampleLinkIfInstalled" class="exampleLinkHint" hidden data-i18n="web.exampleLink.ifInstalled">(if you have it)</small>
+            <label id="exampleLinkRemember" class="exampleLinkRemember" hidden><input id="exampleLinkRememberBox" type="checkbox"> <span data-i18n="web.exampleLink.alwaysApp">Always open links in the app</span></label>
             <button id="exampleLinkBack" type="button" hidden></button>
             <button id="exampleLinkSeeAll" type="button" hidden data-i18n="web.exampleLink.seeAll">See all examples</button>
+            <button id="exampleLinkCheckUpdates" type="button" hidden data-i18n="examples.link.checkUpdates">Check for updates</button>
+            <a id="exampleLinkInBrowser" class="exampleLinkAction" href="#" hidden data-i18n="examples.link.inBrowser">Open it in the browser</a>
             <a id="exampleLinkGet" class="exampleLinkAction" href="https://www.konjugate.com/#download" target="_blank" rel="noopener" data-i18n="web.exampleLink.get">Get Konjugate</a>
             <button id="exampleLinkDismiss" class="restoredNoticeDismiss" type="button" aria-label="Dismiss" data-i18n-attr="aria-label:web.exampleLink.dismiss">×</button>
         </div>

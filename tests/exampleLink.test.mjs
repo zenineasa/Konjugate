@@ -5,7 +5,8 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { listExampleFiles } from '../src/exampleCatalog.mjs';
 import {
-    downloadPageUrl, exampleAppLinkUrl, exampleFileFromLinkValue, exampleLinkFromSearch, exampleLinkUrl, linkValueForExample, resolveLinkedExample
+    downloadPageUrl, exampleAppLinkUrl, exampleFileFromLinkValue, exampleLinkFromSearch, exampleLinkPatternSource, exampleLinkUrl, linkValueForExample,
+    OPEN_LINKS_IN_KEY, parseAppLink, resolveLinkedExample
 } from '../src/exampleLink.mjs';
 import { exampleLinkReport } from '../scripts/exampleLink.mjs';
 import { webEditionOpenPage } from '../scripts/webEditionMetadata.mjs';
@@ -76,10 +77,11 @@ test('Get Konjugate goes to the website\'s download section in a language the we
 
 test('the /open page forwards its query to the application and is not indexed', () => {
     const page = webEditionOpenPage();
-    assert.match(page, /location\.replace\('renderer\/index\.html' \+ location\.search \+ location\.hash\)/);
+    assert.match(page, /const target = "renderer\/index\.html";/);
+    assert.match(page, /location\.replace\(target \+ location\.search \+ location\.hash\)/);
     assert.match(page, /<meta name="robots" content="noindex, follow">/);
     assert.match(page, /<a href="https:\/\/www\.konjugate\.com\/#download">/);
-    assert.match(webEditionOpenPage({ target: '../renderer/index.html' }), /location\.replace\('\.\.\/renderer\/index\.html'/);
+    assert.match(webEditionOpenPage({ target: '../renderer/index.html' }), /const target = "\.\.\/renderer\/index\.html";/);
 });
 
 test('the helper prints the link and its two snippets, and refuses what cannot be linked', () => {
@@ -92,4 +94,55 @@ test('the helper prints the link and its two snippets, and refuses what cannot b
     assert.throws(() => exampleLinkReport('../x', { local }), /not an example id/);
     assert.throws(() => exampleLinkReport('springMassDamper', { local }), /no bundled example/);
     assert.throws(() => exampleLinkReport('papers/braessPowerGrid', { local, published: [{ id: 'heatedWaterTank.kjt' }] }), /not in the published web edition/);
+});
+
+test('a konjugate:// address opens a bundled example, and anything else only brings the app to the front', () => {
+    const open = { action: 'open', value: 'papers/braessPowerGrid', fileId: 'papers/braessPowerGrid.kjt' };
+    assert.deepEqual(parseAppLink('konjugate://open?example=papers/braessPowerGrid'), open);
+    assert.deepEqual(parseAppLink('konjugate://open/?example=papers/braessPowerGrid'), open);
+    assert.deepEqual(parseAppLink('KONJUGATE://OPEN?example=papers%2FbraessPowerGrid&unknown=1'), open);
+    assert.deepEqual(parseAppLink('konjugate://open?example=..%2Fsecret'), { action: 'open', value: '../secret', fileId: null });
+    assert.deepEqual(parseAppLink('konjugate://open?example=a&example=b'), { action: 'open', value: 'a', fileId: null });
+    assert.deepEqual(parseAppLink('konjugate://open'), { action: 'open', value: null, fileId: null });
+    assert.deepEqual(parseAppLink('konjugate://run?example=heatedWaterTank'), { action: null, value: null, fileId: null });
+    assert.deepEqual(parseAppLink('konjugate://open/elsewhere?example=heatedWaterTank'), { action: null, value: null, fileId: null });
+    assert.deepEqual(parseAppLink('konjugate:%%%'), { action: null, value: null, fileId: null });
+    for (const notOurs of ['https://web.konjugate.com/open?example=heatedWaterTank', 'file:///x.kjt', '/Users/me/x.kjt', '', null]) assert.equal(parseAppLink(notOurs), null);
+});
+
+test('the /open page tries the app only when this browser chose it, and only for a value a link may name', async () => {
+    const { runInNewContext } = await import('node:vm');
+    const messages = { en: { 'web.openPage.opening': 'Opening', 'web.openPage.here': 'Here', 'web.openPage.fromNowOn': 'From now on', 'web.openPage.get': 'Get' }, de: { 'web.openPage.opening': 'Öffnen' } };
+    const page = webEditionOpenPage({ messages, pattern: exampleLinkPatternSource, choiceKey: OPEN_LINKS_IN_KEY });
+    const script = page.match(/<script>([\s\S]*?)<\/script>/)[1];
+    const visit = (search, stored = {}) => {
+        const visited = { replaced: null, href: null, shown: false, lang: null };
+        const elements = new Map();
+        const element = (id) => elements.get(id) ?? elements.set(id, { hidden: true, checked: false, dataset: {}, addEventListener() {} }).get(id);
+        runInNewContext(script, {
+            URLSearchParams, RegExp,
+            localStorage: { getItem: (key) => stored[key] ?? null, removeItem() {} },
+            navigator: { languages: ['de-DE'] },
+            location: { search, hash: '', replace: (to) => { visited.replaced = to; }, set href(to) { visited.href = to; } },
+            document: {
+                readyState: 'complete', documentElement: { set lang(code) { visited.lang = code; } },
+                querySelectorAll: () => [{ dataset: { words: 'web.openPage.opening' }, set textContent(text) { visited.heading = text; } }],
+                getElementById: (id) => { if (id === 'appChoice') visited.shown = true; return element(id); }
+            }
+        });
+        return visited;
+    };
+    assert.equal(visit('?example=heatedWaterTank').replaced, 'renderer/index.html?example=heatedWaterTank');
+    const chosen = { [OPEN_LINKS_IN_KEY]: 'app' };
+    const app = visit('?example=papers/braessPowerGrid', chosen);
+    assert.equal(app.href, 'konjugate://open?example=papers/braessPowerGrid');
+    assert.equal(app.replaced, null);
+    assert.equal(app.shown, true);
+    assert.equal(app.lang, 'de');
+    assert.equal(app.heading, 'Öffnen');
+    for (const search of ['?example=..%2Fx', '?example=a&example=b', '?lang=de', '?example=javascript:alert(1)']) {
+        const visited = visit(search, chosen);
+        assert.equal(visited.href, null, search);
+        assert.equal(visited.replaced, `renderer/index.html${search}`, search);
+    }
 });

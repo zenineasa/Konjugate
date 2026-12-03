@@ -95,6 +95,13 @@ Section "-Application" SecApp
   WriteRegStr HKCR "${APP_ID}.Project" "" "${APP_NAME} Project"
   WriteRegStr HKCR "${APP_ID}.Project\DefaultIcon" "" "$INSTDIR\${APP_NAME}.exe,0"
   WriteRegStr HKCR "${APP_ID}.Project\shell\open\command" "" '"$INSTDIR\${APP_NAME}.exe" "%1"'
+
+  ; "Open this example" links, konjugate://open?example=... (docs/proposals/openExampleLinks.md): the URL reaches the app as its
+  ; argument, at launch or in the second instance the running one hears from.
+  WriteRegStr HKCR "konjugate" "" "URL:Konjugate"
+  WriteRegStr HKCR "konjugate" "URL Protocol" ""
+  WriteRegStr HKCR "konjugate\DefaultIcon" "" "$INSTDIR\${APP_NAME}.exe,0"
+  WriteRegStr HKCR "konjugate\shell\open\command" "" '"$INSTDIR\${APP_NAME}.exe" "%1"'
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, i 0, i 0)' ; SHCNE_ASSOCCHANGED, SHCNF_IDLIST
 SectionEnd
 
@@ -114,5 +121,9 @@ Section "Uninstall"
   ReadRegStr $0 HKCR ".kjt" ""
   StrCmp $0 "${APP_ID}.Project" 0 +2
     DeleteRegKey HKCR ".kjt"
+  ; The same for konjugate:// links: only while they still open this copy.
+  ReadRegStr $0 HKCR "konjugate\shell\open\command" ""
+  StrCmp $0 '"$INSTDIR\${APP_NAME}.exe" "%1"' 0 +2
+    DeleteRegKey HKCR "konjugate"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, i 0, i 0)'
 SectionEnd

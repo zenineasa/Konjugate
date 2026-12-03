@@ -132,6 +132,10 @@ export function createPackageOptions({ platform, arch, appVersion, icon, name, a
         appVersion,
         icon,
         appBundleId: platform === 'darwin' ? appBundleId : undefined,
+        // "Open this example" links, konjugate://open?example=… (docs/proposals/openExampleLinks.md): written into Info.plist as
+        // CFBundleURLTypes, which Launch Services registers when it first sees the app. Windows and Linux register the scheme in their
+        // installers and desktop entry (packaging/).
+        protocols: platform === 'darwin' ? [{ name: 'Konjugate link', schemes: ['konjugate'] }] : undefined,
         // Registers .kjt as a Konjugate document type in Info.plist -- CFBundleDocumentTypes is
         // the legacy declaration most of macOS still keys off; UTExportedTypeDeclarations is the
         // modern UTI counterpart Launch Services increasingly expects alongside it.

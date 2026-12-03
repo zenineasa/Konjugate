@@ -72,5 +72,12 @@
     "web.exampleLink.keepMessage": "The question's text. {project} is the kept project's file name without .kjt.",
     "web.exampleLink.keepDownload": "A button: downloads the kept project as a file, then keeps the example's changes in its place. {project} is its file name without .kjt. Short.",
     "web.exampleLink.keepReplace": "A button: keeps the changes to this example in place of the other project. Short.",
-    "web.exampleLink.keepNot": "A button: the other project stays kept; this tab keeps nothing, and closing it asks first. Short."
+    "web.exampleLink.keepNot": "A button: the other project stays kept; this tab keeps nothing, and closing it asks first. Short.",
+    "web.exampleLink.ifInstalled": "Beside the link \"Open in the Konjugate app\": the link only works where the desktop app is installed. Short.",
+    "web.exampleLink.afterApp": "The bar after the person pressed \"Open in the Konjugate app\": a web page cannot tell whether the app opened, so it says what to do either way. Followed by the link \"Get Konjugate\".",
+    "web.exampleLink.alwaysApp": "A checkbox in the bar, offered after the app was opened once: from now on, \"Open this example\" links try the desktop app first.",
+    "web.openPage.opening": "The heading of a small page shown while an \"Open this example\" link is handed to the desktop app, because the person chose to open links there.",
+    "web.openPage.here": "A link on that page: opens the example in the browser instead. Short.",
+    "web.openPage.fromNowOn": "A checkbox beside \"Open it here instead\": links open in the browser again from now on. Short.",
+    "web.openPage.get": "A link on that page to the website's download section for the free desktop app. Short."
 }

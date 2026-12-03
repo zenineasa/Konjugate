@@ -2,7 +2,7 @@
 [Desktop Entry]
 Name=Konjugate
 Comment=Graph-native engineering simulation
-Exec=Konjugate %f
+Exec=Konjugate %u
 Icon=com.konjugate.Konjugate
 Type=Application
 Categories=Science;Engineering;
@@ -10,4 +10,6 @@ Terminal=false
 # What the window reports as its class (Wayland app_id), so GNOME and KDE can match a running window to this
 # entry and show its icon. Found by trying values on Ubuntu 26.04 (GNOME, Wayland): lowercase works.
 StartupWMClass=konjugate
-MimeType=application/x-konjugate;
+# %u (a URL, or a file as a path or file:// URL) and x-scheme-handler/konjugate: "Open this example" links, konjugate://open?example=…
+# (docs/proposals/openExampleLinks.md), open in Konjugate as .kjt files do.
+MimeType=application/x-konjugate;x-scheme-handler/konjugate;

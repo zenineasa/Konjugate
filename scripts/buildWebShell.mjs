@@ -22,6 +22,7 @@ import { buildRegistryMirror } from '../src/webRegistryMirror.mjs';
 import { exampleCatalogEntry, exampleIdFromFileName, listExampleFiles, translatedExampleDescriptions } from '../src/exampleCatalog.mjs';
 import { componentTemplateHasCppProgram, validateComponentTemplate } from '../src/componentTemplate.mjs';
 import { stripFrontmatter } from '../src/exampleGuide/markdown.mjs';
+import { exampleLinkPatternSource, OPEN_LINKS_IN_KEY } from '../src/exampleLink.mjs';
 import { RENDERER_TITLE_PATTERN, WEB_EDITION_FAVICON, WEB_EDITION_IMAGE, WEB_EDITION_MANIFEST, webEditionHead, webEditionManifest, webEditionNoscript, webEditionOpenPage, webEditionRootPage } from './webEditionMetadata.mjs';
 
 const threads = process.argv[2] === 'threads';
@@ -230,9 +231,17 @@ await writeFile(join(outputDirectory, 'renderer', 'index.html'), html);
 // root index.html that redirects client-side instead, so the root URL works on any static host.
 await writeFile(join(outputDirectory, 'index.html'), webEditionRootPage({ url: webEditionUrl }));
 // "Open this example" links (docs/proposals/openExampleLinks.md): /open and /open/, each forwarding its query to the application.
-await writeFile(join(outputDirectory, 'open.html'), webEditionOpenPage());
+// Its few words (when this browser chose to open links in the desktop app) are taken from each language's catalog now: the page runs
+// before the application, and loads nothing of it.
+const openPageMessages = {};
+for (const { code } of JSON.parse(await readFile(join(srcDirectory, 'locales', 'languages.json'), 'utf8')).languages) {
+    const catalog = JSON.parse(await readFile(join(srcDirectory, 'locales', code, 'web.json'), 'utf8').catch(() => '{}'));
+    openPageMessages[code] = Object.fromEntries(Object.entries(catalog).filter(([key]) => key.startsWith('web.openPage.')));
+}
+const openPageOptions = { messages: openPageMessages, pattern: exampleLinkPatternSource, choiceKey: OPEN_LINKS_IN_KEY };
+await writeFile(join(outputDirectory, 'open.html'), webEditionOpenPage(openPageOptions));
 await mkdir(join(outputDirectory, 'open'), { recursive: true });
-await writeFile(join(outputDirectory, 'open', 'index.html'), webEditionOpenPage({ target: '../renderer/index.html' }));
+await writeFile(join(outputDirectory, 'open', 'index.html'), webEditionOpenPage({ ...openPageOptions, target: '../renderer/index.html' }));
 // The tab icon at the root of the site, where browsers ask for /favicon.ico by default, and the link-preview image the metadata
 // above points at (the README's application screenshot). The rest of the icons the metadata links to are copied with assets/.
 await writeFile(join(outputDirectory, WEB_EDITION_MANIFEST), `${JSON.stringify(webEditionManifest(), null, 2)}\n`);

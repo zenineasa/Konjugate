@@ -12,8 +12,16 @@ export const exampleCollections = ['papers'];
 
 export const EXAMPLE_LINK_PAGE = 'https://web.konjugate.com/open';
 export const EXAMPLE_LINK_SCHEME = 'konjugate';
+// Whether the web edition offers the desktop app beside a linked example: from the release whose app first opens konjugate:// links,
+// which is the release this web edition is published with (webEdition.yml deploys on the same tag).
+export const APP_LINKS_AVAILABLE = true;
+// What this browser chose about links: 'app' when the person asked for them to open in the desktop app from now on (the /open page then
+// tries the app first, and offers the browser instead).
+export const OPEN_LINKS_IN_KEY = 'konjugate.openLinksIn';
 
-const linkPattern = new RegExp(`^(?:(?:${exampleCollections.join('|')})/)?[a-z][A-Za-z0-9]{0,63}$`);
+// The pattern an example's value in a link must match, as source text too, for the /open page (scripts/webEditionMetadata.mjs).
+export const exampleLinkPatternSource = `^(?:(?:${exampleCollections.join('|')})/)?[a-z][A-Za-z0-9]{0,63}$`;
+const linkPattern = new RegExp(exampleLinkPatternSource);
 
 // The example file id ("papers/braessPowerGrid.kjt") a link's value names, or null when it is not one a link may name: the value as the
 // address gives it (decoded once, by URLSearchParams), never decoded again, so "%2e%2e" stays text the pattern refuses.
@@ -67,4 +75,16 @@ const websiteLanguages = { de: 'de', 'zh-Hans': 'zh-CN', ja: 'ja', es: 'es', 'pt
 export function downloadPageUrl(language) {
     const code = websiteLanguages[language];
     return !code ?'https://www.konjugate.com/#download' : `https://www.konjugate.com/?hl=${encodeURIComponent(code)}#download`;
+}
+
+// What a konjugate:// address asks of the desktop app: null when it is not one; else { action, value, fileId }. The one action is
+// "open" (konjugate://open?example=…, with or without the slash Windows and some browsers add, the host in any case); for anything else
+// action is null, and the app only comes to the front. fileId is null when there is no example or it is not one a link may name.
+export function parseAppLink(text) {
+    if (typeof text !== 'string' || !text.toLowerCase().startsWith(`${EXAMPLE_LINK_SCHEME}:`)) return null;
+    let url;
+    try { url = new URL(text); } catch { return { action: null, value: null, fileId: null }; }
+    const open = url.hostname.toLowerCase() === 'open' && (url.pathname === '' || url.pathname === '/');
+    const link = open ? exampleLinkFromSearch(url.search) : null;
+    return { action: open ? 'open' : null, value: link?.value ?? null, fileId: link?.fileId ?? null };
 }

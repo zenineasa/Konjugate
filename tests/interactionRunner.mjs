@@ -1100,6 +1100,80 @@ export async function runInteractionTests(driver) {
         await closeWhenValidated(failedWindow);
     }, { skip: !driver.capabilities.osFileOpen && 'OS-initiated file open has no web-edition equivalent' });
 
+    // "Open this example" links on the desktop (docs/proposals/openExampleLinks.md): konjugate://open?example=<id>, as macOS hands it over
+    // ('open-url') and as Windows and Linux do (a second instance's argv), which is what main.mjs listens to either way.
+    await run('a konjugate:// link opens its example in a new window, or in an empty one in front, and never touches an open project', async () => {
+        const newProjectWindow = async (before, documentTitle) => {
+            const startedAt = Date.now();
+            while (Date.now() - startedAt < 20000) {
+                for (const handle of driver.allHandles().filter((each) => !before.includes(each))) {
+                    if (await evaluate(handle, `document.querySelector('.documentTitle')?.textContent === ${JSON.stringify(documentTitle)} && document.querySelectorAll('.node-label-container').length > 0`).catch(() => false)) return handle;
+                }
+                await new Promise((resolve) => setTimeout(resolve, 100));
+            }
+            throw new Error(`No new window opened ${documentTitle}.`);
+        };
+        const opened = [];
+        // A project open in the window in front (the newest project window, whether or not this run's windows have focus).
+        const beforeProject = driver.allHandles();
+        await driver.simulateOsFileOpen(join(process.cwd(), 'examples', 'pumpSuctionHydraulics.kjt'));
+        const project = await driver.waitForNewHandle(beforeProject);
+        opened.push(project);
+        await waitFor(project, `document.querySelectorAll('.node-label-container').length > 0`, 'The project did not open.');
+        const mainTitle = await evaluate(project, `document.querySelector('.documentTitle').textContent`);
+        const mainModel = await evaluate(project, `JSON.stringify(window.__debugProject.serialize())`);
+        try {
+            // A project is open there: the link opens a window of its own, with the example and its guide, and runs nothing.
+            // Project windows only: an example's guide opens in a window of its own beside it.
+            const projectWindowsSince = async (before) => {
+                const found = [];
+                for (const handle of driver.allHandles().filter((each) => !before.includes(each))) {
+                    if (await evaluate(handle, `Boolean(document.querySelector('.documentTitle'))`).catch(() => false)) found.push(handle);
+                }
+                return found;
+            };
+            const beforeLink = driver.allHandles();
+            await driver.simulateOsLinkOpen('konjugate://open?example=papers/braessPowerGrid');
+            // The same link again at once (a page sending it over and over) only brings that window back.
+            await driver.simulateOsLinkOpen('konjugate://open/?example=papers/braessPowerGrid', { via: 'second-instance' });
+            const linked = await newProjectWindow(beforeLink, 'braessPowerGrid');
+            opened.push(linked);
+            assert.equal(await evaluate(linked, `window.__debugTour.blockers().simulationRunning || window.__debugTour.blockers().hasResult`), false, 'Opening a linked example ran it.');
+            assert.equal(await evaluate(project, `document.querySelector('.documentTitle').textContent`), mainTitle);
+            assert.equal(await evaluate(project, `JSON.stringify(window.__debugProject.serialize())`), mainModel, 'The link changed the project already open.');
+            await new Promise((resolve) => setTimeout(resolve, 600));
+            assert.equal((await projectWindowsSince(beforeLink)).length, 1, 'A repeated link opened another window.');
+            // A link that names no example a link may name opens nothing.
+            for (const refused of ['konjugate://open?example=..%2F..%2Fsecret', 'konjugate://open?example=dataSources/labVessel', 'konjugate://run?example=heatedWaterTank', 'konjugate://open']) {
+                const beforeRefused = driver.allHandles();
+                await driver.simulateOsLinkOpen(refused, { via: 'second-instance' });
+                await new Promise((resolve) => setTimeout(resolve, 400));
+                assert.deepEqual(await projectWindowsSince(beforeRefused), [], `${refused} opened a window.`);
+            }
+            // A name this version does not have: said in the window in front, with the web edition's copy and Check for updates.
+            await linked.focus();
+            await driver.simulateOsLinkOpen('konjugate://open?example=papers/fromALaterRelease', { via: 'second-instance' });
+            await waitFor(linked, `!document.querySelector('#exampleLinkBar').hidden && !document.querySelector('#exampleLinkCheckUpdates').hidden`, 'A link to an example this version lacks was not said.', 10000);
+            assert.equal(await evaluate(linked, `document.querySelector('#exampleLinkBarText').textContent`), tr('examples.link.newer'));
+            assert.equal(await evaluate(linked, `document.querySelector('#exampleLinkInBrowser').getAttribute('href')`), 'https://web.konjugate.com/open?example=papers/fromALaterRelease');
+            assert.equal(await evaluate(linked, `document.querySelector('.documentTitle').textContent`), 'braessPowerGrid', 'The notice replaced the example open there.');
+            // An empty, untitled, unchanged window in front takes the example itself.
+            const beforeEmpty = driver.allHandles();
+            await evaluate(window, `(() => { window.windowControls.newWindow(); })()`);
+            const empty = await driver.waitForNewHandle(beforeEmpty, {}, 15000);
+            opened.push(empty);
+            await waitFor(empty, `document.readyState === 'complete' && Boolean(window.__debugTour) && document.querySelectorAll('.node-label-container').length === 0`, 'The new window did not open empty.', 15000);
+            await new Promise((resolve) => setTimeout(resolve, 500));
+            await empty.focus();
+            const beforeReuse = driver.allHandles();
+            await driver.simulateOsLinkOpen('konjugate://open?example=heatedWaterTank');
+            await waitFor(empty, `document.querySelector('.documentTitle')?.textContent === 'heatedWaterTank' && document.querySelectorAll('.node-label-container').length > 0`, 'The empty window in front did not take the example.', 20000);
+            assert.equal((await projectWindowsSince(beforeReuse)).length, 0, 'A link opened a new project window although the one in front was empty.');
+        } finally {
+            for (const handle of opened.reverse()) if (!await handle.isDestroyed()) await closeWhenValidated(handle).catch(() => handle.close());
+        }
+    }, { skip: !driver.capabilities.osFileOpen && 'konjugate:// links reach the desktop app; the web edition opens https links (its own scenario)' });
+
     await run('validation summary reports and displays a valid model', async () => {
         await settle(window, 'validation');
         await waitFor(window, `document.querySelector('#validationSummary').dataset.validationSource === 'engine'`, 'C++ validation report did not reach the UI.');

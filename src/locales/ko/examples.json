@@ -16,6 +16,8 @@
     "examples.link.checkUpdates": "업데이트 확인",
     "examples.link.inBrowser": "브라우저에서 열기",
     "examples.link.newer": "이 예제는 더 새로운 버전의 Konjugate에 들어 있습니다.",
+    "examples.needsDesktop": "데스크톱 앱",
+    "examples.needsDesktopTitle": "이 예제의 일부에는 Konjugate 데스크톱 앱이 필요하지만, 모델은 여기에서도 열립니다.",
     "examples.topic.builtFromComponents": "컴포넌트로 구성",
     "examples.topic.builtFromComponents.description": "컴포넌트 라이브러리의 템플릿과 박스로 조립했습니다.",
     "examples.topic.dataCalibration": "데이터와 보정",

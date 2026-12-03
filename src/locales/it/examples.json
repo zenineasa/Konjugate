@@ -16,6 +16,8 @@
     "examples.link.checkUpdates": "Cerca aggiornamenti",
     "examples.link.inBrowser": "Aprilo nel browser",
     "examples.link.newer": "Questo esempio arriva con una versione più recente di Konjugate.",
+    "examples.needsDesktop": "App desktop",
+    "examples.needsDesktopTitle": "Una parte di questo esempio richiede l’app desktop di Konjugate; il modello si apre qui comunque.",
     "examples.topic.builtFromComponents": "Costruiti da componenti",
     "examples.topic.builtFromComponents.description": "Assemblati da template e blocchi della libreria di componenti.",
     "examples.topic.dataCalibration": "Dati e calibrazione",

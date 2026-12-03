@@ -266,6 +266,8 @@ input, select, textarea { user-select: text; }
 .examplesExplorerThumb[hidden] { display: none; }
 .examplesExplorerThumbPlaceholder { display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 16 / 10; color: #3d5560; background: #060d12; border-radius: 3px; font-size: 7px; text-transform: uppercase; letter-spacing: .05em; }
 .examplesExplorerItem b { color: #d8e4e9; font-size: 9px; }
+/* An example that needs the desktop app for part of it, in the web edition (src/exampleNeeds.mjs). */
+.examplesExplorerNeeds { justify-self: start; padding: 1px 5px; color: #e7c48a; border: 1px solid rgb(231 196 138 / 45%); border-radius: 3px; font-size: 8.5px; }
 #examplesExplorerEmpty { margin-top: 8px; }
 .examplesExplorerDetail { display: flex; flex-direction: column; height: 380px; padding: 10px; overflow-y: auto; color: #aab9c1; background: #0a151d; border: 1px solid #2b3d48; border-radius: 5px; }
 #examplesExplorerDetailEmpty { margin: 0; color: #5e747d; font-size: 8px; line-height: 1.5; }

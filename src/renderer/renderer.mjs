@@ -162,6 +162,7 @@ import {
 import { installNumberFields } from './numberFields.mjs';
 import { currentLanguage, formatDate, formatDateTime, formatExactNumber, formatList, formatNumber as localizedNumber, formatTime, joinList, listSeparator, LocalizedError, localizedMessage, t, translateTree } from '../i18n.mjs';
 import { isUntitledFilename, shownFilename, UNTITLED_FILENAME } from '../untitledProject.mjs';
+import { exampleNeeds } from '../exampleNeeds.mjs';
 import { APP_LINKS_AVAILABLE, downloadPageUrl, exampleAppLinkUrl, exampleLinkFromSearch, exampleLinkUrl, linkValueForExample, OPEN_LINKS_IN_KEY, resolveLinkedExample } from '../exampleLink.mjs';
 
 // A comma typed in a number field is a decimal point, in every language (numberFields.mjs).
@@ -20830,8 +20831,12 @@ async function openLinkedExample(link) {
     linkedExample = { id: example.id, label: example.label, loaded: JSON.stringify(serializeProjectDocument()), decision: null };
     const kept = await browserAutosave.read().catch(() => null);
     const keptName = kept && !isUntitledFilename(kept.fileName) ? String(kept.fileName ?? '').replace(/\.kjt$/i, '') : '';
+    // What in it only the desktop app does, said plainly, with the app and the download beside it; the model is still here to explore.
+    const needs = exampleNeeds(serializeProjectDocument(), example.needs ?? []);
     showExampleLinkBar({
-        text: t('web.exampleLink.trying', { example: example.label }),
+        text: needs.length
+            ? [...needs.map((code) => t(`web.exampleLink.needs.${code}`)), t('web.exampleLink.needs.explore')].join(' ')
+            : t('web.exampleLink.trying', { example: example.label }),
         appLink: APP_LINKS_AVAILABLE ? exampleAppLinkUrl(example.id) : null,
         back: kept ? (keptName ? t('web.exampleLink.back', { project: keptName }) : t('web.exampleLink.backUnnamed')) : null
     });
@@ -21272,7 +21277,10 @@ function exampleTile(example) {
     const thumb = example.thumbnailUrl
         ? `<img class="examplesExplorerThumb" src="${escapeHtml(example.thumbnailUrl)}" alt="">`
         : `<span class="examplesExplorerThumbPlaceholder">${escapeHtml(t('dialogs.noPreview'))}</span>`;
-    button.innerHTML = `${thumb}<b>${escapeHtml(example.label)}</b>`;
+    // In the web edition, an example that needs the desktop app for part of it says so on its card (src/exampleNeeds.mjs).
+    const needsDesktop = document.documentElement.hasAttribute('data-web-edition') && example.needs?.length
+        ? `<small class="examplesExplorerNeeds" title="${escapeHtml(t('examples.needsDesktopTitle'))}">${escapeHtml(t('examples.needsDesktop'))}</small>` : '';
+    button.innerHTML = `${thumb}<b>${escapeHtml(example.label)}</b>${needsDesktop}`;
     return button;
 }
 

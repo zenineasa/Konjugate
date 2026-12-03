@@ -79,5 +79,10 @@
     "web.openPage.opening": "The heading of a small page shown while an \"Open this example\" link is handed to the desktop app, because the person chose to open links there.",
     "web.openPage.here": "A link on that page: opens the example in the browser instead. Short.",
     "web.openPage.fromNowOn": "A checkbox beside \"Open it here instead\": links open in the browser again from now on. Short.",
-    "web.openPage.get": "A link on that page to the website's download section for the free desktop app. Short."
+    "web.openPage.get": "A link on that page to the website's download section for the free desktop app. Short.",
+    "web.exampleLink.needs.fmu": "The bar when an example opened by a link holds an FMU (a simulation unit from another tool), which the browser cannot run. Followed by \"You can explore the model here.\"",
+    "web.exampleLink.needs.cppProgram": "The same bar for a model with a C++ program, which only the desktop app compiles.",
+    "web.exampleLink.needs.liveTwin": "The same bar for a model with a digital twin (its own window, and any live data connection), which only the desktop app has.",
+    "web.exampleLink.needs.assistant": "The same bar for an example whose guide uses the model assistant, which only the desktop app has.",
+    "web.exampleLink.needs.explore": "Follows one or more of the sentences above: the model is open in the browser all the same."
 }

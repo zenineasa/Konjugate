@@ -16,6 +16,8 @@
     "examples.link.checkUpdates": "アップデートを確認",
     "examples.link.inBrowser": "ブラウザーで開く",
     "examples.link.newer": "この例題は、より新しい Konjugate に含まれています。",
+    "examples.needsDesktop": "デスクトップ版",
+    "examples.needsDesktopTitle": "この例題の一部には Konjugate デスクトップアプリが必要です。モデル自体はここで開きます。",
     "examples.topic.builtFromComponents": "コンポーネントから組み立て",
     "examples.topic.builtFromComponents.description": "コンポーネントライブラリのテンプレートと枠で組み立てたもの。",
     "examples.topic.dataCalibration": "データと校正",

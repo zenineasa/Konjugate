@@ -23,6 +23,8 @@ import { exampleCatalogEntry, exampleIdFromFileName, listExampleFiles, translate
 import { componentTemplateHasCppProgram, validateComponentTemplate } from '../src/componentTemplate.mjs';
 import { stripFrontmatter } from '../src/exampleGuide/markdown.mjs';
 import { exampleLinkPatternSource, OPEN_LINKS_IN_KEY } from '../src/exampleLink.mjs';
+import { exampleNeeds } from '../src/exampleNeeds.mjs';
+import { decodeProjectFile } from '../src/projectFile.mjs';
 import { RENDERER_TITLE_PATTERN, WEB_EDITION_FAVICON, WEB_EDITION_IMAGE, WEB_EDITION_MANIFEST, webEditionHead, webEditionManifest, webEditionNoscript, webEditionOpenPage, webEditionRootPage } from './webEditionMetadata.mjs';
 
 const threads = process.argv[2] === 'threads';
@@ -276,6 +278,8 @@ const exampleEntries = await Promise.all(exampleFiles.map(async (fileName) => {
         ...await exampleCatalogEntry(examplesDirectory, fileName, examplesManifest),
         // The page picks its language after this is written, so it carries each translated guide's description too.
         descriptions: await translatedExampleDescriptions(examplesDirectory, stem),
+        // What in it only the desktop app does (src/exampleNeeds.mjs), read from the model, with what the manifest adds.
+        needs: exampleNeeds(JSON.parse(await decodeProjectFile(await readFile(join(examplesDirectory, fileName)))), examplesManifest.get(stem)?.needs ?? []),
         thumbnailUrl: existsSync(join(examplesDirectory, `${stem}.png`)) ? `${stem}.png` : null
     };
 }));

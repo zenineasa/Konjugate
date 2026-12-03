@@ -16,6 +16,8 @@
     "examples.link.checkUpdates": "检查更新",
     "examples.link.inBrowser": "在浏览器中打开",
     "examples.link.newer": "此示例来自更新版本的 Konjugate。",
+    "examples.needsDesktop": "桌面应用",
+    "examples.needsDesktopTitle": "此示例的一部分需要 Konjugate 桌面应用；模型仍会在这里打开。",
     "examples.topic.builtFromComponents": "用组件搭建",
     "examples.topic.builtFromComponents.description": "用组件库模板和方框组装而成。",
     "examples.topic.dataCalibration": "数据与校准",

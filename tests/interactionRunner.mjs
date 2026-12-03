@@ -16563,6 +16563,18 @@ class Heater(Node):
                 await refused.close();
                 opened.splice(opened.indexOf(refused), 1);
             }
+
+            // An example with something only the desktop does (the Lorenz-96 ring's twin) says so, with the app and the download beside it,
+            // and opens all the same; its card in the Examples dialog carries the same word.
+            const twin = await openLink('../open.html?example=papers/lorenz96Ring');
+            await waitFor(twin, `!document.querySelector('#exampleLinkBar').hidden && document.querySelector('.modelStatus span').dataset.count !== '0'`, 'The twin example did not open with the bar.', 30000);
+            assert.equal(await barText(twin), `${tr('web.exampleLink.needs.liveTwin')} ${tr('web.exampleLink.needs.explore')}`);
+            assert.equal(await evaluate(twin, `document.querySelector('#exampleLinkGet').hidden`), false);
+            assert.equal(await evaluate(twin, `document.querySelector('#exampleLinkOpenInApp').getAttribute('href')`), 'konjugate://open?example=papers/lorenz96Ring');
+            await evaluate(twin, `document.querySelector('#exampleButton').click()`);
+            await evaluate(twin, showEveryExample);
+            await waitFor(twin, `document.querySelectorAll('.examplesExplorerItem').length > 0`, 'Examples explorer did not populate.');
+            assert.deepEqual(await evaluate(twin, `[...document.querySelectorAll('.examplesExplorerItem')].filter((item) => item.querySelector('.examplesExplorerNeeds')).map((item) => item.querySelector('.examplesExplorerNeeds').textContent)`), [tr('examples.needsDesktop')], 'Only the twin example should carry the desktop label.');
         } finally {
             for (const page of opened) await page.close().catch(() => {});
         }

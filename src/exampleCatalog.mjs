@@ -81,6 +81,8 @@ export async function exampleCatalogEntry(examplesDirectory, fileName, manifest,
         topics: manifest.get(stem)?.topics ?? [],
         // Ids it was published under before a rename, so a link to one still finds it (src/exampleLink.mjs).
         ...(manifest.get(stem)?.formerIds?.length ? { formerIds: manifest.get(stem).formerIds } : {}),
+        // What only the desktop app does that the model cannot show (src/exampleNeeds.mjs): "needs": ["assistant"] in the manifest.
+        ...(manifest.get(stem)?.needs?.length ? { needs: manifest.get(stem).needs } : {}),
         description: await exampleDescription(examplesDirectory, stem, language)
     };
 }

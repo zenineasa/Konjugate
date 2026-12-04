@@ -46,6 +46,9 @@
 
 /* Where the picker sits: the Welcome window's heading, the tour's first card and the web's first-steps card. */
 .welcomeHeading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; }
+/* Beside the heading, Restart now (said in two languages, so wide) goes under the button rather than beside it: the picker never
+   grows wider once a change waits, so it stays on the heading's line however narrow the window. */
+.welcomeHeading .languagePicker { grid-template-columns: auto; justify-items: start; }
 .tourExtra { margin: 2px 0 8px; }
 .tourExtra[hidden] { display: none; }
 .emptyCanvasLanguage { margin-top: 10px; }

@@ -62,7 +62,10 @@ struct BdfCoefficients {
         for (std::size_t order = 1; order <= maximumOrder; ++order) gamma[order] = gamma[order - 1] + 1.0 / static_cast<double>(order);
         for (std::size_t order = 0; order <= maximumOrder; ++order) {
             alpha[order] = (1.0 - kappa[order]) * gamma[order];
-            errorConstant[order] = kappa[order] * gamma[order] + 1.0 / static_cast<double>(order + 1);
+            // Fused, once rounded, on every processor and at every optimisation level: written as a product and a sum, a compiler may fuse
+            // it or not (-ffp-contract=on lets it), and on an x86_64 without FMA it did so only where it folded the constants, so the same
+            // code gave other bits at -O1 and -O2 (docs/proposals/oneCompilerEveryPlatform.md, recommendation 8). Arm64 always fused it.
+            errorConstant[order] = std::fma(kappa[order], gamma[order], 1.0 / static_cast<double>(order + 1));
         }
     }
 };

@@ -5,6 +5,7 @@
 #include "executionPlan.hpp"
 #include "modelValidator.hpp"
 #include "providerRuntime.hpp"
+#include "windowsCommandLine.hpp"
 #include <algorithm>
 #include <atomic>
 #include <cstring>
@@ -459,6 +460,60 @@ boost::property_tree::ptree sharedCppProviderSourceConvergingOnOneNodeProject() 
 // Under a strict snap, snapd's AppArmor profile allows shared memory and semaphores only under snap.<instance>. (docs/proposals/
 // oneCompilerEveryPlatform.md, Part E): the names take that prefix when SNAP_INSTANCE_NAME is set, and the shared-memory transport works
 // with them.
+// The arguments a command line gives back, split as the Microsoft C runtime splits it (cl.exe, link.exe, MinGW's gcc and the engine's
+// workers all read theirs this way): 2n backslashes before a quote give n and the quote opens or closes; 2n + 1 give n and a quote;
+// backslashes elsewhere are themselves; "" inside quotes is a quote. The program (the first, quoted) is left out.
+std::vector<std::string> splitAsTheCRuntimeDoes(const std::string& line) {
+    std::size_t at = line.find('"', 1) + 1;
+    std::vector<std::string> arguments;
+    while (true) {
+        while (at < line.size() && (line[at] == ' ' || line[at] == '\t')) ++at;
+        if (at >= line.size()) return arguments;
+        std::string argument;
+        bool quoted = false;
+        while (at < line.size() && (quoted || (line[at] != ' ' && line[at] != '\t'))) {
+            std::size_t backslashes = 0;
+            while (at < line.size() && line[at] == '\\') { ++backslashes; ++at; }
+            if (at < line.size() && line[at] == '"') {
+                argument.append(backslashes / 2, '\\');
+                if (backslashes % 2) {
+                    argument += '"';
+                } else if (quoted && at + 1 < line.size() && line[at + 1] == '"') {
+                    argument += '"';
+                    ++at;
+                } else {
+                    quoted = !quoted;
+                }
+                ++at;
+            } else {
+                argument.append(backslashes, '\\');
+                if (at < line.size() && (quoted || (line[at] != ' ' && line[at] != '\t'))) argument += line[at++];
+            }
+        }
+        arguments.push_back(argument);
+    }
+}
+
+void windowsCommandLinesKeepEveryArgumentWhole() {
+    namespace command = konjugate::windowsCommandLine;
+    // What the release check's MSVC build of an FMU from its sources passed, in its order: an include folder ending in a backslash, then
+    // folders under Program Files, a definition and a source file whose folder has a space.
+    const std::vector<std::string> arguments = {
+        "/nologo", "/c", "/TP", "/IC:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\building-fsF6I0\\sources\\",
+        "/IC:\\Program Files\\Microsoft Visual Studio\\18\\Enterprise\\VC\\Tools\\MSVC\\14.52.37025\\include",
+        "/IC:\\Program Files (x86)\\Windows Kits\\10\\Include\\10.0.26100.0\\ucrt", "/DFMI2_OVERRIDE_FUNCTION_PREFIX",
+        "C:\\My Models\\sources\\model.cpp", "/FoC:\\My Models\\objects\\0_model.obj",
+        // and what else a person's paths or a definition may hold
+        "", "a\"b", "back\\\\\"slash", "ends with two\\\\", "\\\\server\\share\\x y\\", "tab\there", "plain\\path\\", "-DNAME=\"quoted value\""
+    };
+    const auto line = command::commandLine("C:\\Program Files\\Microsoft Visual Studio\\cl.exe", arguments);
+    require(line.rfind("\"C:\\Program Files\\Microsoft Visual Studio\\cl.exe\" /nologo /c /TP ", 0) == 0, "The program is quoted and plain arguments are left alone: " + line);
+    require(splitAsTheCRuntimeDoes(line) == arguments, "A Windows command line must give back every argument whole: " + line);
+    require(command::quoteArgument("C:\\x y\\") == "\"C:\\x y\\\\\"", "A trailing backslash is doubled before the closing quote.");
+    require(command::quoteArgument("a\\\"b") == "\"a\\\\\\\"b\"", "Backslashes before a quote are doubled and the quote escaped.");
+    require(command::quoteArgument("C:\\no\\space\\") == "C:\\no\\space\\", "An argument with nothing to quote is passed as it is.");
+}
+
 void sharedMemoryNamesTakeTheSnapPrefixUnderASnap() {
     using konjugate::provider::sharedmem::namePrefix;
     require(namePrefix(nullptr) == "/", "Outside a snap, a name begins with the slash alone.");
@@ -1412,6 +1467,7 @@ void providerRuntimeExecutesAProgrammableSourceTermEndToEnd() {
 }
 
 int main() {
+    windowsCommandLinesKeepEveryArgumentWhole();
     sharedMemoryNamesTakeTheSnapPrefixUnderASnap();
     sdkProvidesStableKeyedReadOnlyInputsAndAdditiveOutput();
     sdkProvidesCheckpointableNodeProviderContract();

@@ -8,6 +8,7 @@
 
 #include "cppToolchain.hpp"
 #include "messageArguments.hpp"
+#include "windowsCommandLine.hpp"
 
 #include <algorithm>
 #include <array>
@@ -104,10 +105,7 @@ struct CompilerRunResult {
 // C:\Program Files\Konjugate from a shortcut.
 CompilerRunResult runCppCompiler(const std::string& compilerPath, const std::vector<std::string>& arguments,
                                  const std::filesystem::path& workingDirectory) {
-    std::string commandLine = "\"" + compilerPath + "\"";
-    for (const auto& arg : arguments) {
-        commandLine += " \"" + arg + "\"";
-    }
+    const std::string commandLine = windowsCommandLine::commandLine(compilerPath, arguments);
 
     HANDLE hChildStd_OUT_Rd = NULL;
     HANDLE hChildStd_OUT_Wr = NULL;
@@ -589,8 +587,7 @@ struct LimitedRunResult {
 #ifdef _WIN32
 LimitedRunResult runWithLimits(const std::string& compilerPath, const std::vector<std::string>& arguments,
                                const std::filesystem::path& workingDirectory, std::chrono::steady_clock::time_point deadline) {
-    std::string commandLine = "\"" + compilerPath + "\"";
-    for (const auto& argument : arguments) commandLine += " \"" + argument + "\"";
+    const std::string commandLine = windowsCommandLine::commandLine(compilerPath, arguments);
     HANDLE readEnd = NULL;
     HANDLE writeEnd = NULL;
     SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), NULL, TRUE};

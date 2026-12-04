@@ -1,6 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 #include "childProcess.hpp"
+#include "windowsCommandLine.hpp"
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -186,17 +187,6 @@ bool ChildProcess::readFrame(std::string& payload, std::chrono::milliseconds lim
     }
 }
 #else
-namespace {
-std::string quoted(const std::string& argument) {
-    if (!argument.empty() && argument.find_first_of(" \t\"") == std::string::npos) return argument;
-    std::string result = "\"";
-    for (const char character : argument) {
-        if (character == '"') result += '\\';
-        result += character;
-    }
-    return result + "\"";
-}
-}
 
 ChildProcess::ChildProcess(const std::vector<std::vector<std::string>>& commands, const std::vector<std::pair<std::string, std::string>>& environment,
                            bool echoDiagnostics)
@@ -221,8 +211,7 @@ ChildProcess::ChildProcess(const std::vector<std::vector<std::string>>& commands
         startup.hStdError = errWrite;
         startup.dwFlags = STARTF_USESTDHANDLES;
         PROCESS_INFORMATION information{};
-        std::string line;
-        for (const auto& argument : command) line += (line.empty() ? "" : " ") + quoted(argument);
+        std::string line = konjugate::windowsCommandLine::commandLine(command.front(), {command.begin() + 1, command.end()});
         const BOOL started = CreateProcessA(NULL, line.data(), NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, NULL, &startup, &information);
         CloseHandle(inRead);
         CloseHandle(outWrite);

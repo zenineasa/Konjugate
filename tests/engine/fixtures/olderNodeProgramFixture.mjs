@@ -11,7 +11,13 @@ export const olderNodeIds = { plant: 1, controller: 2 };
 export const olderStateIds = { level: 11, integral: 21, command: 22 };
 export const olderStateNames = { 11: 'Plant.Level', 21: 'Controller.Integral', 22: 'Controller.Command' };
 
+// It includes what it uses (std::sin from <cmath>): libc++ on macOS brings <cmath> in through the SDK's header, libstdc++ and MSVC do not.
 export const controllerSource = `#include <konjugate/relationshipProvider.hpp>
+#include <cmath>
+#include <cstddef>
+#include <memory>
+#include <span>
+#include <vector>
 class Controller final : public konjugate::sdk::v1::NodeProvider {
 public:
     konjugate::sdk::v1::NodeProviderDescription describe() const override {

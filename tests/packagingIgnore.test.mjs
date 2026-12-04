@@ -45,6 +45,15 @@ test('Electron Packager leaves registry screenshots out of the app, since they a
     }
 });
 
+test('Electron Packager leaves the README pictures out of the app, and keeps the rest of assets/', () => {
+    for (const readmePath of ['/assets/ForReadme', '/assets/ForReadme/konjugateTour.gif', '\\assets\\ForReadme\\konjugateAppScreenshot.png']) {
+        assert.equal(shouldIgnorePackagePath(readmePath), true);
+    }
+    for (const packagedPath of ['/assets', '/assets/icon.svg', '/assets/icons/app.png', '/assets/ForReadmeOther/file.png']) {
+        assert.equal(shouldIgnorePackagePath(packagedPath), false);
+    }
+});
+
 test('Electron Packager excludes tests/ except the --interaction-test driver src/main.mjs imports at runtime', () => {
     // tests/ and tests/fixtures/ themselves (the container directories of the allowed files below)
     // must stay un-ignored, or fs.cp's recursive copy (see copyTemplate in @electron/packager's

@@ -152,6 +152,8 @@ This packages the app for the host platform (as `npm run package` does), then ru
 
 To drive the app from a script of your own (to explore it, reproduce a bug, or take screenshots), use `node scripts/exploreApp.mjs <script.mjs>`: it launches the app as the interaction suite does, with every native dialog answered by the driver. [Driving the App from a Script](drivingTheApp.md) covers it, how a script answers the app's native dialogs, and the rules for a shared computer: one driven run at a time, and never while the screen is locked.
 
+The README's tour GIF (`assets/ForReadme/konjugateTour.gif`, and `konjugateTour.png`, its still for those who ask for reduced motion) is made the same way: `npm run readme:tour` records each scene by driving the app off the screen (`scripts/readmeTour/record.mjs`), then composes the slides and encodes them (`scripts/readmeTour/compose.mjs`, with Playwright's Chromium, ffmpeg and gifski). Re-run it when the interface has changed enough that the GIF no longer matches the app; `npm run readme:tour -- --compose-only` composes the footage already recorded in `out/readmeTour/frames` again, after a change to a caption or a crop.
+
 ### Release checks
 
 ```bash

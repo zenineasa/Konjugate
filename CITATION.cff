@@ -1,0 +1,20 @@
+# Copyright © 2026 Zenin Easa Panthakkalakath
+
+# How to cite Konjugate. GitHub reads this file for the repository's "Cite this repository" button (APA and BibTeX).
+cff-version: 1.2.0
+message: If Konjugate is part of your research, please cite it as below.
+type: software
+title: "Konjugate: graph-native simulation of dynamical systems"
+authors:
+  - given-names: Zenin Easa
+    family-names: Panthakkalakath
+repository-code: https://github.com/zenineasa/Konjugate
+url: https://www.konjugate.com
+license: MPL-2.0
+keywords:
+  - simulation
+  - dynamical systems
+  - graph
+  - digital twin
+  - FMI
+  - ordinary differential equations

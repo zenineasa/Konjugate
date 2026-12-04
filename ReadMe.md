@@ -2,9 +2,9 @@
 
 # Konjugate
 
-**An open-source, graph-native simulation engine for composable engineering simulations and digital twins.**
+**Simulate dynamical systems as graphs: each relationship an equation you write in LaTeX, the whole system solved by a native C++ engine.**
 
-Draw a system as components connected by relationships, write each one's equations, and run it. Konjugate assembles the whole system for you, and the same model can be steered live, fitted to measured data, kept in step with a real system as a digital twin, or exported as code.
+Draw a system as components connected by relationships, write each one's equations, and run it. The same model can be steered while it runs, fitted to measured data, kept in step with a real system as a digital twin, or exported as C++, Python or an FMU. Free and open source, for macOS, Windows, Linux and the browser.
 
 <p align="center">
 <a href="https://github.com/zenineasa/Konjugate/releases/latest"><img src="https://img.shields.io/github/v/release/zenineasa/Konjugate?label=Download&style=for-the-badge&color=0f9d8a" alt="Download the latest release"></a>
@@ -12,7 +12,72 @@ Draw a system as components connected by relationships, write each one's equatio
 <a href="https://chat.whatsapp.com/BhKOM82vYKYGi9UzXzzFXQ"><img src="https://img.shields.io/badge/WhatsApp-25D366?logo=whatsapp&logoColor=white&style=for-the-badge" alt="Join the Konjugate community on WhatsApp"></a>
 </p>
 
-<p align="center"><img src="assets/ForReadme/konjugateAppScreenshot.png" alt="The Konjugate desktop app" width="900"></p>
+<p align="center">
+<picture>
+	<source media="(prefers-reduced-motion: reduce)" srcset="assets/ForReadme/konjugateTour.png">
+	<img src="assets/ForReadme/konjugateTour.gif" alt="A tour of Konjugate in real footage: a climate tipping network drawn as a graph, one relationship's equation in LaTeX, its run plotted, a setpoint changed mid-run, a run forked and compared, two parameters fitted to measured data, structure proposed from a CSV, and the export to C++, Python or an FMU" width="880">
+</picture>
+</p>
+
+## How it works
+
+A dynamic system is usually written as one large function, $\dot{x} = f(x, u, t)$, of every state $x$, input $u$ and time $t$. As a system grows, $f$ becomes a tangle of coupled terms that is hard to read, change or extend.
+
+Konjugate builds $f$ from small pieces instead. Each node $i$ holds some states $x_i$, and its rate of change is the sum of what its relationships bring in plus what happens locally:
+
+```math
+\dot{x}_i = \sum_j f_{ij}(x_i, x_j, t) + s_i(x_i, u, t)
+```
+
+where $f_{ij}$ is the interaction from node $j$ to node $i$, such as convective heat transfer from a battery to the air around it, and $s_i$ is a source, sink or local process, such as electrical heating or an applied input.
+
+<p align="center">
+<picture>
+	<source media="(prefers-color-scheme: dark)" srcset="assets/ForReadme/graphRepresentation-dark.svg">
+	<img src="assets/ForReadme/graphRepresentation-light.svg" alt="Five nodes joined by directed interactions: an arrow from node j to node i carries f_ij, and each node has a local term s_i" width="800">
+</picture>
+</p>
+
+Any term can depend on time and be piecewise, so a heater that only runs during working hours is written directly in its equation:
+
+```math
+s_i = \begin{cases} P & 28800 \le t < 64800 \\ 0 & \text{otherwise} \end{cases}
+```
+
+which heats with power $P$ from 08:00 to 18:00 on the first day ($t$ in seconds). Because every piece is local, a model is assembled from reusable components rather than rewritten as a whole, and the same project runs unchanged in the app, in the browser, from the command line or as exported code.
+
+**What it is for.** Lumped-parameter dynamical systems: ordinary differential equations, stiff or not, with values set from other states and switches located as events, from thermal networks, circuits and mechanisms to controllers, populations, grids and markets. Explicit, adaptive, stiff (Rosenbrock), multistep (BDF) and symplectic methods are built in; [Choosing a method](docs/choosingAMethod.md) says which suits what. **What it is not for:** spatial fields (PDEs, finite elements, CFD) and acausal models that need index reduction.
+
+## Papers, rebuilt
+
+Published results, rebuilt as Konjugate graphs from the papers' own equations and constants. Each one ships with the app as an example, opens in your browser with one click, and has a write-up comparing it with the paper.
+
+| Paper | What you will see | |
+| --- | --- | --- |
+| Sugiyama et al. (2008) | 22 cars on a ring road: a traffic jam forms with no bottleneck, and one automated car dissolves it | [Run it](https://web.konjugate.com/open?example=papers/phantomTrafficJam) · [Write-up](https://www.konjugate.com/2026/12/why-do-traffic-jams-appear-out-of.html) |
+| Witthaut and Timme (2012) | Braess's paradox in a power grid: one more line, and it falls apart | [Run it](https://web.konjugate.com/open?example=papers/braessPowerGrid) · [Write-up](https://www.konjugate.com/2026/12/i-added-power-line-and-grid-fell-apart.html) |
+| Wunderling et al. (2021) | Climate tipping elements pulling on each other: if Greenland tips, does the Amazon follow? | [Run it](https://web.konjugate.com/open?example=papers/climateTippingCascade) · [Write-up](https://www.konjugate.com/2026/12/if-greenland-tips-does-amazon-follow.html) |
+| Johansson (2000) | The quadruple-tank process: turn two valves and the controller gives up | [Run it](https://web.konjugate.com/open?example=papers/quadrupleTank) · [Write-up](https://www.konjugate.com/2026/12/i-turned-two-valves-and-my-controller.html) |
+| After Sakov and Oke (2008) | An ensemble Kalman filter keeping up with chaotic Lorenz-96 | [Run it](https://web.konjugate.com/open?example=papers/lorenz96Ring) · [Write-up](https://www.konjugate.com/2026/12/how-does-forecast-keep-up-with-chaos.html) |
+| Sadjina et al. (2017) | A quarter car split into two co-simulated parts gains energy no part of it holds | [Run it](https://web.konjugate.com/open?example=papers/quarterCarCoSimulation) · [Write-up](https://www.konjugate.com/2026/12/energy-conservation-in-co-simulation-i.html) |
+
+## Accuracy and speed
+
+- **584 of 584 accuracy checks pass**, 226 of them on problems from outside the project: Modelica Standard Library reference results, the FMI Reference FMUs, a stiff problem from a published test set and classic equations from the literature.
+- **Timed at matched accuracy** against SciPy, Julia's DifferentialEquations.jl and OpenModelica: the same equations, tolerances and output samples, on seven problems at eight tolerances. Konjugate's stiff solvers reach an error of 1e-6 faster than SciPy's Radau on all seven. Julia is faster on most problems, and the report shows where and by how much.
+
+Every number, plot and the raw data are in the [benchmark report](https://web.konjugate.com/benchmarks/); how it was measured, and where it stops, is in [How far can you trust Konjugate's answers?](https://www.konjugate.com/2026/11/how-far-can-you-trust-konjugates_01629947874.html) The suite itself is in [benchmarks/](benchmarks/README.md).
+
+## Why not a script?
+
+A model in SciPy or Julia is a function. A Konjugate model is a graph you can read, change and question while it runs:
+
+- **It stays readable as it grows.** Each equation sits on the relationship it describes, and the graph shows what affects what.
+- **It can be steered.** Change parameters while it runs, fork a run at any moment and compare the branches.
+- **It meets data.** Fit parameters to measurements, let causal inference propose structure from a CSV, or keep the model in step with a live system as a digital twin.
+- **It runs everywhere unchanged:** in the app, in the browser, from the command line and as exported code.
+
+When you do want a script, export one: standalone C++ or Python with the engine's own integrators. Projects are an [openly documented format](docs/projectSchema.md), FMUs go both ways, and Konjugate is MPL 2.0, so a model never depends on Konjugate to stay usable.
 
 ## What you can do with it
 
@@ -21,7 +86,7 @@ Draw a system as components connected by relationships, write each one's equatio
 - **Build digital twins.** Connect a running model to live measurements from a data log, an MQTT broker, an OPC UA server or a script, keep it in step with the real system, refit it as it drifts, and forecast ahead. See [Connecting a data source](docs/connectingADataSource.md).
 - **Start from data.** Import a CSV of time series and Konjugate proposes which variables drive which, in what direction and with what equation, for you to review before anything is added. See [Causal inference](docs/causalInference.md).
 - **Describe it in words.** The Model Assistant turns a plain-language request into model changes you can review and undo, with local or hosted models. See [the Model Assistant guide](docs/aiAssistantGuide.md).
-- **Take it elsewhere.** Export standalone C++ or an FMI 2.0 or 3.0 Co-Simulation FMU, import FMUs, or run projects headlessly from the command line. See [Code export](docs/codeExport.md).
+- **Take it elsewhere.** Export standalone C++ or Python, or an FMI 2.0 or 3.0 Co-Simulation FMU, import FMUs, or run projects headlessly from the command line. See [Code export](docs/codeExport.md).
 
 <p align="center">
 <a href="https://www.youtube.com/watch?v=jiL0kP0VQvQ"><img src="assets/ForReadme/youtubeVideoThumbnail.png" alt="Watch the Konjugate introduction video on YouTube" width="560"></a>
@@ -92,33 +157,6 @@ chmod +x Konjugate-*.AppImage
 
 Or download the AppImage for your machine from the [latest release](https://github.com/zenineasa/Konjugate/releases/latest) yourself, then run the last two commands.
 
-## How it works
-
-A dynamic system is usually written as one large function, $\dot{x} = f(x, u, t)$, of every state $x$, input $u$ and time $t$. As a system grows, $f$ becomes a tangle of coupled terms that is hard to read, change or extend.
-
-Konjugate builds $f$ from small pieces instead. Each node $i$ holds some states $x_i$, and its rate of change is the sum of what its relationships bring in plus what happens locally:
-
-```math
-\dot{x}_i = \sum_j f_{ij}(x_i, x_j, t) + s_i(x_i, u, t)
-```
-
-where $f_{ij}$ is the interaction from node $j$ to node $i$, such as convective heat transfer from a battery to the air around it, and $s_i$ is a source, sink or local process, such as electrical heating or an applied input.
-
-<p align="center">
-<picture>
-	<source media="(prefers-color-scheme: dark)" srcset="assets/ForReadme/graphRepresentation-dark.svg">
-	<img src="assets/ForReadme/graphRepresentation-light.svg" alt="Five nodes joined by directed interactions: an arrow from node j to node i carries f_ij, and each node has a local term s_i" width="800">
-</picture>
-</p>
-
-Any term can depend on time and be piecewise, so a heater that only runs during working hours is written directly in its equation:
-
-```math
-s_i = \begin{cases} P & 28800 \le t < 64800 \\ 0 & \text{otherwise} \end{cases}
-```
-
-which heats with power $P$ from 08:00 to 18:00 on the first day ($t$ in seconds). Because every piece is local, a model is assembled from reusable components rather than rewritten as a whole, and the same project runs unchanged in the app, in the browser, from the command line or as exported code.
-
 ## Build on Konjugate
 
 Konjugate is meant to be extended. Each of these has its own guide:
@@ -150,6 +188,19 @@ npm run dev     # build the engine, start the app
 ```
 
 `make` builds an installer for your platform into `out/release/`, and `npm test` runs the unit tests. [Development setup](docs/developmentSetup.md) covers each platform in detail, the test suites, the browser edition's toolchain and release builds, and [the documentation index](docs/index.md) lists the rest.
+
+## Citing Konjugate
+
+If Konjugate is part of your research, please cite it. [CITATION.cff](CITATION.cff) holds the details, and GitHub's **Cite this repository** button turns them into APA or BibTeX:
+
+```bibtex
+@software{konjugate,
+  author = {Panthakkalakath, Zenin Easa},
+  title = {Konjugate: graph-native simulation of dynamical systems},
+  url = {https://github.com/zenineasa/Konjugate},
+  license = {MPL-2.0}
+}
+```
 
 ## Community and contributing
 

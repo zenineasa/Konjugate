@@ -59,6 +59,9 @@ const packagedTestAncestorDirectories = new Set(
 // registryScreenshotPathPattern in src/packageArchive.mjs and scripts/verifyPackagedRegistry.mjs).
 const ignoredPathPrefixes = [
     'registry/screenshots',
+    // The README's pictures (its tour GIF, screenshot and charts): nothing in the app shows them. buildWebShell.mjs copies the
+    // screenshot from the source tree, not from a package.
+    'assets/ForReadme',
     // Parts of dependencies nothing loads at run time. The renderers load dependencies by file
     // path (see the import maps in src/*/index.html): three is build/three.module.js and
     // three.core.js plus a few examples/jsm addons, and the compute engine is dist/esm-min.

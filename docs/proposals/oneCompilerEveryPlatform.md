@@ -335,6 +335,28 @@ Konjugate's `ThirdPartyNotices.md` and `thirdPartyLicenses/` gain these entries,
 - **Chocolatey and Homebrew** wrap the same installer and DMG; Chocolatey's VirusTotal step sees a larger installer with a compiler in it, so a false positive there is somewhat likelier. **The apt repository** is Konjugate's own, so Debian's rule against bundled copies does not apply. **Flathub** would need the toolchain as pinned sources in its manifest; it is further from ready for other reasons ([Package manager distribution](../packageManagerDistribution.md#flathub)).
 - **Updates.** Every channel but the Store, the snap and AppImageUpdate downloads the whole installer for each release, so every update grows by the 66–78 MB too. The Store's MSIX block map, snap deltas and AppImage's zsync reuse blocks that did not change, which holds while the pin does not move: the archives are byte-identical between releases that share a pin, which the release build checks.
 
+### The choice: bundled, bundled as archives, or downloaded on first use
+
+Three ways to put the same pinned, trimmed toolchains on a computer, with this Mac's measured numbers (macOS arm64; other platforms in the tables above):
+
+| | A. Bundled, unpacked in the app | B. Bundled as archives, unpacked on first use | C. Downloaded on first use |
+|---|---|---|---|
+| DMG download for everyone (today 169.8 MB) | 341.7 MB (+171.9, measured) | 239.8 MB (+70.0, measured) | 169.8 MB (+0) |
+| Other installers (today 147–189 MB) | about +66–78 MB (LZMA-type compression does as well as xz) | about +66–78 MB | +0 |
+| Installed app (today 361 MB) | +408 MB (352 Zig + 56 Python) | +69 MB, then +408 MB in the data folder once used | +0, then +408 MB once used |
+| Network at first use | none | none | 67.6 MB (51.1 + 16.5), once; the official, untrimmed archives would be 79.5 MB |
+| Time at first use | none (the first build of a target still takes 20–60 s, in every option) | about 28 s to unpack | the download, then about 28 s |
+| Offline lab, air-gapped computer | works | works | needs **Get it from a file…** and a second file carried in |
+| Every update (full-installer channels) | +172 MB each time | +70 MB each time | +0; a new download only when the pin moves |
+| People who never write a program | pay the full size | pay 70 MB | pay nothing |
+| Microsoft Store 10.2.2 | no question | no question | arguable: code fetched after install, though the listing describes it |
+| Strict snap | fits (read-only, `mrklix`) | unpacking into `$SNAP_USER_COMMON` is allowed but pointless; the snap is compressed already | allowed technically (`mrkix` there), and the Snap Store's reviewers see a snap that fetches executables |
+| macOS notarisation | everything signed and notarised in place | signed before packing; not notarised, never quarantined | signed by Zig and Astral, not by Konjugate; not notarised, not quarantined |
+| What can fail at first use | nothing new | a full disk | a full disk, a proxy, a firewall, GitHub or ziglang.org down |
+| Matches "set up nothing" | yes | yes | yes, with a wait and the network |
+
+B costs everyone 70 MB per download for a working compiler and Python on the first click, offline included; C costs nothing up front and 68 MB plus a wait for those who use it, and depends on the network at exactly the moment a person tries a program; A costs 2.5 times B for nothing B lacks, except notarisation in place. Which matters more, the 40 % larger download for everyone or the first-use download for some, is the user's call; the recommendation below takes B because offline use, the Store and the snap all favour shipping, and because the people who download a simulation tool are the ones who will write a program.
+
 ### Ship or download, per component and channel
 
 | Channel | Zig | Python | How |
@@ -346,7 +368,7 @@ Konjugate's `ThirdPartyNotices.md` and `thirdPartyLicenses/` gain these entries,
 | Snap | ship unpacked | ship unpacked | inside the read-only snap, used where they are; no unpack step, see Part E |
 | Any, as repair | download | download | when the unpacked folder fails its manifest check and the archive is missing, from Konjugate's release assets, checked against the pinned SHA-256 |
 
-Downloading on first use is better nowhere as the main path: every channel can carry 66–78 MB, and offline labs, the Store's 10.2.2 and the strict snap all favour shipping. It stays as the repair path.
+Recommended: B everywhere but the snap. Downloading on first use is better nowhere as the main path: every channel can carry 66–78 MB, and offline labs, the Store's 10.2.2 and the strict snap all favour shipping. It stays as the repair path.
 
 ### What a person still sets up
 

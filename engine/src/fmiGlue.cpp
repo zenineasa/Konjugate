@@ -1,6 +1,6 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
-// Implements the FMI 2.0 Co-Simulation C API (fmi2/fmi2Functions.h) over a generated model's
+// Implements the FMI 2.0 Co-Simulation C API (fmi2Functions.h) over a generated model's
 // konjugate::sdk::v1::SimulationModel (konjugate/simulationModel.hpp) -- the "glue" compiled and
 // linked together with generated model source into one shared library, exactly the same pattern
 // providerInProcessShim.cpp already uses for the in-process provider ABI (one factory symbol the
@@ -8,7 +8,15 @@
 // ever allowed to cross the extern "C" boundary, since a host may load this with a different
 // compiler/STL.
 
-#include "fmi2/fmi2Functions.h"
+// The FMI 2.0 standard's own headers, as published. Built from an FMU's sources/ by an importer, the importer's headers, as the standard
+// has it (FMI 2.0.4 §2.1.1, FMI 3.0.2 §2.2.2): its FMI2_FUNCTION_PREFIX, if it sets one, prefixes every function with the model's
+// identifier, and FMI2_OVERRIDE_FUNCTION_PREFIX keeps the plain names. Built by Konjugate (buildSharedLibrary), none of those is found or
+// defined: the same headers from its SDK (engine/include/fmiStandard), and the plain names it has always exported.
+#if __has_include("fmi2Functions.h")
+#include "fmi2Functions.h"
+#else
+#include "fmiStandard/fmi2/fmi2Functions.h"
+#endif
 #include "konjugate/simulationModel.hpp"
 
 #include <cmath>
@@ -276,10 +284,10 @@ fmi2Status fmi2GetDirectionalDerivative(fmi2Component c, const fmi2ValueReferenc
 fmi2Status fmi2SetRealInputDerivatives(fmi2Component c, const fmi2ValueReference[], size_t, const fmi2Integer[], const fmi2Real[]) { return fail(asInstance(c), "fmi2SetRealInputDerivatives is not supported: this FMU declares no such capability in its modelDescription.xml."); }
 fmi2Status fmi2GetRealOutputDerivatives(fmi2Component c, const fmi2ValueReference[], size_t, const fmi2Integer[], fmi2Real[]) { return fail(asInstance(c), "fmi2GetRealOutputDerivatives is not supported: this FMU declares no such capability in its modelDescription.xml."); }
 
-fmi2Status fmi2GetStatus(fmi2Component, const int, fmi2Status*) { return fmi2Discard; }
-fmi2Status fmi2GetRealStatus(fmi2Component, const int, fmi2Real*) { return fmi2Discard; }
-fmi2Status fmi2GetIntegerStatus(fmi2Component, const int, fmi2Integer*) { return fmi2Discard; }
-fmi2Status fmi2GetBooleanStatus(fmi2Component, const int, fmi2Boolean*) { return fmi2Discard; }
-fmi2Status fmi2GetStringStatus(fmi2Component, const int, fmi2String*) { return fmi2Discard; }
+fmi2Status fmi2GetStatus(fmi2Component, const fmi2StatusKind, fmi2Status*) { return fmi2Discard; }
+fmi2Status fmi2GetRealStatus(fmi2Component, const fmi2StatusKind, fmi2Real*) { return fmi2Discard; }
+fmi2Status fmi2GetIntegerStatus(fmi2Component, const fmi2StatusKind, fmi2Integer*) { return fmi2Discard; }
+fmi2Status fmi2GetBooleanStatus(fmi2Component, const fmi2StatusKind, fmi2Boolean*) { return fmi2Discard; }
+fmi2Status fmi2GetStringStatus(fmi2Component, const fmi2StatusKind, fmi2String*) { return fmi2Discard; }
 
 } // extern "C"

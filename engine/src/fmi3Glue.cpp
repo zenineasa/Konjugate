@@ -13,7 +13,15 @@
 // saying so through the logger, since modelDescription.xml declares none of the capabilities they belong to. No C++ exception
 // ever crosses the extern "C" boundary.
 
-#include "fmi3/fmi3Functions.h"
+// The FMI 3.0 standard's own headers, as published. Built from an FMU's sources/ by an importer, the importer's headers, as the standard
+// has it (FMI 2.0.4 §2.1.1, FMI 3.0.2 §2.2.2): its FMI3_FUNCTION_PREFIX, if it sets one, prefixes every function with the model's
+// identifier, and FMI3_OVERRIDE_FUNCTION_PREFIX keeps the plain names. Built by Konjugate (buildSharedLibrary), none of those is found or
+// defined: the same headers from its SDK (engine/include/fmiStandard), and the plain names it has always exported.
+#if __has_include("fmi3Functions.h")
+#include "fmi3Functions.h"
+#else
+#include "fmiStandard/fmi3/fmi3Functions.h"
+#endif
 #include "konjugate/simulationModel.hpp"
 
 #include <cmath>
@@ -33,15 +41,6 @@ extern const unsigned int fmi3TimeValueReference;
 // The states (value references 0 to this - 1) are outputs, which a host reads and never sets.
 extern const unsigned int fmi3OutputCount;
 }
-
-// The parts of the standard's fmi3PlatformTypes.h/fmi3FunctionTypes.h the import-side headers (engine/include/fmi3) leave out,
-// as the standard defines them, for the refusing functions below.
-typedef bool fmi3Clock;
-typedef enum { fmi3IntervalNotYetKnown, fmi3IntervalUnchanged, fmi3IntervalChanged } fmi3IntervalQualifier;
-typedef enum { fmi3Independent, fmi3Constant, fmi3Fixed, fmi3Tunable, fmi3Discrete, fmi3Dependent } fmi3DependencyKind;
-typedef void (*fmi3ClockUpdateCallback)(fmi3InstanceEnvironment instanceEnvironment);
-typedef void (*fmi3LockPreemptionCallback)(void);
-typedef void (*fmi3UnlockPreemptionCallback)(void);
 
 namespace {
 

@@ -235,12 +235,12 @@ jobs:
                   name: msix-Windows-X64
                   path: out/msix/Konjugate-x64.msix
                   if-no-files-found: error
-            # The snap is packed from this same build rather than rebuilt (the strictSnap job below, and the Snap Store's snapRelease
-            # when restored). It also needs the generated PNG icons (assets/icons is gitignored, so a fresh checkout has none), hence
-            # both in one archive, with their repo-relative paths so they unpack in place. Each Linux runner builds one architecture,
-            # so the archive is named after the runner's. Tarred because upload-artifact drops file permissions, which would strip the
-            # executable bits from Electron and the engine. Named so it never matches release-* (the GitHub Release's download
-            # pattern), and kept a day since only the snap's jobs read it.
+            # The snap is packed from this same build rather than rebuilt (the strictSnap job below, whose tested snap the Snap
+            # Store's snapRelease publishes). It also needs the generated PNG icons (assets/icons is gitignored, so a fresh checkout
+            # has none), hence both in one archive, with their repo-relative paths so they unpack in place. Each Linux runner builds
+            # one architecture, so the archive is named after the runner's. Tarred because upload-artifact drops file permissions,
+            # which would strip the executable bits from Electron and the engine. Named so it never matches release-* (the GitHub
+            # Release's download pattern), and kept a day since only the snap's jobs read it.
             - name: Archive the Linux package for the snap
               if: runner.os == 'Linux'
               run: tar -cf out/linux-package.tar out/package/Konjugate-linux-* assets/icons/png
@@ -408,10 +408,12 @@ jobs:
     # an FMU exported and run and the same FMU built from its sources, an Every platform FMU with its Linux binary run,
     # Konjugate's Python with NumPy from PyPI, and the app itself through the snap's launcher, --cli and a window under Xvfb, with
     # browser-support's allow-sandbox connected and again without it. The package carries the toolchains only when
-    # SHIP_KONJUGATE_TOOLCHAINS is 'true'; otherwise they are packed here into it, for this check only: the snap is kept a week as an
-    # artifact for inspection (snap-strict-*, never matching release-*), and nothing is published.
-    # Report-only for now: the release job does not wait on it until it has passed on GitHub's runners. To make it blocking again, add
-    # strictSnap to the release job's needs.
+    # SHIP_KONJUGATE_TOOLCHAINS is 'true'; otherwise they are packed here into it (a strict snap cannot work without them). The snap is
+    # kept a week as an artifact for inspection (snap-strict-*, whatever the checks said); once every check has passed on an
+    # architecture, the same file is uploaded again as snap-tested-Linux-<arch>, which is exactly what snapRelease publishes to the Snap
+    # Store's edge channel for that architecture (neither name matches release-*).
+    # The release job does not wait on it: a failure here holds back only the Snap Store upload for that architecture. To make it
+    # block the release too, add strictSnap to the release job's needs.
     strictSnap:
         needs: build
         strategy:
@@ -504,6 +506,14 @@ jobs:
                   cd "$GITHUB_WORKSPACE"
                   KONJUGATE_STRICT_SNAP_ONLY=window ELECTRON_RUN_AS_NODE=1 "\$SNAP/usr/lib/konjugate/Konjugate" tests/snap/insideStrictSnap.mjs
                   EOF
+            # Reached only when every step above passed (no `if: always()`): the snap that was built, installed and checked here, the
+            # one snapRelease publishes for this architecture.
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: snap-tested-Linux-${{ matrix.arch }}
+                  path: konjugate_*.snap
+                  retention-days: 7
+                  if-no-files-found: error
             - name: AppArmor's refusals, if any
               if: always()
               run: sudo journalctl -k --no-pager | grep -E 'apparmor="DENIED".*snap\.konjugate' | tail -n 50 || echo "None."
@@ -931,67 +941,49 @@ jobs:
                   git commit -m "konjugate $TAG"
                   git push
 
-    # snapRelease is PAUSED until the strict snap's Store request (distribution/snap/storeRequest.md) is posted and answered, so the job
-    # is commented out rather than deleted. The build job's archive of the Linux package it reads is live (the strictSnap job reads it
-    # too). To restore it, uncomment the job below, make it need strictSnap, and set SNAPCRAFT_STORE_CREDENTIALS (see
-    # docs/packageManagerDistribution.md); an unreviewed strict snap may publish to edge, and the packed toolchains must then ship
-    # (SHIP_KONJUGATE_TOOLCHAINS 'true'), since this job does not pack them.
-    #
-    # snapRelease:
-    #     needs: release
-    #     if: startsWith(github.ref, 'refs/tags/v')
-    #     # Packs the Linux build the `build` job already made (downloaded below) instead of
-    #     # rebuilding it, so this job has no Node/Python/vcpkg setup. That build ran on ubuntu-22.04
-    #     # for glibc compatibility; snapcraft itself builds in its own core24 environment, so the
-    #     # runner's version doesn't matter. One run per architecture, each on a native runner,
-    #     # downloading the package the matching `build` leg made. Each architecture is its own
-    #     # revision of the one snap, so a failure on one doesn't stop the other (fail-fast: false).
-    #     strategy:
-    #         fail-fast: false
-    #         matrix:
-    #             include:
-    #                 - runner: ubuntu-latest
-    #                   arch: X64
-    #                 - runner: ubuntu-24.04-arm
-    #                   arch: ARM64
-    #     runs-on: ${{ matrix.runner }}
-    #     env:
-    #         SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
-    #     steps:
-    #         # Opt-in by secret like the other channels. Setup is in docs/packageManagerDistribution.md.
-    #         - name: Skip when the Snap Store isn't set up yet
-    #           if: env.SNAPCRAFT_STORE_CREDENTIALS == ''
-    #           run: echo "::notice::SNAPCRAFT_STORE_CREDENTIALS is not set; skipping the Snap Store (see docs/packageManagerDistribution.md)."
-    #         - uses: actions/checkout@v4
-    #           if: env.SNAPCRAFT_STORE_CREDENTIALS != ''
-    #         - uses: actions/download-artifact@v4
-    #           if: env.SNAPCRAFT_STORE_CREDENTIALS != ''
-    #           with:
-    #               name: linux-package-${{ matrix.arch }}
-    #               path: out
-    #         # The snap manifest lives under distribution/ with the other store manifests, but
-    #         # snapcraft only looks in snap/, and its `dump` part reads a fixed, arch-agnostic path --
-    #         # so place both where it expects them rather than make the manifest branch on either.
-    #         - name: Stage the snap's inputs
-    #           if: env.SNAPCRAFT_STORE_CREDENTIALS != ''
-    #           run: |
-    #               mkdir -p snap
-    #               cp distribution/snap/snapcraft.yaml snap/snapcraft.yaml
-    #               tar -xf out/linux-package.tar
-    #               mv out/package/Konjugate-linux-* out/package/konjugateLinux
-    #         - uses: canonical/action-build@3bdaa03e1ba6bf59a65f84a751d943d549a54e79 # v1.3.0
-    #           if: env.SNAPCRAFT_STORE_CREDENTIALS != ''
-    #           id: build
-    #         # Kept so a failed publish can be inspected.
-    #         - uses: actions/upload-artifact@v4
-    #           if: env.SNAPCRAFT_STORE_CREDENTIALS != ''
-    #           with:
-    #               name: snap-Linux-${{ matrix.arch }}
-    #               path: ${{ steps.build.outputs.snap }}
-    #         # `edge` only: stable follows the check in a real desktop (docs/packageManagerDistribution.md).
-    #         - uses: canonical/action-publish@214b86e5ca036ead1668c79afb81e550e6c54d40 # v1.2.0
-    #           if: env.SNAPCRAFT_STORE_CREDENTIALS != ''
-    #           with:
-    #               store_login: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
-    #               snap: ${{ steps.build.outputs.snap }}
-    #               release: edge
+    # The Snap Store, edge channel, on a version tag (docs/packageManagerDistribution.md, "Snap"). It publishes exactly the strict snap
+    # strictSnap built, installed and checked inside its confinement on each architecture (its snap-tested-Linux-<arch> artifact, uploaded
+    # only when every check passed there), rather than packing a second one; an architecture whose checks failed has no such artifact and
+    # is skipped, and said, while the other is still published. It runs once the release is published, whatever strictSnap said
+    # (`always()`), and nothing waits on it: the release and the other stores are unaffected by a strictSnap failure. Edge only, which an
+    # unreviewed strict snap may use; stable follows the Store's review of distribution/snap/storeRequest.md and the check in a real
+    # desktop. Opt-in by secret like the other channels: without SNAPCRAFT_STORE_CREDENTIALS it only says so.
+    snapRelease:
+        needs: [release, strictSnap]
+        if: always() && startsWith(github.ref, 'refs/tags/v') && needs.release.result == 'success'
+        strategy:
+            fail-fast: false
+            matrix:
+                arch: [X64, ARM64]
+        # snapcraft upload sends the file as it is, so one runner kind serves both architectures.
+        runs-on: ubuntu-24.04
+        env:
+            SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        steps:
+            - name: Skip when the Snap Store isn't set up yet
+              if: env.SNAPCRAFT_STORE_CREDENTIALS == ''
+              run: |
+                  echo "::notice::SNAPCRAFT_STORE_CREDENTIALS is not set; skipping the Snap Store (see docs/packageManagerDistribution.md)."
+                  echo "**Snap Store (${{ matrix.arch }}):** skipped, SNAPCRAFT_STORE_CREDENTIALS is not set." >> "$GITHUB_STEP_SUMMARY"
+            - uses: actions/download-artifact@v4
+              id: tested
+              if: env.SNAPCRAFT_STORE_CREDENTIALS != ''
+              # Missing when strictSnap's checks did not all pass on this architecture (or it did not run): said below, not a failure.
+              continue-on-error: true
+              with:
+                  name: snap-tested-Linux-${{ matrix.arch }}
+                  path: tested
+            - name: Skip when strictSnap did not pass on this architecture
+              if: env.SNAPCRAFT_STORE_CREDENTIALS != '' && steps.tested.outcome != 'success'
+              run: |
+                  echo "::warning title=Snap Store (${{ matrix.arch }}) skipped::strictSnap did not pass inside its confinement on this architecture, so nothing was uploaded. See the strictSnap job."
+                  echo "**Snap Store (${{ matrix.arch }}):** skipped, strictSnap did not pass inside its confinement on this architecture (strictSnap: ${{ needs.strictSnap.result }})." >> "$GITHUB_STEP_SUMMARY"
+            - name: Upload the tested snap to edge
+              if: env.SNAPCRAFT_STORE_CREDENTIALS != '' && steps.tested.outcome == 'success'
+              run: |
+                  set -o pipefail
+                  sudo snap install snapcraft --classic
+                  snap="$(ls tested/konjugate_*.snap)"
+                  snapcraft upload "$snap" --release=edge 2>&1 | tee upload.log
+                  revision="$(grep -oiE 'revision:? *[0-9]+' upload.log | grep -oE '[0-9]+' | head -n 1)"
+                  echo "**Snap Store (${{ matrix.arch }}):** uploaded \`$(basename "$snap")\` ($(du -h "$snap" | cut -f1)), the snap strictSnap tested, as revision ${revision:-(see the log)}, released to edge." >> "$GITHUB_STEP_SUMMARY"

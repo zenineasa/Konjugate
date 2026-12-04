@@ -410,6 +410,8 @@ jobs:
     # browser-support's allow-sandbox connected and again without it. The package carries the toolchains only when
     # SHIP_KONJUGATE_TOOLCHAINS is 'true'; otherwise they are packed here into it, for this check only: the snap is kept a week as an
     # artifact for inspection (snap-strict-*, never matching release-*), and nothing is published.
+    # Report-only for now: the release job does not wait on it until it has passed on GitHub's runners. To make it blocking again, add
+    # strictSnap to the release job's needs.
     strictSnap:
         needs: build
         strategy:
@@ -622,7 +624,7 @@ jobs:
                   retention-days: 90
 
     release:
-        needs: [build, releaseChecks, strictSnap]
+        needs: [build, releaseChecks]
         # Manual (workflow_dispatch) runs only build and upload artifacts for inspection -- only
         # an actual tag push publishes a GitHub Release.
         if: startsWith(github.ref, 'refs/tags/v')

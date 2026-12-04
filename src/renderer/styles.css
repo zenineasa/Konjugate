@@ -1383,6 +1383,10 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .restoredNotice[hidden] { display: none; }
 /* An example opened by a link: the same look as the restored notice, at the top of the canvas so the two never sit on each other. */
 .exampleLinkBar { top: 12px; bottom: auto; }
+/* Beside the web edition's guide panel the bar sits in the middle of what is left of the canvas, wrapping there, never under the guide. */
+.canvas:has(> .guidePanel:not([hidden])) .exampleLinkBar { left: calc((100% - min(500px, calc(100vw - var(--rail-width) - 16px)) - 16px) / 2); flex-wrap: wrap; justify-content: center; max-width: max(220px, calc(100% - min(500px, calc(100vw - var(--rail-width) - 16px)) - 40px)); }
+/* While the bar of a linked example is up it is the one notice: it offers the app and the download itself, and the trial banner would lie on it. */
+[data-web-edition]:has(#exampleLinkBar:not([hidden])) .webEditionBanner { display: none; }
 .exampleLinkBar .exampleLinkAction { flex: 0 0 auto; display: inline-flex; align-items: center; height: 28px; padding: 0 12px; color: #74ddd3; background: rgb(66 201 188 / 10%); border: 1px solid #2c6b66; border-radius: 6px; font-size: 12px; font-weight: 600; text-decoration: none; }
 .exampleLinkBar .exampleLinkAction[hidden] { display: none; }
 .exampleLinkBar .exampleLinkHint { flex: 0 0 auto; color: #8da2ad; font-size: 11.5px; }
@@ -2199,6 +2203,10 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
     .phoneMenu button.separated { margin-top: 5px; border-top: 1px solid #22343e; border-radius: 0 0 6px 6px; }
 
     /* The first things a visitor meets must fit the screen. */
+    /* The linked example's bar on a phone: its sentence on a line of its own, the actions under it, clear of the tools on the right. */
+    .exampleLinkBar { left: 8px; flex-wrap: wrap; justify-content: center; width: calc(100% - 16px); max-width: none; transform: none; }
+    .exampleLinkBar #exampleLinkBarText { flex: 1 1 100%; }
+    .exampleLinkBar .exampleLinkHint { display: none; }
     [data-web-edition] .webEditionBanner { top: calc(var(--title-height) + var(--tools-height) + 8px); right: 8px; left: 8px; width: auto; transform: none; padding: 8px 8px 8px 12px; font-size: 11px; line-height: 1.45; }
     .webEditionBannerDetail, .webEditionBannerFull, .webEditionBanner .offlineButton { display: none; }
     .webEditionBannerShort { display: inline; }

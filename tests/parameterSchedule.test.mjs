@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { encodeEngineCommand } from '../src/engineProtocol.mjs';
-import { parseScheduleText, scheduleError, scheduleModeNumbers, scheduleSummary, scheduleText, waveformPreview, waveformProblem, waveformShapes, waveformValue } from '../src/parameterSchedule.mjs';
+import { parseScheduleText, scheduleError, scheduleModeNumbers, scheduleSummary, scheduleText, scheduleValueAt, waveformPreview, waveformProblem, waveformShapes, waveformValue } from '../src/parameterSchedule.mjs';
 
 test('a schedule is typed or pasted as time and value per line, a header line skipped', () => {
     assert.deepEqual(parseScheduleText('time,price\n0, 1.5\n\n10\t2\n20 2.5\r\n30;3').samples, [[0, 1.5], [10, 2], [20, 2.5], [30, 3]]);
@@ -146,4 +146,11 @@ test('the preview shows a couple of periods, or the duration, or a few dozen dra
 test('there is no preview of a waveform that cannot be started', () => {
     assert.equal(waveformPreview({ shape: 'sine', amplitude: -1, frequency: 1 }, 0), null);
     assert.equal(waveformPreview({ shape: 'noise', amplitude: 1, frequency: 0 }, 0), null);
+});
+
+test('a stored schedule gives its value at a time: held or interpolated between samples, the nearest outside them', () => {
+    const held = { interpolation: 'hold', samples: [[0, 0], [100, 1.03]] };
+    assert.deepEqual([-1, 0, 99.9, 100, 200].map((time) => scheduleValueAt(held, time)), [0, 0, 0, 1.03, 1.03]);
+    const linear = { interpolation: 'linear', samples: [[10, 2], [20, 4]] };
+    assert.deepEqual([0, 10, 15, 20, 30].map((time) => scheduleValueAt(linear, time)), [2, 2, 3, 4, 4]);
 });

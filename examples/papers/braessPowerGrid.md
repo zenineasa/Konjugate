@@ -10,8 +10,8 @@ Eight machines on a small power grid, four generators and four consumers joined 
 
 - **Generator 2, 3, 4, 7 and Consumer 1, 5, 6, 8:** one node per machine, numbered as in the paper, each with two states: its phase $\varphi$ in rad, measured against the grid's 50 Hz, and its frequency deviation $\omega$ in rad/s, zero while it runs in step. A generator feeds the power $P$ into the grid, a consumer takes it out, and each is damped by $\alpha$.
 - **Ten transmission lines, twenty relationships:** lines 1–2, 1–7, 2–3, 7–3, 3–4, 4–5, 4–8, 5–6, 8–6 and 6–1, each two relationships, one into the machine at each end. A line carries power by the sine of the phase difference across it, at most its capacity $K$.
-- **Shared parameters:** every constant in one place in the Parameters table. The line capacity and the upgrade of line 3–4 are **Live**, so in the desktop app they can be changed while the run goes. The upgrade starts at 0: the grid as the paper starts it.
-- **Run configuration "200 seconds":** Adaptive (Dormand–Prince) with a relative tolerance of 1e-8, a global step of 0.01 s and a sample every 0.1 s, run for 200 s. Powers and capacities are in the paper's units, with $P = 1$.
+- **Shared parameters:** every constant in one place in the Parameters table. The line capacity and the upgrade of line 3–4 are **Live**, so in the desktop app they can be changed while the run goes. The upgrade follows a schedule: 0, the grid as the paper starts it, until 100 s, then 1.03, a second line built beside line 3–4. Remove the schedule in the Parameters table to keep the grid as the paper starts it.
+- **Run configuration "200 seconds":** Adaptive (Dormand–Prince) with a relative tolerance of 1e-8, a global step of 0.01 s and a sample every 0.1 s, run for 200 s. Powers and capacities are in the paper's units, with $P = 1$. A run as it comes shows the grid settle into step, take the upgrade at 100 s and fall apart.
 
 ## Equations
 
@@ -34,13 +34,13 @@ $$\epsilon = 2\delta + \frac{1}{2}\left[2\delta + \left(2 + \sqrt{6}\right)\sqrt
 - Each machine's own source terms give $\dot{\varphi} = \omega$ and $\dot{\omega} = \pm P - \alpha\,\omega$, $+P$ for a generator and $-P$ for a consumer.
 - Each line $i$–$j$ gives $K \sin(\varphi_i - \varphi_j)$ to $\omega_j$ and $K \sin(\varphi_j - \varphi_i)$ to $\omega_i$; line 3–4 gives $(K + \Delta K)$ times the sine.
 
-**Parameters**: `power` $P$ 1 s⁻², `damping` $\alpha$ 1 s⁻¹, `capacity` $K$ 1.03 s⁻² and `upgrade` $\Delta K$ 0 s⁻²: the paper's figure 1, $K = 1.03\,P$ and $\alpha = P$, with every machine starting at $\varphi = \omega = 0$.
+**Parameters**: `power` $P$ 1 s⁻², `damping` $\alpha$ 1 s⁻¹, `capacity` $K$ 1.03 s⁻² and `upgrade` $\Delta K$ 0 s⁻², scheduled to 1.03 s⁻² from 100 s: the paper's figure 1, $K = 1.03\,P$ and $\alpha = P$, with every machine starting at $\varphi = \omega = 0$.
 
 ## Expected behaviour
 
 From rest the grid locks in step: every frequency deviation is within 0.01 rad/s of zero after 7.9 s. Six lines then carry 1.0 each, 97 % of their capacity: from generators 2 and 7 into consumer 1 and on to consumer 6, and from generator 3 through generator 4 into consumers 5 and 8. Lines 2–3, 7–3, 5–6 and 8–6 carry nothing. The five machines on the left, consumer 1 and generators 2, 3, 4 and 7, make 3 more than they use, and consumers 5, 6 and 8 on the right take it over lines 1–6, 4–5 and 4–8, which can carry 3.09 together.
 
-Set the upgrade of line 3–4 to 1.03, as if a second line were built beside it, and there is no longer a state in step: the critical capacity rises from $K_c = P$ to $1.045\,P$, above the grid's 1.03. Done at 100 s in a running grid, the machines start to drift within a fraction of a second and the frequency deviations pass 1 rad/s at 106.6 s. The grid splits in two: the five machines on the left run 0.223 rad/s fast, consumers 5, 6 and 8 run 0.371 rad/s slow, and the two halves slip a whole turn against each other every 10.6 s, with deviations of up to 1.5 rad/s. Set the upgrade back to 0 and the grid locks in step again: taken away at 200 s, every deviation is back within 0.01 rad/s 20.7 s later.
+With the upgrade of line 3–4 at 1.03, as if a second line were built beside it, there is no longer a state in step: the critical capacity rises from $K_c = P$ to $1.045\,P$, above the grid's 1.03. When the schedule makes that change at 100 s in the running grid, the machines start to drift within a fraction of a second and the frequency deviations pass 1 rad/s at 106.6 s. The grid splits in two: the five machines on the left run 0.223 rad/s fast, consumers 5, 6 and 8 run 0.371 rad/s slow, and the two halves slip a whole turn against each other every 10.6 s, with deviations of up to 1.5 rad/s. Continue the run with the upgrade set back to 0 and the grid locks in step again: taken away at 200 s, every deviation is back within 0.01 rad/s 20.7 s later.
 
 Worked out from the model's state in step, $K_c$ is 1.00045, 1.0042, 1.0144 and 1.0443 for an upgrade $\Delta K$ of 0.005, 0.05, 0.2 and 1, against 1.00045, 1.0043, 1.0166 and 1.0742 from the paper's eq. 8, which holds for a small upgrade only.
 

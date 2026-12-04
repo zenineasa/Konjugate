@@ -132,6 +132,18 @@ export function scheduleSummary(schedule) {
     });
 }
 
+// A stored schedule's value at a time, as the engine reads it (docs/projectSchema.md, `schedule`): the nearest sample's before the first
+// and after the last; between two, the earlier one's for `hold`, and interpolated for `linear`.
+export function scheduleValueAt({ interpolation, samples }, time) {
+    const next = samples.findIndex(([at]) => at > time);
+    if (next === 0) return samples[0][1];
+    if (next < 0) return samples.at(-1)[1];
+    const [from, value] = samples[next - 1];
+    if (interpolation === 'hold') return value;
+    const [to, following] = samples[next];
+    return value + (following - value) * ((time - from) / (to - from));
+}
+
 // The part of an engine command that holds it until the run reaches `applyAt` (EngineCommand.apply_at), checked: nothing when it is
 // not given, so the command is carried out at once.
 export function heldUntil(applyAt) {

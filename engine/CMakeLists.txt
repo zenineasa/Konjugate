@@ -665,6 +665,11 @@ if(EMSCRIPTEN)
         # are silently ignored rather than erroring, since drainRunControl() simply sees an
         # eternally-empty inbox, not a failure.
         -sFORCE_FILESYSTEM=1
+        # The engine holds a batch run's samples in memory, so how much it needs grows with the model and the run's length: without
+        # growth it aborted at the default INITIAL_MEMORY on bundled examples run for their stated length (the 22-car ring for
+        # 450 s, the 40-site Lorenz-96 ring for 30). 1GB is the ceiling in both builds.
+        -sALLOW_MEMORY_GROWTH=1
+        -sMAXIMUM_MEMORY=1GB
     )
     if(KONJUGATE_WEB_THREADS)
         # -pthread is codegen-affecting (shared-memory atomics), not just a link flag, like
@@ -678,14 +683,6 @@ if(EMSCRIPTEN)
             # thread, so Emscripten pre-warms a pool of ready Workers instead; size it to the
             # runtime's actual core count rather than a fixed guess.
             -sPTHREAD_POOL_SIZE=navigator.hardwareConcurrency
-            # A pthread build's linear memory is a growable SharedArrayBuffer, which (unlike
-            # ordinary growable memory) needs its ceiling reserved up front -- caught directly by
-            # testing: threadPool aborted with a real OOM (not a crash) at the default 16MB
-            # INITIAL_MEMORY the instant it needed per-thread stacks/TLS. 1GB is comfortably above
-            # anything this codebase's own models need today; revisit if a much larger model ever
-            # needs more.
-            -sALLOW_MEMORY_GROWTH=1
-            -sMAXIMUM_MEMORY=1GB
         )
     endif()
 endif()

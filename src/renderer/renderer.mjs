@@ -54,7 +54,7 @@ import { controllerOutline, controlsNotDrawn, moveControllerOutlines } from './c
 import { recordAsCommands } from '../interventionSchedules.mjs';
 import { createHumanInput } from './humanInput.mjs';
 import { createSteering, deviceName } from './inputSteering.mjs';
-import { originalScheduleModes, parseScheduleText, scheduleError, scheduleSummary, scheduleText, waveformPreview, waveformProblem, waveformShapes, waveformValue } from '../parameterSchedule.mjs';
+import { originalScheduleModes, parseScheduleText, scheduleError, scheduleSummary, scheduleText, scheduleValueAt, waveformPreview, waveformProblem, waveformShapes, waveformValue } from '../parameterSchedule.mjs';
 import {
     documentRequires, fmiNodeFromPorts, fmuAboutLines, fmuConnectionNotes, fmuInputRows, fmuKeepLimitBytes, fmuKeptInProject, fmuPortHint, fmuPortNotes, fmuPortRole, freeKey, isNewNodeName, newNodeName, nodeProgramErrors, nodeProgramInputCandidates, nodeProgramInputValue
 } from '../nodeProgram.mjs';
@@ -1063,7 +1063,9 @@ const orbitControls = new OrbitControls(camera, renderer.domElement);
 orbitControls.enableDamping = true;
 orbitControls.dampingFactor = 0.07;
 orbitControls.minDistance = 8;
-orbitControls.maxDistance = 5000;
+// How far out the view zooms; a model too wide to be framed from there raises it (fitCurrentView).
+const farthestZoom = 5000;
+orbitControls.maxDistance = farthestZoom;
 orbitControls.zoomToCursor = true;
 orbitControls.target.set(0, -0.7, 0);
 orbitControls.listenToKeyEvents(renderer.domElement);
@@ -9415,10 +9417,12 @@ function renderForkParameterControls() {
     forkOverrideValues = new Map();
     parameterOwnersInModel().filter(({ parameter }) => parameter.mode === 'live')
         .forEach(({ parameter, ownerLabel }) => {
-            const baseValue = Number(parameter.value) || 0;
+            // A scheduled parameter starts from what its schedule gives at the fork's moment, which is what the run has there.
+            const baseValue = (parameter.schedule ? scheduleValueAt(parameter.schedule, pendingFork.checkpoint.time) : Number(parameter.value)) || 0;
             forkOverrideValues.set(parameter.id, { kind: 'instant', value: baseValue });
             container.appendChild(buildParameterRow(parameter, ownerLabel, baseValue,
-                (normalized) => forkOverrideValues.set(parameter.id, { kind: 'instant', value: normalized }), {
+                // Any value set on a scheduled parameter takes over from its schedule, whatever the parameter's stored value is.
+                (normalized) => forkOverrideValues.set(parameter.id, { kind: 'instant', value: normalized, takesOver: Boolean(parameter.schedule) }), {
                     allowSchedule: true,
                     onSchedule: (schedule) => forkOverrideValues.set(parameter.id, { kind: 'schedule', schedule })
                 }));
@@ -9763,8 +9767,9 @@ function openForkLaunchDialog() {
     if (!pendingFork) return;
     const owners = parameterOwnersInModel();
     pendingFork.overrides = [...forkOverrideValues.entries()]
-        .filter(([parameterId, entry]) => entry.kind === 'schedule' ||
-            Number(owners.find(({ parameter }) => parameter.id === parameterId)?.parameter.value) !== entry.value)
+        .filter(([parameterId, entry]) => entry.kind === 'schedule' || entry.takesOver ||
+            (!owners.find(({ parameter }) => parameter.id === parameterId)?.parameter.schedule &&
+            Number(owners.find(({ parameter }) => parameter.id === parameterId)?.parameter.value) !== entry.value))
         .map(([parameterId, entry]) => ({ parameterId, entry }));
     pendingRestart = null;
     const forkSource = fillRunConfigurationFields({ continuing: true });
@@ -20822,7 +20827,8 @@ async function openLinkedExample(link) {
         showExampleLinkBar({ text: t('web.exampleLink.unknown'), seeAll: true });
         return false;
     }
-    if (!await loadExample(example.id)) {
+    // On a phone the guide would cover the whole screen: a visitor from a link sees the model first, and opens the guide when they like.
+    if (!await loadExample(example.id, { openGuide: !isPhoneLayout() })) {
         setExampleInAddress(null);
         return false;
     }
@@ -21079,6 +21085,9 @@ async function loadExample(id, { openGuide = true } = {}) {
         exampleAsLoaded = JSON.stringify(serializeProjectDocument());
         $('#exampleGuideButton').hidden = false;
         if (openGuide) await window.projectFiles.openExampleGuide(id);
+        // The web edition's guide panel takes the right of the canvas: the model is framed again in what is left, once the canvas
+        // has taken its new size. (The desktop's guide is a window of its own, and the page has no panel.)
+        if (openGuide && document.querySelector('#guidePanel:not([hidden])')) requestAnimationFrame(() => requestAnimationFrame(fitCurrentView));
         $('#statusText').textContent = t('dialogs.examples.loaded');
         return true;
     } catch (error) {
@@ -23055,6 +23064,8 @@ function fitCurrentView() {
     const horizontalFov = 2 * Math.atan(Math.tan(verticalFov / 2) * camera.aspect);
     const limitingFov = Math.min(verticalFov, horizontalFov);
     const distance = Math.max(orbitControls.minDistance, sphere.radius / Math.sin(limitingFov / 2) * 1.15);
+    // Without this the zoom limit cut a wide model's framing short, its outer nodes left off the canvas.
+    orbitControls.maxDistance = Math.max(farthestZoom, distance * 1.5);
     orbitControls.target.copy(center);
     camera.position.copy(direction.multiplyScalar(distance).add(center));
     camera.lookAt(orbitControls.target);

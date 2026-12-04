@@ -183,10 +183,13 @@ CompilerRunResult runCppCompiler(const std::string& compilerPath, const std::vec
     return {exitCode == 0, diagnostics};
 }
 #else
-// gcc/clang write no intermediate files when compiling and linking in one step, so the working directory
-// only matters on Windows.
+// The compiler runs in workingDirectory, as on Windows and as the builds from sources run (runLimited): gcc and clang write no
+// intermediate files when compiling and linking in one step, but Zig 0.17.1 leaves an empty a.o where it runs for some commands
+// (`zig c++ --version`), and nothing a build runs should write to the engine's own working folder. A compiler named by a relative
+// path is made absolute first, since the change of folder would otherwise lose it; a bare name is still looked up on PATH.
 CompilerRunResult runCppCompiler(const std::string& compilerPath, const std::vector<std::string>& arguments,
-                                 const std::filesystem::path& /*workingDirectory*/) {
+                                 const std::filesystem::path& workingDirectory) {
+    const std::string program = compilerPath.find('/') != std::string::npos ? std::filesystem::absolute(compilerPath).string() : compilerPath;
     int errorPipe[2];
     if (::pipe(errorPipe) != 0) throw std::runtime_error("Failed to create a pipe for the native build.");
 
@@ -198,11 +201,15 @@ CompilerRunResult runCppCompiler(const std::string& compilerPath, const std::vec
         ::dup2(errorPipe[1], STDOUT_FILENO);
         ::close(errorPipe[0]);
         ::close(errorPipe[1]);
+        if (!workingDirectory.empty() && ::chdir(workingDirectory.c_str()) != 0) {
+            std::perror("chdir failed for the native build");
+            ::_exit(127);
+        }
         std::vector<const char*> argv;
-        argv.push_back(compilerPath.c_str());
+        argv.push_back(program.c_str());
         for (const auto& argument : arguments) argv.push_back(argument.c_str());
         argv.push_back(nullptr);
-        ::execvp(compilerPath.c_str(), const_cast<char* const*>(argv.data()));
+        ::execvp(program.c_str(), const_cast<char* const*>(argv.data()));
         std::perror("execvp failed for the native build");
         ::_exit(127);
     }
@@ -492,9 +499,10 @@ std::string compilerIdentity(const std::string& compiler) {
     try {
         // cl.exe has no --version: run with no arguments, it prints its banner ("Microsoft (R) C/C++ Optimizing Compiler Version …").
         if (isZigCompiler(compiler)) {
-            // `zig version` (Zig's own) and `zig c++ --version` (the clang inside it).
+            // `zig version` (Zig's own) and `zig c++ -dumpversion` (the clang inside it). Not `zig c++ --version`: Zig 0.17.1 then leaves an
+            // empty a.o in the folder it runs in, which on macOS and Linux is the engine's (runCppCompiler does not change folder there).
             identity = runCppCompiler(compiler, {"version"}, std::filesystem::temp_directory_path()).diagnostics +
-                runCppCompiler(compiler, {"c++", "--version"}, std::filesystem::temp_directory_path()).diagnostics;
+                runCppCompiler(compiler, {"c++", "-dumpversion"}, std::filesystem::temp_directory_path()).diagnostics;
         } else {
             const auto result = runCppCompiler(compiler, namesMsvc(compiler) ? std::vector<std::string>{} : std::vector<std::string>{"--version"},
                 std::filesystem::temp_directory_path());

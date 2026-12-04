@@ -14,7 +14,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { encodeProjectFile } from '../../src/projectFile.mjs';
@@ -25,6 +25,8 @@ import { executionProjectDocument } from '../../src/subsystems.mjs';
 import { stripEdgeGroups } from '../../src/edgeGroups.mjs';
 import { ensureToolchain } from '../../src/packedToolchains.mjs';
 import { packedFileName, platformKey, zigPin } from '../../src/toolchainPins.mjs';
+import { cppCheckCommand, objectiveBuildArguments, zigLintFlags } from '../../src/konjugateCompiler.mjs';
+import { objectiveTemplate, objectiveTemplateIds } from '../../src/objectiveTemplates.mjs';
 import { document as fixture, orderedStateNames } from './fixtures/fmuFidelityFixture.mjs';
 
 const root = join(import.meta.dirname, '..', '..');
@@ -32,10 +34,10 @@ const executable = process.argv[2] ?? join(root, 'out', 'engine', process.platfo
 const directory = await mkdtemp(join(tmpdir(), 'konjugateZigToolchain-'));
 const environment = { ...process.env, ZIG_GLOBAL_CACHE_DIR: join(directory, 'zigCache'), ZIG_LOCAL_CACHE_DIR: join(directory, 'zigCache') };
 
-function execute(command, args) {
+function execute(command, args, { cwd, env = {} } = {}) {
     return new Promise((resolve) => {
         let output = '';
-        const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], env: environment });
+        const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { ...environment, ...env }, ...(cwd ? { cwd } : {}) });
         child.stdout.on('data', (chunk) => { output += chunk; });
         child.stderr.on('data', (chunk) => { output += chunk; });
         child.once('error', (error) => resolve({ code: null, output: output + String(error.message) }));
@@ -146,6 +148,46 @@ try {
     const expectExact = () => process.platform === 'darwin';
     const notes = [];
 
+    // 0. The code editor's C++ check with Zig, as the app runs it (cppCheckCommand, each in its own folder): valid code passes, an error
+    // is reported at its line, and nothing is left where the check or this process runs (Zig 0.17.1 with -fsyntax-only failed valid
+    // code with "failed to rename … FileNotFound" and left an empty a.out in the working folder). Then the code editor's Test of a C++
+    // tuning objective, built by Zig from the check's flags (objectiveBuildArguments).
+    const lintFlags = zigLintFlags(join(root, 'engine', 'include'));
+    const workingBefore = (await readdir(process.cwd())).sort();
+    const check = async (source, tag) => {
+        const folder = join(directory, `check-${tag}`);
+        await mkdir(folder);
+        const filePath = join(folder, 'relationship.cpp');
+        await writeFile(filePath, source);
+        const command = cppCheckCommand({ compiler: zig, flavor: 'zig', flags: lintFlags, filePath, directory: folder });
+        const started = performance.now();
+        const result = await execute(command.command, command.args, { cwd: command.cwd, env: command.env });
+        const seconds = (performance.now() - started) / 1000;
+        const left = (await readdir(folder)).sort();
+        await rm(folder, { recursive: true, force: true });
+        return { ...result, seconds, left, filePath };
+    };
+    const validCheck = await check(program, 'valid');
+    assert.equal(validCheck.code, 0, `The C++ check must pass valid code with Zig:\n${validCheck.output}`);
+    assert.ok(!/failed to rename/.test(validCheck.output), validCheck.output);
+    const validAgain = await check(program, 'again');
+    const broken = program.replace('#include <cmath>\n', '#include <cmath>\nstatic double broken() { return undeclaredSymbol; }\n');
+    const brokenLine = broken.split('\n').findIndex((line) => line.includes('undeclaredSymbol')) + 1;
+    const invalidCheck = await check(broken, 'invalid');
+    assert.notEqual(invalidCheck.code, 0, 'The C++ check must fail invalid code with Zig.');
+    assert.match(invalidCheck.output, new RegExp(`relationship\\.cpp:${brokenLine}:\\d+: error: use of undeclared identifier 'undeclaredSymbol'`), invalidCheck.output);
+    for (const { left } of [validCheck, validAgain, invalidCheck]) assert.ok(left.every((name) => ['relationship.cpp', 'check.o', 'zigCache'].includes(name)), `Only the check's own files in its folder: ${left.join(', ')}`);
+    assert.deepEqual((await readdir(process.cwd())).sort(), workingBefore, 'The C++ check must write nothing to the working folder.');
+    const objectiveFolder = join(directory, 'objective');
+    await mkdir(objectiveFolder);
+    const objectiveSource = join(objectiveFolder, 'objective.cpp');
+    await writeFile(objectiveSource, objectiveTemplate(objectiveTemplateIds[0], 'cpp').source);
+    const objectiveArtifact = join(objectiveFolder, process.platform === 'win32' ? 'objective.exe' : 'objective');
+    const objectiveBuilt = await execute(zig, objectiveBuildArguments('zig', lintFlags, [objectiveSource, join(root, 'engine', 'src', 'objectiveProgramMain.cpp'), '-o', objectiveArtifact]), { cwd: objectiveFolder });
+    assert.equal(objectiveBuilt.code, 0, `Zig must build a C++ tuning objective from the check's flags:\n${objectiveBuilt.output}`);
+    assert.ok(existsSync(objectiveArtifact));
+    notes.push(`C++ check with Zig: valid passes (${validCheck.seconds.toFixed(2)} s, again ${validAgain.seconds.toFixed(2)} s), an error at its line (${invalidCheck.seconds.toFixed(2)} s), nothing left behind; a C++ tuning objective builds`);
+
     // 1. The program, in-process, by the computer's compiler (the engine's own choice) and by Zig.
     const projectPath = join(directory, 'program.kjt');
     await writeFile(projectPath, await encodeProjectFile(JSON.stringify(programModel)));
@@ -207,6 +249,8 @@ try {
     const licences = Object.keys(exported).filter((path) => path.startsWith('documentation/licenses/')).sort();
     assert.deepEqual(licences, ['documentation/licenses/README.txt', ...(process.platform === 'win32' ? ['documentation/licenses/mingwW64.txt'] : []), 'documentation/licenses/musl.txt', 'documentation/licenses/zig.txt']);
     notes.push('its exported FMU carries Zig\'s notices');
+    // Nothing Zig ran wrote to the working folder: the engine's program cache key once asked `zig c++ --version`, which left an a.o there.
+    assert.deepEqual((await readdir(process.cwd())).sort(), workingBefore, 'Nothing built with Zig may write to the working folder.');
     console.log(`✓ Zig against this computer's compiler (${platformKey()}): ${notes.join('; ')}.`);
 } finally {
     await rm(directory, { recursive: true, force: true });

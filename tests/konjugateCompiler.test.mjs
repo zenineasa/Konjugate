@@ -4,7 +4,8 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { chooseCppCompiler, isZig, konjugateZigUsable, zigLintFlags, zigTarget } from '../src/konjugateCompiler.mjs';
+import { join } from 'node:path';
+import { chooseCppCompiler, cppCheckCommand, isZig, konjugateZigUsable, objectiveBuildArguments, zigLintFlags, zigTarget } from '../src/konjugateCompiler.mjs';
 
 const computer = { compiler: '/usr/bin/clang++', flavor: 'clang' };
 const konjugate = (usable = true) => {
@@ -46,7 +47,28 @@ test('Zig\'s target and minimum systems, its name, and a Zig packed without the 
     assert.equal(konjugateZigUsable({ parts: { darwinHeaders: false } }, 'darwin'), false);
     assert.equal(konjugateZigUsable({ parts: { darwinHeaders: false } }, 'linux'), true);
     assert.equal(konjugateZigUsable(null, 'linux'), false);
-    assert.deepEqual(zigLintFlags('/sdk/include', 'linux', 'x64'), ['c++', '-target', 'x86_64-linux-gnu.2.28', '-std=c++20', '-fsyntax-only', '-I/sdk/include']);
+    assert.deepEqual(zigLintFlags('/sdk/include', 'linux', 'x64'), ['c++', '-target', 'x86_64-linux-gnu.2.28', '-std=c++20', '-c', '-I/sdk/include']);
+});
+
+test('the C++ check runs in its own folder: Zig compiles to an object there, with its local cache there, never -fsyntax-only', () => {
+    const flags = zigLintFlags('/sdk/include', 'darwin', 'arm64');
+    assert.ok(!flags.includes('-fsyntax-only'), 'Zig 0.17.1 fails valid code with -fsyntax-only and leaves a.out where it runs.');
+    const zig = cppCheckCommand({ compiler: '/k/zig', flavor: 'zig', flags, filePath: '/tmp/check/relationship.cpp', directory: '/tmp/check' });
+    assert.deepEqual(zig, {
+        command: '/k/zig',
+        args: [...flags, '/tmp/check/relationship.cpp', '-o', join('/tmp/check', 'check.o')],
+        cwd: '/tmp/check',
+        env: { ZIG_LOCAL_CACHE_DIR: join('/tmp/check', 'zigCache') }
+    });
+    const clang = cppCheckCommand({ compiler: 'clang++', flavor: 'clang', flags: ['-std=c++20', '-fsyntax-only'], filePath: '/tmp/check/relationship.cpp', directory: '/tmp/check' });
+    assert.deepEqual(clang, { command: 'clang++', args: ['-std=c++20', '-fsyntax-only', '/tmp/check/relationship.cpp'], cwd: '/tmp/check', env: {} });
+});
+
+test('the objective program builds from the check\'s flags, linked and optimised, Zig\'s subcommand first', () => {
+    assert.deepEqual(objectiveBuildArguments('zig', zigLintFlags('/sdk/include', 'linux', 'x64'), ['a.cpp', 'main.cpp', '-o', 'objective']),
+        ['c++', '-std=c++20', '-O1', '-target', 'x86_64-linux-gnu.2.28', '-I/sdk/include', 'a.cpp', 'main.cpp', '-o', 'objective']);
+    assert.deepEqual(objectiveBuildArguments('clang', ['-std=c++20', '-fsyntax-only', '-I/sdk/include', '-isysroot', '/sdk'], ['a.cpp', '-o', 'objective']),
+        ['-std=c++20', '-O1', '-I/sdk/include', '-isysroot', '/sdk', 'a.cpp', '-o', 'objective']);
 });
 
 test('every notice a carried toolchain lists names a licence text Konjugate ships', async () => {

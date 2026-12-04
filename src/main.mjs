@@ -81,7 +81,7 @@ import { buildInstalledFmu, buildLog, buildsKept, fmuWithThisComputersBinary, re
 import { findCCompiler } from './fmuSourceBuild.mjs';
 import { createPackedToolchain, toolchainResourcesDirectory } from './appToolchains.mjs';
 import { snapLayout } from './snapEnvironment.mjs';
-import { chooseCppCompiler, isZig, konjugateZigUsable, zigLintFlags, zigTarget } from './konjugateCompiler.mjs';
+import { chooseCppCompiler, cppCheckCommand, isZig, konjugateZigUsable, objectiveBuildArguments, zigLintFlags, zigTarget } from './konjugateCompiler.mjs';
 import { toolchainPins, zigPin } from './toolchainPins.mjs';
 import { createExtensionStateStore } from './extensionStateStore.mjs';
 import { exampleCatalogEntry, exampleIdFromFileName, exampleLabel, listExampleFiles, readExampleGuide } from './exampleCatalog.mjs';
@@ -3277,11 +3277,11 @@ function stopProcessTree(child) {
     }
 }
 
-function runProcess(command, args, { input, signal } = {}) {
+function runProcess(command, args, { input, signal, cwd, env } = {}) {
     return new Promise((resolve) => {
         let child;
         try {
-            child = spawn(command, args, signal && process.platform !== 'win32' ? { detached: true } : {});
+            child = spawn(command, args, { ...(signal && process.platform !== 'win32' ? { detached: true } : {}), ...(cwd ? { cwd } : {}), ...(env ? { env } : {}) });
             if (signal) {
                 const stop = () => stopProcessTree(child);
                 if (signal.aborted) stop();
@@ -3618,14 +3618,16 @@ async function cppLintSetup() {
     return { compiler, flavor, flags };
 }
 
-// Runs syntax checking (-fsyntax-only on Clang/GCC, /zs on MSVC), a parse/type-check pass that never produces or runs a binary.
+// Runs syntax checking (-fsyntax-only on Clang/GCC, /Zs on MSVC; with Zig, a compile to an object it throws away), a parse/type-check
+// pass that never links or runs a binary, in its own temporary folder (cppCheckCommand), removed afterwards.
 async function validateCppSource(source, { signal, setup } = {}) {
     const directory = await mkdtemp(join(tmpdir(), 'konjugateProviderCheck-'));
     try {
         const filePath = join(directory, 'relationship.cpp');
         await writeFile(filePath, source ?? '', 'utf8');
-        const { compiler, flags } = setup ?? await cppLintSetup();
-        const result = await runProcess(compiler, [...flags, filePath], { signal });
+        const { compiler, flavor, flags } = setup ?? await cppLintSetup();
+        const check = cppCheckCommand({ compiler, flavor, flags, filePath, directory });
+        const result = await runProcess(check.command, check.args, { signal, cwd: check.cwd, env: { ...process.env, ...check.env } });
         const output = (result.stderr + '\n' + result.stdout).trim();
         const diagnostics = parseCompilerDiagnostics(output, filePath);
         if (result.code !== 0 && diagnostics.length === 0) {
@@ -4908,8 +4910,8 @@ async function testObjectiveProgram({ language, source, run }) {
             const glue = join(sdk, 'src', 'objectiveProgramMain.cpp');
             const buildArgs = flavor === 'msvc'
                 ? ['/std:c++20', '/O1', '/EHsc', '/nologo', ...flags.filter((flag) => flag.startsWith('/I')), sourcePath, glue, `/Fe${artifact}`]
-                : ['-std=c++20', '-O1', ...flags.filter((flag) => flag !== '-fsyntax-only' && flag !== '-std=c++20'), sourcePath, glue, '-o', artifact];
-            const built = await runProcess(compiler, buildArgs);
+                : objectiveBuildArguments(flavor, flags, [sourcePath, glue, '-o', artifact]);
+            const built = await runProcess(compiler, buildArgs, { cwd: directory });
             if (built.code !== 0) {
                 const output = `${built.stderr}\n${built.stdout}`.trim();
                 const first = parseCompilerDiagnostics(output, sourcePath).find((diagnostic) => diagnostic.severity === 'error');

@@ -5,6 +5,8 @@
 // existing setup and every measured equality rests on it; else Konjugate's own compiler, Zig, which the installation carries and
 // unpacks the first time it is needed. Nothing here starts a process: the main process passes what finds and prepares compilers.
 
+import { join } from 'node:path';
+
 // This computer's target as Zig names it, with the oldest system Konjugate supports (engine/src/cppToolchain.cpp, zigHostTarget).
 export function zigTarget(platform = process.platform, arch = process.arch) {
     const architecture = arch === 'arm64' ? 'aarch64' : 'x86_64';
@@ -42,7 +44,28 @@ export async function chooseCppCompiler({ choice = '', compilerPath = '', detect
     return { ...fallbackComputer, source: 'missing', reason: 'noneFound' };
 }
 
-// The C++ syntax check's command for Zig (the code editor's lint): `zig c++ -target …` and the engine's include folder.
+// The C++ syntax check's flags for Zig (the code editor's lint): `zig c++ -target … -c` and the engine's include folder, compiled to an
+// object in the check's own temporary folder (cppCheckCommand). Not -fsyntax-only: Zig 0.17.1's driver then still moves an object
+// clang never wrote into its cache, failing valid code ("failed to rename … FileNotFound"), and leaves an empty a.out in the folder it
+// runs in. Constant for a computer, so the check's answers can be kept by them (src/lintScheduler.mjs).
 export function zigLintFlags(includePath, platform = process.platform, arch = process.arch) {
-    return ['c++', '-target', zigTarget(platform, arch), '-std=c++20', '-fsyntax-only', `-I${includePath}`];
+    return ['c++', '-target', zigTarget(platform, arch), '-std=c++20', '-c', `-I${includePath}`];
+}
+
+// One run of the C++ check: `flags` (cppLintSetup's) on `filePath`, run in `directory`, the check's own temporary folder, which is
+// removed afterwards, so nothing is written to the app's working folder or a project's. Zig's object and its local cache go there too
+// (its global cache, with the runtimes, is untouched). { command, args, cwd, env }: env holds only what to add to the process's.
+export function cppCheckCommand({ compiler, flavor, flags, filePath, directory }) {
+    if (flavor === 'zig') {
+        return { command: compiler, args: [...flags, filePath, '-o', join(directory, 'check.o')], cwd: directory, env: { ZIG_LOCAL_CACHE_DIR: join(directory, 'zigCache') } };
+    }
+    return { command: compiler, args: [...flags, filePath], cwd: directory, env: {} };
+}
+
+// The C++ check's flags turned into a build of the objective's program: optimised and linked, not only checked. Zig's flags begin with
+// its subcommand (`c++`), which stays first.
+export function objectiveBuildArguments(flavor, flags, rest) {
+    const kept = flags.filter((flag) => flag !== '-fsyntax-only' && flag !== '-c' && flag !== '-std=c++20');
+    const [subcommand, ...options] = flavor === 'zig' ? kept : [null, ...kept];
+    return [...(subcommand ? [subcommand] : []), '-std=c++20', '-O1', ...options, ...rest];
 }

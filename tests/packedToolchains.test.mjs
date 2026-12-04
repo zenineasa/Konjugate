@@ -1,0 +1,216 @@
+/* Copyright © 2026 Zenin Easa Panthakkalakath */
+
+// The packed-toolchain machinery (src/packedToolchains.mjs): minisign checks, the deterministic tar and its safe reader, trimming
+// with optional parts, packing, and the app's unpack, check and repair, on small trees made here.
+
+import assert from 'node:assert/strict';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Readable } from 'node:stream';
+import { after, describe, test } from 'node:test';
+import {
+    checkUnpacked, downloadChecked, ensureToolchain, extractTar, listTree, packToolchain, patternMatcher, selectEntries,
+    ToolchainError, unpackedDirectory, verifyMinisign
+} from '../src/packedToolchains.mjs';
+import { packedFileName, zigPin } from '../src/toolchainPins.mjs';
+
+const scratch = await mkdtemp(join(tmpdir(), 'konjugatePackedToolchains-'));
+after(() => rm(scratch, { recursive: true, force: true }));
+let counter = 0;
+const fresh = async (name) => { const path = join(scratch, `${name}${counter += 1}`); await mkdir(path, { recursive: true }); return path; };
+
+// A minisign key and signer, made as minisign makes them: "Ed" + 8-byte key id + the raw Ed25519 public key.
+function minisignKey() {
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+    const keyId = Buffer.from('0123456789abcdef', 'hex');
+    const raw = Buffer.from(publicKey.export({ format: 'jwk' }).x, 'base64url');
+    const publicText = Buffer.concat([Buffer.from('Ed'), keyId, raw]).toString('base64');
+    const signFile = (data, { algorithm = 'ED', comment = 'timestamp:1 file:thing.tar.xz hashed', id = keyId } = {}) => {
+        const message = algorithm === 'ED' ? createHash('blake2b512').update(data).digest() : data;
+        const signature = sign(null, message, privateKey);
+        const global = sign(null, Buffer.concat([signature, Buffer.from(comment)]), privateKey);
+        return `untrusted comment: test\n${Buffer.concat([Buffer.from(algorithm), id, signature]).toString('base64')}\ntrusted comment: ${comment}\n${global.toString('base64')}\n`;
+    };
+    return { publicText, signFile };
+}
+
+describe('minisign', () => {
+    const { publicText, signFile } = minisignKey();
+    const data = Buffer.from('the archive');
+    test('a prehashed and a legacy signature verify and give the trusted comment', () => {
+        assert.equal(verifyMinisign(data, signFile(data), publicText), 'timestamp:1 file:thing.tar.xz hashed');
+        assert.equal(verifyMinisign(data, signFile(data, { algorithm: 'Ed' }), publicText), 'timestamp:1 file:thing.tar.xz hashed');
+    });
+    test('other data, another key, or an edited trusted comment do not', () => {
+        assert.throws(() => verifyMinisign(Buffer.from('another archive'), signFile(data), publicText), ToolchainError);
+        assert.throws(() => verifyMinisign(data, signFile(data, { id: Buffer.alloc(8) }), publicText), /another key/);
+        const edited = signFile(data).replace('file:thing', 'file:other');
+        assert.throws(() => verifyMinisign(data, edited, publicText), /trusted comment/);
+        assert.throws(() => verifyMinisign(data, signFile(data), minisignKey().publicText), ToolchainError);
+    });
+    test("Zig's pinned key is a minisign Ed25519 key", () => {
+        const key = Buffer.from(zigPin.minisignPublicKey, 'base64');
+        assert.equal(key.length, 42);
+        assert.equal(key.subarray(0, 2).toString(), 'Ed');
+    });
+});
+
+describe('patterns and trimming', () => {
+    test('a pattern matches its path and everything under it', () => {
+        assert.ok(patternMatcher('lib/libc/include/any-darwin-any').test('lib/libc/include/any-darwin-any/stdio.h'));
+        assert.ok(!patternMatcher('lib/libc/include/any-darwin-any').test('lib/libc/include/any-darwin-anything'));
+        assert.ok(patternMatcher('**/test').test('test') && patternMatcher('**/test').test('lib/python/test/a.py'));
+        assert.ok(patternMatcher('lib/*.zig').test('lib/c.zig') && !patternMatcher('lib/*.zig').test('lib/std/c.zig'));
+    });
+    test('keep, drop and a part switched off', () => {
+        const entries = ['zig', 'doc/a', 'lib/std/x.zig', 'lib/libc/darwin/libSystem.tbd', 'lib/libc/musl/x.c', 'lib/test/t'].map((path) => ({ path, type: 'file', size: 1, mode: 0o644 }));
+        const pin = { keep: ['zig', 'lib/std', 'lib/libc/darwin', 'lib/test'], drop: ['**/test'], parts: { darwinHeaders: { paths: ['lib/libc/darwin'] } } };
+        const paths = (list) => list.filter((entry) => entry.type === 'file').map((entry) => entry.path);
+        assert.deepEqual(paths(selectEntries(entries, pin, { darwinHeaders: true })), ['zig', 'lib/std/x.zig', 'lib/libc/darwin/libSystem.tbd']);
+        assert.deepEqual(paths(selectEntries(entries, pin, { darwinHeaders: false })), ['zig', 'lib/std/x.zig']);
+    });
+});
+
+// A small toolchain: an executable, a long and a non-ASCII path, an empty file, a folder and a link inside it.
+async function sampleTree() {
+    const root = await fresh('tree');
+    await mkdir(join(root, 'bin'), { recursive: true });
+    await writeFile(join(root, 'bin', 'tool'), '#!/bin/sh\necho tool\n');
+    await chmod(join(root, 'bin', 'tool'), 0o755);
+    const deep = join(root, 'lib', 'a-folder-with-a-rather-long-name', 'and-another-one-just-as-long-as-the-first', 'and-a-third');
+    await mkdir(deep, { recursive: true });
+    await writeFile(join(deep, 'header-with-a-long-name-too.h'), 'int x;\n');
+    await writeFile(join(root, 'lib', 'größe.txt'), 'ü\n');
+    await writeFile(join(root, 'lib', 'empty'), '');
+    await mkdir(join(root, 'docs'));
+    await writeFile(join(root, 'docs', 'big.bin'), Buffer.alloc(300000, 7));
+    if (process.platform !== 'win32') await symlink('tool', join(root, 'bin', 'tool-alias'));
+    return root;
+}
+
+const identity = (extra = {}) => ({ name: 'sample', version: '1.0', platform: 'test-arch', parts: {}, ...extra });
+
+describe('packing and unpacking', () => {
+    test('a packed tree unpacks whole, executable bits and links kept, and packing twice gives the same bytes', async () => {
+        const root = await sampleTree();
+        const out = await fresh('out');
+        const entries = await listTree(root);
+        const descriptor = await packToolchain(root, entries, join(out, 'sample.tar.zst'), identity());
+        const again = await packToolchain(root, entries, join(await fresh('out'), 'sample.tar.zst'), identity());
+        assert.equal(again.sha256, descriptor.sha256, 'The same tree packs to the same archive.');
+        const data = await fresh('data');
+        const phases = new Set();
+        const ready = await ensureToolchain({ resourcesDirectory: out, descriptorFile: 'sample.tar.zst.json', dataDirectory: data, onProgress: ({ phase }) => phases.add(phase) });
+        assert.equal(ready.prepared, true);
+        assert.deepEqual([...phases], ['checking', 'unpacking', 'verifying']);
+        assert.deepEqual(await checkUnpacked(ready.directory), []);
+        assert.equal(await readFile(join(ready.directory, 'lib', 'größe.txt'), 'utf8'), 'ü\n');
+        assert.equal((await stat(join(ready.directory, 'docs', 'big.bin'))).size, 300000);
+        if (process.platform !== 'win32') {
+            assert.ok((await stat(join(ready.directory, 'bin', 'tool'))).mode & 0o100, 'The executable stays executable.');
+            assert.ok(!((await stat(join(ready.directory, 'lib', 'empty'))).mode & 0o100));
+            assert.equal(await readFile(join(ready.directory, 'bin', 'tool-alias'), 'utf8'), '#!/bin/sh\necho tool\n');
+        }
+        const second = await ensureToolchain({ resourcesDirectory: out, descriptorFile: 'sample.tar.zst.json', dataDirectory: data });
+        assert.equal(second.prepared, false, 'Ready already: nothing is unpacked again.');
+        await rm(join(ready.directory, 'docs', 'big.bin'));
+        assert.match((await checkUnpacked(ready.directory))[0], /big\.bin is missing/);
+        const repaired = await ensureToolchain({ resourcesDirectory: out, descriptorFile: 'sample.tar.zst.json', dataDirectory: data });
+        assert.equal(repaired.prepared, true, 'A damaged unpacked toolchain is unpacked again.');
+        assert.deepEqual(await checkUnpacked(repaired.directory), []);
+    });
+
+    test('two callers at once unpack it once', async () => {
+        const root = await sampleTree();
+        const out = await fresh('out');
+        await packToolchain(root, await listTree(root), join(out, 'sample.tar.zst'), identity());
+        const data = await fresh('data');
+        const options = { resourcesDirectory: out, descriptorFile: 'sample.tar.zst.json', dataDirectory: data };
+        const results = await Promise.all([ensureToolchain(options), ensureToolchain(options)]);
+        assert.deepEqual(results.map((result) => result.prepared).sort(), [false, true]);
+    });
+
+    test('a damaged shipped archive is downloaded again from the repair address, checked; a wrong download is refused', async () => {
+        const root = await sampleTree();
+        const out = await fresh('out');
+        const descriptor = await packToolchain(root, await listTree(root), join(out, 'sample.tar.zst'), identity());
+        const good = await readFile(join(out, 'sample.tar.zst'));
+        await writeFile(join(out, 'sample.tar.zst'), Buffer.concat([good.subarray(0, 100), Buffer.from('damage'), good.subarray(106)]));
+        const options = (fetchImpl) => ({ resourcesDirectory: out, descriptorFile: 'sample.tar.zst.json', dataDirectory: data, repairUrl: 'https://example.invalid/sample.tar.zst', fetchImpl });
+        const data = await fresh('data');
+        await assert.rejects(ensureToolchain({ resourcesDirectory: out, descriptorFile: 'sample.tar.zst.json', dataDirectory: data }), (error) => error.code === 'archiveDamaged');
+        const wrong = async () => new Response(Buffer.from('not it'));
+        await assert.rejects(ensureToolchain(options(wrong)), (error) => error.code === 'download');
+        const fetched = [];
+        const right = async (url) => { fetched.push(url); return new Response(good); };
+        const ready = await ensureToolchain(options(right));
+        assert.deepEqual(fetched, ['https://example.invalid/sample.tar.zst']);
+        assert.equal(ready.directory, unpackedDirectory(data, descriptor));
+        assert.deepEqual(await checkUnpacked(ready.directory), []);
+        await rm(ready.directory, { recursive: true });
+        await ensureToolchain(options(async () => { throw new Error('no network'); }));
+        assert.equal(fetched.length, 1, 'The checked download is kept and used again without the network.');
+    });
+
+    test('a download larger or other than expected is not kept', async () => {
+        const folder = await fresh('download');
+        const bytes = Buffer.from('twelve bytes');
+        const sha256 = createHash('sha256').update(bytes).digest('hex');
+        await assert.rejects(downloadChecked('u', join(folder, 'a'), { size: 5, sha256 }, { fetchImpl: async () => new Response(bytes) }), /larger/);
+        await assert.rejects(stat(join(folder, 'a')));
+        assert.equal(await downloadChecked('u', join(folder, 'b'), { size: bytes.length, sha256 }, { fetchImpl: async () => new Response(bytes) }), join(folder, 'b'));
+    });
+
+    test('an unpacked toolchain of another archive is removed when a new one is put in place', async () => {
+        const root = await sampleTree();
+        const data = await fresh('data');
+        const outOld = await fresh('out');
+        const old = await packToolchain(root, await listTree(root), join(outOld, 'sample.tar.zst'), identity({ version: '0.9' }));
+        await ensureToolchain({ resourcesDirectory: outOld, descriptorFile: 'sample.tar.zst.json', dataDirectory: data });
+        const outNew = await fresh('out');
+        await packToolchain(root, await listTree(root), join(outNew, 'sample.tar.zst'), identity());
+        await ensureToolchain({ resourcesDirectory: outNew, descriptorFile: 'sample.tar.zst.json', dataDirectory: data });
+        await assert.rejects(stat(unpackedDirectory(data, old)));
+    });
+});
+
+// A raw tar entry, for archives Konjugate's own writer would never make.
+function rawEntry(name, { type = '0', body = Buffer.alloc(0), link = '' } = {}) {
+    const header = Buffer.alloc(512);
+    header.write(name, 0, 100);
+    header.write('0000644\0', 100);
+    header.write(`${body.length.toString(8).padStart(11, '0')}\0`, 124);
+    header.write(type, 156);
+    header.write(link, 157, 100);
+    header.write('ustar\0', 257);
+    return Buffer.concat([header, body, Buffer.alloc((512 - (body.length % 512)) % 512)]);
+}
+const tarOf = (...entries) => Readable.from([Buffer.concat([...entries, Buffer.alloc(1024)])]);
+
+describe('the reader refuses what would leave its folder', () => {
+    for (const [label, entry] of [
+        ['a .. path', rawEntry('../escape.txt', { body: Buffer.from('x') })],
+        ['an absolute path', rawEntry('/etc/escape', { body: Buffer.from('x') })],
+        ['a link out', rawEntry('out', { type: '2', link: '../../somewhere' })],
+        ['an absolute link', rawEntry('out', { type: '2', link: '/etc/passwd' })],
+        ['a device', rawEntry('device', { type: '3' })]
+    ]) {
+        test(label, async () => {
+            const root = await fresh('extract');
+            await assert.rejects(extractTar(tarOf(entry), root), (error) => error instanceof ToolchainError && error.code === 'unsafePath');
+        });
+    }
+    test('a cut-off archive', async () => {
+        const root = await fresh('extract');
+        const full = rawEntry('file', { body: Buffer.alloc(2000, 1) });
+        await assert.rejects(extractTar(Readable.from([full.subarray(0, 1000)]), root), (error) => error.code === 'truncated');
+    });
+});
+
+test("the pins name a packed file per platform and a part for the macOS headers", () => {
+    assert.equal(packedFileName(zigPin, 'darwin-arm64'), 'zig-0.17.1-darwin-arm64.tar.zst');
+    assert.deepEqual(Object.keys(zigPin.sources).sort(), ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64', 'win32-arm64', 'win32-x64']);
+    assert.deepEqual(zigPin.parts.darwinHeaders.paths, ['lib/libc/include/any-darwin-any', 'lib/libc/darwin']);
+});

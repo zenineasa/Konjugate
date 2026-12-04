@@ -106,7 +106,7 @@ import { isPhoneLayout } from './phoneLayout.mjs';
 import { offerMissingPlugins } from './missingPlugins.mjs';
 import './phoneMenu.mjs';
 import './phoneSheets.mjs';
-import { groupStabilityFindings, isEarlyStabilityFinding, stabilityFindingsTitle, stabilityGroupWhen } from '../stabilityFindingGroups.mjs';
+import { confirmedFindingsOnceCompleted, groupStabilityFindings, isEarlyStabilityFinding, stabilityFindingsTitle, stabilityGroupWhen } from '../stabilityFindingGroups.mjs';
 import { captureProgramWarnings, programWarningIssues } from '../programWarnings.mjs';
 import { canvasFog, draggedNodePositions, eligibleEndpointIds, farPlaneFor, fogDensityFor, labelElementOf, virtualKeyboardInset } from './viewportLayout.mjs';
 import { groupRelationshipBundles } from '../relationshipBundles.mjs';
@@ -8147,7 +8147,8 @@ function resolvedStabilityFindings() {
         }
         postRun = cachedFingerprintFindings.findings;
     }
-    return [...duringRun, ...postRun].sort((a, b) => (a.globalTime ?? Infinity) - (b.globalTime ?? Infinity));
+    const findings = [...duringRun, ...postRun].sort((a, b) => (a.globalTime ?? Infinity) - (b.globalTime ?? Infinity));
+    return activeResult.lifecycle === 'completed' ? confirmedFindingsOnceCompleted(findings) : findings;
 }
 
 function describeStabilityFinding(finding) {

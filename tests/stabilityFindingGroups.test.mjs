@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { groupStabilityFindings, isEarlyStabilityFinding, stabilityFindingsTitle, stabilityGroupWhen } from '../src/stabilityFindingGroups.mjs';
+import { confirmedFindingsOnceCompleted, groupStabilityFindings, isEarlyStabilityFinding, stabilityFindingsTitle, stabilityGroupWhen } from '../src/stabilityFindingGroups.mjs';
 
 const finding = (nodeId, stateId, code, globalTime) => ({ nodeId, stateId, code, message: `${code} message`, globalTime });
 const format = (time) => `${time} s`;
@@ -61,4 +61,16 @@ test('only the monitor\'s first, cheap check is an early finding; the checks tha
     for (const code of ['duringRunPotentiallyUnstable', 'postRunGrowthFingerprint', 'postRunSawtoothFingerprint', 'numericsPotentiallyUnstable']) {
         assert.equal(isEarlyStabilityFinding({ code }), false, code);
     }
+});
+
+test('a completed run keeps an early finding only on a node a confirming check also flagged', () => {
+    const findings = [
+        finding(1, 11, 'duringRunGrowthTrend', 0.1), finding(1, 12, 'duringRunGrowthTrend', 0.2),
+        finding(2, 21, 'duringRunGrowthTrend', 0.3), finding(2, 21, 'postRunGrowthFingerprint', undefined),
+        finding(3, 31, 'duringRunGrowthTrend', 0.4), finding(3, 32, 'duringRunPotentiallyUnstable', 0.5)
+    ];
+    assert.deepEqual(confirmedFindingsOnceCompleted(findings).map((each) => [each.nodeId, each.stateId, each.code]), [
+        [2, 21, 'duringRunGrowthTrend'], [2, 21, 'postRunGrowthFingerprint'], [3, 31, 'duringRunGrowthTrend'], [3, 32, 'duringRunPotentiallyUnstable']
+    ]);
+    assert.deepEqual(confirmedFindingsOnceCompleted([finding(1, 11, 'duringRunGrowthTrend', 0.1)]), []);
 });

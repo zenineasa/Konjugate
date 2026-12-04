@@ -7424,6 +7424,27 @@ export async function runInteractionTests(driver) {
         await closeWhenValidated(diagnosticWindow);
     }, { skip: !driver.capabilities.multiWindow && 'opens its own isolated diagnostic window; no web-edition equivalent' });
 
+    await run('a run that settles, the quarter-car example, shows no stability findings and no node badge once it completes', async () => {
+        // Every state of this example accelerates from rest after the road step for dozens of samples, which the early during-run check and the
+        // old post-run reading both took for instability ("Stability 20"); then it settles. Run with its own settings, monitoring on as by default.
+        const before = driver.allHandles();
+        await evaluate(window, `document.querySelector('#newWindowButton').click()`);
+        const settlingWindow = await driver.waitForNewHandle(before);
+        await waitFor(settlingWindow, `document.querySelector('.documentTitle')`, 'The window did not finish loading.');
+        const content = await decodeProjectFile(await readFile(join(process.cwd(), 'examples', 'papers', 'quarterCarCoSimulation.kjt')));
+        await evaluate(settlingWindow, `window.__debugProject.load(${content}, 'quarterCarCoSimulation.kjt')`);
+        await waitFor(settlingWindow, `document.querySelectorAll('.node-label-container').length === ${JSON.parse(content).nodes.filter((node) => node.subsystemId == null).length}`, 'The quarter-car example did not load.');
+        await openRunDialog(settlingWindow);
+        assert.equal(await evaluate(settlingWindow, `document.querySelector('#runStabilityMonitoring').checked`), true, 'Stability monitoring is on by default.');
+        await evaluate(settlingWindow, `document.querySelector('#startRun').click()`);
+        await waitFor(settlingWindow, `!document.querySelector('#resultTransport').hidden && document.querySelector('.resultMode b').textContent === ${trIn('results.results')}`,
+            'The quarter-car run did not complete.', 30000);
+        assert.equal(await evaluate(settlingWindow, `document.querySelector('#stabilitySummaryButton').hidden`), true,
+            `A settling run was given stability findings: ${await evaluate(settlingWindow, `document.querySelector('#stabilitySummaryButton').textContent`)}`);
+        assert.equal(await evaluate(settlingWindow, `document.querySelectorAll('.node-label-container.hasStabilityFinding').length`), 0, 'A node of a settling run was badged.');
+        await closeWhenValidated(settlingWindow);
+    }, { skip: !driver.capabilities.multiWindow && 'opens its own window; no web-edition equivalent' });
+
     await run('clicking an attributed instability warning jumps straight to the offending parameter', async () => {
         // Fresh window: authors its own tiny, deliberately unstable model tuned to
         // decayRate*stepSize = 2.1, the same hand-verified shape as

@@ -42,3 +42,11 @@ export function stabilityGroupWhen(group, format) {
 // triggers; the checks that confirm instability (the full analysis during the run, the study of the finished run) are the others.
 export const earlyStabilityCodes = Object.freeze(['duringRunGrowthTrend']);
 export const isEarlyStabilityFinding = (finding) => earlyStabilityCodes.includes(finding.code);
+
+// Once a run has completed, an early finding is kept only on a node some confirming check also flagged. The early check exists to start the
+// confirming ones while the run goes on; when the run is over and none of them found anything on that node, the growth it saw was a transient
+// that settled (a quarter-car pulled off from rest raises it on every state), not a problem to list or badge.
+export function confirmedFindingsOnceCompleted(findings) {
+    const confirmedNodeIds = new Set(findings.filter((finding) => !isEarlyStabilityFinding(finding)).map((finding) => finding.nodeId));
+    return findings.filter((finding) => !isEarlyStabilityFinding(finding) || confirmedNodeIds.has(finding.nodeId));
+}

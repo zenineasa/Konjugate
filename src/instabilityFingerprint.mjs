@@ -11,6 +11,23 @@ function nodeContainingState(document, stateId) {
     return document.nodes.find((node) => node.states.some((state) => state.id === stateId));
 }
 
+// The largest |difference| in each of the last three windows of `differences`, each window a sixth
+// of them (at least one), must exceed the previous window's by `growthRatioThreshold` per sample.
+function stillGrowingAtEnd(differences, growthRatioThreshold, negligibleDifference) {
+    const width = Math.max(1, Math.floor(differences.length / 6));
+    if (differences.length < 3 * width) return false;
+    const peak = (end) => {
+        let largest = 0;
+        for (let index = end - width; index < end; index += 1) largest = Math.max(largest, Math.abs(differences[index]));
+        return largest;
+    };
+    const end = differences.length;
+    const [early, middle, late] = [peak(end - 2 * width), peak(end - width), peak(end)];
+    if (!(early > negligibleDifference)) return false;
+    const required = growthRatioThreshold ** width;
+    return middle > required * early && late > required * middle;
+}
+
 // The classic Explicit Euler instability fingerprint -- a first difference that grows AND
 // alternates sign every step, from an eigenvalue past the `|1 + stepSize·λ| ≤ 1` boundary on the
 // negative side -- is only a meaningful read on a node stepped once per recorded output sample.
@@ -22,6 +39,13 @@ function nodeContainingState(document, stateId) {
 // from a model whose underlying physics is genuinely, correctly unstable (an inverted pendulum
 // falling over is not a numerics bug) -- this is a heuristic finding, not a diagnosis, exactly
 // like the pre-run phase's own Jacobian check in the parent proposal.
+// A run of consecutive growing steps alone is not growth: sampled finely, any smooth start (a
+// mass pulled off from rest, each swing of a damped oscillation) grows its first difference for
+// dozens of samples in a row, then settles. So a state is reported only when its growth is still
+// going on as the run ends: the largest first difference in each of the run's last three windows
+// (a sixth of the run each) exceeds the one before at the same per-sample rate. A run that settles
+// shrinks there, a bounded one (a limit cycle, chaos) stays level, and a settled run kicked late
+// grows in one window only. A state whose value stops being finite is reported as well.
 export function detectInstabilityFingerprint(result, document, {
     minimumConsecutiveGrowthSteps = 4,
     growthRatioThreshold = 1.05,
@@ -32,7 +56,10 @@ export function detectInstabilityFingerprint(result, document, {
     const stateIds = result.samples[0].states.map((state) => state.stateId);
     const findings = [];
     for (const stateId of stateIds) {
-        const values = result.samples.map((sample) => sample.states.find((state) => state.stateId === stateId).value);
+        const allValues = result.samples.map((sample) => sample.states.find((state) => state.stateId === stateId).value);
+        const firstNonFinite = allValues.findIndex((value) => !Number.isFinite(value));
+        const diverged = firstNonFinite >= 0;
+        const values = diverged ? allValues.slice(0, firstNonFinite) : allValues;
         const differences = [];
         for (let index = 1; index < values.length; index += 1) differences.push(values[index] - values[index - 1]);
 
@@ -53,7 +80,8 @@ export function detectInstabilityFingerprint(result, document, {
                 currentGrowthRun = 0;
             }
         }
-        if (longestGrowthRun < minimumConsecutiveGrowthSteps) continue;
+        if (!diverged && (longestGrowthRun < minimumConsecutiveGrowthSteps
+            || !stillGrowingAtEnd(differences, growthRatioThreshold, negligibleDifference))) continue;
 
         const node = nodeContainingState(document, stateId);
         const substeps = node?.numerics?.substepsPerGlobalStep ?? 1;

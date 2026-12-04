@@ -30,7 +30,7 @@ import {
 } from './addonHost.mjs';
 import { createAIConfigurationStore, createElectronCredentialVault } from './aiConfigurationStore.mjs';
 import { createAIProviderRegistry } from './aiProviderRegistry.mjs';
-import { createVendorToolProviders } from './aiVendorTools.mjs';
+import { createVendorToolProviders, createVendorToolRunner } from './aiVendorTools.mjs';
 import { createAssistantHistory } from './assistantHistory.mjs';
 import { conversationMarkdown } from './assistantConversationMarkdown.mjs';
 import { createLocalModels } from './localModels.mjs';
@@ -116,6 +116,21 @@ if (['--interaction-test', '--generate-example-thumbnails', '--cli'].some((flag)
     app.setPath('userData', process.env.KONJUGATE_INTERACTION_USER_DATA);
     // Whatever the app saves straight to Downloads (a tutorial's data file) lands beside the test's own data, not in the person's folder.
     app.setPath('downloads', join(process.env.KONJUGATE_INTERACTION_USER_DATA, 'Downloads'));
+}
+// A driven run (the interaction suite) never finds the computer's own Claude Code, Copilot CLI or Antigravity CLI, nor who they are
+// signed in as, so no scenario depends on them or shows them: the tools are looked for only in the folders a test names in
+// KONJUGATE_INTERACTION_TOOL_PATH (none unless it does), not on the PATH or where their installers put them, and run with a home
+// folder of the run's own.
+function drivenVendorToolRunner() {
+    const home = join(app.getPath('userData'), 'toolHome');
+    return createVendorToolRunner({
+        home,
+        installFolders: false,
+        env: () => {
+            const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^path$/i.test(name)));
+            return { ...env, HOME: home, USERPROFILE: home, PATH: process.env.KONJUGATE_INTERACTION_TOOL_PATH ?? '' };
+        }
+    });
 }
 // A test run that dies of a fatal error (running out of memory, say) leaves Node's report of it, with the JavaScript stack at that moment,
 // in KONJUGATE_INTERACTION_REPORTS: what was allocating is then known, not guessed.
@@ -4918,7 +4933,7 @@ app.whenReady().then(async () => {
         return;
     }
     const operationSchema = JSON.parse(await readFile(join(currentDir, '..', 'schemas', 'assistantOperations.schema.json'), 'utf8'));
-    aiProviderRegistry = createAIProviderRegistry([...createRemoteAIProviders({ operationSchema }), ...createVendorToolProviders({ operationSchema, claudeConfigDirectory: join(app.getPath('userData'), 'claudeCode'), claudeAccountsDirectory: join(app.getPath('userData'), 'claudeAccounts'), copilotAccountsDirectory: join(app.getPath('userData'), 'copilotAccounts'), antigravityModelsFile: join(app.getPath('userData'), 'antigravityModels.json') })]);
+    aiProviderRegistry = createAIProviderRegistry([...createRemoteAIProviders({ operationSchema }), ...createVendorToolProviders({ operationSchema, ...(process.argv.includes('--interaction-test') ? { runner: drivenVendorToolRunner() } : {}), claudeConfigDirectory: join(app.getPath('userData'), 'claudeCode'), claudeAccountsDirectory: join(app.getPath('userData'), 'claudeAccounts'), copilotAccountsDirectory: join(app.getPath('userData'), 'copilotAccounts'), antigravityModelsFile: join(app.getPath('userData'), 'antigravityModels.json') })]);
     // Every assistant conversation, kept for the person (docs/proposals/assistantHistory.md).
     assistantHistory = createAssistantHistory({ directory: join(app.getPath('userData'), 'assistantHistory') });
     aiConfigurationStore = createAIConfigurationStore({

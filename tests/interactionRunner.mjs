@@ -1363,11 +1363,13 @@ export async function runInteractionTests(driver) {
     }, { skip: !driver.capabilities.aiAssistant && 'AI-assisted authoring has no web-edition equivalent yet' });
 
     await run('a model tool found on this computer is offered first and used in one click', async () => {
-        // Where the Copilot CLI is not installed, it is offered for install, and nothing is installed without the person agreeing.
+        // Where the Copilot CLI is not installed, it is offered for install, and nothing is installed without the person agreeing. A driven
+        // run never finds the computer's own tools (KONJUGATE_INTERACTION_TOOL_PATH names the only folders it looks in), so none is installed.
         await evaluate(window, `document.querySelector('#assistantButton').click(); document.querySelector('#manageAssistantConfigurations').click()`);
         // Each tool's row shows at once, Checking… until that tool answers; a slow one (the Antigravity CLI) holds no other.
         await waitFor(window, `Boolean(document.querySelector('[data-tool-row="copilotCli"]:not([data-tool-checking])'))`, 'The Copilot CLI was not offered.');
-        if (await evaluate(window, `Boolean(document.querySelector('[data-tool-install="copilotCli"]'))`)) {
+        assert.equal(await evaluate(window, `Boolean(document.querySelector('[data-tool-install="copilotCli"]'))`), true, 'The run found a Copilot CLI of the computer\'s own.');
+        {
             assert.match(await evaluate(window, `document.querySelector('[data-tool-row="copilotCli"]').textContent`), new RegExp(`GitHub Copilot.*${escapeForPattern(tr('vendorTools.copilot.description'))}.*${escapeForPattern(tr('settings.tools.install'))}`));
             const asked = driver.waitForDialog({ kind: 'message', includes: tr('dialog.installNamed', { name: 'GitHub Copilot' }) });
             await evaluate(window, `document.querySelector('[data-tool-install="copilotCli"]').click()`);
@@ -1380,12 +1382,11 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `!document.querySelector('#settingsDialog').open`, 'Settings did not close.');
         await evaluate(window, `document.querySelector('#closeAssistantPanel').click()`);
 
-        // A fake GitHub Copilot CLI first on the PATH the app looks in (this runs in the app's main process).
+        // A fake GitHub Copilot CLI in the folder the app looks in (this runs in the app's main process).
         const toolFolder = await mkdtemp(join(tmpdir(), 'konjugate-fake-copilot-'));
         await writeFile(join(toolFolder, 'copilot'), `#!${process.execPath}\nprocess.stdout.write(JSON.stringify({ type: 'result', exitCode: 0 }) + '\\n');`);
         await chmod(join(toolFolder, 'copilot'), 0o755);
-        const originalPath = process.env.PATH;
-        process.env.PATH = `${toolFolder}:${originalPath}`;
+        process.env.KONJUGATE_INTERACTION_TOOL_PATH = toolFolder;
         const before = await evaluate(window, `window.aiProviders.listConfigurations()`);
         try {
             await evaluate(window, `document.querySelector('#assistantButton').click(); document.querySelector('#manageAssistantConfigurations').click()`);
@@ -1398,8 +1399,9 @@ export async function runInteractionTests(driver) {
             assert.match(await evaluate(window, `document.querySelector('[data-tool-row="copilotCli"]').textContent`), new RegExp(`GitHub Copilot.*${escapeForPattern(tr('settings.tools.usesTerminal'))}.*${escapeForPattern(tr('settings.useIt'))}.*${escapeForPattern(tr('settings.tools.signIn'))}`));
             // Use it is the main step; Sign in, beside it, is not.
             assert.deepEqual(await evaluate(window, `['toolUse', 'toolSignIn'].map((key) => document.querySelector('[data-tool-row="copilotCli"] [data-' + key.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase()) + ']').classList.contains('primary'))`), [true, false]);
-            // The person's own Claude Code is offered too: found and signed in, found and not signed in, or ready to install.
+            // Claude Code is offered too, ready to install: the run does not see the computer's own, nor who it is signed in as.
             assert.match(await evaluate(window, `document.querySelector('[data-tool-row="claudeCode"]').textContent`), new RegExp(escapeForPattern(tr('vendorTools.claudeCode.name'))));
+            assert.equal(await evaluate(window, `Boolean(document.querySelector('[data-tool-install="claudeCode"]'))`), true, 'The run found a Claude Code of the computer\'s own.');
             await evaluate(window, `document.querySelector('[data-tool-use="copilotCli"]').click()`);
             await waitFor(window, `document.querySelector('[data-tool-row="copilotCli"] .settingsBadge')?.textContent === ${trIn('settings.inUse')}`, 'Use it did not put Copilot in use.');
             const after = await evaluate(window, `window.aiProviders.listConfigurations()`);
@@ -1418,7 +1420,7 @@ export async function runInteractionTests(driver) {
             assert.equal(restored.configurations.some((configuration) => configuration.provider === 'copilotCli'), false);
             assert.equal(restored.activeConfigurationUuid, before.activeConfigurationUuid);
         } finally {
-            process.env.PATH = originalPath;
+            delete process.env.KONJUGATE_INTERACTION_TOOL_PATH;
             await rm(toolFolder, { recursive: true, force: true });
         }
         await evaluate(window, `document.querySelector('#settingsClose').click()`);

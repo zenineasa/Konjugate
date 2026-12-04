@@ -30,9 +30,11 @@ import { assistantInstructions, claudeOutputSchema, parseProposalText, requestPr
 const maximumOutputCharacters = 2_000_000;
 const maximumStderrCharacters = 4000;
 
-// Where each tool's installers put it, besides the PATH: an app opened from the Finder or the Dock has a short PATH.
-function candidateFolders({ platform, home, env }) {
+// Where each tool's installers put it, besides the PATH: an app opened from the Finder or the Dock has a short PATH. Without
+// `installFolders`, only the PATH.
+function candidateFolders({ platform, home, env, installFolders = true }) {
     const fromPath = String(env.PATH ?? env.Path ?? '').split(delimiter).filter(Boolean);
+    if (!installFolders) return fromPath;
     if (platform === 'win32') {
         const local = env.LOCALAPPDATA ?? join(home, 'AppData', 'Local');
         const roaming = env.APPDATA ?? join(home, 'AppData', 'Roaming');
@@ -47,11 +49,14 @@ const shellQuote = (text) => `'${String(text).replaceAll("'", "'\\''")}'`;
 // Terminals a Linux desktop may have, each with the option that runs a command in it, the distribution's choice first.
 const linuxTerminals = Object.freeze([['x-terminal-emulator', '-e'], ['gnome-terminal', '--'], ['konsole', '-e'], ['xfce4-terminal', '-x'], ['xterm', '-e']]);
 
-export function createVendorToolRunner({ spawn = spawnProcess, platform = process.platform, home = homedir(), env = process.env } = {}) {
+// `env`: the environment the tools are looked for in and run with, or a function giving it each time (one that changes while the app
+// runs). `installFolders: false` looks only on its PATH, not where the tools' installers put them.
+export function createVendorToolRunner({ spawn = spawnProcess, platform = process.platform, home = homedir(), env = process.env, installFolders = true } = {}) {
+    const environment = typeof env === 'function' ? env : () => env;
     const names = (tool) => (platform === 'win32' ? [`${tool}.exe`, `${tool}.cmd`] : [tool]);
     // The tool's executable, or null when it is not installed where its installers put it.
     async function find(tool) {
-        for (const folder of [...new Set(candidateFolders({ platform, home, env }))]) {
+        for (const folder of [...new Set(candidateFolders({ platform, home, env: environment(), installFolders }))]) {
             for (const name of names(tool)) {
                 const path = join(folder, name);
                 try {
@@ -64,7 +69,7 @@ export function createVendorToolRunner({ spawn = spawnProcess, platform = proces
     }
     // Starts a program that outlives the request (a terminal window), resolving once it has started.
     const launch = (command, args, options = {}) => new Promise((resolve, reject) => {
-        const child = spawn(command, args, { env, detached: true, stdio: 'ignore', ...options });
+        const child = spawn(command, args, { env: environment(), detached: true, stdio: 'ignore', ...options });
         child.once('error', reject);
         child.once('spawn', () => { child.unref?.(); resolve(true); });
     });
@@ -85,7 +90,7 @@ export function createVendorToolRunner({ spawn = spawnProcess, platform = proces
                 // cmd.exe would read differently is not run.
                 if (!/\.cmd$/i.test(path)) return launch(path, [], { cwd, windowsHide: false });
                 if (/[%"^&|<>!]/.test(path)) throw new AssistantProviderError(t('vendorTools.terminalCannotOpen'), 'terminalUnavailable');
-                return launch(env.ComSpec ?? 'cmd.exe', ['/d', '/c', path], { cwd, windowsHide: false });
+                return launch(environment().ComSpec ?? 'cmd.exe', ['/d', '/c', path], { cwd, windowsHide: false });
             }
             for (const [terminal, option] of linuxTerminals) {
                 const found = await find(terminal);
@@ -100,7 +105,7 @@ export function createVendorToolRunner({ spawn = spawnProcess, platform = proces
             return new Promise((resolve, reject) => {
                 if (signal?.aborted) { reject(new DOMException('The request was cancelled.', 'AbortError')); return; }
                 // A .cmd needs a shell on Windows; every argument here is Konjugate's own, never the person's text.
-                const child = spawn(path, args, { cwd, env: { ...env, ...extraEnv }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, shell: platform === 'win32' && path.endsWith('.cmd') });
+                const child = spawn(path, args, { cwd, env: { ...environment(), ...extraEnv }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, shell: platform === 'win32' && path.endsWith('.cmd') });
                 let stdout = '';
                 let stderr = '';
                 let pending = '';

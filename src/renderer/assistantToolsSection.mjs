@@ -40,6 +40,9 @@ export function toolAccountName(tool, account, accounts = tool.accounts ?? []) {
 export function createAssistantToolsSection({ root, api, providers = () => [], configurations = () => [], activeUuid = () => null, use, choices = () => ({}), changed = async () => {}, manage = () => {}, rendered = () => {}, statusLines = () => [] }) {
     const find = (selector) => root.querySelector(selector);
     let tools = [];
+    // Counts the lists a task's result put in place: a detection asked before one of them answers with what was there before the
+    // task (a sign-out it had not seen), so what it says is left out.
+    let taskLists = 0;
     let checking = null;
     let message = { text: '', tone: 'neutral' };
     let task = null; // { provider, account, kind: 'install' | 'signIn' | 'add' | 'signOut' | 'remove', lines: [] }
@@ -116,7 +119,10 @@ export function createAssistantToolsSection({ root, api, providers = () => [], c
                         : await api.signOutOfTool(tool.provider, account ? { account } : {});
             const which = result?.account ?? account;
             planUsage.delete(usageKey(tool.provider, which));
-            if (result?.tools) tools = result.tools;
+            if (result?.tools) {
+                tools = result.tools;
+                taskLists += 1;
+            }
             const now = tools.find((item) => item.provider === tool.provider);
             const nowAccount = now && several(now) ? accountsOf(now).find((item) => item.id === which) : now;
             if (result?.ok) {
@@ -329,9 +335,11 @@ export function createAssistantToolsSection({ root, api, providers = () => [], c
             askAgain = true;
             return checking;
         }
-        checking = api.detectTools(heard)
-            .then((found) => { tools = Array.isArray(found) ? found : []; })
-            .catch(() => { tools = []; })
+        const asked = taskLists;
+        const current = () => taskLists === asked;
+        checking = api.detectTools((found) => { if (current()) heard(found); })
+            .then((found) => { if (current()) tools = Array.isArray(found) ? found : []; })
+            .catch(() => { if (current()) tools = []; })
             .finally(() => {
                 checking = null;
                 render();

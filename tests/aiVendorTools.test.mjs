@@ -182,6 +182,20 @@ test('A vendor tool is found where its installer puts it, and Claude Code says w
     await assert.rejects(missing.generateProposal(input()), { code: 'toolNotInstalled' });
 }));
 
+test('Looking only on a PATH read each time, a tool where its installer puts it is not found, and one named later is', unixOnly, () => withFakes(async ({ env, root }) => {
+    // As a driven run looks: in the folders a test names, never where the computer's own tools are installed.
+    const home = join(root, 'home');
+    await mkdir(join(home, '.local'), { recursive: true });
+    const { symlink } = await import('node:fs/promises');
+    await symlink(join(root, 'bin'), join(home, '.local', 'bin'));
+    let named = '';
+    const runner = createVendorToolRunner({ env: () => ({ ...env(), PATH: named }), home, platform: 'linux', installFolders: false });
+    const [claude] = createVendorToolProviders({ operationSchema: schema, runner });
+    assert.deepEqual(await claude.detect(), { installed: false });
+    named = join(root, 'bin');
+    assert.equal((await claude.detect()).installed, true);
+}));
+
 test('Claude Code runs in print mode with no tools, the schema, the person\'s customisations off, in an empty folder', unixOnly, () => withFakes(async ({ env, root, logged }) => {
     const [claude] = providersFor(env(), root);
     const events = [];

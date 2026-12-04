@@ -43,7 +43,7 @@ function make() {
     const section = createAssistantToolsSection({ root, api, use: async () => {} });
     const row = (provider) => list.children.find((child) => child.dataset.toolRow === provider);
     const buttons = (provider) => row(provider).all().filter((node) => node.tagName === 'BUTTON');
-    return { section, root, asks, row, buttons };
+    return { section, root, api, asks, row, buttons };
 }
 
 const tool = (provider, extra = {}) => ({ provider, name: provider, account: '', plan: '', signedIn: null, description: '', installable: true, ownSignIn: false, terminalSignIn: false, multipleAccounts: false, removalNote: '', signOutable: false, planUsage: false, ...extra });
@@ -84,4 +84,26 @@ test('asked again, a tool already found keeps what was found until it answers ag
     asks[1].answer([tool('claudeCode', { installed: true, signedIn: false }), tool('copilotCli', { installed: false }), tool('antigravityCli', { installed: false })]);
     await second;
     assert.doesNotMatch(row('claudeCode').text, /me@example\.com/);
+});
+
+test('a detection asked before a sign-out does not bring the signed-out account back when it answers', async () => {
+    const { section, api, asks, row, buttons } = make();
+    const signedIn = () => tool('copilotCli', { installed: true, signedIn: true, account: 'octocat', signOutable: true });
+    const first = section.check();
+    asks[0].answer([signedIn()]);
+    await first;
+    // Asked again (Settings opened again), and signed out while that is under way.
+    const again = section.check();
+    await tick();
+    api.signOutOfTool = async () => ({ ok: true, tools: [tool('copilotCli', { installed: true, signedIn: false, signOutable: true })] });
+    buttons('copilotCli').find((button) => button.dataset.toolSignOut === 'copilotCli').dispatchEvent(new Event('click'));
+    await tick();
+    assert.doesNotMatch(row('copilotCli').text, /octocat/);
+    // The detection answers with what it found before the sign-out.
+    asks[1].onUpdate([signedIn()]);
+    assert.doesNotMatch(row('copilotCli').text, /octocat/);
+    asks[1].answer([signedIn()]);
+    await again;
+    assert.doesNotMatch(row('copilotCli').text, /octocat/);
+    assert.equal(section.tools().find((item) => item.provider === 'copilotCli').signedIn, false);
 });

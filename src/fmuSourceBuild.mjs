@@ -80,7 +80,8 @@ export function fmuSourceBuildPlan(build, { fmiVersion, sourceRoot, headersDirec
                 ...(recipe?.definitions ?? [])
             ],
             includeDirectories: [...set.includeDirectories, ...(recipe?.includeDirectories ?? [])],
-            ...(options.flags?.length ? { compilerOptions: options.flags } : {})
+            ...(options.flags?.length || recipe?.compilerOptions?.[compilerFamily]?.length
+                ? { compilerOptions: [...(options.flags ?? []), ...(recipe?.compilerOptions?.[compilerFamily] ?? [])] } : {})
         });
     }
     const plan = {
@@ -114,6 +115,18 @@ export function cDriverFor(cxxCompiler) {
     // cl.exe compiles C with /TC; Konjugate's own compiler, Zig, with `zig cc` (the engine adds the subcommand).
     if (/^cl(\.exe)?$/i.test(name) || /^zig(\.exe)?$/i.test(name)) return cxxCompiler;
     const mapped = name.replace(/clang\+\+/, 'clang').replace(/g\+\+/, 'gcc').replace(/^c\+\+/, 'cc').replace(/-c\+\+/, '-cc');
+    return mapped === name ? null : `${folder}${mapped}`;
+}
+
+// The C++ driver beside a C compiler, the other way round: clang++ beside clang, g++ beside gcc, c++ beside cc, keeping its folder, target
+// prefix and version suffix; cl.exe and Zig compile both languages themselves. An FMU whose sources are C++ (Konjugate's own, exported
+// with its sources) is compiled and linked by it, which links the C++ standard library. Null when it is not a compiler this knows.
+export function cxxDriverFor(cCompiler) {
+    if (!cCompiler) return null;
+    const name = fileName(cCompiler);
+    const folder = cCompiler.slice(0, cCompiler.length - name.length);
+    if (/^cl(\.exe)?$/i.test(name) || /^zig(\.exe)?$/i.test(name)) return cCompiler;
+    const mapped = name.replace(/clang(?!\+)/, 'clang++').replace(/gcc/, 'g++').replace(/^cc(?=$|-|\.exe$)/, 'c++').replace(/-cc(?=$|-)/, '-c++');
     return mapped === name ? null : `${folder}${mapped}`;
 }
 

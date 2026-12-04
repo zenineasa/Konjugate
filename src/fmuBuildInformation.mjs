@@ -89,9 +89,11 @@ function unsafePath(path) {
 }
 
 // The exporter Konjugate keeps a recipe for, when the FMU is one of its: OpenModelica, by its generationTool and the runtime it puts in
-// sources/ (sources/simulation and sources/util), so another tool's FMU naming OpenModelica in its description is not taken for one.
+// sources/ (sources/simulation and sources/util), so another tool's FMU naming OpenModelica in its description is not taken for one;
+// Konjugate itself, by its generationTool and the header its sources include (sources/konjugate/simulationModel.hpp).
 export function recogniseExporter(description, names) {
     const tool = String(description?.generationTool ?? '');
+    if (tool === 'Konjugate' && names.includes('sources/konjugate/simulationModel.hpp')) return { id: 'konjugate', name: 'Konjugate', version: '1' };
     const openModelica = /OpenModelica\b.*?(\d+\.\d+(?:\.\d+)?)/.exec(tool);
     if (openModelica && names.some((name) => name.startsWith('sources/simulation/')) && names.some((name) => name.startsWith('sources/util/'))) {
         return { id: 'openModelica', name: 'OpenModelica', version: openModelica[1] };

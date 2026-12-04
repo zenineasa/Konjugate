@@ -9628,7 +9628,7 @@ async function exportFmu(fmiVersion = '2.0') {
         // refused here, said with why, before anything is built.
         const fmuInterface = projectFmuInterface();
         if (fmuInterface?.problems.length) throw new Error(fmuInterface.problems.join(' '));
-        const outcome = await window.projectFiles.exportFmu(`${modelName}.fmu`, document_, modelName, fmiVersion, stopTime, fmuInterface);
+        const outcome = await window.projectFiles.exportFmu(`${modelName}.fmu`, document_, modelName, fmiVersion, stopTime, fmuInterface, $('#exportFmuSources').checked);
         if (outcome && fmuInterface && projectOpenedAsComponent) markFmuInterfaceNoticeSeen();
         $('#exportCodeDialog').close();
         if (outcome) $('#statusText').textContent = t('dialogs.exportCode.exported', { file: outcome.fileName });
@@ -9848,6 +9848,7 @@ function updateExportCodeFields() {
     $('#exportCodeTitle').textContent = isFmu ? t('dialogs.exportCode.fmuTitle') : t('dialogs.exportCode.exportCodeTitle');
     $('#exportCodeDescription').textContent = isFmu ? t('dialogs.exportCode.fmuDescription') : t('dialogs.exportCode.exportCodeDescription');
     $('#exportFmuSummary').hidden = !isFmu;
+    $('#exportFmuSourcesField').hidden = !isFmu;
     if (isFmu) $('#exportFmuSummary').replaceChildren(...exportFmuSummaryLines().map((line) => (line instanceof Element ? line : Object.assign(document.createElement('li'), { textContent: line }))));
 }
 
@@ -10000,6 +10001,7 @@ $('#exportCodeButton').addEventListener('click', () => {
     $('#exportCodeFormat').value = 'source';
     $('#exportCodeLanguage').value = 'cpp';
     $('#exportCodeParallelism').value = 'serial';
+    $('#exportFmuSources').checked = false;
     updateExportCodeFields();
     $('#exportCodeError').textContent = '';
     $('#exportCodeDialog').showModal();

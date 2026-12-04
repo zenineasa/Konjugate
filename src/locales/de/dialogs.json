@@ -72,6 +72,8 @@
     "dialogs.exportCode.fmuFmi30": "FMU (FMI 3.0 Co-Simulation)",
     "dialogs.exportCode.fmuTitle": "Als FMU exportieren",
     "dialogs.exportCode.format": "Format",
+    "dialogs.exportCode.includeSources": "C++-Quellen beilegen",
+    "dialogs.exportCode.includeSourcesHint": "So kann jeder diese FMU für einen anderen Computer neu erstellen. Die Gleichungen Ihres Modells sind darin lesbar.",
     "dialogs.exportCode.language": "Sprache",
     "dialogs.exportCode.liveBaked": "{count, plural, one {# Live-Parameter wird mit seinem Wert fest eingebaut} other {# Live-Parameter werden mit ihrem Wert fest eingebaut}}: Ein Live-Parameter ist ein Regler für Menschen, und ein Anschluss ist der Eingang der FMU.",
     "dialogs.exportCode.mergeFailed": "Das Zusammenführen der FMUs ist fehlgeschlagen.",

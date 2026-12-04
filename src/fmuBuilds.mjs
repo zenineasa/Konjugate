@@ -19,7 +19,7 @@ import { unzipSync, zipSync } from 'fflate';
 import { fmuBuildInformation } from './fmuBuildInformation.mjs';
 import { renameRetrying } from './renameRetrying.mjs';
 import { LocalizedError, t } from './i18n.mjs';
-import { findCCompiler, fmiStandardHeadersDirectory, fmuSourceBuildPlan, runProgram } from './fmuSourceBuild.mjs';
+import { cxxDriverFor, findCCompiler, fmiStandardHeadersDirectory, fmuSourceBuildPlan, runProgram } from './fmuSourceBuild.mjs';
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const libraryExtension = (platform = process.platform) => (platform === 'win32' ? '.dll' : platform === 'darwin' ? '.dylib' : '.so');
@@ -273,7 +273,9 @@ export async function buildInstalledFmu({
         });
         if (problems.length) return { status: 'refused', name, message: t('fmuBuild.cannotBuild', { name, problem: problems[0] }) };
         await writeFile(join(folder, 'plan.json'), JSON.stringify(plan));
-        const printed = await runProgram(engine, ['buildFmuSources', join(folder, 'plan.json'), '--compiler', compiler.compiler, '--print-steps']);
+        // Sources in C++ (Konjugate's own) are compiled and linked by the C++ driver beside the C compiler, which links the C++ library.
+        const cxx = plan.sets.some((set) => set.language === 'c++') ? ['--cxx-compiler', cxxDriverFor(compiler.compiler) ?? compiler.compiler] : [];
+        const printed = await runProgram(engine, ['buildFmuSources', join(folder, 'plan.json'), '--compiler', compiler.compiler, ...cxx, '--print-steps']);
         if (printed.code !== 0) return { status: 'failed', name, message: firstError(printed.stderr), log: printed.stderr };
         const steps = portableSteps(JSON.parse(printed.stdout), { buildFolder: folder, headersDirectory });
         const key = buildKey({ archiveSha256: fmu.archiveSha256, compiler: compiler.compiler, banner: compiler.banner, tuple, steps, recipe, headers: await headersSha256(headersDirectory) });
@@ -317,7 +319,7 @@ export async function buildInstalledFmu({
             }
             return buildInstalledFmu({ fmuDirectory, guid, version, engine, sdkPath, compiler, recipe, force, confirm, onProgress, signal, timeoutSeconds, tuple, prefer, findCompiler });
         }
-        const outcome = await runBuild(engine, ['buildFmuSources', join(folder, 'plan.json'), '--compiler', compiler.compiler, '--progress'], { onProgress: onProgress && ((progress) => onProgress({ ...progress, name })), signal });
+        const outcome = await runBuild(engine, ['buildFmuSources', join(folder, 'plan.json'), '--compiler', compiler.compiler, ...cxx, '--progress'], { onProgress: onProgress && ((progress) => onProgress({ ...progress, name })), signal });
         if (outcome.cancelled) return { status: 'cancelled', name };
         if (outcome.code !== 0) return { status: 'failed', name, message: firstError(outcome.stderr), log: outcome.stderr.trim() };
         const library = await readFile(join(folder, libraryName));

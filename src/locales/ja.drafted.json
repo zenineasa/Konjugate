@@ -2042,6 +2042,8 @@
     "dialogs.exportCode.fmuFmi30": "689595decb546ca5a402314f383d0929",
     "dialogs.exportCode.fmuTitle": "0c60cd4fc19516136bde43e83b84f348",
     "dialogs.exportCode.format": "520d0db389f362bf79ef56ca0af3dcab",
+    "dialogs.exportCode.includeSources": "ce9430abdb9f6a265201ab2c33720b4f",
+    "dialogs.exportCode.includeSourcesHint": "127c8af6038e2dfc867ad4d92e81d9a5",
     "dialogs.exportCode.language": "4994a8ffeba4ac3140beb89e8d41f174",
     "dialogs.exportCode.liveBaked": "e127cae26b518727656792ef23f79c30",
     "dialogs.exportCode.mergeFailed": "4a6fa8b17f8698689f0d693aafbbd0b2",

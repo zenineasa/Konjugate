@@ -72,6 +72,8 @@
     "dialogs.exportCode.fmuFmi30": "FMU (FMI 3.0 Co-Simulation)",
     "dialogs.exportCode.fmuTitle": "Esporta come FMU",
     "dialogs.exportCode.format": "Formato",
+    "dialogs.exportCode.includeSources": "Includi i suoi sorgenti C++",
+    "dialogs.exportCode.includeSourcesHint": "Consente a chiunque di ricompilare questa FMU per un altro computer. Le equazioni del modello vi si possono leggere.",
     "dialogs.exportCode.language": "Linguaggio",
     "dialogs.exportCode.liveBaked": "{count, plural, one {# parametro in tempo reale è fissato al suo valore} many {# parametri in tempo reale sono fissati al loro valore} other {# parametri in tempo reale sono fissati al loro valore}}: un parametro in tempo reale è una manopola per una persona, e una porta è l’ingresso della FMU.",
     "dialogs.exportCode.mergeFailed": "Unione delle FMU non riuscita.",

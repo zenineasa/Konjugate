@@ -72,6 +72,8 @@
     "dialogs.exportCode.fmuFmi30": "FMU (FMI 3.0 Co-Simulation)",
     "dialogs.exportCode.fmuTitle": "Exportar como FMU",
     "dialogs.exportCode.format": "Formato",
+    "dialogs.exportCode.includeSources": "Incluir sus fuentes C++",
+    "dialogs.exportCode.includeSourcesHint": "Permite a cualquiera volver a compilar esta FMU para otro ordenador. Las ecuaciones de su modelo se pueden leer en ellas.",
     "dialogs.exportCode.language": "Lenguaje",
     "dialogs.exportCode.liveBaked": "{count, plural, one {# parámetro en vivo queda fijado en su valor} many {# parámetros en vivo quedan fijados en su valor} other {# parámetros en vivo quedan fijados en su valor}}: un parámetro en vivo es un mando para una persona, y un puerto es la entrada de la FMU.",
     "dialogs.exportCode.mergeFailed": "Falló la combinación de las FMU.",

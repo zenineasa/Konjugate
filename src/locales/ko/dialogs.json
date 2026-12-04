@@ -72,6 +72,8 @@
     "dialogs.exportCode.fmuFmi30": "FMU(FMI 3.0 Co-Simulation)",
     "dialogs.exportCode.fmuTitle": "FMU로 내보내기",
     "dialogs.exportCode.format": "형식",
+    "dialogs.exportCode.includeSources": "C++ 소스 포함",
+    "dialogs.exportCode.includeSourcesHint": "누구나 이 FMU를 다른 컴퓨터용으로 다시 빌드할 수 있습니다. 모델의 방정식을 소스에서 읽을 수 있습니다.",
     "dialogs.exportCode.language": "언어",
     "dialogs.exportCode.liveBaked": "라이브 파라미터 {count, plural, other {#개}}가 현재 값으로 고정됩니다: 라이브 파라미터는 사람이 돌리는 손잡이이고, 포트는 FMU의 입력입니다.",
     "dialogs.exportCode.mergeFailed": "FMU 병합에 실패했습니다.",

@@ -72,6 +72,8 @@
     "dialogs.exportCode.fmuFmi30": "FMU（FMI 3.0 Co-Simulation）",
     "dialogs.exportCode.fmuTitle": "导出为 FMU",
     "dialogs.exportCode.format": "格式",
+    "dialogs.exportCode.includeSources": "包含其 C++ 源代码",
+    "dialogs.exportCode.includeSourcesHint": "任何人都可以为另一台计算机重新构建此 FMU。源代码中可以读到你的模型的方程。",
     "dialogs.exportCode.language": "语言",
     "dialogs.exportCode.liveBaked": "{count, plural, other {# 个实时参数被固化为其当前值}}：实时参数是供人调节的旋钮，而端口才是 FMU 的输入。",
     "dialogs.exportCode.mergeFailed": "合并 FMU 失败。",

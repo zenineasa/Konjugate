@@ -72,6 +72,8 @@
     "dialogs.exportCode.fmuFmi30": "FMU (FMI 3.0 Co-Simulation)",
     "dialogs.exportCode.fmuTitle": "Export as an FMU",
     "dialogs.exportCode.format": "Format",
+    "dialogs.exportCode.includeSources": "Include its C++ sources",
+    "dialogs.exportCode.includeSourcesHint": "Lets anyone rebuild this FMU for another computer. Your model's equations can be read in them.",
     "dialogs.exportCode.language": "Language",
     "dialogs.exportCode.liveBaked": "{count, plural, one {# live parameter is baked at its value} other {# live parameters are baked at their value}}: a live parameter is a person's knob, and a port is the FMU's input.",
     "dialogs.exportCode.mergeFailed": "Merging the FMUs failed.",

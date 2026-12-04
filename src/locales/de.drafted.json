@@ -71,6 +71,8 @@
     "components.link.updatedRemoved": "21011b00c4bfdc56ef5cdfaf87478c2d",
     "dialog.filter.pythonPackages": "cade2c2a6be571c5409d4d6bf4cf4bf3",
     "dialog.selectPythonPackages": "0457e15aeb9e3138b7cfe81853f3b59a",
+    "dialogs.exportCode.includeSources": "ce9430abdb9f6a265201ab2c33720b4f",
+    "dialogs.exportCode.includeSourcesHint": "127c8af6038e2dfc867ad4d92e81d9a5",
     "dialogs.exportCode.writeInCpp": "71bfbf172c3490f5fa533b03adb619e1",
     "engine.issue.relativeToleranceTooTight": "55cb8c71693b67a81168da996657a5eb",
     "engine.process.capabilitiesUnreadable": "c24ab757412012aa618a19be21a49edd",

@@ -1,4 +1,6 @@
 {
+    "dialogs.exportCode.includeSources": "A checkbox in the export dialog when the format is an FMU, off by default: the FMU then also carries the C++ source code its binary was built from. \"its\" is the FMU's.",
+    "dialogs.exportCode.includeSourcesHint": "The small line under \"Include its C++ sources\": what including them does, and the warning that the sources show the model's equations. \"Your model\" is the person's own model.",
     "dialogs.ownership.copyrightYearYourName": "A placeholder: {year} is shown as it is, for the person to replace with a year.",
     "dialogs.rootPort.rootPortName": "An example name for an input port.",
     "dialogs.extensions.extensionsDetailEnabledBadge": "A badge on an add-on that is switched off.",

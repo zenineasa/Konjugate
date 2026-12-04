@@ -132,6 +132,7 @@ const checks = [
     { name: 'FMU start values (Reference FMUs against FMPy)', script: 'tests/engine/fmiStartValues.mjs', args: [engine] },
     { name: 'FMUs built from their sources', script: 'tests/engine/fmuSourceBuild.mjs', args: [engine] },
     { name: 'FMU import building from sources', script: 'tests/engine/fmuSourceImport.mjs', args: [engine] },
+    { name: 'FMU export with its C++ sources, built from them', script: 'tests/engine/fmuSourcesExport.mjs', args: [engine] },
     { name: 'FMI example FMUs (examples/fmi)', script: 'tests/engine/fmiExamples.mjs', args: [engine] },
     { name: 'FMU export with declared ports (FMPy)', script: 'tests/engine/fmiPortsExportFidelity.mjs', args: [engine] },
     { name: 'FMU export of shared parameters used by several terms (FMI 2.0 and 3.0, imported back)', script: 'tests/engine/fmiSharedParameterExport.mjs', args: [engine] },

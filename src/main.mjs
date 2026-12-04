@@ -3133,12 +3133,12 @@ ipcMain.handle('projectExportGeneratedProgram', async (event, { suggestedFilenam
     return { path, fileName: basename(path) };
 });
 
-ipcMain.handle('projectExportFmu', async (event, { suggestedFilename, document, modelName, fmiVersion = '2.0', stopTime = null, fmuInterface = null }) => {
+ipcMain.handle('projectExportFmu', async (event, { suggestedFilename, document, modelName, fmiVersion = '2.0', stopTime = null, fmuInterface = null, includeSources = false }) => {
     const targetWindow = getWindowFromEvent(event);
     // The compiler chosen in Settings or Konjugate's own when this computer has none; this computer's is the engine's own choice.
     const chosen = await resolveCppCompiler();
     const buffer = await generateFmuPackage(document, {
-        modelName, fmiVersion, stopTime, fmuInterface,
+        modelName, fmiVersion, stopTime, fmuInterface, includeSources: includeSources === true,
         engineOptions: { applicationPath: app.getAppPath(), resourcesPath: process.resourcesPath, packaged: app.isPackaged },
         compiler: chosen.source === 'settings' || chosen.source === 'konjugate' ? chosen.compiler : null
     });

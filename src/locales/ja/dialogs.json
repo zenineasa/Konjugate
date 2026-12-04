@@ -72,6 +72,8 @@
     "dialogs.exportCode.fmuFmi30": "FMU（FMI 3.0 Co-Simulation）",
     "dialogs.exportCode.fmuTitle": "FMU としてエクスポート",
     "dialogs.exportCode.format": "形式",
+    "dialogs.exportCode.includeSources": "C++ のソースを含める",
+    "dialogs.exportCode.includeSourcesHint": "誰でもこの FMU を別のコンピュータ向けに作り直せます。モデルの方程式はソースから読み取れます。",
     "dialogs.exportCode.language": "言語",
     "dialogs.exportCode.liveBaked": "{count, plural, other {ライブパラメーター # 個は現在の値で埋め込まれます}}。ライブパラメーターは人が回すつまみで、FMU の入力はポートです。",
     "dialogs.exportCode.mergeFailed": "FMU の結合に失敗しました。",

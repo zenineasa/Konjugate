@@ -876,6 +876,33 @@ export async function runInteractionTests(driver) {
             'An FMI 3.0 FMU keeps its binary under the platform tuple (binaries/aarch64-darwin/, ...).');
     }, { skip: !driver.capabilities.fmuExport && 'FMU export is not available in the web edition' });
 
+    await run('an FMU exported with Include its C++ sources carries them, for every platform, off unless asked for', async () => {
+        await evaluate(window, `document.querySelector('#exportCodeButton').click()`);
+        await waitFor(window, `document.querySelector('#exportCodeDialog').open`, 'Export code dialog did not open.');
+        assert.equal(await evaluate(window, `document.querySelector('#exportFmuSourcesField').hidden`), true, 'A standalone program has no such choice.');
+        await evaluate(window, `(() => { const format = document.querySelector('#exportCodeFormat'); format.value = 'fmu3'; format.dispatchEvent(new Event('change')); })()`);
+        assert.equal(await evaluate(window, `document.querySelector('#exportFmuSourcesField').hidden`), false, 'An FMU offers its sources.');
+        assert.equal(await evaluate(window, `document.querySelector('#exportFmuSourcesField b').textContent`), tr('dialogs.exportCode.includeSources'));
+        assert.equal(await evaluate(window, `document.querySelector('#exportFmuSources').checked`), false, 'Off unless asked for.');
+        await evaluate(window, `document.querySelector('#exportFmuSources').click()`);
+        const { bytes } = await driver.captureExport(async () => {
+            await evaluate(window, `document.querySelector('#exportCodeSubmit').click()`);
+            await waitFor(window, `!document.querySelector('#exportCodeDialog').open`, 'Export dialog should close after the FMU is written.', 60000);
+        }, { extension: 'fmu', maxAttempts: 400 });
+        assert.ok(bytes, 'FMU export did not write a file.');
+        const entries = unzipSync(bytes);
+        for (const file of ['buildDescription.xml', 'model.cpp', 'fmi3Glue.cpp', 'konjugate/simulationModel.hpp', 'README.txt']) {
+            assert.ok(entries[`sources/${file}`], `The FMU does not carry sources/${file}.`);
+        }
+        assert.ok(Object.keys(entries).some((name) => name.startsWith('binaries/') && !name.endsWith('/')), 'The FMU still carries its binary.');
+        assert.match(Buffer.from(entries['sources/buildDescription.xml']).toString('utf8'), /<SourceFileSet language="C\+\+20">/);
+        // Opened again, the choice is off again.
+        await evaluate(window, `document.querySelector('#exportCodeButton').click()`);
+        await waitFor(window, `document.querySelector('#exportCodeDialog').open`, 'Export code dialog did not open again.');
+        assert.equal(await evaluate(window, `document.querySelector('#exportFmuSources').checked`), false);
+        await evaluate(window, `document.querySelector('#exportCodeDialog').close()`);
+    }, { skip: !driver.capabilities.fmuExport && 'FMU export is not available in the web edition' });
+
     await run('a second project window opens independently and does not affect the first', async () => {
         const before = driver.allHandles();
         await evaluate(window, `document.querySelector('#newWindowButton').click()`);

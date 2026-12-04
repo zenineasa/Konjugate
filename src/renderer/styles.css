@@ -118,6 +118,7 @@ input, select, textarea { user-select: text; }
 .webPackageUnverified { color: #e0b46c; }
 .webPackageReviewList { margin: 0 0 12px; padding-left: 18px; color: #9db0b9; font-size: 10px; line-height: 1.6; }
 .passwordDialog .saveContentOption { grid-template-columns: auto 1fr; align-items: start; padding: 8px; background: #09141b; border: 1px solid #2c404b; border-radius: 4px; cursor: pointer; }
+.passwordDialog .saveContentOption[hidden] { display: none; }
 .passwordDialog .saveContentOption input { width: 14px; height: 14px; margin: 1px 0 0; padding: 0; accent-color: var(--accent); }
 .passwordDialog .saveContentOption span { display: grid; gap: 3px; }
 .passwordDialog .saveContentOption b { color: #c8d6dc; font-size: 9px; }

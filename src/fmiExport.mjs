@@ -103,14 +103,20 @@ function defaultExperimentXml(defaultExperiment) {
 // `globalTimeStep`, when given, is said in a Konjugate vendor annotation (FMI 2.0.4 §2.2.6, <VendorAnnotations>): FMI 2.0 has no
 // fixedInternalStepSize, and the export refuses a communication step that is not a whole number of it, so a host (Konjugate's Run
 // dialog) can warn before a run, as FMI 3.0's attribute lets it (FMI review #4).
-export function modelDescriptionXml({ modelName, guid, modelIdentifier, stateVariables, parameterVariables, supportsStateCapture, ownership = null, defaultExperiment = null, globalTimeStep = null }) {
+// `sourceFiles`, when the FMU carries its sources (fmuSourceEntries): the files to compile, listed in <CoSimulation><SourceFiles> (FMI 2.0.4
+// §4.3.1), relative to sources/.
+export function modelDescriptionXml({ modelName, guid, modelIdentifier, stateVariables, parameterVariables, supportsStateCapture, ownership = null, defaultExperiment = null, globalTimeStep = null, sourceFiles = null }) {
     const rollback = supportsStateCapture ? 'true' : 'false';
     // The project's author, copyright and license (docs/proposals/modelOwnership.md), as the attributes FMI has for exactly these.
     const rights = Object.entries(fmiAttributes(ownership)).map(([name, value]) => ` ${name}="${escapeXml(value.replace(/[\r\n]+/g, ' '))}"`).join('');
     return `<?xml version="1.0" encoding="UTF-8"?>
 <fmiModelDescription fmiVersion="2.0" modelName="${escapeXml(modelName)}" guid="${guid}"${rights} generationTool="Konjugate">
     <CoSimulation modelIdentifier="${escapeXml(modelIdentifier)}" canHandleVariableCommunicationStepSize="true"
-        canGetAndSetFMUstate="${rollback}" canSerializeFMUstate="${rollback}" providesDirectionalDerivative="false"/>
+        canGetAndSetFMUstate="${rollback}" canSerializeFMUstate="${rollback}" providesDirectionalDerivative="false"${sourceFiles ? `>
+        <SourceFiles>
+${sourceFiles.map((file) => `            <File name="${escapeXml(file)}"/>`).join('\n')}
+        </SourceFiles>
+    </CoSimulation>` : '/>'}
 ${defaultExperimentXml(defaultExperiment)}${Number.isFinite(globalTimeStep) ? `    <VendorAnnotations>
         <Tool name="Konjugate">
             <CoSimulation fixedInternalStepSize="${globalTimeStep}"/>
@@ -201,7 +207,9 @@ function fmi2IdentitySource(guid) {
 // test can check an FMU made earlier against what the exporter writes now (tests/fmiExamples.test.mjs).
 // fmiVersion is '2.0' (the default) or '3.0'; the model and its value references are the same for both.
 // `fmuInterface` (src/fmuInterface.mjs) is the interface a project with ports declares; without it, every state is an output, as before.
-export function describeFmu(document, modelName, { fmiVersion = '2.0', stopTime = null, fmuInterface = null } = {}) {
+// `includeSources`: the FMU carries its C++ sources (fmuSourceEntries), which an FMI 2.0 description lists; the model and its identity are
+// the same either way.
+export function describeFmu(document, modelName, { fmiVersion = '2.0', stopTime = null, fmuInterface = null, includeSources = false } = {}) {
     checkedFmiVersion(fmiVersion);
     const { source, stateVariables, parameterVariables, supportsStateCapture, globalTimeStep, outputCount } = generateFmiModel(document, { fmuInterface });
     // The output interval the model's active run configuration records at, else its global step; and the run's end when known.
@@ -223,7 +231,7 @@ export function describeFmu(document, modelName, { fmiVersion = '2.0', stopTime 
     const guid = deterministicGuid(modelIdentifier, source);
     const xml = modelDescriptionXml({
         modelName: modelName || 'model', guid, modelIdentifier, stateVariables, parameterVariables, supportsStateCapture, ownership: document.ownership,
-        defaultExperiment, globalTimeStep
+        defaultExperiment, globalTimeStep, sourceFiles: includeSources ? sourceFileNames('2.0') : null
     });
     // `modelSource`: the model before either version's identity, the same for FMI 2.0 and 3.0.
     return { source: `${source}${fmi2IdentitySource(guid)}`, modelSource: source, modelIdentifier, xml, fmiVersion };
@@ -258,12 +266,92 @@ export async function zigLicenceEntries(licencesDirectory, platform = process.pl
     return entries;
 }
 
+// ---- Its C++ sources (docs/proposals/oneCompilerEveryPlatform.md, Part C1, recommendation 14) ------------------------------------------
+// What an FMU carries when "Include its C++ sources" is chosen, under sources/, the same for every platform: the generated model (its
+// programs, the program SDK and the integrators pasted in), the FMI glue, written on the standard's own headers, which whoever builds it
+// supplies as both standards have it, the one Konjugate header they include, a build description (FMI 3.0.2 §2.4.10, which FMI 2.0.4
+// importers read too) and a README with the exact commands. No compiler options in the description (they are compiler-specific: MSVC
+// refuses -ffp-contract=on) and no CMake: the README's one command is the build.
+const sourceFileNames = (fmiVersion) => ['model.cpp', fmiVersion === '3.0' ? 'fmi3Glue.cpp' : 'fmiGlue.cpp'];
+
+export function buildDescriptionXml(modelIdentifier, fmiVersion) {
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<fmiBuildDescription fmiVersion="3.0">
+    <BuildConfiguration modelIdentifier="${escapeXml(modelIdentifier)}">
+        <SourceFileSet language="C++20">
+${sourceFileNames(fmiVersion).map((file) => `            <SourceFile name="${escapeXml(file)}"/>`).join('\n')}
+            <IncludeDirectory name="."/>
+        </SourceFileSet>
+    </BuildConfiguration>
+</fmiBuildDescription>
+`;
+}
+
+// The README: how to build the binary that gives Konjugate's numbers, with each compiler, and whose each file is.
+export function sourcesReadme({ modelIdentifier, fmiVersion, ownership = null }) {
+    const major = fmiVersion === '3.0' ? 3 : 2;
+    const glue = sourceFileNames(fmiVersion)[1];
+    const headers = `<FMI ${major}.0 headers>`;
+    const flags = `-std=c++20 -O1 -ffp-contract=on -shared -fPIC -DFMI${major}_OVERRIDE_FUNCTION_PREFIX -I${headers} -I.`;
+    const rights = fmiAttributes(ownership);
+    const owner = [rights.copyright ?? rights.author, rights.license ? `licence: ${rights.license}` : ''].filter(Boolean).join(', ');
+    return [
+        `${modelIdentifier}: sources`,
+        '',
+        'These are the C++ sources of this FMU\'s binaries, written by Konjugate. Built as below, the library gives the numbers the',
+        'binaries Konjugate built give. Another compiler, other flags or another processor may change the last bits of a number.',
+        '',
+        'Building',
+        '',
+        `The FMI ${major}.0 headers (fmi${major}Functions.h and the two it includes) are not here, as the standard has it: take them from`,
+        `https://github.com/modelica/fmi-standard (the release matching FMI ${major}.0) and put their folder where ${headers} stands.`,
+        `-DFMI${major}_OVERRIDE_FUNCTION_PREFIX keeps the functions' plain names, which an FMU's binary exports; leave it out and define`,
+        `FMI${major}_FUNCTION_PREFIX=${modelIdentifier}_ instead to link this model into a program of your own. Put the library in the`,
+        'folder of binaries/ that names its platform (FMI 3.0: x86_64-linux, aarch64-darwin, x86_64-windows ...; FMI 2.0: linux64,',
+        'darwin64, win64), named as below.',
+        '',
+        'clang or gcc (Linux; on a Mac use clang++ and add -mmacosx-version-min=11.0, naming the library .dylib):',
+        `    c++ ${flags} model.cpp ${glue} -o ${modelIdentifier}.so`,
+        '',
+        'Microsoft Visual C++ (Windows, in a Developer Command Prompt):',
+        `    cl /std:c++20 /O1 /EHsc /LD /DFMI${major}_OVERRIDE_FUNCTION_PREFIX /I${headers} /I. model.cpp ${glue} /Fe${modelIdentifier}.dll`,
+        '',
+        'Zig (for this computer, or for another with -target, for example x86_64-linux-gnu.2.28, aarch64-macos.11.0 or',
+        'x86_64-windows-gnu):',
+        `    zig c++ ${flags} model.cpp ${glue} -o ${modelIdentifier}.so`,
+        '',
+        'Licence',
+        '',
+        `konjugate/simulationModel.hpp, ${glue} and the code model.cpp holds from Konjugate (its integrators, the program SDK and the`,
+        'runtime that keeps a program) are Konjugate\'s, under the Mozilla Public License 2.0 (https://mozilla.org/MPL/2.0/); each keeps',
+        'its notice.',
+        '',
+        `The model itself in model.cpp (its equations, written as code, its parameters and its programs) is its author's${owner ? `: ${owner}` : ', under the terms its author gives'}.`,
+        ''
+    ].join('\n'); // i18n-ignore: a file inside the FMU, for whoever opens it, in English as the code is
+}
+
+// The sources/ entries of an FMU's archive: `source` the model as compiled (with its FMI identity), `glueSource` and
+// `simulationModelHeader` read from the engine's SDK.
+export function fmuSourceEntries({ modelIdentifier, fmiVersion, source, glueSource, simulationModelHeader, ownership = null }) {
+    const encode = (text) => new TextEncoder().encode(text);
+    const [model, glue] = sourceFileNames(fmiVersion);
+    return {
+        'sources/buildDescription.xml': encode(buildDescriptionXml(modelIdentifier, fmiVersion)),
+        [`sources/${model}`]: encode(source),
+        [`sources/${glue}`]: encode(glueSource),
+        'sources/konjugate/simulationModel.hpp': encode(simulationModelHeader),
+        'sources/README.txt': encode(sourcesReadme({ modelIdentifier, fmiVersion, ownership }))
+    };
+}
+
 // `compiler`: the C++ compiler to build with (Settings' or Konjugate's own, src/konjugateCompiler.mjs); none leaves it to the engine.
-export async function generateFmuPackage(document, { modelName, engineOptions, fmiVersion = '2.0', stopTime = null, fmuInterface = null, compiler = null }) {
+// `includeSources`: the FMU carries its C++ sources too (fmuSourceEntries), off unless asked for.
+export async function generateFmuPackage(document, { modelName, engineOptions, fmiVersion = '2.0', stopTime = null, fmuInterface = null, compiler = null, includeSources = false }) {
     const executable = await resolveEnginePath(engineOptions);
     if (!executable) throw new LocalizedError('fmiExport.noEngine');
 
-    const { source, modelIdentifier, xml } = describeFmu(document, modelName, { fmiVersion, stopTime, fmuInterface });
+    const { source, modelIdentifier, xml } = describeFmu(document, modelName, { fmiVersion, stopTime, fmuInterface, includeSources });
     const directory = await mkdtemp(join(tmpdir(), 'konjugateFmuExport-'));
     try {
         const sourcePath = join(directory, 'model.cpp');
@@ -282,10 +370,16 @@ export async function generateFmuPackage(document, { modelName, engineOptions, f
         const licences = isZig(compiler)
             ? await zigLicenceEntries(join(engineOptions.packaged ? engineOptions.resourcesPath : engineOptions.applicationPath, 'thirdPartyLicenses'))
             : {};
+        const sources = includeSources ? fmuSourceEntries({
+            modelIdentifier, fmiVersion, source, ownership: document.ownership,
+            glueSource: await readFile(gluePath, 'utf8'),
+            simulationModelHeader: await readFile(join(cppProviderSdkPath(engineOptions), 'include', 'konjugate', 'simulationModel.hpp'), 'utf8')
+        }) : {};
         const archive = zipSync({
             'modelDescription.xml': new TextEncoder().encode(xml),
             [`binaries/${platformDirectory(fmiVersion)}/${modelIdentifier}${libraryExtension()}`]: libraryBytes,
-            ...licences
+            ...licences,
+            ...sources
         }, { level: 6 });
         return Buffer.from(archive);
     } finally {
@@ -338,6 +432,12 @@ export function mergeFmuPackages(files) {
     const differing = (path, architecture) => (architecture ? new LocalizedError('fmiExport.sameFileDiffersFor', { path, architecture }) : new LocalizedError('fmiExport.sameFileDiffers', { path }));
     for (const archive of archives) {
         for (const [path, bytes] of Object.entries(archive.entries)) {
+            // Its sources, the same for every platform (fmuSourceEntries): kept once, and two that differ are not the same export.
+            if (path.startsWith('sources/') && !path.endsWith('/')) {
+                if (merged[path] && !areBytesEqual(merged[path], bytes)) throw differing(path);
+                merged[path] = bytes;
+                continue;
+            }
             if (!path.startsWith('binaries/')) continue;
             const [, directory, file] = /^binaries\/([^/]+)\/(.+)$/.exec(path) ?? [];
             if (/^darwin(32|64)$/.test(directory ?? '') && machOSlices(bytes)) {

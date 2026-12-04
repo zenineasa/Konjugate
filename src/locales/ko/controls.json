@@ -83,6 +83,8 @@
     "steering.rate": "속도, 초당",
     "steering.repeats": "반복",
     "steering.sliderTookOver": "컨트롤이 다시 움직일 때까지 슬라이더가 대신 조작합니다",
+    "steering.snapAlsa": "snap에서는 Konjugate가 MIDI 컨트롤러를 읽도록 허용하십시오: Settings › Apps › Konjugate, 또는 터미널에서 snap connect konjugate:alsa.",
+    "steering.snapJoystick": "snap에서는 Konjugate가 게임패드를 읽도록 허용하십시오: Settings › Apps › Konjugate, 또는 터미널에서 snap connect konjugate:joystick.",
     "steering.waitingRebind": "대신 {target}을(를) 조작하려면 컨트롤을 움직이거나 키를 누르십시오. Esc로 중지합니다.",
     "steering.waitingSteer": "{target}을(를) 조작하려면 컨트롤을 움직이거나 키를 누르십시오. Esc로 중지합니다.",
     "steering.whenLetGo": "놓았을 때",

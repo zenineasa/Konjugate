@@ -648,9 +648,11 @@ private:
             // names, so these stay compact rather than embedding the process key.
             const auto token = std::to_string(::getpid()) + "_" +
                 std::to_string(counter.fetch_add(1, std::memory_order_relaxed));
-            shmName = "/kjs" + token;
-            requestSemaphoreName = "/kjq" + token;
-            responseSemaphoreName = "/kjr" + token;
+            // Under a strict snap, the prefix its AppArmor profile allows (providerSharedMemoryChannel.hpp, namePrefix).
+            const auto prefix = provider::sharedmem::namePrefix(std::getenv("SNAP_INSTANCE_NAME"));
+            shmName = prefix + "kjs" + token;
+            requestSemaphoreName = prefix + "kjq" + token;
+            responseSemaphoreName = prefix + "kjr" + token;
 
             shmFd = ::shm_open(shmName.c_str(), O_CREAT | O_EXCL | O_RDWR, 0600);
             if (shmFd < 0) throw std::runtime_error("Failed to create a shared-memory provider channel.");

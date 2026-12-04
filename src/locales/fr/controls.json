@@ -83,6 +83,8 @@
     "steering.rate": "Vitesse, par seconde",
     "steering.repeats": "Répétition",
     "steering.sliderTookOver": "le curseur a pris le relais jusqu’à ce que la commande bouge de nouveau",
+    "steering.snapAlsa": "Dans le snap, autorisez Konjugate à lire les contrôleurs MIDI : Settings › Apps › Konjugate, ou snap connect konjugate:alsa dans un terminal.",
+    "steering.snapJoystick": "Dans le snap, autorisez Konjugate à lire les manettes : Settings › Apps › Konjugate, ou snap connect konjugate:joystick dans un terminal.",
     "steering.waitingRebind": "Bougez une commande ou pressez une touche pour piloter {target} à la place ; Échap arrête.",
     "steering.waitingSteer": "Bougez une commande ou pressez une touche pour piloter {target} ; Échap arrête.",
     "steering.whenLetGo": "Au relâchement",

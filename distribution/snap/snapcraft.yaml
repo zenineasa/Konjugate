@@ -1,19 +1,19 @@
 # Copyright © 2026 Zenin Easa Panthakkalakath
 #
-# Snap package for Konjugate. Consumes the already-built `out/package/Konjugate-linux-<arch>`
-# directory (the same output the AppImage build in Makefile's distributableLinux target already
-# consumes) via a `dump` part, rather than rebuilding Electron packaging inside Snapcraft's own
-# environment -- the repo uses neither electron-builder nor electron-installer-snap, so there's no
-# existing Snapcraft-native packaging path to hook into.
+# Snap package for Konjugate, under strict confinement (docs/proposals/oneCompilerEveryPlatform.md, Part E, recommendations 23-26).
+# Consumes the already-built `out/package/Konjugate-linux-<arch>` directory (the same output the AppImage build in Makefile's
+# distributableLinux target consumes) via a `dump` part, rather than rebuilding Electron packaging inside Snapcraft's own environment.
 #
-# CI (release.yml's snapRelease job) packs the Linux build the `build` job already made: it copies
-# this file to snap/snapcraft.yaml (where snapcraft looks) and the package to the fixed
-# `out/package/konjugateLinux` path this part's `source:` expects, so this manifest stays
-# arch-agnostic rather than hard-coding a suffix.
+# The package carries Konjugate's own compiler (Zig) and Python as packed archives (resources/toolchains/*.tar.zst, Part D), which the
+# app unpacks into its data folder on first use. A snap is read-only and mounted where AppArmor lets the snap run what it holds ($SNAP
+# is `mrklix`), so here they are unpacked once, at build time, into usr/lib/konjugate/resources/toolchains/<name>/, each file checked
+# against the manifest packed with it, and the archives dropped: the app finds them there and uses them in place
+# (src/snapEnvironment.mjs). With both inside, nothing on the host is needed, which is what strict confinement needs.
 #
-# Verified with a real `snapcraft pack --destructive-mode` in an Ubuntu 24.04 container (arm64);
-# NOT yet verified: that the installed snap launches, or a build through canonical/action-build.
-# See docs/packageManagerDistribution.md.
+# CI packs the Linux build the `build` job already made: it copies this file to snap/snapcraft.yaml (where snapcraft looks) and the
+# package to the fixed `out/package/konjugateLinux` path this part's `source:` expects, so this manifest stays arch-agnostic. The
+# strictSnap job (.github/workflows/release.yml) installs the result and checks it inside its confinement. See
+# docs/packageManagerDistribution.md.
 
 name: konjugate
 title: Konjugate
@@ -39,18 +39,40 @@ adopt-info: konjugate
 grade: stable
 base: core24
 
-# `strict` confinement's plug model has no clean way to grant "spawn an arbitrary host compiler" --
-# Konjugate's inline C++/Python provider feature spawns whichever of clang++/g++/c++/cl.exe and
-# python3/python it finds on the host (src/main.mjs), plus a user-overridable toolchain-path
-# override. `classic` matches what the app actually does today; it requires a one-time manual
-# Canonical review before stable-channel publication (free, but human-gated -- see
-# docs/packageManagerDistribution.md).
-confinement: classic
+# Strict: programs are built with the Zig and run with the Python inside the snap, so the host's compilers and Python are not needed.
+# Classic stays the documented fallback (docs/packageManagerDistribution.md) should the strictSnap release check find a blocker.
+confinement: strict
+
+# Chromium's own sandbox needs user namespaces, which browser-support gives only with allow-sandbox, an attribute snapd's base declaration
+# denies until the Snap Store grants it for this snap (the request: distribution/snap/storeRequest.md). Until then the launcher starts
+# Electron with --no-sandbox, the snap's confinement being the boundary.
+plugs:
+  browser-sandbox:
+    interface: browser-support
+    allow-sandbox: true
 
 apps:
   konjugate:
     command: usr/bin/konjugate
     desktop: usr/share/applications/com.konjugate.Konjugate.desktop
+    # The window and its drawing; the home folder; the network (MQTT, Modbus, OPC UA, the assistant's providers, PyPI, update checks) and
+    # listening on it (the push service, the assistant's sign-in loopback, the live twin); the keyring (assistant keys, safeStorage);
+    # gamepads, MIDI controllers (the ALSA sequencer) and removable drives, which are connected by hand until the Store connects them.
+    plugs:
+      - desktop
+      - desktop-legacy
+      - wayland
+      - x11
+      - opengl
+      - gsettings
+      - home
+      - network
+      - network-bind
+      - browser-sandbox
+      - password-manager-service
+      - joystick
+      - alsa
+      - removable-media
 
 parts:
   konjugate:
@@ -64,6 +86,28 @@ parts:
     override-pull: |
       craftctl default
       craftctl set version="$(grep -m1 '"version"' "$CRAFT_PROJECT_DIR/package.json" | sed -E 's/.*"version": *"([^"]+)".*/\1/')"
+    # Each packed toolchain unpacked into resources/toolchains/<name>/ (its descriptor names it), every file checked against the manifest
+    # packed with it (size and SHA-256), and the archive and descriptor dropped: the app uses them in place. The part's install folder
+    # still has the package's own layout here (`organize` moves it under usr/lib/konjugate/ after the build), and a package without
+    # them fails the build: a strict snap without its compiler and Python would build nothing.
+    build-packages:
+      - zstd
+      - python3
+    override-build: |
+      craftctl default
+      toolchains="$CRAFT_PART_INSTALL/resources/toolchains"
+      for name in zig python; do
+        descriptor="$(ls "$toolchains"/$name-*.tar.zst.json 2>/dev/null | head -n 1)"
+        if [ -z "$descriptor" ]; then
+          echo "The package carries no packed $name (resources/toolchains/$name-*.tar.zst): pack it with scripts/packToolchains.mjs." >&2
+          exit 1
+        fi
+        archive="${descriptor%.json}"
+        mkdir -p "$toolchains/$name"
+        zstd -d --long=27 -c "$archive" | tar -x -C "$toolchains/$name"
+        python3 "$CRAFT_PROJECT_DIR/distribution/snap/checkUnpacked.py" "$toolchains/$name"
+        rm -f "$archive" "$descriptor"
+      done
   launcher:
     plugin: dump
     source: distribution/snap

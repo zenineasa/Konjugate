@@ -83,6 +83,8 @@
     "steering.rate": "Rate pro Sekunde",
     "steering.repeats": "Wiederholt",
     "steering.sliderTookOver": "der Schieberegler hat übernommen, bis sich das Bedienelement wieder bewegt",
+    "steering.snapAlsa": "Im Snap erlauben Sie Konjugate, MIDI-Controller zu lesen: Settings › Apps › Konjugate, oder snap connect konjugate:alsa in einem Terminal.",
+    "steering.snapJoystick": "Im Snap erlauben Sie Konjugate, Gamepads zu lesen: Settings › Apps › Konjugate, oder snap connect konjugate:joystick in einem Terminal.",
     "steering.waitingRebind": "Bewegen Sie ein Bedienelement oder drücken Sie eine Taste, um stattdessen {target} zu steuern; Esc bricht ab.",
     "steering.waitingSteer": "Bewegen Sie ein Bedienelement oder drücken Sie eine Taste, um {target} zu steuern; Esc bricht ab.",
     "steering.whenLetGo": "Beim Loslassen",

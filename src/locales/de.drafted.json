@@ -252,6 +252,8 @@
     "settings.push.log.stopped": "67760990323bb13364ecee922fcefc9b",
     "settings.push.log.webSocketRefused": "084601bae5fc310871d4de0a8d01ec10",
     "settings.tools.checking": "cbe701b8da0ead3c572a60947a9280d9",
+    "steering.snapAlsa": "0099369fbbbd01395901c12bc39d182b",
+    "steering.snapJoystick": "f0a23124e5c9f2204ce50d2319c6c372",
     "tutorials.action.dataDownloaded": "ccf950b314d8c94ff7005b38a54e7244",
     "tutorials.action.dataSaved": "c77d33a8b2a35c291e73eba21ac3db8c",
     "tutorials.action.fmusInLibrary": "900cb58e3c2e05390eea075740f02a94",

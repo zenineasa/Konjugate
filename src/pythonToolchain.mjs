@@ -169,8 +169,9 @@ export async function downloadSize(name, { fetch = globalThis.fetch, platformKey
 // gone. `shipped` is { available(): boolean, ensure(): Promise<root> } from the shared toolchain machinery.
 // `onProgress` hears every preparation, as the shared toolchain notice takes it ({ name: 'python', phase, done, total }): the unpacking's
 // phases, 'environment' while the environment is made, then 'ready', or 'failed' with the error's code.
-export function createKonjugatePython({ directory, shipped, run = runPython, platform = process.platform, now = () => new Date(), onProgress: report = () => {} }) {
-    const environment = join(directory, 'environment');
+// `environmentDirectory`: where the environment is made, when not in `directory` (the strict snap's $SNAP_USER_DATA/python-env).
+export function createKonjugatePython({ directory, shipped, run = runPython, platform = process.platform, now = () => new Date(), onProgress: report = () => {}, environmentDirectory = null }) {
+    const environment = environmentDirectory ?? join(directory, 'environment');
     const markerPath = join(environment, 'konjugate.json');
     const executable = environmentExecutable(environment, platform);
     let preparing = null;
@@ -189,6 +190,7 @@ export function createKonjugatePython({ directory, shipped, run = runPython, pla
             tell({ phase: 'environment' });
             await rm(environment, { recursive: true, force: true });
             await mkdir(directory, { recursive: true });
+            await mkdir(dirname(environment), { recursive: true });
             const made = await run(base, ['-I', '-m', 'venv', '--without-scm-ignore-files', environment], { timeoutMs: 180000 });
             if (made.code !== 0 || !existsSync(executable)) {
                 await rm(environment, { recursive: true, force: true });
@@ -292,8 +294,9 @@ export function createKonjugatePython({ directory, shipped, run = runPython, pla
 // assets when damaged). Its own 'ready' is not passed on: Konjugate's environment is still to be made then. KONJUGATE_PYTHON_HOME
 // (an unpacked python/ folder) stands in for it in a checkout and in tests.
 export const pythonDescriptorFile = (key = platformKey()) => `${packedFileName(pythonPin, key)}.json`;
-export function shippedPython({ resourcesDirectory, dataDirectory, appVersion = null, fetchImpl, env = process.env, platformKey: key = platformKey(), create = createPackedToolchain }) {
-    const home = env.KONJUGATE_PYTHON_HOME;
+// `unpackedDirectory`: the strict snap's Python, unpacked in the snap and used in place (src/snapEnvironment.mjs).
+export function shippedPython({ resourcesDirectory, dataDirectory, appVersion = null, fetchImpl, env = process.env, platformKey: key = platformKey(), create = createPackedToolchain, unpackedDirectory = null }) {
+    const home = env.KONJUGATE_PYTHON_HOME ?? unpackedDirectory;
     let listener = null;
     const toolchain = home ? null : create({
         pin: pythonPin, resourcesDirectory, dataDirectory, appVersion, fetchImpl, platform: key,

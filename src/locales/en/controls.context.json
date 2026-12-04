@@ -38,5 +38,7 @@
     "controls.midi.channel": "A MIDI channel, after a control's name.",
     "controls.midi.pitchWheel": "A control on a MIDI controller, shown on a chip in the controller bindings. {channel} is empty or \" (channel 2)\".",
     "controls.midi.pad": "A pad on a MIDI controller, named by its note, such as C4.",
-    "controls.midi.control": "A control on a MIDI controller, shown on a chip in the controller bindings. {channel} is empty or \" (channel 2)\"."
+    "controls.midi.control": "A control on a MIDI controller, shown on a chip in the controller bindings. {channel} is empty or \" (channel 2)\".",
+    "steering.snapAlsa": "As steering.snapJoystick, for MIDI controllers (the snap's alsa plug). Keep \"Settings › Apps › Konjugate\" and \"snap connect konjugate:alsa\" as they are.",
+    "steering.snapJoystick": "Said after \"Move a control or press a key…\" in the status bar when Konjugate runs as a snap on Linux and cannot read gamepads yet. \"Settings › Apps › Konjugate\" is the Ubuntu system settings' path, and \"snap connect konjugate:joystick\" a command: keep both as they are."
 }

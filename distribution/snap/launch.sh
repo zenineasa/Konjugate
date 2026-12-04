@@ -1,16 +1,28 @@
 #!/bin/sh
 # Copyright © 2026 Zenin Easa Panthakkalakath
 #
-# Starts Konjugate inside the snap. A classic snap cannot make Electron's chrome-sandbox helper
-# setuid, so Chromium's sandbox relies on unprivileged user namespaces. Some kernels block those:
-# Ubuntu 24.04 and later restrict them with AppArmor, and Debian can switch them off with a sysctl.
-# On such a system Electron would refuse to start, so the sandbox is turned off there and only there;
-# everywhere else it stays on.
+# Starts Konjugate inside its strict snap (docs/proposals/oneCompilerEveryPlatform.md, Part E).
+#
+# Where it builds: snapd's AppArmor profile lets the snap map and run what is in $SNAP, $SNAP_USER_DATA, $SNAP_USER_COMMON and its private
+# /tmp, but not what is in the person's home folder (the home interface grants no `m`), so nothing is ever built next to a project. Zig's
+# cache (each target's runtime, built once) and the program builds go to $SNAP_USER_COMMON, kept across refreshes so a refresh does not
+# rebuild them; Konjugate's Python environment goes to $SNAP_USER_DATA/python-env (per revision, made by the app); temporary builds to
+# /tmp, which TMPDIR already is. The app finds the same paths itself (src/snapEnvironment.mjs) and uses the Zig and Python unpacked in the
+# snap in place. A person's own user-site Python packages are left out: they would be home-folder code the profile cannot load.
+#
+# Chromium's sandbox needs unprivileged user namespaces, which the snap may create only once the Snap Store grants browser-support's
+# allow-sandbox (distribution/snap/storeRequest.md), and some kernels refuse anyway (a sysctl on Debian). So it is tried: when this snap
+# cannot make a user namespace, Electron starts with --no-sandbox, the snap's own confinement being the boundary, as most Electron snaps
+# do; once it can, the sandbox stays on with nothing to change here.
 
-restrictedByAppArmor="$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)"
-disabledBySysctl="$(cat /proc/sys/kernel/unprivileged_userns_clone 2>/dev/null)"
+if [ -n "$SNAP_USER_COMMON" ]; then
+    export ZIG_GLOBAL_CACHE_DIR="${ZIG_GLOBAL_CACHE_DIR:-$SNAP_USER_COMMON/zig-cache}"
+    export ZIG_LOCAL_CACHE_DIR="${ZIG_LOCAL_CACHE_DIR:-$ZIG_GLOBAL_CACHE_DIR}"
+    mkdir -p "$ZIG_GLOBAL_CACHE_DIR" "$SNAP_USER_COMMON/programs"
+fi
+export PYTHONNOUSERSITE=1
 
-if [ "$restrictedByAppArmor" = "1" ] || [ "$disabledBySysctl" = "0" ]; then
+if ! unshare --user --map-root-user true 2>/dev/null; then
     set -- --no-sandbox "$@"
 fi
 

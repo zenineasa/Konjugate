@@ -83,6 +83,8 @@
     "steering.rate": "Rate, a second",
     "steering.repeats": "Repeats",
     "steering.sliderTookOver": "the slider took over until the control moves again",
+    "steering.snapAlsa": "In the snap, allow Konjugate to read MIDI controllers: Settings › Apps › Konjugate, or snap connect konjugate:alsa in a terminal.",
+    "steering.snapJoystick": "In the snap, allow Konjugate to read gamepads: Settings › Apps › Konjugate, or snap connect konjugate:joystick in a terminal.",
     "steering.waitingRebind": "Move a control or press a key to drive {target} instead; Escape stops.",
     "steering.waitingSteer": "Move a control or press a key to steer {target}; Escape stops.",
     "steering.whenLetGo": "When let go",

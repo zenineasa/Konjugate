@@ -27,7 +27,16 @@ function element(tag, properties = {}, ...children) {
 
 // `store`: { get(), set(document), onChanged(callback) }. `modelName()`: the open model's name, which a binding may be narrowed to.
 // `status(text)`: tells the person something. `now()`: milliseconds, for tests.
-export function createSteering({ humanInput, store, modelName = () => '', status = () => {}, now = () => performance.now() }) {
+// What to say while waiting for a control when Konjugate cannot read one yet: in the strict snap, its joystick and alsa plugs are connected
+// by hand until the Snap Store connects them itself (docs/proposals/oneCompilerEveryPlatform.md, Part E). `plugs`: { inSnap, joystick, alsa },
+// each plug true (connected), false (not) or null (not known, which says nothing). Empty outside the snap.
+export function snapPlugHint(plugs) {
+    if (!plugs?.inSnap) return '';
+    return [plugs.joystick === false ? t('steering.snapJoystick') : '', plugs.alsa === false ? t('steering.snapAlsa') : ''].filter(Boolean).join(' ');
+}
+
+// `plugHint()`: a sentence added while waiting for a control (snapPlugHint), or empty.
+export function createSteering({ humanInput, store, modelName = () => '', status = () => {}, now = () => performance.now(), plugHint = () => '' }) {
     let bindings = normalizeInputBindings(null);
     let targets = new Map();
     // Per binding: its driver and recorder (made for the target it drives now) and whether the slider took over from it.
@@ -202,7 +211,7 @@ export function createSteering({ humanInput, store, modelName = () => '', status
         const current = { key, abort: () => controller.abort() };
         binding = current;
         waiting(true);
-        status(t('steering.waitingSteer', { target: parameter.name }));
+        status([t('steering.waitingSteer', { target: parameter.name }), plugHint()].filter(Boolean).join(' '));
         humanInput.requestMidi();
         const moved = await humanInput.capture({ signal: controller.signal });
         if (binding === current) binding = null;
@@ -228,7 +237,7 @@ export function createSteering({ humanInput, store, modelName = () => '', status
         const current = { key: null, rebinding: id, abort: () => controller.abort() };
         binding = current;
         waiting(true);
-        status(t('steering.waitingRebind', { target: entry.parameter.name }));
+        status([t('steering.waitingRebind', { target: entry.parameter.name }), plugHint()].filter(Boolean).join(' '));
         humanInput.requestMidi();
         const moved = await humanInput.capture({ signal: controller.signal });
         if (binding === current) binding = null;

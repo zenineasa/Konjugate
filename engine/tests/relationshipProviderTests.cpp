@@ -1,5 +1,6 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
+#include "konjugate/providerSharedMemoryChannel.hpp"
 #include "konjugate/relationshipProvider.hpp"
 #include "executionPlan.hpp"
 #include "modelValidator.hpp"
@@ -453,6 +454,23 @@ boost::property_tree::ptree sharedCppProviderSourceConvergingOnOneNodeProject() 
     const auto source = cppInlineConductanceProviderSource();
     for (auto& edge : project.get_child("edges")) edge.second.put("implementation.source", source);
     return project;
+}
+
+// Under a strict snap, snapd's AppArmor profile allows shared memory and semaphores only under snap.<instance>. (docs/proposals/
+// oneCompilerEveryPlatform.md, Part E): the names take that prefix when SNAP_INSTANCE_NAME is set, and the shared-memory transport works
+// with them.
+void sharedMemoryNamesTakeTheSnapPrefixUnderASnap() {
+    using konjugate::provider::sharedmem::namePrefix;
+    require(namePrefix(nullptr) == "/", "Outside a snap, a name begins with the slash alone.");
+    require(namePrefix("") == "/", "An empty instance name is no snap.");
+    require(namePrefix("konjugate") == "/snap.konjugate.", "Under the snap, its prefix.");
+    require(namePrefix("konjugate_beta") == "/snap.konjugate_beta.", "A parallel instance's own prefix.");
+    require(namePrefix("../x") == "/" && namePrefix("Konjugate") == "/", "A name snapd would not give is not trusted.");
+#ifndef _WIN32
+    ::setenv("SNAP_INSTANCE_NAME", "konjugate", 1);
+    providerRuntimeCompilesAndExecutesAnInlineCppProviderOverSharedMemory();
+    ::unsetenv("SNAP_INSTANCE_NAME");
+#endif
 }
 
 void providerRuntimeBatchesMultipleCppInstancesOverSharedMemoryInOneRoundTrip() {
@@ -1394,6 +1412,7 @@ void providerRuntimeExecutesAProgrammableSourceTermEndToEnd() {
 }
 
 int main() {
+    sharedMemoryNamesTakeTheSnapPrefixUnderASnap();
     sdkProvidesStableKeyedReadOnlyInputsAndAdditiveOutput();
     sdkProvidesCheckpointableNodeProviderContract();
     validatorAcceptsACompleteProgrammableRelationship();

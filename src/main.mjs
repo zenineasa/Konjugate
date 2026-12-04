@@ -80,6 +80,7 @@ import { chooseFmuBinary } from './fmiBinary.mjs';
 import { buildInstalledFmu, buildLog, buildsKept, fmuWithThisComputersBinary, removeBuilds, setBuildPreferred } from './fmuBuilds.mjs';
 import { findCCompiler } from './fmuSourceBuild.mjs';
 import { createPackedToolchain, toolchainResourcesDirectory } from './appToolchains.mjs';
+import { snapLayout } from './snapEnvironment.mjs';
 import { chooseCppCompiler, konjugateZigUsable, zigLintFlags, zigTarget } from './konjugateCompiler.mjs';
 import { toolchainPins, zigPin } from './toolchainPins.mjs';
 import { createExtensionStateStore } from './extensionStateStore.mjs';
@@ -1957,6 +1958,16 @@ ipcMain.on('windowClose', (event) => {
 
 ipcMain.handle('applicationInfo', () => ({ version: app.getVersion() }));
 ipcMain.handle('applicationOpenWelcome', (event) => openWelcomeWindow(getWindowFromEvent(event)));
+// In the strict snap (src/snapEnvironment.mjs): whether its joystick and alsa plugs, which gamepads and MIDI controllers need and which are
+// connected by hand until the Snap Store connects them, are connected, as snapctl says (true, false, or null when it cannot say).
+ipcMain.handle('applicationSnapInputPlugs', async () => {
+    if (!snapLayout()) return { inSnap: false };
+    const connected = (plug) => new Promise((resolve) => {
+        execFile('snapctl', ['is-connected', plug], { timeout: 5000 }, (error) => resolve(!error ? true : typeof error.code === 'number' && error.code === 1 ? false : null));
+    });
+    const [joystick, alsa] = await Promise.all([connected('joystick'), connected('alsa')]);
+    return { inSnap: true, joystick, alsa };
+});
 // Settings › General › About › Third-party licences: the notices of what Konjugate carries (its compiler's and the engine's libraries'), as
 // shipped in the resources, or the checkout's own in development. Opens only this one file.
 // The notices each toolchain Konjugate carries gives (its pin's `notices`, src/toolchainPins.mjs), for the licences list:
@@ -3284,10 +3295,13 @@ let konjugateZigToolchain = null;
 function konjugateZig() {
     if (konjugateZigToolchain) return konjugateZigToolchain;
     const toolchains = join(app.getPath('userData'), 'toolchains');
+    // In the strict snap, Zig unpacked in the snap and used in place, its cache in $SNAP_USER_COMMON (src/snapEnvironment.mjs).
+    const snap = snapLayout();
     // Zig's cache (each target's libc++ and C runtime, built once) beside the unpacked compiler, for every engine and compiler started.
-    process.env.ZIG_GLOBAL_CACHE_DIR ||= join(toolchains, 'zig-cache');
+    process.env.ZIG_GLOBAL_CACHE_DIR ||= snap ? snap.zigCache : join(toolchains, 'zig-cache');
     process.env.ZIG_LOCAL_CACHE_DIR ||= process.env.ZIG_GLOBAL_CACHE_DIR;
     konjugateZigToolchain = createPackedToolchain({
+        unpackedDirectory: snap?.zig ?? null,
         pin: zigPin,
         resourcesDirectory: toolchainResourcesDirectory({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, applicationPath: app.getAppPath() }),
         dataDirectory: app.getPath('userData'),
@@ -3383,9 +3397,13 @@ async function autoDetectPythonInterpreter() {
 // first time a Python program runs.
 let konjugatePythonInstance = null;
 function konjugatePython() {
+    // In the strict snap, Python unpacked in the snap and used in place, its environment in $SNAP_USER_DATA (src/snapEnvironment.mjs).
+    const snap = snapLayout();
     konjugatePythonInstance ??= createKonjugatePython({
         directory: join(app.getPath('userData'), 'python'),
+        environmentDirectory: snap?.pythonEnvironment ?? null,
         shipped: shippedPython({
+            unpackedDirectory: snap?.python ?? null,
             resourcesDirectory: toolchainResourcesDirectory({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, applicationPath: app.getAppPath() }),
             dataDirectory: app.getPath('userData'),
             appVersion: app.isPackaged ? app.getVersion() : null,

@@ -83,6 +83,8 @@
     "steering.rate": "Velocidad, por segundo",
     "steering.repeats": "Se repite",
     "steering.sliderTookOver": "el control deslizante tomó el mando hasta que el control vuelva a moverse",
+    "steering.snapAlsa": "En el snap, permita que Konjugate lea los controladores MIDI: Settings › Apps › Konjugate, o snap connect konjugate:alsa en una terminal.",
+    "steering.snapJoystick": "En el snap, permita que Konjugate lea los gamepads: Settings › Apps › Konjugate, o snap connect konjugate:joystick en una terminal.",
     "steering.waitingRebind": "Mueva un control o pulse una tecla para manejar {target} en su lugar; Escape detiene.",
     "steering.waitingSteer": "Mueva un control o pulse una tecla para controlar {target}; Escape detiene.",
     "steering.whenLetGo": "Al soltar",

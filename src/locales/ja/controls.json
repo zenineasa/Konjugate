@@ -83,6 +83,8 @@
     "steering.rate": "速度（毎秒）",
     "steering.repeats": "繰り返し",
     "steering.sliderTookOver": "操作子が再び動くまでスライダーが優先されます",
+    "steering.snapAlsa": "snap 版では、Konjugate に MIDI コントローラーの読み取りを許可してください：Settings › Apps › Konjugate、またはターミナルで snap connect konjugate:alsa。",
+    "steering.snapJoystick": "snap 版では、Konjugate にゲームパッドの読み取りを許可してください：Settings › Apps › Konjugate、またはターミナルで snap connect konjugate:joystick。",
     "steering.waitingRebind": "代わりに {target} を動かす操作子を動かすか、キーを押してください。Escape で終了します。",
     "steering.waitingSteer": "{target} を操作する操作子を動かすか、キーを押してください。Escape で終了します。",
     "steering.whenLetGo": "離したとき",

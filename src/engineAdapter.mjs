@@ -1,5 +1,6 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
+import { snapLayout } from './snapEnvironment.mjs';
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { access, copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -420,6 +421,9 @@ export function buildProvidersConfiguration(configuration, options, resolvedDocu
             ...(options.providerToolchains?.cpp?.compilerPath ? { compiler: options.providerToolchains.cpp.compilerPath } : {}),
             ...configuration.providers?.cpp
         },
+        // In the strict snap, program builds in $SNAP_USER_COMMON, kept across refreshes (src/snapEnvironment.mjs); elsewhere the engine's
+        // own temporary folder.
+        ...(snapLayout() && !configuration.providers?.buildDirectory ? { buildDirectory: snapLayout().programBuilds } : {}),
         python: {
             sdkPath: pythonProviderSdkPath(options),
             ...(options.providerToolchains?.python?.interpreterPath ? { interpreter: options.providerToolchains.python.interpreterPath } : {}),

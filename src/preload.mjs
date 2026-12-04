@@ -69,6 +69,8 @@ contextBridge.exposeInMainWorld('appUpdate', {
 
 contextBridge.exposeInMainWorld('applicationInfo', {
     get: () => ipcRenderer.invoke('applicationInfo'),
+    // In the strict snap, whether the plugs gamepads and MIDI controllers need are connected: { inSnap, joystick, alsa }.
+    snapInputPlugs: () => ipcRenderer.invoke('applicationSnapInputPlugs'),
     openWelcome: () => ipcRenderer.invoke('applicationOpenWelcome'),
     // The third-party notices Konjugate ships (ThirdPartyNotices.md, with thirdPartyLicenses/ beside it), opened in the system's viewer.
     openThirdPartyNotices: () => ipcRenderer.invoke('applicationOpenThirdPartyNotices'),

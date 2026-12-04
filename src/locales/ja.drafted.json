@@ -4727,6 +4727,8 @@
     "steering.rate": "7d8e6df2b30607bcc47668d46e950ff8",
     "steering.repeats": "b06f8ae307ae18937eff67f286f45a20",
     "steering.sliderTookOver": "958e67c0f1b4c6583ea5858c24fbe178",
+    "steering.snapAlsa": "0099369fbbbd01395901c12bc39d182b",
+    "steering.snapJoystick": "f0a23124e5c9f2204ce50d2319c6c372",
     "steering.waitingRebind": "7c03c4037fc3c179775388f3387cd315",
     "steering.waitingSteer": "2be0f687c0e8c649814719d678779e44",
     "steering.whenLetGo": "cc7abe53357a4e853b0ce7a07adc97b7",

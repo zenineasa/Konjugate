@@ -53,7 +53,7 @@ import { controllersNotSeen } from '../connectedControllers.mjs';
 import { controllerOutline, controlsNotDrawn, moveControllerOutlines } from './controllerOutline.mjs';
 import { recordAsCommands } from '../interventionSchedules.mjs';
 import { createHumanInput } from './humanInput.mjs';
-import { createSteering, deviceName } from './inputSteering.mjs';
+import { createSteering, deviceName, snapPlugHint } from './inputSteering.mjs';
 import { originalScheduleModes, parseScheduleText, scheduleError, scheduleSummary, scheduleText, scheduleValueAt, waveformPreview, waveformProblem, waveformShapes, waveformValue } from '../parameterSchedule.mjs';
 import {
     documentRequires, fmiNodeFromPorts, fmuAboutLines, fmuConnectionNotes, fmuInputRows, fmuKeepLimitBytes, fmuKeptInProject, fmuPortHint, fmuPortNotes, fmuPortRole, freeKey, isNewNodeName, newNodeName, nodeProgramErrors, nodeProgramInputCandidates, nodeProgramInputValue
@@ -782,10 +782,14 @@ let controllersFollowFocus = false;
 window.inputBindings.onFollowFocus?.((follows) => { controllersFollowFocus = follows; });
 const humanInput = createHumanInput({ followsFocus: () => controllersFollowFocus });
 // On the interface clock (interfaceClock.mjs): when a moving control has come to rest is a matter of time, which a test can then set.
+// In the strict snap, which of the plugs gamepads and MIDI controllers need are connected, asked once (snapPlugHint).
+let snapInputPlugs = null;
+window.applicationInfo.snapInputPlugs?.().then((plugs) => { snapInputPlugs = plugs; }).catch(() => {});
 const steering = createSteering({
     humanInput, store: window.inputBindings, modelName: () => filenameStem(currentProjectFilename),
     status: (text) => { $('#statusText').textContent = text; },
-    now: interfaceNow
+    now: interfaceNow,
+    plugHint: () => snapPlugHint(snapInputPlugs)
 });
 let steeringSignature = '';
 // Whether the engine holds a command until a time (EngineCommand.apply_at), which repeating a run from its record needs.

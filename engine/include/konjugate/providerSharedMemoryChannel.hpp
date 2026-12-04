@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 
 namespace konjugate::provider::sharedmem {
 
@@ -19,6 +20,19 @@ inline constexpr std::size_t kMaxErrorMessageLength = 256;
 inline constexpr const char* kSharedMemoryEnvVar = "KONJUGATE_PROVIDER_SHM";
 inline constexpr const char* kRequestSemaphoreEnvVar = "KONJUGATE_PROVIDER_REQ_SEM";
 inline constexpr const char* kResponseSemaphoreEnvVar = "KONJUGATE_PROVIDER_RESP_SEM";
+
+// What a shared-memory segment's and a semaphore's name begins with. Under a strict snap (docs/proposals/oneCompilerEveryPlatform.md,
+// Part E) snapd's AppArmor profile allows only /dev/shm/snap.<instance>.* and /dev/shm/sem.snap.<instance>.*, so there the names take
+// that prefix: `snapInstance` is snapd's SNAP_INSTANCE_NAME (null or empty elsewhere, where the names begin with the slash alone). A name
+// snapd would not give (anything but lower-case letters, digits, '-' and '_') is not trusted, and gives the plain prefix.
+inline std::string namePrefix(const char* snapInstance) {
+    if (!snapInstance || !*snapInstance) return "/";
+    for (const char* character = snapInstance; *character; ++character) {
+        const char c = *character;
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_')) return "/";
+    }
+    return std::string("/snap.") + snapInstance + ".";
+}
 
 struct EvaluationSlot {
     std::uint64_t instanceId = 0;

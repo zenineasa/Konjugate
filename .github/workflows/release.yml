@@ -235,24 +235,22 @@ jobs:
                   name: msix-Windows-X64
                   path: out/msix/Konjugate-x64.msix
                   if-no-files-found: error
-            # The Snap Store job packs this same build rather than rebuilding it. It also needs the
-            # generated PNG icons (assets/icons is gitignored, so a fresh checkout has none), hence
-            # both in one archive, with their repo-relative paths so they unpack in place. Each Linux
-            # runner builds one architecture, so the archive is named after the runner's. Tarred
-            # because upload-artifact drops file permissions, which would strip the executable bits
-            # from Electron and the engine. Named so it never matches release-* (the GitHub
-            # Release's download pattern), and kept a day since only the snapRelease job needs it.
-            # PAUSED with the snapRelease job below, the only thing that reads this archive: restore both together.
-            # - name: Archive the Linux package for the Snap Store job
-            #   if: runner.os == 'Linux' && startsWith(github.ref, 'refs/tags/v')
-            #   run: tar -cf out/linux-package.tar out/package/Konjugate-linux-* assets/icons/png
-            # - uses: actions/upload-artifact@v4
-            #   if: runner.os == 'Linux' && startsWith(github.ref, 'refs/tags/v')
-            #   with:
-            #       name: linux-package-${{ runner.arch }}
-            #       path: out/linux-package.tar
-            #       retention-days: 1
-            #       if-no-files-found: error
+            # The snap is packed from this same build rather than rebuilt (the strictSnap job below, and the Snap Store's snapRelease
+            # when restored). It also needs the generated PNG icons (assets/icons is gitignored, so a fresh checkout has none), hence
+            # both in one archive, with their repo-relative paths so they unpack in place. Each Linux runner builds one architecture,
+            # so the archive is named after the runner's. Tarred because upload-artifact drops file permissions, which would strip the
+            # executable bits from Electron and the engine. Named so it never matches release-* (the GitHub Release's download
+            # pattern), and kept a day since only the snap's jobs read it.
+            - name: Archive the Linux package for the snap
+              if: runner.os == 'Linux'
+              run: tar -cf out/linux-package.tar out/package/Konjugate-linux-* assets/icons/png
+            - uses: actions/upload-artifact@v4
+              if: runner.os == 'Linux'
+              with:
+                  name: linux-package-${{ runner.arch }}
+                  path: out/linux-package.tar
+                  retention-days: 1
+                  if-no-files-found: error
             - name: Keep the packed toolchains for the release
               # The app downloads these same archives again from the release's assets when the one it shipped is damaged (the repair
               # path): attached to the release with the installers.
@@ -402,8 +400,104 @@ jobs:
                   retention-days: 30
                   if-no-files-found: ignore
 
+    # The snap under strict confinement (docs/proposals/oneCompilerEveryPlatform.md, Part E, recommendation 26), checked where it runs:
+    # snapd and AppArmor enforcing on GitHub's Ubuntu 24.04 runners (Docker Desktop has none, so this is not checked on a developer's
+    # Mac). The Linux package the build job made is packed into the strict snap here, installed with snap install --dangerous, its plugs
+    # connected as a person (or, once granted, the Store) would, and checked from inside its confinement by tests/snap/insideStrictSnap.mjs
+    # run with the snap's own Electron as Node: a C++ program built by the snap's Zig and loaded in-process, a worker over shared memory,
+    # an FMU exported and run and the same FMU built from its sources, an Every platform FMU with its Linux binary run,
+    # Konjugate's Python with NumPy from PyPI, and the app itself through the snap's launcher, --cli and a window under Xvfb, with
+    # browser-support's allow-sandbox connected and again without it. The package carries the toolchains only when
+    # SHIP_KONJUGATE_TOOLCHAINS is 'true'; otherwise they are packed here into it, for this check only: the snap is kept a week as an
+    # artifact for inspection (snap-strict-*, never matching release-*), and nothing is published.
+    strictSnap:
+        needs: build
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - runner: ubuntu-24.04
+                      arch: X64
+                    - runner: ubuntu-24.04-arm
+                      arch: ARM64
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 90
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 24.19.0
+                  cache: npm
+            # For the check's own modules (it imports src/ and fflate from this checkout, read through the home interface).
+            - run: npm ci
+            - uses: actions/download-artifact@v4
+              with:
+                  name: linux-package-${{ matrix.arch }}
+                  path: out
+            # snapcraft looks in snap/, and the konjugate part reads a fixed, arch-agnostic path: both placed where it expects them.
+            - name: Stage the snap's inputs
+              run: |
+                  mkdir -p snap
+                  cp distribution/snap/snapcraft.yaml snap/snapcraft.yaml
+                  tar -xf out/linux-package.tar
+                  mv out/package/Konjugate-linux-* out/package/konjugateLinux
+            - name: Konjugate's toolchains in the package
+              run: |
+                  toolchains=out/package/konjugateLinux/resources/toolchains
+                  if ls "$toolchains"/*.tar.zst.json >/dev/null 2>&1; then
+                      echo "The package carries its toolchains."
+                  else
+                      echo "::notice::SHIP_KONJUGATE_TOOLCHAINS is not 'true': packing Zig and Python into the package for this check only."
+                      node scripts/packToolchains.mjs --all --out "$toolchains"
+                  fi
+            # The runner is Ubuntu 24.04, the snap's base (core24), so it builds in place with no LXD.
+            - name: Build the strict snap
+              run: |
+                  sudo snap install snapcraft --classic
+                  sudo snapcraft pack --destructive-mode
+                  ls -l konjugate_*.snap
+            - uses: actions/upload-artifact@v4
+              if: always()
+              with:
+                  name: snap-strict-Linux-${{ matrix.arch }}
+                  path: konjugate_*.snap
+                  retention-days: 7
+                  if-no-files-found: ignore
+            # AppArmor's state and snapd's version printed first, proving the confinement checked below is enforced. The manual plugs
+            # connected as a person would; browser-sandbox (allow-sandbox) may be refused for a snap the Store has not granted it,
+            # which is said, and the window is then checked without it only.
+            - name: Install it and connect its plugs
+              run: |
+                  snap version
+                  sudo aa-status | head -n 5
+                  sudo snap install --dangerous ./konjugate_*.snap
+                  for plug in joystick alsa removable-media password-manager-service; do sudo snap connect "konjugate:$plug"; done
+                  sudo snap connect konjugate:browser-sandbox || echo "::notice::browser-support with allow-sandbox could not be connected; the sandbox fallback is checked only."
+                  snap connections konjugate
+                  sudo apt-get update
+                  sudo apt-get install -y --no-install-recommends xvfb
+            - name: Inside its confinement
+              timeout-minutes: 60
+              run: |
+                  xvfb-run -a snap run --shell konjugate <<EOF
+                  set -e
+                  cd "$GITHUB_WORKSPACE"
+                  ELECTRON_RUN_AS_NODE=1 "\$SNAP/usr/lib/konjugate/Konjugate" tests/snap/insideStrictSnap.mjs
+                  EOF
+            - name: The window again, without allow-sandbox
+              run: |
+                  sudo snap disconnect konjugate:browser-sandbox || true
+                  xvfb-run -a snap run --shell konjugate <<EOF
+                  set -e
+                  cd "$GITHUB_WORKSPACE"
+                  KONJUGATE_STRICT_SNAP_ONLY=window ELECTRON_RUN_AS_NODE=1 "\$SNAP/usr/lib/konjugate/Konjugate" tests/snap/insideStrictSnap.mjs
+                  EOF
+            - name: AppArmor's refusals, if any
+              if: always()
+              run: sudo journalctl -k --no-pager | grep -E 'apparmor="DENIED".*snap\.konjugate' | tail -n 50 || echo "None."
+
     release:
-        needs: [build, releaseChecks]
+        needs: [build, releaseChecks, strictSnap]
         # Manual (workflow_dispatch) runs only build and upload artifacts for inspection -- only
         # an actual tag push publishes a GitHub Release.
         if: startsWith(github.ref, 'refs/tags/v')
@@ -649,10 +743,11 @@ jobs:
                   git commit -m "konjugate $TAG"
                   git push
 
-    # snapRelease is PAUSED until the Snap Store team gives the green light (classic confinement needs their approval before the snap can
-    # go to a stable channel), so the job is commented out rather than deleted. To restore it, uncomment the job below and the two steps
-    # in the `build` job that archive and upload the Linux package for it (search for "Snap Store job"), and set
-    # SNAPCRAFT_STORE_CREDENTIALS (see docs/packageManagerDistribution.md).
+    # snapRelease is PAUSED until the strict snap's Store request (distribution/snap/storeRequest.md) is posted and answered, so the job
+    # is commented out rather than deleted. The build job's archive of the Linux package it reads is live (the strictSnap job reads it
+    # too). To restore it, uncomment the job below, make it need strictSnap, and set SNAPCRAFT_STORE_CREDENTIALS (see
+    # docs/packageManagerDistribution.md); an unreviewed strict snap may publish to edge, and the packed toolchains must then ship
+    # (SHIP_KONJUGATE_TOOLCHAINS 'true'), since this job does not pack them.
     #
     # snapRelease:
     #     needs: release
@@ -699,14 +794,13 @@ jobs:
     #         - uses: canonical/action-build@3bdaa03e1ba6bf59a65f84a751d943d549a54e79 # v1.3.0
     #           if: env.SNAPCRAFT_STORE_CREDENTIALS != ''
     #           id: build
-    #         # Kept so a failed publish (or a classic-confinement rejection) can be inspected.
+    #         # Kept so a failed publish can be inspected.
     #         - uses: actions/upload-artifact@v4
     #           if: env.SNAPCRAFT_STORE_CREDENTIALS != ''
     #           with:
     #               name: snap-Linux-${{ matrix.arch }}
     #               path: ${{ steps.build.outputs.snap }}
-    #         # `edge` only: classic confinement needs Canonical's manual approval before the snap can
-    #         # go to a stable channel, and that is requested from the Snap Store dashboard, not here.
+    #         # `edge` only: stable follows the check in a real desktop (docs/packageManagerDistribution.md).
     #         - uses: canonical/action-publish@214b86e5ca036ead1668c79afb81e550e6c54d40 # v1.2.0
     #           if: env.SNAPCRAFT_STORE_CREDENTIALS != ''
     #           with:

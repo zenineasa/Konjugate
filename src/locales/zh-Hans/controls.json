@@ -83,6 +83,8 @@
     "steering.rate": "速率，每秒",
     "steering.repeats": "重复",
     "steering.sliderTookOver": "滑块已接管，直到控件再次移动",
+    "steering.snapAlsa": "在 snap 版中，请允许 Konjugate 读取 MIDI 控制器：Settings › Apps › Konjugate，或在终端中运行 snap connect konjugate:alsa。",
+    "steering.snapJoystick": "在 snap 版中，请允许 Konjugate 读取游戏手柄：Settings › Apps › Konjugate，或在终端中运行 snap connect konjugate:joystick。",
     "steering.waitingRebind": "移动一个控件或按下一个按键来改为驱动 {target}；按 Escape 停止。",
     "steering.waitingSteer": "移动一个控件或按下一个按键来操控 {target}；按 Escape 停止。",
     "steering.whenLetGo": "松开时",

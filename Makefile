@@ -294,6 +294,13 @@ else
 	@exit 1
 endif
 
+# Konjugate's own toolchains (docs/proposals/oneCompilerEveryPlatform.md, Part D): every pin in src/toolchainPins.mjs for this computer,
+# fetched, checked, trimmed and packed into out/packageResources/toolchains, which scripts/packageElectron.mjs then carries. Not part of
+# `distributable`: the release runs it when the repository variable SHIP_KONJUGATE_TOOLCHAINS is 'true'.
+.PHONY: toolchains
+toolchains:
+	node scripts/packToolchains.mjs --all
+
 distributableMacos: packageMacos $(iconDir)/app.icns $(dmgBackgroundPng)
 	@command -v create-dmg >/dev/null 2>&1 || { echo "create-dmg is required to create a DMG (brew install create-dmg)."; exit 1; }
 	@mkdir -p $(releaseDir)/dmg

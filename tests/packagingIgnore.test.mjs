@@ -1,6 +1,7 @@
 // Copyright © 2026 Zenin Easa Panthakkalakath
 
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import test from 'node:test';
 import { createPackageOptions, shouldIgnorePackagePath } from '../scripts/packageElectron.mjs';
 
@@ -89,6 +90,8 @@ test('Electron Packager options retain resources and macOS bundle ID', () => {
     assert.equal(options.appBundleId, 'com.konjugate');
     assert.deepEqual(options.extraResource, [
         'out/packageResources/engine',
+        // Konjugate's own toolchains, when this checkout packed them (scripts/packToolchains.mjs).
+        ...(existsSync('out/packageResources/toolchains') ? ['out/packageResources/toolchains'] : []),
         'ThirdPartyNotices.md',
         'thirdPartyLicenses',
         'docs/welcome.md',

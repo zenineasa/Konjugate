@@ -1,19 +1,19 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
-// Packs a pinned toolchain for one platform into the archive Konjugate ships (docs/proposals/oneCompilerEveryPlatform.md, Part D):
+// Packs a pinned toolchain (or, with --all, every pinned toolchain) for one platform into the archive Konjugate ships (docs/proposals/oneCompilerEveryPlatform.md, Part D):
 // downloads the upstream archive named in src/toolchainPins.mjs (or takes it from --from), checks its size and SHA-256 and, where
 // upstream signs it, its minisign signature; extracts it; keeps what the pin keeps; and writes <name>-<version>-<platform>.tar.zst
 // and its descriptor (.json) into --out, where Electron Packager picks them up (scripts/packageElectron.mjs) and the release uploads
 // them for the app's repair download.
 //
-//   node scripts/packToolchains.mjs [--toolchain zig] [--platform darwin] [--arch arm64] [--out out/packageResources/toolchains]
-//                                   [--cache <folder>] [--from <upstream archive>] [--no-darwin-headers]
+//   node scripts/packToolchains.mjs [--toolchain zig | --all] [--platform darwin] [--arch arm64] [--out out/packageResources/toolchains]
+//                                   [--cache <folder>] [--from <upstream archive>] [--no-darwin-headers] [--mac-sign-identity <id>]
 //
 // Upstream archives are cached in --cache (by default the system temporary folder) and checked again on every use.
 
 import { spawn } from 'node:child_process';
 import { createReadStream } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -85,15 +85,40 @@ export async function extractUpstream(archive, destination) {
     return top.length === 1 && (await stat(join(destination, top[0]))).isDirectory() ? join(destination, top[0]) : destination;
 }
 
+// Signs every Mach-O file of the kept tree with `identity` (docs/proposals/oneCompilerEveryPlatform.md, recommendation 22): a Developer
+// ID, with the hardened runtime and a timestamp, before packing, since notarisation does not look inside the archive; "-" signs ad hoc.
+// The manifest is made afterwards, from the signed files. Returns the paths signed.
+export async function signMachOFiles(root, entries, identity, { run: runCommand = run } = {}) {
+    const machO = new Set([0xfeedfacf, 0xcffaedfe, 0xcafebabe, 0xbebafeca]);
+    const signed = [];
+    for (const entry of entries.filter((item) => item.type === 'file' && item.size >= 4)) {
+        const path = join(root, ...entry.path.split('/'));
+        const handle = await open(path, 'r');
+        const head = Buffer.alloc(4);
+        await handle.read(head, 0, 4, 0);
+        await handle.close();
+        if (!machO.has(head.readUInt32BE(0))) continue;
+        await runCommand('codesign', ['--force', ...(identity === '-' ? [] : ['--options', 'runtime', '--timestamp']), '--sign', identity, path]);
+        signed.push(entry.path);
+    }
+    return signed;
+}
+
 // Packs `pin` for `platform` into `out`; returns the descriptor. `switches` turns optional parts off ({ darwinHeaders: false }).
-export async function packPinnedToolchain(pin, platform, { out, cache, from = null, switches = {}, fetchImpl, log = console.log } = {}) {
+// `macSignIdentity` signs its Mach-O files first (macOS only).
+export async function packPinnedToolchain(pin, platform, { out, cache, from = null, switches = {}, fetchImpl, log = console.log, macSignIdentity = null } = {}) {
     const upstream = await fetchUpstream(pin, platform, { cache, from, fetchImpl, log });
     const work = await mkdtemp(join(tmpdir(), `konjugatePack-${pin.name}-`));
     try {
         log(`Extracting ${basename(upstream)}`);
         const root = await extractUpstream(upstream, work);
         const parts = Object.fromEntries(Object.entries(pin.parts ?? {}).map(([part, { ship }]) => [part, switches[part] ?? ship !== false]));
-        const kept = selectEntries(await listTree(root), pin, parts);
+        let kept = selectEntries(await listTree(root), pin, parts);
+        if (macSignIdentity) {
+            if (process.platform !== 'darwin') throw new ToolchainError('signing', 'Only macOS can sign Mach-O files (--mac-sign-identity).');
+            log(`Signed ${(await signMachOFiles(root, kept, macSignIdentity)).join(', ') || 'nothing'} with ${macSignIdentity}`);
+            kept = selectEntries(await listTree(root), pin, parts);
+        }
         const archivePath = join(out, packedFileName(pin, platform));
         log(`Packing ${kept.filter((entry) => entry.type === 'file').length} files into ${archivePath}`);
         const descriptor = await packToolchain(root, kept, archivePath, {
@@ -108,10 +133,11 @@ export async function packPinnedToolchain(pin, platform, { out, cache, from = nu
 
 if (import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
     const args = process.argv.slice(2);
-    const name = option(args, '--toolchain', 'zig');
-    const pin = toolchainPins[name];
-    if (!pin) {
-        console.error(`Unknown toolchain "${name}" (known: ${Object.keys(toolchainPins).join(', ')}).`);
+    // --all: every pin in src/toolchainPins.mjs that has an archive for this platform (what a release packs); else --toolchain <name>.
+    const names = args.includes('--all') ? Object.keys(toolchainPins) : [option(args, '--toolchain', 'zig')];
+    const unknown = names.filter((name) => !toolchainPins[name]);
+    if (unknown.length) {
+        console.error(`Unknown toolchain "${unknown[0]}" (known: ${Object.keys(toolchainPins).join(', ')}).`);
         process.exit(2);
     }
     const platform = platformKey(option(args, '--platform', process.platform), option(args, '--arch', process.arch));
@@ -120,7 +146,13 @@ if (import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
     const switches = args.includes('--no-darwin-headers') ? { darwinHeaders: false } : {};
     try {
         await mkdir(cache, { recursive: true });
-        await packPinnedToolchain(pin, platform, { out, cache, from: option(args, '--from'), switches });
+        for (const name of names) {
+            if (args.includes('--all') && !toolchainPins[name].sources[platform]) {
+                console.log(`${name}: nothing pinned for ${platform}; not packed.`);
+                continue;
+            }
+            await packPinnedToolchain(toolchainPins[name], platform, { out, cache, from: option(args, '--from'), switches, macSignIdentity: option(args, '--mac-sign-identity') });
+        }
     } catch (error) {
         console.error(error.message);
         process.exit(1);

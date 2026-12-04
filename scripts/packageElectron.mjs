@@ -3,7 +3,7 @@
 import { packager } from '@electron/packager';
 import { bundlePackagedApp } from './bundlePackagedApp.mjs';
 import { fetchWithRetries } from './downloadRetry.mjs';
-import { createWriteStream } from 'node:fs';
+import { createWriteStream, existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { Readable } from 'node:stream';
@@ -156,6 +156,9 @@ export function createPackageOptions({ platform, arch, appVersion, icon, name, a
         } : undefined,
         extraResource: [
             'out/packageResources/engine',
+            // Konjugate's own toolchains, packed by scripts/packToolchains.mjs (docs/proposals/oneCompilerEveryPlatform.md, Part D), when
+            // this build packed them: the release does, a local build may not.
+            ...(existsSync('out/packageResources/toolchains') ? ['out/packageResources/toolchains'] : []),
             'ThirdPartyNotices.md',
             'thirdPartyLicenses',
             'docs/welcome.md',

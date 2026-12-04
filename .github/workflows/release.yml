@@ -165,6 +165,15 @@ jobs:
                   cmake --version
                   cmake --version | head -n1 | grep -q "version 4.3.4"
             - run: npm ci
+            - name: Pack Konjugate's toolchains
+              # docs/proposals/oneCompilerEveryPlatform.md, Part D: every pin in src/toolchainPins.mjs (Zig, Python) for this runner's
+              # platform, downloaded, checked (SHA-256, and minisign where upstream signs, all pinned there), trimmed and packed into out/packageResources/toolchains,
+              # which Electron Packager carries (scripts/packageElectron.mjs). Off until the repository variable SHIP_KONJUGATE_TOOLCHAINS
+              # is 'true': nothing ships before the macOS headers' legal review (recommendation 21), whose one switch is shipDarwinHeaders
+              # in src/toolchainPins.mjs.
+              if: vars.SHIP_KONJUGATE_TOOLCHAINS == 'true'
+              shell: bash
+              run: make toolchains
             - name: Build distributable
               # Unsigned for now -- macSignIdentity/appleNotaryProfile are left unset, which the
               # Makefile treats as an intentional opt-out rather than an error.
@@ -244,6 +253,12 @@ jobs:
             #       path: out/linux-package.tar
             #       retention-days: 1
             #       if-no-files-found: error
+            - name: Keep the packed toolchains for the release
+              # The app downloads these same archives again from the release's assets when the one it shipped is damaged (the repair
+              # path): attached to the release with the installers.
+              if: vars.SHIP_KONJUGATE_TOOLCHAINS == 'true'
+              shell: bash
+              run: cp out/packageResources/toolchains/*.tar.zst out/release/
             - uses: actions/upload-artifact@v4
               with:
                   # runner.arch disambiguates the two macOS runners (macos-latest and

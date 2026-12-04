@@ -214,3 +214,14 @@ test("the pins name a packed file per platform and a part for the macOS headers"
     assert.deepEqual(Object.keys(zigPin.sources).sort(), ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64', 'win32-arm64', 'win32-x64']);
     assert.deepEqual(zigPin.parts.darwinHeaders.paths, ['lib/libc/include/any-darwin-any', 'lib/libc/darwin']);
 });
+
+test('macOS: the pack step signs the Mach-O files of a toolchain, and only those', { skip: process.platform !== 'darwin' && 'codesign is macOS\'s' }, async () => {
+    const { signMachOFiles } = await import('../scripts/packToolchains.mjs');
+    const { execFileSync } = await import('node:child_process');
+    const root = await fresh('signing');
+    await writeFile(join(root, 'main.c'), 'int main(void) { return 0; }\n');
+    execFileSync('xcrun', ['clang', '-o', join(root, 'tool'), join(root, 'main.c')]);
+    const entries = await listTree(root);
+    assert.deepEqual(await signMachOFiles(root, entries, '-'), ['tool']);
+    assert.match(execFileSync('codesign', ['-dv', join(root, 'tool')], { stdio: ['ignore', 'pipe', 'pipe'] }).toString() + execFileSync('sh', ['-c', `codesign -dv "${join(root, 'tool')}" 2>&1`]).toString(), /Signature=adhoc/);
+});

@@ -58,3 +58,27 @@ test('mergeFmuPackages rejects a non-FMU file', () => {
     const valid = fmuBytes({ binaries: { 'binaries/darwin64/model.dylib': 'a' } });
     assert.throws(() => mergeFmuPackages([{ name: 'a.fmu', data: valid }, { name: 'oops.txt', data: notAnFmu }]), /doesn't look like an FMU/);
 });
+
+test('Every platform: six targets, each binary under its folder with its own extension, and macOS left out when Zig lacks the macOS headers', async () => {
+    const { everyPlatformPlan, everyPlatformTargets, libraryExtension: extension, platformDirectory: folder } = await import('../src/fmiExport.mjs');
+    assert.deepEqual(everyPlatformTargets.map(({ platform, arch }) => `${platform}-${arch}`), ['win32-x64', 'win32-arm64', 'linux-x64', 'linux-arm64', 'darwin-x64', 'darwin-arm64']);
+    assert.deepEqual(everyPlatformTargets.map(({ platform, arch }) => `${folder('2.0', { platform, arch })}/M${extension(platform)}`),
+        ['win64/M.dll', 'aarch64-windows/M.dll', 'linux64/M.so', 'aarch64-linux/M.so', 'darwin64/M.dylib', 'darwin64/M.dylib']);
+    assert.deepEqual(everyPlatformTargets.map(({ platform, arch }) => folder('3.0', { platform, arch })),
+        ['x86_64-windows', 'aarch64-windows', 'x86_64-linux', 'aarch64-linux', 'x86_64-darwin', 'aarch64-darwin']);
+    assert.equal(everyPlatformPlan().targets.length, 6);
+    const onLinux = everyPlatformPlan({ darwinHeaders: false, platform: 'linux', arch: 'x64' });
+    assert.deepEqual(onLinux.leftOut.map(({ platform, arch, reason }) => `${platform}-${arch} ${reason}`), ['darwin-x64 noMacHeaders', 'darwin-arm64 noMacHeaders']);
+    const onMac = everyPlatformPlan({ darwinHeaders: false, nativeCompiler: true, platform: 'darwin', arch: 'arm64' });
+    assert.deepEqual(onMac.leftOut.map(({ arch }) => arch), ['x64'], 'A Mac\'s own compiler still builds its own processor\'s binary.');
+});
+
+test('the licence notices of a Zig-built binary read the same for every platform, so a merge never meets two READMEs', async () => {
+    const { zigLicenceEntries } = await import('../src/fmiExport.mjs');
+    const { join } = await import('node:path');
+    const licences = join(import.meta.dirname, '..', 'thirdPartyLicenses');
+    const windows = await zigLicenceEntries(licences, 'win32');
+    const linux = await zigLicenceEntries(licences, 'linux');
+    assert.deepEqual(windows['documentation/licenses/README.txt'], linux['documentation/licenses/README.txt']);
+    assert.ok(windows['documentation/licenses/mingwW64.txt'] && !linux['documentation/licenses/mingwW64.txt']);
+});

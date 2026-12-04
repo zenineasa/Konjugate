@@ -11,6 +11,7 @@
     "fmiBinary.runs": "Verwendet {path}.",
     "fmiBinary.runsOtherName": "Verwendet {path} (der Name, den FMI {version} den Binärdateien dieses Computers gibt).",
     "fmiExport.differentModel": "„{name}“ ist kein Export desselben Modells wie „{first}“ – die GUIDs in ihren modelDescription.xml (oder ihre FMI-Versionen) unterscheiden sich. Exportieren Sie vor dem Zusammenführen jede Plattform erneut aus genau demselben Projekt.",
+    "fmiExport.everyPlatformNeedsZig": "Um eine FMU für jede Plattform zu erstellen, wird Konjugates eigener Compiler benötigt, den diese Installation nicht enthält.",
     "fmiExport.interfaceProblems": "Die Anschlüsse dieses Modells können nicht als Schnittstelle einer FMU exportiert werden: {problems}",
     "fmiExport.noDescription": "„{name}“ hat keine modelDescription.xml – es sieht nicht nach einer FMU aus.",
     "fmiExport.noEngine": "Das Programm der Konjugate-Engine wurde nicht gefunden – der FMU-Export braucht es, um das erzeugte Modell zu kompilieren.",

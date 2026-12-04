@@ -32,7 +32,10 @@ std::string resolveCompiler(const std::string& overrideCompiler);
 void buildNativeArtifact(const std::filesystem::path& sourcePath, const std::filesystem::path& gluePath,
     const std::filesystem::path& includeDirectory, const std::filesystem::path& artifactPath,
     bool sharedLibrary, const std::string& compilerOverride, const std::string& failureContext,
-    bool needsDynamicLoaderLibrary = false, bool selfContained = false);
+    bool needsDynamicLoaderLibrary = false, bool selfContained = false,
+    // Another platform's target for Konjugate's own compiler (an Every platform FMU export: "x86_64-windows-gnu", "aarch64-linux-gnu.2.28",
+    // "x86_64-macos.11.0", ...); empty builds for this computer. Any other compiler refuses one.
+    const std::string& zigTarget = {});
 
 // Konjugate's own compiler, Zig (docs/proposals/oneCompilerEveryPlatform.md, Part A), recognised by its executable's name, "zig"
 // or "zig.exe": every build with it says `c++` or `cc` and `-target zigHostTarget()`, and needs no SDK of the computer's.

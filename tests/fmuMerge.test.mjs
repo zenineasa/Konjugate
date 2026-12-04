@@ -86,3 +86,19 @@ test('an FMI 2.0 export on ARM Linux or Windows files its binary under its platf
     assert.equal(platformDirectory('2.0', { platform: 'darwin', arch: 'arm64' }), 'darwin64');
     assert.equal(platformDirectory('2.0', { platform: 'darwin', arch: 'x64' }), 'darwin64');
 });
+
+test('the merge keeps documentation and licences: the first copy of a path, and a file only another export has (a Windows binary\'s notices)', () => {
+    const withDocumentation = (binaries, documentation) => zipSync({
+        ...unzipSync(fmu(binaries)),
+        ...Object.fromEntries(Object.entries(documentation).map(([path, text]) => [`documentation/${path}`, encoder.encode(text)]))
+    });
+    const merged = merge(
+        withDocumentation({ 'linux64/M.so': x86Linux }, { 'licenses/README.txt': 'the notices', 'licenses/zig.txt': 'MIT', 'index.html': 'first' }),
+        withDocumentation({ 'aarch64-linux/M.so': armLinux }, { 'licenses/README.txt': 'the notices', 'licenses/zig.txt': 'MIT', 'licenses/mingwW64.txt': 'ZPL', 'index.html': 'second' })
+    );
+    const text = (path) => new TextDecoder().decode(merged[path]);
+    assert.deepEqual(Object.keys(merged).filter((path) => path.startsWith('documentation/')).sort(),
+        ['documentation/index.html', 'documentation/licenses/README.txt', 'documentation/licenses/mingwW64.txt', 'documentation/licenses/zig.txt']);
+    assert.equal(text('documentation/index.html'), 'first', 'The first copy of a path wins.');
+    assert.equal(text('documentation/licenses/mingwW64.txt'), 'ZPL', 'A licence only one export carries is kept.');
+});

@@ -14,6 +14,7 @@
     "fmiExport.interfaceProblems": "This model's ports cannot be exported as an FMU's interface: {problems}",
     "fmiExport.noDescription": "''{name}'' has no modelDescription.xml -- it doesn't look like an FMU.",
     "fmiExport.noEngine": "The Konjugate engine binary could not be found -- FMU export needs it to compile the generated model.",
+    "fmiExport.everyPlatformNeedsZig": "Building an FMU for every platform needs Konjugate's own compiler, which this installation does not carry.",
     "fmiExport.noGuid": "''{name}'' has no modelDescription.xml guid -- it doesn't look like a Konjugate-exported FMU.",
     "fmiExport.notZip": "''{name}'' could not be read as a zip archive: {reason}",
     "fmiExport.olderNodeProgramUnder": "Node \"{node}\" is a program in the older format, which an FMU cannot step under {method}. Convert it to the current format to export an FMU, or choose Euler, node by node in the Run settings.",

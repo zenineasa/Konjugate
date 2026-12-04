@@ -11,6 +11,7 @@
     "fmiBinary.runs": "Exécute {path}.",
     "fmiBinary.runsOtherName": "Exécute {path} (le nom FMI {version} des binaires de cet ordinateur).",
     "fmiExport.differentModel": "« {name} » n’est pas un export du même modèle que « {first} » -- les guid (ou les versions FMI) de leurs modelDescription.xml diffèrent. Réexportez chaque plateforme à partir du même projet avant de les fusionner.",
+    "fmiExport.everyPlatformNeedsZig": "Compiler une FMU pour toutes les plateformes nécessite le compilateur de Konjugate, que cette installation ne contient pas.",
     "fmiExport.interfaceProblems": "Les ports de ce modèle ne peuvent pas être exportés comme interface d’une FMU : {problems}",
     "fmiExport.noDescription": "« {name} » n’a pas de modelDescription.xml -- cela ne ressemble pas à une FMU.",
     "fmiExport.noEngine": "Le binaire du moteur Konjugate est introuvable -- l’export FMU en a besoin pour compiler le modèle généré.",

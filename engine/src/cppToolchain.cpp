@@ -390,30 +390,33 @@ bool namesMsvc(const std::string& compiler) {
 // gives it stand-ins for the paths, so a build cache keyed by it changes exactly when the arguments do.
 std::vector<std::string> nativeArtifactArguments(const std::string& compiler, const std::string& sourcePath, const std::string& gluePath,
                                                  const std::filesystem::path& includeDirectory, const std::string& artifactPath,
-                                                 bool sharedLibrary, [[maybe_unused]] bool needsDynamicLoaderLibrary, [[maybe_unused]] bool selfContained) {
+                                                 bool sharedLibrary, [[maybe_unused]] bool needsDynamicLoaderLibrary, [[maybe_unused]] bool selfContained,
+                                                 const std::string& zigTarget = {}) {
     const bool isMsvc = namesMsvc(compiler);
     std::vector<std::string> arguments;
     if (isZigCompiler(compiler)) {
-        // Konjugate's own compiler (docs/proposals/oneCompilerEveryPlatform.md): told the language, this computer's target and the
-        // oldest system it supports (Zig ignores -mmacosx-version-min), with the engine's flags, and libraries showing only their
-        // entry points (each marked to be exported: KONJUGATE_IN_PROCESS_EXPORT, FMI2_Export). Its own libc++ is linked into what it
-        // builds, so nothing else is needed at run time; no Xcode SDK is involved.
-        arguments = {"c++", "-target", zigHostTarget(), "-std=c++20", "-O1", "-ffp-contract=on", "-fvisibility=hidden"};
+        // Konjugate's own compiler (docs/proposals/oneCompilerEveryPlatform.md): told the language, the target (this computer's, or the
+        // one an Every platform export builds for) and the oldest system it supports (Zig ignores -mmacosx-version-min), with the engine's
+        // flags, and libraries showing only their entry points (each marked to be exported: KONJUGATE_IN_PROCESS_EXPORT, FMI2_Export). Its
+        // own libc++ is linked into what it builds, so nothing else is needed at run time; no Xcode SDK is involved. The flags follow the
+        // target's system, not this computer's.
+        const std::string target = zigTarget.empty() ? zigHostTarget() : zigTarget;
+        const bool windowsTarget = target.find("windows") != std::string::npos;
+        const bool linuxTarget = target.find("linux") != std::string::npos;
+        arguments = {"c++", "-target", target, "-std=c++20", "-O1", "-ffp-contract=on", "-fvisibility=hidden"};
         if (!includeDirectory.empty()) arguments.push_back("-I" + includeDirectory.string());
         if (sharedLibrary) {
             arguments.push_back("-shared");
-#ifndef _WIN32
-            arguments.push_back("-fPIC");
-#endif
+            if (!windowsTarget) arguments.push_back("-fPIC");
         }
-#ifndef _WIN32
-        if (!sharedLibrary) arguments.push_back("-pthread");
-#endif
+        if (!sharedLibrary && !windowsTarget) arguments.push_back("-pthread");
         arguments.insert(arguments.end(), {sourcePath, gluePath, "-o", artifactPath});
-#if !defined(_WIN32) && !defined(__APPLE__)
-        if (!sharedLibrary) arguments.push_back("-lrt");
-        if (needsDynamicLoaderLibrary) arguments.push_back("-ldl");
-#endif
+        if (linuxTarget) {
+            if (!sharedLibrary) arguments.push_back("-lrt");
+            if (needsDynamicLoaderLibrary) arguments.push_back("-ldl");
+            // FMI 3.0.2 §2.5.1.4: an ELF binary finds what sits beside it.
+            if (sharedLibrary) arguments.push_back("-Wl,-rpath,$ORIGIN");
+        }
         return arguments;
     }
     if (isMsvc) {
@@ -520,7 +523,7 @@ std::string nativeArtifactIdentity(const std::filesystem::path& includeDirectory
 void buildNativeArtifact(const std::filesystem::path& sourcePathArgument, const std::filesystem::path& gluePathArgument,
                           const std::filesystem::path& includeDirectoryArgument, const std::filesystem::path& artifactPathArgument,
                           bool sharedLibrary, const std::string& compilerOverride, const std::string& failureContext,
-                          bool needsDynamicLoaderLibrary, bool selfContained) {
+                          bool needsDynamicLoaderLibrary, bool selfContained, const std::string& zigTarget) {
     const std::string compiler = resolveCompiler(compilerOverride);
 
     // The compiler runs in the artifact's directory (see runCppCompiler), so every path handed to it
@@ -531,8 +534,11 @@ void buildNativeArtifact(const std::filesystem::path& sourcePathArgument, const 
     const auto includeDirectory = includeDirectoryArgument.empty() ? includeDirectoryArgument : std::filesystem::absolute(includeDirectoryArgument);
 
     const bool isMsvc = namesMsvc(compiler);
+    if (!zigTarget.empty() && !isZigCompiler(compiler)) {
+        throw std::runtime_error("Only Konjugate's own compiler (Zig) builds for another platform; \"" + compiler + "\" builds for this computer.");
+    }
     const auto arguments = nativeArtifactArguments(compiler, sourcePath.string(), gluePath.string(), includeDirectory, artifactPath.string(),
-        sharedLibrary, needsDynamicLoaderLibrary, selfContained);
+        sharedLibrary, needsDynamicLoaderLibrary, selfContained, zigTarget);
 
     const auto result = runCppCompiler(compiler, arguments, artifactPath.parent_path());
     if (isMsvc) {

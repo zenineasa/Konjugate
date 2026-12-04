@@ -29,6 +29,7 @@ await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'programExpo
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'inProcessProviderLoading.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'programBuildCache.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'zigToolchain.mjs'), executable]);
+await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'everyPlatformExport.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'algebraicSnapshotContract.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'ringSettling.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'updateChainAcrossNodes.mjs'), executable]);

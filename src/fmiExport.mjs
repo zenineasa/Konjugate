@@ -8,9 +8,9 @@
 // used for .kja/.kjp packages in src/packageArchive.mjs). See docs/codeExport.md.
 
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { zipSync, unzipSync } from 'fflate';
 import { binaryArchitectures, binaryDirectoryCandidates, fmiArchitecture } from './fmiBinary.mjs';
 import { generateFmiModel } from './fmiCodeGen.mjs';
@@ -69,10 +69,36 @@ export function platformDirectory(fmiVersion = '2.0', { platform = process.platf
     return platform === 'win32' ? `win${bitness}` : `linux${bitness}`;
 }
 
-export function libraryExtension() {
-    if (process.platform === 'win32') return '.dll';
-    if (process.platform === 'darwin') return '.dylib';
+export function libraryExtension(platform = process.platform) {
+    if (platform === 'win32') return '.dll';
+    if (platform === 'darwin') return '.dylib';
     return '.so';
+}
+
+// What an Every platform export builds for (docs/proposals/oneCompilerEveryPlatform.md, Part C2, recommendation 15): each platform with
+// the target Konjugate's own compiler, Zig, is given, its oldest supported system included (glibc 2.28, macOS 11). The two macOS builds
+// become one universal binary in the merge.
+export const everyPlatformTargets = Object.freeze([
+    { platform: 'win32', arch: 'x64', zig: 'x86_64-windows-gnu' },
+    { platform: 'win32', arch: 'arm64', zig: 'aarch64-windows-gnu' },
+    { platform: 'linux', arch: 'x64', zig: 'x86_64-linux-gnu.2.28' },
+    { platform: 'linux', arch: 'arm64', zig: 'aarch64-linux-gnu.2.28' },
+    { platform: 'darwin', arch: 'x64', zig: 'x86_64-macos.11.0' },
+    { platform: 'darwin', arch: 'arm64', zig: 'aarch64-macos.11.0' }
+]);
+
+// The targets an Every platform export builds, and those it leaves out and why: without the macOS headers (shipDarwinHeaders, the packed
+// Zig's descriptor), Zig cannot build for macOS, so the macOS binary is left out, unless this computer is a Mac whose own compiler builds
+// its own processor's binary. `darwinHeaders`: whether the packed Zig carries them; `nativeCompiler`: this computer's compiler is chosen.
+export function everyPlatformPlan({ darwinHeaders = true, nativeCompiler = false, platform = process.platform, arch = process.arch } = {}) {
+    const targets = [];
+    const leftOut = [];
+    for (const target of everyPlatformTargets) {
+        const here = target.platform === platform && target.arch === arch;
+        if (target.platform === 'darwin' && !darwinHeaders && !(here && nativeCompiler)) leftOut.push({ ...target, reason: 'noMacHeaders' });
+        else targets.push(target);
+    }
+    return { targets, leftOut };
 }
 
 // Deterministic, not random: two exports of the identical document (generated C++ is
@@ -245,7 +271,8 @@ export function describeFmu(document, modelName, { fmiVersion = '2.0', stopTime 
 // folder FMI 3.0 gives licences (documentation/licenses/; a plain folder in FMI 2.0): Zig's compiler_rt (MIT, with parts from musl, MIT)
 // is in every binary it builds, and a Windows binary also has mingw-w64's runtime, gdtoa's number formatting and winpthreads. libc++,
 // libc++abi and libunwind need none (the LLVM Exceptions); glibc and macOS's libSystem are the host's own. `licencesDirectory` is
-// Konjugate's thirdPartyLicenses/. Returns { path: bytes } for the archive.
+// Konjugate's thirdPartyLicenses/. The README is the same for every platform, so an Every platform FMU's merged licences never differ.
+// Returns { path: bytes } for the archive.
 export async function zigLicenceEntries(licencesDirectory, platform = process.platform) {
     const files = ['zig.txt', 'musl.txt', ...(platform === 'win32' ? ['mingwW64.txt'] : [])];
     const entries = {};
@@ -256,7 +283,7 @@ export async function zigLicenceEntries(licencesDirectory, platform = process.pl
         '',
         '- zig.txt: Zig\'s compiler_rt (MIT).',
         '- musl.txt: the parts of compiler_rt taken from musl (MIT).',
-        ...(platform === 'win32' ? ['- mingwW64.txt: mingw-w64\'s C runtime, with the notices of gdtoa and winpthreads.'] : []),
+        '- mingwW64.txt (with a Windows binary only): mingw-w64\'s C runtime, with the notices of gdtoa and winpthreads.',
         '',
         'libc++, libc++abi and libunwind are in them too, under the Apache License 2.0 with LLVM Exceptions, which asks no notice of a',
         'program built with them.',
@@ -347,7 +374,11 @@ export function fmuSourceEntries({ modelIdentifier, fmiVersion, source, glueSour
 
 // `compiler`: the C++ compiler to build with (Settings' or Konjugate's own, src/konjugateCompiler.mjs); none leaves it to the engine.
 // `includeSources`: the FMU carries its C++ sources too (fmuSourceEntries), off unless asked for.
-export async function generateFmuPackage(document, { modelName, engineOptions, fmiVersion = '2.0', stopTime = null, fmuInterface = null, compiler = null, includeSources = false }) {
+// `targets` (an Every platform export, everyPlatformPlan): build one binary per target and merge them into one FMU; `zig` is Konjugate's own
+// compiler, which builds every target but this computer's when `compiler` (this computer's, chosen in Settings) is not Zig itself.
+// `onProgress({ step, count, target })` before each build: a platform's first build with Zig also builds its runtime, a minute or two.
+export async function generateFmuPackage(document, { modelName, engineOptions, fmiVersion = '2.0', stopTime = null, fmuInterface = null, compiler = null, includeSources = false,
+    targets = null, zig = null, onProgress = () => {} }) {
     const executable = await resolveEnginePath(engineOptions);
     if (!executable) throw new LocalizedError('fmiExport.noEngine');
 
@@ -357,31 +388,42 @@ export async function generateFmuPackage(document, { modelName, engineOptions, f
         const sourcePath = join(directory, 'model.cpp');
         await writeFile(sourcePath, source, 'utf8');
         const gluePath = join(cppProviderSdkPath(engineOptions), 'src', fmiVersion === '3.0' ? 'fmi3Glue.cpp' : 'fmiGlue.cpp');
-        const artifactPath = join(directory, `${modelIdentifier}${libraryExtension()}`);
-        const execution = await runEngine(executable, [
-            'buildSharedLibrary', sourcePath, gluePath,
-            '--output', artifactPath,
-            '--sdk-path', cppProviderSdkPath(engineOptions),
-            ...(compiler ? ['--compiler', compiler] : [])
-        ]);
-        if (execution.code !== 0) throw execution.diagnostics ? new Error(execution.diagnostics) : new LocalizedError('engine.process.exitedBuildingFmu', { code: String(execution.code) });
-
-        const libraryBytes = new Uint8Array(await readFile(artifactPath));
-        const licences = isZig(compiler)
-            ? await zigLicenceEntries(join(engineOptions.packaged ? engineOptions.resourcesPath : engineOptions.applicationPath, 'thirdPartyLicenses'))
-            : {};
+        const licencesDirectory = join(engineOptions.packaged ? engineOptions.resourcesPath : engineOptions.applicationPath, 'thirdPartyLicenses');
         const sources = includeSources ? fmuSourceEntries({
             modelIdentifier, fmiVersion, source, ownership: document.ownership,
             glueSource: await readFile(gluePath, 'utf8'),
             simulationModelHeader: await readFile(join(cppProviderSdkPath(engineOptions), 'include', 'konjugate', 'simulationModel.hpp'), 'utf8')
         }) : {};
-        const archive = zipSync({
-            'modelDescription.xml': new TextEncoder().encode(xml),
-            [`binaries/${platformDirectory(fmiVersion)}/${modelIdentifier}${libraryExtension()}`]: libraryBytes,
-            ...licences,
-            ...sources
-        }, { level: 6 });
-        return Buffer.from(archive);
+        // One platform's FMU: its binary, built by `builder` (for `zigTarget` when given), with Zig's notices when Zig built it.
+        const buildFor = async ({ platform, arch, builder, zigTarget }) => {
+            const artifactPath = join(directory, `${platform}-${arch}`, `${modelIdentifier}${libraryExtension(platform)}`);
+            await mkdir(dirname(artifactPath), { recursive: true });
+            const execution = await runEngine(executable, [
+                'buildSharedLibrary', sourcePath, gluePath,
+                '--output', artifactPath,
+                '--sdk-path', cppProviderSdkPath(engineOptions),
+                ...(builder ? ['--compiler', builder] : []),
+                ...(zigTarget ? ['--target', zigTarget] : [])
+            ]);
+            if (execution.code !== 0) throw execution.diagnostics ? new Error(execution.diagnostics) : new LocalizedError('engine.process.exitedBuildingFmu', { code: String(execution.code) });
+            return zipSync({
+                'modelDescription.xml': new TextEncoder().encode(xml),
+                [`binaries/${platformDirectory(fmiVersion, { platform, arch })}/${modelIdentifier}${libraryExtension(platform)}`]: new Uint8Array(await readFile(artifactPath)),
+                ...(isZig(builder) ? await zigLicenceEntries(licencesDirectory, platform) : {}),
+                ...sources
+            }, { level: 6 });
+        };
+        if (!targets) return Buffer.from(await buildFor({ platform: process.platform, arch: process.arch, builder: compiler }));
+        if (!zig) throw new LocalizedError('fmiExport.everyPlatformNeedsZig');
+        const packages = [];
+        for (const [index, target] of targets.entries()) {
+            onProgress({ step: index + 1, count: targets.length, target });
+            const here = target.platform === process.platform && target.arch === process.arch;
+            // This computer's own build by its own compiler when that is the one chosen; every other platform by Zig, told its target.
+            const builder = here && compiler && !isZig(compiler) ? compiler : zig;
+            packages.push({ name: `${target.platform}-${target.arch}`, data: await buildFor({ ...target, builder, zigTarget: here ? null : target.zig }) });
+        }
+        return packages.length === 1 ? Buffer.from(packages[0].data) : mergeFmuPackages(packages);
     } finally {
         await rm(directory, { recursive: true, force: true });
     }
@@ -398,10 +440,9 @@ function guidOf(name, xmlBytes) {
     return match[1];
 }
 
-// Konjugate never cross-compiles: each machine's export only ever contains one platform's
-// binaries/<dir>/ (see generateFmuPackage above). A "multi-platform FMU" is built by exporting the
-// identical model separately on each target platform, then combining those single-platform .fmu
-// files here -- pure zip surgery, no compiler involved. Files is [{name, data}], data a
+// Joins one model's single-platform .fmu files into one: an Every platform export's builds (generateFmuPackage with `targets`, each
+// platform built by Konjugate's own compiler), or exports of the identical model made on several computers ("Merge platform FMUs…") --
+// pure zip surgery, no compiler involved. Files is [{name, data}], data a
 // Buffer/Uint8Array of one .fmu's bytes; name is only used for error messages. Returns a Buffer.
 export function mergeFmuPackages(files) {
     if (files.length < 2) throw new LocalizedError('fmiExport.tooFew');
@@ -436,6 +477,13 @@ export function mergeFmuPackages(files) {
             if (path.startsWith('sources/') && !path.endsWith('/')) {
                 if (merged[path] && !areBytesEqual(merged[path], bytes)) throw differing(path);
                 merged[path] = bytes;
+                continue;
+            }
+            // Its documentation, licences included (documentation/licenses/): kept as a union, the first copy of a path winning and a file
+            // the first lacks (mingw-w64's notices, from a Windows binary's export) taken from the one that has it. Konjugate's exports of
+            // one model write the same file wherever both have it (zigLicenceEntries' README is the same for every platform).
+            if (path.startsWith('documentation/') && !path.endsWith('/')) {
+                merged[path] ??= bytes;
                 continue;
             }
             if (!path.startsWith('binaries/')) continue;

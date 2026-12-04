@@ -2660,6 +2660,7 @@
     "fmiBinary.runs": "e3d12cf210898bce27df0a816ec99e48",
     "fmiBinary.runsOtherName": "0f954397413e16d61d9934b50a460ba7",
     "fmiExport.differentModel": "280099c63dee12c6a6647f7014d2b4ef",
+    "fmiExport.everyPlatformNeedsZig": "38de1e9dfe63031d1511207c79c673a0",
     "fmiExport.interfaceProblems": "e4644717aba2979980362430b5479a16",
     "fmiExport.noDescription": "e7b63b6ccb29ae1beb1e14f6134d0fa4",
     "fmiExport.noEngine": "36f709f00caafb4881e4cbdb70a17e9e",

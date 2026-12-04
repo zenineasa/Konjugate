@@ -11,6 +11,7 @@
     "fmiBinary.runs": "{path} を実行します。",
     "fmiBinary.runsOtherName": "{path} を実行します（このコンピューター用バイナリの FMI {version} での名前）。",
     "fmiExport.differentModel": "「{name}」は「{first}」と同じモデルのエクスポートではありません。modelDescription.xml の guid（または FMI バージョン）が異なります。結合する前に、同一のプロジェクトからすべてのプラットフォームをエクスポートし直してください。",
+    "fmiExport.everyPlatformNeedsZig": "すべてのプラットフォーム向けに FMU をビルドするには Konjugate 自身のコンパイラーが必要ですが、このインストールには含まれていません。",
     "fmiExport.interfaceProblems": "このモデルのポートは FMU のインターフェースとしてエクスポートできません：{problems}",
     "fmiExport.noDescription": "「{name}」には modelDescription.xml がありません。FMU ではないようです。",
     "fmiExport.noEngine": "Konjugate エンジンのバイナリが見つかりません。FMU のエクスポートでは生成したモデルのコンパイルに必要です。",

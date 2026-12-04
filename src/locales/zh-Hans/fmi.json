@@ -11,6 +11,7 @@
     "fmiBinary.runs": "运行 {path}。",
     "fmiBinary.runsOtherName": "运行 {path}（FMI {version} 中本机二进制文件的名称）。",
     "fmiExport.differentModel": "“{name}”与“{first}”不是同一个模型的导出——它们的 modelDescription.xml guid（或 FMI 版本）不同。合并前请从完全相同的项目重新导出每个平台。",
+    "fmiExport.everyPlatformNeedsZig": "为所有平台构建 FMU 需要 Konjugate 自带的编译器，而此安装中不含该编译器。",
     "fmiExport.interfaceProblems": "此模型的端口无法导出为 FMU 的接口：{problems}",
     "fmiExport.noDescription": "“{name}”没有 modelDescription.xml——它看起来不像 FMU。",
     "fmiExport.noEngine": "找不到 Konjugate 引擎的二进制文件——FMU 导出需要它来编译生成的模型。",

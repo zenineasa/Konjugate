@@ -293,10 +293,12 @@ int main(int argc, char** argv) {
         }
         const auto sdkPathOption = optionPath(argc, argv, "--sdk-path").string();
         const auto compilerOption = optionPath(argc, argv, "--compiler").string();
+        // --target: another platform, for Konjugate's own compiler (an Every platform FMU export, docs/proposals/oneCompilerEveryPlatform.md).
+        const auto targetOption = optionPath(argc, argv, "--target").string();
         konjugate::cppToolchain::buildNativeArtifact(sourcePath, gluePath,
             sdkPathOption.empty() ? std::filesystem::path() : std::filesystem::path(sdkPathOption) / "include",
             outputOption, /*sharedLibrary=*/true, compilerOption, "the shared library", /*needsDynamicLoaderLibrary=*/false,
-            /*selfContained=*/true);
+            /*selfContained=*/true, targetOption);
         std::_Exit(0);
     }
     // A shared library built from an FMU's own C or C++ sources (docs/proposals/sourceFmuImport.md): `buildFmuSources <plan.json>

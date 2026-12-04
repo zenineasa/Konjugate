@@ -51,6 +51,10 @@ A file may have streams besides the run's samples (stream 0): samples with times
 
 A finished file ends with the place of its last index (64 bits) and `KJIX`. One without them is still growing, or was left by an engine that ended without warning: it is read up to its last whole frame, the last index on the way saying where those before it are. What is shown of a run while it goes is in a file of its own beside it (`.live`), a version 2 result without samples.
 
+## Numbers
+
+Every time and every value a result stores (the samples' times and states, the parts' values, the checkpoints' state vectors and version 3's summaries) is a 64-bit IEEE 754 binary floating-point number, a double, little-endian: protobuf's `double` in version 2, written as it is in version 3. The number type is part of the format's version, the fourth byte of the magic (`KJR\x02`, `KJR\x03`), which every reader checks first and refuses when it is not one it knows. A result stored at another precision would therefore arrive as a new version, not as a change to these.
+
 ## Components a result ran with
 
 A run records which version of every component its model used ([Subsystems](subsystems.md#components)): for each component definition its instances use, its name, the sha256 of its document as the run had it, how many instances use it, and, for a linked component, where it came from (`{ kind: "file", fileName, sha256 }` or `{ kind: "library", templateId, sha256 }`, the version of the file or library entry the definition was taken from). So a result can always be told apart from one made before a component was updated, and the branch it belongs to names them in its tooltip. The record is kept beside the result, not inside the result segment: a project saved with its results carries it as `resultComponents` in its JSON payload, an array of `{ branchUuid?, components }` (one entry without `branchUuid` for a single result, one per branch for a tree, matching `resultSections`), and opening the project gives each result its record back. A project saved without its results does not write it.

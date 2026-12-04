@@ -32,3 +32,7 @@ Start with Euler, node by node. Change the method when you see one of these sign
 * **Stiff, Rosenbrock**: Models with very fast and very slow parts together. Best for most stiff models.
 * **Stiff, Rosenbrock, fifth order**: The same at a tight tolerance, and chosen for you tighter than 1e-6: far fewer steps than Rosenbrock for the same accuracy, each a little dearer.
 * **Stiff, BDF**: Large stiff models, thousands of states, that switch rarely: it factorises less often than Rosenbrock, which pays where factorising is slow.
+
+## Precision
+
+Konjugate currently computes in 64-bit floating point (IEEE 754 double, about 16 significant digits), the same on the desktop, in the browser (the same engine, built to WebAssembly) and from the command line. An FMU's variables declared 32-bit (FMI 3.0 Float32) are converted to 64-bit at the FMU's boundary: read as doubles, and rounded to 32 bits when a value is set into one. A relative tolerance tighter than about 1e-14 asks for more digits than 64 bits hold, and the run cannot meet it: it takes more steps for no better answer, or stops because its step became too small to take.

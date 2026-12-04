@@ -430,8 +430,12 @@ jobs:
               with:
                   node-version: 24.19.0
                   cache: npm
-            # For the check's own modules (it imports src/ and fflate from this checkout, read through the home interface).
+            # For the check's own modules (it imports src/ and fflate from this checkout, read through the home interface), and the
+            # engine protocol's generated module they import (src/generated/, gitignored, which `make engine` writes elsewhere; this job
+            # builds no engine, the snap carries its own): the second dry run (47421897766) stopped inside the snap without it.
             - run: npm ci
+            - name: Generate the engine protocol's module
+              run: node scripts/generateReportProtocol.mjs
             - uses: actions/download-artifact@v4
               with:
                   name: linux-package-${{ matrix.arch }}

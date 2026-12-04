@@ -165,5 +165,7 @@
     "frame.untitled": "The name of a project not yet saved: its title, and the file name offered when it is first saved (with .kjt after it). A file name, so no characters a file name cannot have (/ \\ : * ? \" < > |).",
     "notices.pythonPackages.title": "A notice when a project opens: the project file lists Python packages its programs use, and Konjugate's own Python environment on this computer lacks them.",
     "notices.pythonPackages.which": "{packages} is a list of package names, each possibly with its version, such as “numpy 2.5.5, scipy”.",
-    "main.python.notInThisInstallation": "Konjugate's Python is the Python runtime shipped inside Konjugate's installer. Settings › Providers › Python is a path in the Settings window: keep the same words as settings.providers.pythonInterpreter's page."
+    "main.python.notInThisInstallation": "Konjugate's Python is the Python runtime shipped inside Konjugate's installer. Settings › Providers › Python is a path in the Settings window: keep the same words as settings.providers.pythonInterpreter's page.",
+    "notices.toolchain.phase.downloading": "{done} and {total} are whole megabytes.",
+    "notices.toolchain.failed.archiveDamaged": "\"Settings › Providers\" names a place in the app: keep the › between the two names, as elsewhere."
 }

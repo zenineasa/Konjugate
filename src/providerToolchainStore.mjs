@@ -10,8 +10,12 @@ export const providerToolchainStoreVersion = 1;
 // ProviderExecutionMode in the engine). The other three mirror the engine's enum exactly.
 export const providerExecutionModes = ['', 'pipeWorker', 'sharedMemoryWorker', 'inProcess'];
 
+// Which C++ compiler builds programs and FMUs (docs/proposals/oneCompilerEveryPlatform.md, Part A): '' automatic (this computer's when
+// it has one that runs, else Konjugate's own), 'computer', 'konjugate', or 'other' (the path in compilerPath).
+export const cppCompilerChoices = ['', 'computer', 'konjugate', 'other'];
+
 function defaultState() {
-    return { version: providerToolchainStoreVersion, cpp: { compilerPath: '' }, python: { interpreterPath: '', use: '' }, executionMode: '' };
+    return { version: providerToolchainStoreVersion, cpp: { compilerPath: '', choice: '' }, python: { interpreterPath: '', use: '' }, executionMode: '' };
 }
 
 function validState(candidate) {
@@ -29,9 +33,12 @@ function validState(candidate) {
 export const pythonUses = ['', 'konjugate', 'computer'];
 
 function normalizeState(candidate) {
+    // A toolchains.json from before the choice existed: a path set is "another compiler", none is automatic.
+    const choice = cppCompilerChoices.includes(candidate.cpp.choice) ? candidate.cpp.choice : (candidate.cpp.compilerPath ? 'other' : '');
     return {
         ...candidate,
         python: { ...candidate.python, use: pythonUses.includes(candidate.python.use) ? candidate.python.use : '' },
+        cpp: { compilerPath: choice === 'other' ? candidate.cpp.compilerPath : '', choice },
         executionMode: providerExecutionModes.includes(candidate.executionMode) ? candidate.executionMode : ''
     };
 }
@@ -84,10 +91,15 @@ export function createProviderToolchainStore({ directory, uuidFactory = randomUU
                 const use = (value ?? '').trim();
                 if (!pythonUses.includes(use)) throw new Error(`Unsupported Python choice: "${use}".`); // i18n-ignore: for the code calling it (misuse of an API), not for a person
                 state.python = { ...state.python, use };
+            } else if (kind === 'cppChoice') {
+                if (!cppCompilerChoices.includes(value)) throw new Error(`Unsupported C++ compiler choice: "${value}".`); // i18n-ignore: for the code calling it (misuse of an API), not for a person
+                // Another compiler keeps its path; any other choice has none.
+                state.cpp = { compilerPath: value === 'other' ? state.cpp.compilerPath : '', choice: value };
             } else {
                 const trimmed = (value ?? '').trim();
                 if (kind === 'python') state.python = { ...state.python, interpreterPath: trimmed };
-                else state.cpp = { compilerPath: trimmed };
+                // A path is another compiler; clearing it goes back to automatic.
+                else state.cpp = { compilerPath: trimmed, choice: trimmed ? 'other' : '' };
             }
             await persist();
             return structuredClone(state);

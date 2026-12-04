@@ -20,7 +20,7 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildProvidersConfiguration, preparePython, resolveEnginePath } from './engineAdapter.mjs';
+import { buildProvidersConfiguration, documentCompilesCpp, preparePython, resolveEnginePath, withCompilerReady } from './engineAdapter.mjs';
 import { encodeEngineCommand, FramedEngineEventDecoder } from './engineProtocol.mjs';
 import { englishText, messagePart } from './i18n.mjs';
 import { encodeProjectFile } from './projectFile.mjs';
@@ -65,6 +65,7 @@ export class EngineSession {
         const directory = await mkdtemp(join(tmpdir(), 'konjugateSession-'));
         const resolvedContent = await resolveInstalledFmus(await resolveInstalledPlugins(content, options), options);
         await preparePython(options, resolvedContent);
+        options = await withCompilerReady(options, documentCompilesCpp(JSON.parse(resolvedContent)));
         const inputPath = join(directory, 'input.kjt');
         const configurationPath = join(directory, 'session.json');
         await writeFile(inputPath, await encodeProjectFile(resolvedContent));

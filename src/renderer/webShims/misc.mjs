@@ -402,6 +402,9 @@ export const providerToolchains = {
         return { available: false };
     },
     set: async () => ({ available: false }),
+    // The web edition builds with its own clang (or not at all): there is no compiler to choose and nothing to unpack.
+    setCppChoice: async () => ({ available: false }),
+    onToolchainProgress: () => {},
     test: async (kind) => {
         if (kind === 'python') return { available: true };
         if (kind === 'cpp' && threads) return { available: true };

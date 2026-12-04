@@ -111,7 +111,8 @@ export function cDriverFor(cxxCompiler) {
     if (!cxxCompiler) return null;
     const name = fileName(cxxCompiler);
     const folder = cxxCompiler.slice(0, cxxCompiler.length - name.length);
-    if (/^cl(\.exe)?$/i.test(name)) return cxxCompiler;
+    // cl.exe compiles C with /TC; Konjugate's own compiler, Zig, with `zig cc` (the engine adds the subcommand).
+    if (/^cl(\.exe)?$/i.test(name) || /^zig(\.exe)?$/i.test(name)) return cxxCompiler;
     const mapped = name.replace(/clang\+\+/, 'clang').replace(/g\+\+/, 'gcc').replace(/^c\+\+/, 'cc').replace(/-c\+\+/, '-cc');
     return mapped === name ? null : `${folder}${mapped}`;
 }
@@ -141,6 +142,11 @@ export function runProgram(command, args, { env = process.env, timeoutMs = 15000
 // A compiler's identity as it says it (its --version banner's first line; MSVC's banner, which cl.exe prints with no arguments),
 // or null when it does not run.
 async function compilerBanner(compiler, run) {
+    if (/(^|[\\/])zig(\.exe)?$/i.test(compiler)) {
+        // Zig has no --version: `zig version` is its own; the clang inside it builds.
+        const result = await run(compiler, ['version']);
+        return result.code === 0 && result.stdout.trim() ? `Zig ${result.stdout.trim()}` : null;
+    }
     const msvc = /(^|[\\/])cl(\.exe)?$/i.test(compiler);
     const result = await run(compiler, msvc ? [] : ['--version']);
     const text = `${result.stdout}\n${result.stderr}`.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
@@ -174,7 +180,7 @@ export async function findCCompiler({
 } = {}) {
     const tryCompiler = async (compiler) => {
         const banner = await compilerBanner(compiler, run);
-        const found = banner ? { compiler, flavor: /(^|[\\/])cl(\.exe)?$/i.test(compiler) ? 'msvc' : /clang/i.test(`${compiler} ${banner}`) ? 'clang' : 'gcc', banner } : null;
+        const found = banner ? { compiler, flavor: /(^|[\\/])cl(\.exe)?$/i.test(compiler) ? 'msvc' : /clang|zig/i.test(`${compiler} ${banner}`) ? 'clang' : 'gcc', banner } : null;
         return found && (!flavors || flavors.includes(found.flavor)) ? found : null;
     };
     if (cxxOverride) {

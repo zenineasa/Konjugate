@@ -34,6 +34,13 @@ void buildNativeArtifact(const std::filesystem::path& sourcePath, const std::fil
     bool sharedLibrary, const std::string& compilerOverride, const std::string& failureContext,
     bool needsDynamicLoaderLibrary = false, bool selfContained = false);
 
+// Konjugate's own compiler, Zig (docs/proposals/oneCompilerEveryPlatform.md, Part A), recognised by its executable's name, "zig"
+// or "zig.exe": every build with it says `c++` or `cc` and `-target zigHostTarget()`, and needs no SDK of the computer's.
+bool isZigCompiler(const std::string& compiler);
+// This computer's target as Zig names it, with the oldest system Konjugate supports: aarch64-macos.11.0, x86_64-linux-gnu.2.28,
+// x86_64-windows-gnu (Zig ignores -mmacosx-version-min and would otherwise stamp this computer's own version).
+std::string zigHostTarget();
+
 // What the compiler says it is: its `--version` output, or cl.exe's banner. Asked once per process and compiler; a compiler that
 // cannot be run gives a text saying so, and the build that follows reports the failure in its own words.
 std::string compilerIdentity(const std::string& compiler);

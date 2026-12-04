@@ -307,8 +307,10 @@ distributableMacos: packageMacos $(iconDir)/app.icns $(dmgBackgroundPng)
 	rm -rf $(releaseDir)/dmg/$(appName).app $(releaseDir)/dmg/Applications
 	cp -R $(packageDir)/$(appName)-darwin-$(hostArch)/$(appName).app $(releaseDir)/dmg/
 ifneq ($(strip $(macSignIdentity)),)
-	for f in $(releaseDir)/dmg/$(appName).app/Contents/Resources/engine/konjugateEngine \
-	         $(releaseDir)/dmg/$(appName).app/Contents/Resources/engine/libmetis.dylib; do \
+	# The engine loads programs and FMUs built on the person's computer: packaging/macos/engine.entitlements lets it.
+	codesign --force --options runtime --timestamp --entitlements packaging/macos/engine.entitlements --sign "$(macSignIdentity)" \
+		$(releaseDir)/dmg/$(appName).app/Contents/Resources/engine/konjugateEngine
+	for f in $(releaseDir)/dmg/$(appName).app/Contents/Resources/engine/libmetis.dylib; do \
 		[ -f "$$f" ] && codesign --force --options runtime --timestamp --sign "$(macSignIdentity)" "$$f"; \
 	done; true
 	codesign \

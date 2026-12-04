@@ -17,6 +17,7 @@ import { generateFmiModel } from './fmiCodeGen.mjs';
 import { LocalizedError } from './i18n.mjs';
 import { fmiAttributes } from './ownership.mjs';
 import { cppProviderSdkPath, resolveEnginePath, runEngine } from './engineAdapter.mjs';
+import { isZig } from './konjugateCompiler.mjs';
 
 function escapeXml(text) {
     return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -232,7 +233,33 @@ export function describeFmu(document, modelName, { fmiVersion = '2.0', stopTime 
 // every other codeExport.mjs/fmiCodeGen.mjs entry point. engineOptions is the same
 // {applicationPath, resourcesPath, packaged} shape resolveEnginePath()/cppProviderSdkPath() take
 // elsewhere. fmiVersion is '2.0' (the default) or '3.0'. Returns a Buffer -- the finished .fmu file's bytes.
-export async function generateFmuPackage(document, { modelName, engineOptions, fmiVersion = '2.0', stopTime = null, fmuInterface = null }) {
+// The notices an FMU built by Konjugate's own compiler carries (docs/proposals/oneCompilerEveryPlatform.md, recommendation 20), in the
+// folder FMI 3.0 gives licences (documentation/licenses/; a plain folder in FMI 2.0): Zig's compiler_rt (MIT, with parts from musl, MIT)
+// is in every binary it builds, and a Windows binary also has mingw-w64's runtime, gdtoa's number formatting and winpthreads. libc++,
+// libc++abi and libunwind need none (the LLVM Exceptions); glibc and macOS's libSystem are the host's own. `licencesDirectory` is
+// Konjugate's thirdPartyLicenses/. Returns { path: bytes } for the archive.
+export async function zigLicenceEntries(licencesDirectory, platform = process.platform) {
+    const files = ['zig.txt', 'musl.txt', ...(platform === 'win32' ? ['mingwW64.txt'] : [])];
+    const entries = {};
+    for (const file of files) entries[`documentation/licenses/${file}`] = new Uint8Array(await readFile(join(licencesDirectory, file)));
+    const readme = [
+        'This FMU\'s binaries were built by Zig, the C and C++ compiler Konjugate carries. What of Zig\'s runtime they contain, and',
+        'what carries a licence notice, is listed here:',
+        '',
+        '- zig.txt: Zig\'s compiler_rt (MIT).',
+        '- musl.txt: the parts of compiler_rt taken from musl (MIT).',
+        ...(platform === 'win32' ? ['- mingwW64.txt: mingw-w64\'s C runtime, with the notices of gdtoa and winpthreads.'] : []),
+        '',
+        'libc++, libc++abi and libunwind are in them too, under the Apache License 2.0 with LLVM Exceptions, which asks no notice of a',
+        'program built with them.',
+        ''
+    ].join('\n'); // i18n-ignore: a file inside the FMU, for whoever opens it, in English as the licences are
+    entries['documentation/licenses/README.txt'] = new TextEncoder().encode(readme);
+    return entries;
+}
+
+// `compiler`: the C++ compiler to build with (Settings' or Konjugate's own, src/konjugateCompiler.mjs); none leaves it to the engine.
+export async function generateFmuPackage(document, { modelName, engineOptions, fmiVersion = '2.0', stopTime = null, fmuInterface = null, compiler = null }) {
     const executable = await resolveEnginePath(engineOptions);
     if (!executable) throw new LocalizedError('fmiExport.noEngine');
 
@@ -246,14 +273,19 @@ export async function generateFmuPackage(document, { modelName, engineOptions, f
         const execution = await runEngine(executable, [
             'buildSharedLibrary', sourcePath, gluePath,
             '--output', artifactPath,
-            '--sdk-path', cppProviderSdkPath(engineOptions)
+            '--sdk-path', cppProviderSdkPath(engineOptions),
+            ...(compiler ? ['--compiler', compiler] : [])
         ]);
         if (execution.code !== 0) throw execution.diagnostics ? new Error(execution.diagnostics) : new LocalizedError('engine.process.exitedBuildingFmu', { code: String(execution.code) });
 
         const libraryBytes = new Uint8Array(await readFile(artifactPath));
+        const licences = isZig(compiler)
+            ? await zigLicenceEntries(join(engineOptions.packaged ? engineOptions.resourcesPath : engineOptions.applicationPath, 'thirdPartyLicenses'))
+            : {};
         const archive = zipSync({
             'modelDescription.xml': new TextEncoder().encode(xml),
-            [`binaries/${platformDirectory(fmiVersion)}/${modelIdentifier}${libraryExtension()}`]: libraryBytes
+            [`binaries/${platformDirectory(fmiVersion)}/${modelIdentifier}${libraryExtension()}`]: libraryBytes,
+            ...licences
         }, { level: 6 });
         return Buffer.from(archive);
     } finally {

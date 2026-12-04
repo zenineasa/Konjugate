@@ -65,3 +65,15 @@ test('get() returns independent clones', () => withStore(async (store) => {
     const second = await store.get();
     assert.equal(second.executionMode, '');
 }));
+
+test('the C++ compiler choice: automatic by default, a path is another compiler, and a file from before keeps its meaning', () => withStore(async (store, directory) => {
+    assert.deepEqual((await store.get()).cpp, { compilerPath: '', choice: '' });
+    assert.deepEqual((await store.set('cppChoice', 'konjugate')).cpp, { compilerPath: '', choice: 'konjugate' });
+    assert.deepEqual((await store.set('cpp', '/usr/bin/g++')).cpp, { compilerPath: '/usr/bin/g++', choice: 'other' });
+    assert.deepEqual((await store.set('cppChoice', 'other')).cpp, { compilerPath: '/usr/bin/g++', choice: 'other' }, 'Another compiler keeps its path.');
+    assert.deepEqual((await store.set('cppChoice', 'computer')).cpp, { compilerPath: '', choice: 'computer' });
+    assert.deepEqual((await store.set('cpp', '')).cpp, { compilerPath: '', choice: '' }, 'Clearing the path is automatic again.');
+    await assert.rejects(() => store.set('cppChoice', 'mine'));
+    await writeFile(join(directory, 'toolchains.json'), JSON.stringify({ version: 1, cpp: { compilerPath: '/opt/clang++' }, python: { interpreterPath: '' } }));
+    assert.deepEqual((await createProviderToolchainStore({ directory }).get()).cpp, { compilerPath: '/opt/clang++', choice: 'other' });
+}));

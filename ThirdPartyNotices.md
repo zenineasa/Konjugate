@@ -147,3 +147,33 @@ Konjugate's installers carry a relocatable build of CPython from python-build-st
 - **libuuid** (Linux): BSD-3-Clause, `thirdPartyLicenses/python/libuuid.txt`.
 
 Each component is in the Python only on the platforms whose build uses it. python-build-standalone's own build scripts (Mozilla Public License 2.0) are not part of what is shipped.
+
+## Zig 0.17.1 (Konjugate's compiler)
+
+Copyright (c) Zig contributors.
+
+Konjugate carries Zig, trimmed to what it builds with, as its own C and C++ compiler (docs/proposals/oneCompilerEveryPlatform.md). Zig, its standard library and its compiler_rt are licensed under the MIT License, reproduced in `thirdPartyLicenses/zig.txt`. Parts of compiler_rt are ported from LLVM's compiler-rt (below) and from musl, whose MIT License is reproduced in `thirdPartyLicenses/musl.txt`.
+
+## LLVM, Clang and LLD (inside the Zig executable); libc++, libc++abi and libunwind
+
+Copyright the LLVM Project contributors.
+
+Licensed under the Apache License, Version 2.0 with LLVM Exceptions, reproduced in `thirdPartyLicenses/llvm.txt` (libc++'s copy; libc++abi's and libunwind's differ only in naming their own library). Zig's release carries no licence file for the LLVM inside its executable; this is it. By the LLVM Exceptions, the parts of libc++, libc++abi, libunwind and compiler-rt that a program built with them contains need no notice.
+
+## mingw-w64 (the Windows C runtime Zig builds against)
+
+Copyright (c) 2009 - 2013 by the mingw-w64 project, and the authors named in its files.
+
+Licensed under the Zope Public License 2.1, with parts in the public domain or under BSD-style and MIT licences, reproduced in `thirdPartyLicenses/mingwW64.txt` together with the notices of gdtoa (Lucent Technologies) and winpthreads, which a Windows binary built by Zig may contain.
+
+## The GNU C Library's headers and ABI lists
+
+Copyright the Free Software Foundation and the authors named in its files.
+
+Zig carries glibc's headers and lists of its symbols, never the library itself: what it builds for Linux links the computer's own glibc. Licensed under the GNU Lesser General Public License 2.1 or later, reproduced in `thirdPartyLicenses/lgpl2.1.txt`, with the further notices of `thirdPartyLicenses/glibc.txt` (glibc's own LICENSES file).
+
+## macOS headers and libSystem stubs
+
+Copyright Apple Inc. and the authors named in its files.
+
+Zig carries the macOS headers and a text stub of libSystem so it can build for macOS without Xcode. Each header carries its own licence, most the Apple Public Source License 2.0, reproduced in `thirdPartyLicenses/apsl2.txt`, others BSD-style or Apache 2.0; none is modified.

@@ -10962,13 +10962,71 @@ function toolchainFields(kind) {
 
 async function refreshToolchainField(kind) {
     const { path, detected, status } = toolchainFields(kind);
-    const { overridePath, detectedPath } = await window.providerToolchains.get(kind);
+    const answer = await window.providerToolchains.get(kind);
+    const { overridePath, detectedPath } = answer;
     path.value = overridePath ?? '';
     path.placeholder = t(kind === 'python' ? 'settings.providers.toolchainPythonPath' : 'settings.providers.toolchainCppPath');
     detected.textContent = detectedPath ? t('settings.providers.toolchainAutomaticPath', { path: detectedPath }) : t('settings.providers.toolchainNoneFound');
     status.textContent = '';
     status.className = 'assistantConfigurationStatus';
+    if (kind === 'cpp') showCppCompilerChoice(answer);
 }
+
+// Which C++ compiler builds (docs/proposals/oneCompilerEveryPlatform.md, recommendation 4): Automatic, this computer's, Konjugate's own or
+// another, each named with what it is, and which one builds now and why. The path row is for another compiler only. The web edition
+// answers without a choice, and shows the path row as before.
+function showCppCompilerChoice({ choice, computerBanner, konjugate, inUse }) {
+    const row = $('#toolchainCppChoiceRow');
+    row.hidden = choice === undefined;
+    if (row.hidden) return;
+    const select = $('#toolchainCppChoice');
+    select.value = choice;
+    select.querySelector('option[value="computer"]').textContent = computerBanner
+        ? t('settings.providers.compilerComputerNamed', { compiler: computerBanner }) : t('settings.providers.compilerComputerNone');
+    const konjugateOption = select.querySelector('option[value="konjugate"]');
+    konjugateOption.textContent = konjugate ? t('settings.providers.compilerKonjugateNamed', { version: konjugate.version }) : t('settings.providers.compilerKonjugateMissing');
+    konjugateOption.disabled = !konjugate?.usable && choice !== 'konjugate';
+    $('#toolchainCppInUse').textContent = t(`settings.providers.compilerInUse.${inUse.reason}`, {
+        compiler: inUse.compiler ?? '', computer: computerBanner ?? '', version: konjugate?.version ?? ''
+    });
+    $('#toolchainCppPathRow').hidden = choice !== 'other';
+}
+
+$('#toolchainCppChoice').addEventListener('change', async () => {
+    const choice = $('#toolchainCppChoice').value;
+    // Another compiler shows its path row to fill in; the choice is kept once a path is.
+    if (choice === 'other') {
+        $('#toolchainCppPathRow').hidden = false;
+        $('#toolchainCppPath').focus();
+        return;
+    }
+    try {
+        await window.providerToolchains.setCppChoice(choice);
+    } finally {
+        await refreshToolchainField('cpp');
+    }
+});
+
+// Konjugate's own toolchain being unpacked the first time it is needed: said once, with its progress, then gone; a failure stays, in words.
+window.providerToolchains?.onToolchainProgress?.(({ name, phase, done, total, code }) => {
+    const notice = $('#toolchainNotice');
+    if (phase === 'ready') { notice.hidden = true; return; }
+    $('#toolchainNoticeKicker').textContent = t(`notices.toolchain.name.${name}`);
+    if (phase === 'failed') {
+        $('#toolchainNoticeTitle').textContent = t(`notices.toolchain.notReady.${name}`);
+        // The codes of src/packedToolchains.mjs, a few said alike (an archive that did not unpack whole).
+        const said = { archiveDamaged: 'archiveDamaged', download: 'download', busy: 'busy', noDescriptor: 'noDescriptor', incomplete: 'incomplete', truncated: 'incomplete', unsafePath: 'incomplete' }[code] ?? 'unknown';
+        $('#toolchainNoticeProgress').textContent = t(`notices.toolchain.failed.${said}`);
+    } else {
+        $('#toolchainNoticeTitle').textContent = t(`notices.toolchain.preparing.${name}`);
+        const megabytes = (bytes) => formatNumber(Math.round(bytes / 1e6));
+        $('#toolchainNoticeProgress').textContent = phase === 'downloading' && total
+            ? t('notices.toolchain.phase.downloading', { done: megabytes(done), total: megabytes(total) })
+            : t(`notices.toolchain.phase.${phase}`);
+    }
+    notice.hidden = false;
+});
+$('#closeToolchainNotice').addEventListener('click', () => { $('#toolchainNotice').hidden = true; });
 
 async function testToolchainField(kind) {
     const { path, status } = toolchainFields(kind);
@@ -11204,6 +11262,7 @@ async function refreshGeneralSettings() {
     const launch = await window.assistantLaunch?.get().catch(() => null);
     $('#settingsAssistantOnLaunch').closest('.settingsItem').hidden = !window.assistantLaunch || !window.aiProviders;
     $('#settingsAssistantOnLaunch').checked = launch?.opens !== false;
+    refreshThirdPartyLicences();
     try {
         const { version } = await window.applicationInfo.get();
         $('#settingsVersion').textContent = version;
@@ -11220,6 +11279,30 @@ $('#settingsZoomOut').addEventListener('click', () => updateUiZoomControls(windo
 $('#settingsZoomIn').addEventListener('click', () => updateUiZoomControls(window.uiZoom.increase()));
 $('#settingsZoomReset').addEventListener('click', () => updateUiZoomControls(window.uiZoom.reset()));
 $('#settingsOpenWelcome').addEventListener('click', async () => { if (await settings.close()) window.applicationInfo.openWelcome(); });
+// The web edition ships none of these: the item is the desktop's.
+$('#settingsThirdPartyNoticesItem').hidden = typeof window.applicationInfo?.openThirdPartyNotices !== 'function';
+$('#settingsThirdPartyNotices').addEventListener('click', () => window.applicationInfo.openThirdPartyNotices());
+// Each toolchain Konjugate carries lists what it carries from others, by name and licence, each text opened on its own
+// (src/toolchainPins.mjs notices; recommendation 19).
+async function refreshThirdPartyLicences() {
+    const list = $('#settingsThirdPartyLicences');
+    const groups = await window.applicationInfo?.thirdPartyLicences?.().catch(() => []) ?? [];
+    list.hidden = !groups.length;
+    list.replaceChildren(...groups.map(({ toolchain, entries }) => {
+        const group = document.createElement('div');
+        group.className = 'settingsItemText thirdPartyLicenceGroup';
+        group.append(Object.assign(document.createElement('span'), { className: 'settingsItemLabel', textContent: t(`notices.toolchain.name.${toolchain}`) }));
+        for (const { component, licence, file } of entries) {
+            const row = document.createElement('div');
+            row.className = 'thirdPartyLicence';
+            const open = Object.assign(document.createElement('button'), { type: 'button', className: 'settingsButton', textContent: t('settings.general.thirdPartyLicenceOpen') });
+            open.addEventListener('click', () => window.applicationInfo.openThirdPartyLicence(file));
+            row.append(Object.assign(document.createElement('small'), { className: 'settingsItemHint', textContent: `${component} · ${licence}` }), open);
+            group.append(row);
+        }
+        return group;
+    }));
+}
 $('#settingsStartTour').addEventListener('click', async () => { if (await settings.close()) startTour(); });
 
 // Settings › General › "Open this example" links, for a copy no installer registered (src/linkHandler.mjs): whether this copy opens

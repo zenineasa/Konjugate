@@ -1,6 +1,6 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
-import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, safeStorage, screen, session, shell, utilityProcess, webContents } from 'electron';
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, net, safeStorage, screen, session, shell, utilityProcess, webContents } from 'electron';
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
@@ -79,6 +79,9 @@ import { describeInstalledFmuPorts } from './fmiResolver.mjs';
 import { chooseFmuBinary } from './fmiBinary.mjs';
 import { buildInstalledFmu, buildLog, buildsKept, fmuWithThisComputersBinary, removeBuilds, setBuildPreferred } from './fmuBuilds.mjs';
 import { findCCompiler } from './fmuSourceBuild.mjs';
+import { createPackedToolchain, toolchainResourcesDirectory } from './appToolchains.mjs';
+import { chooseCppCompiler, konjugateZigUsable, zigLintFlags, zigTarget } from './konjugateCompiler.mjs';
+import { toolchainPins, zigPin } from './toolchainPins.mjs';
 import { createExtensionStateStore } from './extensionStateStore.mjs';
 import { exampleCatalogEntry, exampleIdFromFileName, exampleLabel, listExampleFiles, readExampleGuide } from './exampleCatalog.mjs';
 import { categoriesOf, exampleFacets } from './exampleCategories.mjs';
@@ -1954,6 +1957,22 @@ ipcMain.on('windowClose', (event) => {
 
 ipcMain.handle('applicationInfo', () => ({ version: app.getVersion() }));
 ipcMain.handle('applicationOpenWelcome', (event) => openWelcomeWindow(getWindowFromEvent(event)));
+// Settings › General › About › Third-party licences: the notices of what Konjugate carries (its compiler's and the engine's libraries'), as
+// shipped in the resources, or the checkout's own in development. Opens only this one file.
+// The notices each toolchain Konjugate carries gives (its pin's `notices`, src/toolchainPins.mjs), for the licences list:
+// [{ toolchain, entries: [{ component, licence, file }] }], and one of their texts opened by its file name, nothing else.
+const thirdPartyLicencesDirectory = () => join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'thirdPartyLicenses');
+ipcMain.handle('applicationThirdPartyLicences', () => Object.values(toolchainPins)
+    .filter((pin) => pin.notices?.length)
+    .map((pin) => ({ toolchain: pin.name, entries: pin.notices.map(({ component, licence, file }) => ({ component, licence, file })) })));
+ipcMain.handle('applicationOpenThirdPartyLicence', async (_event, file) => {
+    const known = Object.values(toolchainPins).some((pin) => pin.notices?.some((entry) => entry.file === file));
+    return known ? (await shell.openPath(join(thirdPartyLicencesDirectory(), ...String(file).split('/')))) === '' : false;
+});
+ipcMain.handle('applicationOpenThirdPartyNotices', async () => {
+    const notices = join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'ThirdPartyNotices.md');
+    return (await shell.openPath(notices)) === '';
+});
 ipcMain.on('newProjectWindow', () => createProjectWindow());
 const allowedExternalLinkPrefixes = [
     'https://chat.whatsapp.com/',
@@ -2392,7 +2411,8 @@ async function buildFmuHere(event, { guid, version, force = false, prefer = fals
     const engineOptions = { applicationPath: app.getAppPath(), resourcesPath: process.resourcesPath, packaged: app.isPackaged };
     const engine = await resolveEnginePath(engineOptions);
     if (!engine) return { status: 'refused', message: t('main.fmu.noEngine') };
-    const compiler = await findCCompiler({ cxxOverride: (await providerToolchainStore.get()).cpp.compilerPath || null });
+    const chosen = await resolveCppCompiler();
+    const compiler = await findCCompiler({ cxxOverride: chosen.source === 'settings' || chosen.source === 'konjugate' ? chosen.compiler : null });
     const controller = new AbortController();
     fmuBuildControllers.get(event.sender.id)?.abort();
     fmuBuildControllers.set(event.sender.id, controller);
@@ -3115,9 +3135,12 @@ ipcMain.handle('projectExportGeneratedProgram', async (event, { suggestedFilenam
 
 ipcMain.handle('projectExportFmu', async (event, { suggestedFilename, document, modelName, fmiVersion = '2.0', stopTime = null, fmuInterface = null }) => {
     const targetWindow = getWindowFromEvent(event);
+    // The compiler chosen in Settings or Konjugate's own when this computer has none; this computer's is the engine's own choice.
+    const chosen = await resolveCppCompiler();
     const buffer = await generateFmuPackage(document, {
         modelName, fmiVersion, stopTime, fmuInterface,
-        engineOptions: { applicationPath: app.getAppPath(), resourcesPath: process.resourcesPath, packaged: app.isPackaged }
+        engineOptions: { applicationPath: app.getAppPath(), resourcesPath: process.resourcesPath, packaged: app.isPackaged },
+        compiler: chosen.source === 'settings' || chosen.source === 'konjugate' ? chosen.compiler : null
     });
     const result = await dialog.showSaveDialog(targetWindow, {
         title: t('dialog.exportFmu', { fmiVersion }),
@@ -3255,15 +3278,98 @@ async function autoDetectCppCompiler() {
     return { compiler: 'c++', flavor: 'clang' };
 }
 
-// A GUI-launched app doesn't inherit the shell PATH additions a compiler manager (Homebrew,
-// asdf, a non-default MSVC install, ...) may rely on, so auto-detection can genuinely miss a
-// toolchain that is present on the machine. A stored override takes precedence when set.
-async function resolveCppCompiler() {
-    const overridePath = (await providerToolchainStore.get()).cpp.compilerPath;
-    if (overridePath) {
-        return { compiler: overridePath, flavor: /(^|[\\/])cl(\.exe)?$/i.test(overridePath) ? 'msvc' : 'clang' };
+// Konjugate's own compiler, Zig (docs/proposals/oneCompilerEveryPlatform.md, Part A), as this installation carries it: unpacked into the
+// data folder the first time a build needs it, its progress said in every project window, its cache in the data folder too.
+let konjugateZigToolchain = null;
+function konjugateZig() {
+    if (konjugateZigToolchain) return konjugateZigToolchain;
+    const toolchains = join(app.getPath('userData'), 'toolchains');
+    // Zig's cache (each target's libc++ and C runtime, built once) beside the unpacked compiler, for every engine and compiler started.
+    process.env.ZIG_GLOBAL_CACHE_DIR ||= join(toolchains, 'zig-cache');
+    process.env.ZIG_LOCAL_CACHE_DIR ||= process.env.ZIG_GLOBAL_CACHE_DIR;
+    konjugateZigToolchain = createPackedToolchain({
+        pin: zigPin,
+        resourcesDirectory: toolchainResourcesDirectory({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, applicationPath: app.getAppPath() }),
+        dataDirectory: app.getPath('userData'),
+        appVersion: app.isPackaged ? app.getVersion() : null,
+        fetchImpl: (...args) => net.fetch(...args),
+        // 'ready' is said once its runtime for this computer is built too (warmKonjugateZig).
+        onProgress: (progress) => { if (progress.phase !== 'ready') broadcastToolchainProgress(progress); }
+    });
+    return konjugateZigToolchain;
+}
+
+// Zig builds its libc++, libc++abi, libunwind and compiler_rt for a target the first time it builds anything for it, a minute or two.
+// That is done here, once per Zig version and this computer's target, right after unpacking and inside the same notice, so the first
+// program does not wait without a word; another target warms when something is first built for it. A failure leaves it to that build.
+let zigWarming = null;
+async function warmKonjugateZig(zig, { prepared }) {
+    const target = zigTarget();
+    const marker = join(process.env.ZIG_GLOBAL_CACHE_DIR, `.konjugate-warm-${zigPin.version}-${target}`);
+    if (existsSync(marker)) {
+        if (prepared) broadcastToolchainProgress({ name: zigPin.name, phase: 'ready' });
+        return;
     }
-    return autoDetectCppCompiler();
+    zigWarming ??= (async () => {
+        broadcastToolchainProgress({ name: zigPin.name, phase: 'warming' });
+        const directory = await mkdtemp(join(tmpdir(), 'konjugateZigWarm-'));
+        try {
+            await writeFile(join(directory, 'warm.cpp'), '#include <string>\n#include <vector>\nextern "C" int warm() { std::vector<std::string> v{"a"}; try { throw 1; } catch (int) {} return int(v.size()); }\n');
+            const built = await runProcess(zig, ['c++', '-target', target, '-std=c++20', '-O1', '-ffp-contract=on', '-shared',
+                ...(process.platform === 'win32' ? [] : ['-fPIC']), join(directory, 'warm.cpp'), '-o', join(directory, 'warm.lib')]);
+            if (built.code === 0) {
+                await mkdir(process.env.ZIG_GLOBAL_CACHE_DIR, { recursive: true });
+                await writeFile(marker, `${new Date().toISOString()}\n`);
+            } else {
+                console.warn(`Warming Konjugate's compiler failed: ${built.stderr.slice(0, 2000)}`); // i18n-ignore: the log; the build that follows says it
+            }
+        } finally {
+            await rm(directory, { recursive: true, force: true });
+            broadcastToolchainProgress({ name: zigPin.name, phase: 'ready' });
+        }
+    })().finally(() => { zigWarming = null; });
+    return zigWarming;
+}
+
+function broadcastToolchainProgress(progress) {
+    for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send('toolchainProgress', progress);
+}
+
+// This computer's own C++ compiler when one runs, else null. Asked again after five minutes or a Settings change, so installing one is
+// noticed. On a Mac with no developer tools, xcrun finds nothing and /usr/bin/c++ is never run (it would offer to install them).
+let computerCompilerCache = null;
+async function detectComputerCompiler() {
+    if (computerCompilerCache && Date.now() - computerCompilerCache.at < 5 * 60 * 1000) return computerCompilerCache.found;
+    const guess = await autoDetectCppCompiler();
+    const found = process.platform === 'darwin' && guess.compiler === 'c++' ? null : ((await testToolchainPath('cpp', guess.compiler)).valid ? guess : null);
+    computerCompilerCache = { at: Date.now(), found };
+    return found;
+}
+
+// The C++ compiler to use, where it comes from and why (src/konjugateCompiler.mjs): the Settings choice, else this computer's, else
+// Konjugate's. With `prepare` false, Konjugate's compiler is not unpacked here (its compiler is then null and `prepare()` gives it
+// when a build needs it, src/engineAdapter.mjs withCompilerReady). A failure to prepare it is said in the windows and falls back to
+// today's bare name, so the build says what is missing in its own words.
+async function resolveCppCompiler({ prepare = true } = {}) {
+    const { cpp } = await providerToolchainStore.get();
+    const zig = konjugateZig();
+    const prepareZig = async () => {
+        const ready = await zig.prepare();
+        const executable = zig.executable(ready.directory);
+        await warmKonjugateZig(executable, ready);
+        return executable;
+    };
+    try {
+        return await chooseCppCompiler({
+            choice: cpp.choice, compilerPath: cpp.compilerPath, detectComputer: detectComputerCompiler,
+            konjugate: { usable: async () => konjugateZigUsable(await zig.descriptor()), prepare: prepare ? prepareZig : async () => null },
+            fallbackComputer: await autoDetectCppCompiler()
+        });
+    } catch (error) {
+        console.warn(`Konjugate's compiler could not be prepared: ${error.message}`); // i18n-ignore: the log; the windows get the code
+        broadcastToolchainProgress({ name: zigPin.name, phase: 'failed', code: error.code ?? 'unknown' });
+        return { ...(await autoDetectCppCompiler()), source: 'missing', reason: 'konjugateFailed' }; // i18n-ignore: codes, worded by the Settings page
+    }
 }
 
 async function autoDetectPythonInterpreter() {
@@ -3320,6 +3426,11 @@ async function testToolchainPath(kind, path) {
         const result = await runProcess(trimmed, ['--version']);
         if (result.code === 0) return { valid: true, message: (result.stdout || result.stderr).trim() || t('main.toolchain.pythonFound') };
         return { valid: false, message: result.stderr.trim() || result.stdout.trim() || t('main.toolchain.cannotRun') };
+    }
+    // Zig (Konjugate's own compiler, or another copy of it) has no --version: `zig version` is its own.
+    if (/(^|[\\/])zig(\.exe)?$/i.test(trimmed)) {
+        const zigVersion = await runProcess(trimmed, ['version']);
+        if (zigVersion.code === 0) return { valid: true, message: `Zig ${zigVersion.stdout.trim()}` }; // i18n-ignore: a program's name and version
     }
     const versionResult = await runProcess(trimmed, ['--version']);
     if (versionResult.code === 0) return { valid: true, message: versionResult.stdout.trim().split('\n')[0] || t('main.toolchain.compilerFound') };
@@ -3421,6 +3532,7 @@ async function cppLintSetup() {
     const includePath = join(cppProviderSdkPath({
         applicationPath: app.getAppPath(), resourcesPath: process.resourcesPath, packaged: app.isPackaged
     }), 'include');
+    if (flavor === 'zig') return { compiler, flavor, flags: zigLintFlags(includePath) };
     if (flavor === 'msvc') {
         const msvcIncs = findMsvcIncludeDirs();
         if (!process.env.INCLUDE && msvcIncs.length) {
@@ -3784,9 +3896,28 @@ ipcMain.handle('providerToolchainGet', async (event, kind) => {
     requireToolchainWindow(event);
     const settings = await providerToolchainStore.get();
     const overridePath = kind === 'python' ? settings.python.interpreterPath : settings.cpp.compilerPath;
-    const guess = kind === 'python' ? await autoDetectPythonInterpreter() : (await autoDetectCppCompiler()).compiler;
-    const detectedPath = guess && (await testToolchainPath(kind, guess)).valid ? guess : null;
-    return { overridePath, detectedPath };
+    if (kind === 'python') {
+        const guess = await autoDetectPythonInterpreter();
+        return { overridePath, detectedPath: guess && (await testToolchainPath(kind, guess)).valid ? guess : null };
+    }
+    // The C++ compiler: the choice, this computer's (with what it says it is), Konjugate's, and which one builds now and why. Konjugate's
+    // is not unpacked to answer this.
+    computerCompilerCache = null;
+    const computer = await detectComputerCompiler();
+    const banner = computer ? ((await testToolchainPath('cpp', computer.compiler)).message || computer.compiler) : null;
+    const zig = await konjugateZig().descriptor();
+    const inUse = await resolveCppCompiler({ prepare: false });
+    return {
+        overridePath, choice: settings.cpp.choice, detectedPath: computer?.compiler ?? null, computerBanner: banner,
+        konjugate: zig ? { version: zig.version, usable: konjugateZigUsable(zig) } : null,
+        inUse: { source: inUse.source, reason: inUse.reason, compiler: inUse.compiler }
+    };
+});
+
+ipcMain.handle('providerToolchainSetChoice', async (event, choice) => {
+    requireToolchainWindow(event);
+    computerCompilerCache = null;
+    return (await providerToolchainStore.set('cppChoice', choice)).cpp;
 });
 
 ipcMain.handle('providerToolchainSet', async (event, { kind, path }) => {
@@ -3796,6 +3927,7 @@ ipcMain.handle('providerToolchainSet', async (event, { kind, path }) => {
         const test = await testToolchainPath(kind, trimmed);
         if (!test.valid) throw new Error(test.message || 'That path could not be verified.');
     }
+    computerCompilerCache = null;
     const settings = await providerToolchainStore.set(kind, trimmed);
     return kind === 'python' ? settings.python : settings.cpp;
 });
@@ -4430,7 +4562,7 @@ ipcMain.handle('aiCancelRequest', async (event, requestUuid) => {
 });
 
 const engineOptions = async () => {
-    const resolvedCpp = await resolveCppCompiler();
+    const resolvedCpp = await resolveCppCompiler({ prepare: false });
     const python = await resolvePython();
     const { executionMode } = await providerToolchainStore.get();
     const packagesDirectory = join(app.getPath('userData'), 'packages');
@@ -4450,7 +4582,8 @@ const engineOptions = async () => {
         // the shared disabled-extension list is not read.
         fmuDirectory: packagesDirectory,
         providerToolchains: {
-            cpp: { compilerPath: resolvedCpp?.compiler ?? '' },
+            // Konjugate's compiler is unpacked only when the work builds C++ (withCompilerReady in src/engineAdapter.mjs).
+            cpp: { compilerPath: resolvedCpp?.compiler ?? '', ...(resolvedCpp?.source === 'konjugate' ? { prepare: async () => (await resolveCppCompiler()).compiler } : {}) },
             // `prepare` makes Konjugate's Python ready the first time something about to run needs it (engineAdapter.mjs, preparePython).
             python: {
                 interpreterPath: python.interpreter ?? '', chosen: python.source === 'another' || python.chosen, source: python.source,

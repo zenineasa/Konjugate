@@ -37,6 +37,7 @@
         "serve:webShell:threads": "node scripts/serveWebShell.mjs threads",
         "test": "node --test",
         "toolchains:pack": "node scripts/packToolchains.mjs",
+        "test:zigToolchain": "node tests/engine/zigToolchain.mjs",
         "test:interaction": "npm run build:engine && node scripts/runInteractionTests.mjs",
         "test:interaction:web": "npm run build:web:threads && npm run build:webShell:threads && node scripts/runWebInteractionTests.mjs",
         "test:interaction:pseudo": "npm run build:engine && node scripts/runPseudoInteractionTests.mjs",

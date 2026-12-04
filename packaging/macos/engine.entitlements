@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright © 2026 Zenin Easa Panthakkalakath -->
+<!-- The engine signed with a Developer ID and the hardened runtime (Makefile, distributableMacos) loads code built on the person's
+     computer: their programs and FMUs, built by Konjugate's compiler or their own, and FMUs' own binaries, none signed by Konjugate's
+     team. Library validation would refuse them, so it is turned off for the engine alone (docs/proposals/oneCompilerEveryPlatform.md,
+     recommendation 22). -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>com.apple.security.cs.disable-library-validation</key>
+    <true/>
+</dict>
+</plist>

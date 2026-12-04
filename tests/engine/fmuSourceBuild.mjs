@@ -22,7 +22,8 @@ const executable = process.argv[2] ?? join(root, 'out', 'engine', process.platfo
 const extension = process.platform === 'win32' ? '.dll' : process.platform === 'darwin' ? '.dylib' : '.so';
 const headersDirectory = fmiStandardHeadersDirectory(join(root, 'engine'));
 
-const compiler = await findCCompiler();
+// KONJUGATE_CXX names a C++ compiler to build with instead, its C driver found as the app finds it (Konjugate's own Zig, say).
+const compiler = await findCCompiler(process.env.KONJUGATE_CXX ? { cxxOverride: process.env.KONJUGATE_CXX } : {});
 if (compiler.message) {
     console.log(`  (skipping the source build check: no C compiler here -- ${compiler.message})`);
     process.exit(0);

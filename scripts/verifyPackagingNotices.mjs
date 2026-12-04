@@ -21,7 +21,15 @@ const expectedFiles = [
     join('thirdPartyLicenses', 'zlib.txt'),
     // Konjugate's Python (ThirdPartyNotices.md, "Konjugate's Python"): CPython's own licence and those of what it carries.
     ...['cpython', 'pip', 'openssl', 'sqlite', 'libffi', 'expat', 'mpdecimal', 'liblzma', 'bzip2', 'zlib', 'zlibNg', 'zstd', 'libedit', 'ncurses', 'libuuid']
-        .map((name) => join('thirdPartyLicenses', 'python', `${name}.txt`))
+        .map((name) => join('thirdPartyLicenses', 'python', `${name}.txt`)),
+    // Konjugate's compiler, Zig, and what it carries (docs/proposals/oneCompilerEveryPlatform.md, recommendation 19).
+    join('thirdPartyLicenses', 'zig.txt'),
+    join('thirdPartyLicenses', 'llvm.txt'),
+    join('thirdPartyLicenses', 'musl.txt'),
+    join('thirdPartyLicenses', 'mingwW64.txt'),
+    join('thirdPartyLicenses', 'glibc.txt'),
+    join('thirdPartyLicenses', 'lgpl2.1.txt'),
+    join('thirdPartyLicenses', 'apsl2.txt')
 ];
 
 for (const relativePath of expectedFiles) {

@@ -48,6 +48,13 @@ test('the C driver is the one beside the C++ compiler', () => {
     assert.equal(cDriverFor('/opt/icx'), null);
 });
 
+test("Konjugate's own compiler, Zig, is its own C driver and names itself by `zig version`", async () => {
+    assert.equal(cDriverFor('/data/toolchains/zig-0.17.1/zig'), '/data/toolchains/zig-0.17.1/zig');
+    assert.equal(cDriverFor('C:\\data\\zig.exe'), 'C:\\data\\zig.exe');
+    const run = async (command, args) => (args[0] === 'version' ? { code: 0, stdout: '0.17.1\n', stderr: '' } : { code: 1, stdout: '', stderr: 'unknown command' });
+    assert.deepEqual(await findCCompiler({ cxxOverride: '/data/toolchains/zig-0.17.1/zig', run }), { compiler: '/data/toolchains/zig-0.17.1/zig', flavor: 'clang', banner: 'Zig 0.17.1' });
+});
+
 test('the plan compiles each set with its standard and definitions against the FMI standard\'s headers, exporting unprefixed names', async () => {
     const three = fmuSourceBuildPlan(await referenceBuild('3.0'), { fmiVersion: '3.0', ...where });
     assert.deepEqual(three.problems, []);

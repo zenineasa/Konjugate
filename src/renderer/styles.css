@@ -3094,3 +3094,7 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .twinPickMenu label { display: flex; gap: 8px; align-items: center; padding: 4px 2px; cursor: pointer; }
 .twinPickMenu label.measured { color: #718692; cursor: default; }
 .twinPickMenu input { margin: 0; accent-color: #42c9bc; }
+
+/* Settings › General › About › Third-party licences: each carried toolchain's notices, one row per text (src/toolchainPins.mjs). */
+.thirdPartyLicenceGroup { display: flex; flex-direction: column; gap: 4px; width: 100%; }
+.thirdPartyLicence { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

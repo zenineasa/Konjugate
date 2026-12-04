@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <fstream>
+#include <limits>
 #include <iostream>
 #include <stdexcept>
 #include <vector>
@@ -43,7 +44,9 @@ void runFmu(const std::filesystem::path& sharedLibraryPath, int stateCount,
 
     std::ofstream output(outputCsvPath);
     if (!output) throw std::runtime_error("Failed to open '" + outputCsvPath.string() + "' for the round-trip CSV output.");
-    output.precision(15);
+    // Every value to the bit (17 significant digits round-trip a double), so two builds of one FMU can be compared exactly
+    // (tests/engine/zigToolchain.mjs).
+    output.precision(std::numeric_limits<double>::max_digits10);
     const auto writeRow = [&](double time, const std::vector<double>& values) {
         output << time;
         for (double value : values) output << ',' << value;

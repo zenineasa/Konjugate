@@ -40,7 +40,20 @@ export const zigPin = {
     parts: {
         darwinHeaders: { paths: ['lib/libc/include/any-darwin-any', 'lib/libc/darwin'], ship: shipDarwinHeaders }
     },
-    executable: { win32: 'zig.exe', default: 'zig' }
+    executable: { win32: 'zig.exe', default: 'zig' },
+    // What it carries from others, for Settings › General › About › Third-party licences (recommendation 19): each component, its
+    // licence (SPDX), and its text in thirdPartyLicenses/. Names of software, not translated.
+    // i18n-ignore-start: names of software and licences
+    notices: [
+        { component: 'Zig 0.17.1', licence: 'MIT', file: 'zig.txt' },
+        { component: 'LLVM, Clang, LLD, libc++, libc++abi, libunwind', licence: 'Apache-2.0 WITH LLVM-exception', file: 'llvm.txt' },
+        { component: 'musl (parts of compiler_rt)', licence: 'MIT', file: 'musl.txt' },
+        { component: 'mingw-w64, gdtoa, winpthreads', licence: 'ZPL-2.1, MIT and others', file: 'mingwW64.txt' },
+        { component: 'GNU C Library headers', licence: 'LGPL-2.1-or-later', file: 'lgpl2.1.txt' },
+        { component: 'GNU C Library notices', licence: 'BSD and others', file: 'glibc.txt' },
+        { component: 'macOS headers', licence: 'APSL-2.0 and others', file: 'apsl2.txt' }
+    ]
+    // i18n-ignore-end
 };
 
 // Konjugate's Python (recommendation 17): a relocatable CPython 3.14 from python-build-standalone (Astral), its install_only_stripped

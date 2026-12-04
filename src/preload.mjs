@@ -70,6 +70,11 @@ contextBridge.exposeInMainWorld('appUpdate', {
 contextBridge.exposeInMainWorld('applicationInfo', {
     get: () => ipcRenderer.invoke('applicationInfo'),
     openWelcome: () => ipcRenderer.invoke('applicationOpenWelcome'),
+    // The third-party notices Konjugate ships (ThirdPartyNotices.md, with thirdPartyLicenses/ beside it), opened in the system's viewer.
+    openThirdPartyNotices: () => ipcRenderer.invoke('applicationOpenThirdPartyNotices'),
+    // Each carried toolchain's notices ([{ toolchain, entries: [{ component, licence, file }] }]) and one of their texts opened.
+    thirdPartyLicences: () => ipcRenderer.invoke('applicationThirdPartyLicences'),
+    openThirdPartyLicence: (file) => ipcRenderer.invoke('applicationOpenThirdPartyLicence', file),
     // Konjugate's own pages only (main's allowedExternalLinkPrefixes), such as a benchmark the method guide cites.
     openExternal: (url) => ipcRenderer.invoke('applicationOpenExternal', url),
     restart: () => ipcRenderer.invoke('applicationRestart')
@@ -287,6 +292,10 @@ contextBridge.exposeInMainWorld('inputBindings', {
 contextBridge.exposeInMainWorld('providerToolchains', {
     get: (kind) => ipcRenderer.invoke('providerToolchainGet', kind),
     set: (kind, path) => ipcRenderer.invoke('providerToolchainSet', { kind, path }),
+    // The C++ compiler choice: '' automatic, 'computer', 'konjugate', 'other' (docs/proposals/oneCompilerEveryPlatform.md).
+    setCppChoice: (choice) => ipcRenderer.invoke('providerToolchainSetChoice', choice),
+    // Konjugate's own toolchains being made ready: { name, phase, done, total } and { name, phase: 'failed', code }.
+    onToolchainProgress: (callback) => ipcRenderer.on('toolchainProgress', (_event, detail) => callback(detail)),
     test: (kind, path) => ipcRenderer.invoke('providerToolchainTest', { kind, path }),
     browse: (kind) => ipcRenderer.invoke('providerToolchainBrowse', kind),
     executionMode: {

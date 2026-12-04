@@ -133,7 +133,8 @@ export async function checkObjectiveWithEngine(objective, options) {
 // A version 2 program's command (checkProgram, testProgram, describeProgram): the source and a configuration file the engine reads, its
 // answer the JSON report it writes. { available: false } when there is no engine; { available: true, ok: false, problems: [why] } when it stops without
 // an answer.
-async function programCommand(command, { kind, source, ...configuration }, options) {
+async function programCommand(command, { kind, source, ...configuration }, givenOptions) {
+    const options = await withCompilerReady(givenOptions, kind === 'cpp');
     const executable = await resolveEnginePath(options);
     if (!executable) return { available: false };
     if (kind === 'python') await preparePython(options, kind);
@@ -207,6 +208,7 @@ export async function checkSubstepConvergenceWithEngine(content, runConfiguratio
         const resolvedContent = await resolveInstalledFmus(await resolveInstalledPlugins(content, options), options);
         await preparePython(options, resolvedContent);
         const resolvedDocument = JSON.parse(resolvedContent);
+        options = await withCompilerReady(options, documentCompilesCpp(resolvedDocument));
         const findings = await checkSubstepConvergence({
             executable, document: resolvedDocument,
             // Without this, the configured Provider Toolchains interpreter/compiler (and the
@@ -270,6 +272,7 @@ export async function fitWithEngine(content, csvContent, config, options) {
     try {
         const resolvedContent = await resolveInstalledFmus(await resolveInstalledPlugins(content, options), options);
         await preparePython(options, resolvedContent, config?.objective);
+        options = await withCompilerReady(options, documentCompilesCpp(JSON.parse(resolvedContent)) || config?.objective?.program?.language === 'cpp');
         await writeFile(inputPath, await encodeProjectFile(resolvedContent));
         await writeFile(csvPath, csvContent ?? '', 'utf8');
         const objectivePath = join(directory, 'objective.json');
@@ -355,6 +358,30 @@ export function pythonProviderSdkPath({ applicationPath, resourcesPath, packaged
     return join(packaged ? resourcesPath : applicationPath, 'engine', 'sdk', 'python');
 }
 
+// Whether a model, its plugins and FMUs resolved, has C++ for the engine to build: a program, or an FMU's generated driver.
+export function documentCompilesCpp(document) {
+    const pending = [document];
+    while (pending.length) {
+        const value = pending.pop();
+        if (Array.isArray(value)) pending.push(...value);
+        else if (value && typeof value === 'object') {
+            if (value.kind === 'cpp' && typeof value.source === 'string') return true;
+            pending.push(...Object.values(value));
+        }
+    }
+    return false;
+}
+
+// Konjugate's own compiler is unpacked the first time something needs it (docs/proposals/oneCompilerEveryPlatform.md, Part A): the main
+// process gives `providerToolchains.cpp.prepare()` when that compiler is the one to use, and this calls it only when the work at hand
+// builds C++, so a model with no program never waits for it.
+export async function withCompilerReady(options, compilesCpp) {
+    const cpp = options?.providerToolchains?.cpp;
+    if (!compilesCpp || typeof cpp?.prepare !== 'function') return options;
+    const compilerPath = await cpp.prepare();
+    return compilerPath ? { ...options, providerToolchains: { ...options.providerToolchains, cpp: { ...cpp, compilerPath } } } : options;
+}
+
 // Shared by startEngineRun and checkSubstepConvergenceWithEngine below -- both write a
 // runConfiguration.json the engine reads providers.{cpp,python}.{sdkPath,compiler,interpreter}
 // and providers.executionMode from (engine/src/simulationRunner.cpp), and both need the exact same
@@ -438,6 +465,7 @@ export async function startEngineRun(content, configuration, options, { onUpdate
     await preparePython(options, resolvedContent);
     await writeFile(inputPath, await encodeProjectFile(resolvedContent));
     const resolvedDocument = JSON.parse(resolvedContent);
+    options = await withCompilerReady(options, documentCompilesCpp(resolvedDocument));
     // An extended run continues another's result (`continuesResultPath`, the main process's own): a copy in this job's folder,
     // so the run it continues can be released at once without taking the file from under the engine.
     const { continuesResultPath, ...engineConfiguration } = configuration;

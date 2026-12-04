@@ -374,6 +374,14 @@ jobs:
             - run: npm ci
             - name: Build the engine
               run: make engine
+            - name: Konjugate's compiler against this computer's
+              # docs/proposals/oneCompilerEveryPlatform.md, recommendation 7: Zig packed as a release would pack it, then a program and four
+              # FMUs built by it and by this runner's own compiler, compared value by value (tests/engine/zigToolchain.mjs): failed on
+              # macOS when they differ, measured and printed elsewhere. Packed here whatever SHIP_KONJUGATE_TOOLCHAINS says: nothing ships.
+              shell: bash
+              run: |
+                  node scripts/packToolchains.mjs --toolchain zig
+                  npm run test:zigToolchain
             - name: Release checks (code export, FMU export, accuracy benchmarks)
               timeout-minutes: 45
               shell: bash

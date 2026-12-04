@@ -53,6 +53,27 @@ std::string resolveCompiler(const std::string& overrideCompiler) {
     return "c++";
 }
 
+bool isZigCompiler(const std::string& compiler) {
+    std::string name = std::filesystem::path(compiler).filename().string();
+    std::transform(name.begin(), name.end(), name.begin(), ::tolower);
+    return name == "zig" || name == "zig.exe";
+}
+
+std::string zigHostTarget() {
+#if defined(__aarch64__) || defined(_M_ARM64)
+    const std::string architecture = "aarch64";
+#else
+    const std::string architecture = "x86_64";
+#endif
+#if defined(__APPLE__)
+    return architecture + "-macos.11.0";
+#elif defined(_WIN32)
+    return architecture + "-windows-gnu";
+#else
+    return architecture + "-linux-gnu.2.28";
+#endif
+}
+
 namespace {
 
 #ifdef __APPLE__
@@ -372,6 +393,29 @@ std::vector<std::string> nativeArtifactArguments(const std::string& compiler, co
                                                  bool sharedLibrary, [[maybe_unused]] bool needsDynamicLoaderLibrary, [[maybe_unused]] bool selfContained) {
     const bool isMsvc = namesMsvc(compiler);
     std::vector<std::string> arguments;
+    if (isZigCompiler(compiler)) {
+        // Konjugate's own compiler (docs/proposals/oneCompilerEveryPlatform.md): told the language, this computer's target and the
+        // oldest system it supports (Zig ignores -mmacosx-version-min), with the engine's flags, and libraries showing only their
+        // entry points (each marked to be exported: KONJUGATE_IN_PROCESS_EXPORT, FMI2_Export). Its own libc++ is linked into what it
+        // builds, so nothing else is needed at run time; no Xcode SDK is involved.
+        arguments = {"c++", "-target", zigHostTarget(), "-std=c++20", "-O1", "-ffp-contract=on", "-fvisibility=hidden"};
+        if (!includeDirectory.empty()) arguments.push_back("-I" + includeDirectory.string());
+        if (sharedLibrary) {
+            arguments.push_back("-shared");
+#ifndef _WIN32
+            arguments.push_back("-fPIC");
+#endif
+        }
+#ifndef _WIN32
+        if (!sharedLibrary) arguments.push_back("-pthread");
+#endif
+        arguments.insert(arguments.end(), {sourcePath, gluePath, "-o", artifactPath});
+#if !defined(_WIN32) && !defined(__APPLE__)
+        if (!sharedLibrary) arguments.push_back("-lrt");
+        if (needsDynamicLoaderLibrary) arguments.push_back("-ldl");
+#endif
+        return arguments;
+    }
     if (isMsvc) {
         arguments = {"/std:c++20", "/O1", "/EHsc", "/nologo"};
         if (selfContained) arguments.push_back("/MT"); // cl.exe's default, said outright: no vcruntime140.dll to find
@@ -444,9 +488,15 @@ std::string compilerIdentity(const std::string& compiler) {
     std::string identity;
     try {
         // cl.exe has no --version: run with no arguments, it prints its banner ("Microsoft (R) C/C++ Optimizing Compiler Version …").
-        const auto result = runCppCompiler(compiler, namesMsvc(compiler) ? std::vector<std::string>{} : std::vector<std::string>{"--version"},
-            std::filesystem::temp_directory_path());
-        identity = result.diagnostics;
+        if (isZigCompiler(compiler)) {
+            // `zig version` (Zig's own) and `zig c++ --version` (the clang inside it).
+            identity = runCppCompiler(compiler, {"version"}, std::filesystem::temp_directory_path()).diagnostics +
+                runCppCompiler(compiler, {"c++", "--version"}, std::filesystem::temp_directory_path()).diagnostics;
+        } else {
+            const auto result = runCppCompiler(compiler, namesMsvc(compiler) ? std::vector<std::string>{} : std::vector<std::string>{"--version"},
+                std::filesystem::temp_directory_path());
+            identity = result.diagnostics;
+        }
     } catch (const std::exception& error) {
         // Not found or not runnable: the build itself says so, in its own words; the key only has to differ from a working compiler's.
         identity = std::string("unavailable: ") + error.what();
@@ -648,12 +698,13 @@ std::vector<BuildStep> sourceLibrarySteps(const SourceLibraryPlan& plan, const s
     const std::string cCompiler = cCompilerArgument.empty() ? resolveCompiler({}) : cCompilerArgument;
     const std::string cxxCompiler = cxxCompilerArgument.empty() ? cCompiler : cxxCompilerArgument;
     const bool msvc = isMsvcCompiler(cCompiler);
+    const bool zig = isZigCompiler(cCompiler);
     const auto root = std::filesystem::absolute(plan.sourceRoot);
     const auto objects = std::filesystem::absolute(plan.objectDirectory);
     const auto artifact = std::filesystem::absolute(plan.artifactPath);
     std::vector<std::string> platformFlags;
 #ifdef __APPLE__
-    if (!msvc) {
+    if (!msvc && !zig) {
         if (const auto sysroot = resolveAppleSdkSysroot(); !sysroot.empty()) platformFlags = {"-isysroot", sysroot};
         platformFlags.push_back("-mmacosx-version-min=11.0");
     }
@@ -690,7 +741,9 @@ std::vector<BuildStep> sourceLibrarySteps(const SourceLibraryPlan& plan, const s
                 arguments.push_back(source.string());
                 arguments.push_back("/Fo" + object.string());
             } else {
-                arguments = {"-c", "-x", cxx ? "c++" : "c"};
+                // Zig is told the language and the target first (`zig cc` / `zig c++ -target …`).
+                if (zig) arguments = {cxx ? "c++" : "cc", "-target", zigHostTarget()};
+                arguments.insert(arguments.end(), {"-c", "-x", cxx ? "c++" : "c"});
                 if (!set.standard.empty()) arguments.push_back("-std=" + set.standard);
                 arguments.insert(arguments.end(), {"-O3", "-DNDEBUG"});
 #ifndef _WIN32
@@ -721,7 +774,8 @@ std::vector<BuildStep> sourceLibrarySteps(const SourceLibraryPlan& plan, const s
             link.push_back(library + ".lib");
         }
     } else {
-        link = {"-shared"};
+        if (zig) link = {anyCxx ? "c++" : "cc", "-target", zigHostTarget()};
+        link.push_back("-shared");
         link.insert(link.end(), platformFlags.begin(), platformFlags.end());
         link.insert(link.end(), objectPaths.begin(), objectPaths.end());
         link.push_back("-o");

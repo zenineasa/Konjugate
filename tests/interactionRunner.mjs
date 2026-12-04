@@ -29,6 +29,8 @@ import { spawnSync } from 'node:child_process';
 import { Aedes } from 'aedes';
 import mqtt from 'mqtt';
 import { readDataLog } from '../src/dataLog.mjs';
+import { existsSync } from 'node:fs';
+import { packedFileName, platformKey, zigPin } from '../src/toolchainPins.mjs';
 import { createPackageArchive } from '../src/packageArchive.mjs';
 import { startRigServer } from './fixtures/opcuaRigServer.mjs';
 import { groupTutorials } from '../src/tutorials/index.mjs';
@@ -418,6 +420,8 @@ function sharedParameterTestProject({ withSourceTerm = false } = {}) {
 }
 
 export async function runInteractionTests(driver) {
+    // Konjugate's own compiler packed for this computer (npm run toolchains:pack), which the compiler-choice scenario builds with.
+    const packedZigHere = existsSync(join(import.meta.dirname, '..', 'out', 'packageResources', 'toolchains', `${packedFileName(zigPin, platformKey())}.json`));
     await driver.prepare?.();
     const window = driver.mainHandle;
     if (driver.offScreen?.()) console.log(`(The windows are off the screen: KONJUGATE_INTERACTION_DISPLAY=visible shows them. The scenarios that need the screen ${onlyScreenScenarios ? 'run alone, on it' : screenGiven ? 'are run on it' : 'are skipped: KONJUGATE_INTERACTION_SCREEN=1 runs them there'}.)`);
@@ -2722,6 +2726,90 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `window.providerToolchains.executionMode.get().then(({ executionMode }) => executionMode === '')`, 'The execution mode was not reset.');
         await close();
     }, { skip: !driver.capabilities.providerExecutionModeSelector && 'sharedMemoryWorker/inProcess execution-mode selection has no web-edition equivalent' });
+
+    await run('Settings › Providers chooses the C++ compiler, and Konjugate\'s own is prepared once for the first build, said in a notice', async () => {
+        // docs/proposals/oneCompilerEveryPlatform.md, recommendations 3 and 4: Automatic, this computer's, Konjugate's or another; which
+        // builds now and why; Konjugate's compiler unpacked the first time a build needs it, under its notice.
+        const openProviders = async () => {
+            await evaluate(window, `document.querySelector('#settingsButton').click()`);
+            await waitFor(window, `document.querySelector('#settingsDialog').open`, 'Settings did not open.');
+            await evaluate(window, `document.querySelector('[data-settings-target="providers"]').click()`);
+            await waitFor(window, `!document.querySelector('[data-settings-page="providers"]').hidden && document.querySelector('#toolchainCppInUse').textContent !== ''`, 'Settings › Providers did not open.');
+        };
+        const close = async () => {
+            await evaluate(window, `document.querySelector('#settingsClose').click()`);
+            await waitFor(window, `!document.querySelector('#settingsDialog').open`, 'Settings did not close.');
+        };
+        const choose = (value) => evaluate(window, `(() => {
+            const select = document.querySelector('#toolchainCppChoice');
+            select.value = ${JSON.stringify(value)};
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+        })()`);
+        // Settings › General › About: what Konjugate carries from others, per toolchain, each text opened on its own.
+        await evaluate(window, `document.querySelector('#settingsButton').click()`);
+        await waitFor(window, `document.querySelector('#settingsDialog').open`, 'Settings did not open.');
+        await evaluate(window, `document.querySelector('[data-settings-target="general"]').click()`);
+        await waitFor(window, `!document.querySelector('#settingsThirdPartyLicences').hidden`, 'The third-party licences were not listed.');
+        assert.ok((await evaluate(window, `document.querySelector('#settingsThirdPartyLicences').textContent`)).includes(tr('notices.toolchain.name.zig')), 'Konjugate\'s compiler lists its notices.');
+        assert.ok(await evaluate(window, `document.querySelectorAll('#settingsThirdPartyLicences .thirdPartyLicence').length >= 7`));
+        await close();
+        await openProviders();
+        assert.equal(await isRenderedVisible(window, '#toolchainCppChoiceRow'), true);
+        assert.equal(await evaluate(window, `document.querySelector('#toolchainCppChoice').value`), '', 'Automatic by default.');
+        assert.equal(await isRenderedVisible(window, '#toolchainCppPathRow'), false, 'The path is for another compiler only.');
+        assert.match(await evaluate(window, `document.querySelector('#toolchainCppChoice option[value="konjugate"]').textContent`), trPattern('settings.providers.compilerKonjugateNamed', { version: '0.17.1' }));
+        await choose('konjugate');
+        await waitFor(window, `${trPatternIn('settings.providers.compilerInUse.chosenKonjugate', { version: '0.17.1' })}.test(document.querySelector('#toolchainCppInUse').textContent)`, 'Choosing Konjugate\'s compiler was not said.');
+        await close();
+        const program = await readFile(join(import.meta.dirname, '..', 'examples', 'providers', 'conduction.cpp'), 'utf8');
+        const project = {
+            format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], subsystems: [], edgeGroups: [],
+            nodes: [
+                { id: 1, name: 'Wall', position: [-2, 0, 0], appearance: { type: 'primitive', shape: 'box', color: '#888888' }, sourceTerms: [], states: [{ id: 11, name: 'Temperature', symbol: 'temperature', initialValue: 310, unit: 'K' }] },
+                { id: 2, name: 'Room', position: [2, 0, 0], appearance: { type: 'primitive', shape: 'box', color: '#888888' }, sourceTerms: [], states: [{ id: 21, name: 'Temperature', symbol: 'temperature', initialValue: 285, unit: 'K' }] }
+            ],
+            edges: [{
+                id: 31, name: 'Conduction', source: { nodeId: 1, stateId: 11 }, target: { nodeId: 2, stateId: 21 }, directionality: 'directed', equation: '',
+                parameters: [{ id: 41, name: 'Conductance', symbol: 'conductance', value: 4, unit: 'W/K', mode: 'constant' }, { id: 42, name: 'Capacity', symbol: 'capacity', value: 2, unit: 'J/K', mode: 'constant' }],
+                implementation: {
+                    kind: 'cpp', providerApiVersion: 2, source: program,
+                    bindings: [{ key: 'hot', kind: 'state', nodeId: 1, stateId: 11 }, { key: 'cold', kind: 'state', nodeId: 2, stateId: 21 }, { key: 'conductance', kind: 'parameter', parameterId: 41 }, { key: 'capacity', kind: 'parameter', parameterId: 42 }],
+                    output: { role: 'target', key: 'warming', stateId: 21 }
+                }
+            }]
+        };
+        try {
+            await evaluate(window, `(() => { window.__noticesSeen = []; window.providerToolchains.onToolchainProgress((detail) => window.__noticesSeen.push(detail.phase)); })()`);
+            await evaluate(window, `window.__debugProject.load(${JSON.stringify(project)}, 'Conduction.kjt')`);
+            await openRunDialog(window);
+            await evaluate(window, `(() => {
+                document.querySelector('#runTargetTime').value = '1';
+                document.querySelector('#runOnlineMode').checked = false;
+                document.querySelector('#runOnlineMode').dispatchEvent(new Event('change', { bubbles: true }));
+                document.querySelector('#startRun').click();
+            })()`);
+            // The first build with it in a new profile unpacks it (about 15 s) and builds Zig's libc++ for this computer once (20 to 60 s).
+            await waitFor(window, `document.querySelector('.resultMode')?.dataset.state === 'locked'`, `The run built with Konjugate's compiler did not complete (its notice said: ${JSON.stringify(await evaluate(window, 'window.__noticesSeen'))}).`, 300000);
+            const phases = await evaluate(window, `window.__noticesSeen`);
+            // Unpacked now (this profile's first build with it), or ready from an earlier run of these tests on this computer.
+            if (phases.length) {
+                // Unpacked, then its runtime built for this computer (a minute or two, said as such), then ready.
+                assert.deepEqual([...new Set(phases)], ['checking', 'unpacking', 'verifying', 'warming', 'ready'], 'Its progress is said, then it is ready.');
+                assert.equal(await evaluate(window, `document.querySelector('#toolchainNotice').hidden`), true, 'The notice goes once it is ready.');
+            }
+            await evaluate(window, `(() => {
+                document.querySelector('#closeResults').click();
+                document.querySelector('#closeResultsDialog[open] #confirmCloseResults')?.click();
+            })()`);
+            await waitFor(window, `document.querySelector('#resultTransport').hidden`, 'The results did not close.');
+        } finally {
+            // Back to Automatic, so this preference of the computer's does not reach later tests.
+            await openProviders();
+            await choose('');
+            await waitFor(window, `window.providerToolchains.get('cpp').then(({ choice }) => choice === '')`, 'The compiler choice was not reset.');
+            await close();
+        }
+    }, { skip: (!driver.capabilities.providerExecutionModeSelector && 'the web edition has no compiler to choose') || (!packedZigHere && 'no packed Zig in out/packageResources/toolchains (npm run toolchains:pack)') });
 
     await run('Settings lists the controller bindings, binds a key before a run, makes two keys one control, and keeps the threshold', async () => {
         const project = {

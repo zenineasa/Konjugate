@@ -1734,6 +1734,33 @@ function cppSwitchingLines(model, functions) {
 // with the same stages, Jacobian, event location and Updates as the plain C++ export. The solver's memory between steps -- Rodas4's
 // controller, BDF's table, the conditions' latches -- lives in the model's members; everything else is set up again at each step.
 // Returns the integrator headers to paste in, the members, and the body of doStep(currentTime, globalTimeStep).
+// The solver's memory an FMU carries from one global step to the next, as lines writing it into its captured state and reading it back
+// (fmi2Get/SetFMUstate, fmi3Get/SetFMUState; docs/proposals/oneCompilerEveryPlatform.md, recommendation 11): each field a number, a list
+// of numbers (its length first) or a table of them (its rows' count, then each row's length and numbers), every number a double, written
+// in order into `snapshot` and read back from `snapshot[cursor++]`. Counts and flags are exact as doubles; a NaN is kept as it is.
+function solverMemoryLines(fields) {
+    const capture = [];
+    const restore = [];
+    for (const [kind, member, type = 'double'] of fields) {
+        if (kind === 'value') {
+            capture.push(`        snapshot.push_back(static_cast<double>(${member}));`);
+            restore.push(type === 'bool' ? `        ${member} = snapshot[cursor++] != 0.0;` : `        ${member} = static_cast<${type}>(snapshot[cursor++]);`);
+        } else if (kind === 'list') {
+            capture.push(`        snapshot.push_back(static_cast<double>(${member}.size()));`, `        for (const auto value : ${member}) snapshot.push_back(static_cast<double>(value));`);
+            restore.push(`        ${member}.resize(static_cast<std::size_t>(snapshot[cursor++]));`, `        for (auto& value : ${member}) value = static_cast<${type}>(snapshot[cursor++]);`);
+        } else {
+            capture.push(`        snapshot.push_back(static_cast<double>(${member}.size()));`,
+                `        for (const auto& row : ${member}) {`, '            snapshot.push_back(static_cast<double>(row.size()));', '            for (const double value : row) snapshot.push_back(value);', '        }');
+            restore.push(`        ${member}.resize(static_cast<std::size_t>(snapshot[cursor++]));`,
+                `        for (auto& row : ${member}) {`, '            row.resize(static_cast<std::size_t>(snapshot[cursor++]));', '            for (double& value : row) value = snapshot[cursor++];', '        }');
+        }
+    }
+    return { capture, restore };
+}
+
+// The conditions' latches, where events are located.
+const latchMemory = [['value', 'established_', 'bool'], ['list', 'latches_'], ['list', 'armed_', 'unsigned char'], ['list', 'scales_']];
+
 export function cppStiffFmuPieces(model, providers, providerInfo, runConfiguration) {
     const method = methodOf(runConfiguration);
     const bdf = method === 'bdf';
@@ -1871,7 +1898,16 @@ export function cppStiffFmuPieces(model, providers, providerInfo, runConfigurati
         ] : []),
         ...cppWholeModelUpdateLines(model, providerInfo)
     ].filter((line) => line !== null);
-    return { headers, members, body, bdf };
+    const memory = solverMemoryLines([
+        ...(bdf ? [
+            ['value', 'history_.order', 'std::size_t'], ['value', 'history_.step'], ['value', 'history_.equalSteps', 'std::size_t'],
+            ['table', 'history_.differences'], ['list', 'history_.reached'], ['list', 'bdfInputs_'],
+            ...(programs ? [['value', 'programMemoryTicked_', 'bool']] : [])
+        ] : [['value', 'controller_.proposedStep'], ['value', 'controller_.previousError'], ['value', 'controller_.previousStep']]),
+        ...(located ? latchMemory : []),
+        ...(located && bdf ? [['list', 'bdfLatches_']] : [])
+    ]);
+    return { headers, members, body, bdf, memory };
 }
 
 // An FMU under Runge–Kutta 4 or Adaptive (Dormand–Prince 5(4), Tsit5) takes each global step inside fmi2DoStep/fmi3DoStep with the same
@@ -2010,7 +2046,14 @@ export function cppExplicitFmuPieces(model, providers, providerInfo, runConfigur
         ] : []),
         ...cppWholeModelUpdateLines(model, providerInfo)
     ].filter((line) => line !== null);
-    return { headers, members, body };
+    const memory = solverMemoryLines([
+        ...(adaptive ? [
+            ['value', 'controller_.proposedStep'], ['value', 'controller_.previousError'],
+            ['value', 'stiffness_.stiffSteps', 'std::size_t'], ['value', 'stiffness_.nonStiffSteps', 'std::size_t'], ['value', 'stiffness_.detectedAt']
+        ] : []),
+        ...(located ? latchMemory : [])
+    ]);
+    return { headers, members, body, memory };
 }
 
 function cppWholeModelLoopLines(model, providers, providerInfo, meta) {

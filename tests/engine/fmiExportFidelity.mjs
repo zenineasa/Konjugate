@@ -328,7 +328,7 @@ print(json.dumps([dict(zip(result.dtype.names, [float(v) for v in row])) for row
                 engineOptions: { applicationPath: join(import.meta.dirname, '..', '..'), resourcesPath: '', packaged: false }
             });
             const stiffXml = Buffer.from(unzipSync(stiffFmuBuffer)['modelDescription.xml']).toString('utf8');
-            assert.match(stiffXml, /canGetAndSetFMUstate="false"/, 'Under a whole-model method the solver\'s memory is not captured, so rollback is not declared.');
+            assert.match(stiffXml, /canGetAndSetFMUstate="true"/, 'Under a whole-model method the solver\'s memory is in the captured state, so rollback is declared.');
             const stiffFmuPath = join(directory, `${run.method}${run.stepsPerGlobalStep ?? ''}.fmu`);
             await writeFile(stiffFmuPath, stiffFmuBuffer);
             const stiffDriverPath = join(directory, `drive${run.method}.py`);

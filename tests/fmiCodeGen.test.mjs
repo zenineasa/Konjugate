@@ -292,7 +292,7 @@ test('FMU export under Runge–Kutta 4 and Adaptive takes each global step insid
     balanced(rungeKutta4.source);
     assert.match(rungeKutta4.source, /constexpr std::size_t stepsPerGlobalStep = 4;/);
     assert.match(rungeKutta4.source, /konjugate::integrators::rungeKutta4GlobalStep\(currentTime, globalTimeStep, stepsPerGlobalStep, globalState, integrated, evaluateStage\);/);
-    assert.equal(rungeKutta4.supportsStateCapture, false, 'Under a whole-model method rollback is not offered yet.');
+    assert.equal(rungeKutta4.supportsStateCapture, true, 'Under a whole-model method the FMU state carries the solver\'s memory, so rollback is offered.');
     for (const method of ['dormandPrince54', 'tsit5']) {
         const { source } = decay({ method, tolerance: { relative: 1e-8, absolute: 1e-10 } });
         balanced(source);
@@ -337,7 +337,7 @@ test('programs in the current format, a term\'s and a node\'s, are written under
             if (settings.method !== 'rungeKutta4') assert.match(source, /GlobalStepWithEvents\([\s\S]*programEvents,/, label);
             // The run's start and each global step's end, as under Euler: the programs started, their clocks and Updates at the instant.
             assert.match(source, /void startPrograms\(\)/, label);
-            assert.equal(supportsStateCapture, false, `${label}: rollback is not offered under a whole-model method yet.`);
+            assert.equal(supportsStateCapture, true, `${label}: rollback is offered, the programs' and the solver's memory in the FMU state.`);
         }
     }
     // BDF starts its table again after a clock changed a program's memory, kept across global steps in the model's member.
@@ -368,7 +368,10 @@ test('FMU export under Stiff takes each global step inside doStep with Rodas4 or
         assert.match(source, method === 'bdf' ? /konjugate::integrators::bdfGlobalStep\(currentTime, endTime, globalState, system/ : /konjugate::integrators::rodas4GlobalStep\(currentTime, endTime, globalState, system/);
         assert.match(source, method === 'bdf' ? /konjugate::integrators::BdfHistory history_;/ : /konjugate::integrators::Rodas4Controller controller_;/);
         assert.match(source, /system\.exact = /, 'The exact Jacobian, as the engine works it out.');
-        assert.equal(supportsStateCapture, false, 'The solver\'s memory is not in the captured state, so rollback is not offered.');
+        assert.equal(supportsStateCapture, true, 'The solver\'s memory is in the captured state, so rollback is offered.');
+        // Written after the states and parameters, and read back in the same order.
+        assert.match(source, method === 'bdf' ? /snapshot\.push_back\(static_cast<double>\(history_\.order\)\);/ : /snapshot\.push_back\(static_cast<double>\(controller_\.previousStep\)\);/);
+        assert.match(source, method === 'bdf' ? /history_\.differences\.resize\(static_cast<std::size_t>\(snapshot\[cursor\+\+\]\)\);/ : /controller_\.previousStep = static_cast<double>\(snapshot\[cursor\+\+\]\);/);
     }
 });
 

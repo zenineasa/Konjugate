@@ -245,7 +245,7 @@ try {
         for (const run of [{ method: 'rodas4' }, { method: 'rodas5p' }, { method: 'bdf' }, { method: 'rungeKutta4', stepsPerGlobalStep: 2 }, { method: 'dormandPrince54' },
             { method: 'tsit5' }].map((entry) => ({ ...entry, ...(entry.method === 'rungeKutta4' ? {} : { tolerance: { relative: 1e-8, absolute: 1e-10 } }) }))) {
             const paths = await exportBoth(directory, withRun(run), `${run.method}FidelityFixture`);
-            assert.equal(paths.description.canGetAndSetFMUState, false, `Under ${run.method} the solver's memory is not in an FMU state, so none is offered.`);
+            assert.equal(paths.description.canGetAndSetFMUState, true, `Under ${run.method} the solver's memory is in the FMU state, so one is offered.`);
             const rows = await checkAgainstFmi2(`${run.method} fixture`, paths, { stop: targetTime, step: communicationStepSize, outputs, startValues: { k: 0.2 } });
             const engine = await runRealEngine(executable, directory, fixtureDocument, run.method, run);
             assert.equal(engine.integration?.method, run.method, `The engine must run the fixture under ${run.method}.`);

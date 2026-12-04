@@ -350,9 +350,9 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
     // A program in the older format can carry arbitrary internal state across evaluate() calls with no generic way to serialize it, so
     // a model with one does not support rollback (fmi2Get/SetFMUstate; konjugate/simulationModel.hpp's supportsStateCapture()). A program
     // in the current format keeps its state in declared memory, which the FMU state carries (docs/proposals/programSdkV2.md, Export parity).
-    // Under a whole-model method the solver's memory (Rodas4's and Adaptive's controllers, BDF's table, the conditions' latches) is not in
-    // the captured state either, so rollback is not offered.
-    const supportsStateCapture = providers.every((provider) => provider.program) && !wholeModel;
+    // Under a whole-model method the solver's memory (Rodas4's and Adaptive's controllers, BDF's table, the conditions' latches) is carried
+    // in the captured state too, after the programs' memory (docs/proposals/oneCompilerEveryPlatform.md, recommendation 11).
+    const supportsStateCapture = providers.every((provider) => provider.program);
     const programs = programEntries(model);
     // A program in the current format, a term's or a node's, is written under every method as code export writes it (evaluated at every
     // stage, advanced after every accepted step, its memory in the FMU state; docs/proposals/oneCompilerEveryPlatform.md, recommendation 10),
@@ -463,6 +463,7 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
         '        std::vector<double> snapshot = state_;',
         parameterVariables.map((variable) => `        snapshot.push_back(parameterValue_${variable.valueReference});`).join('\n'),
         programMemoryCapture,
+        ...(wholeModelPieces?.memory.capture ?? []),
         '        return snapshot;',
         '    }',
         '',
@@ -473,7 +474,9 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
         '        for (std::size_t index = 0; index < state_.size(); ++index) state_[index] = snapshot[index];',
         parameterVariables.map((variable, index) => `        parameterValue_${variable.valueReference} = snapshot[state_.size() + ${index}];`).join('\n'),
         inputVariables.map((variable) => `        inputValue_${variable.valueReference} = state_[${stateIndex.get(variable.stateId)}];`).join('\n'),
-        programMemoryRestore ? `        std::size_t cursor = state_.size() + ${parameterVariables.length};\n${programMemoryRestore}` : '',
+        programMemoryRestore || wholeModelPieces?.memory.restore.length ? `        std::size_t cursor = state_.size() + ${parameterVariables.length};` : '',
+        programMemoryRestore,
+        ...(wholeModelPieces?.memory.restore ?? []),
         '    }'
     ].filter(Boolean).join('\n') : '';
 

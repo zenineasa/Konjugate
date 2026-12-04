@@ -82,3 +82,11 @@ test('the fake assistant answers a Write it in C++ request from the prompt the a
     const prepared = applyAssistantProposal(project(), answer, { writeInCpp: writing });
     assert.equal(prepared.drafts[0].source, answer.operations[0].source);
 });
+
+test('the fake assistant reads a program checked out with CRLF line ends (Git on Windows) as it reads one with LF', () => {
+    const crlf = python.replaceAll('\n', '\r\n');
+    const context = { ...summarizeDocumentForAssistant(project()), writeInCpp: { programRef: 31, program: 'Wall → Room', language: 'python', python: crlf, cpp } };
+    const answer = demonstrationAnswer(readPrompt(proposalPrompt({}, context, 'Write the body of the C++ version of Wall → Room\'s Python program.')));
+    assert.equal(answer.responseKind, 'proposal', 'A CRLF program is not a reason to ask.');
+    assert.match(answer.operations[0].source, /return x\[conductance\] \* \(x\[hot\] - x\[cold\]\) \/ x\[capacity\];\n/, 'No carriage return in the C++ written.');
+});

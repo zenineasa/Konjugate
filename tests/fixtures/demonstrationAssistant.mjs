@@ -200,9 +200,10 @@ function heatSinkAnswer(context, repairing, alternative = null) {
 
 // Write it in C++ (MODEL CONTEXT.writeInCpp): the C++ draft with each method body written, as a model asked would answer. This one only
 // knows a relationship whose Python evaluate() returns one expression of x.<port>: the expression in C++ (x[port]). Anything else, a
-// clarification. Never a translator for Konjugate: a fixed rule for the tests.
+// clarification. Never a translator for Konjugate: a fixed rule for the tests. The source comes with the line ends it was read with: CRLF
+// where Git checks the examples out that way (Windows), as the app sends it.
 function writeInCppAnswer({ programRef, python, cpp }) {
-    const returned = /def evaluate\(self, t, x\):\n\s+return (.+)\n/.exec(python ?? '')?.[1];
+    const returned = /def evaluate\(self, t, x\):\r?\n\s+return ([^\r\n]+)\r?\n/.exec(python ?? '')?.[1];
     if (!returned || !/return 0\.0;/.test(cpp ?? '')) {
         return { responseKind: 'clarification', question: 'Which C++ should evaluate() compute?' };
     }

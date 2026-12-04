@@ -126,3 +126,24 @@ They are licensed under the 2-Clause BSD License, reproduced at the top of each 
 ## PidController.fmu (OpenModelica 1.27.1, Modelica Standard Library 4.1.0)
 
 The example `examples/pidController` ships `PidController.fmu`, made by OpenModelica 1.27.1 from Konjugate's model `PidController.mo`, which is drawn from the Modelica Standard Library 4.1.0's blocks, and keeps it inside `HeatedRoomPid.kjt` beside it. The FMU carries, in its sources and compiled into its binaries, OpenModelica's simulation runtime (offered by its files under the BSD 3-Clause licence, AGPL 3 or the OSMC Public License 1.8 at the recipient's choice, and taken here under the BSD 3-Clause licence), the FMI 2.0 headers (BSD 2-Clause), CLAPACK and BLAS routines (BSD 3-Clause), f2c runtime routines (the AT&T, Lucent and Bellcore notice), cminpack (the Minpack licence) and uthash (BSD). Each licence is reproduced in `thirdPartyLicenses/pidControllerFmu.txt`, with the Modelica Standard Library's (BSD 3-Clause, Modelica Association). How the FMU was made, with the image digest, library version, compilers and the FMU's SHA-256, is in `examples/pidController/README.md`.
+
+## Konjugate's Python: CPython 3.14.10 (python-build-standalone 20261201)
+
+Konjugate's installers carry a relocatable build of CPython from python-build-standalone (Astral), trimmed (no Tcl/Tk, `tkinter`, IDLE, test suites or manual pages, and on Linux no `_dbm` module, so no Berkeley DB), packed as an archive and unpacked into Konjugate's data folder the first time a Python program runs. Konjugate does not modify the files it keeps. The notices below cover what that Python contains; packages a person installs into Konjugate's Python environment later come from PyPI under their own licences and are not distributed by Konjugate.
+
+- **CPython 3.14.10**: Copyright © 2001 Python Software Foundation; All Rights Reserved. Licensed under the Python Software Foundation License Version 2 (with the earlier BeOpen, CNRI and CWI licences it carries). The complete text is in `thirdPartyLicenses/python/cpython.txt`, and in the Python itself as `lib/python3.14/LICENSE.txt` (`Lib/LICENSE.txt` on Windows).
+- **pip 26.3**: Copyright © 2008-present The pip developers. MIT License, in `thirdPartyLicenses/python/pip.txt`. pip vendors other packages, each under its own licence (MIT, Apache-2.0, BSD); their notices are kept inside the Python, in `site-packages/pip/_vendor/`.
+- **OpenSSL 3.5.10**: Apache License, Version 2.0, in `thirdPartyLicenses/python/openssl.txt` and `thirdPartyLicenses/apache2.txt`.
+- **SQLite 3.54.1**: public domain, `thirdPartyLicenses/python/sqlite.txt`.
+- **libffi**: MIT License, `thirdPartyLicenses/python/libffi.txt`.
+- **Expat 2.11.0**: MIT License, `thirdPartyLicenses/python/expat.txt`.
+- **mpdecimal 4.0.0**: BSD-2-Clause, `thirdPartyLicenses/python/mpdecimal.txt`.
+- **XZ Utils (liblzma)**: 0BSD, `thirdPartyLicenses/python/liblzma.txt`.
+- **bzip2**: bzip2-1.0.6 licence, `thirdPartyLicenses/python/bzip2.txt`.
+- **zlib** and **zlib-ng**: zlib License, `thirdPartyLicenses/python/zlib.txt` and `thirdPartyLicenses/python/zlibNg.txt`.
+- **Zstandard**: BSD-3-Clause, `thirdPartyLicenses/python/zstd.txt`.
+- **libedit** (macOS and Linux): BSD-3-Clause, `thirdPartyLicenses/python/libedit.txt`.
+- **ncurses** (macOS and Linux): X11 licence, `thirdPartyLicenses/python/ncurses.txt`.
+- **libuuid** (Linux): BSD-3-Clause, `thirdPartyLicenses/python/libuuid.txt`.
+
+Each component is in the Python only on the platforms whose build uses it. python-build-standalone's own build scripts (Mozilla Public License 2.0) are not part of what is shipped.

@@ -3279,7 +3279,7 @@ let konjugatePythonInstance = null;
 function konjugatePython() {
     konjugatePythonInstance ??= createKonjugatePython({
         directory: join(app.getPath('userData'), 'python'),
-        shipped: shippedPython({ resourcesPath: process.resourcesPath, packaged: app.isPackaged, dataDirectory: app.getPath('userData') })
+        shipped: shippedPython({ resourcesPath: process.resourcesPath, packaged: app.isPackaged, dataDirectory: app.getPath('userData'), appVersion: app.getVersion() })
     });
     return konjugatePythonInstance;
 }

@@ -10,6 +10,8 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { ensureToolchain } from './packedToolchains.mjs';
+import { packedFileName, platformKey, pythonPin } from './toolchainPins.mjs';
 import { basename, dirname, join } from 'node:path';
 import { normalisedPackageName, validPackageName, validVersion } from './pythonPackages.mjs';
 
@@ -18,90 +20,9 @@ export {
     withPythonPackages
 } from './pythonPackages.mjs';
 
-export const pythonStandaloneRelease = '20261201';
-export const pythonVersion = '3.14.10';
-export const pythonMinor = '3.14';
-
-// Per platform (`${process.platform}-${process.arch}`): python-build-standalone's install_only_stripped archive for it, its size and
-// its SHA-256 from that release's SHA256SUMS (4 December 2026). The release build checks the download against this before trimming.
-export const pythonPins = Object.freeze({
-    'darwin-arm64': { triple: 'aarch64-apple-darwin', size: 26931442, sha256: '3106ec6408d5b9ebbb759ca09a1206e5191223d571af57de5fb34fe8c30fa703' },
-    'darwin-x64': { triple: 'x86_64-apple-darwin', size: 27072869, sha256: '644e71fbc22f61118444e0efaa3a20ef1d427c4ebe345916acded7f02f44d8ad' },
-    'win32-x64': { triple: 'x86_64-pc-windows-msvc', size: 23711089, sha256: '9da2532eff1a9e6615487c342e62dfc023ade01e7c1d55e87ad68b2a034599d3' },
-    'linux-x64': { triple: 'x86_64-unknown-linux-gnu', size: 36872459, sha256: '5fb0ad8fb10728de5e0edc7d70b816263cbeed6760cea9d0bcd9846fd2039589' },
-    'linux-arm64': { triple: 'aarch64-unknown-linux-gnu', size: 30820528, sha256: 'c621a9b25eeca6cd6f5d0d7c5b555c3a5d6035703986b0e14625cc181e83a34c' }
-});
-
-export const pythonPlatformKey = (platform = process.platform, arch = process.arch) => `${platform}-${arch}`;
-
-export function pythonArchiveName(platformKey) {
-    const pin = pythonPins[platformKey];
-    if (!pin) return null;
-    return `cpython-${pythonVersion}+${pythonStandaloneRelease}-${pin.triple}-install_only_stripped.tar.gz`;
-}
-
-export function pythonArchiveUrl(platformKey) {
-    const name = pythonArchiveName(platformKey);
-    return name ? `https://github.com/astral-sh/python-build-standalone/releases/download/${pythonStandaloneRelease}/${encodeURIComponent(name)}` : null;
-}
-
-// What the trim removes, relative to the archive's `python/` folder, `*` matching within one name: Tcl/Tk and tkinter, IDLE,
-// turtledemo, the test suites, the man pages, and on Linux the `_dbm` module, which links Berkeley DB (Sleepycat licence: whoever
-// distributes software using it must offer that software's source). pip, ensurepip, venv and the C headers stay, so packages install.
-export function pythonTrimPaths(platformKey) {
-    const windows = platformKey.startsWith('win32');
-    if (windows) {
-        return [
-            'Lib/test', 'Lib/idlelib', 'Lib/tkinter', 'Lib/turtledemo', 'Lib/turtle.py', 'Lib/__phello__',
-            'tcl', 'DLLs/_tkinter.pyd', 'DLLs/tcl*.dll', 'DLLs/tk*.dll', 'DLLs/zlib*tcl*', 'DLLs/_test*.pyd', 'DLLs/xxlimited*.pyd',
-            'Scripts/idle*', 'Lib/site-packages/*/tests'
-        ];
-    }
-    const library = `lib/python${pythonMinor}`;
-    return [
-        `${library}/test`, `${library}/idlelib`, `${library}/tkinter`, `${library}/turtledemo`, `${library}/turtle.py`, `${library}/__phello__`,
-        `${library}/lib-dynload/_tkinter*`, `${library}/lib-dynload/_test*`, `${library}/lib-dynload/xxlimited*`, `${library}/lib-dynload/_xxtestfuzz*`,
-        ...(platformKey.startsWith('linux') ? [`${library}/lib-dynload/_dbm*`] : []),
-        'lib/tcl*', 'lib/tk*', 'lib/itcl*', 'lib/thread*', 'lib/Tix*', 'lib/libtcl*', 'lib/libtk*', 'lib/pkgconfig/tcl*', 'lib/pkgconfig/tk*',
-        'include/tcl*', 'include/tk*', 'include/X11',
-        'share/man', 'bin/idle*'
-    ];
-}
-
-function patternExpression(pattern) {
-    return new RegExp(`^${pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*')}$`);
-}
-
-// Removes pythonTrimPaths(platformKey) from `root` (the unpacked `python/` folder); answers the relative paths removed.
-export async function trimPython(root, platformKey) {
-    const removed = [];
-    for (const pattern of pythonTrimPaths(platformKey)) {
-        const parts = pattern.split('/');
-        let candidates = [''];
-        for (const [index, part] of parts.entries()) {
-            const next = [];
-            for (const parent of candidates) {
-                if (!part.includes('*')) {
-                    const path = parent ? `${parent}/${part}` : part;
-                    if (existsSync(join(root, path))) next.push(path);
-                    continue;
-                }
-                let names;
-                try { names = await readdir(join(root, parent)); } catch { continue; }
-                const expression = patternExpression(part);
-                for (const name of names) if (expression.test(name)) next.push(parent ? `${parent}/${name}` : name);
-            }
-            candidates = next;
-            if (index === parts.length - 1) {
-                for (const path of candidates) {
-                    await rm(join(root, path), { recursive: true, force: true });
-                    removed.push(path);
-                }
-            }
-        }
-    }
-    return removed;
-}
+export const pythonVersion = pythonPin.version;
+export const pythonMinor = pythonVersion.split('.').slice(0, 2).join('.');
+export const pythonPlatformKey = platformKey;
 
 // Run by the trimmed Python itself, after the trim: what programs and pip need imports, and what was trimmed does not.
 export const pythonTrimCheckScript = `
@@ -356,21 +277,25 @@ export function createKonjugatePython({ directory, shipped, run = runPython, pla
     return api;
 }
 
-// The packed archive's name in an installer's resources/toolchains/ folder (the release build writes it there, stage 6).
-export const pythonPackedName = (platformKey = pythonPlatformKey()) => `python-${pythonVersion}-${platformKey}.tar.xz`;
-
-// The Python this installation carries: { available(), ensure({ onProgress }) → the unpacked `python/` folder }. KONJUGATE_PYTHON_HOME
-// (an unpacked python/ folder) stands in for it in a checkout and in tests; otherwise the packed archive in the app's resources,
-// unpacked, checked and repaired by the shared toolchain machinery (`ensureToolchain`, stage 1), none without it.
-export function shippedPython({ resourcesPath, packaged, env = process.env, platformKey = pythonPlatformKey(), ensureToolchain = null, dataDirectory = null }) {
+// The Python this installation carries: { available(), ensure({ onProgress }) → its unpacked folder (bin/python3, or python.exe) }.
+// The packed archive and its descriptor in the app's resources/toolchains/ folder, made ready in the data folder by the shared
+// machinery (src/packedToolchains.mjs: checked, unpacked, verified, repaired from `repairUrl` when damaged). KONJUGATE_PYTHON_HOME
+// (an unpacked python/ folder) stands in for it in a checkout and in tests.
+export const pythonDescriptorFile = (key = platformKey()) => `${packedFileName(pythonPin, key)}.json`;
+export const pythonRepairUrl = (appVersion, key = platformKey()) => `https://github.com/zenineasa/Konjugate/releases/download/v${appVersion}/${packedFileName(pythonPin, key)}`;
+export function shippedPython({ resourcesPath, packaged, dataDirectory, appVersion = null, env = process.env, platformKey: key = platformKey(), ensure = ensureToolchain }) {
     const home = env.KONJUGATE_PYTHON_HOME;
-    const archive = resourcesPath ? join(resourcesPath, 'toolchains', pythonPackedName(platformKey)) : null;
+    const resourcesDirectory = resourcesPath ? join(resourcesPath, 'toolchains') : null;
+    const descriptorFile = pythonDescriptorFile(key);
     return {
-        available: () => (home ? existsSync(pythonExecutableIn(home)) : Boolean(ensureToolchain && packaged && archive && existsSync(archive))),
+        available: () => (home ? existsSync(pythonExecutableIn(home)) : Boolean(packaged && resourcesDirectory && existsSync(join(resourcesDirectory, descriptorFile)))),
         async ensure({ onProgress } = {}) {
             if (home) return home;
-            const unpacked = await ensureToolchain({ name: 'python', version: pythonVersion, platformKey, archive, dataDirectory, onProgress });
-            return unpacked.entry ?? join(unpacked.root, 'python');
+            const { directory } = await ensure({
+                resourcesDirectory, descriptorFile, dataDirectory, onProgress,
+                repairUrl: appVersion ? pythonRepairUrl(appVersion, key) : null
+            });
+            return directory;
         }
     };
 }

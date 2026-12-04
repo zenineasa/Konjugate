@@ -9,11 +9,13 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { selectEntries } from '../src/packedToolchains.mjs';
 import {
     choosePython, createKonjugatePython, downloadSize, environmentExecutable, installedFromReport, missingModuleOf, missingModules,
-    normalizePythonPackages, packageForModule, packagesToInstall, pythonArchiveName, pythonArchiveUrl, pythonExecutableIn, pythonPins,
-    pythonSourcesOf, pythonTrimPaths, pythonVersion, shippedPython, trimPython, validPackageName, withPythonPackages
+    normalizePythonPackages, packageForModule, packagesToInstall, pythonDescriptorFile, pythonExecutableIn, pythonRepairUrl,
+    pythonSourcesOf, pythonVersion, shippedPython, validPackageName, withPythonPackages
 } from '../src/pythonToolchain.mjs';
+import { packedFileName, pythonPin, toolchainPins } from '../src/toolchainPins.mjs';
 
 const konjugate = (available) => ({ available: () => available, executable: () => '/data/python/environment/bin/python3' });
 
@@ -36,46 +38,38 @@ test('the order: a path set wins, then the choice, then Konjugate\'s when carrie
     assert.deepEqual(await choosePython({ python: {}, konjugate: null, computer: none }), { interpreter: 'python3', source: 'none', chosen: false });
 });
 
-test('one pin per platform, each a python-build-standalone CPython 3.14 archive with its SHA-256', () => {
-    assert.deepEqual(Object.keys(pythonPins).sort(), ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64', 'win32-x64']);
+test('one pin per platform, each a python-build-standalone CPython 3.14 archive with its SHA-256, among the toolchains packed', () => {
+    assert.equal(toolchainPins.python, pythonPin);
+    assert.deepEqual(Object.keys(pythonPin.sources).sort(), ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64', 'win32-x64']);
     assert.match(pythonVersion, /^3\.14\.\d+$/);
-    for (const [key, pin] of Object.entries(pythonPins)) {
-        assert.match(pin.sha256, /^[0-9a-f]{64}$/, key);
-        assert.ok(pin.size > 10e6 && pin.size < 60e6, key);
-        assert.ok(pythonArchiveName(key).endsWith(`-${pin.triple}-install_only_stripped.tar.gz`));
-        assert.ok(pythonArchiveUrl(key).startsWith('https://github.com/astral-sh/python-build-standalone/releases/download/'));
+    assert.equal(pythonPin.minisignPublicKey, undefined, 'python-build-standalone publishes SHA256SUMS, no signatures.');
+    for (const [key, source] of Object.entries(pythonPin.sources)) {
+        assert.match(source.sha256, /^[0-9a-f]{64}$/, key);
+        assert.ok(source.size > 10e6 && source.size < 60e6, key);
+        assert.match(source.url, new RegExp(`^https://github\\.com/astral-sh/python-build-standalone/releases/download/${pythonPin.upstreamRelease}/cpython-${pythonVersion.replaceAll('.', '\\.')}%2B${pythonPin.upstreamRelease}-.+-install_only_stripped\\.tar\\.gz$`), key);
     }
-    assert.equal(pythonArchiveName('freebsd-x64'), null);
+    assert.equal(pythonDescriptorFile('linux-x64'), `python-${pythonVersion}-linux-x64.tar.zst.json`);
+    assert.equal(pythonRepairUrl('2.4.0', 'win32-x64'), `https://github.com/zenineasa/Konjugate/releases/download/v2.4.0/${packedFileName(pythonPin, 'win32-x64')}`);
 });
 
-test('the trim removes Tcl/Tk, IDLE, the tests and, on Linux only, _dbm; pip and venv stay', async () => {
-    assert.ok(pythonTrimPaths('linux-x64').some((path) => path.includes('_dbm')));
-    assert.ok(!pythonTrimPaths('darwin-arm64').some((path) => path.includes('_dbm')));
-    assert.ok(pythonTrimPaths('win32-x64').includes('tcl'));
-    const root = await mkdtemp(join(tmpdir(), 'pythonTrim-'));
-    try {
-        const files = [
-            'bin/python3', 'bin/idle3', 'lib/libtcl9.0.so', 'lib/tcl9.0/init.tcl', 'lib/tk9.0/tk.tcl', 'share/man/man1/python3.1',
-            'lib/python3.14/tkinter/__init__.py', 'lib/python3.14/idlelib/idle.py', 'lib/python3.14/test/test_os.py', 'lib/python3.14/venv/__init__.py',
-            'lib/python3.14/lib-dynload/_dbm.cpython-314-x86_64-linux-gnu.so', 'lib/python3.14/lib-dynload/_ssl.cpython-314-x86_64-linux-gnu.so',
-            'lib/python3.14/lib-dynload/_tkinter.cpython-314-x86_64-linux-gnu.so', 'lib/python3.14/site-packages/pip/__init__.py', 'include/python3.14/Python.h'
-        ];
-        for (const file of files) {
-            await mkdir(join(root, file, '..'), { recursive: true });
-            await writeFile(join(root, file), '');
-        }
-        const removed = await trimPython(root, 'linux-x64');
-        const exists = async (file) => readFile(join(root, file)).then(() => true, () => false);
-        for (const kept of ['bin/python3', 'lib/python3.14/venv/__init__.py', 'lib/python3.14/site-packages/pip/__init__.py', 'include/python3.14/Python.h',
-            'lib/python3.14/lib-dynload/_ssl.cpython-314-x86_64-linux-gnu.so']) assert.ok(await exists(kept), kept);
-        for (const gone of ['bin/idle3', 'lib/libtcl9.0.so', 'lib/tcl9.0/init.tcl', 'lib/tk9.0/tk.tcl', 'share/man/man1/python3.1', 'lib/python3.14/tkinter/__init__.py',
-            'lib/python3.14/idlelib/idle.py', 'lib/python3.14/test/test_os.py', 'lib/python3.14/lib-dynload/_dbm.cpython-314-x86_64-linux-gnu.so',
-            'lib/python3.14/lib-dynload/_tkinter.cpython-314-x86_64-linux-gnu.so']) assert.ok(!await exists(gone), gone);
-        assert.ok(removed.includes('lib/python3.14/test'));
-        assert.deepEqual(await trimPython(root, 'linux-x64'), [], 'A second trim finds nothing left.');
-    } finally {
-        await rm(root, { recursive: true, force: true });
-    }
+test('the trim drops Tcl/Tk, IDLE, the tests, the manual pages and _dbm (Berkeley DB on Linux); pip, venv and the headers stay', () => {
+    const files = [
+        'bin/python3', 'bin/idle3', 'lib/libpython3.14.dylib', 'lib/libtcl9.0.so', 'lib/tcl9.0/init.tcl', 'lib/tk9.0/tk.tcl', 'lib/itcl4.3.8/x',
+        'share/man/man1/python3.1', 'lib/python3.14/tkinter/__init__.py', 'lib/python3.14/idlelib/idle.py', 'lib/python3.14/test/test_os.py',
+        'lib/python3.14/venv/__init__.py', 'lib/python3.14/ensurepip/__init__.py', 'lib/python3.14/turtle.py', 'lib/python3.14/turtledemo/a.py',
+        'lib/python3.14/lib-dynload/_dbm.cpython-314-x86_64-linux-gnu.so', 'lib/python3.14/lib-dynload/_ssl.cpython-314-x86_64-linux-gnu.so',
+        'lib/python3.14/lib-dynload/_tkinter.cpython-314-x86_64-linux-gnu.so', 'lib/python3.14/site-packages/pip/__init__.py',
+        'lib/python3.14/LICENSE.txt', 'include/python3.14/Python.h', 'lib/python3.14/encodings/__pycache__/utf_8.cpython-314.pyc', 'Lib/__pycache__/os.cpython-314.pyc',
+        'python.exe', 'Lib/tkinter/__init__.py', 'Lib/idlelib/x.py', 'Lib/test/t.py', 'Lib/venv/__init__.py', 'DLLs/_tkinter.pyd', 'DLLs/tcl86t.dll',
+        'DLLs/tk86t.dll', 'DLLs/_ssl.pyd', 'DLLs/sqlite3.dll', 'tcl/tcl8.6/init.tcl', 'Lib/site-packages/pip/__init__.py', 'LICENSE.txt'
+    ].map((path) => ({ path, type: 'file', size: 1, mode: 0o644 }));
+    const kept = selectEntries(files, pythonPin).filter((entry) => entry.type === 'file').map((entry) => entry.path);
+    assert.deepEqual(kept, [
+        'bin/python3', 'lib/libpython3.14.dylib', 'lib/python3.14/venv/__init__.py', 'lib/python3.14/ensurepip/__init__.py',
+        'lib/python3.14/lib-dynload/_ssl.cpython-314-x86_64-linux-gnu.so', 'lib/python3.14/site-packages/pip/__init__.py',
+        'lib/python3.14/LICENSE.txt', 'include/python3.14/Python.h',
+        'python.exe', 'Lib/venv/__init__.py', 'DLLs/_ssl.pyd', 'DLLs/sqlite3.dll', 'Lib/site-packages/pip/__init__.py', 'LICENSE.txt'
+    ]);
 });
 
 test('interpreters: python/ and the environment, per platform', () => {
@@ -85,25 +79,29 @@ test('interpreters: python/ and the environment, per platform', () => {
     assert.equal(environmentExecutable('/d/environment', 'win32'), join('/d/environment', 'Scripts', 'python.exe'));
 });
 
-test('the installation carries Konjugate\'s Python when its packed archive is there and the machinery to unpack it, or KONJUGATE_PYTHON_HOME', async () => {
+test('the installation carries Konjugate\'s Python when its packed archive\'s descriptor is in its resources, or KONJUGATE_PYTHON_HOME', async () => {
     const resources = await mkdtemp(join(tmpdir(), 'pythonResources-'));
     try {
-        const ensureToolchain = async (request) => ({ root: join('/data/toolchains', `${request.name}-${request.version}`) });
-        const without = shippedPython({ resourcesPath: resources, packaged: true, env: {}, platformKey: 'darwin-arm64', ensureToolchain });
-        assert.equal(without.available(), false);
+        const asked = [];
+        const ensure = async (request) => { asked.push(request); return { directory: join('/data/toolchains', 'python-x'), prepared: true }; };
+        const shipped = () => shippedPython({ resourcesPath: resources, packaged: true, dataDirectory: '/data', appVersion: '2.4.0', env: {}, platformKey: 'darwin-arm64', ensure });
+        assert.equal(shipped().available(), false);
         await mkdir(join(resources, 'toolchains'));
-        await writeFile(join(resources, 'toolchains', `python-${pythonVersion}-darwin-arm64.tar.xz`), '');
-        const shipped = shippedPython({ resourcesPath: resources, packaged: true, env: {}, platformKey: 'darwin-arm64', ensureToolchain });
-        assert.equal(shipped.available(), true);
-        assert.equal(await shipped.ensure(), join('/data/toolchains', `python-${pythonVersion}`, 'python'));
-        assert.equal(shippedPython({ resourcesPath: resources, packaged: true, env: {}, platformKey: 'darwin-arm64' }).available(), false, 'Not without the machinery.');
-        assert.equal(shippedPython({ resourcesPath: resources, packaged: false, env: {}, platformKey: 'darwin-arm64', ensureToolchain }).available(), false, 'Not in a checkout.');
+        await writeFile(join(resources, 'toolchains', pythonDescriptorFile('darwin-arm64')), '{}');
+        assert.equal(shipped().available(), true);
+        assert.equal(await shipped().ensure(), join('/data/toolchains', 'python-x'));
+        assert.deepEqual(asked[0], {
+            resourcesDirectory: join(resources, 'toolchains'), descriptorFile: pythonDescriptorFile('darwin-arm64'), dataDirectory: '/data',
+            onProgress: undefined, repairUrl: pythonRepairUrl('2.4.0', 'darwin-arm64')
+        });
+        assert.equal(shippedPython({ resourcesPath: resources, packaged: false, env: {}, platformKey: 'darwin-arm64', ensure }).available(), false, 'Not in a checkout.');
         const home = join(resources, 'home');
         await mkdir(join(home, 'bin'), { recursive: true });
         await writeFile(join(home, 'bin', 'python3'), '');
-        const fromHome = shippedPython({ resourcesPath: null, packaged: false, env: { KONJUGATE_PYTHON_HOME: home }, platformKey: 'darwin-arm64' });
+        const fromHome = shippedPython({ resourcesPath: null, packaged: false, env: { KONJUGATE_PYTHON_HOME: home }, platformKey: 'darwin-arm64', ensure });
         if (process.platform !== 'win32') assert.equal(fromHome.available(), true);
         assert.equal(await fromHome.ensure(), home);
+        assert.equal(asked.length, 1);
     } finally {
         await rm(resources, { recursive: true, force: true });
     }

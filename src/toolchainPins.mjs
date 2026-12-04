@@ -43,7 +43,48 @@ export const zigPin = {
     executable: { win32: 'zig.exe', default: 'zig' }
 };
 
-export const toolchainPins = { zig: zigPin };
+// Konjugate's Python (recommendation 17): a relocatable CPython 3.14 from python-build-standalone (Astral), its install_only_stripped
+// archive per platform, checked against the release's SHA256SUMS (it publishes no signatures). The trim drops Tcl/Tk and tkinter,
+// IDLE, turtledemo, the test suites and the manual pages, and the `_dbm` module, which on Linux links Berkeley DB (Sleepycat licence:
+// software using it must offer its whole source; elsewhere `dbm` keeps its SQLite backend), and the compiled bytecode; pip, ensurepip, venv and the C headers
+// stay, so packages install. src/pythonToolchain.mjs makes Konjugate's environment from it; tests/engine/konjugatePython.mjs checks
+// what the trim keeps.
+const pythonRelease = '20261201';
+const pythonSource = (triple, size, sha256) => ({
+    url: `https://github.com/astral-sh/python-build-standalone/releases/download/${pythonRelease}/cpython-3.14.10%2B${pythonRelease}-${triple}-install_only_stripped.tar.gz`,
+    size, sha256
+});
+export const pythonPin = {
+    name: 'python',
+    version: '3.14.10',
+    upstreamRelease: pythonRelease,
+    sources: {
+        'darwin-arm64': pythonSource('aarch64-apple-darwin', 26931442, '3106ec6408d5b9ebbb759ca09a1206e5191223d571af57de5fb34fe8c30fa703'),
+        'darwin-x64': pythonSource('x86_64-apple-darwin', 27072869, '644e71fbc22f61118444e0efaa3a20ef1d427c4ebe345916acded7f02f44d8ad'),
+        'win32-x64': pythonSource('x86_64-pc-windows-msvc', 23711089, '9da2532eff1a9e6615487c342e62dfc023ade01e7c1d55e87ad68b2a034599d3'),
+        'linux-x64': pythonSource('x86_64-unknown-linux-gnu', 36872459, '5fb0ad8fb10728de5e0edc7d70b816263cbeed6760cea9d0bcd9846fd2039589'),
+        'linux-arm64': pythonSource('aarch64-unknown-linux-gnu', 30820528, 'c621a9b25eeca6cd6f5d0d7c5b555c3a5d6035703986b0e14625cc181e83a34c')
+    },
+    keep: null,
+    drop: [
+        // Compiled bytecode: packing sets every file's time to 0, so a shipped .pyc no longer matches its source and Python would write
+        // it again inside the checked folder, which would then fail its check at every start. Python writes its own once instead.
+        '**/__pycache__',
+        // macOS and Linux (lib/python3.14/...).
+        'lib/python3.*/test', 'lib/python3.*/idlelib', 'lib/python3.*/tkinter', 'lib/python3.*/turtledemo', 'lib/python3.*/turtle.py',
+        'lib/python3.*/__phello__', 'lib/python3.*/lib-dynload/_tkinter*', 'lib/python3.*/lib-dynload/_test*',
+        'lib/python3.*/lib-dynload/xxlimited*', 'lib/python3.*/lib-dynload/_xxtestfuzz*', 'lib/python3.*/lib-dynload/_dbm*',
+        'lib/tcl*', 'lib/tk*', 'lib/itcl*', 'lib/thread*', 'lib/Tix*', 'lib/libtcl*', 'lib/libtk*', 'lib/pkgconfig/tcl*', 'lib/pkgconfig/tk*',
+        'include/tcl*', 'include/tk*', 'include/X11', 'share/man', 'bin/idle*',
+        // Windows (Lib/, DLLs/).
+        'Lib/test', 'Lib/idlelib', 'Lib/tkinter', 'Lib/turtledemo', 'Lib/turtle.py', 'Lib/__phello__', 'tcl',
+        'DLLs/_tkinter.pyd', 'DLLs/tcl*.dll', 'DLLs/tk*.dll', 'DLLs/_test*.pyd', 'DLLs/xxlimited*.pyd', 'DLLs/_dbm*.pyd', 'Scripts/idle*'
+    ],
+    parts: {},
+    executable: { win32: 'python.exe', default: 'bin/python3' }
+};
+
+export const toolchainPins = { zig: zigPin, python: pythonPin };
 
 // The platform key of this process, or of a platform and architecture given (as Electron Packager names them).
 export const platformKey = (platform = process.platform, arch = process.arch) => `${platform}-${arch}`;

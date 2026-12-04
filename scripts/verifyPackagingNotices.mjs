@@ -18,7 +18,10 @@ const expectedFiles = [
     join('thirdPartyLicenses', 'nlopt.txt'),
     join('thirdPartyLicenses', 'protobuf.txt'),
     join('thirdPartyLicenses', 'utf8Range.txt'),
-    join('thirdPartyLicenses', 'zlib.txt')
+    join('thirdPartyLicenses', 'zlib.txt'),
+    // Konjugate's Python (ThirdPartyNotices.md, "Konjugate's Python"): CPython's own licence and those of what it carries.
+    ...['cpython', 'pip', 'openssl', 'sqlite', 'libffi', 'expat', 'mpdecimal', 'liblzma', 'bzip2', 'zlib', 'zlibNg', 'zstd', 'libedit', 'ncurses', 'libuuid']
+        .map((name) => join('thirdPartyLicenses', 'python', `${name}.txt`))
 ];
 
 for (const relativePath of expectedFiles) {
@@ -55,6 +58,8 @@ const expectedLicenseContent = {
     'utf8Range.txt': 'Copyright (c) 2019 Yibo Cai',
     'zlib.txt': 'Jean-loup Gailly and Mark Adler'
 };
+expectedLicenseContent[join('python', 'cpython.txt')] = 'PYTHON SOFTWARE FOUNDATION LICENSE VERSION 2';
+expectedLicenseContent[join('python', 'pip.txt')] = 'The pip developers';
 for (const [fileName, expectedSubstring] of Object.entries(expectedLicenseContent)) {
     const content = await readFile(join(resolve(resourcesDirectory), 'thirdPartyLicenses', fileName), 'utf8');
     if (!content.includes(expectedSubstring)) {

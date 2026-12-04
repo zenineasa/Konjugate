@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('windowControls', Object.freeze({
 
 contextBridge.exposeInMainWorld('providerEditorWindow', Object.freeze({
     onContent: (callback) => ipcRenderer.on('providerEditorContent', (_event, payload) => callback(payload)),
+    onDraft: (callback) => ipcRenderer.on('providerEditorDraft', (_event, payload) => callback(payload)),
     validate: (source, kind) => ipcRenderer.invoke('providerEditorValidate', { source, kind }),
     // A module a Python program imports that Konjugate's Python lacks, installed into it for this program's project.
     installPython: (packages) => ipcRenderer.invoke('providerEditorInstallPython', packages),

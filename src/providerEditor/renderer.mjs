@@ -31,6 +31,7 @@ const editor = createProgramEditor({
         describe: (source, kind, inputs) => bridge.describe(source, kind, inputs),
         bind: (key, value, target) => bridge.request('bind', target, { key, value }),
         restorePrevious: (target) => bridge.request('restorePrevious', target, {}),
+        askAssistant: (target, cpp) => bridge.request('askAssistant', target, { cpp }),
         testObjective: (source, target) => bridge.request('objectiveTest', target, { source }),
         openExternal: (url) => bridge.openExternal(url),
         apply: (source, target) => bridge.apply(source, target),
@@ -42,6 +43,8 @@ const editor = createProgramEditor({
 });
 
 $('#close').addEventListener('click', () => editor.requestClose());
+
+bridge.onDraft(({ target, source }) => editor.setDraft(target, source));
 
 bridge.onContent(async (payload) => {
     await editor.open(payload);

@@ -198,12 +198,28 @@ function heatSinkAnswer(context, repairing, alternative = null) {
     return { responseKind: 'proposal', proposalVersion: 1, summary: repairing ? `Add a heat sink with a temperature state${different}.` : 'Add a heat sink.', operations };
 }
 
+// Write it in C++ (MODEL CONTEXT.writeInCpp): the C++ draft with each method body written, as a model asked would answer. This one only
+// knows a relationship whose Python evaluate() returns one expression of x.<port>: the expression in C++ (x[port]). Anything else, a
+// clarification. Never a translator for Konjugate: a fixed rule for the tests.
+function writeInCppAnswer({ programRef, python, cpp }) {
+    const returned = /def evaluate\(self, t, x\):\n\s+return (.+)\n/.exec(python ?? '')?.[1];
+    if (!returned || !/return 0\.0;/.test(cpp ?? '')) {
+        return { responseKind: 'clarification', question: 'Which C++ should evaluate() compute?' };
+    }
+    const expression = returned.replace(/\bx\.([A-Za-z_]\w*)/g, (_match, port) => `x[${port.replace(/_([a-z0-9])/g, (_letter, next) => next.toUpperCase())}]`);
+    return {
+        responseKind: 'proposal', proposalVersion: 1, summary: 'Write the C++ body of evaluate().',
+        operations: [{ kind: 'setProgram', programRef, language: 'cpp', source: cpp.replace('return 0.0;', `return ${expression};`) }]
+    };
+}
+
 export function demonstrationAnswer({ context, request: asked, history: earlier, repairing = false, alternative = null }) {
     const request = inEnglish(asked);
     const history = earlier?.map((turn) => ({ ...turn, request: inEnglish(turn.request ?? '') }));
     const text = request.trim();
     if (!text) throw new AssistantProviderError('Describe the model change you want to make.', 'emptyRequest');
     if (/^add a heat sink\b/i.test(text)) return heatSinkAnswer(context, repairing, alternative);
+    if (context?.writeInCpp) return writeInCppAnswer(context.writeInCpp);
     try {
         const direct = attemptResolve(context, text);
         if (direct.responseKind !== 'clarification' || !history?.length) return direct;

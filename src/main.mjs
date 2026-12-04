@@ -3700,10 +3700,24 @@ ipcMain.handle('providerEditorApply', (event, { source, target }) => {
 // has its own id; one the project window does not answer in half a minute fails.
 const providerEditorRequests = new Map();
 let providerEditorRequestCount = 0;
+// The assistant's answer to Write it in C++ (setProgram), from the project window into its code editor's draft, when the editor is open
+// on that program; the editor is brought forward. Answers whether it went.
+ipcMain.handle('providerEditorSendDraft', (event, { target, source }) => {
+    const projectWindow = getWindowFromEvent(event);
+    const editor = projectWindow && projectWindowState.get(projectWindow)?.providerEditorWindow;
+    if (!editor || editor.isDestroyed() || typeof source !== 'string') return false;
+    editor.webContents.send('providerEditorDraft', { target: target ?? null, source });
+    editor.show();
+    editor.focus();
+    return true;
+});
+
 ipcMain.handle('providerEditorRequest', (event, { action, target, payload }) => {
     const projectWindow = projectWindowForAuxSender(event, 'providerEditorWindow');
     const owner = projectWindow && projectWindowState.get(projectWindow)?.providerEditorOwner;
     if (!owner || owner.isDestroyed()) return { applied: false, error: t('main.error.originatingWindowGone') };
+    // Ask the assistant (Write it in C++): its panel is in the project window, which comes forward.
+    if (action === 'askAssistant' && !projectWindow.isDestroyed()) projectWindow.focus();
     const id = ++providerEditorRequestCount;
     return new Promise((resolve) => {
         const timer = setTimeout(() => { providerEditorRequests.delete(id); resolve({ applied: false, error: 'The project window did not answer.' }); }, 30000);

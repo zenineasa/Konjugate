@@ -207,5 +207,6 @@
     "codeEditor.writeInCpp.title": "The code editor window's title when it writes the C++ version of a Python program. {title} names the part, such as “Heater” or “Wall → Room”.",
     "codeEditor.writeInCpp.use": "The code editor's Apply button while writing the C++ version of a Python program: it swaps the model's program to this C++ one.",
     "codeEditor.writeInCpp.identical": "Test's comparison of the C++ program being written with the Python program it replaces, run on the same inputs. “To the bit” means exactly equal numbers.",
-    "codeEditor.writeInCpp.differs": "{output} is an output's key (never translated); {cpp} and {python} are numbers as the program gave them."
+    "codeEditor.writeInCpp.differs": "{output} is an output's key (never translated); {cpp} and {python} are numbers as the program gave them.",
+    "codeEditor.writeInCpp.askAssistant": "A button in the code editor while writing the C++ version of a Python program: opens the model assistant in the project window with a request prefilled."
 }

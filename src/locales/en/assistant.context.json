@@ -291,5 +291,8 @@
     "vendorTools.copilot.description": "In Settings › Model assistant, a model tool's row while it is not installed: who it is for.",
     "vendorTools.copilot.installNotice": "The detail of the dialog asking whether to install a model tool, under \"Install {name}?\". Paths, commands and product names stay as they are.",
     "vendorTools.copilot.removalNote": "In Settings › Model assistant, after removing a GitHub Copilot account from Konjugate, and in the question before it. Applications names a page of GitHub's settings (keep it as GitHub shows it).",
-    "vendorTools.copilot.defaultModel": "In the assistant's model list for GitHub Copilot: leaves the choice of model to Copilot."
+    "vendorTools.copilot.defaultModel": "In the assistant's model list for GitHub Copilot: leaves the choice of model to Copilot.",
+    "assistant.writeInCpp.request": "Prefilled into the assistant's prompt by the code editor's “Ask the assistant to write the body” (Write it in C++). {program} names the part, such as “Heater” or “Wall → Room”. The person may change it before sending.",
+    "assistant.writeInCpp.note": "A note above the assistant's prompt while a request started from Write it in C++ is pending, saying exactly what will be sent; dismissable.",
+    "assistant.change.writeProgram": "One line of an assistant proposal under review: the assistant wrote a C++ program, which goes into the code editor's draft, not into the model."
 }

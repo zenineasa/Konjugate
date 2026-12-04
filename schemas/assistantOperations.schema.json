@@ -32,7 +32,8 @@
                             { "$ref": "#/$defs/updateState" },
                             { "$ref": "#/$defs/updateEdge" },
                             { "$ref": "#/$defs/updateParameter" },
-                            { "$ref": "#/$defs/removeEntity" }
+                            { "$ref": "#/$defs/removeEntity" },
+                            { "$ref": "#/$defs/setProgram" }
                         ]
                     }
                 }
@@ -144,6 +145,14 @@
                 "kind": { "const": "updateParameter" }, "parameterRef": { "$ref": "#/$defs/entityRef" },
                 "name": { "type": "string", "minLength": 1 }, "value": { "type": "number" },
                 "unit": { "type": "string" }, "mode": { "enum": ["constant", "live"] }
+            }
+        },
+        "setProgram": {
+            "type": "object", "additionalProperties": false,
+            "required": ["kind", "programRef", "language", "source"],
+            "properties": {
+                "kind": { "const": "setProgram" }, "programRef": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+                "language": { "const": "cpp" }, "source": { "type": "string", "minLength": 1 }
             }
         },
         "removeEntity": {

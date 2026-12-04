@@ -25,6 +25,8 @@
 //   reportStatus(status)          → optional: what lint and Check found on a source, { kind, source, problems: [{ line, message }],
 //                                    checkPassed }, for the card's status line
 //   restorePrevious(target)       → optional: puts back the program the last Use the C++ program replaced (payload.previousKind)
+//   askAssistant(target, cpp)     → optional (the desktop): opens the model assistant with a request to write the C++ version's body;
+//                                    its answer comes back through setDraft(target, source)
 // Write it in C++ (payload.companion: { kind: 'python', source }): the editor writes the C++ version of that Python program from the
 // engine's description of it (describe), beside it, Test runs both on the same inputs, and Apply is Use the C++ program.
 //   installPackages(packages)     → optional (the desktop): installs packages into Konjugate's Python, { ok, installed, message },
@@ -91,6 +93,7 @@ const markup = `
         <button id="programEditorNoticeConvert" class="linkButton" type="button" data-i18n="codeEditor.convert">Convert to version 2 ›</button>
     </div>
     <div id="programEditorApplyFailure" class="editorNotice failure" hidden role="alert"></div>
+    <div id="programEditorFromAssistant" class="editorNotice" hidden role="status" data-i18n="codeEditor.writeInCpp.fromAssistant">The assistant's C++ program is here, not yet used: run Test to compare it with the Python program.</div>
     <div id="programEditorReplaced" class="editorNotice" hidden>
         <span data-i18n="codeEditor.writeInCpp.replacedNote">This program replaced a Python program, which is kept with it.</span>
         <button id="programEditorRestorePrevious" class="linkButton" type="button" data-i18n="codeEditor.writeInCpp.backToPython">Back to the Python program</button>
@@ -113,7 +116,8 @@ const markup = `
     </div>
     <div class="programEditorBody">
         <aside id="programEditorCompanion" class="programEditorCompanion" hidden>
-            <header><strong data-i18n="codeEditor.writeInCpp.companion">The Python program, as it is</strong><small data-i18n="codeEditor.writeInCpp.companionNote">Unchanged until you use the C++ program</small></header>
+            <header><strong data-i18n="codeEditor.writeInCpp.companion">The Python program, as it is</strong><small data-i18n="codeEditor.writeInCpp.companionNote">Unchanged until you use the C++ program</small>
+                <button id="programEditorAskAssistant" class="linkButton" type="button" hidden title="Opens the assistant with this request; it is sent this program's Python source and this C++ draft when you send it" data-i18n="codeEditor.writeInCpp.askAssistant" data-i18n-attr="title:codeEditor.writeInCpp.askAssistantTitle">Ask the assistant to write the body</button></header>
             <pre id="programEditorCompanionSource"></pre>
         </aside>
         <div id="programEditorHost" class="programEditorHost"></div>
@@ -1213,6 +1217,8 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         $('#programEditorCompanion').hidden = !companion;
         $('#programEditorCompanionSource').textContent = companion?.source ?? '';
         $('#programEditorCompare').hidden = true;
+        $('#programEditorAskAssistant').hidden = !(companion && host.askAssistant);
+        $('#programEditorFromAssistant').hidden = true;
         $('#programEditorReplaced').hidden = !(payload.previousKind === 'python' && host.restorePrevious);
         kind = payload.kind === 'python' ? 'python' : 'cpp';
         title = payload.title ?? '';
@@ -1312,6 +1318,17 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         }
     }
     $('#programEditorRestorePrevious').addEventListener('click', () => host.restorePrevious?.(target));
+    $('#programEditorAskAssistant').addEventListener('click', () => { if (view) host.askAssistant?.(target, view.state.doc.toString()); });
+
+    // The assistant's C++ program (Write it in C++, setProgram), for the program open here: in the draft, replacing it as one change (undo
+    // brings the draft back), not applied; Test compares it. Answers whether it was taken.
+    function setDraft(forTarget, source) {
+        if (!view || !companion || !sameTarget(forTarget, target) || typeof source !== 'string') return false;
+        view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: source } });
+        $('#programEditorFromAssistant').hidden = false;
+        view.focus();
+        return true;
+    }
 
     function revealLineOrPort(payload) {
         const line = payload.line ?? portDeclarationLine(session.source, payload.port);
@@ -1343,6 +1360,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
     const editor = {
         view: null,
         open,
+        setDraft,
         requestClose,
         apply,
         goToLine,

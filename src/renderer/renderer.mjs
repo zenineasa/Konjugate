@@ -12182,6 +12182,7 @@ async function loadProjectDocument(document, {
     projectTwinSetup = normalizeTwinSetup(document?.twin);
     projectScenarios = normalizeScenarios(document?.scenarios);
     projectPythonPackages = normalizePythonPackages(document?.python?.packages);
+    setAssistantWriteInCpp(null);
     projectOwnership = normalizeOwnership(document?.ownership, document?.copyright);
     ownershipSettled = true;
     savedCopyOwnership = null;
@@ -13001,6 +13002,35 @@ async function reapplyAssistantProposal(turn) {
 
 // The earlier proposal the next request refers to (Ask about this), shown above the prompt until it is sent or taken away.
 let assistantReference = null;
+// Write it in C++ (docs/proposals/oneCompilerEveryPlatform.md, stage 5): the request the code editor's "Ask the assistant to write the
+// body" started, pending until the assistant's C++ program reaches the editor or the person takes it away (its ×). While it is shown,
+// each request sends that one program's Python source and the C++ draft (summary.writeInCpp), and the answer may be a setProgram for
+// it; nothing else ever sends a program's source. { editorTarget, programRef, focusEntityId, title, python, cpp }.
+let assistantWriteInCpp = null;
+function setAssistantWriteInCpp(pending) {
+    assistantWriteInCpp = pending;
+    $('#assistantWriteInCpp').hidden = !pending;
+    $('#assistantWriteInCppNote').textContent = pending ? t('assistant.writeInCpp.note', { program: pending.title }) : '';
+}
+$('#clearAssistantWriteInCpp').addEventListener('click', () => setAssistantWriteInCpp(null));
+const assistantWriteInCppContext = () => (assistantWriteInCpp ? {
+    programRef: assistantWriteInCpp.programRef, program: assistantWriteInCpp.title, language: 'python', python: assistantWriteInCpp.python, cpp: assistantWriteInCpp.cpp
+} : null);
+// From the code editor: the request written, the panel open on it, nothing sent yet.
+function askAssistantToWriteInCpp(editorTarget, cpp) {
+    const of = editorTarget?.type === 'cppVersion' ? editorTarget.of : null;
+    const found = of && programOfTarget(of);
+    if (!found || found.implementation.kind !== 'python') return { applied: false, error: t('codeEditor.cannotApply.partGone') };
+    const programRef = of.type === 'editor' ? of.relationshipId : of.type === 'node' ? of.nodeId : of.termId;
+    setAssistantWriteInCpp({ editorTarget, programRef, focusEntityId: of.type === 'editor' ? of.relationshipId : of.nodeId, title: found.title,
+        python: found.implementation.source ?? '', cpp: String(cpp ?? '') });
+    showAssistantPanel();
+    $('#assistantPrompt').value = t('assistant.writeInCpp.request', { program: found.title });
+    fitAssistantPrompt();
+    $('#assistantPrompt').focus();
+    return { applied: true };
+}
+
 function setAssistantReference(turn) {
     assistantReference = turn ? {
         summary: (turn.reply.summary?.trim() || turn.request).slice(0, 200),
@@ -13319,9 +13349,21 @@ async function previewAssistantProposal(proposal, { recordOutcome = true } = {})
     try {
         const baseDocument = serializeProjectDocument();
         repairable = true;
-        const prepared = buildAssistantProposal(baseDocument, proposal);
+        const prepared = buildAssistantProposal(baseDocument, proposal, assistantWriteInCpp
+            ? { writeInCpp: { programRef: assistantWriteInCpp.programRef, focusEntityId: assistantWriteInCpp.focusEntityId, title: assistantWriteInCpp.title } } : {});
         renderAssistantProposal(proposal, prepared);
         repairable = false;
+        // The C++ program for the code editor's draft changes nothing in the model: there is nothing for the engine to check here; Test
+        // does, in the editor.
+        if (prepared.drafts?.length) {
+            pendingAssistantProposal = { proposal: structuredClone(proposal), document: prepared.document, baseDocument: JSON.stringify(baseDocument), changes: prepared.changes, drafts: prepared.drafts };
+            $('#assistantProposalStatus').className = 'valid';
+            $('#assistantProposalStatus').textContent = t('assistant.checked', { count: prepared.changes.length });
+            $('#applyAssistantProposal').disabled = false;
+            $('#generateAssistantProposal').textContent = t('assistant.revise');
+            updateAssistantCollapsedStatus(t('assistant.status.ready'));
+            return { valid: true, changes: structuredClone(prepared.changes) };
+        }
         const validation = await window.engine.validate(JSON.stringify(prepared.document));
         if (validation.cancelled || revision !== assistantPreviewRevision) return { valid: false, superseded: true };
         if (!validation.available) throw new LocalizedError('assistant.validatorUnavailable');
@@ -13385,8 +13427,30 @@ function discardAssistantProposal() {
     renderAssistantTranscript();
 }
 
+// The assistant's C++ program, into the code editor's draft of the program being written (not into the model, so nothing to undo here).
+async function commitAssistantDraft() {
+    const pending = pendingAssistantProposal;
+    const writing = assistantWriteInCpp;
+    const sent = writing ? await window.providerEditor.sendDraft(writing.editorTarget, pending.drafts[0].source).catch(() => false) : false;
+    if (!sent) {
+        $('#assistantError').textContent = t('assistant.writeInCpp.editorGone', { program: writing?.title ?? '' });
+        $('#assistantError').hidden = false;
+        return false;
+    }
+    updateAssistantTurnOutcome(pendingAssistantTurnRecord, `Wrote the C++ program of ${writing.title} into the code editor`);
+    discardAssistantProposal();
+    setAssistantWriteInCpp(null);
+    hideAssistantPanel();
+    $('#statusText').textContent = t('assistant.writeInCpp.sentToEditor');
+    return true;
+}
+
 function commitAssistantProposal() {
     if (!pendingAssistantProposal || activeResult) return false;
+    if (pendingAssistantProposal.drafts?.length) {
+        commitAssistantDraft();
+        return true;
+    }
     const currentDocument = serializeProjectDocument();
     if (JSON.stringify(currentDocument) !== pendingAssistantProposal.baseDocument) {
         $('#assistantError').textContent = t('assistant.modelChanged');
@@ -16051,7 +16115,10 @@ function assistantModelSummary({ request = '', reference = null, configuration =
     const referenceIds = (reference?.operations ?? []).flatMap((operation) => Object.entries(operation ?? {})
         .filter(([key, value]) => /Id$/.test(key) && (typeof value === 'number' || typeof value === 'string')).map(([, value]) => value));
     const selectedIds = [...selectedNodeIds, ...(selectedRelationship ? [selectedRelationship.id] : [])];
-    return focusAssistantSummary(summary, { request, selectedIds, referenceIds, budget });
+    const focused = focusAssistantSummary(summary, { request, selectedIds, referenceIds, budget });
+    // Write it in C++: that one program's source goes with the request, and only while the note says so.
+    const writeInCpp = assistantWriteInCppContext();
+    return writeInCpp ? { ...focused, writeInCpp } : focused;
 }
 
 // How much of a large model a request described in full, kept with its turn; nothing for a model described whole.
@@ -19135,6 +19202,7 @@ async function objectiveTrial() {
 // What the code editor asks of the project besides Apply.
 window.providerEditor.onRequest?.(async ({ action, target, payload }) => {
     if (action === 'bind') return bindProgramPort(target, payload ?? {});
+    if (action === 'askAssistant') return askAssistantToWriteInCpp(target, payload?.cpp);
     // Back to the Python program a Use the C++ program replaced (one undoable change), then the editor on it.
     if (action === 'restorePrevious') {
         const at = target?.type === 'cppVersion' ? target.of : target;

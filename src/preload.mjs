@@ -258,6 +258,9 @@ contextBridge.exposeInMainWorld('componentLibrary', {
 
 contextBridge.exposeInMainWorld('providerEditor', {
     openWindow: (payload) => ipcRenderer.invoke('providerEditorOpenWindow', payload),
+    // Write it in C++: the assistant's C++ program, into the code editor's draft for `target` (not into the model); false when no editor
+    // is open on it.
+    sendDraft: (target, source) => ipcRenderer.invoke('providerEditorSendDraft', { target, source }),
     onApplied: (callback) => ipcRenderer.on('providerEditorApplied', (_event, payload) => callback(payload)),
     reportApplied: (result) => ipcRenderer.send('providerEditorApplyResult', result),
     confirmClose: () => ipcRenderer.invoke('providerEditorConfirmClose'),

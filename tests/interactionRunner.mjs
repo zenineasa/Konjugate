@@ -4206,10 +4206,10 @@ export async function runInteractionTests(driver) {
         await programEditorClosed(editor);
     }, { skip: programEditorWeb && 'FMU export runs in the desktop app only' });
 
-    await run('an FMU export refuses a Python program by name; Write it in C++ opens its C++ version beside it, Test says they agree, and Use the C++ program swaps it in, keeping the Python one', async () => {
-        await putAwayLeftovers();
+    // A wall conducting heat to a room through a relationship written as a Python program (examples/providers/conduction.py).
+    const pythonConductionDocument = async () => {
         const python = await readFile(join(process.cwd(), 'examples', 'providers', 'conduction.py'), 'utf8');
-        const document_ = {
+        return { python, document: {
             format: 'konjugate', version: 1, metadata: { units: 'SI' },
             nodes: [
                 { id: 1, name: 'Wall', position: [-2, 0, 0], states: [{ id: 11, name: 'Temperature', symbol: 'temperature', initialValue: 310, unit: 'K' }], sourceTerms: [] },
@@ -4225,7 +4225,12 @@ export async function runInteractionTests(driver) {
                 }
             }],
             subsystems: [], edgeGroups: [], sharedParameters: []
-        };
+        } };
+    };
+
+    await run('an FMU export refuses a Python program by name; Write it in C++ opens its C++ version beside it, Test says they agree, and Use the C++ program swaps it in, keeping the Python one', async () => {
+        await putAwayLeftovers();
+        const { python, document: document_ } = await pythonConductionDocument();
         await evaluate(window, `window.__debugProject.load(${JSON.stringify(document_)}, 'Python conduction.kjt')`);
         await waitFor(window, `document.querySelector('.documentTitle')?.textContent === 'Python conduction' && document.querySelectorAll('.node-label-container').length === 2`, 'The model did not load.');
         await evaluate(window, `document.querySelector('#exportCodeButton').click()`);
@@ -4270,6 +4275,59 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `window.__debugProject.serialize().edges[0].implementation.kind === 'python'`, 'Undo did not bring the Python program back.');
         await leaveCleanProject();
     }, { skip: programEditorWeb && 'FMU export runs in the desktop app only' });
+
+    await run('Write it in C++ asks the assistant to write the body: the request says what it sends, the answer is reviewed, lands in the editor\'s draft, not the model, and Test says it agrees', async () => {
+        await putAwayLeftovers();
+        const { python, document: document_ } = await pythonConductionDocument();
+        // The assistant's model: the fake Ollama's (tests/fixtures/fakeOllama.mjs), answering by fixed rules; nothing leaves this computer.
+        fakeOllama.models.add('qwen3.5:4b');
+        await evaluate(window, `(async () => {
+            const { configurations } = await window.aiProviders.listConfigurations();
+            const kept = configurations.find((configuration) => configuration.model === 'qwen3.5:4b' && configuration.endpoint === ${JSON.stringify(fakeOllama.endpoint)})
+                ?? await window.aiProviders.saveConfiguration({ name: 'Qwen3.5 4B', provider: 'ollama', endpoint: ${JSON.stringify(fakeOllama.endpoint)}, model: 'qwen3.5:4b', timeoutSeconds: 120, think: false });
+            await window.aiProviders.setActiveConfiguration(kept.uuid);
+        })()`);
+        await evaluate(window, `window.__debugProject.load(${JSON.stringify(document_)}, 'Python conduction.kjt')`);
+        await waitFor(window, `document.querySelector('.documentTitle')?.textContent === 'Python conduction' && document.querySelectorAll('.node-label-container').length === 2`, 'The model did not load.');
+        await evaluate(window, `document.querySelector('#exportCodeButton').click()`);
+        await waitFor(window, `document.querySelector('#exportCodeDialog').open`, 'The export dialog did not open.');
+        await evaluate(window, `(() => { const format = document.querySelector('#exportCodeFormat'); format.value = 'fmu'; format.dispatchEvent(new Event('change')); })()`);
+        await evaluate(window, `document.querySelector('#exportCodeSubmit').click()`);
+        await waitFor(window, `Boolean(document.querySelector('#exportCodeError .exportWriteInCppLink'))`, 'The FMU export did not offer Write it in C++.', 30000);
+        const before = driver.allHandles();
+        await evaluate(window, `document.querySelector('#exportCodeError .exportWriteInCppLink').click()`);
+        const editor = await driver.waitForNewHandle(before, { titleIncludes: tr('codeEditor.windowTitle') });
+        await waitFor(editor, `window.__providerEditorView?.state.doc.toString().includes('return 0.0;') && !document.querySelector('#programEditorAskAssistant').hidden`,
+            'The C++ version did not open with Ask the assistant to write the body.', 60000);
+        const draft = await evaluate(editor, `window.__providerEditorView.state.doc.toString()`);
+        // Asked: the project window's assistant, with the request written and a note of exactly what it sends; nothing sent yet.
+        const chatsBefore = fakeOllama.requests.filter((request) => request.path === '/api/chat').length;
+        await evaluate(editor, `document.querySelector('#programEditorAskAssistant').click()`);
+        await waitFor(window, `!document.querySelector('#assistantPanel').hidden && !document.querySelector('#assistantWriteInCpp').hidden`, 'The assistant did not open with the Write it in C++ note.');
+        assert.equal(await evaluate(window, `document.querySelector('#assistantPrompt').value`), tr('assistant.writeInCpp.request', { program: 'Conduction' }));
+        assert.equal(await evaluate(window, `document.querySelector('#assistantWriteInCppNote').textContent`), tr('assistant.writeInCpp.note', { program: 'Conduction' }));
+        assert.equal(fakeOllama.requests.filter((request) => request.path === '/api/chat').length, chatsBefore, 'Nothing is sent before the person sends it.');
+        await evaluate(window, `document.querySelector('#generateAssistantProposal').click()`);
+        await waitFor(window, `!document.querySelector('#applyAssistantProposal').disabled`, 'The assistant\'s C++ program was not ready to apply.', 120000);
+        // Sent: this one program's Python source and the C++ draft, in the model context.
+        const sent = fakeOllama.requests.filter((request) => request.path === '/api/chat').at(-1).body.messages.map((message) => message.content).join('\n');
+        const context = JSON.parse(sent.slice(sent.indexOf('MODEL CONTEXT:\n') + 'MODEL CONTEXT:\n'.length, sent.indexOf('\n\nUSER REQUEST:\n')));
+        assert.deepEqual([context.writeInCpp.programRef, context.writeInCpp.python, context.writeInCpp.cpp], [31, python, draft]);
+        assert.equal(await evaluate(window, `document.querySelector('#assistantProposal').textContent.includes(${trIn('assistant.change.writeProgram', { program: 'Conduction' })})`), true, 'The proposal did not say what it writes.');
+        // Applied: into the editor's draft, the model unchanged; Test then says every output agrees.
+        await evaluate(window, `document.querySelector('#applyAssistantProposal').click()`);
+        await waitFor(editor, `window.__providerEditorView.state.doc.toString().includes('return x[conductance] * (x[hot] - x[cold]) / x[capacity];') && !document.querySelector('#programEditorFromAssistant').hidden`,
+            'The assistant\'s C++ program did not reach the editor\'s draft.');
+        assert.equal(await evaluate(window, `window.__debugProject.serialize().edges[0].implementation.kind`), 'python', 'The model changed.');
+        assert.equal(await evaluate(window, `document.querySelector('#assistantWriteInCpp').hidden`), true, 'The note stayed after the answer reached the editor.');
+        await evaluate(editor, `document.querySelector('#programEditorTest').click()`);
+        await waitFor(editor, `/passed|failed/.test(document.querySelector('#programEditorCompare').className) && !document.querySelector('#programEditorCompare').hidden`, 'Test did not compare the programs.', 120000);
+        assert.equal(await evaluate(editor, `document.querySelector('#programEditorCompare').classList.contains('passed')`), true,
+            `The assistant's C++ program did not agree: ${await evaluate(editor, `document.querySelector('#programEditorCompare').textContent`)}`);
+        await clickToClose(editor, '#programEditorCancel');
+        await programEditorClosed(editor);
+        await leaveCleanProject();
+    }, { skip: (programEditorWeb && 'FMU export runs in the desktop app only') || (!driver.capabilities.aiAssistant && 'no assistant in this edition') });
 
     await run('the code editor\'s Test passes on a Python program, through the engine a run uses', async () => {
         await freshRelationshipEditor();

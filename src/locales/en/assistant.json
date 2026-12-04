@@ -490,5 +490,16 @@
     "vendorTools.copilot.description": "For a GitHub Copilot subscription (free for students and many open-source maintainers). GitHub''s own tool.",
     "vendorTools.copilot.installNotice": "Konjugate will run GitHub''s installer for the Copilot CLI. It installs into your own folders (~/.local/bin, or through WinGet on Windows), without administrator rights. The Copilot CLI is GitHub''s software, under GitHub''s terms, and needs a Copilot subscription.",
     "vendorTools.copilot.removalNote": "GitHub keeps the sign-in on this computer until you revoke it in your GitHub settings, under Applications.",
-    "vendorTools.copilot.defaultModel": "Copilot’s default"
+    "vendorTools.copilot.defaultModel": "Copilot’s default",
+    "assistant.proposal.programNotAsked": "setProgram is only for a request started from Write it in C++.",
+    "assistant.proposal.programAlone": "setProgram comes alone: the same proposal cannot change the model.",
+    "assistant.proposal.notTheProgram": "programRef {reference} is not the program being written in C++.",
+    "assistant.proposal.programNotCpp": "{field} must be cpp.",
+    "assistant.proposal.programTwice": "Only one setProgram is allowed.",
+    "assistant.change.writeProgram": "Write the C++ program of “{program}” into the code editor (the model is not changed)",
+    "assistant.writeInCpp.request": "Write the body of the C++ version of {program}'s Python program, so that every output agrees with the Python program.",
+    "assistant.writeInCpp.note": "Writing {program} in C++: this request sends its Python program and the C++ draft, and nothing else of any program.",
+    "assistant.writeInCpp.dismiss": "Do not send them",
+    "assistant.writeInCpp.sentToEditor": "The C++ program is in the code editor: run Test there to compare it with the Python program.",
+    "assistant.writeInCpp.editorGone": "The code editor writing {program} in C++ is closed: open Write it in C++ again."
 }

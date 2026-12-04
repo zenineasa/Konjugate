@@ -9,7 +9,7 @@ const symbolPattern = /^[a-z][A-Za-z0-9]*$/;
 const referencePattern = /^[a-z][A-Za-z0-9]*$/;
 const operationKinds = new Set([
     'addNode', 'addState', 'addSourceTerm', 'addEdge', 'addParameter', 'setEdgeEquation',
-    'updateNode', 'updateState', 'updateEdge', 'updateParameter', 'removeEntity'
+    'updateNode', 'updateState', 'updateEdge', 'updateParameter', 'removeEntity', 'setProgram'
 ]);
 
 // Its message is the English, which is what the model is sent back to fix; the person reads it in their language
@@ -260,8 +260,16 @@ export function validateAssistantClarification(clarification) {
     return true;
 }
 
+// `options.writeInCpp` ({ programRef }): the request was started from Write it in C++ (docs/proposals/oneCompilerEveryPlatform.md, stage
+// 5), so a setProgram operation may give that one program's C++ source. It changes nothing in the model: it is answered in `drafts`
+// ([{ programRef, language, source }]), for the code editor's draft, where Test compares it with the Python program; it comes alone.
+// Without it, a setProgram is refused.
 export function applyAssistantProposal(projectDocument, proposal, options = {}) {
     validateAssistantProposal(proposal);
+    const programOperations = proposal.operations.filter((operation) => operation.kind === 'setProgram');
+    if (programOperations.length && !options.writeInCpp) throw new AssistantProposalError('assistant.proposal.programNotAsked');
+    if (programOperations.length && programOperations.length !== proposal.operations.length) throw new AssistantProposalError('assistant.proposal.programAlone');
+    const drafts = [];
     if (projectDocument?.format !== 'konjugate' || projectDocument.version !== 1 ||
         !Array.isArray(projectDocument.nodes) || !Array.isArray(projectDocument.edges)) {
         throw new AssistantProposalError('assistant.proposal.unsupportedProject');
@@ -613,12 +621,27 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
             changes.push({ kind: operation.kind, action: 'update', entityId: edge.id, focusEntityId: edge.id, label: t('assistant.change.defineEquation', { relationship: edge.name }) });
             break;
         }
+        case 'setProgram': {
+            if (operation.programRef !== options.writeInCpp.programRef) {
+                throw new AssistantProposalError('assistant.proposal.notTheProgram', { reference: String(operation.programRef ?? '') }, operationIndex);
+            }
+            if (operation.language !== 'cpp') throw new AssistantProposalError('assistant.proposal.programNotCpp', { field: 'language' }, operationIndex);
+            requireText(operation.source, 'source', operationIndex);
+            // As written, to the last newline: it is a whole C++ file.
+            const source = operation.source;
+            if (drafts.length) throw new AssistantProposalError('assistant.proposal.programTwice', {}, operationIndex);
+            drafts.push({ programRef: operation.programRef, language: 'cpp', source });
+            changes.push({ kind: operation.kind, action: 'draft', entityId: operation.programRef, focusEntityId: options.writeInCpp.focusEntityId ?? null,
+                label: t('assistant.change.writeProgram', { program: options.writeInCpp.title ?? '' }) });
+            break;
+        }
         }
     });
 
     return {
         document,
         changes,
+        drafts,
         temporaryReferences: Object.fromEntries(temporaryReferences)
     };
 }

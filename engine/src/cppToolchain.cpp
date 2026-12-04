@@ -16,6 +16,8 @@
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
+#include <map>
+#include <mutex>
 #include <stdexcept>
 #include <system_error>
 #include <vector>
@@ -354,32 +356,30 @@ MsvcEnvironmentFlags getMsvcEnvironmentFlags(const std::string& compilerPath) {
 
 } // namespace
 
-void buildNativeArtifact(const std::filesystem::path& sourcePathArgument, const std::filesystem::path& gluePathArgument,
-                          const std::filesystem::path& includeDirectoryArgument, const std::filesystem::path& artifactPathArgument,
-                          bool sharedLibrary, const std::string& compilerOverride, const std::string& failureContext,
-                          bool needsDynamicLoaderLibrary, bool selfContained) {
-    const std::string compiler = resolveCompiler(compilerOverride);
+namespace {
 
-    // The compiler runs in the artifact's directory (see runCppCompiler), so every path handed to it
-    // must be absolute -- a relative one would silently start resolving against that directory instead.
-    const auto sourcePath = std::filesystem::absolute(sourcePathArgument);
-    const auto gluePath = std::filesystem::absolute(gluePathArgument);
-    const auto artifactPath = std::filesystem::absolute(artifactPathArgument);
-    const auto includeDirectory = includeDirectoryArgument.empty() ? includeDirectoryArgument : std::filesystem::absolute(includeDirectoryArgument);
+// As buildNativeArtifact has always told cl.exe apart: by "cl.exe" anywhere in the name, or "cl" alone.
+bool namesMsvc(const std::string& compiler) {
+    std::string lower = compiler;
+    std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
+    return lower.find("cl.exe") != std::string::npos || lower == "cl";
+}
 
-    std::string compilerLower = compiler;
-    std::transform(compilerLower.begin(), compilerLower.end(), compilerLower.begin(), ::tolower);
-    const bool isMsvc = (compilerLower.find("cl.exe") != std::string::npos || compilerLower == "cl");
-
+// The compiler's whole argument list for buildNativeArtifact, the paths already absolute. Shared with nativeArtifactIdentity, which
+// gives it stand-ins for the paths, so a build cache keyed by it changes exactly when the arguments do.
+std::vector<std::string> nativeArtifactArguments(const std::string& compiler, const std::string& sourcePath, const std::string& gluePath,
+                                                 const std::filesystem::path& includeDirectory, const std::string& artifactPath,
+                                                 bool sharedLibrary, [[maybe_unused]] bool needsDynamicLoaderLibrary, [[maybe_unused]] bool selfContained) {
+    const bool isMsvc = namesMsvc(compiler);
     std::vector<std::string> arguments;
     if (isMsvc) {
         arguments = {"/std:c++20", "/O1", "/EHsc", "/nologo"};
         if (selfContained) arguments.push_back("/MT"); // cl.exe's default, said outright: no vcruntime140.dll to find
         if (!includeDirectory.empty()) arguments.push_back("/I" + includeDirectory.string());
         if (sharedLibrary) arguments.push_back("/LD");
-        arguments.push_back(sourcePath.string());
-        arguments.push_back(gluePath.string());
-        arguments.push_back("/Fe" + artifactPath.string());
+        arguments.push_back(sourcePath);
+        arguments.push_back(gluePath);
+        arguments.push_back("/Fe" + artifactPath);
 #ifdef _WIN32
         auto msvcFlags = getMsvcEnvironmentFlags(compiler);
         arguments.insert(arguments.end(), msvcFlags.includeFlags.begin(), msvcFlags.includeFlags.end());
@@ -413,10 +413,10 @@ void buildNativeArtifact(const std::filesystem::path& sourcePathArgument, const 
         }
         arguments.push_back("-mmacosx-version-min=11.0");
 #endif
-        arguments.push_back(sourcePath.string());
-        arguments.push_back(gluePath.string());
+        arguments.push_back(sourcePath);
+        arguments.push_back(gluePath);
         arguments.push_back("-o");
-        arguments.push_back(artifactPath.string());
+        arguments.push_back(artifactPath);
 #ifdef _WIN32
         // MinGW-w64's runtime (libstdc++, libgcc, winpthread) linked in, so the DLL needs nothing but Windows' own DLLs.
         if (selfContained) arguments.push_back("-static");
@@ -430,6 +430,59 @@ void buildNativeArtifact(const std::filesystem::path& sourcePathArgument, const 
         if (needsDynamicLoaderLibrary) arguments.push_back("-ldl");
 #endif
     }
+
+    return arguments;
+}
+
+} // namespace
+
+std::string compilerIdentity(const std::string& compiler) {
+    static std::mutex mutex;
+    static std::map<std::string, std::string> known;
+    const std::lock_guard<std::mutex> lock(mutex);
+    if (const auto found = known.find(compiler); found != known.end()) return found->second;
+    std::string identity;
+    try {
+        // cl.exe has no --version: run with no arguments, it prints its banner ("Microsoft (R) C/C++ Optimizing Compiler Version …").
+        const auto result = runCppCompiler(compiler, namesMsvc(compiler) ? std::vector<std::string>{} : std::vector<std::string>{"--version"},
+            std::filesystem::temp_directory_path());
+        identity = result.diagnostics;
+    } catch (const std::exception& error) {
+        // Not found or not runnable: the build itself says so, in its own words; the key only has to differ from a working compiler's.
+        identity = std::string("unavailable: ") + error.what();
+    }
+    known.emplace(compiler, identity);
+    return identity;
+}
+
+std::string nativeArtifactIdentity(const std::filesystem::path& includeDirectoryArgument, bool sharedLibrary, const std::string& compilerOverride,
+                                   bool needsDynamicLoaderLibrary, bool selfContained) {
+    const std::string compiler = resolveCompiler(compilerOverride);
+    const auto includeDirectory = includeDirectoryArgument.empty() ? includeDirectoryArgument : std::filesystem::absolute(includeDirectoryArgument);
+    std::string identity = compiler + '\0' + compilerIdentity(compiler);
+    for (const auto& argument : nativeArtifactArguments(compiler, "<source>", "<glue>", includeDirectory, "<artifact>", sharedLibrary,
+             needsDynamicLoaderLibrary, selfContained)) {
+        identity += '\0' + argument;
+    }
+    return identity;
+}
+
+void buildNativeArtifact(const std::filesystem::path& sourcePathArgument, const std::filesystem::path& gluePathArgument,
+                          const std::filesystem::path& includeDirectoryArgument, const std::filesystem::path& artifactPathArgument,
+                          bool sharedLibrary, const std::string& compilerOverride, const std::string& failureContext,
+                          bool needsDynamicLoaderLibrary, bool selfContained) {
+    const std::string compiler = resolveCompiler(compilerOverride);
+
+    // The compiler runs in the artifact's directory (see runCppCompiler), so every path handed to it
+    // must be absolute -- a relative one would silently start resolving against that directory instead.
+    const auto sourcePath = std::filesystem::absolute(sourcePathArgument);
+    const auto gluePath = std::filesystem::absolute(gluePathArgument);
+    const auto artifactPath = std::filesystem::absolute(artifactPathArgument);
+    const auto includeDirectory = includeDirectoryArgument.empty() ? includeDirectoryArgument : std::filesystem::absolute(includeDirectoryArgument);
+
+    const bool isMsvc = namesMsvc(compiler);
+    const auto arguments = nativeArtifactArguments(compiler, sourcePath.string(), gluePath.string(), includeDirectory, artifactPath.string(),
+        sharedLibrary, needsDynamicLoaderLibrary, selfContained);
 
     const auto result = runCppCompiler(compiler, arguments, artifactPath.parent_path());
     if (isMsvc) {

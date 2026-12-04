@@ -27,6 +27,7 @@ await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'programWarn
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'programSdkV2.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'programExportFidelity.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'inProcessProviderLoading.mjs'), executable]);
+await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'programBuildCache.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'algebraicSnapshotContract.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'ringSettling.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'updateChainAcrossNodes.mjs'), executable]);

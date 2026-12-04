@@ -110,8 +110,8 @@ ProgramMeasure::ProgramMeasure(const FittingProblem& problem, const ObjectivePro
     }
     const auto directory = program_.buildDirectory.empty() ? std::filesystem::temp_directory_path() / "konjugateObjectives" : std::filesystem::path(program_.buildDirectory);
     std::filesystem::create_directories(directory);
-    const auto stem = "objective_" + sourceHash(program_.language + program_.source + program_.cppSdkPath);
     if (program_.language == "python") {
+        const auto stem = "objective_" + sourceHash(program_.language + program_.source + program_.cppSdkPath);
         const auto path = directory / (stem + ".py");
         std::ofstream(path, std::ios::binary | std::ios::trunc) << program_.source;
         const auto interpreter = program_.pythonInterpreter.empty() ? std::string("python3") : program_.pythonInterpreter;
@@ -129,6 +129,14 @@ ProgramMeasure::ProgramMeasure(const FittingProblem& problem, const ObjectivePro
         return;
     }
     if (program_.cppSdkPath.empty()) throw std::invalid_argument("A C++ objective program needs the engine's SDK to be built against.");
+    const auto gluePath = std::filesystem::path(program_.cppSdkPath) / "src" / "objectiveProgramMain.cpp";
+    const auto includeDirectory = std::filesystem::path(program_.cppSdkPath) / "include";
+    std::string glue;
+    if (std::ifstream glueStream{gluePath, std::ios::binary}) glue.assign(std::istreambuf_iterator<char>(glueStream), std::istreambuf_iterator<char>());
+    // Keyed by the glue and the compiler's identity, version and arguments as well (docs/proposals/oneCompilerEveryPlatform.md,
+    // recommendation 5), so another compiler, an update or a new Konjugate builds the objective again.
+    const auto stem = "objective_" + sourceHash(program_.language + program_.source + program_.cppSdkPath + '\0' + glue + '\0' +
+        cppToolchain::nativeArtifactIdentity(includeDirectory, false, program_.cppCompiler));
     const auto sourcePath = directory / (stem + ".cpp");
 #ifdef _WIN32
     const auto artifact = directory / (stem + ".exe");
@@ -138,8 +146,7 @@ ProgramMeasure::ProgramMeasure(const FittingProblem& problem, const ObjectivePro
     if (!std::filesystem::exists(artifact)) {
         std::ofstream(sourcePath, std::ios::binary | std::ios::trunc) << program_.source;
         try {
-            cppToolchain::buildNativeArtifact(sourcePath, std::filesystem::path(program_.cppSdkPath) / "src" / "objectiveProgramMain.cpp",
-                std::filesystem::path(program_.cppSdkPath) / "include", artifact, false, program_.cppCompiler, "the C++ objective program");
+            cppToolchain::buildNativeArtifact(sourcePath, gluePath, includeDirectory, artifact, false, program_.cppCompiler, "the C++ objective program");
         } catch (const std::exception& error) {
             throw std::invalid_argument(error.what());
         }

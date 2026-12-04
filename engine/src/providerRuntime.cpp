@@ -130,8 +130,8 @@ enum class CppProviderArtifactKind { executable, sharedLibrary, nodeSharedLibrar
 // file itself (a shim bug fix, an SDK change) still invalidates a previously-compiled artifact
 // rather than silently reusing code built against the old glue forever, since the fixed OS temp
 // directory this caches under (see buildRoot below) is not itself versioned by Konjugate's own
-// version number. This is a minimal first build pipeline: it does not yet run declared
-// conformance tests or record compiler identity/artifact hash in the project.
+// version number. The compiler's identity, version and arguments are in the key too (nativeArtifactIdentity), so changing
+// compiler or flags builds again. This is a minimal first build pipeline: it does not yet run declared conformance tests.
 std::string buildCppProvider(const std::string& source, const ProviderConfiguration& config, CppProviderArtifactKind kind) {
     if (config.cppSdkPath.empty()) {
         throw std::runtime_error(
@@ -153,7 +153,10 @@ std::string buildCppProvider(const std::string& source, const ProviderConfigurat
     if (!glueStream) throw std::runtime_error("Failed to read the provider glue file at " + gluePath.string());
     const std::string glueContent((std::istreambuf_iterator<char>(glueStream)), std::istreambuf_iterator<char>());
 
-    const auto hash = sha256Hex(source + '\0' + glueContent);
+    // The compiler, its version and its whole argument list are part of the key (docs/proposals/oneCompilerEveryPlatform.md,
+    // recommendation 5): a build by another compiler, an updated one or other flags is never reused.
+    const auto hash = sha256Hex(source + '\0' + glueContent + '\0' +
+        cppToolchain::nativeArtifactIdentity(sdkRoot / "include", sharedLibrary, config.cppCompiler, needsDynamicLoaderLibrary));
     const std::filesystem::path buildRoot = config.buildDirectory.empty()
         ? std::filesystem::temp_directory_path() / "konjugateProviders"
         : std::filesystem::path(config.buildDirectory);

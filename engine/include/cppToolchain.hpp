@@ -34,6 +34,17 @@ void buildNativeArtifact(const std::filesystem::path& sourcePath, const std::fil
     bool sharedLibrary, const std::string& compilerOverride, const std::string& failureContext,
     bool needsDynamicLoaderLibrary = false, bool selfContained = false);
 
+// What the compiler says it is: its `--version` output, or cl.exe's banner. Asked once per process and compiler; a compiler that
+// cannot be run gives a text saying so, and the build that follows reports the failure in its own words.
+std::string compilerIdentity(const std::string& compiler);
+
+// Everything besides the source and glue that decides what buildNativeArtifact builds (docs/proposals/oneCompilerEveryPlatform.md,
+// recommendation 5): the compiler as resolved, compilerIdentity, and the whole argument list it would be given (target, flags, the
+// SDK, MSVC's folders), with the source, glue and artifact paths left out. A build cache keyed by this rebuilds after a change of
+// compiler, a compiler update, or a changed flag, instead of reusing a library another compiler built.
+std::string nativeArtifactIdentity(const std::filesystem::path& includeDirectory, bool sharedLibrary, const std::string& compilerOverride,
+    bool needsDynamicLoaderLibrary = false, bool selfContained = false);
+
 // ---- A shared library built from someone else's C or C++ sources (docs/proposals/sourceFmuImport.md) --------------------------
 // Each source file set is compiled file by file with its own language, standard, definitions and include directories, then all
 // are linked into one shared library. Nothing here knows about FMI: the caller (src/fmuSourceBuild.mjs) supplies the standard

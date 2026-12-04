@@ -192,7 +192,8 @@ test('a Python node program blocks FMU export as a program in another language, 
             source: 'from konjugate import NodeProvider\n', bindings: [{ key: 'level', kind: 'state', stateId }], outputs: [{ key: 'rate', stateId }]
         }
     });
-    assert.throws(() => generateFmiModel(document), (error) => error.key === 'codeExport.otherLanguage' && /Controlled/.test(error.message) && /Python/.test(error.message));
+    assert.throws(() => generateFmiModel(document), (error) => error.key === 'fmiExport.pythonProgram' && /Controlled/.test(error.message) && /one compiled library/.test(error.message)
+        && /Write it in C\+\+/.test(error.message) && error.values.targetType === 'node' && error.values.nodeId === nodeId);
 });
 
 test('a C++ node program in the older format is written into an FMU under Euler, node by node, as the engine runs it, and declines rollback', () => {

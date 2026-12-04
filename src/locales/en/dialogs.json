@@ -86,6 +86,7 @@
     "dialogs.exportCode.standaloneProgram": "Standalone program",
     "dialogs.exportCode.steps": "Steps: whole multiples of {step} s, the model's global step; a host's other steps are refused.",
     "dialogs.exportCode.undo.exposed": "{count, plural, one {# parameter exposed: a host can tune it} other {# parameters exposed: a host can tune them}}",
+    "dialogs.exportCode.writeInCpp": "Write it in C++ ›",
     "dialogs.extensions.aRestartIsNeeded": "A restart is needed for recent add-on/plugin changes to take effect.",
     "dialogs.extensions.addOns": "Add-ons",
     "dialogs.extensions.addOnsPlugins": "Add-ons & plugins",

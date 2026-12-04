@@ -30,6 +30,7 @@ const editor = createProgramEditor({
         useComputerPython: () => bridge.useComputerPython(),
         describe: (source, kind, inputs) => bridge.describe(source, kind, inputs),
         bind: (key, value, target) => bridge.request('bind', target, { key, value }),
+        restorePrevious: (target) => bridge.request('restorePrevious', target, {}),
         testObjective: (source, target) => bridge.request('objectiveTest', target, { source }),
         openExternal: (url) => bridge.openExternal(url),
         apply: (source, target) => bridge.apply(source, target),

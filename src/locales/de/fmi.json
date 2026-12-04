@@ -17,6 +17,7 @@
     "fmiExport.noGuid": "„{name}“ hat keine GUID in modelDescription.xml – es sieht nicht nach einer von Konjugate exportierten FMU aus.",
     "fmiExport.notZip": "„{name}“ konnte nicht als ZIP-Archiv gelesen werden: {reason}",
     "fmiExport.olderNodeProgramUnder": "Der Knoten „{node}“ ist ein Programm im älteren Format, das eine FMU unter {method} nicht rechnen kann. Wandeln Sie es in das aktuelle Format um, um eine FMU zu exportieren, oder wählen Sie in den Simulationseinstellungen „Euler, Knoten für Knoten“.",
+    "fmiExport.pythonProgram": "Das {entity} ist ein Python-Programm, und eine FMU ist eine einzige kompilierte Bibliothek. In C++ schreiben, um eine FMU zu exportieren, oder das Modell als Python-Programm exportieren.",
     "fmiExport.sameFileDiffers": "Zwei der angegebenen Dateien enthalten beide „{path}“ mit unterschiedlichem Inhalt – sie können nicht derselbe Export sein.",
     "fmiExport.sameFileDiffersFor": "Zwei der angegebenen Dateien enthalten beide „{path}“, gebaut für {architecture}, mit unterschiedlichem Inhalt – sie können nicht derselbe Export sein.",
     "fmiExport.tooFew": "Zum Zusammenführen einer FMU braucht es mindestens zwei Dateien.",

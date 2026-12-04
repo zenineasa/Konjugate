@@ -4179,6 +4179,71 @@ export async function runInteractionTests(driver) {
         await programEditorClosed(editor);
     }, { skip: programEditorWeb && 'FMU export runs in the desktop app only' });
 
+    await run('an FMU export refuses a Python program by name; Write it in C++ opens its C++ version beside it, Test says they agree, and Use the C++ program swaps it in, keeping the Python one', async () => {
+        await putAwayLeftovers();
+        const python = await readFile(join(process.cwd(), 'examples', 'providers', 'conduction.py'), 'utf8');
+        const document_ = {
+            format: 'konjugate', version: 1, metadata: { units: 'SI' },
+            nodes: [
+                { id: 1, name: 'Wall', position: [-2, 0, 0], states: [{ id: 11, name: 'Temperature', symbol: 'temperature', initialValue: 310, unit: 'K' }], sourceTerms: [] },
+                { id: 2, name: 'Room', position: [2, 0, 0], states: [{ id: 21, name: 'Temperature', symbol: 'temperature', initialValue: 295, unit: 'K' }], sourceTerms: [] }
+            ],
+            edges: [{
+                id: 31, name: 'Conduction', source: { nodeId: 1, stateId: 11 }, target: { nodeId: 2, stateId: 21 }, directionality: 'directed', equation: '',
+                parameters: [{ id: 41, name: 'Conductance', symbol: 'conductance', value: 4, unit: 'W/K', mode: 'constant' }, { id: 42, name: 'Capacity', symbol: 'capacity', value: 2, unit: 'J/K', mode: 'constant' }],
+                implementation: {
+                    kind: 'python', providerApiVersion: 2, source: python,
+                    bindings: [{ key: 'hot', kind: 'state', nodeId: 1, stateId: 11 }, { key: 'cold', kind: 'state', nodeId: 2, stateId: 21 }, { key: 'conductance', kind: 'parameter', parameterId: 41 }, { key: 'capacity', kind: 'parameter', parameterId: 42 }],
+                    output: { role: 'target', key: 'warming', stateId: 21 }
+                }
+            }],
+            subsystems: [], edgeGroups: [], sharedParameters: []
+        };
+        await evaluate(window, `window.__debugProject.load(${JSON.stringify(document_)}, 'Python conduction.kjt')`);
+        await waitFor(window, `document.querySelector('.documentTitle')?.textContent === 'Python conduction' && document.querySelectorAll('.node-label-container').length === 2`, 'The model did not load.');
+        await evaluate(window, `document.querySelector('#exportCodeButton').click()`);
+        await waitFor(window, `document.querySelector('#exportCodeDialog').open`, 'The export dialog did not open.');
+        await evaluate(window, `(() => { const format = document.querySelector('#exportCodeFormat'); format.value = 'fmu'; format.dispatchEvent(new Event('change')); })()`);
+        await evaluate(window, `document.querySelector('#exportCodeSubmit').click()`);
+        // Refused by name, before anything is built: the relationship, why, and the way through.
+        await waitFor(window, `Boolean(document.querySelector('#exportCodeError .exportWriteInCppLink'))`, 'The FMU export did not offer Write it in C++ for the Python program.', 30000);
+        const refusal = await evaluate(window, `document.querySelector('#exportCodeError').textContent`);
+        assert.ok(refusal.includes('Conduction') && refusal.includes('Python'), `The refusal did not name the Python program: ${refusal}`);
+        assert.equal(await evaluate(window, `document.querySelector('#exportCodeError .exportWriteInCppLink').textContent`), tr('dialogs.exportCode.writeInCpp'));
+        const before = driver.allHandles();
+        await evaluate(window, `document.querySelector('#exportCodeError .exportWriteInCppLink').click()`);
+        await waitFor(window, `!document.querySelector('#exportCodeDialog').open`, 'Write it in C++ did not close the export dialog.');
+        const editor = await driver.waitForNewHandle(before, { titleIncludes: tr('codeEditor.windowTitle') });
+        // The Python program beside, as it is; the C++ version written from the engine's reading of it, not yet applied.
+        await waitFor(editor, `!document.querySelector('#programEditorCompanion').hidden && window.__providerEditorView?.state.doc.toString().includes('k::Relationship')`,
+            'The code editor did not open on the C++ version beside the Python program.', 60000);
+        assert.equal(await evaluate(editor, `document.querySelector('#programEditorCompanionSource').textContent`), python);
+        const draft = await evaluate(editor, `window.__providerEditorView.state.doc.toString()`);
+        for (const declaration of ['k::Input hot{this, "hot", "K"}', 'k::Input cold{this, "cold", "K"}', 'k::Parameter conductance{this, "conductance", "W/K"}', 'k::Parameter capacity{this, "capacity", "J/K"}', 'k::Output warming{this, "warming", "K/s"}']) {
+            assert.ok(draft.includes(declaration), `The C++ version does not declare ${declaration}.`);
+        }
+        assert.equal(await evaluate(editor, `document.querySelector('#programEditorApply').textContent`), tr('codeEditor.writeInCpp.use'));
+        // Written: Test runs both on the same inputs and says every output agrees.
+        await setEditorSource(editor, draft.replace('return 0.0;', 'return x[conductance] * (x[hot] - x[cold]) / x[capacity];'));
+        await evaluate(editor, `document.querySelector('#programEditorTest').click()`);
+        await waitFor(editor, `/passed|failed/.test(document.querySelector('#programEditorCompare').className) && !document.querySelector('#programEditorCompare').hidden`,
+            'Test did not compare the C++ program with the Python one.', 120000);
+        assert.equal(await evaluate(editor, `document.querySelector('#programEditorCompare').classList.contains('passed')`), true,
+            `The C++ program did not agree with the Python one: ${await evaluate(editor, `document.querySelector('#programEditorCompare').textContent`)}`);
+        // Use the C++ program: the relationship's program is the C++ one, the Python one kept with it; Undo brings the Python one back.
+        await evaluate(editor, `document.querySelector('#programEditorApply').click()`);
+        await waitFor(window, `window.__debugProject.serialize().edges[0].implementation.kind === 'cpp'`, 'Use the C++ program did not swap the program in.');
+        const swapped = await evaluate(window, `window.__debugProject.serialize().edges[0].implementation`);
+        assert.ok(swapped.source.includes('x[conductance] * (x[hot] - x[cold]) / x[capacity]'));
+        assert.deepEqual([swapped.previous?.length, swapped.previous?.[0]?.kind, swapped.previous?.[0]?.source], [1, 'python', python], 'The Python program was not kept.');
+        assert.deepEqual(swapped.bindings.map((binding) => binding.key), ['hot', 'cold', 'conductance', 'capacity'], 'The bindings changed.');
+        await closeProgramEditor(editor);
+        await programEditorClosed(editor);
+        await evaluate(window, `document.querySelector('#undoButton').click()`);
+        await waitFor(window, `window.__debugProject.serialize().edges[0].implementation.kind === 'python'`, 'Undo did not bring the Python program back.');
+        await leaveCleanProject();
+    }, { skip: programEditorWeb && 'FMU export runs in the desktop app only' });
+
     await run('the code editor\'s Test passes on a Python program, through the engine a run uses', async () => {
         await freshRelationshipEditor();
         await evaluate(window, writeRelationshipAs('python'));

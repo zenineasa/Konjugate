@@ -86,6 +86,7 @@
     "dialogs.exportCode.standaloneProgram": "独立程序",
     "dialogs.exportCode.steps": "时间步：必须是 {step} s（模型的全局时间步）的整数倍；宿主的其他时间步将被拒绝。",
     "dialogs.exportCode.undo.exposed": "{count, plural, other {已公开 # 个参数：宿主可以调整它们}}",
+    "dialogs.exportCode.writeInCpp": "用 C++ 编写 ›",
     "dialogs.extensions.aRestartIsNeeded": "需要重启，最近对附加模块/插件的更改才会生效。",
     "dialogs.extensions.addOns": "附加模块",
     "dialogs.extensions.addOnsPlugins": "附加模块和插件",

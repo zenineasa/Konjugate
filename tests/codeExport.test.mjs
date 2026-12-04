@@ -268,7 +268,7 @@ test('Python mpi mode imports mpi4py, partitions nodes into contiguous blocks an
     balanced(source, /[{[(]/g, /[}\])]/g);
 });
 
-test('a Python node program blocks C++ export as a program in the other language, and exports to Python', () => {
+test('a Python node program blocks C++ export by name, saying where it is (for Write it in C++), and exports to Python', () => {
     const document = baseDocument();
     const nodeId = id(); const stateId = id();
     document.nodes.push({
@@ -281,7 +281,8 @@ test('a Python node program blocks C++ export as a program in the other language
             outputs: [{ key: 'rate', stateId }]
         }
     });
-    assert.throws(() => generateStandaloneProgram(document, 'cpp'), (error) => error.key === 'codeExport.otherLanguage' && /Controlled/.test(error.message) && /Python/.test(error.message));
+    assert.throws(() => generateStandaloneProgram(document, 'cpp'), (error) => error.key === 'codeExport.pythonProgram' && /Controlled/.test(error.message)
+        && /Python/.test(error.message) && /Write it in C\+\+/.test(error.message) && error.values.targetType === 'node' && error.values.nodeId === nodeId);
     const python = generateStandaloneProgram(document, 'python');
     assert.match(python, /class ControllerProvider0\(NodeProvider\):/);
     assert.match(python, /node_outputs\.gradients\.get\("rate", 0\.0\)/);

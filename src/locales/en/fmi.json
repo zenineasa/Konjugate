@@ -172,5 +172,6 @@
     "fmuReplacement.unmatchedOutput": "The FMU's output {name} is not a port here: it is offered on the FMU's box.",
     "fmuSteps.disagree": "No one global step suits every FMU here ({names}): give one of them more substeps (Numerics tab), or choose the step yourself.",
     "fmuSteps.notWhole": "''{name}'' steps by {internalStep} s inside; this run steps it by {step} s, which is not a whole number of its steps. Some FMUs refuse that (Konjugate's own exports do); others approximate.",
-    "fmuSteps.notWholeIn": "The FMU in ''{name}'' steps by {internalStep} s inside; this run steps it by {step} s, which is not a whole number of its steps. Some FMUs refuse that (Konjugate's own exports do); others approximate."
+    "fmuSteps.notWholeIn": "The FMU in ''{name}'' steps by {internalStep} s inside; this run steps it by {step} s, which is not a whole number of its steps. Some FMUs refuse that (Konjugate's own exports do); others approximate.",
+    "fmiExport.pythonProgram": "The {entity} is a Python program, and an FMU is one compiled library. Write it in C++ to export an FMU, or export the model as a Python program."
 }

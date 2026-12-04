@@ -86,6 +86,7 @@
     "dialogs.exportCode.standaloneProgram": "Eigenständiges Programm",
     "dialogs.exportCode.steps": "Schritte: ganzzahlige Vielfache von {step} s, dem globalen Zeitschritt des Modells; andere Schritte eines Hosts werden abgelehnt.",
     "dialogs.exportCode.undo.exposed": "{count, plural, one {# Parameter freigegeben: Ein Host kann ihn abstimmen} other {# Parameter freigegeben: Ein Host kann sie abstimmen}}",
+    "dialogs.exportCode.writeInCpp": "In C++ schreiben ›",
     "dialogs.extensions.aRestartIsNeeded": "Ein Neustart ist nötig, damit die letzten Änderungen an Add-ons und Plug-ins wirksam werden.",
     "dialogs.extensions.addOns": "Add-ons",
     "dialogs.extensions.addOnsPlugins": "Add-ons und Plug-ins",

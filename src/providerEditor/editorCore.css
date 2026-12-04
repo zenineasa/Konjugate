@@ -59,6 +59,12 @@
 
 .programEditorBody { position: relative; display: flex; flex: 1; min-height: 0; }
 .programEditorHost { flex: 1; min-width: 0; min-height: 0; overflow: hidden; user-select: text; }
+/* Write it in C++: the Python program, read-only, beside the C++ version being written. */
+.programEditor .programEditorCompanion { display: flex; flex: 0 0 38%; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid #2a3338; background: #0e1316; }
+.programEditor .programEditorCompanion[hidden] { display: none; }
+.programEditor .programEditorCompanion header { display: flex; flex-direction: column; gap: 2px; padding: 7px 12px; border-bottom: 1px solid #2a3338; font-size: 11px; }
+.programEditor .programEditorCompanion header small { color: #8a979d; font-size: 10px; }
+.programEditor .programEditorCompanion pre { flex: 1; margin: 0; padding: 8px 12px; overflow: auto; color: #c9d3d7; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.5; user-select: text; }
 
 /* The side panel: Ports (and, later, Test), beside the code; folded away, a tab at the edge brings it back. */
 .programEditorSide { position: relative; display: flex; flex: none; flex-direction: column; min-width: 200px; max-width: 70%; background: #0a151d; border-left: 1px solid #253944; }

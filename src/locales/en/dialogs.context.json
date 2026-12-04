@@ -48,5 +48,6 @@
     "dialogs.shapes.savedToLibrary": "After a shape file was imported for a node: it was also kept in the shape library.",
     "dialogs.componentLibrary.pickEnds": "Component library, placing a relationship template: what to do next. {source} and {target} are state symbols in quotes, several joined by \"/\".",
     "dialogs.componentLibrary.addedRelationships": "In the status bar, after placing a relationship template from the component library.",
-    "dialogs.componentLibrary.placed": "In the status bar after a component from the library was placed; {nodes} is like \"3 nodes\"."
+    "dialogs.componentLibrary.placed": "In the status bar after a component from the library was placed; {nodes} is like \"3 nodes\".",
+    "dialogs.exportCode.writeInCpp": "A button after an export refusal naming a Python program: opens the code editor on a C++ version of that program, beside the Python one, to write and test before using it."
 }

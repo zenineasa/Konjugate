@@ -202,5 +202,10 @@
     "codeEditor.python.install": "A button: installs a Python package (such as numpy) from PyPI into Konjugate's own Python. {package} is the package's name, never translated. Also used in the Run dialog and the run's failure notice.",
     "codeEditor.python.notInstalledKonjugate": "A warning underlining a program's import line. “Install {package} above” refers to the bar above the code with the Install button.",
     "codeEditor.python.missingInstall": "{modules} is a comma-separated list of Python module names, never translated.",
-    "codeEditor.python.useComputer": "A button beside Install: the module is missing from Konjugate's own Python but this computer's Python (found on the PATH) has it; choosing it uses that Python for every program. Also in the Run dialog and the run's failure notice."
+    "codeEditor.python.useComputer": "A button beside Install: the module is missing from Konjugate's own Python but this computer's Python (found on the PATH) has it; choosing it uses that Python for every program. Also in the Run dialog and the run's failure notice.",
+    "codeExport.pythonProgram": "Why Export simulation code (C++) cannot write this model, shown in its dialog with a “Write it in C++ ›” button after it (dialogs.exportCode.writeInCpp). {entity} names the part, such as “relationship \"Damper\"”.",
+    "codeEditor.writeInCpp.title": "The code editor window's title when it writes the C++ version of a Python program. {title} names the part, such as “Heater” or “Wall → Room”.",
+    "codeEditor.writeInCpp.use": "The code editor's Apply button while writing the C++ version of a Python program: it swaps the model's program to this C++ one.",
+    "codeEditor.writeInCpp.identical": "Test's comparison of the C++ program being written with the Python program it replaces, run on the same inputs. “To the bit” means exactly equal numbers.",
+    "codeEditor.writeInCpp.differs": "{output} is an output's key (never translated); {cpp} and {python} are numbers as the program gave them."
 }

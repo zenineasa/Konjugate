@@ -17,6 +17,7 @@
     "fmiExport.noGuid": "“{name}”에 modelDescription.xml guid가 없습니다. Konjugate에서 내보낸 FMU가 아닌 것 같습니다.",
     "fmiExport.notZip": "“{name}”을(를) zip 압축 파일로 읽을 수 없습니다: {reason}",
     "fmiExport.olderNodeProgramUnder": "노드 “{node}”은(는) 이전 형식의 프로그램이며, FMU는 {method}에서 이를 계산할 수 없습니다. FMU를 내보내려면 현재 형식으로 변환하거나, 시뮬레이션 설정에서 Euler, 노드별을 선택하십시오.",
+    "fmiExport.pythonProgram": "{entity}은(는) Python 프로그램이고, FMU는 하나의 컴파일된 라이브러리입니다. FMU를 내보내려면 C++로 작성하거나, 모델을 Python 프로그램으로 내보내세요.",
     "fmiExport.sameFileDiffers": "주어진 파일 중 두 개가 내용이 다른 “{path}”을(를) 포함합니다. 같은 내보내기일 수 없습니다.",
     "fmiExport.sameFileDiffersFor": "주어진 파일 중 두 개가 {architecture}용으로 빌드된, 내용이 다른 “{path}”을(를) 포함합니다. 같은 내보내기일 수 없습니다.",
     "fmiExport.tooFew": "FMU를 병합하려면 파일이 두 개 이상 필요합니다.",

@@ -86,6 +86,7 @@
     "dialogs.exportCode.standaloneProgram": "Programma autonomo",
     "dialogs.exportCode.steps": "Passi: multipli interi di {step} s, il passo globale del modello; gli altri passi di un host vengono rifiutati.",
     "dialogs.exportCode.undo.exposed": "{count, plural, one {# parametro esposto: un host può regolarlo} many {# parametri esposti: un host può regolarli} other {# parametri esposti: un host può regolarli}}",
+    "dialogs.exportCode.writeInCpp": "Scrivilo in C++ ›",
     "dialogs.extensions.aRestartIsNeeded": "È necessario un riavvio perché le recenti modifiche ad add-on e plugin abbiano effetto.",
     "dialogs.extensions.addOns": "Add-on",
     "dialogs.extensions.addOnsPlugins": "Add-on e plugin",

@@ -59,6 +59,7 @@ import {
     documentRequires, fmiNodeFromPorts, fmuAboutLines, fmuConnectionNotes, fmuInputRows, fmuKeepLimitBytes, fmuKeptInProject, fmuPortHint, fmuPortNotes, fmuPortRole, freeKey, isNewNodeName, newNodeName, nodeProgramErrors, nodeProgramInputCandidates, nodeProgramInputValue
 } from '../nodeProgram.mjs';
 import { describeRunFailure } from '../runFailure.mjs';
+import { backToPrevious, swapToCpp } from '../writeInCpp.mjs';
 import { missingModuleOf, normalizePythonPackages, packageForModule, packagesToInstall, pythonSourcesOf, validPackageName, withPythonPackages } from '../pythonPackages.mjs';
 import { findingMessage, issueMessage } from '../engineMessages.mjs';
 import { fmuInUseText, fmuRemovalQuestion, fmuSizeText, fmuUsage, modelFmuReferences } from '../fmuLibrary.mjs';
@@ -9565,9 +9566,23 @@ async function exportResultsCsv() {
 // Why an export failed, in the dialog; a node program in the older format, which the export does not write, with the way out beside it:
 // its code editor, opened on the conversion to the current format, as the Run dialog offers it.
 const convertibleExportRefusals = new Set(['codeExport.noCppEquivalent', 'fmiExport.olderNodeProgramUnder']);
+// A Python program, which C++ code and an FMU never carry: Write it in C++ ›, the code editor on its C++ version (writeInCpp.mjs).
+const pythonExportRefusals = new Set(['codeExport.pythonProgram', 'fmiExport.pythonProgram']);
 function showExportError(error, fallback) {
     $('#exportCodeError').textContent = localizedMessage(error) || fallback;
     const carried = localizedKey(error);
+    if (pythonExportRefusals.has(carried?.key) && carried.values?.targetType) {
+        const write = document.createElement('button');
+        write.type = 'button';
+        write.className = 'linkButton runConvertLink exportWriteInCppLink';
+        write.textContent = t('dialogs.exportCode.writeInCpp');
+        write.addEventListener('click', () => {
+            $('#exportCodeDialog').close();
+            openWriteInCpp(carried.values);
+        });
+        $('#exportCodeError').append(' ', write);
+        return;
+    }
     const nodeId = Number(carried?.values?.nodeId);
     if (!convertibleExportRefusals.has(carried?.key) || !Number.isFinite(nodeId)) return;
     const link = document.createElement('button');
@@ -18929,6 +18944,8 @@ function nodeProgramBindingsSummary(node) {
 // The program a code editor target names: its implementation, what it belongs to, its own parameters and a blank template from its
 // bindings; null when it no longer has one.
 function programOfTarget(target) {
+    // Write it in C++: the C++ version being written of the program at `of`, which is the program its ports and bindings are.
+    if (target?.type === 'cppVersion') return programOfTarget(target.of);
     if (target?.type === 'editor') {
         const relationship = model.relationships.find((candidate) => candidate.id === target.relationshipId && !candidate.deleted);
         const implementation = relationship?.implementation;
@@ -19060,6 +19077,7 @@ function programBindingCandidates(target) {
 // Binding a port from the code editor's Ports panel: the input `key` bound to the candidate `value`, or to nothing (null), one undoable
 // change, written as the card's rows wrote it. Answers with the program's ports as they are now.
 function bindProgramPort(target, { key, value }) {
+    if (target?.type === 'cppVersion') target = target.of;
     if (activeResult) return { applied: false, error: t('codeEditor.bind.resultsLocked') };
     const found = programOfTarget(target);
     if (!found || typeof key !== 'string' || !key) return { applied: false, error: t('codeEditor.bind.programGone') };
@@ -19115,6 +19133,20 @@ async function objectiveTrial() {
 // What the code editor asks of the project besides Apply.
 window.providerEditor.onRequest?.(async ({ action, target, payload }) => {
     if (action === 'bind') return bindProgramPort(target, payload ?? {});
+    // Back to the Python program a Use the C++ program replaced (one undoable change), then the editor on it.
+    if (action === 'restorePrevious') {
+        const at = target?.type === 'cppVersion' ? target.of : target;
+        const found = at && programOfTarget(at);
+        if (!found?.implementation.previous?.length) return { applied: false, error: t('codeEditor.bind.programGone') };
+        if (activeResult) return { applied: false, error: t('codeEditor.cannotApply.resultsLocked') };
+        const restore = (implementation) => backToPrevious(implementation) ?? implementation;
+        if (at.type === 'editor') changeEdgeModel(model.relationships.find((candidate) => candidate.id === at.relationshipId), (snapshot) => { snapshot.implementation = restore(snapshot.implementation); });
+        else if (at.type === 'node') changeNodeModel(nodeObjects.get(at.nodeId), (snapshot) => { snapshot.implementation = restore(snapshot.implementation); });
+        else if (at.type === 'sourceTerm') changeSourceTermModel(nodeObjects.get(at.nodeId), at.termId, (term) => { term.implementation = restore(term.implementation); });
+        else return { applied: false, error: t('codeEditor.cannotApply.unknownTarget') };
+        openProgramEditor(at);
+        return { applied: true };
+    }
     if (action === 'objectiveTest') {
         if (!window.engine.programObjectives) return { available: false, reason: t('tuning.objectiveTest.desktopOnly') };
         const trial = await objectiveTrial();
@@ -19126,9 +19158,23 @@ window.providerEditor.onRequest?.(async ({ action, target, payload }) => {
 
 // Opens a program in the code editor, from any entry point: Edit program, a preview line (`line`), "set by program ›" or a program chip
 // (`port`), the card's status or the Run dialog (`convert`), or Write program (`write`, starting from its template).
-function openProgramEditor(target, { line, port, convert = false, write = false, showPorts = false } = {}) {
+function openProgramEditor(target, { line, port, convert = false, write = false, showPorts = false, writeInCpp = false } = {}) {
     const found = programOfTarget(target);
     if (!found) return;
+    if (writeInCpp) {
+        // The C++ version, written beside the Python program: a new program (the editor fills it in from the engine's reading of the
+        // Python one), applied as Use the C++ program.
+        providerEditTarget = { type: 'cppVersion', of: target };
+        const programContext = programEditorContext(found.implementation, found.parameters);
+        window.providerEditor.openWindow({
+            target: providerEditTarget, source: '', kind: 'cpp', title: t('codeEditor.writeInCpp.title', { title: found.title }),
+            companion: { kind: 'python', source: found.implementation.source ?? '' },
+            ...programContext, ports: programPortContext(target, found, programContext.checkInputs),
+            modelStep: Number(activeRunConfiguration()?.globalTimeStep) || 0.01,
+            programKind: target.type === 'node' ? 'node' : 'relationship', blankTemplates: [], showPorts: true
+        });
+        return;
+    }
     providerEditTarget = target;
     const source = found.implementation.source ?? '';
     const template = found.template();
@@ -19155,6 +19201,8 @@ function openProgramEditor(target, { line, port, convert = false, write = false,
         ...(line ? { line } : {}),
         ...(port ? { port } : {}),
         ...(showPorts ? { showPorts: true } : {}),
+        // A program that replaced a Python one keeps it (writeInCpp.mjs, swapToCpp): the editor offers it back.
+        ...(found.implementation.previous?.at?.(-1)?.kind === 'python' && found.implementation.kind === 'cpp' ? { previousKind: 'python' } : {}),
         convert
     });
 }
@@ -19168,6 +19216,21 @@ window.__debugProgramCards = {
     // What the selected relationship's program inputs can be bound to in Ports, by label.
     edgeChoices: () => (selectedRelationship ? programBindingCandidates({ type: 'editor', relationshipId: selectedRelationship.id }).map((candidate) => candidate.label) : [])
 };
+
+// Write it in C++ (docs/proposals/oneCompilerEveryPlatform.md, recommendation 13), from an export's refusal ({ targetType, nodeId, edgeId,
+// termId }): the code editor on the C++ version of the Python program there, beside it. An older-format program is converted first.
+function openWriteInCpp({ targetType, nodeId, edgeId, termId }) {
+    const target = targetType === 'edge' ? { type: 'editor', relationshipId: Number(edgeId) }
+        : targetType === 'node' ? { type: 'node', nodeId: Number(nodeId) } : { type: 'sourceTerm', nodeId: Number(nodeId), termId: Number(termId) };
+    const found = programOfTarget(target);
+    if (!found) return;
+    if (found.implementation.kind !== 'python') return openProgramEditor(target);
+    if (programSourceVersion('python', found.implementation.source ?? '') !== 2) {
+        $('#statusText').textContent = t('codeEditor.writeInCpp.convertFirst', { title: found.title });
+        return openProgramEditor(target, { convert: true });
+    }
+    return openProgramEditor(target, { writeInCpp: true });
+}
 
 // "Convert to version 2 ›" beside a program the Run dialog names as held (docs/proposals/programSdkV2.md, Migration): its code editor,
 // opened on the conversion.
@@ -19183,6 +19246,18 @@ window.providerEditor.onApplied(({ source, target }) => {
     const fail = (error) => window.providerEditor.reportApplied({ applied: false, error });
     const succeed = () => window.providerEditor.reportApplied({ applied: true });
     if (!editTarget) return fail(t('codeEditor.cannotApply.nothingEdited'));
+    // Use the C++ program: the implementation swapped to it, the Python program kept with it (one undoable change). Once swapped, later
+    // applies change the C++ source as any program's.
+    if (editTarget.type === 'cppVersion') {
+        if (activeResult) return fail(t('codeEditor.cannotApply.resultsLocked'));
+        const of = editTarget.of;
+        const swap = (implementation) => (implementation.kind === 'python' ? swapToCpp(implementation, source) : { ...implementation, source });
+        if (!programOfTarget(of)) return fail(t('codeEditor.cannotApply.partGone'));
+        if (of.type === 'editor') changeEdgeModel(model.relationships.find((candidate) => candidate.id === of.relationshipId), (snapshot) => { snapshot.implementation = swap(snapshot.implementation); });
+        else if (of.type === 'node') changeNodeModel(nodeObjects.get(of.nodeId), (snapshot) => { snapshot.implementation = swap(snapshot.implementation); });
+        else changeSourceTermModel(nodeObjects.get(of.nodeId), of.termId, (term) => { term.implementation = swap(term.implementation); });
+        return succeed();
+    }
     if (editTarget.type === 'editor') {
         if (activeResult) return fail(t('codeEditor.cannotApply.resultsLocked'));
         const relationship = model.relationships.find((candidate) => candidate.id === editTarget.relationshipId);

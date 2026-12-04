@@ -401,7 +401,8 @@ export function buildModel(sourceDocument, options = {}) {
                 negate: false,
                 parameters: term.parameters ?? [],
                 identifierField: programmable ? 'key' : 'symbol',
-                owner: { id: term.id, text: `node ${plan.node.name}'s own part`, seed: term.implementation?.seed ?? 0 }
+                owner: { id: term.id, text: `node ${plan.node.name}'s own part`, seed: term.implementation?.seed ?? 0 },
+                editorTarget: { targetType: 'sourceTerm', nodeId: plan.node.id, termId: term.id }
             }, stateRecord, schedules));
         }
         plan.algebraic = orderAlgebraicTasks(plan);
@@ -443,7 +444,7 @@ export function buildModel(sourceDocument, options = {}) {
             (setsValue(outputStateId) ? outputPlan.oncePerStep : outputPlan.contributions).push(buildContribution({
                 entityLabel: `relationship "${edge.name}"`, entity: messagePart('codeExport.entity.relationship', { name: edge.name }), ownerPlan: outputPlan, alwaysLocal: false, algebraic: setsValue(outputStateId),
                 bindings, outputStateId, mathJson, implementation: edge.implementation ?? null, negate: false,
-                parameters: edge.parameters ?? [], identifierField, owner
+                parameters: edge.parameters ?? [], identifierField, owner, editorTarget: { targetType: 'edge', edgeId: edge.id }
             }, stateRecord, schedules));
         }
         if (edge.directionality === 'bidirectional') {
@@ -463,7 +464,7 @@ export function buildModel(sourceDocument, options = {}) {
                 (setsValue(otherStateId) ? otherPlan.oncePerStep : otherPlan.contributions).push(buildContribution({
                     entityLabel: `relationship "${edge.name}"`, entity: messagePart('codeExport.entity.relationship', { name: edge.name }), ownerPlan: otherPlan, alwaysLocal: false, algebraic: setsValue(otherStateId),
                     bindings, outputStateId: otherStateId, mathJson, implementation: edge.implementation ?? null, negate: true,
-                    parameters: edge.parameters ?? [], identifierField, owner
+                    parameters: edge.parameters ?? [], identifierField, owner, editorTarget: { targetType: 'edge', edgeId: edge.id }
                 }, stateRecord, schedules));
             }
         }
@@ -757,7 +758,7 @@ function parameterSymbol(parameter, time, schedules) {
 }
 
 function buildContribution(spec, stateRecord, schedules) {
-    const { entityLabel, entity, ownerPlan, alwaysLocal, algebraic = false, bindings, outputStateId, mathJson, implementation, negate, parameters, identifierField, owner } = spec;
+    const { entityLabel, entity, ownerPlan, alwaysLocal, algebraic = false, bindings, outputStateId, mathJson, implementation, negate, parameters, identifierField, owner, editorTarget = null } = spec;
     const outputLocalIndex = ownerPlan.localIndexByStateId.get(outputStateId);
     if (outputLocalIndex === undefined) throw new Error(`The ${entityLabel} targets a state that is not on its own node.`); // i18n-ignore: the model passed validation before this: a bug if a person ever meets it
     const symbols = new Map();
@@ -793,7 +794,7 @@ function buildContribution(spec, stateRecord, schedules) {
     const stateBindings = (bindings ?? []).filter((binding) => binding.kind === 'state' || binding.kind === undefined)
         .map((binding) => ({ key: binding[identifierField], stateId: binding.stateId }));
     return { entityLabel, entity, outputStateId, outputLocalIndex, negate, symbols, mathJson, implementation, boundStateIds, algebraic, stateBindings,
-        outputUnit: stateRecord.get(outputStateId)?.state.unit ?? '', programOwner: implementation ? owner : null, plan: ownerPlan };
+        outputUnit: stateRecord.get(outputStateId)?.state.unit ?? '', programOwner: implementation ? owner : null, plan: ownerPlan, editorTarget };
 }
 
 function buildNodeProvider(plan, stateRecord, schedules, updateStateIds = new Set()) {
@@ -829,15 +830,16 @@ function buildNodeProvider(plan, stateRecord, schedules, updateStateIds = new Se
     const stateBindings = (implementation.bindings ?? []).filter((binding) => binding.kind !== 'parameter' && binding.kind !== 'time')
         .map((binding) => ({ key: binding.key, stateId: binding.stateId }));
     return { entityLabel: `computational-node provider on node "${plan.node.name}"`, entity: messagePart('codeExport.entity.nodeProvider', { node: plan.node.name }), implementation, symbols, outputs, plan, stateBindings, isNodeProvider: true, // i18n-ignore: entityLabel names the part in the exported code's comments and in bug errors
-        programOwner: { id: plan.node.id, text: `node ${plan.node.name}`, seed: implementation.seed ?? 0 } };
+        programOwner: { id: plan.node.id, text: `node ${plan.node.name}`, seed: implementation.seed ?? 0 }, editorTarget: { targetType: 'node', nodeId: plan.node.id } };
 }
 
 // ---- provider blocking + registry: validates every provider-bearing entity up front (no partial
 // output is ever emitted) and assigns each a stable, collision-free instance name. ----
 
 // `olderCppNodePrograms`: an FMU writes a C++ node program in the older format (version 1) under Euler, node by node, as the engine runs it
-// (emitCppNodeProvider); a standalone C++ export does not write one yet.
-export function collectProviders(model, kind, { olderCppNodePrograms = false } = {}) {
+// (emitCppNodeProvider); a standalone C++ export does not write one yet. `fmu`: the refusal of a Python program says why an FMU cannot
+// carry it. Either refusal names the program and carries where it is (editorTarget), for the dialog's Write it in C++ ›.
+export function collectProviders(model, kind, { olderCppNodePrograms = false, fmu = false } = {}) {
     const providers = [];
     const visit = (owner, nodeProgram = false) => {
         if (!owner.implementation) return;
@@ -856,6 +858,11 @@ export function collectProviders(model, kind, { olderCppNodePrograms = false } =
                 throw new LocalizedError('codeExport.programSeveralOutputs', { entity: owner.entity });
             }
             owner.program = declared;
+        }
+        // A Python program in C++ code or an FMU: never translated (docs/proposals/oneCompilerEveryPlatform.md, recommendation 13); the
+        // way through is a C++ version of it, written beside it in the code editor.
+        if (providerKind === 'python' && kind === 'cpp') {
+            throw new LocalizedError(fmu ? 'fmiExport.pythonProgram' : 'codeExport.pythonProgram', { entity: owner.entity, ...(owner.editorTarget ?? {}) });
         }
         if (providerKind !== kind) {
             throw new LocalizedError('codeExport.otherLanguage', { entity: owner.entity, language: providerKind === 'cpp' ? 'C++' : 'Python', requested: kind === 'cpp' ? 'C++' : 'Python' });

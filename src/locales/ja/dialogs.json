@@ -86,6 +86,7 @@
     "dialogs.exportCode.standaloneProgram": "単体のプログラム",
     "dialogs.exportCode.steps": "タイムステップ：モデル全体のタイムステップ {step} s の整数倍。ホストがそれ以外のステップを指定すると拒否されます。",
     "dialogs.exportCode.undo.exposed": "{count, plural, other {パラメーター # 個を公開：ホストから調整できます}}",
+    "dialogs.exportCode.writeInCpp": "C++ で書く ›",
     "dialogs.extensions.aRestartIsNeeded": "最近のアドオン／プラグインの変更を反映するには再起動が必要です。",
     "dialogs.extensions.addOns": "アドオン",
     "dialogs.extensions.addOnsPlugins": "アドオンとプラグイン",

@@ -17,6 +17,7 @@
     "fmiExport.noGuid": "“{name}”的 modelDescription.xml 没有 guid——它看起来不像 Konjugate 导出的 FMU。",
     "fmiExport.notZip": "无法将“{name}”作为 zip 归档读取：{reason}",
     "fmiExport.olderNodeProgramUnder": "节点“{node}”是旧格式的程序，FMU 无法在 {method} 下计算它。要导出 FMU，请将其转换为当前格式，或在“仿真设置”中选择“逐节点 Euler”。",
+    "fmiExport.pythonProgram": "{entity} 是 Python 程序，而 FMU 是一个已编译的库。请用 C++ 编写它以导出 FMU，或将模型导出为 Python 程序。",
     "fmiExport.sameFileDiffers": "给定文件中有两个都包含内容不同的“{path}”——它们不可能是同一个导出。",
     "fmiExport.sameFileDiffersFor": "给定文件中有两个都包含为 {architecture} 构建且内容不同的“{path}”——它们不可能是同一个导出。",
     "fmiExport.tooFew": "合并 FMU 至少需要两个文件。",

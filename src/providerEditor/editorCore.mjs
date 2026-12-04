@@ -24,6 +24,9 @@
 //                                    reason? } (purpose 'objective': its keys in Ports from payload.objectivePorts, and this as Test)
 //   reportStatus(status)          → optional: what lint and Check found on a source, { kind, source, problems: [{ line, message }],
 //                                    checkPassed }, for the card's status line
+//   restorePrevious(target)       → optional: puts back the program the last Use the C++ program replaced (payload.previousKind)
+// Write it in C++ (payload.companion: { kind: 'python', source }): the editor writes the C++ version of that Python program from the
+// engine's description of it (describe), beside it, Test runs both on the same inputs, and Apply is Use the C++ program.
 //   installPackages(packages)     → optional (the desktop): installs packages into Konjugate's Python, { ok, installed, message },
 //                                    offered when validate answers missingModules ([{ module, package, line }]) with canInstall
 //   useComputerPython()           → optional (the desktop): chooses this computer's Python, offered when validate says it has the
@@ -54,6 +57,7 @@ import { programCompletions, programHover } from './completions.mjs';
 const relintEffect = StateEffect.define();
 const asksToRelint = (update) => update.transactions.some((transaction) => transaction.effects.some((effect) => effect.is(relintEffect)));
 import { programExamples } from '../programExamples.mjs';
+import { compareOutputs, cppVersionOfPython } from '../writeInCpp.mjs';
 import { formatCell, nudgedValue, outputsUnmoved, plotPath, tableText, testInputs, testSummary, traceTable } from './testTable.mjs';
 import { lintHash } from '../lintScheduler.mjs';
 import { joinList, localizedMessage, t, translateTree } from '../i18n.mjs';
@@ -87,6 +91,10 @@ const markup = `
         <button id="programEditorNoticeConvert" class="linkButton" type="button" data-i18n="codeEditor.convert">Convert to version 2 ›</button>
     </div>
     <div id="programEditorApplyFailure" class="editorNotice failure" hidden role="alert"></div>
+    <div id="programEditorReplaced" class="editorNotice" hidden>
+        <span data-i18n="codeEditor.writeInCpp.replacedNote">This program replaced a Python program, which is kept with it.</span>
+        <button id="programEditorRestorePrevious" class="linkButton" type="button" data-i18n="codeEditor.writeInCpp.backToPython">Back to the Python program</button>
+    </div>
     <div id="programEditorPackages" class="editorNotice" hidden role="status">
         <span id="programEditorPackagesText"></span>
         <span id="programEditorPackagesActions"></span>
@@ -104,6 +112,10 @@ const markup = `
         </div>
     </div>
     <div class="programEditorBody">
+        <aside id="programEditorCompanion" class="programEditorCompanion" hidden>
+            <header><strong data-i18n="codeEditor.writeInCpp.companion">The Python program, as it is</strong><small data-i18n="codeEditor.writeInCpp.companionNote">Unchanged until you use the C++ program</small></header>
+            <pre id="programEditorCompanionSource"></pre>
+        </aside>
         <div id="programEditorHost" class="programEditorHost"></div>
         <aside id="programEditorSide" class="programEditorSide" hidden>
             <div id="programEditorSideResize" class="sideResize" title="Drag to resize" data-i18n-attr="title:codeEditor.dragToResize"></div>
@@ -135,6 +147,7 @@ const markup = `
                 </div>
                 <p id="programEditorTestHold" class="testHold" data-test-part="program"></p>
                 <p id="programEditorTestSummary" class="testSummary" role="status" data-test-part="program"></p>
+                <p id="programEditorCompare" class="testSummary" role="status" hidden></p>
                 <ul id="programEditorTestChecks" class="testChecks" data-test-part="program"></ul>
                 <ul id="programEditorTestProblems" class="testProblems" data-test-part="program"></ul>
                 <ul id="programEditorTestHints" class="testHints" data-test-part="program"></ul>
@@ -170,6 +183,8 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
     let kind = 'cpp';
     let title = '';
     let target = null;
+    // Write it in C++: the Python program the C++ version is written beside, { kind, source }, or null.
+    let companion = null;
     // What the project said of the source: whether it is a model's program (not a tuning objective), and the values its inputs have in
     // the model now, for Check program.
     let context = { program: false, checkInputs: {} };
@@ -503,8 +518,8 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         const button = $('#programEditorApply');
         button.disabled = state === 'clean' || state === 'applying';
         button.classList.toggle('applyFailed', state === 'failed');
-        button.textContent = state === 'applying' ? t('codeEditor.applying') : state === 'failed' ? t('codeEditor.applyFailed') : t('codeEditor.apply');
-        button.title = state === 'failed' ? session.failure : t('codeEditor.applyTitle');
+        button.textContent = state === 'applying' ? t('codeEditor.applying') : state === 'failed' ? t('codeEditor.applyFailed') : companion ? t('codeEditor.writeInCpp.use') : t('codeEditor.apply');
+        button.title = state === 'failed' ? session.failure : companion ? t('codeEditor.writeInCpp.useTitle') : t('codeEditor.applyTitle');
         $('#programEditorApplyFailure').hidden = state !== 'failed';
         $('#programEditorApplyFailure').textContent = state === 'failed' ? `${t('codeEditor.notApplied')} ${session.failure}` : '';
         root.dataset.applyState = state;
@@ -1066,6 +1081,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         }));
         lastTrace = answer.trace ?? null;
         renderTestTable();
+        if (companion) compareWithCompanion(answer, { inputs, time: testTime, steps, stepSize });
         testResult = { source, ok: summary.passed, problems: summary.problems.length ? summary.problems.map(({ line, message }) => ({ line, message })) : (summary.passed ? [] : [{ line: null, message: t('codeEditor.testFoundProblem') }]) };
         // The same problems, underlined in the code.
         testDiagnostics = summary.problems.filter((problem) => problem.line);
@@ -1193,6 +1209,11 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
     }
 
     function load(payload) {
+        companion = payload.companion?.kind === 'python' && typeof payload.companion.source === 'string' ? { ...payload.companion } : null;
+        $('#programEditorCompanion').hidden = !companion;
+        $('#programEditorCompanionSource').textContent = companion?.source ?? '';
+        $('#programEditorCompare').hidden = true;
+        $('#programEditorReplaced').hidden = !(payload.previousKind === 'python' && host.restorePrevious);
         kind = payload.kind === 'python' ? 'python' : 'cpp';
         title = payload.title ?? '';
         target = payload.target ?? null;
@@ -1245,7 +1266,52 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         if (payload.convert && context.program && programSourceVersion(kind, session.source) === 1) showConversion();
         renderPorts();
         scheduleDescribe(0);
+        if (companion && !session.source.trim()) writeCppVersion();
     }
+
+    // Write it in C++: the C++ version of the companion Python program, from the engine's reading of it, as a new program not yet applied
+    // (as Write program starts one), so Use the C++ program is ready once it is written.
+    async function writeCppVersion() {
+        const python = companion;
+        let description;
+        try { description = host.describe ? await host.describe(python.source, 'python', context.checkInputs ?? {}) : null; } catch (error) { description = { available: false, reason: localizedMessage(error) }; }
+        if (companion !== python || !view || view.state.doc.length) return;
+        if (!description?.available || !description.ok) {
+            const reason = description?.reason ?? (description?.problems ?? []).map((problem) => problem.message).join(' ') ?? '';
+            showProblemCount(t('codeEditor.writeInCpp.cannotRead', { reason }), 'invalid');
+            return;
+        }
+        view.dispatch({ changes: { from: 0, insert: cppVersionOfPython(description, python.source, { title }) } });
+    }
+
+    // Test, written beside a Python program: the Python program run on the same inputs, and whether every output agrees.
+    async function compareWithCompanion(cppAnswer, request) {
+        const line = $('#programEditorCompare');
+        line.hidden = false;
+        line.className = 'testSummary';
+        line.textContent = t('codeEditor.writeInCpp.comparing');
+        let pythonAnswer;
+        try { pythonAnswer = await host.test(companion.source, 'python', request); } catch (error) { pythonAnswer = { available: false, reason: localizedMessage(error) }; }
+        if (!pythonAnswer?.available || !pythonAnswer.trace) {
+            line.className = 'testSummary failed';
+            line.textContent = t('codeEditor.writeInCpp.pythonFailed', { reason: pythonAnswer?.reason ?? (pythonAnswer?.problems ?? []).join(' ') });
+            return;
+        }
+        const compared = compareOutputs(cppAnswer.trace, pythonAnswer.trace);
+        const count = compared.steps;
+        if (compared.agreement === 'identical') {
+            line.className = 'testSummary passed';
+            line.textContent = t('codeEditor.writeInCpp.identical', { count });
+        } else if (compared.agreement === 'close') {
+            line.className = 'testSummary passed';
+            line.textContent = t('codeEditor.writeInCpp.close', { count, difference: compared.largest.toPrecision(2) });
+        } else {
+            const first = compared.first ?? {};
+            line.className = 'testSummary failed';
+            line.textContent = t('codeEditor.writeInCpp.differs', { output: first.key ?? '', step: String(first.step ?? 0), time: formatCell(first.time ?? 0), cpp: String(first.cpp), python: String(first.python) });
+        }
+    }
+    $('#programEditorRestorePrevious').addEventListener('click', () => host.restorePrevious?.(target));
 
     function revealLineOrPort(payload) {
         const line = payload.line ?? portDeclarationLine(session.source, payload.port);

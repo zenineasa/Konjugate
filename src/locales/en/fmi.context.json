@@ -171,5 +171,6 @@
     "fmuComparison.largest": "In the results, when a model exported as an FMU is run beside the model it was exported from: how far apart the two runs are. {model} is the original model's name; {where} is like \"x at t = 2 s\".",
     "fmuSteps.notWhole": "In the Run dialog: an FMU node that steps by a fixed step inside, which the run's step does not divide. {name} is the FMU node's name.",
     "fmuSteps.notWholeIn": "In the Run dialog: an FMU node that steps by a fixed step inside, which the run's step does not divide. {name} is the node's name, which differs from its FMU's.",
-    "fmuSteps.disagree": "In the Run dialog: an FMU node that steps by a fixed step inside, which the run's step does not divide. {names} are FMU nodes' names in quotes. Numerics is a tab of a node's card."
+    "fmuSteps.disagree": "In the Run dialog: an FMU node that steps by a fixed step inside, which the run's step does not divide. {names} are FMU nodes' names in quotes. Numerics is a tab of a node's card.",
+    "fmiExport.pythonProgram": "Why an FMU cannot be exported, shown in the export dialog with a “Write it in C++ ›” button after it (dialogs.exportCode.writeInCpp). {entity} names the part, such as “relationship \"Damper\"”."
 }

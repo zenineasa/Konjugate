@@ -17,6 +17,7 @@
     "fmiExport.noGuid": "「{name}」の modelDescription.xml に guid がありません。Konjugate でエクスポートした FMU ではないようです。",
     "fmiExport.notZip": "「{name}」を zip アーカイブとして読み取れませんでした：{reason}",
     "fmiExport.olderNodeProgramUnder": "ノード「{node}」は旧形式のプログラムで、FMU では {method} の下で計算できません。FMU をエクスポートするには現在の形式に変換するか、「シミュレーション設定」で「ノードごとの Euler」を選んでください。",
+    "fmiExport.pythonProgram": "{entity} は Python プログラムで、FMU は 1 つのコンパイル済みライブラリです。FMU をエクスポートするには C++ で書き直すか、モデルを Python プログラムとしてエクスポートしてください。",
     "fmiExport.sameFileDiffers": "指定されたファイルのうち 2 つが、内容の異なる「{path}」を含んでいます。同じエクスポートではありえません。",
     "fmiExport.sameFileDiffersFor": "指定されたファイルのうち 2 つが、{architecture} 向けにビルドされた内容の異なる「{path}」を含んでいます。同じエクスポートではありえません。",
     "fmiExport.tooFew": "FMU の結合には少なくとも 2 つのファイルが必要です。",

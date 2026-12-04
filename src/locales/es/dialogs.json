@@ -86,6 +86,7 @@
     "dialogs.exportCode.standaloneProgram": "Programa independiente",
     "dialogs.exportCode.steps": "Pasos: múltiplos enteros de {step} s, el paso global del modelo; se rechazan otros pasos del host.",
     "dialogs.exportCode.undo.exposed": "{count, plural, one {# parámetro expuesto: un host puede ajustarlo} many {# parámetros expuestos: un host puede ajustarlos} other {# parámetros expuestos: un host puede ajustarlos}}",
+    "dialogs.exportCode.writeInCpp": "Escribirlo en C++ ›",
     "dialogs.extensions.aRestartIsNeeded": "Hace falta reiniciar para que surtan efecto los cambios recientes de complementos y plugins.",
     "dialogs.extensions.addOns": "Complementos",
     "dialogs.extensions.addOnsPlugins": "Complementos y plugins",

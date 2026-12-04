@@ -329,7 +329,7 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
         if (older) throw new LocalizedError('fmiExport.olderNodeProgramUnder', { node: older.node.name, nodeId: older.node.id, method: methodName(method) });
     }
     // An FMU is a compiled binary -- C++ only; a C++ node program in the older format is written under Euler, node by node.
-    const providers = collectProviders(model, 'cpp', { olderCppNodePrograms: true });
+    const providers = collectProviders(model, 'cpp', { olderCppNodePrograms: true, fmu: true });
     let stateVariables;
     let parameterVariables;
     let outputCount;

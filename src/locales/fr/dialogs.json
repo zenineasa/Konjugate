@@ -86,6 +86,7 @@
     "dialogs.exportCode.standaloneProgram": "Programme autonome",
     "dialogs.exportCode.steps": "Pas : multiples entiers de {step} s, le pas global du modèle ; les autres pas d’un hôte sont refusés.",
     "dialogs.exportCode.undo.exposed": "{count, plural, one {# paramètre exposé : un hôte peut l’ajuster} many {# paramètres exposés : un hôte peut les ajuster} other {# paramètres exposés : un hôte peut les ajuster}}",
+    "dialogs.exportCode.writeInCpp": "L’écrire en C++ ›",
     "dialogs.extensions.aRestartIsNeeded": "Un redémarrage est nécessaire pour que les récentes modifications de modules complémentaires et de plugins prennent effet.",
     "dialogs.extensions.addOns": "Modules complémentaires",
     "dialogs.extensions.addOnsPlugins": "Modules complémentaires et plugins",

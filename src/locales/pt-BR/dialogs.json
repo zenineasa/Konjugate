@@ -86,6 +86,7 @@
     "dialogs.exportCode.standaloneProgram": "Programa independente",
     "dialogs.exportCode.steps": "Passos: múltiplos inteiros de {step} s, o passo global do modelo; outros passos de um hospedeiro são recusados.",
     "dialogs.exportCode.undo.exposed": "{count, plural, one {# parâmetro exposto: um hospedeiro pode ajustá-lo} many {# de parâmetros expostos: um hospedeiro pode ajustá-los} other {# parâmetros expostos: um hospedeiro pode ajustá-los}}",
+    "dialogs.exportCode.writeInCpp": "Escrever em C++ ›",
     "dialogs.extensions.aRestartIsNeeded": "É preciso reiniciar para que as alterações recentes de complementos/plugins tenham efeito.",
     "dialogs.extensions.addOns": "Complementos",
     "dialogs.extensions.addOnsPlugins": "Complementos e plugins",

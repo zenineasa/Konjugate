@@ -24,6 +24,7 @@ import {
 } from './codeExport.mjs';
 import { LocalizedError, messagePart } from './i18n.mjs';
 import { programSdkCpp } from './programSdkSources.mjs';
+import { programSourceVersion } from './providerTemplate.mjs';
 
 // The symbols of every term, and of a node's own program (in the current format or the older one), that a parameter can reach.
 const symbolOwners = (plan) => [...plan.algebraic, ...plan.oncePerStep, ...plan.contributions, ...(plan.nodeProvider ? [plan.nodeProvider] : [])];
@@ -322,10 +323,10 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
     const model = buildModel(document, { wholeModel });
     if (wholeModel) {
         // A C++ node program in the older format is stepped on its own, which a whole-model method's FMU cannot do: said with the way out.
-        const older = model.nodePlans.find((plan) => plan.nodeProvider && !plan.nodeProvider.program && plan.nodeProvider.implementation.kind === 'cpp');
+        // Read from its source, as collectProviders reads it (which marks a program in the current format only afterwards).
+        const older = model.nodePlans.find((plan) => plan.nodeProvider?.implementation.kind === 'cpp'
+            && programSourceVersion('cpp', plan.nodeProvider.implementation.source) !== 2);
         if (older) throw new LocalizedError('fmiExport.olderNodeProgramUnder', { node: older.node.name, nodeId: older.node.id, method: methodName(method) });
-        const nodeProvider = model.nodePlans.find((plan) => plan.nodeProvider?.program);
-        if (nodeProvider) throw new LocalizedError('fmiExport.nodeProgramUnder', { node: nodeProvider.node.name, method: methodName(method) });
     }
     // An FMU is a compiled binary -- C++ only; a C++ node program in the older format is written under Euler, node by node.
     const providers = collectProviders(model, 'cpp', { olderCppNodePrograms: true });
@@ -353,9 +354,13 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
     // the captured state either, so rollback is not offered.
     const supportsStateCapture = providers.every((provider) => provider.program) && !wholeModel;
     const programs = programEntries(model);
-    // A program in the current format is written into an FMU stepped with Euler, node by node; under Stiff, not yet.
-    if (wholeModel && programs.length) {
-        throw new LocalizedError('fmiExport.programUnder', { entity: programs[0].task.entity, method: methodName(method) });
+    // A program in the current format, a term's or a node's, is written under every method as code export writes it (evaluated at every
+    // stage, advanced after every accepted step, its memory in the FMU state; docs/proposals/oneCompilerEveryPlatform.md, recommendation 10),
+    // and refused by name where code export refuses it: its own jacobian() under Stiff or BDF, a clock on a value term under a whole-model
+    // method.
+    for (const { task } of programs) {
+        if (stiff && task.program.ownJacobian) throw new LocalizedError('codeExport.ownJacobian', { entity: task.entity });
+        if (wholeModel && task.algebraic && task.program.clock) throw new LocalizedError('codeExport.valueAndClock', { entity: task.entity });
     }
 
     let providerIndex = 0;
@@ -405,7 +410,8 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
     ].join('\n') : '';
     // At the step's end: the clocks that tick, then the programs' values into Update states, reading the states as the engine's update
     // phase reads them (Rate states at the step's end, Update states at its start).
-    const instantAtEnd = cppProgramInstantLines(model, providerInfo, 'currentTime + globalTimeStep', false, 'state_').filter(Boolean);
+    // Under BDF a clock that changed a program's memory starts its table again at the next global step (cppStiffFmuPieces).
+    const instantAtEnd = cppProgramInstantLines(model, providerInfo, 'currentTime + globalTimeStep', method === 'bdf', 'state_').filter(Boolean);
     const programStepEnd = instantAtEnd.length ? [
         '        {',
         '            std::vector<double> read = state_;',
@@ -530,7 +536,7 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
         '',
         '    void doStep(double currentTime, double globalTimeStep) override {',
         '        started_ = true;',
-        wholeModel ? '' : '        const std::vector<double> snapshot = state_;',
+        wholeModel && !programs.length ? '' : '        const std::vector<double> snapshot = state_;',
         stepBlocks,
         // A node's Updates worked out once per step, after every node has stepped (codeExport.mjs); nothing at all in a model without.
         ...(!wholeModel && model.oncePerStep ? [cppOncePerStepLines(model, { state: 'state_', indent: '    ' })] : []),

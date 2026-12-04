@@ -316,10 +316,44 @@ test('FMU export refuses a method this version does not know by name, as code ex
     assert.throws(() => generateFmiModel(document), (error) => error.key === 'codeExport.unknownMethod' && /leapfrog9/.test(error.message));
 });
 
-test('under Runge–Kutta 4 and Adaptive an FMU refuses what it does not write yet by name: programs in the current format, older node programs', () => {
+test('under Runge–Kutta 4 and Adaptive an FMU refuses a node program in the older format by name', () => {
     for (const method of ['rungeKutta4', 'tsit5']) {
         assert.throws(() => generateFmiModel(executionProjectDocument(olderNodeProgramDocument({ method }))), (error) => error.key === 'fmiExport.olderNodeProgramUnder', method);
     }
+});
+
+test('programs in the current format, a term\'s and a node\'s, are written under every whole-model method as code export writes them', async () => {
+    const { fouled, latched, methods } = await import('./engine/fixtures/programModels.mjs');
+    const under = (model, settings) => executionProjectDocument({ ...model, runConfigurations: [{ ...model.runConfigurations[0], ...settings }] });
+    for (const settings of methods) {
+        for (const [name, model] of [['thermostat (a node\'s program)', latched('cpp')], ['fouling (a two-way term\'s program)', fouled('cpp')]]) {
+            const { source, supportsStateCapture } = generateFmiModel(under(model, settings));
+            balanced(source);
+            const label = `${name}, ${settings.method}`;
+            // Advanced after every step the method accepts, through its events; evaluated at every stage with the method's rejection.
+            assert.match(source, /const auto advancePrograms = \[&\]\(double time, double size, const std::vector<double>& reached\)/, label);
+            if (settings.method === 'rungeKutta4') assert.match(source, /if \(programsAdvanceEachStep\) \{/, label);
+            else assert.match(source, /ProgramStepEvents<std::remove_reference_t<decltype\(\w+\)>, decltype\(advancePrograms\)> programEvents\{/, label);
+            if (settings.method !== 'rungeKutta4') assert.match(source, /GlobalStepWithEvents\([\s\S]*programEvents,/, label);
+            // The run's start and each global step's end, as under Euler: the programs started, their clocks and Updates at the instant.
+            assert.match(source, /void startPrograms\(\)/, label);
+            assert.equal(supportsStateCapture, false, `${label}: rollback is not offered under a whole-model method yet.`);
+        }
+    }
+    // BDF starts its table again after a clock changed a program's memory, kept across global steps in the model's member.
+    const bdf = generateFmiModel(under(latched('cpp'), { method: 'bdf' })).source;
+    assert.match(bdf, /bool programMemoryTicked_ = false;/);
+    assert.match(bdf, /\|\| programMemoryTicked;\n\s*programMemoryTicked = false;/);
+});
+
+test('under a whole-model method an FMU never calls a program in the current format an older one, and refuses what code export refuses', async () => {
+    const { latched, pid, pidCpp } = await import('./engine/fixtures/programModels.mjs');
+    const under = (model, settings) => executionProjectDocument({ ...model, runConfigurations: [{ ...model.runConfigurations[0], ...settings }] });
+    // A node program in the current format under Stiff is written, not refused as one in the older format.
+    assert.doesNotThrow(() => generateFmiModel(under(latched('cpp'), { method: 'rodas4' })));
+    // Its own jacobian() under Stiff or BDF, as in code export.
+    const jacobian = pidCpp.replace(/void advance\(/, 'void jacobian(const k::Inputs&, k::Jacobian&) const override {}\n    void advance(');
+    assert.throws(() => generateFmiModel(under(pid('cpp', jacobian), { method: 'bdf' })), (error) => error.key === 'codeExport.ownJacobian');
 });
 
 test('FMU export under Stiff takes each global step inside doStep with Rodas4 or BDF, keeping the solver\'s memory between steps', () => {

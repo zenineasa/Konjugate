@@ -26,8 +26,6 @@
     "fmiExport.noDescription": "Why an FMU cannot be exported, or FMUs merged into one for several platforms, shown in the window. {name} is a file's name.",
     "fmiExport.differentModel": "Why an FMU cannot be exported, or FMUs merged into one for several platforms, shown in the window. {name} is a file's name.",
     "fmiExport.interfaceProblems": "Why an FMU cannot be exported, or FMUs merged into one for several platforms, shown in the window. {name} is a file's name.",
-    "fmiExport.nodeProgramUnder": "Why an FMU cannot be exported, or FMUs merged into one for several platforms, shown in the window. {name} is a file's name.",
-    "fmiExport.programUnder": "Why an FMU cannot be exported, or FMUs merged into one for several platforms, shown in the window. {name} is a file's name.",
     "fmiExport.sameFileDiffers": "When merging FMU exports from several computers into one: {path} is a file inside the FMU (e.g. binaries/darwin64/M.dylib).",
     "fmiExport.sameFileDiffersFor": "When merging FMU exports from several computers into one: {path} is a file inside the FMU; {architecture} a processor name such as aarch64 or x86_64 (keep it).",
     "fmuReplacement.quoted": "A name in quotation marks, in Replace with its FMU's sentences.",

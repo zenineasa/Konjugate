@@ -1744,6 +1744,10 @@ export function cppStiffFmuPieces(model, providers, providerInfo, runConfigurati
     const absoluteTolerances = absoluteTolerancesOf(model, tolerance.absolute);
     const stageReads = stageReadsOf(model);
     const exactJacobian = exactJacobianOf(model, stageReads, runConfiguration?.jacobian);
+    // Programs in the current format: evaluated at every stage, advanced after every step the method accepts (through its events), as the
+    // standalone export writes them (cppWholeModelLoopLines).
+    const programs = programEntries(model).length > 0;
+    const events = programs ? 'programEvents' : located ? 'switching' : null;
     const headers = [
         `${linearSolveCpp.replace(/^#pragma once\n/m, '')}\n`,
         `${stiffSystemCpp.replace(/^#pragma once\n/m, '').replace(/^#include "linearSolve\.hpp"\n/m, '')}\n`,
@@ -1759,7 +1763,9 @@ export function cppStiffFmuPieces(model, providers, providerInfo, runConfigurati
             '    konjugate::integrators::BdfStatistics statistics_;',
             // The inputs the table was built under: a host that sets one between steps starts it again, as the engine does when a live
             // parameter changes.
-            '    std::vector<double> bdfInputs_;'
+            '    std::vector<double> bdfInputs_;',
+            // A program's clock that changed its memory at a global step's end starts the table again at the next, as in the engine.
+            ...(programs ? ['    bool programMemoryTicked_ = false;'] : [])
         ] : [
             '    konjugate::integrators::Rodas4Controller controller_;',
             '    konjugate::integrators::Rodas4Statistics statistics_;'
@@ -1783,6 +1789,7 @@ export function cppStiffFmuPieces(model, providers, providerInfo, runConfigurati
         '        [[maybe_unused]] std::size_t stageStep = 0;',
         '        [[maybe_unused]] std::size_t stageIndex = 0;',
         '        double stepTime = 0;',
+        programs && bdf ? '        bool& programMemoryTicked = programMemoryTicked_;' : null,
         ...cppSwitchingLines(model, switching).map((line) => `    ${line}`),
         ...(located ? [
             '        if (established_) {',
@@ -1792,7 +1799,7 @@ export function cppStiffFmuPieces(model, providers, providerInfo, runConfigurati
             '            switching.established = true;',
             '        }'
         ] : []),
-        ...cppStageLambdas(model, providerInfo).split('\n').map((line) => `    ${line}`),
+        ...cppStageLambdas(model, providerInfo, 'konjugate::integrators::StageRejected').split('\n').map((line) => `    ${line}`),
         `        std::vector<std::function<void()>> nodeIntegrators = { ${nodeIntegratorList} };`,
         '        const auto evaluateStage = [&](std::size_t internalStep, std::size_t stage, double time, const std::vector<double>& states, std::vector<double>& rates) {',
         '            stageStep = internalStep;',
@@ -1831,6 +1838,11 @@ export function cppStiffFmuPieces(model, providers, providerInfo, runConfigurati
         '        };',
         '        const double endTime = currentTime + globalTimeStep;',
         located ? '        switching.beginGlobalStep(currentTime, globalState);' : null,
+        ...(programs ? cppAdvanceProgramsLambda(model, providerInfo).map((line) => `    ${line}`) : []),
+        ...(programs ? [
+            located ? null : `        konjugate::integrators::${bdf ? 'BdfNoEvents' : 'Rodas4NoEvents'} noEvents;`,
+            `        ProgramStepEvents<std::remove_reference_t<decltype(${located ? 'switching' : 'noEvents'})>, decltype(advancePrograms)> programEvents{${located ? 'switching' : 'noEvents'}, advancePrograms};`
+        ].filter(Boolean) : []),
         ...(bdf ? [
             '        // The table starts again where a schedule turns a corner at this very instant, where a host set an input since the last',
             '        // step, and where a condition changed between steps, as the engine starts it.',
@@ -1838,16 +1850,17 @@ export function cppStiffFmuPieces(model, providers, providerInfo, runConfigurati
             '        const std::vector<double> inputs = currentInputs();',
             '        const bool restart = std::any_of(around.begin(), around.end(), [&](double time) {',
             '            return std::abs(time - currentTime) <= std::max(1e-9 * globalTimeStep, 1e3 * std::numeric_limits<double>::epsilon() * std::abs(currentTime));',
-            `        }) || inputs != bdfInputs_${located ? ' || (established_ && switching.latches != bdfLatches_)' : ''};`,
-            `        konjugate::integrators::bdfGlobalStep${located ? 'WithEvents' : ''}(currentTime, endTime, globalState, system, tolerance, breakpointsWithin(currentTime, endTime), {}, restart,`,
-            `            history_, statistics_,${located ? ' switching,' : ''} evaluateAdaptive, [](double, const std::vector<double>&) {});`,
+            `        }) || inputs != bdfInputs_${located ? ' || (established_ && switching.latches != bdfLatches_)' : ''}${programs ? ' || programMemoryTicked' : ''};`,
+            programs ? '        programMemoryTicked = false;' : null,
+            `        konjugate::integrators::bdfGlobalStep${events ? 'WithEvents' : ''}(currentTime, endTime, globalState, system, tolerance, breakpointsWithin(currentTime, endTime), {}, restart,`,
+            `            history_, statistics_,${events ? ` ${events},` : ''} evaluateAdaptive, [](double, const std::vector<double>&) {});`,
             '        bdfInputs_ = inputs;',
             ...(located ? ['        bdfLatches_ = switching.latches;'] : [])
         ] : [
             `        constexpr std::size_t fixedSteps = ${fixedSteps};`,
             `        constexpr bool readsTime = ${stagesReadTime(model)};`,
-            `        konjugate::integrators::${method === 'rodas5p' ? 'rodas5p' : 'rodas4'}GlobalStep${located ? 'WithEvents' : ''}(currentTime, endTime, globalState, system, tolerance,`,
-            `            fixedSteps ? std::vector<double>{} : breakpointsWithin(currentTime, endTime), {}, fixedSteps, readsTime, controller_, statistics_,${located ? ' switching,' : ''}`,
+            `        konjugate::integrators::${method === 'rodas5p' ? 'rodas5p' : 'rodas4'}GlobalStep${events ? 'WithEvents' : ''}(currentTime, endTime, globalState, system, tolerance,`,
+            `            fixedSteps ? std::vector<double>{} : breakpointsWithin(currentTime, endTime), {}, fixedSteps, readsTime, controller_, statistics_,${events ? ` ${events},` : ''}`,
             '            evaluateAdaptive, [](double, const std::vector<double>&) {});'
         ]),
         ...(located ? [
@@ -1873,6 +1886,9 @@ export function cppExplicitFmuPieces(model, providers, providerInfo, runConfigur
     const switching = method === 'rungeKutta4' || (adaptive && !fixedSteps) ? latchConditions(model) : [];
     const located = switching.length > 0;
     const tolerance = toleranceOf(runConfiguration);
+    // Programs in the current format, as for Stiff (cppStiffFmuPieces).
+    const programs = programEntries(model).length > 0;
+    const events = programs ? 'programEvents' : located ? 'switching' : null;
     const headers = [
         method === 'rungeKutta4' ? `${rungeKutta4Cpp.replace(/^#pragma once\n/m, '')}\n` : '',
         adaptive ? `${dormandPrince54Cpp.replace(/^#pragma once\n/m, '')}\n` : '',
@@ -1896,9 +1912,9 @@ export function cppExplicitFmuPieces(model, providers, providerInfo, runConfigur
         ] : [])
     ];
     const nodeIntegratorList = model.nodePlans.map((_plan, nodeIndex) => `stageNode${nodeIndex}`).join(', ');
-    const rungeKutta4Call = located
-        ? 'konjugate::integrators::rungeKutta4GlobalStepWithEvents(currentTime, globalTimeStep, stepsPerGlobalStep, globalState, integrated, switching, evaluateStage);'
-        : 'konjugate::integrators::rungeKutta4GlobalStep(currentTime, globalTimeStep, stepsPerGlobalStep, globalState, integrated, evaluateStage);';
+    const rungeKutta4Call = (start, size, steps, evaluate) => (located
+        ? `konjugate::integrators::rungeKutta4GlobalStepWithEvents(${start}, ${size}, ${steps}, globalState, integrated, switching, ${evaluate});`
+        : `konjugate::integrators::rungeKutta4GlobalStep(${start}, ${size}, ${steps}, globalState, integrated, ${evaluate});`);
     const body = [
         '        auto& globalState = state_;',
         // Under Adaptive a program evaluated at stages is given the global step, as the engine gives it.
@@ -1959,11 +1975,33 @@ export function cppExplicitFmuPieces(model, providers, providerInfo, runConfigur
             '        const double endTime = currentTime + globalTimeStep;'
         ] : []),
         located ? '        switching.beginGlobalStep(currentTime, globalState);' : null,
+        ...(programs ? cppAdvanceProgramsLambda(model, providerInfo).map((line) => `    ${line}`) : []),
+        ...(programs && adaptive ? [
+            located ? null : '        konjugate::integrators::DormandPrince54NoEvents noEvents;',
+            `        ProgramStepEvents<std::remove_reference_t<decltype(${located ? 'switching' : 'noEvents'})>, decltype(advancePrograms)> programEvents{${located ? 'switching' : 'noEvents'}, advancePrograms};`
+        ].filter(Boolean) : []),
         adaptive
-            ? [`        konjugate::integrators::${method === 'tsit5' ? 'tsit5' : 'dormandPrince54'}GlobalStep${located ? 'WithEvents' : ''}(currentTime, endTime, globalState, integrated, errorGroups, tolerance,`,
-                `            fixedSteps ? std::vector<double>{} : breakpointsWithin(currentTime, endTime), {}, fixedSteps, controller_, stiffness_, statistics_,${located ? ' switching,' : ''}`,
+            ? [`        konjugate::integrators::${method === 'tsit5' ? 'tsit5' : 'dormandPrince54'}GlobalStep${events ? 'WithEvents' : ''}(currentTime, endTime, globalState, integrated, errorGroups, tolerance,`,
+                `            fixedSteps ? std::vector<double>{} : breakpointsWithin(currentTime, endTime), {}, fixedSteps, controller_, stiffness_, statistics_,${events ? ` ${events},` : ''}`,
                 '            evaluateAdaptive, [](double, const std::vector<double>&) {});'].join('\n')
-            : `        ${rungeKutta4Call}`,
+            : programs
+                // A program that remembers is advanced after every internal step: the global step taken as its internal steps one at a
+                // time, the same arithmetic in the same order, as the engine takes it.
+                ? ['        if (programsAdvanceEachStep) {',
+                    '            const double internal = globalTimeStep / static_cast<double>(stepsPerGlobalStep);',
+                    '            for (std::size_t internalStep = 0; internalStep < stepsPerGlobalStep; ++internalStep) {',
+                    '                const double start = currentTime + static_cast<double>(internalStep) * internal;',
+                    '                const auto evaluateInternal = [&](std::size_t, std::size_t stage, double time, const std::vector<double>& states, std::vector<double>& rates) {',
+                    '                    evaluateStage(internalStep, stage, time, states, rates);',
+                    '                };',
+                    `                ${rungeKutta4Call('start', 'internal', '1', 'evaluateInternal')}`,
+                    '                const double end = internalStep + 1 == stepsPerGlobalStep ? currentTime + globalTimeStep : currentTime + static_cast<double>(internalStep + 1) * internal;',
+                    '                advancePrograms(end, internal, globalState);',
+                    '            }',
+                    '        } else {',
+                    `            ${rungeKutta4Call('currentTime', 'globalTimeStep', 'stepsPerGlobalStep', 'evaluateStage')}`,
+                    '        }'].join('\n')
+                : `        ${rungeKutta4Call('currentTime', 'globalTimeStep', 'stepsPerGlobalStep', 'evaluateStage')}`,
         ...(located ? [
             '        latches_ = switching.latches;',
             '        armed_ = switching.armed;',

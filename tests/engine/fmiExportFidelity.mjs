@@ -35,6 +35,7 @@ import {
 import { everyOperationDocument } from './fixtures/everyOperationFixture.mjs';
 import { verletDocument } from './fixtures/verletFixture.mjs';
 import { olderNodeProgramDocument, olderStateNames } from './fixtures/olderNodeProgramFixture.mjs';
+import { decaying, fouled, latched, methods as programMethods, pid as pidModel, pidCpp } from './fixtures/programModels.mjs';
 
 const executable = process.argv[2] ?? join(import.meta.dirname, '..', '..', 'out', 'engine', process.platform === 'win32' ? 'konjugateEngine.exe' : 'konjugateEngine');
 const python = process.env.PYTHON || 'python3';
@@ -444,6 +445,61 @@ print(json.dumps([dict(zip(result.dtype.names, [float(v) for v in row])) for row
                     }
                 }
                 console.log(`✓ FMU (FMI ${fmiVersion}) with a C++ node program in the older format: FMPy's simulation equals the engine's to the bit across ${olderEngine.samples.length} samples, initial output included; rollback declined.`);
+            }
+        }
+
+        // --- 11. Programs in the current format under every method an FMU writes (docs/proposals/oneCompilerEveryPlatform.md,
+        // recommendation 10), in FMI 2.0 and 3.0, as code export writes them (tests/engine/programExportFidelity.mjs, whose models these
+        // are): evaluated at every stage, advanced after every step the method accepts, their clocks and Updates at each global step's
+        // end -- the PID example (a node's program with a clock, a random sensor and an Update), a latching thermostat (memory advanced
+        // every substep) and a two-way relationship whose program remembers and sets itself up in initialize(); and a program that
+        // refuses a negative amount, whose refusals Adaptive's FMU rejects as the engine does. Within a few units in the last place, but
+        // under Stiff and BDF, where a program term's Jacobian is a finite difference and a last-bit difference moves the steps the error
+        // control takes, within the reach of the tolerance, as code export's check allows ---
+        {
+            const configurationOf = (model) => model.runConfigurations.find((item) => item.id === model.activeRunConfigurationId);
+            const cases = programMethods.flatMap((settings) => [['PID', pidModel('cpp', pidCpp)], ['thermostat', latched('cpp')], ['fouling', fouled('cpp')]]
+                .map(([name, model]) => [`${name}, ${settings.method}`, { ...model, runConfigurations: [{ ...configurationOf(model), ...settings }] }]));
+            cases.push(['refusing decay, dormandPrince54', decaying('cpp')]);
+            for (const [label, model] of cases) {
+                const { globalTimeStep: step, outputInterval, method, tolerance, stepsPerGlobalStep } = configurationOf(model);
+                const time = model.exportDefaultTargetTime;
+                const programEngine = await runRealEngine(executable, directory, model, 'programs', {
+                    targetTime: time, globalTimeStep: step, outputInterval, execution: { backend: 'serial' },
+                    providers: { cpp: { sdkPath: join(import.meta.dirname, '..', '..', 'engine') } },
+                    ...(method ? { method } : {}), ...(tolerance ? { tolerance } : {}), ...(stepsPerGlobalStep ? { stepsPerGlobalStep } : {})
+                });
+                const names = Object.fromEntries(model.nodes.flatMap((node) => node.states.map((state) => [state.id, `${node.name}.${state.name}`])));
+                const bound = method === 'rodas4' || method === 'rodas5p' || method === 'bdf' ? 1e-6 : 1e-12;
+                for (const fmiVersion of ['2.0', '3.0']) {
+                    const programFmu = await generateFmuPackage(model, {
+                        modelName: 'programs', fmiVersion, engineOptions: { applicationPath: join(import.meta.dirname, '..', '..'), resourcesPath: '', packaged: false }
+                    });
+                    const programFmuPath = join(directory, `programs${fmiVersion}.fmu`);
+                    await writeFile(programFmuPath, programFmu);
+                    const programDriverPath = join(directory, 'drivePrograms.py');
+                    await writeFile(programDriverPath, `
+import json
+${fmpyPlatforms}
+from fmpy import simulate_fmu
+result = simulate_fmu(${JSON.stringify(programFmuPath)}, start_time=0.0, stop_time=${time}, output_interval=${outputInterval}, output=${JSON.stringify(Object.values(names))})
+print(json.dumps([dict(zip(result.dtype.names, [float(v) for v in row])) for row in result]))
+`, 'utf8');
+                    const programSimulation = await execute(python, [programDriverPath]);
+                    assert.equal(programSimulation.code, 0, `FMPy must simulate the FMI ${fmiVersion} FMU of ${label}.`);
+                    const programRows = JSON.parse(programSimulation.stdout.trim().split('\n').at(-1));
+                    let largest = 0;
+                    for (const sample of programEngine.samples) {
+                        const row = programRows.find((candidate) => Math.abs(candidate.time - sample.time) < 1e-6);
+                        assert.ok(row, `FMPy gave no row of ${label} at t=${sample.time}.`);
+                        for (const { stateId, value } of sample.states) {
+                            largest = Math.max(largest, Math.abs(row[names[stateId]] - value) / Math.max(1, Math.abs(value)));
+                            comparisons += 1;
+                        }
+                    }
+                    assert.ok(largest <= bound, `The FMI ${fmiVersion} FMU of ${label} should give the engine's numbers; it differs by ${largest}.`);
+                    console.log(`✓ FMU (FMI ${fmiVersion}) with programs in the current format, ${label}: FMPy's simulation matched the engine, largest relative difference ${largest.toExponential(2)}.`);
+                }
             }
         }
 

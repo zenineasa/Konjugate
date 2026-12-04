@@ -12,7 +12,6 @@
     "fmiBinary.runsOtherName": "Runs {path} (the FMI {version} name for this computer''s binaries).",
     "fmiExport.differentModel": "''{name}'' is not an export of the same model as ''{first}'' -- their modelDescription.xml guids (or FMI versions) differ. Re-export every platform from the identical project before merging.",
     "fmiExport.interfaceProblems": "This model's ports cannot be exported as an FMU's interface: {problems}",
-    "fmiExport.methodNotWritten": "The run configuration's method is {method}, which FMU export cannot write yet; choose Euler, node by node or Stiff in the Run settings to export an FMU.",
     "fmiExport.noDescription": "''{name}'' has no modelDescription.xml -- it doesn't look like an FMU.",
     "fmiExport.noEngine": "The Konjugate engine binary could not be found -- FMU export needs it to compile the generated model.",
     "fmiExport.noGuid": "''{name}'' has no modelDescription.xml guid -- it doesn't look like a Konjugate-exported FMU.",

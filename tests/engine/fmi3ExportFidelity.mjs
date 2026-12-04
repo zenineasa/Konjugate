@@ -241,7 +241,9 @@ try {
         }
 
         // --- Stiff: the fixture under Rodas4, Rodas5P and BDF, each global step taken inside fmi3DoStep as the engine takes it. ---
-        for (const run of [{ method: 'rodas4' }, { method: 'rodas5p' }, { method: 'bdf' }].map((entry) => ({ ...entry, tolerance: { relative: 1e-8, absolute: 1e-10 } }))) {
+        // Stiff and BDF, and Runge–Kutta 4 and Adaptive (docs/proposals/oneCompilerEveryPlatform.md, recommendation 9).
+        for (const run of [{ method: 'rodas4' }, { method: 'rodas5p' }, { method: 'bdf' }, { method: 'rungeKutta4', stepsPerGlobalStep: 2 }, { method: 'dormandPrince54' },
+            { method: 'tsit5' }].map((entry) => ({ ...entry, ...(entry.method === 'rungeKutta4' ? {} : { tolerance: { relative: 1e-8, absolute: 1e-10 } }) }))) {
             const paths = await exportBoth(directory, withRun(run), `${run.method}FidelityFixture`);
             assert.equal(paths.description.canGetAndSetFMUState, false, `Under ${run.method} the solver's memory is not in an FMU state, so none is offered.`);
             const rows = await checkAgainstFmi2(`${run.method} fixture`, paths, { stop: targetTime, step: communicationStepSize, outputs, startValues: { k: 0.2 } });

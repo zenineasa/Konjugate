@@ -12,7 +12,6 @@
     "fmiBinary.runsOtherName": "Esegue {path} (il nome FMI {version} dei binari di questo computer).",
     "fmiExport.differentModel": "«{name}» non è un’esportazione dello stesso modello di «{first}» -- i guid (o le versioni FMI) dei loro modelDescription.xml differiscono. Esportare di nuovo ogni piattaforma dallo stesso progetto prima di unirle.",
     "fmiExport.interfaceProblems": "Le porte di questo modello non possono essere esportate come interfaccia di una FMU: {problems}",
-    "fmiExport.methodNotWritten": "Il metodo della configurazione di simulazione è {method}, che l’esportazione FMU non sa ancora scrivere; scegliere Eulero, nodo per nodo o Stiff nelle Impostazioni di simulazione per esportare una FMU.",
     "fmiExport.noDescription": "«{name}» non ha un modelDescription.xml -- non sembra una FMU.",
     "fmiExport.noEngine": "Il binario del motore Konjugate non è stato trovato -- l’esportazione FMU ne ha bisogno per compilare il modello generato.",
     "fmiExport.noGuid": "«{name}» non ha un guid nel modelDescription.xml -- non sembra una FMU esportata da Konjugate.",

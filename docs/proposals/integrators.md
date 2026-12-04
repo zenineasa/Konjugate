@@ -223,7 +223,7 @@ The hidden state is one new field, `bytes solver_state = 7` on `ResultCheckpoint
 
 **Checkpoints.** The mode is state the method needs to continue: a checkpoint's `solver_state` gains it (record version 2: the latches as bits, beside the controller of Adaptive or Stiff), so a run continued from a checkpoint takes the uninterrupted run's events. A run started afresh latches every condition from its starting values, as at every global step's start, so a checkpoint with no mode recorded (from before this stage) restarts as an older version would.
 
-**Export.** C++ and Python export write the switching functions and the latches and call the same location code as the engine (the headers carry it, as they carry the methods), so an exported program locates the same events. FMU export does not yet carry the whole-model methods; when it does, events are located inside `fmi2DoStep` as within a global step.
+**Export.** C++ and Python export write the switching functions and the latches and call the same location code as the engine (the headers carry it, as they carry the methods), so an exported program locates the same events. FMU export carries every whole-model method (Stiff and BDF first, Runge–Kutta 4 and Adaptive since [One compiler, every program, every platform](oneCompilerEveryPlatform.md), recommendation 9), and locates events inside `fmi2DoStep`/`fmi3DoStep` as within a global step, the conditions' latches kept in the FMU instance between steps.
 
 **What the run reports.** The result's `integration` gains `events` (how many were located) and an event list of the first 1,000 (time, the term and its condition, the direction), the execution summary says "N events located", and a chattering limit reached is a finding.
 

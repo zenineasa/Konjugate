@@ -312,20 +312,23 @@ print(json.dumps([dict(zip(result.dtype.names, [float(v) for v in row])) for row
         assert.ok(largestVerletDifference < 1e-12, `The Verlet FMU should give the engine's numbers, differed by ${largestVerletDifference}.`);
         console.log(`✓ FMU Verlet: FMPy's simulation matched the real engine, largest relative difference ${largestVerletDifference.toExponential(2)}.`);
 
-        // --- 8. Stiff (docs/proposals/integrators.md): an FMU under Rodas4 and under BDF takes each global step inside fmi2DoStep as the
-        // engine takes it -- the same stages, exact Jacobian, error control and Updates -- with the live parameter set by the host ---
+        // --- 8. Stiff (docs/proposals/integrators.md), and Runge–Kutta 4 and Adaptive (docs/proposals/oneCompilerEveryPlatform.md,
+        // recommendation 9): an FMU under each takes each global step inside fmi2DoStep as the engine takes it -- the same stages, exact
+        // Jacobian, error control and Updates, the controller's memory kept from one step to the next -- with the live parameter set by the host ---
         for (const run of [{ method: 'rodas4', tolerance: { relative: 1e-8, absolute: 1e-10 } }, { method: 'rodas5p', tolerance: { relative: 1e-8, absolute: 1e-10 } },
-            { method: 'bdf', tolerance: { relative: 1e-8, absolute: 1e-10 } }]) {
+            { method: 'bdf', tolerance: { relative: 1e-8, absolute: 1e-10 } }, { method: 'rungeKutta4', stepsPerGlobalStep: 2 },
+            { method: 'dormandPrince54', tolerance: { relative: 1e-8, absolute: 1e-10 } }, { method: 'tsit5', tolerance: { relative: 1e-8, absolute: 1e-10 } },
+            { method: 'tsit5', stepsPerGlobalStep: 3 }]) {
             const stiffDocument = { ...document, runConfigurations: [{ id: 900, globalTimeStep, outputInterval: communicationStepSize, ...run }], activeRunConfigurationId: 900 };
-            const stiffEngine = await runRealEngine(executable, directory, document, run.method, run);
+            const stiffEngine = await runRealEngine(executable, directory, document, `${run.method}${run.stepsPerGlobalStep ?? ''}`, run);
             assert.equal(stiffEngine.integration?.method, run.method, `The engine must run the fixture under ${run.method}.`);
             const stiffFmuBuffer = await generateFmuPackage(stiffDocument, {
                 modelName: `${run.method}FidelityFixture`,
                 engineOptions: { applicationPath: join(import.meta.dirname, '..', '..'), resourcesPath: '', packaged: false }
             });
             const stiffXml = Buffer.from(unzipSync(stiffFmuBuffer)['modelDescription.xml']).toString('utf8');
-            assert.match(stiffXml, /canGetAndSetFMUstate="false"/, 'Under Stiff the solver\'s memory is not captured, so rollback is not declared.');
-            const stiffFmuPath = join(directory, `${run.method}.fmu`);
+            assert.match(stiffXml, /canGetAndSetFMUstate="false"/, 'Under a whole-model method the solver\'s memory is not captured, so rollback is not declared.');
+            const stiffFmuPath = join(directory, `${run.method}${run.stepsPerGlobalStep ?? ''}.fmu`);
             await writeFile(stiffFmuPath, stiffFmuBuffer);
             const stiffDriverPath = join(directory, `drive${run.method}.py`);
             await writeFile(stiffDriverPath, `
@@ -358,10 +361,14 @@ print(json.dumps([dict(zip(result.dtype.names, [float(v) for v in row])) for row
         // --- 9. Every operation an equation can use (the hyperbolic functions and their inverses among them), as an FMU under Rodas4
         // and BDF: each function and its exact derivative written in C++ as the engine evaluates them ---
         const everyNames = { 11: 'Everything.X', 12: 'Everything.Y', 13: 'Everything.Z' };
-        for (const run of [{ method: 'rodas4', tolerance: { relative: 1e-8, absolute: 1e-10 } }, { method: 'bdf', tolerance: { relative: 1e-8, absolute: 1e-10 } }]) {
+        // And under Runge–Kutta 4 (small steps: the model is stiff) and Adaptive, its condition located as the engine locates it, the
+        // conditions' latches kept from one global step to the next.
+        for (const run of [{ method: 'rodas4', tolerance: { relative: 1e-8, absolute: 1e-10 } }, { method: 'bdf', tolerance: { relative: 1e-8, absolute: 1e-10 } },
+            { method: 'rungeKutta4', stepsPerGlobalStep: 400 }, { method: 'tsit5', tolerance: { relative: 1e-8, absolute: 1e-10 } },
+            { method: 'dormandPrince54', tolerance: { relative: 1e-8, absolute: 1e-10 } }]) {
             const every = everyOperationDocument();
             const everyEngine = await runRealEngine(executable, directory, every, `every${run.method}`, run);
-            assert.equal(everyEngine.integration?.exactColumns, 3, 'Every column of the every-operation model is exact.');
+            if (run.method === 'rodas4' || run.method === 'bdf') assert.equal(everyEngine.integration?.exactColumns, 3, 'Every column of the every-operation model is exact.');
             const everyFmuBuffer = await generateFmuPackage({ ...every, runConfigurations: [{ id: 900, globalTimeStep, outputInterval: communicationStepSize, ...run }], activeRunConfigurationId: 900 }, {
                 modelName: `every${run.method}Fixture`,
                 engineOptions: { applicationPath: join(import.meta.dirname, '..', '..'), resourcesPath: '', packaged: false }

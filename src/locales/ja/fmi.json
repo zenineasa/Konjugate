@@ -12,7 +12,6 @@
     "fmiBinary.runsOtherName": "{path} を実行します（このコンピューター用バイナリの FMI {version} での名前）。",
     "fmiExport.differentModel": "「{name}」は「{first}」と同じモデルのエクスポートではありません。modelDescription.xml の guid（または FMI バージョン）が異なります。結合する前に、同一のプロジェクトからすべてのプラットフォームをエクスポートし直してください。",
     "fmiExport.interfaceProblems": "このモデルのポートは FMU のインターフェースとしてエクスポートできません：{problems}",
-    "fmiExport.methodNotWritten": "シミュレーション設定の手法は {method} ですが、FMU のエクスポートではまだ書き出せません。FMU をエクスポートするには、「シミュレーション設定」で「ノードごとの Euler」か「スティッフ」を選んでください。",
     "fmiExport.noDescription": "「{name}」には modelDescription.xml がありません。FMU ではないようです。",
     "fmiExport.noEngine": "Konjugate エンジンのバイナリが見つかりません。FMU のエクスポートでは生成したモデルのコンパイルに必要です。",
     "fmiExport.noGuid": "「{name}」の modelDescription.xml に guid がありません。Konjugate でエクスポートした FMU ではないようです。",

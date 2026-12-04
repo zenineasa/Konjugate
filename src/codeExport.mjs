@@ -1861,6 +1861,120 @@ export function cppStiffFmuPieces(model, providers, providerInfo, runConfigurati
     return { headers, members, body, bdf };
 }
 
+// An FMU under Runge–Kutta 4 or Adaptive (Dormand–Prince 5(4), Tsit5) takes each global step inside fmi2DoStep/fmi3DoStep with the same
+// pasted integrators as the standalone export (cppWholeModelLoopLines), one global step a call, as the engine takes it: Adaptive's step
+// controller, stiffness test and statistics, and every condition's latch where events are located, are kept in the model's members from
+// one global step to the next, as the engine keeps them (docs/proposals/oneCompilerEveryPlatform.md, recommendation 9).
+export function cppExplicitFmuPieces(model, providers, providerInfo, runConfiguration) {
+    const method = methodOf(runConfiguration);
+    const adaptive = isExplicitPair(method);
+    const fixedSteps = adaptive ? runConfiguration?.stepsPerGlobalStep ?? 0 : 0;
+    // Event location, as the engine: under Runge–Kutta 4, and Adaptive with its error control on.
+    const switching = method === 'rungeKutta4' || (adaptive && !fixedSteps) ? latchConditions(model) : [];
+    const located = switching.length > 0;
+    const tolerance = toleranceOf(runConfiguration);
+    const headers = [
+        method === 'rungeKutta4' ? `${rungeKutta4Cpp.replace(/^#pragma once\n/m, '')}\n` : '',
+        adaptive ? `${dormandPrince54Cpp.replace(/^#pragma once\n/m, '')}\n` : '',
+        // Tsit5 builds on Dormand–Prince 5(4)'s header, pasted just above.
+        method === 'tsit5' ? `${tsit5Cpp.replace(/^#pragma once\n/m, '').replace(/^#include "dormandPrince54\.hpp"\n/m, '')}\n` : '',
+        located ? `${eventsCpp.replace(/^#pragma once\n/m, '')}\n` : ''
+    ].join('');
+    const members = [
+        ...(adaptive ? [
+            '    // Adaptive: the step controller\'s memory, its stiffness test and the work done, carried from one global step to the next.',
+            '    konjugate::integrators::DormandPrince54Controller controller_;',
+            '    konjugate::integrators::DormandPrince54Stiffness stiffness_;',
+            '    konjugate::integrators::DormandPrince54Statistics statistics_;'
+        ] : []),
+        ...(located ? [
+            '    // Every condition\'s latch, carried from one global step to the next.',
+            '    std::vector<double> latches_;',
+            '    std::vector<unsigned char> armed_;',
+            '    std::vector<double> scales_;',
+            '    bool established_ = false;'
+        ] : [])
+    ];
+    const nodeIntegratorList = model.nodePlans.map((_plan, nodeIndex) => `stageNode${nodeIndex}`).join(', ');
+    const rungeKutta4Call = located
+        ? 'konjugate::integrators::rungeKutta4GlobalStepWithEvents(currentTime, globalTimeStep, stepsPerGlobalStep, globalState, integrated, switching, evaluateStage);'
+        : 'konjugate::integrators::rungeKutta4GlobalStep(currentTime, globalTimeStep, stepsPerGlobalStep, globalState, integrated, evaluateStage);';
+    const body = [
+        '        auto& globalState = state_;',
+        // Under Adaptive a program evaluated at stages is given the global step, as the engine gives it.
+        `        constexpr std::size_t stepsPerGlobalStep = ${adaptive ? 1 : stepsPerGlobalStepOf(runConfiguration)};`,
+        `        const std::vector<unsigned char> integrated = { ${integratedFlags(model).join(', ')} };`,
+        providers.length ? `        double heldValue[${providers.length}] = {};` : null,
+        '        const std::vector<double>* stageStates = nullptr;',
+        '        std::vector<double>* stageRates = nullptr;',
+        '        [[maybe_unused]] std::size_t stageStep = 0;',
+        '        [[maybe_unused]] std::size_t stageIndex = 0;',
+        '        double stepTime = 0;',
+        ...cppSwitchingLines(model, switching).map((line) => `    ${line}`),
+        ...(located ? [
+            '        if (established_) {',
+            '            switching.latches = latches_;',
+            '            switching.armed = armed_;',
+            '            switching.scales = scales_;',
+            '            switching.established = true;',
+            '        }'
+        ] : []),
+        ...cppStageLambdas(model, providerInfo, adaptive ? 'konjugate::integrators::StageRejected' : 'std::runtime_error').split('\n').map((line) => `    ${line}`),
+        `        std::vector<std::function<void()>> nodeIntegrators = { ${nodeIntegratorList} };`,
+        '        const auto evaluateStage = [&](std::size_t internalStep, std::size_t stage, double time, const std::vector<double>& states, std::vector<double>& rates) {',
+        '            stageStep = internalStep;',
+        '            stageIndex = stage;',
+        '            stepTime = time;',
+        '            stageStates = &states;',
+        '            stageRates = &rates;',
+        '            for (auto& integrateNode : nodeIntegrators) integrateNode();',
+        '        };',
+        ...(adaptive ? [
+            '        // Adaptive: its error norm summed node by node, in the engine\'s order, and its tolerances.',
+            `        const std::vector<std::vector<std::size_t>> errorGroups = { ${errorGroupsOf(model).map((group) => `{ ${group.join(', ')} }`).join(', ')} };`,
+            `        const konjugate::integrators::DormandPrince54Tolerance tolerance{ ${doubleLiteral(tolerance.relative)}, { ${absoluteTolerancesOf(model, tolerance.absolute).map(doubleLiteral).join(', ')} } };`,
+            `        constexpr std::size_t fixedSteps = ${fixedSteps};`,
+            '        const auto evaluateAdaptive = [&](std::size_t evaluation, double time, const std::vector<double>& states, std::vector<double>& rates) {',
+            '            evaluateStage(0, evaluation, time, states, rates);',
+            '        };',
+            '        const auto breakpointsWithin = [&](double from, double to) {',
+            '            std::vector<double> times;',
+            ...(model.schedules.length ? [
+                '            for (const auto& schedule : parameterSchedules) {',
+                '                for (std::size_t index = 0; index < schedule.count; ++index) {',
+                '                    if (schedule.times[index] > from && schedule.times[index] < to) times.push_back(schedule.times[index]);',
+                '                }',
+                '            }'
+            ] : []),
+            '            std::sort(times.begin(), times.end());',
+            '            const double gap = std::max(1e-9 * (to - from), 1e3 * std::numeric_limits<double>::epsilon() * std::max(std::abs(from), std::abs(to)));',
+            '            std::vector<double> kept;',
+            '            for (const double time : times) {',
+            '                if (time - from <= gap || to - time <= gap) continue;',
+            '                if (!kept.empty() && time - kept.back() <= gap) continue;',
+            '                kept.push_back(time);',
+            '            }',
+            '            return kept;',
+            '        };',
+            '        const double endTime = currentTime + globalTimeStep;'
+        ] : []),
+        located ? '        switching.beginGlobalStep(currentTime, globalState);' : null,
+        adaptive
+            ? [`        konjugate::integrators::${method === 'tsit5' ? 'tsit5' : 'dormandPrince54'}GlobalStep${located ? 'WithEvents' : ''}(currentTime, endTime, globalState, integrated, errorGroups, tolerance,`,
+                `            fixedSteps ? std::vector<double>{} : breakpointsWithin(currentTime, endTime), {}, fixedSteps, controller_, stiffness_, statistics_,${located ? ' switching,' : ''}`,
+                '            evaluateAdaptive, [](double, const std::vector<double>&) {});'].join('\n')
+            : `        ${rungeKutta4Call}`,
+        ...(located ? [
+            '        latches_ = switching.latches;',
+            '        armed_ = switching.armed;',
+            '        scales_ = switching.scales;',
+            '        established_ = true;'
+        ] : []),
+        ...cppWholeModelUpdateLines(model, providerInfo)
+    ].filter((line) => line !== null);
+    return { headers, members, body };
+}
+
 function cppWholeModelLoopLines(model, providers, providerInfo, meta) {
     const located = meta.switching?.length > 0;
     const nodeIntegratorList = model.nodePlans.map((_plan, nodeIndex) => `stageNode${nodeIndex}`).join(', ');

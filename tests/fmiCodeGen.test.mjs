@@ -277,12 +277,49 @@ test('a parameter that follows a stored schedule is computed inside the FMU, not
     assert.match(generated.source, /inline double scheduleValue\(std::size_t index, double time\)/);
 });
 
-test('FMU export refuses a whole-model method by name, for now', () => {
-    const document = {
-        format: 'konjugate', version: 1, runConfigurations: [{ id: 900, globalTimeStep: 0.1, outputInterval: 0.1, method: 'rungeKutta4' }], activeRunConfigurationId: 900,
-        nodes: [], edges: []
+test('FMU export under Runge–Kutta 4 and Adaptive takes each global step inside doStep with code export\'s integrators, keeping their memory between steps', () => {
+    const decay = (run, piecewise = false) => {
+        const document = baseDocument();
+        document.runConfigurations = [{ id: 900, globalTimeStep: 0.1, outputInterval: 0.1, ...run }];
+        const nodeId = id(); const stateId = id();
+        const mathJson = piecewise ? ['Which', ['Greater', 'y', '0.5'], ['Negate', 'y'], 'True', ['Multiply', '-2', 'y']] : ['Negate', 'y'];
+        document.nodes.push({ id: nodeId, name: 'Decay', states: [{ id: stateId, name: 'Y', symbol: 'y', initialValue: 1, unit: '' }],
+            sourceTerms: [{ id: id(), state: 'y', expression: '', expressionModel: { latex: '', bindings: [{ kind: 'state', nodeId, stateId, symbol: 'y' }],
+                output: { stateId }, mathJson } }] });
+        return generateFmiModel(document);
     };
-    assert.throws(() => generateFmiModel(document), /method is Runge–Kutta 4, which FMU export cannot write yet/);
+    const rungeKutta4 = decay({ method: 'rungeKutta4', stepsPerGlobalStep: 4 });
+    balanced(rungeKutta4.source);
+    assert.match(rungeKutta4.source, /constexpr std::size_t stepsPerGlobalStep = 4;/);
+    assert.match(rungeKutta4.source, /konjugate::integrators::rungeKutta4GlobalStep\(currentTime, globalTimeStep, stepsPerGlobalStep, globalState, integrated, evaluateStage\);/);
+    assert.equal(rungeKutta4.supportsStateCapture, false, 'Under a whole-model method rollback is not offered yet.');
+    for (const method of ['dormandPrince54', 'tsit5']) {
+        const { source } = decay({ method, tolerance: { relative: 1e-8, absolute: 1e-10 } });
+        balanced(source);
+        assert.match(source, new RegExp(`konjugate::integrators::${method}GlobalStep\\(currentTime, endTime, globalState, integrated, errorGroups, tolerance,`));
+        assert.match(source, /DormandPrince54Tolerance tolerance\{ [^,]+, \{ [^}]+ \} \};/);
+        // The controller's memory, the stiffness test and the work done are the model's own, kept from one global step to the next.
+        assert.match(source, /konjugate::integrators::DormandPrince54Controller controller_;/);
+        assert.match(source, /fixedSteps, controller_, stiffness_, statistics_,/);
+    }
+    // A condition is located as the engine locates it, its latch kept between global steps; with the error control off, not located.
+    const located = decay({ method: 'tsit5' }, true).source;
+    assert.match(located, /konjugate::integrators::tsit5GlobalStepWithEvents\(/);
+    assert.match(located, /latches_ = switching\.latches;/);
+    assert.match(located, /if \(established_\) \{\n\s*switching\.latches = latches_;/);
+    assert.match(decay({ method: 'rungeKutta4' }, true).source, /konjugate::integrators::rungeKutta4GlobalStepWithEvents\(/);
+    assert.doesNotMatch(decay({ method: 'tsit5', stepsPerGlobalStep: 3 }, true).source, /konjugate::integrators::tsit5GlobalStepWithEvents\(/);
+});
+
+test('FMU export refuses a method this version does not know by name, as code export does', () => {
+    const document = { format: 'konjugate', version: 1, runConfigurations: [{ id: 900, globalTimeStep: 0.1, outputInterval: 0.1, method: 'leapfrog9' }], activeRunConfigurationId: 900, nodes: [], edges: [] };
+    assert.throws(() => generateFmiModel(document), (error) => error.key === 'codeExport.unknownMethod' && /leapfrog9/.test(error.message));
+});
+
+test('under Runge–Kutta 4 and Adaptive an FMU refuses what it does not write yet by name: programs in the current format, older node programs', () => {
+    for (const method of ['rungeKutta4', 'tsit5']) {
+        assert.throws(() => generateFmiModel(executionProjectDocument(olderNodeProgramDocument({ method }))), (error) => error.key === 'fmiExport.olderNodeProgramUnder', method);
+    }
 });
 
 test('FMU export under Stiff takes each global step inside doStep with Rodas4 or BDF, keeping the solver\'s memory between steps', () => {

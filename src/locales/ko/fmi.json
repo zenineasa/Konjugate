@@ -12,7 +12,6 @@
     "fmiBinary.runsOtherName": "{path}을(를) 실행합니다(FMI {version}에서 이 컴퓨터의 바이너리를 부르는 이름).",
     "fmiExport.differentModel": "“{name}”은(는) “{first}”와(과) 같은 모델에서 내보낸 것이 아닙니다. modelDescription.xml의 guid(또는 FMI 버전)가 다릅니다. 병합하기 전에 동일한 프로젝트에서 모든 플랫폼을 다시 내보내십시오.",
     "fmiExport.interfaceProblems": "이 모델의 포트를 FMU 인터페이스로 내보낼 수 없습니다: {problems}",
-    "fmiExport.methodNotWritten": "시뮬레이션 설정의 방법이 {method}인데, FMU 내보내기는 아직 이 방법을 쓸 수 없습니다. FMU를 내보내려면 시뮬레이션 설정에서 Euler, 노드별 또는 강성을 선택하십시오.",
     "fmiExport.noDescription": "“{name}”에 modelDescription.xml이 없습니다. FMU가 아닌 것 같습니다.",
     "fmiExport.noEngine": "Konjugate 시뮬레이션 엔진 바이너리를 찾을 수 없습니다. FMU 내보내기에서 생성된 모델을 컴파일하려면 필요합니다.",
     "fmiExport.noGuid": "“{name}”에 modelDescription.xml guid가 없습니다. Konjugate에서 내보낸 FMU가 아닌 것 같습니다.",

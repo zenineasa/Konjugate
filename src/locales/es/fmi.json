@@ -12,7 +12,6 @@
     "fmiBinary.runsOtherName": "Ejecuta {path} (el nombre que da FMI {version} a los binarios de este equipo).",
     "fmiExport.differentModel": "«{name}» no es una exportación del mismo modelo que «{first}»: sus guid de modelDescription.xml (o sus versiones de FMI) difieren. Vuelva a exportar cada plataforma desde el mismo proyecto antes de combinarlas.",
     "fmiExport.interfaceProblems": "Los puertos de este modelo no se pueden exportar como interfaz de una FMU: {problems}",
-    "fmiExport.methodNotWritten": "El método de la configuración de la simulación es {method}, que la exportación de FMU todavía no puede escribir; elija Euler, nodo por nodo o Rígido en la configuración de la simulación para exportar una FMU.",
     "fmiExport.noDescription": "«{name}» no tiene modelDescription.xml: no parece una FMU.",
     "fmiExport.noEngine": "No se encontró el binario del motor de simulación de Konjugate: la exportación de FMU lo necesita para compilar el modelo generado.",
     "fmiExport.noGuid": "«{name}» no tiene guid en modelDescription.xml: no parece una FMU exportada por Konjugate.",

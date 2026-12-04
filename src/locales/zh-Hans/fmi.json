@@ -12,7 +12,6 @@
     "fmiBinary.runsOtherName": "运行 {path}（FMI {version} 中本机二进制文件的名称）。",
     "fmiExport.differentModel": "“{name}”与“{first}”不是同一个模型的导出——它们的 modelDescription.xml guid（或 FMI 版本）不同。合并前请从完全相同的项目重新导出每个平台。",
     "fmiExport.interfaceProblems": "此模型的端口无法导出为 FMU 的接口：{problems}",
-    "fmiExport.methodNotWritten": "仿真配置的方法是 {method}，FMU 导出尚无法写出；要导出 FMU，请在“仿真设置”中选择“逐节点 Euler”或“刚性”。",
     "fmiExport.noDescription": "“{name}”没有 modelDescription.xml——它看起来不像 FMU。",
     "fmiExport.noEngine": "找不到 Konjugate 引擎的二进制文件——FMU 导出需要它来编译生成的模型。",
     "fmiExport.noGuid": "“{name}”的 modelDescription.xml 没有 guid——它看起来不像 Konjugate 导出的 FMU。",

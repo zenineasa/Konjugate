@@ -17,7 +17,7 @@
 
 import { integrationMethod, methodOf } from './integrationMethods.mjs';
 import {
-    buildModel, collectProviders, cppScheduleLines, cppSdkNamespace, cppSdkNodeNamespace, cppStiffFmuPieces, doubleLiteral,
+    buildModel, collectProviders, cppExplicitFmuPieces, cppScheduleLines, cppSdkNamespace, cppSdkNodeNamespace, cppStiffFmuPieces, doubleLiteral,
     cppAlgebraicLines, cppNodeSubstepLines, emitCppAlgebraicTask, emitCppProviderContribution, emitCppRegularContribution, stripLeadingCppInclude,
     cppProgramAdvanceLines, cppProgramInstantLines, cppProgramStartLines, emitCppNodeProgram, programEntries, programRuntimeCpp,
     cppOncePerStepLines, emitCppNodeProvider, refuseFmuNodes, shareProgramInstances, symbolText, updateStateIndexes
@@ -311,16 +311,16 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
     const linkedSharedParameter = linkedSharedParameters(document);
     const runConfiguration = (document.runConfigurations ?? []).find((item) => item.id === document.activeRunConfigurationId) ?? document.runConfigurations?.[0];
     const globalTimeStep = runConfiguration?.globalTimeStep ?? 0.01;
-    // An FMU steps with Euler node by node, or under Stiff with Rodas4 or BDF inside fmi2DoStep, each global step as the engine takes
-    // it (docs/proposals/integrators.md, Code export); Runge–Kutta 4 and Adaptive inside fmi2DoStep come later, so an FMU is never made
-    // with numbers other than the run's.
+    // An FMU steps with the run's method inside fmi2DoStep/fmi3DoStep, each global step as the engine takes it: Euler node by node, or
+    // the whole model at once under Runge–Kutta 4, Adaptive (Dormand–Prince 5(4), Tsit5), Stiff (Rodas4, Rodas5P) or BDF
+    // (docs/proposals/integrators.md, Code export; docs/proposals/oneCompilerEveryPlatform.md, recommendation 9). A method this version
+    // does not know is refused by name, as code export refuses it, so an FMU is never made with numbers other than the run's.
     const method = methodOf(runConfiguration);
+    if (!integrationMethod(method)) throw new LocalizedError('codeExport.unknownMethod', { method });
     const stiff = method === 'rodas4' || method === 'rodas5p' || method === 'bdf';
-    if (method !== 'nodeByNode' && !stiff) {
-        throw new LocalizedError('fmiExport.methodNotWritten', { method: methodName(method) });
-    }
-    const model = buildModel(document, { wholeModel: stiff });
-    if (stiff) {
+    const wholeModel = method !== 'nodeByNode';
+    const model = buildModel(document, { wholeModel });
+    if (wholeModel) {
         // A C++ node program in the older format is stepped on its own, which a whole-model method's FMU cannot do: said with the way out.
         const older = model.nodePlans.find((plan) => plan.nodeProvider && !plan.nodeProvider.program && plan.nodeProvider.implementation.kind === 'cpp');
         if (older) throw new LocalizedError('fmiExport.olderNodeProgramUnder', { node: older.node.name, nodeId: older.node.id, method: methodName(method) });
@@ -349,11 +349,12 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
     // A program in the older format can carry arbitrary internal state across evaluate() calls with no generic way to serialize it, so
     // a model with one does not support rollback (fmi2Get/SetFMUstate; konjugate/simulationModel.hpp's supportsStateCapture()). A program
     // in the current format keeps its state in declared memory, which the FMU state carries (docs/proposals/programSdkV2.md, Export parity).
-    // Under Stiff the solver's memory (Rodas4's controller, BDF's table) is not in the captured state either, so rollback is not offered.
-    const supportsStateCapture = providers.every((provider) => provider.program) && !stiff;
+    // Under a whole-model method the solver's memory (Rodas4's and Adaptive's controllers, BDF's table, the conditions' latches) is not in
+    // the captured state either, so rollback is not offered.
+    const supportsStateCapture = providers.every((provider) => provider.program) && !wholeModel;
     const programs = programEntries(model);
     // A program in the current format is written into an FMU stepped with Euler, node by node; under Stiff, not yet.
-    if (stiff && programs.length) {
+    if (wholeModel && programs.length) {
         throw new LocalizedError('fmiExport.programUnder', { entity: programs[0].task.entity, method: methodName(method) });
     }
 
@@ -369,8 +370,9 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
     });
     shareProgramInstances(model, providerInfo);
 
-    const stiffPieces = stiff ? cppStiffFmuPieces(model, providers, providerInfo, runConfiguration) : null;
-    const stepBlocks = stiff ? stiffPieces.body.join('\n') : cppNodeStepBlocks(model, providerInfo);
+    const wholeModelPieces = stiff ? cppStiffFmuPieces(model, providers, providerInfo, runConfiguration)
+        : wholeModel ? cppExplicitFmuPieces(model, providers, providerInfo, runConfiguration) : null;
+    const stepBlocks = wholeModel ? wholeModelPieces.body.join('\n') : cppNodeStepBlocks(model, providerInfo);
     const settleBlocks = cppSettleBlocks(model, providerInfo);
 
     const factory = (provider) => (provider.isNodeProvider ? 'createNodeProvider' : 'createRelationshipProvider');
@@ -474,9 +476,9 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
         '#include <algorithm>',
         '#include <cmath>',
         '#include <cstddef>',
-        stiff ? '#include <functional>' : '',
+        wholeModel ? '#include <functional>' : '',
         programs.length ? '#include <cstring>' : '',
-        stiff || programs.length ? '#include <limits>' : '',
+        wholeModel || programs.length ? '#include <limits>' : '',
         '#include <memory>',
         '#include <stdexcept>',
         providers.length ? '#include <span>' : '',
@@ -497,7 +499,7 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
         // The program SDK (version 2) as it is, and the instance the engine keeps, for the programs in the current format.
         programs.length ? `${programSdkCpp.replace(/^#pragma once\n/m, '')}\n\n${programRuntimeCpp}` : '',
         providerBlocks.join('\n'),
-        stiff ? stiffPieces.headers : '',
+        wholeModel ? wholeModelPieces.headers : '',
         'namespace {',
         '',
         cppScheduleLines(model),
@@ -528,10 +530,10 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
         '',
         '    void doStep(double currentTime, double globalTimeStep) override {',
         '        started_ = true;',
-        stiff ? '' : '        const std::vector<double> snapshot = state_;',
+        wholeModel ? '' : '        const std::vector<double> snapshot = state_;',
         stepBlocks,
         // A node's Updates worked out once per step, after every node has stepped (codeExport.mjs); nothing at all in a model without.
-        ...(!stiff && model.oncePerStep ? [cppOncePerStepLines(model, { state: 'state_', indent: '    ' })] : []),
+        ...(!wholeModel && model.oncePerStep ? [cppOncePerStepLines(model, { state: 'state_', indent: '    ' })] : []),
         programStepEnd,
         '    }',
         '',
@@ -548,8 +550,9 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
         '    }',
         '',
         ...(initialNodeOutputs.length ? ['    void applyInitialNodeOutputs() {', ...initialNodeOutputs, '    }', ''] : []),
+        ...(wholeModel && !stiff ? wholeModelPieces.members : []),
         ...(stiff ? [
-            ...stiffPieces.members,
+            ...wholeModelPieces.members,
             '    // Every input a host may set, for BDF to tell whether one changed between steps.',
             `    std::vector<double> currentInputs() const { return { ${[...inputVariables.map((variable) => `inputValue_${variable.valueReference}`), ...parameterVariables.map((variable) => `parameterValue_${variable.valueReference}`)].join(', ')} }; }`
         ] : []),

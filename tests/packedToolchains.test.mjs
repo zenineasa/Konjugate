@@ -225,3 +225,35 @@ test('macOS: the pack step signs the Mach-O files of a toolchain, and only those
     assert.deepEqual(await signMachOFiles(root, entries, '-'), ['tool']);
     assert.match(execFileSync('codesign', ['-dv', join(root, 'tool')], { stdio: ['ignore', 'pipe', 'pipe'] }).toString() + execFileSync('sh', ['-c', `codesign -dv "${join(root, 'tool')}" 2>&1`]).toString(), /Signature=adhoc/);
 });
+
+describe('a pack that does not complete fails and leaves nothing behind', () => {
+    test('a stream that ends early (a valid archive of less than was packed) is refused', async () => {
+        const { compose, Transform } = await import('node:stream');
+        const zlib = (await import('node:zlib')).default;
+        const root = await sampleTree();
+        const out = await fresh('out');
+        let kept = 0;
+        // What zstd's workers did to the whole Zig tree: the archive ended before the tar did.
+        const shortened = compose(new Transform({ transform(chunk, _encoding, done) { const room = Math.max(0, 4096 - kept); kept += chunk.length; done(null, room ? chunk.subarray(0, room) : undefined); } }), zlib.createZstdCompress());
+        await assert.rejects(packToolchain(root, await listTree(root), join(out, 'sample.tar.zst'), identity(), { compressor: shortened }), (error) => error.code === 'truncated');
+        await assert.rejects(stat(join(out, 'sample.tar.zst')), 'No archive is left behind.');
+        await assert.rejects(stat(join(out, 'sample.tar.zst.json')), 'No descriptor is left behind.');
+    });
+    test('a file that changed while it was packed is refused', async () => {
+        const root = await sampleTree();
+        const out = await fresh('out');
+        const entries = (await listTree(root)).map((entry) => (entry.path === 'docs/big.bin' ? { ...entry, size: entry.size + 10 } : entry));
+        await assert.rejects(packToolchain(root, entries, join(out, 'sample.tar.zst'), identity()), (error) => error.code === 'changed');
+        await assert.rejects(stat(join(out, 'sample.tar.zst')));
+    });
+    test('the pack script exits non-zero when a pack fails, with nothing in its output folder', async () => {
+        const { spawnSync } = await import('node:child_process');
+        const { readdir } = await import('node:fs/promises');
+        const out = await fresh('out');
+        const empty = join(await fresh('from'), 'zig-aarch64-macos-0.17.1.tar.xz');
+        await writeFile(empty, '');
+        const result = spawnSync(process.execPath, [join(import.meta.dirname, '..', 'scripts', 'packToolchains.mjs'), '--toolchain', 'zig', '--platform', 'darwin', '--arch', 'arm64', '--from', empty, '--out', out], { encoding: 'utf8' });
+        assert.notEqual(result.status, 0, result.stdout + result.stderr);
+        assert.deepEqual(await readdir(out), []);
+    });
+});

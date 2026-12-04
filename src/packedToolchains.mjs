@@ -340,15 +340,16 @@ export function selectEntries(entries, { keep = null, drop = [], parts = {} } = 
 // ---- Packing (release) ----------------------------------------------------------------------------------------------------
 
 // zstd 19 with a 128 MiB window and long-distance matching: 55.1 MB for Zig 0.17.1 on macOS arm64, where xz -6 gives 51.1 MB, and
-// unpacking needs no program of the computer's. Four workers, always four, so the same tree packs to the same bytes on any runner.
+// unpacking needs no program of the computer's. Single-threaded: with zstd's workers, Node's stream ended early on the whole Zig tree
+// ("stream.push() after EOF") and left an empty archive; single-threaded, the same tree also packs to the same bytes on any runner.
 const zstdLevel = 19;
 const zstdWindowLog = 27;
-const zstdWorkers = 4;
 
 // Packs the trimmed tree `root` (its kept `entries`) into `archivePath`, with the manifest first: every file's size, SHA-256 and
 // whether it is executable, every link, and `identity` ({ name, version, platform, parts }). Writes `<archivePath>.json`, the
 // descriptor the app checks the archive against, and returns it.
-export async function packToolchain(root, entries, archivePath, identity, { onProgress = () => {} } = {}) {
+// A pack that fails or does not complete leaves neither archive nor descriptor behind. `compressor` (tests only) replaces the zstd stream.
+export async function packToolchain(root, entries, archivePath, identity, { onProgress = () => {}, compressor = null } = {}) {
     const files = {};
     const links = {};
     let total = 0;
@@ -363,26 +364,37 @@ export async function packToolchain(root, entries, archivePath, identity, { onPr
     const manifest = { ...identity, format: 1, files, links };
     const manifestBytes = Buffer.from(`${JSON.stringify(manifest)}\n`, 'utf8');
     await mkdir(dirname(archivePath), { recursive: true });
-    let written = 0;
-    const counter = new Transform({ transform(chunk, _encoding, done) { written += chunk.length; onProgress(written, total); done(null, chunk); } });
-    await pipeline(
-        Readable.from(tarOf(root, entries, [{ path: manifestName, bytes: manifestBytes }])),
-        counter,
-        zlib.createZstdCompress({ params: { [zlib.constants.ZSTD_c_compressionLevel]: zstdLevel, [zlib.constants.ZSTD_c_windowLog]: zstdWindowLog, [zlib.constants.ZSTD_c_enableLongDistanceMatching]: 1, [zlib.constants.ZSTD_c_nbWorkers]: zstdWorkers } }),
-        createWriteStream(archivePath)
-    );
-    const descriptor = {
-        ...identity,
-        format: archiveFormat,
-        file: archivePath.split(/[\\/]/).at(-1),
-        size: (await stat(archivePath)).size,
-        sha256: await sha256OfFile(archivePath),
-        unpackedSize: total,
-        fileCount: Object.keys(files).length,
-        manifestSha256: sha256OfBytes(manifestBytes)
-    };
-    await writeFile(`${archivePath}.json`, `${JSON.stringify(descriptor, null, 4)}\n`);
-    return descriptor;
+    try {
+        let written = 0;
+        const counter = new Transform({ transform(chunk, _encoding, done) { written += chunk.length; onProgress(written, total); done(null, chunk); } });
+        await pipeline(
+            Readable.from(tarOf(root, entries, [{ path: manifestName, bytes: manifestBytes }])),
+            counter,
+            compressor ?? zlib.createZstdCompress({ params: { [zlib.constants.ZSTD_c_compressionLevel]: zstdLevel, [zlib.constants.ZSTD_c_windowLog]: zstdWindowLog, [zlib.constants.ZSTD_c_enableLongDistanceMatching]: 1 } }),
+            createWriteStream(archivePath)
+        );
+        // The archive must give back exactly the tar written: a stream that ended early is caught here, not in a person's app.
+        let unpackedBytes = 0;
+        await pipeline(createReadStream(archivePath), zlib.createZstdDecompress({ params: { [zlib.constants.ZSTD_d_windowLogMax]: zstdWindowLog } }),
+            new Transform({ transform(chunk, _encoding, done) { unpackedBytes += chunk.length; done(); } }));
+        if (unpackedBytes !== written) throw new ToolchainError('truncated', `${archivePath} unpacks to ${unpackedBytes} bytes, not the ${written} packed.`);
+        const descriptor = {
+            ...identity,
+            format: archiveFormat,
+            file: archivePath.split(/[\\/]/).at(-1),
+            size: (await stat(archivePath)).size,
+            sha256: await sha256OfFile(archivePath),
+            unpackedSize: total,
+            fileCount: Object.keys(files).length,
+            manifestSha256: sha256OfBytes(manifestBytes)
+        };
+        await writeFile(`${archivePath}.json`, `${JSON.stringify(descriptor, null, 4)}\n`);
+        return descriptor;
+    } catch (error) {
+        await rm(archivePath, { force: true });
+        await rm(`${archivePath}.json`, { force: true });
+        throw error;
+    }
 }
 
 // ---- Unpacking and checking (app) -----------------------------------------------------------------------------------------

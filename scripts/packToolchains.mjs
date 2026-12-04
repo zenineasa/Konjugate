@@ -144,6 +144,9 @@ if (import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
     const out = resolve(option(args, '--out', join('out', 'packageResources', 'toolchains')));
     const cache = resolve(option(args, '--cache', join(tmpdir(), 'konjugateToolchainSources')));
     const switches = args.includes('--no-darwin-headers') ? { darwinHeaders: false } : {};
+    // Failed until every pack has finished: a stream that ends without settling its promise lets Node exit, and that must not
+    // read as success.
+    process.exitCode = 1;
     try {
         await mkdir(cache, { recursive: true });
         for (const name of names) {
@@ -153,6 +156,7 @@ if (import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
             }
             await packPinnedToolchain(toolchainPins[name], platform, { out, cache, from: option(args, '--from'), switches, macSignIdentity: option(args, '--mac-sign-identity') });
         }
+        process.exitCode = 0;
     } catch (error) {
         console.error(error.message);
         process.exit(1);

@@ -134,6 +134,7 @@ const checks = [
     { name: 'FMU import building from sources', script: 'tests/engine/fmuSourceImport.mjs', args: [engine] },
     { name: 'FMI example FMUs (examples/fmi)', script: 'tests/engine/fmiExamples.mjs', args: [engine] },
     { name: 'FMU export with declared ports (FMPy)', script: 'tests/engine/fmiPortsExportFidelity.mjs', args: [engine] },
+    { name: 'FMU export of shared parameters used by several terms (FMI 2.0 and 3.0, imported back)', script: 'tests/engine/fmiSharedParameterExport.mjs', args: [engine] },
     { name: 'Test signals for in ports', script: 'tests/engine/rootPortSignals.mjs', args: [engine] },
     { name: 'Controller example from OpenModelica (examples/pidController)', script: 'tests/engine/pidControllerExample.mjs', args: [engine] },
     { name: 'Accuracy benchmarks', script: 'benchmarks/run.mjs', args: ['--accuracy', '--engine', engine] }

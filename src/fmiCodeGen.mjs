@@ -45,6 +45,7 @@ const symbolOwners = (plan) => [...plan.algebraic, ...plan.oncePerStep, ...plan.
 // their relationship or node as well ("Spring force.mass"), as a state is ("Node.State"). Any name still used twice (two nodes
 // of the same name, say) gets its value reference after it. The generated source never names a variable, so this changes
 // modelDescription.xml alone.
+// `parameterIds` holds, per parameter variable, the parameter it was made from (null for a shared parameter, which no one owner has).
 function uniqueVariableNames(document, stateVariables, parameterVariables, parameterIds) {
     const ownerNames = new Map();
     for (const owner of [...(document.edges ?? []), ...(document.nodes ?? [])]) {
@@ -62,7 +63,10 @@ function uniqueVariableNames(document, stateVariables, parameterVariables, param
     for (const variable of all) if (names.get(variable.name) > 1) variable.name = `${variable.name} [${variable.valueReference}]`;
 }
 
-function assignValueReferences(model, document) {
+// A shared parameter is one variable however many terms use it: resolveSharedParameters gives each term its own copy, under the
+// term parameter's own id, so the copies are told apart from the unresolved document's links (`linkedSharedParameter`) and share
+// the shared parameter's value reference, symbol and value.
+function assignValueReferences(model, document, linkedSharedParameter) {
     const stateVariables = [];
     let nextValueReference = 0;
     for (const plan of model.nodePlans) {
@@ -80,23 +84,34 @@ function assignValueReferences(model, document) {
 
     const parameterVariables = [];
     const parameterValueReferences = new Map(); // parameter.id -> valueReference
+    const sharedValueReferences = new Map(); // sharedParameter.id -> valueReference
+    const sharedById = new Map((document.sharedParameters ?? []).map((shared) => [shared.id, shared]));
+    const ownerParameterIds = [];
     const visitSymbols = (symbols) => {
         for (const value of symbols.values()) {
             const parameter = value.parameter;
             // A parameter that follows a stored schedule is computed inside the FMU from its samples,
             // as the engine computes it, so it is not an FMI variable a host sets.
             if (!parameter || value.schedule !== undefined || parameterValueReferences.has(parameter.id)) continue;
+            const sharedId = linkedSharedParameter.get(parameter.id);
+            if (sharedValueReferences.has(sharedId)) {
+                parameterValueReferences.set(parameter.id, sharedValueReferences.get(sharedId));
+                continue;
+            }
+            const shared = sharedById.get(sharedId);
+            if (shared) sharedValueReferences.set(sharedId, nextValueReference);
             parameterValueReferences.set(parameter.id, nextValueReference);
+            ownerParameterIds.push(shared ? null : parameter.id);
             const live = parameter.mode === 'live';
             parameterVariables.push({
                 valueReference: nextValueReference, causality: live ? 'input' : 'parameter', variability: live ? 'continuous' : 'tunable',
-                name: parameter.symbol, unit: parameter.unit ?? '', start: parameter.value ?? 0
+                name: shared?.symbol ?? parameter.symbol, unit: parameter.unit ?? '', start: parameter.value ?? 0
             });
             nextValueReference += 1;
         }
     };
     for (const plan of model.nodePlans) for (const contribution of symbolOwners(plan)) visitSymbols(contribution.symbols);
-    uniqueVariableNames(document, stateVariables, parameterVariables, [...parameterValueReferences.keys()]);
+    uniqueVariableNames(document, stateVariables, parameterVariables, ownerParameterIds);
 
     return { stateVariables, parameterVariables, parameterValueReferences };
 }
@@ -246,7 +261,7 @@ const methodName = (method) => (integrationMethod(method) ? messagePart(`codeExp
 export function generateFmiModel(document, { fmuInterface = null } = {}) {
     refuseFmuNodes(document);
     if (fmuInterface?.problems?.length) throw new LocalizedError('fmiExport.interfaceProblems', { problems: fmuInterface.problems.join(' ') });
-    const linkedSharedParameter = fmuInterface ? linkedSharedParameters(document) : null;
+    const linkedSharedParameter = linkedSharedParameters(document);
     const runConfiguration = (document.runConfigurations ?? []).find((item) => item.id === document.activeRunConfigurationId) ?? document.runConfigurations?.[0];
     const globalTimeStep = runConfiguration?.globalTimeStep ?? 0.01;
     // An FMU steps with Euler node by node, or under Stiff with Rodas4 or BDF inside fmi2DoStep, each global step as the engine takes
@@ -271,7 +286,7 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
         ({ stateVariables, parameterVariables, outputCount } = assigned);
         rewriteInterfaceParameterSymbols(model, assigned.exposedText);
     } else {
-        const assigned = assignValueReferences(model, document);
+        const assigned = assignValueReferences(model, document, linkedSharedParameter);
         ({ stateVariables, parameterVariables } = assigned);
         outputCount = stateVariables.length;
         rewriteParameterSymbols(model, assigned.parameterValueReferences);

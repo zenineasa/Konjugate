@@ -13,7 +13,7 @@ export const exampleCollections = ['papers'];
 export const EXAMPLE_LINK_PAGE = 'https://web.konjugate.com/open';
 export const EXAMPLE_LINK_SCHEME = 'konjugate';
 // Whether the web edition offers the desktop app beside a linked example: from the release whose app first opens konjugate:// links,
-// which is the release this web edition is published with (webEdition.yml deploys on the same tag).
+// which is the release this web edition is published with (release.yml deploys it on the same tag).
 export const APP_LINKS_AVAILABLE = true;
 // What this browser chose about links: 'app' when the person asked for them to open in the desktop app from now on (the /open page then
 // tries the app first, and offers the browser instead).

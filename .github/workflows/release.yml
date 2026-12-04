@@ -678,6 +678,49 @@ jobs:
                   files: out/release/*
                   body_path: ${{ runner.temp }}/releaseNotes.md
 
+    # The web edition (webEdition.yml) builds alongside the desktop builds, but webDeploy puts it on GitHub Pages (web.konjugate.com)
+    # only once the GitHub release above is published, which needs every platform to have built and passed its checks. A failed
+    # web build doesn't hold back the desktop release: the site then keeps the previous web edition.
+    webBuild:
+        uses: ./.github/workflows/webEdition.yml
+
+    # Deploys the web edition with release.json beside it (scripts/webReleaseJson.mjs): the release's installers, which the website's
+    # Download panel reads instead of GitHub's API. Skipped with a notice for a tag older than the release the site already has.
+    # GitHub Pages must be enabled once under Settings > Pages, with "GitHub Actions" as the source.
+    webDeploy:
+        needs: [release, webBuild]
+        if: startsWith(github.ref, 'refs/tags/v')
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            pages: write
+            id-token: write
+        environment:
+            name: github-pages
+            url: ${{ steps.deployment.outputs.page_url }}
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 24.19.0
+            - uses: actions/download-artifact@v4
+              with:
+                  name: webShell
+                  path: out/webShell
+            - name: Write release.json
+              id: releaseJson
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: node scripts/webReleaseJson.mjs "${{ github.ref_name }}" out/webShell
+            - uses: actions/upload-pages-artifact@v3
+              if: steps.releaseJson.outputs.deploy == 'true'
+              with:
+                  path: out/webShell
+            - name: Deploy to GitHub Pages
+              if: steps.releaseJson.outputs.deploy == 'true'
+              id: deployment
+              uses: actions/deploy-pages@v4
+
     # Package-manager publish jobs. Each one is opt-in by secret: with the secret unset, the job
     # still runs but its real step is skipped with a notice, so a release never goes red just
     # because a channel hasn't been set up. See docs/packageManagerDistribution.md for the one-time

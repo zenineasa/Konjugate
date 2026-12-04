@@ -2,23 +2,18 @@
 
 name: Web edition build
 
-# A version-tag push (release.yml's own "version change" trigger for the desktop build/release)
-# now also deploys the web edition -- matching that file's own build-vs-publish split exactly: a
-# manual workflow_dispatch run still only builds and uploads artifacts for inspection (the `deploy`
-# job below is gated on `startsWith(github.ref, 'refs/tags/v')`, same condition release.yml's own
-# `release` job uses), so nothing publishes without an actual version tag. This deploys the
-# default, non-threads `web`/`webShell` build only, per docs/proposals/webEdition.md's own hosting
+# Builds the web edition (out/webShell/) and uploads it as the webShell artifact. It deploys nothing itself: release.yml calls it on
+# a version tag, alongside the desktop builds, and its webDeploy job puts the build on GitHub Pages (web.konjugate.com) only after the
+# GitHub release is published, so the web edition never goes out with a version some platform failed to build. A manual
+# workflow_dispatch run builds the same artifact for inspection.
+#
+# This deploys the default, non-threads `web`/`webShell` build only, per docs/proposals/webEdition.md's own hosting
 # decision -- GitHub Pages for that variant, a COOP/COEP-capable host (Netlify/Cloudflare Pages)
 # for the pthread-enabled `web-threads`/`webShellThreads` variant specifically, since GitHub Pages
 # cannot send the response headers SharedArrayBuffer needs. That second host is real, separate
 # infrastructure (its own account/credentials) not set up here.
-#
-# One remaining manual step this file cannot do on its own: GitHub Pages must be enabled under
-# this repository's Settings > Pages, with "GitHub Actions" selected as the source. The `deploy`
-# job below will fail with a clear permissions/environment error until that's done once.
 on:
-    push:
-        tags: ['v*']
+    workflow_call:
     workflow_dispatch:
 
 jobs:
@@ -79,25 +74,3 @@ jobs:
                   name: webShell
                   path: out/webShell
                   if-no-files-found: error
-            # Packages the exact same output in the shape actions/deploy-pages@v4 expects.
-            - name: Package as a Pages-deployable artifact
-              uses: actions/upload-pages-artifact@v3
-              with:
-                  path: out/webShell
-
-    deploy:
-        needs: build
-        # Manual (workflow_dispatch) runs only build and upload artifacts for inspection -- only
-        # an actual version-tag push deploys, matching release.yml's own `release` job condition.
-        if: startsWith(github.ref, 'refs/tags/v')
-        runs-on: ubuntu-latest
-        permissions:
-            pages: write
-            id-token: write
-        environment:
-            name: github-pages
-            url: ${{ steps.deployment.outputs.page_url }}
-        steps:
-            - name: Deploy to GitHub Pages
-              id: deployment
-              uses: actions/deploy-pages@v4

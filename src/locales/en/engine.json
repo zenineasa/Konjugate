@@ -127,6 +127,7 @@
     "engine.issue.relationshipOutputNotAlgebraic": "Each equation of a relationship with several equations sets its state's value (setsValue).",
     "engine.issue.relationshipOutputsInvalid.bidirectional": "A relationship with several equations is directed: each equation names the state it sets.",
     "engine.issue.relationshipOutputsInvalid.notEquations": "A relationship with several equations is written as equations, not a program.",
+    "engine.issue.relativeToleranceTooTight": "The relative tolerance is tighter than 1e-14, which asks for more digits than 64-bit numbers hold: the run takes more steps for no better answer, or may stop because its step becomes too small. Use 1e-14 or looser.",
     "engine.issue.requiresMissing": "The program of {nodes} settles its values within the step, but the file does not list \"settlingNodePrograms\" in its requires, so a Konjugate from before it was added would run the file with other numbers instead of refusing it. Saving the model here adds it.",
     "engine.issue.runConfigurationInvalid": "Numerical configuration values must be finite and positive; output interval must be an integer multiple of the global timestep.",
     "engine.issue.runConfigurationMethodInvalid.absoluteTolerance": "The run's absolute tolerance must be a finite number greater than 0.",

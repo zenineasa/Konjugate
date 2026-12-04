@@ -179,7 +179,7 @@ export const methodGuide = Object.freeze({
         Object.freeze({ id: 'bdf', name: 'Stiff, BDF', use: 'Large stiff models, thousands of states, that switch rarely: it factorises less often than Rosenbrock, which pays where factorising is slow.' })
     ]),
     // The page's alone (docs/choosingAMethod.md), not the Run dialog's "?", so it has no translation.
-    precision: 'Konjugate currently computes in 64-bit floating point (IEEE 754 double, about 16 significant digits), the same on the desktop, in the browser (the same engine, built to WebAssembly) and from the command line. An FMU\'s variables declared 32-bit (FMI 3.0 Float32) are converted to 64-bit at the FMU\'s boundary: read as doubles, and rounded to 32 bits when a value is set into one. A relative tolerance tighter than about 1e-14 asks for more digits than 64 bits hold, and the run cannot meet it: it takes more steps for no better answer, or stops because its step became too small to take.'
+    precision: 'Konjugate currently computes in 64-bit floating point (IEEE 754 double, about 16 significant digits), the same on the desktop, in the browser (the same engine, built to WebAssembly) and from the command line. An FMU\'s variables declared 32-bit (FMI 3.0 Float32) are converted to 64-bit at the FMU\'s boundary: read as doubles, and rounded to 32 bits when a value is set into one. A relative tolerance tighter than about 1e-14 asks for more digits than 64 bits hold, and the run cannot meet it: it takes more steps for no better answer, or stops because its step became too small to take. Such a tolerance is still run, with a warning beside it in the Run dialog, in the model check and on the command line.'
 });
 // i18n-ignore-end
 
@@ -268,6 +268,15 @@ export function withIntegrationMethod(configuration, method, stepsPerGlobalStep 
         if (Object.keys(written).length) result.tolerance = written;
     }
     return result;
+}
+
+// A relative tolerance tighter than this asks for more digits than 64-bit numbers hold: a run takes more steps for no better answer, or
+// stops because its step becomes too small to take. Accepted, but warned of, here (the Run dialog) and by the engine
+// (tightestRelativeTolerance in engine/include/wholeModelIntegration.hpp, the issue relativeToleranceTooTight); 1e-14 itself is not.
+export const tightestRelativeTolerance = 1e-14;
+export function toleranceBeyondPrecision(tolerance) {
+    const relative = Number(tolerance?.relative);
+    return Number.isFinite(relative) && relative > 0 && relative < tightestRelativeTolerance;
 }
 
 // What a tolerance says wrong, in plain words, or null: a relative one is a fraction below 1, an absolute one in the state's own unit.

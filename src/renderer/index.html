@@ -847,6 +847,8 @@
                 <label id="runStepsPerGlobalStepField" hidden><span data-i18n="run.stepsPerGlobalStep">Steps per global step</span><input id="runStepsPerGlobalStep" type="number" min="1" max="10000" step="1" value="1" required></label>
                 <!-- Adaptive's tolerances (docs/proposals/integrators.md): a state may set its own absolute one on its node's Numerics tab. -->
                 <label id="runRelativeToleranceField" hidden><span data-i18n="run.relativeTolerance">Relative tolerance</span><input id="runRelativeTolerance" type="number" min="0" max="1" step="any" value="0.000001" required></label>
+                <!-- A relative tolerance tighter than 1e-14 is accepted, but a run cannot meet it (tightestRelativeTolerance, src/integrationMethods.mjs). -->
+                <p id="runToleranceWarning" class="runConfigurationScope runToleranceWarning" role="status" hidden></p>
                 <label id="runAbsoluteToleranceField" hidden><span data-i18n="run.absoluteTolerance">Absolute tolerance</span><input id="runAbsoluteTolerance" type="number" min="0" step="any" value="1e-9" required></label>
                 <p id="runGlobalStepMeaning" class="runConfigurationScope"></p>
                 <!-- An FMU's step that is not a whole number of its own, with the global step that fixes it (stage 6). -->

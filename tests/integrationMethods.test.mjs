@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { defaultTolerance, integrationMethod, integrationMethodProblem, integrationMethods, methodOf, nameList, stageParticipation, stepsPerGlobalStepOf, toleranceOf, withIntegrationMethod, withStateAbsoluteTolerance } from '../src/integrationMethods.mjs';
+import { defaultTolerance, integrationMethod, integrationMethodProblem, integrationMethods, methodOf, nameList, stageParticipation, stepsPerGlobalStepOf, tightestRelativeTolerance, toleranceBeyondPrecision, toleranceOf, withIntegrationMethod, withStateAbsoluteTolerance } from '../src/integrationMethods.mjs';
 import { validateRunConfigurationValues } from '../src/renderer/runConfigurationValidation.mjs';
 
 const configuration = { id: 3, name: 'Default', globalTimeStep: 0.01, outputInterval: 0.1, execution: { backend: 'automatic' } };
@@ -57,6 +57,23 @@ test('Adaptive writes its tolerance only where it is not the default, each numbe
     assert.match(validateRunConfigurationValues({ globalTimeStep: 0.01, outputInterval: 0.1, execution, method: 'dormandPrince54', stepsPerGlobalStep: 1, tolerance: { relative: -1 } }), /relative tolerance/);
     // Samples stay on global steps under Adaptive too.
     assert.match(validateRunConfigurationValues({ globalTimeStep: 1, outputInterval: 0.25, execution, method: 'dormandPrince54', stepsPerGlobalStep: 1 }), /integer multiple of the global timestep/);
+});
+
+test('a relative tolerance tighter than 1e-14 is warned of, not refused; 1e-14 itself and looser are not', async () => {
+    assert.equal(tightestRelativeTolerance, 1e-14);
+    assert.equal(toleranceBeyondPrecision({ relative: 1e-14 }), false, '1e-14 itself is not warned of.');
+    for (const relative of [1e-6, 1e-12, 1.5e-14, 0.5]) assert.equal(toleranceBeyondPrecision({ relative }), false, String(relative));
+    for (const relative of [9.99e-15, 1e-15, 1e-20, Number.MIN_VALUE]) assert.equal(toleranceBeyondPrecision({ relative }), true, String(relative));
+    // What the Run dialog's field holds, as text; nothing to say of what is not a tolerance at all, which is refused as it was.
+    assert.equal(toleranceBeyondPrecision({ relative: '1e-15' }), true);
+    assert.equal(toleranceBeyondPrecision({ relative: '1e-14' }), false);
+    for (const relative of [0, -1e-15, Number.NaN, '', undefined]) assert.equal(toleranceBeyondPrecision({ relative }), false, String(relative));
+    assert.equal(toleranceBeyondPrecision(undefined), false);
+    // A warning, never a refusal: the tolerance itself is still a valid one.
+    assert.equal(integrationMethodProblem('tsit5', 1, { relative: 1e-15 }), null);
+    // In the person's language, the dialog says what the engine's validation says (engine.issue.relativeToleranceTooTight).
+    const { t } = await import('../src/i18n.mjs');
+    assert.match(t('engine.issue.relativeToleranceTooTight'), /^The relative tolerance is tighter than 1e-14, .* Use 1e-14 or looser\.$/);
 });
 
 test('a state says its own absolute tolerance only when it has one', () => {

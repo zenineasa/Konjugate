@@ -127,6 +127,7 @@
     "engine.issue.relationshipOutputNotAlgebraic": "複数の式を持つ関係では、各式が状態の値を設定します（setsValue）。",
     "engine.issue.relationshipOutputsInvalid.bidirectional": "複数の式を持つ関係は有向です。各式が設定する状態を指定します。",
     "engine.issue.relationshipOutputsInvalid.notEquations": "複数の式を持つ関係は、プログラムではなく式として書きます。",
+    "engine.issue.relativeToleranceTooTight": "相対許容誤差が 1e-14 より厳しく、64 ビットの数値が保持できる桁数を超える精度を求めています。シミュレーションは結果が良くならないままタイムステップを増やすか、タイムステップが小さくなりすぎて停止することがあります。1e-14 以上の許容誤差を使ってください。",
     "engine.issue.requiresMissing": "{nodes} のプログラムはステップ内で値を収束させますが、ファイルの requires に \"settlingNodePrograms\" がありません。そのため、この機能が追加される前の Konjugate は、ファイルを拒否せずに異なる数値で実行してしまいます。ここでモデルを保存すると追加されます。",
     "engine.issue.runConfigurationInvalid": "数値計算の設定値は有限の正の数でなければなりません。出力間隔はグローバルタイムステップの整数倍にしてください。",
     "engine.issue.runConfigurationMethodInvalid.absoluteTolerance": "シミュレーションの絶対許容誤差は 0 より大きい有限の数でなければなりません。",

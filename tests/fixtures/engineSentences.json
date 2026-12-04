@@ -1731,6 +1731,11 @@
      "text": "false"
     }
    ]
+  },
+  {
+   "code": "relativeToleranceTooTight",
+   "message": "The relative tolerance is tighter than 1e-14, which asks for more digits than 64-bit numbers hold: the run takes more steps for no better answer, or may stop because its step becomes too small. Use 1e-14 or looser.",
+   "arguments": []
   }
  ],
  "findings": [

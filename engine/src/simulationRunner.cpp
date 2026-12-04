@@ -1560,6 +1560,7 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
         if (programUpdatesPresent) stepExecutor->restore(states);
     }
     for (const auto& note : programMemoryNotes) std::cerr << "note: " << note << '\n';
+    if (toleranceBeyondPrecision(integration)) std::cerr << "warning: " << toleranceBeyondPrecisionMessage << '\n';
 
     for (const auto& item : nodeSubsteps) nodeIds.push_back(item.first);
     std::sort(nodeIds.begin(), nodeIds.end());

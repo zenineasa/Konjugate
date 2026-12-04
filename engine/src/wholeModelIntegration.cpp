@@ -96,6 +96,11 @@ bool hasTolerance(IntegrationMethod method) noexcept {
     return isExplicitPair(method) || isRosenbrock(method) || method == IntegrationMethod::bdf;
 }
 
+bool toleranceBeyondPrecision(const IntegrationSettings& settings) noexcept {
+    const bool governs = isAdaptive(settings) || isStiff(settings) || settings.method == IntegrationMethod::bdf;
+    return governs && settings.relativeTolerance < tightestRelativeTolerance;
+}
+
 std::string_view integrationMethodName(IntegrationMethod method) noexcept {
     switch (method) {
     case IntegrationMethod::rungeKutta4: return "rungeKutta4";

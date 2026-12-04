@@ -45,6 +45,7 @@
     "engine.issue.rateIntoUpdateState.setBy": "{state} is \"Node · State\"; {setters} and the others are lists of engine.part.* names.",
     "engine.issue.relationshipDefinitionInvalid": "A definition in a relationship's equations, and what is wrong with it (engine.problem.*).",
     "engine.issue.relationshipOutputNotAlgebraic": "setsValue is a name in the file, kept as it is.",
+    "engine.issue.relativeToleranceTooTight": "Shown beside the Run dialog's relative tolerance and as a warning in the model check. Keep 1e-14 and 64-bit as they are; \"looser\" means a larger tolerance.",
     "engine.issue.requiresMissing": "settlingNodePrograms and requires are names in the file, kept as they are.",
     "engine.issue.runConfigurationMethodInvalid.bdfSteps": "stepsPerGlobalStep and bdf are names in the file, kept as they are.",
     "engine.issue.runConfigurationMethodInvalid.jacobianNotStiff": "jacobian and the methods are names in the file, kept as they are.",

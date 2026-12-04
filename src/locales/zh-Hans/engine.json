@@ -127,6 +127,7 @@
     "engine.issue.relationshipOutputNotAlgebraic": "有多个方程的关系中，每个方程都设置其状态的值（setsValue）。",
     "engine.issue.relationshipOutputsInvalid.bidirectional": "有多个方程的关系是有向的：每个方程指明它设置的状态。",
     "engine.issue.relationshipOutputsInvalid.notEquations": "有多个方程的关系以方程形式编写，而不是程序。",
+    "engine.issue.relativeToleranceTooTight": "相对容差小于 1e-14，要求的位数超出了 64 位数字所能容纳的：仿真会多走时间步却得不到更好的结果，或因时间步变得过小而停止。请使用 1e-14 或更宽松的容差。",
     "engine.issue.requiresMissing": "{nodes} 的程序在步内收敛其值，但文件的 requires 中没有列出“settlingNodePrograms”，因此在添加此功能之前的 Konjugate 会用不同的数值运行该文件，而不是拒绝它。在这里保存模型会添加它。",
     "engine.issue.runConfigurationInvalid": "数值配置的值必须是有限的正数；输出间隔必须是全局时间步的整数倍。",
     "engine.issue.runConfigurationMethodInvalid.absoluteTolerance": "仿真的绝对容差必须是大于 0 的有限数。",

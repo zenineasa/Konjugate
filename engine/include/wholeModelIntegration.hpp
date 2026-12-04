@@ -57,6 +57,15 @@ bool isStiff(const IntegrationSettings& settings) noexcept;
 // Whether the method has tolerances and a step-size controller (Dormand–Prince 5(4), Tsit5, Rodas4, Rodas5P or BDF).
 bool hasTolerance(IntegrationMethod method) noexcept;
 
+// A relative tolerance tighter than this asks for more digits than the engine's 64-bit numbers hold: the run takes more steps for no
+// better answer, or stops because its step becomes too small to take (measured on the methods that choose their own steps).
+inline constexpr double tightestRelativeTolerance = 1e-14;
+// Whether the run's relative tolerance chooses its steps (Adaptive or Stiff with their error control on, or BDF) and is tighter than
+// tightestRelativeTolerance: validation warns of it, and a run says so on its standard error, in toleranceBeyondPrecisionMessage's words.
+bool toleranceBeyondPrecision(const IntegrationSettings& settings) noexcept;
+inline constexpr const char* toleranceBeyondPrecisionMessage = "The relative tolerance is tighter than 1e-14, which asks for more digits than "
+    "64-bit numbers hold: the run takes more steps for no better answer, or may stop because its step becomes too small. Use 1e-14 or looser.";
+
 // The name a run configuration and a result give the method: nodeByNode, rungeKutta4, dormandPrince54, tsit5, rodas4, rodas5p or bdf.
 std::string_view integrationMethodName(IntegrationMethod method) noexcept;
 // The checkpoint's solver_kind: explicitEuler (node by node, semi-implicit and Verlet nodes included), rungeKutta4, dormandPrince54,

@@ -2073,7 +2073,7 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 /* The Run dialog's word on an FMU's steps and its suggested run (stage 6), each with a button that does it. */
 .runFmuNote[hidden] { display: none; }
 .runFmuNote button { margin-left: 4px; padding: 2px 8px; color: #7cd9cc; background: #17262f; border: 1px solid #2f5850; border-radius: 4px; cursor: pointer; font-size: inherit; }
-.runConfigurationScope.runFmuWarning { color: #c9a86a; }
+.runConfigurationScope.runFmuWarning, .runConfigurationScope.runToleranceWarning { color: #c9a86a; }
 /* The export dialog's word on what a host gets from the FMU, and the notices that lead on from an export (stage 7). */
 .exportFmuSummary { margin: 4px 0 10px; padding-left: 16px; color: #9fb4bd; font-size: 9px; line-height: 1.5; }
 .exportFmuSummary[hidden], #exportCodeLanguageField[hidden] { display: none; }

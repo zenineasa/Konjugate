@@ -3352,6 +3352,35 @@ export async function runInteractionTests(driver) {
         assert.equal((await evaluate(window, activeConfiguration)).method, 'dormandPrince54');
     });
 
+    await run('a relative tolerance tighter than 1e-14 is warned of beside the field and in the model check, and still saved; 1e-14 is not', async () => {
+        await freshExample();
+        const activeConfiguration = `(() => { const project = window.__debugProject.serialize(); return project.runConfigurations.find((item) => item.id === project.activeRunConfigurationId); })()`;
+        const warning = `(() => { const note = document.querySelector('#runToleranceWarning'); return note.hidden ? null : note.textContent; })()`;
+        const type = (value) => evaluate(window, `(() => { const field = document.querySelector('#runRelativeTolerance'); field.value = ${JSON.stringify(value)}; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+        await openRunDialog(window);
+        await evaluate(window, `(() => { const method = document.querySelector('#runMethod'); method.value = 'dormandPrince54'; method.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        assert.equal(await evaluate(window, warning), null, 'The default tolerance is not warned of.');
+        await type('1e-15');
+        assert.equal(await evaluate(window, warning), tr('engine.issue.relativeToleranceTooTight'), 'A tolerance tighter than 1e-14 is warned of as it is typed.');
+        await type('1e-14');
+        assert.equal(await evaluate(window, warning), null, '1e-14 itself is not warned of.');
+        // A warning, not a refusal: saved as typed, and the model check says the same of the saved run configuration.
+        await type('1e-16');
+        await evaluate(window, `document.querySelector('#saveRunConfiguration').click()`);
+        assert.equal(await evaluate(window, `document.querySelector('#runLaunchDialog').open`), false, 'The tolerance was refused.');
+        assert.deepEqual((await evaluate(window, activeConfiguration)).tolerance, { relative: 1e-16 });
+        await settle(window, 'validation');
+        await waitFor(window, `document.querySelector('#validationSummary').dataset.validationSource === 'engine' && [...document.querySelectorAll('#validationIssues .validationIssue')].some((item) => item.textContent.includes(${trIn('engine.issue.relativeToleranceTooTight')}))`,
+            'The model check did not warn of the tolerance.', 15000);
+        assert.equal(await evaluate(window, `!document.querySelector('#runButton').disabled`), true, 'The warning blocked Run.');
+        // Opened again, the dialog says it at once; under Euler, which has no tolerance, it says nothing.
+        await openRunDialog(window);
+        assert.equal(await evaluate(window, warning), tr('engine.issue.relativeToleranceTooTight'));
+        await evaluate(window, `(() => { const method = document.querySelector('#runMethod'); method.value = 'nodeByNode'; method.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        assert.equal(await evaluate(window, warning), null, 'Euler, which has no tolerance, was warned of one.');
+        await evaluate(window, `document.querySelector('#runLaunchDialog').close()`);
+    });
+
     await run('Run until is the open project\'s own: its run configuration\'s length or a reachable default, never the project before\'s, and never written into the file', async () => {
         // Each project as a person opens it, the result before put away: the file's run configurations kept to compare with what is saved.
         const open = async (path, name) => {

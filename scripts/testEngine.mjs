@@ -18,6 +18,7 @@ await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'disabledEnt
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'logisticsPortNetwork.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'timeBindingContract.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'wholeModelIntegration.mjs'), executable]);
+await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'toleranceBeyondPrecision.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'eventLocation.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'exactJacobian.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'outputSampling.mjs'), executable]);

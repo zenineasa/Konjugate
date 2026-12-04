@@ -127,6 +127,7 @@
     "engine.issue.relationshipOutputNotAlgebraic": "Jede Gleichung einer Beziehung mit mehreren Gleichungen setzt den Wert ihres Zustands (setsValue).",
     "engine.issue.relationshipOutputsInvalid.bidirectional": "Eine Beziehung mit mehreren Gleichungen hat eine Richtung: Jede Gleichung nennt den Zustand, den sie setzt.",
     "engine.issue.relationshipOutputsInvalid.notEquations": "Eine Beziehung mit mehreren Gleichungen ist als Gleichungen geschrieben, nicht als Programm.",
+    "engine.issue.relativeToleranceTooTight": "Die relative Toleranz ist kleiner als 1e-14 und verlangt damit mehr Stellen, als 64-Bit-Zahlen fassen: Die Simulation macht mehr Zeitschritte ohne genaueres Ergebnis oder bricht womöglich ab, weil ihr Zeitschritt zu klein wird. Verwenden Sie 1e-14 oder eine größere Toleranz.",
     "engine.issue.requiresMissing": "Das Programm von {nodes} gleicht seine Werte innerhalb des Schritts aus, aber die Datei führt „settlingNodePrograms“ nicht unter requires, sodass ein Konjugate von vor dessen Einführung die Datei mit anderen Zahlen ausführen würde, statt sie abzulehnen. Speichern Sie das Modell hier, dann wird es ergänzt.",
     "engine.issue.runConfigurationInvalid": "Die Werte der Simulationseinstellung müssen endlich und positiv sein; das Ausgabeintervall muss ein ganzzahliges Vielfaches des globalen Zeitschritts sein.",
     "engine.issue.runConfigurationMethodInvalid.absoluteTolerance": "Die absolute Toleranz der Simulation muss eine endliche Zahl größer als 0 sein.",

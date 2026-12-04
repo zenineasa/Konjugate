@@ -26,7 +26,7 @@ import { ConnectionsPanel } from './connectionsPanel.mjs';
 import { convergenceTraces, estimateText, formatDuration, formatLoss, formatShare, limitOutcomeText, summarizeTuning, tuningWarnings } from './tuningProgress.mjs';
 import { normalizeTuningSetup, sameTuningSetup, tuningSetupFromRun } from '../tuningSetup.mjs';
 import { normalizeTwinSetup } from '../twinSetup.mjs';
-import { adaptiveIntegrationMethod, adaptiveSolvers, benchmarkEvidenceUrl, defaultAdaptiveSolver, defaultStiffJacobian, defaultStiffSolver, defaultTolerance as defaultIntegrationTolerance, dialogMethodOf, integrationMethod, integrationMethodProblem, integrationMethods, methodGuide, methodOf, nameList, stageParticipation, stepsPerGlobalStepOf, stiffIntegrationMethod, stiffJacobians, stiffSolvers, toleranceOf, withIntegrationMethod } from '../integrationMethods.mjs';
+import { adaptiveIntegrationMethod, adaptiveSolvers, benchmarkEvidenceUrl, defaultAdaptiveSolver, defaultStiffJacobian, defaultStiffSolver, defaultTolerance as defaultIntegrationTolerance, dialogMethodOf, integrationMethod, integrationMethodProblem, integrationMethods, methodGuide, methodOf, nameList, stageParticipation, stepsPerGlobalStepOf, stiffIntegrationMethod, stiffJacobians, stiffSolvers, toleranceBeyondPrecision, toleranceOf, withIntegrationMethod } from '../integrationMethods.mjs';
 import { hasUserDetails, isSomeoneElses, makeOwnershipMine, normalizeOwnership, seedOwnership, stampOwnership } from '../ownership.mjs';
 import { editProjectProperties, editSaveOwnership, showOwnershipDefaults } from './ownershipEditor.mjs';
 import { createSettingsSheet } from './settingsSheet.mjs';
@@ -10399,6 +10399,7 @@ function updateRunMethodFields() {
         $(`#run${field}ToleranceField`).hidden = !method.tolerance;
         $(`#run${field}Tolerance`).disabled = !method.tolerance;
     }
+    updateToleranceWarning();
     const steps = Number($('#runStepsPerGlobalStep').value);
     $('#runGlobalStepMeaning').textContent = method.tolerance
         ? t('run.globalStep.tolerance', { method: methodText('methods', method.id, 'name') })
@@ -10488,7 +10489,15 @@ function followTolerance() {
     $('#runStiffSolver').value = solver;
     updateRunMethodFields();
 }
+// Beside the relative tolerance, while its method uses one: a tolerance tighter than 1e-14 is run, but cannot be met; the engine's
+// validation says the same of a saved run configuration, in the same words (relativeToleranceTooTight).
+function updateToleranceWarning() {
+    const shown = !$('#runRelativeToleranceField').hidden && toleranceBeyondPrecision({ relative: $('#runRelativeTolerance').value });
+    $('#runToleranceWarning').hidden = !shown;
+    $('#runToleranceWarning').textContent = shown ? t('engine.issue.relativeToleranceTooTight') : '';
+}
 $('#runRelativeTolerance').addEventListener('input', followTolerance);
+$('#runRelativeTolerance').addEventListener('input', updateToleranceWarning);
 $('#runMethod').addEventListener('change', followTolerance);
 $('#runStepsPerGlobalStep').addEventListener('input', updateRunMethodFields);
 

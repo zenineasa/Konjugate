@@ -127,6 +127,7 @@
     "engine.issue.relationshipOutputNotAlgebraic": "Chaque équation d’une relation à plusieurs équations définit la valeur de son état (setsValue).",
     "engine.issue.relationshipOutputsInvalid.bidirectional": "Une relation à plusieurs équations est orientée : chaque équation désigne l’état qu’elle définit.",
     "engine.issue.relationshipOutputsInvalid.notEquations": "Une relation à plusieurs équations s’écrit sous forme d’équations, et non de programme.",
+    "engine.issue.relativeToleranceTooTight": "La tolérance relative est plus serrée que 1e-14, ce qui demande plus de chiffres que n’en contiennent les nombres sur 64 bits : la simulation fait plus de pas de temps sans meilleure réponse, ou peut s’arrêter parce que son pas de temps devient trop petit. Utilisez 1e-14 ou une tolérance plus large.",
     "engine.issue.requiresMissing": "Le programme de {nodes} stabilise ses valeurs au sein du pas, mais le fichier ne cite pas « settlingNodePrograms » dans ses requires : un Konjugate antérieur à cet ajout exécuterait donc le fichier avec d’autres nombres au lieu de le refuser. Enregistrer le modèle ici l’ajoute.",
     "engine.issue.runConfigurationInvalid": "Les valeurs de configuration numérique doivent être finies et positives ; l’intervalle de sortie doit être un multiple entier du pas de temps global.",
     "engine.issue.runConfigurationMethodInvalid.absoluteTolerance": "La tolérance absolue de la simulation doit être un nombre fini supérieur à 0.",

@@ -838,6 +838,10 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
             try {
                 const auto integration = integrationSettingsFromTree(configuration);
                 if (configurationId == activeId) activeIntegration = integration;
+                // Accepted, as any tolerance between 0 and 1 is, but said: a run cannot meet it.
+                if (toleranceBeyondPrecision(integration)) {
+                    add(result, "relativeToleranceTooTight", "warning", toleranceBeyondPrecisionMessage, "runConfiguration", configurationId, "numerics");
+                }
             } catch (const CodedError& error) {
                 add(result, "runConfigurationMethodInvalid", "error", error.what(), "runConfiguration", configurationId, "numerics").arguments = error.arguments();
             } catch (const std::exception& error) {

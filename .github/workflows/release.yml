@@ -496,6 +496,131 @@ jobs:
               if: always()
               run: sudo journalctl -k --no-pager | grep -E 'apparmor="DENIED".*snap\.konjugate' | tail -n 50 || echo "None."
 
+    # The Every platform FMUs' release check (docs/proposals/oneCompilerEveryPlatform.md, "The release check", recommendation 16). It only
+    # reports: the release job waits on none of these three jobs. crossBuiltFmus builds, once, on a Mac with the pinned Zig, every case of
+    # scripts/crossBuildFmus.mjs as an Every platform FMU with its sources; each runner of crossBuiltFmuChecks runs them against its own
+    # engine, its own export and a build from those sources (tests/engine/crossBuiltFmus.mjs); crossBuiltFmuSummary gathers the five reports
+    # into the job summary and the src/everyPlatformChecks.mjs a maintainer commits after the release, which the export dialog reads.
+    crossBuiltFmus:
+        runs-on: macos-latest
+        timeout-minutes: 90
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 24.19.0
+                  cache: npm
+            - uses: actions/setup-python@v5
+              with:
+                  python-version: '3.x'
+            - name: Export GitHub Actions cache environment variables
+              uses: actions/github-script@v7
+              with:
+                  script: |
+                      core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
+                      core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
+            - name: Install the engine's prerequisites
+              run: |
+                  brew install metis libomp
+                  python -m pip install cmake==4.3.4
+                  cmake --version | head -n1 | grep -q "version 4.3.4"
+            - run: npm ci
+            - name: Build the engine
+              run: make engine
+            - name: Build the Every platform FMUs
+              run: |
+                  node scripts/packToolchains.mjs --toolchain zig
+                  node scripts/crossBuildFmus.mjs --out out/crossBuiltFmus
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: cross-built-fmus
+                  path: out/crossBuiltFmus/
+                  retention-days: 30
+                  if-no-files-found: error
+
+    crossBuiltFmuChecks:
+        needs: crossBuiltFmus
+        strategy:
+            fail-fast: false
+            matrix:
+                os: [macos-latest, macos-15-intel, ubuntu-22.04, ubuntu-22.04-arm, windows-latest]
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 120
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 24.19.0
+                  cache: npm
+            - uses: actions/setup-python@v5
+              with:
+                  python-version: '3.x'
+            # As releaseChecks: MSVC for the engine and the builds from sources.
+            - uses: ilammy/msvc-dev-cmd@v1
+              if: runner.os == 'Windows'
+            - name: Export GitHub Actions cache environment variables
+              uses: actions/github-script@v7
+              with:
+                  script: |
+                      core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
+                      core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
+            - name: Exclude build directories from Windows Defender
+              if: runner.os == 'Windows'
+              run: |
+                  Add-MpPreference -ExclusionPath "$env:GITHUB_WORKSPACE\out"
+                  Add-MpPreference -ExclusionPath "$env:GITHUB_WORKSPACE\.tools"
+            - name: Install the check's prerequisites
+              # As releaseChecks, without Open MPI: FMPy runs the FMUs; the runner's own compiler builds its export and the rebuild.
+              shell: bash
+              run: |
+                  python -m pip install fmpy cmake==4.3.4
+                  cmake --version | head -n1 | grep -q "version 4.3.4"
+                  if [ "$RUNNER_OS" = macOS ]; then brew install metis libomp; fi
+            - run: npm ci
+            - name: Build the engine
+              run: make engine
+            - uses: actions/download-artifact@v4
+              with:
+                  name: cross-built-fmus
+                  path: out/crossBuiltFmus
+            - name: Run the Every platform FMUs here
+              shell: bash
+              env:
+                  PYTHON: python
+              run: |
+                  mkdir -p out/crossBuiltChecks
+                  node tests/engine/crossBuiltFmus.mjs out/crossBuiltFmus --report "out/crossBuiltChecks/${RUNNER_OS}-${RUNNER_ARCH}.json"
+            - uses: actions/upload-artifact@v4
+              if: always()
+              with:
+                  name: cross-built-checks-${{ runner.os }}-${{ runner.arch }}
+                  path: out/crossBuiltChecks/
+                  retention-days: 30
+                  if-no-files-found: ignore
+
+    crossBuiltFmuSummary:
+        needs: crossBuiltFmuChecks
+        if: ${{ !cancelled() }}
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 24.19.0
+                  cache: npm
+            - run: npm ci
+            - uses: actions/download-artifact@v4
+              with:
+                  pattern: cross-built-checks-*
+                  path: out/crossBuiltChecks
+            - name: Gather what matched
+              run: node scripts/everyPlatformChecks.mjs out/crossBuiltChecks --release "${GITHUB_REF_NAME}" --write
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: every-platform-checks
+                  path: src/everyPlatformChecks.mjs
+                  retention-days: 90
+
     release:
         needs: [build, releaseChecks, strictSnap]
         # Manual (workflow_dispatch) runs only build and upload artifacts for inspection -- only

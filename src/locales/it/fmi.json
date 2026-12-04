@@ -18,6 +18,7 @@
     "fmiExport.noGuid": "«{name}» non ha un guid nel modelDescription.xml -- non sembra una FMU esportata da Konjugate.",
     "fmiExport.nodeProgramUnder": "Il nodo «{node}» è un programma a sé, che l’esportazione FMU non sa ancora scrivere con {method}.",
     "fmiExport.notZip": "Impossibile leggere «{name}» come archivio zip: {reason}",
+    "fmiExport.olderNodeProgramUnder": "Il nodo «{node}» è un programma nel formato precedente, che una FMU non sa calcolare con {method}. Convertirlo al formato attuale per esportare una FMU, oppure scegliere Eulero, nodo per nodo nelle Impostazioni di simulazione.",
     "fmiExport.programUnder": "{entity}: il programma è nel formato di programma attuale, che l’esportazione FMU non sa ancora scrivere con {method}; scegliere Eulero, nodo per nodo nelle Impostazioni di simulazione per esportare una FMU.",
     "fmiExport.sameFileDiffers": "Due dei file indicati contengono entrambi «{path}» con contenuti diversi -- non possono essere la stessa esportazione.",
     "fmiExport.sameFileDiffersFor": "Due dei file indicati contengono entrambi «{path}» compilato per {architecture} con contenuti diversi -- non possono essere la stessa esportazione.",

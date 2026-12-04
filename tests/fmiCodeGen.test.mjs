@@ -9,6 +9,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { generateFmiModel } from '../src/fmiCodeGen.mjs';
+import { generateStandaloneProgram } from '../src/codeExport.mjs';
+import { executionProjectDocument } from '../src/subsystems.mjs';
+import { olderNodeProgramDocument } from './engine/fixtures/olderNodeProgramFixture.mjs';
 
 let nextId;
 function id() { return nextId++; }
@@ -178,7 +181,7 @@ test('a Python provider blocks FMU export -- an FMU is a compiled binary, C++ on
     assert.throws(() => generateFmiModel(document), /"Controller"[\s\S]*Python[\s\S]*C\+\+/);
 });
 
-test('a node-level computational provider always blocks FMU export', () => {
+test('a Python node program blocks FMU export as a program in another language, never as one C++ lacks', () => {
     const document = baseDocument();
     const nodeId = id(); const stateId = id();
     document.nodes.push({
@@ -189,7 +192,51 @@ test('a node-level computational provider always blocks FMU export', () => {
             source: 'from konjugate import NodeProvider\n', bindings: [{ key: 'level', kind: 'state', stateId }], outputs: [{ key: 'rate', stateId }]
         }
     });
-    assert.throws(() => generateFmiModel(document), /"Controlled"[\s\S]*no C\+\+ equivalent/);
+    assert.throws(() => generateFmiModel(document), (error) => error.key === 'codeExport.otherLanguage' && /Controlled/.test(error.message) && /Python/.test(error.message));
+});
+
+test('a C++ node program in the older format is written into an FMU under Euler, node by node, as the engine runs it, and declines rollback', () => {
+    const { source, supportsStateCapture, parameterVariables } = generateFmiModel(executionProjectDocument(olderNodeProgramDocument()));
+    balanced(source);
+    assert.equal(supportsStateCapture, false, 'Its own state is not one an FMU state carries.');
+    // The node half of the SDK and its factory, one instance initialized as code export initializes a program.
+    assert.match(source, /class NodeProvider \{/);
+    assert.match(source, /std::unique_ptr<konjugate::sdk::v1::NodeProvider> createNodeProvider\(\);/);
+    assert.match(source, /provider0Instance = provider0::createNodeProvider\(\);\n\s*provider0Instance->initialize\(\{\}\);/);
+    // At every substep: evaluated with the substep's time and size, its rate added and the value it sets written before the states move.
+    assert.match(source, /provider0Instance->evaluate\(\{stepTime, nodeTimeStep, konjugate::sdk::v1::InputView\(inputValues, inputKeys\)\}, nodeOutputs\);/);
+    assert.match(source, /if \(nodeOutputReported0\) derivative\[0\] \+= nodeOutput0;/);
+    assert.match(source, /if \(nodeOutputReported1\) state\[1\] = nodeOutput1;/);
+    assert.match(source, /undeclared output key/);
+    // Its outputs before the first step, after the Updates are settled, again whenever a host sets a value before it.
+    assert.match(source, /settle\(\);\n\s*applyInitialNodeOutputs\(\);/);
+    assert.match(source, /provider0Instance->initialOutputs\(\{0\.0, 0\.0,/);
+    // The live shared parameter it reads is an input of the FMU, read by the program from the member a host sets.
+    const gain = parameterVariables.find((variable) => variable.name === 'gain');
+    assert.equal(gain?.causality, 'input');
+    assert.match(source, new RegExp(`const double inputValues\\[\\] = \\{ snapshot\\[0\\], state\\[0\\], parameterValue_${gain.valueReference} \\};`));
+});
+
+test('under a whole-model method an FMU refuses a C++ node program in the older format, saying how to convert it', () => {
+    for (const method of ['rodas4', 'bdf']) {
+        assert.throws(() => generateFmiModel(executionProjectDocument(olderNodeProgramDocument({ method }))), (error) => {
+            assert.equal(error.key, 'fmiExport.olderNodeProgramUnder');
+            // The node's id travels with the message, for the export dialog's Convert to version 2.
+            assert.equal(error.values.nodeId, 2);
+            assert.match(error.message, /Node "Controller" is a program in the older format, which an FMU cannot step under .*Convert it to the current format/);
+            return true;
+        }, method);
+    }
+});
+
+test('a C++ export says a node program in the older format is not written yet, and how to export it, rather than that the engine lacks it', () => {
+    assert.throws(() => generateStandaloneProgram(executionProjectDocument(olderNodeProgramDocument()), 'cpp'), (error) => {
+        assert.equal(error.key, 'codeExport.noCppEquivalent');
+        assert.equal(error.values.nodeId, 2);
+        assert.match(error.message, /Node "Controller" is a C\+\+ program in the older format, which a C\+\+ export does not write yet/);
+        assert.doesNotMatch(error.message, /no C\+\+ equivalent/);
+        return true;
+    });
 });
 
 test('a bidirectional edge negates the contribution on its other endpoint', () => {

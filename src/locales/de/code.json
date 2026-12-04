@@ -225,7 +225,7 @@
     "codeExport.method.rodas5p": "Steif (Rosenbrock, fünfte Ordnung)",
     "codeExport.method.rungeKutta4": "Runge–Kutta 4",
     "codeExport.method.tsit5": "Adaptiv (Tsit5)",
-    "codeExport.noCppEquivalent": "Der Rechenknoten-Anbieter am Knoten „{node}“ hat in der Engine keine C++-Entsprechung – der Export nach C++ ist für dieses Modell blockiert.",
+    "codeExport.noCppEquivalent": "Der Knoten „{node}“ ist ein C++-Programm im älteren Format, das ein C++-Export noch nicht schreibt. Wandeln Sie es in das aktuelle Format um, um C++ zu exportieren, oder exportieren Sie eine FMU, die es mit „Euler, Knoten für Knoten“ rechnet.",
     "codeExport.noOutput": "{entity}: Das Programm hat keinen Ausgang ‚{output}‘ – Export blockiert.",
     "codeExport.noProgramClass": "{entity}: Im Quelltext wurde die Klasse des Programms nicht gefunden.",
     "codeExport.noProviderClass": "{entity}: Im Provider-Quelltext wurde keine Klasse gefunden, die RelationshipProvider oder NodeProvider implementiert.",

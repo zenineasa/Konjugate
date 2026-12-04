@@ -225,7 +225,7 @@
     "codeExport.method.rodas5p": "Rígido (Rosenbrock, quinta ordem)",
     "codeExport.method.rungeKutta4": "Runge–Kutta 4",
     "codeExport.method.tsit5": "Adaptativo (Tsit5)",
-    "codeExport.noCppEquivalent": "O ambiente de execução de nó computacional no nó “{node}” não tem equivalente em C++ no motor de simulação -- a exportação para C++ está bloqueada para este modelo.",
+    "codeExport.noCppEquivalent": "O nó “{node}” é um programa em C++ no formato antigo, que uma exportação para C++ ainda não escreve. Converta-o para o formato atual para exportar C++, ou exporte uma FMU, que o calcula com Euler, nó a nó.",
     "codeExport.noOutput": "O programa de {entity} não tem a saída ‘{output}’ -- exportação bloqueada.",
     "codeExport.noProgramClass": "Não foi possível encontrar a classe do programa no código-fonte de {entity}.",
     "codeExport.noProviderClass": "Não foi possível encontrar uma classe que implemente RelationshipProvider ou NodeProvider no código-fonte do ambiente de execução de {entity}.",

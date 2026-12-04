@@ -88,7 +88,7 @@
     "codeExport.pluginProvider": "Why Export simulation code cannot write this model, shown in its dialog. Names in quotation marks are the model's own.",
     "codeExport.programSeveralOutputs": "Why Export simulation code cannot write this model, shown in its dialog. Names in quotation marks are the model's own.",
     "codeExport.otherLanguage": "Why Export simulation code cannot write this model, shown in its dialog. Names in quotation marks are the model's own.",
-    "codeExport.noCppEquivalent": "Why Export simulation code cannot write this model, shown in its dialog. Names in quotation marks are the model's own.",
+    "codeExport.noCppEquivalent": "Why Export simulation code cannot write this model, shown in its dialog with a \"Convert to version 2 ›\" button after it. Names in quotation marks are the model's own; \"the current format\" is the program SDK's version 2, \"Euler, node by node\" the method's name in the Run settings.",
     "codeExport.verletProgram": "Why Export simulation code cannot write this model, shown in its dialog. Names in quotation marks are the model's own.",
     "codeExport.fmuNode": "Why Export simulation code cannot write this model, shown in its dialog. Names in quotation marks are the model's own.",
     "codeExport.pythonParallelism": "Why Export simulation code cannot write this model, shown in its dialog. Names in quotation marks are the model's own.",

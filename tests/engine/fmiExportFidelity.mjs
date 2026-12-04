@@ -34,6 +34,7 @@ import {
 } from './fixtures/fmuFidelityFixture.mjs';
 import { everyOperationDocument } from './fixtures/everyOperationFixture.mjs';
 import { verletDocument } from './fixtures/verletFixture.mjs';
+import { olderNodeProgramDocument, olderStateNames } from './fixtures/olderNodeProgramFixture.mjs';
 
 const executable = process.argv[2] ?? join(import.meta.dirname, '..', '..', 'out', 'engine', process.platform === 'win32' ? 'konjugateEngine.exe' : 'konjugateEngine');
 const python = process.env.PYTHON || 'python3';
@@ -390,6 +391,53 @@ print(json.dumps([dict(zip(result.dtype.names, [float(v) for v in row])) for row
             }
             assert.ok(largest < 1e-9, `The every-operation ${run.method} FMU should give the engine's numbers, differed by ${largest}.`);
             console.log(`✓ FMU every operation, ${run.method}: FMPy's simulation matched the real engine, largest relative difference ${largest.toExponential(2)}.`);
+        }
+
+        // --- 10. A node that is a C++ program in the older format (docs/proposals/oneCompilerEveryPlatform.md, recommendation 12), under
+        // Euler, node by node, in FMI 2.0 and 3.0: called as the engine calls it, at every substep with another node's state, its own, a
+        // parameter the host sets and the time, its initialOutputs at the start; to the bit. It keeps state no FMU state carries, so
+        // rollback is declined, as for a term program in the older format ---
+        {
+            const olderDocument = olderNodeProgramDocument();
+            const olderEngineDocument = structuredClone(olderDocument);
+            olderEngineDocument.sharedParameters[0].value = 2.5;
+            const olderEngine = await runRealEngine(executable, directory, olderEngineDocument, 'olderNodeProgram', {
+                targetTime: 2, globalTimeStep: 0.05, outputInterval: 0.05,
+                providers: { executionMode: 'inProcess', cpp: { sdkPath: join(import.meta.dirname, '..', '..', 'engine') } }
+            });
+            for (const fmiVersion of ['2.0', '3.0']) {
+                const olderFmu = await generateFmuPackage(olderDocument, {
+                    modelName: 'olderNodeProgram', fmiVersion,
+                    engineOptions: { applicationPath: join(import.meta.dirname, '..', '..'), resourcesPath: '', packaged: false }
+                });
+                const olderXml = Buffer.from(unzipSync(olderFmu)['modelDescription.xml']).toString('utf8');
+                assert.match(olderXml, /canGetAndSetFMU[sS]tate="false"/, 'An FMU with a node program in the older format declines rollback.');
+                assert.match(olderXml, /name="gain"[^>]*causality="input"/, 'The node program\'s live shared parameter is an input of the FMU.');
+                const olderFmuPath = join(directory, `olderNodeProgram${fmiVersion}.fmu`);
+                await writeFile(olderFmuPath, olderFmu);
+                const olderDriverPath = join(directory, `driveOlderNodeProgram${fmiVersion}.py`);
+                await writeFile(olderDriverPath, `
+import json
+${fmpyPlatforms}
+from fmpy import simulate_fmu
+result = simulate_fmu(${JSON.stringify(olderFmuPath)}, start_time=0.0, stop_time=2.0, output_interval=0.05, start_values={'gain': 2.5},
+    output=${JSON.stringify(Object.values(olderStateNames))})
+print(json.dumps([dict(zip(result.dtype.names, [float(v) for v in row])) for row in result]))
+`, 'utf8');
+                const olderSimulation = await execute(python, [olderDriverPath]);
+                assert.equal(olderSimulation.code, 0, `FMPy must simulate the FMI ${fmiVersion} FMU with a node program in the older format.`);
+                const olderRows = JSON.parse(olderSimulation.stdout.trim().split('\n').at(-1));
+                for (const sample of olderEngine.samples) {
+                    const row = olderRows.find((candidate) => Math.abs(candidate.time - sample.time) < 1e-6);
+                    assert.ok(row, `FMPy did not report an older-node-program row at t=${sample.time}.`);
+                    for (const { stateId, value } of sample.states) {
+                        assert.ok(Object.is(row[olderStateNames[stateId]], value),
+                            `FMI ${fmiVersion}, ${olderStateNames[stateId]} at t=${sample.time}: FMU ${row[olderStateNames[stateId]]}, engine ${value}.`);
+                        comparisons += 1;
+                    }
+                }
+                console.log(`✓ FMU (FMI ${fmiVersion}) with a C++ node program in the older format: FMPy's simulation equals the engine's to the bit across ${olderEngine.samples.length} samples, initial output included; rollback declined.`);
+            }
         }
 
         console.log(`✓ FMU export fidelity: FMPy's simulation of the real .fmu matched the real engine across ${comparisons} state/time comparisons.`);

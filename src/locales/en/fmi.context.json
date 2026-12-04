@@ -1,4 +1,5 @@
 {
+    "fmiExport.olderNodeProgramUnder": "Why an FMU cannot be exported, shown in the export dialog with a \"Convert to version 2 ›\" button after it. {node} is the node's name, {method} the run method's name (codeExport.method.*); \"the current format\" is the program SDK's version 2, \"Euler, node by node\" the method's name in the Run settings.",
     "fmuLibrary.kilobytes": "An FMU's size.",
     "fmuLibrary.megabytes": "An FMU's size.",
     "fmuLibrary.usedBy": "In Settings › Providers › FMUs in your library, why an FMU cannot be removed. {projects} are project names, separated by commas.",

@@ -225,7 +225,7 @@
     "codeExport.method.rodas5p": "Raide (Rosenbrock, cinquième ordre)",
     "codeExport.method.rungeKutta4": "Runge–Kutta 4",
     "codeExport.method.tsit5": "Adaptatif (Tsit5)",
-    "codeExport.noCppEquivalent": "Le fournisseur de nœud de calcul du nœud « {node} » n’a pas d’équivalent C++ dans le moteur -- l’export en C++ est bloqué pour ce modèle.",
+    "codeExport.noCppEquivalent": "Le nœud « {node} » est un programme C++ à l’ancien format, qu’un export en C++ n’écrit pas encore. Convertissez-le au format actuel pour exporter en C++, ou exportez une FMU, qui le calcule avec Euler, nœud par nœud.",
     "codeExport.noOutput": "{entity} : le programme n’a pas de sortie « {output} » -- export bloqué.",
     "codeExport.noProgramClass": "{entity} : impossible de trouver la classe du programme dans le source.",
     "codeExport.noProviderClass": "{entity} : impossible de trouver une classe implémentant RelationshipProvider ou NodeProvider dans le source du fournisseur.",

@@ -225,7 +225,7 @@
     "codeExport.method.rodas5p": "スティッフ、Rosenbrock、5 次",
     "codeExport.method.rungeKutta4": "Runge–Kutta 4",
     "codeExport.method.tsit5": "適応型（Tsit5）",
-    "codeExport.noCppEquivalent": "ノード「{node}」の計算ノード実行環境には、エンジン内に対応する C++ 実装がありません。このモデルは C++ にエクスポートできません。",
+    "codeExport.noCppEquivalent": "ノード「{node}」は旧形式の C++ プログラムで、C++ のエクスポートではまだ書き出せません。C++ をエクスポートするには現在の形式に変換してください。または FMU をエクスポートすると、「ノードごとの Euler」で計算されます。",
     "codeExport.noOutput": "{entity}のプログラムに出力「{output}」がありません。エクスポートは中止されました。",
     "codeExport.noProgramClass": "{entity}のソースにプログラムのクラスが見つかりませんでした。",
     "codeExport.noProviderClass": "{entity}の実行環境のソースに、RelationshipProvider または NodeProvider を実装したクラスが見つかりませんでした。",

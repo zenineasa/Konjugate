@@ -4067,6 +4067,30 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(window, `window.__debugProgramCards.edge()`), original);
     });
 
+    await run('an FMU export refuses a node program in the older format under Stiff, with Convert to version 2 beside the reason, which opens its conversion', async () => {
+        await putAwayLeftovers();
+        const { olderNodeProgramDocument } = await import('./engine/fixtures/olderNodeProgramFixture.mjs');
+        await evaluate(window, `window.__debugProject.load(${JSON.stringify(olderNodeProgramDocument({ method: 'rodas4' }))}, 'Older node program.kjt')`);
+        await waitFor(window, `document.querySelector('.documentTitle')?.textContent === 'Older node program' && document.querySelectorAll('.node-label-container').length === 2`, 'The model did not load.');
+        await evaluate(window, `document.querySelector('#exportCodeButton').click()`);
+        await waitFor(window, `document.querySelector('#exportCodeDialog').open`, 'The export dialog did not open.');
+        await evaluate(window, `(() => { const format = document.querySelector('#exportCodeFormat'); format.value = 'fmu'; format.dispatchEvent(new Event('change')); })()`);
+        await evaluate(window, `document.querySelector('#exportCodeSubmit').click()`);
+        // Refused before anything is built or saved: the node by its name, the method, and what to do.
+        const reason = tr('fmiExport.olderNodeProgramUnder', { node: 'Controller', method: tr('codeExport.method.rodas4') });
+        await waitFor(window, `document.querySelector('#exportCodeError').textContent.includes(${JSON.stringify(reason)})`, 'The FMU export did not refuse the node program in the older format.', 30000);
+        assert.equal(await evaluate(window, `document.querySelector('#exportCodeError .exportConvertLink')?.textContent`), tr('run.convert'));
+        // The way out opens the node's program in the code editor, on its conversion to the current format.
+        const before = driver.allHandles();
+        await evaluate(window, `document.querySelector('#exportCodeError .exportConvertLink').click()`);
+        await waitFor(window, `!document.querySelector('#exportCodeDialog').open`, 'Convert to version 2 did not close the export dialog.');
+        const editor = await driver.waitForNewHandle(before, { titleIncludes: tr('codeEditor.windowTitle') });
+        await waitFor(editor, `document.querySelector('.cm-editor') !== null && !document.querySelector('#programEditorConvertPanel').hidden`, 'The code editor did not open on the conversion.');
+        await evaluate(editor, `document.querySelector('#programEditorConvertCancel').click()`);
+        await closeProgramEditor(editor);
+        await programEditorClosed(editor);
+    }, { skip: programEditorWeb && 'FMU export runs in the desktop app only' });
+
     await run('the code editor\'s Test passes on a Python program, through the engine a run uses', async () => {
         await freshRelationshipEditor();
         await evaluate(window, writeRelationshipAs('python'));

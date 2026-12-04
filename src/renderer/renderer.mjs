@@ -160,7 +160,7 @@ import {
     CSS2DRenderer
 } from 'three/addons/renderers/CSS2DRenderer.js';
 import { installNumberFields } from './numberFields.mjs';
-import { currentLanguage, formatDate, formatDateTime, formatExactNumber, formatList, formatNumber as localizedNumber, formatTime, joinList, listSeparator, LocalizedError, localizedMessage, t, translateTree } from '../i18n.mjs';
+import { currentLanguage, formatDate, formatDateTime, formatExactNumber, formatList, formatNumber as localizedNumber, formatTime, joinList, listSeparator, LocalizedError, localizedKey, localizedMessage, t, translateTree } from '../i18n.mjs';
 import { isUntitledFilename, shownFilename, UNTITLED_FILENAME } from '../untitledProject.mjs';
 import { exampleNeeds } from '../exampleNeeds.mjs';
 import { APP_LINKS_AVAILABLE, downloadPageUrl, exampleAppLinkUrl, exampleLinkFromSearch, exampleLinkUrl, linkValueForExample, OPEN_LINKS_IN_KEY, resolveLinkedExample } from '../exampleLink.mjs';
@@ -9558,6 +9558,25 @@ async function exportResultsCsv() {
     }
 }
 
+// Why an export failed, in the dialog; a node program in the older format, which the export does not write, with the way out beside it:
+// its code editor, opened on the conversion to the current format, as the Run dialog offers it.
+const convertibleExportRefusals = new Set(['codeExport.noCppEquivalent', 'fmiExport.olderNodeProgramUnder']);
+function showExportError(error, fallback) {
+    $('#exportCodeError').textContent = localizedMessage(error) || fallback;
+    const carried = localizedKey(error);
+    const nodeId = Number(carried?.values?.nodeId);
+    if (!convertibleExportRefusals.has(carried?.key) || !Number.isFinite(nodeId)) return;
+    const link = document.createElement('button');
+    link.type = 'button';
+    link.className = 'linkButton runConvertLink exportConvertLink';
+    link.textContent = t('run.convert');
+    link.addEventListener('click', () => {
+        $('#exportCodeDialog').close();
+        openProgramConversion({ type: 'node', nodeId });
+    });
+    $('#exportCodeError').append(' ', link);
+}
+
 async function exportGeneratedProgram(kind, parallelism) {
     try {
         const document_ = stripEdgeGroups(executionProjectDocument(serializeProjectDocument()));
@@ -9571,7 +9590,7 @@ async function exportGeneratedProgram(kind, parallelism) {
         if (outcome && tour.active) tutorialExportedKinds.add(kind);
     } catch (error) {
         console.error('The simulation could not be exported as code.', error);
-        $('#exportCodeError').textContent = localizedMessage(error) || t('dialogs.exportCode.codeFailed');
+        showExportError(error, t('dialogs.exportCode.codeFailed'));
     }
 }
 
@@ -9604,7 +9623,7 @@ async function exportFmu(fmiVersion = '2.0') {
         if (outcome && tour.active && fmiVersion === '3.0') tutorialExportedKinds.add('fmu3');
     } catch (error) {
         console.error('The simulation could not be exported as an FMU.', error);
-        $('#exportCodeError').textContent = localizedMessage(error) || t('dialogs.exportCode.fmuFailed');
+        showExportError(error, t('dialogs.exportCode.fmuFailed'));
     }
 }
 

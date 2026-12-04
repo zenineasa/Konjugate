@@ -17,16 +17,16 @@
 
 import { integrationMethod, methodOf } from './integrationMethods.mjs';
 import {
-    buildModel, collectProviders, cppScheduleLines, cppSdkNamespace, cppStiffFmuPieces, doubleLiteral,
+    buildModel, collectProviders, cppScheduleLines, cppSdkNamespace, cppSdkNodeNamespace, cppStiffFmuPieces, doubleLiteral,
     cppAlgebraicLines, cppNodeSubstepLines, emitCppAlgebraicTask, emitCppProviderContribution, emitCppRegularContribution, stripLeadingCppInclude,
     cppProgramAdvanceLines, cppProgramInstantLines, cppProgramStartLines, emitCppNodeProgram, programEntries, programRuntimeCpp,
-    cppOncePerStepLines, refuseFmuNodes, shareProgramInstances, updateStateIndexes
+    cppOncePerStepLines, emitCppNodeProvider, refuseFmuNodes, shareProgramInstances, symbolText, updateStateIndexes
 } from './codeExport.mjs';
 import { LocalizedError, messagePart } from './i18n.mjs';
 import { programSdkCpp } from './programSdkSources.mjs';
 
-// The symbols of every term, and of a node's own program in the current format, that a parameter can reach.
-const symbolOwners = (plan) => [...plan.algebraic, ...plan.oncePerStep, ...plan.contributions, ...(plan.nodeProvider?.program ? [plan.nodeProvider] : [])];
+// The symbols of every term, and of a node's own program (in the current format or the older one), that a parameter can reach.
+const symbolOwners = (plan) => [...plan.algebraic, ...plan.oncePerStep, ...plan.contributions, ...(plan.nodeProvider ? [plan.nodeProvider] : [])];
 
 // Assigns a stable FMI valueReference to every state (as an "output") and every parameter --
 // live (mode: "live") as causality="input"/variability="continuous", constant otherwise as
@@ -213,8 +213,10 @@ function cppNodeStepBlocks(model, providerInfo) {
         const commitLines = plan.node.states.map((state, index) => (
             `        state_[${model.stateRecord.get(state.id).globalIndex}] = state[${index}];`
         )).join('\n');
-        // A node's own program in the current format adds its rates at each substep; programs that remember advance after each.
-        const nodeLines = plan.nodeProvider?.program ? [emitCppNodeProgram(plan.nodeProvider, providerInfo.get(plan.nodeProvider))] : [];
+        // A node's own program adds its rates at each substep, in the current format or the older one; programs that remember advance after each.
+        const nodeLines = !plan.nodeProvider ? []
+            : plan.nodeProvider.program ? [emitCppNodeProgram(plan.nodeProvider, providerInfo.get(plan.nodeProvider))]
+            : [emitCppNodeProvider(plan.nodeProvider, providerInfo.get(plan.nodeProvider))];
         return [
             `    // Node: ${plan.node.name}`,
             '    {',
@@ -250,6 +252,51 @@ function cppSettleBlocks(model, providerInfo) {
     }).join('\n');
 }
 
+// A fresh run's start, as the engine's (executionPlan.cpp, applyInitialNodeOutputs): each C++ node program in the older format that gives
+// outputs before its first step (NodeProvider::initialOutputs, false by default) has its value-setting outputs written into the states,
+// its inputs read from them at time 0. In the engine's order: a node reading another's value-setting output after it, else the plan's.
+function cppInitialNodeOutputLines(model, providerInfo) {
+    const pending = model.nodePlans.filter((plan) => plan.nodeProvider && !plan.nodeProvider.program);
+    const setBy = (plan, stateId) => plan.nodeProvider.outputs.some((output) => output.setsValue && model.stateRecord.get(Number(stateId))?.globalIndex === output.globalIndex);
+    const waits = (plan) => plan.nodeProvider.stateBindings.some((binding) => plan.localIndexByStateId.get(binding.stateId) === undefined
+        && pending.some((other) => other !== plan && setBy(other, binding.stateId)));
+    const ordered = [];
+    while (pending.length) {
+        const index = Math.max(0, pending.findIndex((plan) => !waits(plan)));
+        ordered.push(...pending.splice(index, 1));
+    }
+    return ordered.map((plan) => {
+        const nodeProvider = plan.nodeProvider;
+        const info = providerInfo.get(nodeProvider);
+        const keys = Array.from(nodeProvider.symbols.keys());
+        // Every state as it stands (its own and another node's alike), parameters and the time at the start.
+        const values = keys.map((key) => {
+            const binding = (nodeProvider.implementation.bindings ?? []).find((item) => item.key === key);
+            if (binding && binding.kind !== 'parameter' && binding.kind !== 'time') return `state_[${model.stateRecord.get(binding.stateId).globalIndex}]`;
+            return symbolText(nodeProvider.symbols.get(key), 'cpp');
+        }).join(', ') || '0.0';
+        const keyLiterals = keys.map((key) => `std::string_view("${key}")`).join(', ') || 'std::string_view("")';
+        const writes = nodeProvider.outputs.filter((output) => output.setsValue).map((output) => (
+            `                if (outputKey == "${output.key}") { if (!std::isfinite(outputValue)) throw std::runtime_error("A computational-node provider produced a non-finite value."); state_[${output.globalIndex}] = outputValue; }`));
+        return [
+            `        // Node: ${plan.node.name}`,
+            '        {',
+            '            const double stepTime = 0.0;',
+            '            (void)stepTime;',
+            `            const double inputValues[] = { ${values} };`,
+            `            const std::string_view inputKeys[] = { ${keyLiterals} };`,
+            '            konjugate::sdk::v1::NodeOutputCollector nodeOutputs;',
+            `            if (${info.instanceVariable}->initialOutputs({0.0, 0.0, konjugate::sdk::v1::InputView(inputValues, inputKeys)}, nodeOutputs)) {`,
+            '                for (const auto& [outputKey, outputValue] : nodeOutputs.gradients()) {',
+            ...writes,
+            '                (void)outputValue;',
+            '                }',
+            '            }',
+            '        }'
+        ].join('\n');
+    });
+}
+
 // Generates the model's C++ source and the variable list modelDescription.xml needs (same
 // valueReferences on both sides, by construction). document must already be flattened
 // (stripEdgeGroups(executionProjectDocument(...))), matching every other codeExport.mjs entry
@@ -274,10 +321,14 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
     }
     const model = buildModel(document, { wholeModel: stiff });
     if (stiff) {
-        const nodeProvider = model.nodePlans.find((plan) => plan.nodeProvider);
+        // A C++ node program in the older format is stepped on its own, which a whole-model method's FMU cannot do: said with the way out.
+        const older = model.nodePlans.find((plan) => plan.nodeProvider && !plan.nodeProvider.program && plan.nodeProvider.implementation.kind === 'cpp');
+        if (older) throw new LocalizedError('fmiExport.olderNodeProgramUnder', { node: older.node.name, nodeId: older.node.id, method: methodName(method) });
+        const nodeProvider = model.nodePlans.find((plan) => plan.nodeProvider?.program);
         if (nodeProvider) throw new LocalizedError('fmiExport.nodeProgramUnder', { node: nodeProvider.node.name, method: methodName(method) });
     }
-    const providers = collectProviders(model, 'cpp'); // an FMU is a compiled binary -- C++ only.
+    // An FMU is a compiled binary -- C++ only; a C++ node program in the older format is written under Euler, node by node.
+    const providers = collectProviders(model, 'cpp', { olderCppNodePrograms: true });
     let stateVariables;
     let parameterVariables;
     let outputCount;
@@ -322,15 +373,18 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
     const stepBlocks = stiff ? stiffPieces.body.join('\n') : cppNodeStepBlocks(model, providerInfo);
     const settleBlocks = cppSettleBlocks(model, providerInfo);
 
+    const factory = (provider) => (provider.isNodeProvider ? 'createNodeProvider' : 'createRelationshipProvider');
     const providerMembers = providers.map((provider) => {
         const info = providerInfo.get(provider);
         if (provider.program) return `    ProgramInstance ${info.instanceVariable};`;
-        return `    decltype(${info.namespaceName}::createRelationshipProvider()) ${info.instanceVariable};`;
+        return `    decltype(${info.namespaceName}::${factory(provider)}()) ${info.instanceVariable};`;
     }).join('\n');
     const providerInitializers = providers.filter((provider) => !provider.program).map((provider) => {
         const info = providerInfo.get(provider);
-        return `        ${info.instanceVariable} = ${info.namespaceName}::createRelationshipProvider();\n        ${info.instanceVariable}->initialize({});`;
+        return `        ${info.instanceVariable} = ${info.namespaceName}::${factory(provider)}();\n        ${info.instanceVariable}->initialize({});`;
     }).join('\n');
+    const olderNodePrograms = providers.some((provider) => provider.isNodeProvider && !provider.program);
+    const initialNodeOutputs = olderNodePrograms ? cppInitialNodeOutputLines(model, providerInfo) : [];
     // The programs started from the initial states, then their clocks' first tick and their Update values, before the run's Updates are
     // settled, as the engine starts a run; again, afresh, when a host sets a parameter before the first step (initialize() reads it).
     const instantAtStart = cppProgramInstantLines(model, providerInfo, '0.0', false, 'state_').filter(Boolean);
@@ -426,7 +480,9 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
         '#include <memory>',
         '#include <stdexcept>',
         providers.length ? '#include <span>' : '',
+        olderNodePrograms ? '#include <string>' : '',
         providers.length ? '#include <string_view>' : '',
+        olderNodePrograms ? '#include <utility>' : '',
         '#include <vector>'
     ].filter(Boolean).join('\n');
 
@@ -437,6 +493,7 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
         includes,
         '',
         providers.some((provider) => !provider.program) ? `${cppSdkNamespace}\n` : '',
+        ...(olderNodePrograms ? [`${cppSdkNodeNamespace}\n`] : []),
         // The program SDK (version 2) as it is, and the instance the engine keeps, for the programs in the current format.
         programs.length ? `${programSdkCpp.replace(/^#pragma once\n/m, '')}\n\n${programRuntimeCpp}` : '',
         providerBlocks.join('\n'),
@@ -450,6 +507,7 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
         providerInitializers,
         programs.length ? '        startPrograms();' : '',
         '        settle();',
+        ...(initialNodeOutputs.length ? ['        applyInitialNodeOutputs();'] : []),
         '    }',
         '',
         '    void setInput(int valueReference, double value) override {',
@@ -457,7 +515,8 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
         parameterSwitchCases,
         '            default: break;',
         '        }',
-        programs.length ? '        if (!started_) {\n            startPrograms();\n            settle();\n        }' : '        if (!started_) settle();',
+        programs.length ? `        if (!started_) {\n            startPrograms();\n            settle();${initialNodeOutputs.length ? '\n            applyInitialNodeOutputs();' : ''}\n        }`
+            : initialNodeOutputs.length ? '        if (!started_) {\n            settle();\n            applyInitialNodeOutputs();\n        }' : '        if (!started_) settle();',
         '    }',
         '',
         '    double getOutput(int valueReference) const override {',
@@ -488,6 +547,7 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
         settleBlocks,
         '    }',
         '',
+        ...(initialNodeOutputs.length ? ['    void applyInitialNodeOutputs() {', ...initialNodeOutputs, '    }', ''] : []),
         ...(stiff ? [
             ...stiffPieces.members,
             '    // Every input a host may set, for BDF to tell whether one changed between steps.',

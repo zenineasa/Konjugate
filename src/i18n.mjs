@@ -246,6 +246,20 @@ export function errorForWindow(error) {
     return sent;
 }
 
+// The key and values a LocalizedError carries, wherever it was thrown (in this window or across IPC), or null: for an action offered beside
+// its message, which needs to know which message it is and what it is about.
+export function localizedKey(error) {
+    if (error?.key && typeof error.key === 'string') return { key: error.key, values: error.values ?? {} };
+    const carried = carriedKey.exec(String(error?.message ?? error ?? ''));
+    if (!carried) return null;
+    try {
+        const { key, values } = JSON.parse(carried[1]);
+        return typeof key === 'string' ? { key, values: values ?? {} } : null;
+    } catch {
+        return null;
+    }
+}
+
 // What an error says to the person: a LocalizedError's message in their language, wherever it was thrown; any other
 // error's message as it is, without Electron's prefix.
 export function localizedMessage(error) {

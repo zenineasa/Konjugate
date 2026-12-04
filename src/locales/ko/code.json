@@ -225,7 +225,7 @@
     "codeExport.method.rodas5p": "강성(Rosenbrock, 5차)",
     "codeExport.method.rungeKutta4": "Runge–Kutta 4",
     "codeExport.method.tsit5": "적응형(Tsit5)",
-    "codeExport.noCppEquivalent": "노드 “{node}”의 계산 노드 실행 환경은 엔진에 C++ 대응이 없어 이 모델은 C++로 내보낼 수 없습니다.",
+    "codeExport.noCppEquivalent": "노드 “{node}”은(는) 이전 형식의 C++ 프로그램이며, C++ 내보내기는 아직 이를 쓰지 않습니다. C++를 내보내려면 현재 형식으로 변환하거나, 이를 Euler, 노드별로 계산하는 FMU를 내보내십시오.",
     "codeExport.noOutput": "{entity}의 프로그램에 출력 ‘{output}’이(가) 없습니다: 내보내기 차단됨.",
     "codeExport.noProgramClass": "{entity}의 소스에서 프로그램 클래스를 찾을 수 없습니다.",
     "codeExport.noProviderClass": "{entity}의 실행 환경 소스에서 RelationshipProvider 또는 NodeProvider를 구현하는 클래스를 찾을 수 없습니다.",

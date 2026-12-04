@@ -18,6 +18,7 @@
     "fmiExport.noGuid": "「{name}」の modelDescription.xml に guid がありません。Konjugate でエクスポートした FMU ではないようです。",
     "fmiExport.nodeProgramUnder": "ノード「{node}」はそれ自体がプログラムで、FMU のエクスポートでは {method} の下でまだ書き出せません。",
     "fmiExport.notZip": "「{name}」を zip アーカイブとして読み取れませんでした：{reason}",
+    "fmiExport.olderNodeProgramUnder": "ノード「{node}」は旧形式のプログラムで、FMU では {method} の下で計算できません。FMU をエクスポートするには現在の形式に変換するか、「シミュレーション設定」で「ノードごとの Euler」を選んでください。",
     "fmiExport.programUnder": "{entity}のプログラムは現在のプログラム形式で、FMU のエクスポートでは {method} の下でまだ書き出せません。FMU をエクスポートするには、「シミュレーション設定」で「ノードごとの Euler」を選んでください。",
     "fmiExport.sameFileDiffers": "指定されたファイルのうち 2 つが、内容の異なる「{path}」を含んでいます。同じエクスポートではありえません。",
     "fmiExport.sameFileDiffersFor": "指定されたファイルのうち 2 つが、{architecture} 向けにビルドされた内容の異なる「{path}」を含んでいます。同じエクスポートではありえません。",

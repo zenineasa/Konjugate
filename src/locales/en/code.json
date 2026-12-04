@@ -225,7 +225,7 @@
     "codeExport.method.rodas5p": "Stiff (Rosenbrock, fifth order)",
     "codeExport.method.rungeKutta4": "Runge–Kutta 4",
     "codeExport.method.tsit5": "Adaptive (Tsit5)",
-    "codeExport.noCppEquivalent": "The computational-node provider on node \"{node}\" has no C++ equivalent in the engine -- export to C++ is blocked for this model.",
+    "codeExport.noCppEquivalent": "Node \"{node}\" is a C++ program in the older format, which a C++ export does not write yet. Convert it to the current format to export C++, or export an FMU, which steps it under Euler, node by node.",
     "codeExport.noOutput": "The program of the {entity} has no output ‘{output}’ -- export blocked.",
     "codeExport.noProgramClass": "Could not find the program's class in the source for the {entity}.",
     "codeExport.noProviderClass": "Could not find a class implementing RelationshipProvider or NodeProvider in the provider source for the {entity}.",

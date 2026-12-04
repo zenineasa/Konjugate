@@ -225,7 +225,7 @@
     "codeExport.method.rodas5p": "刚性，Rosenbrock，五阶",
     "codeExport.method.rungeKutta4": "Runge–Kutta 4",
     "codeExport.method.tsit5": "自适应（Tsit5）",
-    "codeExport.noCppEquivalent": "节点“{node}”上的计算节点运行环境在引擎中没有 C++ 对应实现——此模型无法导出为 C++。",
+    "codeExport.noCppEquivalent": "节点“{node}”是旧格式的 C++ 程序，C++ 导出尚不写出它。要导出 C++，请将其转换为当前格式；或导出 FMU，FMU 会以“逐节点 Euler”计算它。",
     "codeExport.noOutput": "{entity}的程序没有输出“{output}”——导出被阻止。",
     "codeExport.noProgramClass": "在{entity}的源代码中找不到程序的类。",
     "codeExport.noProviderClass": "在{entity}的运行环境源代码中找不到实现 RelationshipProvider 或 NodeProvider 的类。",

@@ -225,7 +225,7 @@
     "codeExport.method.rodas5p": "Stiff (Rosenbrock, quinto ordine)",
     "codeExport.method.rungeKutta4": "Runge–Kutta 4",
     "codeExport.method.tsit5": "Adattivo (Tsit5)",
-    "codeExport.noCppEquivalent": "Il provider del nodo di calcolo sul nodo «{node}» non ha un equivalente C++ nel motore -- l’esportazione in C++ è bloccata per questo modello.",
+    "codeExport.noCppEquivalent": "Il nodo «{node}» è un programma C++ nel formato precedente, che un’esportazione in C++ non scrive ancora. Convertirlo al formato attuale per esportare in C++, oppure esportare una FMU, che lo calcola con Eulero, nodo per nodo.",
     "codeExport.noOutput": "{entity}: il programma non ha un’uscita «{output}» -- esportazione bloccata.",
     "codeExport.noProgramClass": "{entity}: impossibile trovare la classe del programma nel sorgente.",
     "codeExport.noProviderClass": "{entity}: impossibile trovare una classe che implementi RelationshipProvider o NodeProvider nel sorgente del provider.",

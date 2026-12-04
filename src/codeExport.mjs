@@ -828,14 +828,16 @@ function buildNodeProvider(plan, stateRecord, schedules, updateStateIds = new Se
     });
     const stateBindings = (implementation.bindings ?? []).filter((binding) => binding.kind !== 'parameter' && binding.kind !== 'time')
         .map((binding) => ({ key: binding.key, stateId: binding.stateId }));
-    return { entityLabel: `computational-node provider on node "${plan.node.name}"`, entity: messagePart('codeExport.entity.nodeProvider', { node: plan.node.name }), implementation, symbols, outputs, plan, stateBindings, // i18n-ignore: entityLabel names the part in the exported code's comments and in bug errors
+    return { entityLabel: `computational-node provider on node "${plan.node.name}"`, entity: messagePart('codeExport.entity.nodeProvider', { node: plan.node.name }), implementation, symbols, outputs, plan, stateBindings, isNodeProvider: true, // i18n-ignore: entityLabel names the part in the exported code's comments and in bug errors
         programOwner: { id: plan.node.id, text: `node ${plan.node.name}`, seed: implementation.seed ?? 0 } };
 }
 
 // ---- provider blocking + registry: validates every provider-bearing entity up front (no partial
 // output is ever emitted) and assigns each a stable, collision-free instance name. ----
 
-export function collectProviders(model, kind) {
+// `olderCppNodePrograms`: an FMU writes a C++ node program in the older format (version 1) under Euler, node by node, as the engine runs it
+// (emitCppNodeProvider); a standalone C++ export does not write one yet.
+export function collectProviders(model, kind, { olderCppNodePrograms = false } = {}) {
     const providers = [];
     const visit = (owner, nodeProgram = false) => {
         if (!owner.implementation) return;
@@ -866,7 +868,10 @@ export function collectProviders(model, kind) {
         for (const contribution of [...plan.algebraic, ...plan.contributions]) visit(contribution);
         if (plan.nodeProvider) {
             const current = programSourceVersion(plan.nodeProvider.implementation.kind, plan.nodeProvider.implementation.source) === 2;
-            if (kind === 'cpp' && !current) throw new LocalizedError('codeExport.noCppEquivalent', { node: plan.node.name });
+            // A Python one is refused as any program in another language is (visit, below).
+            if (kind === 'cpp' && !current && plan.nodeProvider.implementation.kind === 'cpp' && !olderCppNodePrograms) {
+                throw new LocalizedError('codeExport.noCppEquivalent', { node: plan.node.name, nodeId: plan.node.id });
+            }
             visit(plan.nodeProvider, true);
             if (current && plan.verletKicked) throw new LocalizedError('codeExport.verletProgram', { node: plan.node.name });
         }
@@ -1228,6 +1233,36 @@ function cppProgramCall(task, info, timeName, valueName, rate) {
         `            double ${valueName} = ${info.instanceVariable}.evaluate(${timeName}, programInputs);`,
         output ? `            ${valueName} = ${valueName} * ${output.scale} + ${output.offset};` : ''
     ].filter(Boolean);
+}
+
+// A node's own C++ program in the older format (version 1) at a substep, as the engine evaluates it (executionPlan.cpp,
+// evaluateContributionTasksInto): its inputs in its bindings' order, the substep's start time and size; each rate it reports added after
+// the node's terms, in the order its outputs are declared (the engine sums by that order, not the order they are reported); each value it
+// sets written before the states move, which never touches a state with a rate. A value that is not finite, or a key it does not declare,
+// stops the step as it stops the engine's run.
+export function emitCppNodeProvider(nodeProvider, info) {
+    const keys = Array.from(nodeProvider.symbols.keys());
+    const values = keys.map((key) => symbolText(nodeProvider.symbols.get(key), 'cpp')).join(', ') || '0.0';
+    const keyLiterals = keys.map((key) => `std::string_view("${key}")`).join(', ') || 'std::string_view("")';
+    const outputs = nodeProvider.outputs;
+    return [
+        '        {',
+        ...commentLines(nodeProvider.symbols, '            ', '//'),
+        `            const double inputValues[] = { ${values} };`,
+        `            const std::string_view inputKeys[] = { ${keyLiterals} };`,
+        '            konjugate::sdk::v1::NodeOutputCollector nodeOutputs;',
+        `            ${info.instanceVariable}->evaluate({stepTime, nodeTimeStep, konjugate::sdk::v1::InputView(inputValues, inputKeys)}, nodeOutputs);`,
+        ...outputs.map((_output, index) => `            double nodeOutput${index} = 0.0; bool nodeOutputReported${index} = false;`),
+        '            for (const auto& [outputKey, outputValue] : nodeOutputs.gradients()) {',
+        ...outputs.map((output, index) => `                ${index ? 'else ' : ''}if (outputKey == "${output.key}") { nodeOutput${index} = outputValue; nodeOutputReported${index} = true; }`),
+        `                ${outputs.length ? 'else ' : ''}throw std::runtime_error("A computational-node provider returned an undeclared output key '" + outputKey + "'.");`,
+        '                if (!std::isfinite(outputValue)) throw std::runtime_error("A computational-node provider produced a non-finite value.");',
+        '            }',
+        ...outputs.map((output, index) => (output.setsValue
+            ? `            if (nodeOutputReported${index}) state[${output.localIndex}] = nodeOutput${index};`
+            : `            if (nodeOutputReported${index}) derivative[${output.localIndex}] += nodeOutput${index};`)),
+        '        }'
+    ].join('\n');
 }
 
 export function emitCppProviderContribution(contribution, info) {
@@ -2166,6 +2201,42 @@ public:
 } // namespace konjugate::sdk::v1
 
 std::unique_ptr<konjugate::sdk::v1::RelationshipProvider> createRelationshipProvider();
+`;
+
+// The node half of the SDK (a node's own program in the older format, engine/include/konjugate/relationshipProvider.hpp), after
+// cppSdkNamespace, which it builds on: written only into an FMU with such a node, so every other export's source stays as it was.
+export const cppSdkNodeNamespace = `namespace konjugate::sdk::v1 {
+
+struct NodeProviderDescription { std::string providerId; std::string name; std::vector<ScalarPort> inputs; std::vector<ScalarPort> outputs; };
+
+class NodeOutputCollector {
+public:
+    void addGradient(std::string_view key, double value) {
+        for (auto& output : gradients_) {
+            if (output.first == key) { output.second += value; return; }
+        }
+        gradients_.emplace_back(std::string(key), value);
+    }
+    [[nodiscard]] const std::vector<std::pair<std::string, double>>& gradients() const noexcept { return gradients_; }
+private:
+    std::vector<std::pair<std::string, double>> gradients_;
+};
+
+class NodeProvider {
+public:
+    virtual ~NodeProvider() = default;
+    [[nodiscard]] virtual NodeProviderDescription describe() const = 0;
+    virtual void initialize(const InitializationContext&) {}
+    virtual void evaluate(const EvaluationContext&, NodeOutputCollector&) = 0;
+    virtual bool initialOutputs(const EvaluationContext&, NodeOutputCollector&) { return false; }
+    [[nodiscard]] virtual std::vector<std::byte> checkpoint() const = 0;
+    virtual void restore(std::span<const std::byte>) = 0;
+    virtual void shutdown() noexcept {}
+};
+
+} // namespace konjugate::sdk::v1
+
+std::unique_ptr<konjugate::sdk::v1::NodeProvider> createNodeProvider();
 `;
 
 // ---- Python ----

@@ -405,5 +405,15 @@
     "welcome.whatsNew.readNotes": "Read the release notes",
     "welcome.whatsNew.title": "What's new in {version}",
     "welcome.whatsNew.updatedFrom": "Updated from {previous}.",
-    "welcome.whatsNew.updatedFromShort": "updated from {previous}"
+    "welcome.whatsNew.updatedFromShort": "updated from {previous}",
+    "main.python.busy": "Another package is being installed; try again when it has finished.",
+    "main.python.notAPackageFile": "Choose a wheel (.whl) or a source archive (.tar.gz, .zip).",
+    "main.python.nothingToInstall": "Name a package to install.",
+    "main.python.notInThisInstallation": "This installation of Konjugate does not carry its own Python. Choose another Python under Settings › Providers › Python.",
+    "main.python.notAPackageName": "“{name}” is not a package name.",
+    "dialog.selectPythonPackages": "Install Python packages from files",
+    "dialog.filter.pythonPackages": "Python packages",
+    "notices.pythonPackages.title": "{count, plural, one {This project's programs use a package Konjugate's Python does not have here} other {This project's programs use # packages Konjugate's Python does not have here}}",
+    "notices.pythonPackages.which": "Listed in the project: {packages}.",
+    "notices.pythonPackages.install": "{count, plural, one {Install the package this project's programs use} other {Install the # packages this project's programs use}}"
 }

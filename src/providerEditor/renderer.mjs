@@ -26,6 +26,8 @@ const editor = createProgramEditor({
             return answer;
         },
         test: (source, kind, request) => bridge.test(source, kind, request),
+        installPackages: (packages) => bridge.installPython(packages),
+        useComputerPython: () => bridge.useComputerPython(),
         describe: (source, kind, inputs) => bridge.describe(source, kind, inputs),
         bind: (key, value, target) => bridge.request('bind', target, { key, value }),
         testObjective: (source, target) => bridge.request('objectiveTest', target, { source }),

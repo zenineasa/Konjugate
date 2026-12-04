@@ -207,6 +207,7 @@
     "engine.programWarning.onRelationship": "sulla relazione {name}",
     "engine.programWarning.onTerm": "su un termine di {name}",
     "engine.programWarning.sharedCheckpoint": "I nodi {nodes} eseguono lo stesso programma {language}, che viene eseguito come un unico oggetto per tutti, e conserva una memoria (il suo checkpoint() restituisce dati): condividono quella memoria, quindi ciò che uno ricorda, gli altri lo leggono. I programmi in questo formato continuano a farlo, così che i modelli salvati diano gli stessi numeri.",
+    "engine.python.notPrepared": "Non è stato possibile preparare il Python di Konjugate: {reason}",
     "engine.resultUnreadable": "Impossibile leggere il risultato del motore di simulazione: {reason}",
     "engine.web.incomplete": "Il file del motore continua ad arrivare incompleto ({received} byte su {expected}). Ricaricare la pagina; se persiste, l’host interrompe il download.",
     "engine.web.notDownloaded": "Impossibile scaricare il file del motore ({reason}).",

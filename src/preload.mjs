@@ -295,6 +295,23 @@ contextBridge.exposeInMainWorld('providerToolchains', {
     }
 });
 
+// Which Python runs programs, and Konjugate's own Python's packages (src/pythonToolchain.mjs). Not in the web edition, which runs Python
+// with Pyodide.
+contextBridge.exposeInMainWorld('pythonPackages', {
+    choice: () => ipcRenderer.invoke('pythonChoiceGet'),
+    choose: (use) => ipcRenderer.invoke('pythonChoiceSet', use),
+    list: () => ipcRenderer.invoke('pythonPackagesList'),
+    install: (packages, { forProject = false } = {}) => ipcRenderer.invoke('pythonPackagesInstall', { packages, forProject }),
+    installFromFiles: ({ forProject = false } = {}) => ipcRenderer.invoke('pythonPackagesInstall', { files: true, forProject }),
+    cancel: () => ipcRenderer.invoke('pythonPackagesCancel'),
+    remove: (name) => ipcRenderer.invoke('pythonPackagesRemove', name),
+    size: (name) => ipcRenderer.invoke('pythonPackagesSize', name),
+    missing: (sources) => ipcRenderer.invoke('pythonMissingModules', sources),
+    onProgress: (callback) => ipcRenderer.on('pythonPackagesProgress', (_event, progress) => callback(progress)),
+    // Packages installed for this project's programs (from here or its code editor), to list in the project.
+    onInstalled: (callback) => ipcRenderer.on('pythonPackagesInstalled', (_event, packages) => callback(packages))
+});
+
 const graphClipboardFormat = 'application/x-konjugate-graph-fragment';
 contextBridge.exposeInMainWorld('modelClipboard', {
     write: (fragment) => ipcRenderer.sendSync('clipboardWriteBuffer', {

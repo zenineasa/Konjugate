@@ -207,6 +207,7 @@
     "engine.programWarning.onRelationship": "관계 {name}",
     "engine.programWarning.onTerm": "{name}의 항",
     "engine.programWarning.sharedCheckpoint": "노드 {nodes}이(가) 같은 {language} 프로그램을 실행하며, 이 프로그램은 모든 노드에 대해 하나의 객체로 실행되고 메모리를 유지합니다(checkpoint()가 데이터를 반환). 노드들이 그 메모리를 공유하므로 한 노드가 기억한 것을 다른 노드가 읽습니다. 저장된 모델이 같은 수치를 내도록 이 형식의 프로그램은 계속 이렇게 동작합니다.",
+    "engine.python.notPrepared": "Konjugate의 Python을 준비할 수 없습니다: {reason}",
     "engine.resultUnreadable": "시뮬레이션 엔진 결과를 읽을 수 없습니다: {reason}",
     "engine.web.incomplete": "시뮬레이션 엔진 파일이 계속 불완전하게 도착합니다({expected}바이트 중 {received}바이트). 페이지를 다시 불러오십시오. 계속되면 호스트가 다운로드를 중간에 끊고 있는 것입니다.",
     "engine.web.notDownloaded": "시뮬레이션 엔진 파일을 다운로드할 수 없습니다({reason}).",

@@ -11,6 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { decodeProjectBundle, encodeProjectFile, inspectProjectFile } from './projectFile.mjs';
 import { createLintScheduler, lintHash } from './lintScheduler.mjs';
 import { pythonProgramLintScript } from './pythonProgramLint.mjs';
+import { choosePython, createKonjugatePython, downloadSize, missingModules, packageForModule, pythonVersion, shippedPython, validPackageName } from './pythonToolchain.mjs';
 import { decodeObjectiveRunResult, encodeObjectiveRunRequest, frame, objectiveErrorLine } from './objectiveTest.mjs';
 import { checkObjectiveWithEngine, describeProgramWithEngine, testProgramWithEngine, checkSubstepConvergenceWithEngine, cppProviderSdkPath, fitWithEngine, pythonProviderSdkPath, getEngineCapabilities, inferWithEngine, resolveEnginePath, resultForProject, startEngineRun, validateWithEngine } from './engineAdapter.mjs';
 import { generateFmuPackage, mergeFmuPackages } from './fmiExport.mjs';
@@ -3272,10 +3273,42 @@ async function autoDetectPythonInterpreter() {
     return null;
 }
 
-async function resolvePythonInterpreter() {
-    const overridePath = (await providerToolchainStore.get()).python.interpreterPath;
-    if (overridePath) return overridePath;
-    return (await autoDetectPythonInterpreter()) ?? 'python3';
+// Konjugate's Python (src/pythonToolchain.mjs): the one this installation carries, and its environment in the data folder, made the
+// first time a Python program runs.
+let konjugatePythonInstance = null;
+function konjugatePython() {
+    konjugatePythonInstance ??= createKonjugatePython({
+        directory: join(app.getPath('userData'), 'python'),
+        shipped: shippedPython({ resourcesPath: process.resourcesPath, packaged: app.isPackaged, dataDirectory: app.getPath('userData') })
+    });
+    return konjugatePythonInstance;
+}
+
+// Which Python runs programs: the path set in Settings › Providers, else the choice there (Konjugate's, or this computer's), else
+// Konjugate's when this installation carries it, else this computer's found on the PATH. { interpreter, source, chosen, fallback }.
+async function resolvePython() {
+    return choosePython({ python: (await providerToolchainStore.get()).python, konjugate: konjugatePython(), computer: autoDetectPythonInterpreter });
+}
+
+// `prepare`: Konjugate's Python is unpacked and its environment made now, if it is the one used, for something about to run it.
+async function resolvePythonInterpreter({ prepare = false } = {}) {
+    const choice = await resolvePython();
+    if (prepare && choice.source === 'konjugate') await konjugatePython().prepare();
+    return choice.interpreter;
+}
+
+// Changes whenever Konjugate's environment gains or loses a package, or another Python is chosen, so a check kept for a source is
+// not reused across it.
+let pythonPackagesGeneration = 0;
+
+// This computer's Python, when it has every module named (missing from Konjugate's environment): a person whose programs used it
+// before is offered it back rather than installing again. Null when it lacks one, or there is none.
+async function computerPythonWith(modules) {
+    if (!modules.length) return null;
+    const computer = await autoDetectPythonInterpreter();
+    if (!computer) return null;
+    const answer = await missingModules(computer, modules.map((module) => `import ${module}`).join('\n'));
+    return answer && !answer.missing.length ? computer : null;
 }
 
 // Runs a candidate compiler/interpreter path with a harmless version-reporting flag to confirm
@@ -3429,13 +3462,25 @@ async function validateCppSource(source, { signal, setup } = {}) {
 
 // The code editor's check of a Python program (src/pythonProgramLint.mjs): ast.parse, then its checks that know the SDK, and compile()'s
 // warnings. It never imports or executes the source, which matters because this runs automatically as the user types.
+// Then the modules it imports that this Python lacks, each a warning at its import with the package that gives it
+// (`missingModules`, desktop only), installable into Konjugate's Python from the editor.
 async function validatePythonSource(source, { signal, interpreter } = {}) {
-    interpreter ??= await resolvePythonInterpreter();
+    interpreter ??= await resolvePythonInterpreter({ prepare: true });
     const result = await runProcess(interpreter, ['-c', pythonProgramLintScript], { input: source ?? '', signal });
     if (result.code === 0) {
         try {
             const answer = JSON.parse(result.stdout.trim().split('\n').at(-1));
-            if (Array.isArray(answer?.diagnostics)) return { valid: Boolean(answer.valid), diagnostics: answer.diagnostics };
+            if (Array.isArray(answer?.diagnostics)) {
+                const imports = answer.valid ? await missingModules(interpreter, source ?? '', { signal }) : null;
+                const missing = (imports?.missing ?? []).map((module) => ({ module, package: packageForModule(module), line: imports.lines?.[module] ?? 1 }));
+                const konjugate = (await resolvePython()).source === 'konjugate';
+                const computerHas = konjugate && missing.length ? Boolean(await computerPythonWith(missing.map((entry) => entry.module))) : false;
+                const diagnostics = [...answer.diagnostics, ...missing.map((entry) => ({
+                    line: entry.line, column: 1, severity: 'warning',
+                    message: t(konjugate ? 'codeEditor.python.notInstalledKonjugate' : 'codeEditor.python.notInstalled', { module: entry.module, package: entry.package })
+                }))].sort((a, b) => a.line - b.line || a.column - b.column);
+                return { valid: Boolean(answer.valid), diagnostics, ...(missing.length ? { missingModules: missing, canInstall: konjugate, computerHas } : {}) };
+            }
         } catch { /* reported below */ }
     }
     const message = (result.stderr.trim() || result.stdout.trim()).split('\n').at(-1) || t('codeEditor.pythonCouldNotCheck');
@@ -3452,8 +3497,9 @@ ipcMain.handle('providerEditorOpenWindow', (event, payload) => {
 function createProviderEditorLint() {
     let toolchain = null;
     const toolchainFor = (kind) => {
-        if (!toolchain || toolchain.at < Date.now() - 30000) {
-            toolchain = { at: Date.now(), cpp: cppLintSetup(), python: resolvePythonInterpreter() };
+        if (!toolchain || toolchain.at < Date.now() - 30000 || toolchain.generation !== pythonPackagesGeneration) {
+            toolchain = { at: Date.now(), generation: pythonPackagesGeneration, cpp: cppLintSetup(), python: resolvePythonInterpreter({ prepare: true }) };
+            toolchain.python.catch(() => { toolchain = null; });
             toolchain.cpp.catch(() => { toolchain = null; });
         }
         return kind === 'python' ? toolchain.python : toolchain.cpp;
@@ -3462,7 +3508,7 @@ function createProviderEditorLint() {
         key: async (request) => {
             if (request.kind === 'python') {
                 request.interpreter = await toolchainFor('python');
-                return `python|${request.interpreter}|${lintHash(request.source)}`;
+                return `python|${request.interpreter}|${pythonPackagesGeneration}|${lintHash(request.source)}`;
             }
             request.setup = await toolchainFor('cpp');
             return `cpp|${request.setup.compiler}|${request.setup.flags.join(' ')}|${lintHash(request.source)}`;
@@ -3768,6 +3814,134 @@ ipcMain.handle('providerToolchainBrowse', async (event, kind) => {
     });
     if (result.canceled || !result.filePaths.length) return null;
     return result.filePaths[0];
+});
+
+// Settings › Providers › Python (docs/proposals/oneCompilerEveryPlatform.md, stage 6): which Python is used and why, the choice
+// (automatic, Konjugate's, this computer's; a path is "Another…" through providerToolchainSet), and Konjugate's environment's packages.
+ipcMain.handle('pythonChoiceGet', async (event) => {
+    requireToolchainWindow(event);
+    const { python } = await providerToolchainStore.get();
+    const konjugate = konjugatePython();
+    const used = await resolvePython();
+    const computer = await autoDetectPythonInterpreter();
+    const computerVersion = computer ? ((await testToolchainPath('python', computer)).message || null) : null;
+    return {
+        use: python.use ?? '', path: python.interpreterPath ?? '',
+        konjugate: { available: konjugate.available(), version: pythonVersion, ready: await konjugate.ready() },
+        computer: computer ? { path: computer, version: computerVersion } : null,
+        used: { source: used.source, interpreter: used.interpreter, chosen: used.chosen, fallback: used.fallback ?? null }
+    };
+});
+
+async function choosePythonUse(use) {
+    await providerToolchainStore.set('python', '');
+    await providerToolchainStore.set('pythonUse', use ?? '');
+    pythonPackagesGeneration += 1;
+    return true;
+}
+ipcMain.handle('pythonChoiceSet', async (event, use) => {
+    requireToolchainWindow(event);
+    return choosePythonUse(use);
+});
+// The code editor's "Use this computer's Python" (its program's import is there, not in Konjugate's environment).
+ipcMain.handle('providerEditorUseComputerPython', async (event) => {
+    if (!projectWindowForAuxSender(event, 'providerEditorWindow')) throw new Error('Only a code editor window can choose its Python.'); // i18n-ignore: a bug (any other sender)
+    return choosePythonUse('computer');
+});
+
+const pythonPackageFiles = /\.(whl|tar\.gz|zip)$/i;
+
+// Installs into Konjugate's environment: packages from PyPI by name, or files chosen on this computer (`files: true` asks which).
+// Answers { ok, installed: [{ name, version, requested }], message, canceled }. One install at a time.
+let pythonInstall = null;
+async function installPythonPackages(event, { packages = [], files = null } = {}) {
+    if (pythonInstall) return { ok: false, installed: [], message: t('main.python.busy') };
+    const names = [].concat(packages).filter((name) => validPackageName(String(name).split('==')[0]));
+    let chosen = [];
+    if (files) {
+        const answer = await dialog.showOpenDialog(getWindowFromEvent(event), {
+            title: t('dialog.selectPythonPackages'), properties: ['openFile', 'multiSelections'],
+            filters: [{ name: t('dialog.filter.pythonPackages'), extensions: ['whl', 'gz', 'zip'] }]
+        });
+        if (answer.canceled || !answer.filePaths.length) return { ok: false, installed: [], message: '', canceled: true };
+        chosen = answer.filePaths.filter((path) => pythonPackageFiles.test(path));
+        if (!chosen.length) return { ok: false, installed: [], message: t('main.python.notAPackageFile') };
+    }
+    if (!names.length && !chosen.length) return { ok: false, installed: [], message: t('main.python.nothingToInstall') };
+    const konjugate = konjugatePython();
+    if (!konjugate.available()) return { ok: false, installed: [], message: t('main.python.notInThisInstallation') };
+    const controller = new AbortController();
+    pythonInstall = controller;
+    try {
+        const sender = event.sender;
+        const result = await konjugate.install({
+            packages: names, files: chosen, signal: controller.signal,
+            onProgress: (progress) => { if (!sender.isDestroyed()) sender.send('pythonPackagesProgress', progress); }
+        });
+        if (result.installed.length) pythonPackagesGeneration += 1;
+        if (!result.ok && result.message === 'konjugateMissing') return { ...result, message: t('main.python.notInThisInstallation') };
+        return result;
+    } catch (error) {
+        return { ok: false, installed: [], message: error?.message ?? String(error) };
+    } finally {
+        pythonInstall = null;
+    }
+}
+// The project the packages were installed for lists them (docs/projectSchema.md `python.packages`), so it offers them where it is opened next.
+function reportInstalledForProject(projectWindow, result) {
+    const requested = result.installed.filter((entry) => entry.requested).map(({ name, version }) => ({ name, version }));
+    if (requested.length && projectWindow && !projectWindow.isDestroyed()) projectWindow.webContents.send('pythonPackagesInstalled', requested);
+}
+ipcMain.handle('pythonPackagesInstall', async (event, request) => {
+    requireToolchainWindow(event);
+    const result = await installPythonPackages(event, request);
+    if (request?.forProject) reportInstalledForProject(getWindowFromEvent(event), result);
+    return result;
+});
+// The code editor's Install (a program's import Konjugate's Python lacks), for the project whose program it is.
+ipcMain.handle('providerEditorInstallPython', async (event, packages) => {
+    const projectWindow = projectWindowForAuxSender(event, 'providerEditorWindow');
+    if (!projectWindow) throw new Error('Only a code editor window can install a package for its program.'); // i18n-ignore: a bug (any other sender)
+    const result = await installPythonPackages(event, { packages });
+    reportInstalledForProject(projectWindow, result);
+    return result;
+});
+ipcMain.handle('pythonPackagesCancel', async (event) => {
+    requireToolchainWindow(event);
+    pythonInstall?.abort();
+    return true;
+});
+ipcMain.handle('pythonPackagesList', async (event) => {
+    requireToolchainWindow(event);
+    const konjugate = konjugatePython();
+    return { available: konjugate.available(), ready: await konjugate.ready(), packages: await konjugate.installed({ all: true }) };
+});
+ipcMain.handle('pythonPackagesRemove', async (event, name) => {
+    requireToolchainWindow(event);
+    if (!validPackageName(name)) throw new Error(t('main.python.notAPackageName', { name: String(name) }));
+    const answer = await konjugatePython().remove(name);
+    pythonPackagesGeneration += 1;
+    return answer;
+});
+// What a package's download is on this computer, from PyPI (its own file, not what it needs besides): { found, version, size } or null.
+ipcMain.handle('pythonPackagesSize', async (event, name) => {
+    requireToolchainWindow(event);
+    return downloadSize(String(name ?? ''));
+});
+// Which modules the Python programs given import and the Python used lacks: { source, canInstall, missing: [{ module, package }] }.
+// Konjugate's Python is made ready only when it is already in use and a source imports something.
+ipcMain.handle('pythonMissingModules', async (event, sources) => {
+    requireToolchainWindow(event);
+    const texts = [].concat(sources ?? []).filter((text) => typeof text === 'string' && /\bimport\b/.test(text));
+    const used = await resolvePython();
+    const canInstall = used.source === 'konjugate';
+    if (!texts.length) return { source: used.source, canInstall, missing: [] };
+    let interpreter = used.interpreter;
+    if (canInstall) interpreter = await konjugatePython().prepare();
+    const answer = await missingModules(interpreter, texts);
+    const missing = (answer?.missing ?? []).map((module) => ({ module, package: packageForModule(module) }));
+    const computer = canInstall ? await computerPythonWith(missing.map((entry) => entry.module)) : null;
+    return { source: used.source, interpreter: used.interpreter, canInstall, missing, ...(computer ? { computerHas: computer } : {}) };
 });
 
 // Advanced/expert setting: how C++ relationship providers run relative to the engine process.
@@ -4257,7 +4431,7 @@ ipcMain.handle('aiCancelRequest', async (event, requestUuid) => {
 
 const engineOptions = async () => {
     const resolvedCpp = await resolveCppCompiler();
-    const resolvedPython = await resolvePythonInterpreter();
+    const python = await resolvePython();
     const { executionMode } = await providerToolchainStore.get();
     const packagesDirectory = join(app.getPath('userData'), 'packages');
     const disabledExtensionKeys = await extensionStateStore.list();
@@ -4277,7 +4451,11 @@ const engineOptions = async () => {
         fmuDirectory: packagesDirectory,
         providerToolchains: {
             cpp: { compilerPath: resolvedCpp?.compiler ?? '' },
-            python: { interpreterPath: resolvedPython ?? '', chosen: Boolean((await providerToolchainStore.get()).python.interpreterPath) },
+            // `prepare` makes Konjugate's Python ready the first time something about to run needs it (engineAdapter.mjs, preparePython).
+            python: {
+                interpreterPath: python.interpreter ?? '', chosen: python.source === 'another' || python.chosen, source: python.source,
+                ...(python.source === 'konjugate' ? { prepare: () => konjugatePython().prepare() } : {})
+            },
             executionMode
         }
     };
@@ -4502,7 +4680,7 @@ async function testObjectiveProgram({ language, source, run }) {
         const sourcePath = join(directory, fileName);
         await writeFile(sourcePath, source ?? '', 'utf8');
         if (language === 'python') {
-            command = await resolvePythonInterpreter();
+            command = await resolvePythonInterpreter({ prepare: true });
             args = ['-m', 'konjugate.objective', sourcePath];
             const sdk = pythonProviderSdkPath(paths);
             environment = { ...process.env, PYTHONPATH: process.env.PYTHONPATH ? `${sdk}${delimiter}${process.env.PYTHONPATH}` : sdk };

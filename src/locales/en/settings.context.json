@@ -56,5 +56,11 @@
     "settings.general.linksOpenHere": "The row's hint when this copy of Konjugate is the one such links open.",
     "settings.general.linksOpenElsewhere": "The row's hint when another copy (or nothing) opens such links.",
     "settings.general.useThisCopy": "The row's button: makes this copy of Konjugate the one such links open. Short.",
-    "settings.general.stopUsingThisCopy": "The row's button when this copy opens such links: it no longer does. Short."
+    "settings.general.stopUsingThisCopy": "The row's button when this copy opens such links: it no longer does. Short.",
+    "settings.providers.pythonKonjugate": "A choice in Settings › Providers › Python: the Python runtime shipped inside Konjugate. {version} is a version number such as 3.14.10.",
+    "settings.providers.pythonComputer": "A choice: the Python already installed on this computer (found on the PATH). {version} is what it says of itself, such as “Python 3.12.4”.",
+    "settings.providers.pythonAnother": "A choice: a Python the person picks by its path (their own, a conda or virtual environment).",
+    "settings.providers.installFromAFile": "A button: installs Python packages from wheel files saved on this computer, for a computer with no network. Also used in the Run dialog and the run's failure notice.",
+    "settings.providers.packageInstallingSize": "{size} is a download size such as “6.1 MB”.",
+    "settings.providers.packageNamePlaceholder": "The example in the empty package-name field: a package's name on PyPI, which stays as it is."
 }

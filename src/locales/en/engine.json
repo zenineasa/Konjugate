@@ -214,5 +214,6 @@
     "engineUnavailable.inference": "The native inference engine is unavailable.",
     "engineUnavailable.simulation": "The native simulation engine is unavailable.",
     "engineUnavailable.validation": "The native validation engine is unavailable.",
-    "engineUnavailable.webSimulation": "The C++ simulation engine is unavailable."
+    "engineUnavailable.webSimulation": "The C++ simulation engine is unavailable.",
+    "engine.python.notPrepared": "Konjugate's Python could not be prepared: {reason}"
 }

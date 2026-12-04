@@ -198,5 +198,9 @@
     "codeEditor.objectiveKind.parameter": "In the code editor's Ports for a tuning objective program: what a key is bound to, a parameter the tuning changes.",
     "codeEditor.objectiveKind.state": "In the code editor's Ports for a tuning objective program: what a key is bound to, a state of the model (its series over the run).",
     "codeEditor.portsSlow": "In the code editor, where the ports of the program being written are listed.",
-    "codeEditor.pythonCouldNotCheck": "Under a Python program in the code editor, when the Python interpreter gave no answer the check could read (it is not found, or failed to start)."
+    "codeEditor.pythonCouldNotCheck": "Under a Python program in the code editor, when the Python interpreter gave no answer the check could read (it is not found, or failed to start).",
+    "codeEditor.python.install": "A button: installs a Python package (such as numpy) from PyPI into Konjugate's own Python. {package} is the package's name, never translated. Also used in the Run dialog and the run's failure notice.",
+    "codeEditor.python.notInstalledKonjugate": "A warning underlining a program's import line. “Install {package} above” refers to the bar above the code with the Install button.",
+    "codeEditor.python.missingInstall": "{modules} is a comma-separated list of Python module names, never translated.",
+    "codeEditor.python.useComputer": "A button beside Install: the module is missing from Konjugate's own Python but this computer's Python (found on the PATH) has it; choosing it uses that Python for every program. Also in the Run dialog and the run's failure notice."
 }

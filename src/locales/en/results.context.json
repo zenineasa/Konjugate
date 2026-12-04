@@ -29,5 +29,6 @@
     "results.compare.residual": "In a plot comparing a model's run with measured data (a twin's replay, a tuning's fit): the title of the lower part, which plots measured minus simulated.",
     "results.compare.tolerance": "In a plot comparing a model's run with measured data (a twin's replay, a tuning's fit): the band either side of zero on the residual within which the model counts as in step. {name} is a signal's name.",
     "results.compare.beforeTuning": "In a plot of a parameter tuning's result: the name of the line the model gave with the parameters before tuning.",
-    "results.compare.afterTuning": "In a plot of a parameter tuning's result: the name of the line the model gives with the tuned parameters."
+    "results.compare.afterTuning": "In a plot of a parameter tuning's result: the name of the line the model gives with the tuned parameters.",
+    "results.runFailure.pythonMissingOwn": "A line in the notice saying why a run stopped. “python -m pip install {package}” is a command and stays as it is."
 }

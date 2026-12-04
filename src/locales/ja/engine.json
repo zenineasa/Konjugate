@@ -207,6 +207,7 @@
     "engine.programWarning.onRelationship": "関係 {name} ",
     "engine.programWarning.onTerm": "{name} の項",
     "engine.programWarning.sharedCheckpoint": "ノード {nodes} は同じ {language} プログラムを実行しており、そのプログラムは全体で 1 つのオブジェクトとして動き、メモリを保持しています（checkpoint() がデータを返します）。そのためメモリを共有し、1 つが覚えたものをほかも読み取ります。保存済みのモデルが同じ数値になるよう、この形式のプログラムはこの動作を続けます。",
+    "engine.python.notPrepared": "Konjugate の Python を準備できませんでした: {reason}",
     "engine.resultUnreadable": "シミュレーションエンジンの結果を読み取れませんでした：{reason}",
     "engine.web.incomplete": "エンジンファイルが不完全なまま届き続けています（{received}/{expected} バイト）。ページを再読み込みしてください。続く場合は、ホストがダウンロードを途中で切っています。",
     "engine.web.notDownloaded": "エンジンファイルをダウンロードできませんでした（{reason}）。",

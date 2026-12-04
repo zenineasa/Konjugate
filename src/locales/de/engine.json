@@ -207,6 +207,7 @@
     "engine.programWarning.onRelationship": "an der Beziehung {name}",
     "engine.programWarning.onTerm": "an einem Quellterm von {name}",
     "engine.programWarning.sharedCheckpoint": "Die Knoten {nodes} führen dasselbe {language}-Programm aus, das für alle als ein einziges Objekt läuft, und es hat ein Gedächtnis (sein checkpoint() gibt Daten zurück): Sie teilen sich dieses Gedächtnis, sodass die anderen lesen, was sich einer merkt. Programme in diesem Format tun das weiterhin, damit gespeicherte Modelle dieselben Zahlen liefern.",
+    "engine.python.notPrepared": "Konjugates Python konnte nicht vorbereitet werden: {reason}",
     "engine.resultUnreadable": "Das Ergebnis der Simulations-Engine konnte nicht gelesen werden: {reason}",
     "engine.web.incomplete": "Die Engine-Datei kommt immer wieder unvollständig an ({received} von {expected} Bytes). Laden Sie die Seite neu; wenn es so bleibt, bricht der Server den Download ab.",
     "engine.web.notDownloaded": "Die Engine-Datei konnte nicht heruntergeladen werden ({reason}).",

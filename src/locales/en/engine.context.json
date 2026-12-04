@@ -99,5 +99,6 @@
     "engine.programWarning.onNode": "A warning in the model's checks about a node's or a relationship's C++ or Python program. Where the program is, as {where} in engine.programWarning.inputUnbound.",
     "engine.programWarning.onTerm": "A warning in the model's checks about a node's or a relationship's C++ or Python program. Where the program is, as {where} in engine.programWarning.inputUnbound. A term is a source term of the node's own part.",
     "engine.programWarning.inputUnbound": "A warning in the model's checks about a node's or a relationship's C++ or Python program. {language} is C++ or Python; {where} is engine.programWarning.onNode or one like it; {port} is the input's key as written in the program.",
-    "engine.programWarning.sharedCheckpoint": "A warning in the model's checks about a node's or a relationship's C++ or Python program. {nodes} is a list of node names; {language} is C++ or Python."
+    "engine.programWarning.sharedCheckpoint": "A warning in the model's checks about a node's or a relationship's C++ or Python program. {nodes} is a list of node names; {language} is C++ or Python.",
+    "engine.python.notPrepared": "Before a run with a Python program, Konjugate unpacks its own Python and makes its environment (once). {reason} is a technical detail, in English."
 }

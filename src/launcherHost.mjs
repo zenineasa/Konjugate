@@ -216,21 +216,24 @@ export function runPythonProcess(interpreter, args, { timeoutMs = 60000 } = {}) 
     });
 }
 
-export async function checkPythonModules({ interpreter, chosen = false, modules, run = runPythonProcess }) {
+// `source` is which Python that is (src/pythonToolchain.mjs, choosePython): 'konjugate' for Konjugate's own, whose missing packages
+// install from Settings › Providers › Python or where a program needs them.
+export async function checkPythonModules({ interpreter, chosen = false, source = null, modules, run = runPythonProcess }) {
     if (!Array.isArray(modules) || !modules.length || modules.length > maximumPythonModules || !modules.every((name) => typeof name === 'string' && /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(name) && name.length <= 100)) {
         throw new Error(`Name between 1 and ${maximumPythonModules} Python modules to check, each a module's import name.`); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
     }
-    const where = chosen ? 'the Python set under Settings' : 'the Python found on the PATH (set another under Settings)';
+    const where = source === 'konjugate' ? 'Konjugate\'s Python (its packages are installed under Settings › Providers › Python)'
+        : chosen ? 'the Python set under Settings' : 'the Python found on the PATH (set another under Settings)';
     const result = interpreter ? await run(interpreter, ['-c', pythonModuleCheck, ...modules]) : { code: -1, stdout: '', stderr: 'No Python was found.' };
     let answer = null;
     try { answer = result.code === 0 ? JSON.parse(result.stdout.trim().split('\n').at(-1)) : null; } catch { answer = null; }
     if (!answer || typeof answer.modules !== 'object') {
         const reason = (result.stderr || result.stdout).trim().split('\n').at(-1) || t('launcher.python.exitCode', { code: result.code });
-        return { found: false, interpreter: interpreter || null, chosen, version: null, modules: Object.fromEntries(modules.map((name) => [name, { found: false, error: null }])), message: t('launcher.python.notRun', { where, reason }) };
+        return { found: false, interpreter: interpreter || null, chosen, source, version: null, modules: Object.fromEntries(modules.map((name) => [name, { found: false, error: null }])), message: t('launcher.python.notRun', { where, reason }) };
     }
     const missing = modules.filter((name) => !answer.modules[name]?.found);
     return {
-        found: true, interpreter, executable: answer.executable ?? null, chosen, version: answer.version ?? null,
+        found: true, interpreter, executable: answer.executable ?? null, chosen, source, version: answer.version ?? null,
         modules: Object.fromEntries(modules.map((name) => [name, answer.modules[name] ?? { found: false, error: null }])),
         message: missing.length ? t('launcher.python.missing', { modules: formatList(missing), count: missing.length, version: answer.version, path: answer.executable, where }) : t('launcher.python.found', { version: answer.version, path: answer.executable, modules: formatList(modules) })
     };
@@ -443,8 +446,10 @@ export function registerLauncherHandlers(deps) {
     // beyond which Python that is and its version.
     ipcMain.handle('launcherCheckPython', guarded(async (_context, { modules }) => {
         const options = await engineOptions();
-        const interpreter = options.providerToolchains?.python?.interpreterPath || null;
-        return checkPython({ interpreter, chosen: Boolean(options.providerToolchains?.python?.chosen), modules });
+        const python = options.providerToolchains?.python ?? {};
+        // Konjugate's Python is made ready first, as for a run (engineAdapter.mjs, preparePython).
+        await python.prepare?.();
+        return checkPython({ interpreter: python.interpreterPath || null, chosen: Boolean(python.chosen), source: python.source ?? null, modules });
     }));
 
     // Fetches a page of text from a listed host and hands it to the window, for a launcher that needs an answer to show

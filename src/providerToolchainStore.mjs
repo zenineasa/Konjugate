@@ -11,7 +11,7 @@ export const providerToolchainStoreVersion = 1;
 export const providerExecutionModes = ['', 'pipeWorker', 'sharedMemoryWorker', 'inProcess'];
 
 function defaultState() {
-    return { version: providerToolchainStoreVersion, cpp: { compilerPath: '' }, python: { interpreterPath: '' }, executionMode: '' };
+    return { version: providerToolchainStoreVersion, cpp: { compilerPath: '' }, python: { interpreterPath: '', use: '' }, executionMode: '' };
 }
 
 function validState(candidate) {
@@ -24,9 +24,14 @@ function validState(candidate) {
         typeof candidate.python?.interpreterPath === 'string';
 }
 
+// Which Python runs programs when no path is set (Settings › Providers › Python): '' automatic (Konjugate's when this installation
+// carries it, else this computer's), 'konjugate' or 'computer'. A toolchains.json from before it has none, and is automatic.
+export const pythonUses = ['', 'konjugate', 'computer'];
+
 function normalizeState(candidate) {
     return {
         ...candidate,
+        python: { ...candidate.python, use: pythonUses.includes(candidate.python.use) ? candidate.python.use : '' },
         executionMode: providerExecutionModes.includes(candidate.executionMode) ? candidate.executionMode : ''
     };
 }
@@ -75,9 +80,13 @@ export function createProviderToolchainStore({ directory, uuidFactory = randomUU
                     throw new Error(`Unsupported provider execution mode: "${trimmed}".`); // i18n-ignore: for the code calling it (misuse of an API), not for a person
                 }
                 state.executionMode = trimmed;
+            } else if (kind === 'pythonUse') {
+                const use = (value ?? '').trim();
+                if (!pythonUses.includes(use)) throw new Error(`Unsupported Python choice: "${use}".`); // i18n-ignore: for the code calling it (misuse of an API), not for a person
+                state.python = { ...state.python, use };
             } else {
                 const trimmed = (value ?? '').trim();
-                if (kind === 'python') state.python = { interpreterPath: trimmed };
+                if (kind === 'python') state.python = { ...state.python, interpreterPath: trimmed };
                 else state.cpp = { compilerPath: trimmed };
             }
             await persist();

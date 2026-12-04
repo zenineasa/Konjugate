@@ -91,12 +91,26 @@ export async function getEngineCapabilities(options) {
     });
 }
 
+// Konjugate's Python (src/pythonToolchain.mjs) is unpacked, and its environment made, the first time something about to run needs
+// Python: a model, program or objective whose text names it. Nothing happens for one that does not, or when another Python is used.
+export async function preparePython(options, ...texts) {
+    const prepare = options?.providerToolchains?.python?.prepare;
+    if (typeof prepare !== 'function') return;
+    if (!texts.some((text) => text && (typeof text === 'string' ? text : JSON.stringify(text)).includes('python'))) return;
+    try {
+        await prepare();
+    } catch (error) {
+        throw new LocalizedError('engine.python.notPrepared', { reason: error?.message ?? String(error) });
+    }
+}
+
 // Whether a tuning objective (the same { expression, variables, constraints } `fitWithEngine` takes as `config.objective`) can be used, and
 // if not, why, in the engine's own words: { available, valid, message }. The rules are the engine's alone, so the card can say what is wrong
 // as a person writes, with exactly the answer a run would give.
 export async function checkObjectiveWithEngine(objective, options) {
     const executable = await resolveEnginePath(options);
     if (!executable) return { available: false };
+    await preparePython(options, objective);
     const directory = await mkdtemp(join(tmpdir(), 'konjugateObjective-'));
     try {
         const objectivePath = join(directory, 'objective.json');
@@ -122,6 +136,7 @@ export async function checkObjectiveWithEngine(objective, options) {
 async function programCommand(command, { kind, source, ...configuration }, options) {
     const executable = await resolveEnginePath(options);
     if (!executable) return { available: false };
+    if (kind === 'python') await preparePython(options, kind);
     const directory = await mkdtemp(join(tmpdir(), `konjugate${command[0].toUpperCase()}${command.slice(1)}-`));
     try {
         const sourcePath = join(directory, kind === 'python' ? 'program.py' : 'program.cpp');
@@ -164,6 +179,7 @@ export async function validateWithEngine(content, options) {
     const reportPath = join(directory, 'validation.bin');
     try {
         const resolvedContent = await resolveInstalledFmus(await resolveInstalledPlugins(content, options), options);
+        await preparePython(options, resolvedContent);
         await writeFile(inputPath, await encodeProjectFile(resolvedContent));
         const execution = await runEngine(executable, ['validate', inputPath, '--report', reportPath], {}, options.signal);
         if (execution.code !== 0 && execution.code !== 2) {
@@ -189,6 +205,7 @@ export async function checkSubstepConvergenceWithEngine(content, runConfiguratio
     const directory = await mkdtemp(join(tmpdir(), 'konjugateConvergence-'));
     try {
         const resolvedContent = await resolveInstalledFmus(await resolveInstalledPlugins(content, options), options);
+        await preparePython(options, resolvedContent);
         const resolvedDocument = JSON.parse(resolvedContent);
         const findings = await checkSubstepConvergence({
             executable, document: resolvedDocument,
@@ -252,6 +269,7 @@ export async function fitWithEngine(content, csvContent, config, options) {
     const stopPath = join(directory, 'stop');
     try {
         const resolvedContent = await resolveInstalledFmus(await resolveInstalledPlugins(content, options), options);
+        await preparePython(options, resolvedContent, config?.objective);
         await writeFile(inputPath, await encodeProjectFile(resolvedContent));
         await writeFile(csvPath, csvContent ?? '', 'utf8');
         const objectivePath = join(directory, 'objective.json');
@@ -417,6 +435,7 @@ export async function startEngineRun(content, configuration, options, { onUpdate
     const jobId = randomUUID();
     const initialPacing = normalizePacing(configuration.pacing);
     const resolvedContent = await resolveInstalledFmus(await resolveInstalledPlugins(content, options), options);
+    await preparePython(options, resolvedContent);
     await writeFile(inputPath, await encodeProjectFile(resolvedContent));
     const resolvedDocument = JSON.parse(resolvedContent);
     // An extended run continues another's result (`continuesResultPath`, the main process's own): a copy in this job's folder,

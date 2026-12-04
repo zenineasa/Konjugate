@@ -207,6 +207,7 @@
     "engine.programWarning.onRelationship": "关系 {name} 上",
     "engine.programWarning.onTerm": "{name} 的一个项上",
     "engine.programWarning.sharedCheckpoint": "节点 {nodes} 运行同一个 {language} 程序，该程序作为一个对象为它们全体运行，并且保存内存（其 checkpoint() 返回数据）：它们共享这块内存，因此一个节点记住的内容，其他节点也会读到。此格式的程序会继续这样做，以便已保存的模型给出相同的数值。",
+    "engine.python.notPrepared": "无法准备 Konjugate 自带的 Python：{reason}",
     "engine.resultUnreadable": "无法读取仿真引擎的结果：{reason}",
     "engine.web.incomplete": "引擎文件一直下载不完整（{received}/{expected} 字节）。请重新加载页面；如果问题持续，说明主机截断了下载。",
     "engine.web.notDownloaded": "无法下载引擎文件（{reason}）。",

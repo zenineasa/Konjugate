@@ -162,5 +162,8 @@
     "welcome.updates.packageManager": "In the Updates section of the Welcome window. Keep the command and the two spaces after it as they are.",
     "guide.close": "In the web edition, the button that closes the guide shown beside the model.",
     "welcome.onRamp": "In the Welcome window's videos. Konjugate On-Ramp is the series' name; keep it.",
-    "frame.untitled": "The name of a project not yet saved: its title, and the file name offered when it is first saved (with .kjt after it). A file name, so no characters a file name cannot have (/ \\ : * ? \" < > |)."
+    "frame.untitled": "The name of a project not yet saved: its title, and the file name offered when it is first saved (with .kjt after it). A file name, so no characters a file name cannot have (/ \\ : * ? \" < > |).",
+    "notices.pythonPackages.title": "A notice when a project opens: the project file lists Python packages its programs use, and Konjugate's own Python environment on this computer lacks them.",
+    "notices.pythonPackages.which": "{packages} is a list of package names, each possibly with its version, such as “numpy 2.5.5, scipy”.",
+    "main.python.notInThisInstallation": "Konjugate's Python is the Python runtime shipped inside Konjugate's installer. Settings › Providers › Python is a path in the Settings window: keep the same words as settings.providers.pythonInterpreter's page."
 }

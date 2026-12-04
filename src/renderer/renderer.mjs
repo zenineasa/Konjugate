@@ -59,6 +59,7 @@ import {
     documentRequires, fmiNodeFromPorts, fmuAboutLines, fmuConnectionNotes, fmuInputRows, fmuKeepLimitBytes, fmuKeptInProject, fmuPortHint, fmuPortNotes, fmuPortRole, freeKey, isNewNodeName, newNodeName, nodeProgramErrors, nodeProgramInputCandidates, nodeProgramInputValue
 } from '../nodeProgram.mjs';
 import { describeRunFailure } from '../runFailure.mjs';
+import { missingModuleOf, normalizePythonPackages, packageForModule, packagesToInstall, pythonSourcesOf, validPackageName, withPythonPackages } from '../pythonPackages.mjs';
 import { findingMessage, issueMessage } from '../engineMessages.mjs';
 import { fmuInUseText, fmuRemovalQuestion, fmuSizeText, fmuUsage, modelFmuReferences } from '../fmuLibrary.mjs';
 import { fmuRunSuggestion, fmuStepCheck, fmuStepSentences, wholeNumberOf } from '../fmuSteps.mjs';
@@ -642,6 +643,9 @@ let projectTwinSetup = null;
 // Scenarios tried in a live twin's sandbox (src/scenarios.mjs), kept with the project the same way: read on open, written on save,
 // and counted as unsaved work when one is added, renamed or deleted.
 let projectScenarios = [];
+// The packages this project's Python programs use, { name, version } (docs/projectSchema.md, `python.packages`): kept beside the model
+// like the blocks above, added to when one is installed for it, offered where it is opened next (offerProjectPythonPackages).
+let projectPythonPackages = [];
 // Who made the project, its copyright notice, license and contact, and when it was first and last saved (src/ownership.mjs,
 // docs/proposals/modelOwnership.md): kept beside the model the same way, and counted as unsaved work when it is edited. A project
 // that is opened keeps what its file says; only a new one starts from the person's defaults (ownershipSettled says which it is).
@@ -10225,6 +10229,68 @@ function openRunDialog() {
     updateRunModeFields();
     $('#runLaunchError').textContent = currentValidation.valid ? '' : t('run.modelHasErrors');
     $('#runLaunchDialog').showModal();
+    showRunPythonPackages().catch(() => { $('#runPythonPackages').hidden = true; });
+}
+
+// The Run dialog: the modules this model's Python programs import that the Python used lacks, and the packages the project lists that
+// Konjugate's Python lacks here, each with Install (Konjugate's Python), before a run stops on them.
+let runPythonPackagesShown = 0;
+async function showRunPythonPackages() {
+    const line = $('#runPythonPackages');
+    const shown = ++runPythonPackagesShown;
+    line.hidden = true;
+    if (!pythonPackagesBridge) return;
+    const sources = pythonSourcesOf(serializeProjectDocument());
+    if (!sources.length && !projectPythonPackages.length) return;
+    const answer = await pythonPackagesBridge.missing(sources);
+    const listed = answer.canInstall && projectPythonPackages.length ? packagesToInstall(projectPythonPackages, (await pythonPackagesBridge.list()).packages) : [];
+    if (shown !== runPythonPackagesShown) return;
+    const packages = [...new Set([...answer.missing.map((entry) => entry.package), ...listed.map((entry) => entry.name)])];
+    if (!packages.length) return;
+    const modules = answer.missing.map((entry) => entry.module);
+    const text = document.createElement('span');
+    text.textContent = modules.length
+        ? t(answer.canInstall ? 'run.python.missing' : 'run.python.missingOwn', { modules: joinList(modules), count: modules.length, path: answer.interpreter ?? '' })
+        : t('run.python.listed', { packages: joinList(packages), count: packages.length });
+    const status = document.createElement('span');
+    const buttons = answer.canInstall ? [
+        ...packages.slice(0, 4).map((name) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'linkButton runConvertLink';
+            button.textContent = t('codeEditor.python.install', { package: name });
+            button.addEventListener('click', async () => {
+                button.disabled = true;
+                const version = listed.find((entry) => entry.name === name)?.version;
+                const result = await installPythonPackages([version ? `${name}==${version}` : name], { status, forProject: true });
+                if (result.ok) button.hidden = true;
+                else button.disabled = false;
+            });
+            return button;
+        }),
+        (() => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'linkButton runConvertLink';
+            button.textContent = t('settings.providers.installFromAFile');
+            button.addEventListener('click', () => installPythonPackages([], { status, fromFile: true, forProject: true }));
+            return button;
+        })(),
+        // This computer's Python has what is missing: a person who used it before is offered it back.
+        ...(answer.computerHas ? [(() => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'linkButton runConvertLink';
+            button.textContent = t('codeEditor.python.useComputer');
+            button.addEventListener('click', async () => {
+                await pythonPackagesBridge.choose('computer');
+                await showRunPythonPackages();
+            });
+            return button;
+        })()] : [])
+    ] : [];
+    line.replaceChildren(text, ...(buttons.length ? [document.createElement('br'), ...buttons] : []), document.createElement('br'), status);
+    line.hidden = false;
 }
 // On a phone the results sheet starts folded down to the scrubber and playback, so the model stays in view.
 {
@@ -10663,7 +10729,62 @@ async function showRunFailure(message, runFailure = null) {
     open.dataset.nodeId = failure.nodeIds.length === 1 ? String(failure.nodeIds[0]) : '';
     $('#validationPanel').hidden = true;
     $('#runFailurePanel').hidden = false;
+    offerMissingPythonModule(`${message ?? ''}\n${runFailure?.message ?? ''}`, shown).catch(() => {});
     return failure;
+}
+// A Python program that stopped on a module the Python used lacks: Install it into Konjugate's Python (or from a file), for this
+// project, then run again; with another Python, what to do there instead.
+async function offerMissingPythonModule(text, shown) {
+    const install = $('#runFailureInstallPackage');
+    const fromFile = $('#runFailureInstallFile');
+    install.hidden = true;
+    fromFile.hidden = true;
+    $('#runFailureUseComputer').hidden = true;
+    const module = missingModuleOf(text);
+    if (!module || !pythonPackagesBridge) return;
+    const choice = await pythonPackagesBridge.choice();
+    if (shown !== $('#runFailurePanel').dataset.shown) return;
+    const name = packageForModule(module);
+    const line = document.createElement('li');
+    $('#runFailureLines').append(line);
+    if (choice.used.source !== 'konjugate') {
+        line.textContent = t('results.runFailure.pythonMissingOwn', { module, package: name, path: choice.used.interpreter });
+        return;
+    }
+    line.textContent = t('results.runFailure.pythonMissing', { module });
+    const status = document.createElement('li');
+    const run = async (fromFiles) => {
+        install.disabled = true;
+        fromFile.disabled = true;
+        if (!status.isConnected) $('#runFailureLines').append(status);
+        const answer = await installPythonPackages(fromFiles ? [] : [name], { status, fromFile: fromFiles, forProject: true });
+        if (answer.ok) status.textContent = `${status.textContent} ${t('results.runFailure.runAgain')}`;
+        install.disabled = Boolean(answer.ok);
+        fromFile.disabled = Boolean(answer.ok);
+    };
+    install.textContent = t('codeEditor.python.install', { package: name });
+    install.disabled = false;
+    fromFile.disabled = false;
+    install.onclick = () => run(false);
+    fromFile.onclick = () => run(true);
+    install.hidden = false;
+    fromFile.hidden = false;
+    // This computer's Python has it: offered back, for a person whose programs used it before.
+    const useComputer = $('#runFailureUseComputer');
+    useComputer.hidden = true;
+    const there = await pythonPackagesBridge.missing([`import ${module}`]).catch(() => null);
+    if (!there?.computerHas || shown !== $('#runFailurePanel').dataset.shown) return;
+    useComputer.textContent = t('codeEditor.python.useComputer');
+    useComputer.disabled = false;
+    useComputer.onclick = async () => {
+        useComputer.disabled = true;
+        await pythonPackagesBridge.choose('computer');
+        status.textContent = `${t('codeEditor.python.usingComputer')} ${t('results.runFailure.runAgain')}`;
+        if (!status.isConnected) $('#runFailureLines').append(status);
+        install.disabled = true;
+        fromFile.disabled = true;
+    };
+    useComputer.hidden = false;
 }
 function hideRunFailure() {
     nextRunFailure();
@@ -10879,6 +11000,162 @@ async function keepToolchainField(kind) {
     }
 }
 
+// Settings › Providers › Python (docs/proposals/oneCompilerEveryPlatform.md, stage 6): which Python runs programs, said with why, and
+// Konjugate's own Python's packages. The web edition runs Python with Pyodide and has neither: its row stays as it was.
+const pythonPackagesBridge = window.pythonPackages ?? null;
+async function refreshPythonChoice() {
+    const select = $('#pythonChoice');
+    const row = select.closest('.settingsItem');
+    if (!pythonPackagesBridge) {
+        row.hidden = true;
+        $('#toolchainPythonPathItem').hidden = false;
+        return;
+    }
+    const choice = await pythonPackagesBridge.choice();
+    const option = (value) => [...select.options].find((candidate) => candidate.value === value);
+    option('konjugate').textContent = t(choice.konjugate.available ? 'settings.providers.pythonKonjugate' : 'settings.providers.pythonKonjugateMissing', { version: choice.konjugate.version });
+    // Not offered by an installation that does not carry it (a checkout), unless it was chosen where it did.
+    option('konjugate').hidden = !choice.konjugate.available && choice.use !== 'konjugate';
+    option('konjugate').disabled = !choice.konjugate.available && choice.use !== 'konjugate';
+    option('computer').textContent = choice.computer ? t('settings.providers.pythonComputer', { version: choice.computer.version ?? choice.computer.path }) : t('settings.providers.pythonComputerNone');
+    option('computer').disabled = !choice.computer && choice.use !== 'computer';
+    if (!$('#toolchainPythonPathItem').dataset.choosing) select.value = choice.path ? 'another' : choice.use;
+    $('#toolchainPythonPathItem').hidden = select.value !== 'another';
+    const { used } = choice;
+    const why = used.source === 'konjugate' ? t(choice.konjugate.ready ? 'settings.providers.pythonUsedKonjugate' : 'settings.providers.pythonUsedKonjugateFirst', { version: choice.konjugate.version })
+        : used.source === 'computer' ? t('settings.providers.pythonUsedComputer', { path: used.interpreter })
+        : used.source === 'another' ? t('settings.providers.pythonUsedAnother', { path: used.interpreter })
+        : t('settings.providers.pythonUsedNone');
+    $('#pythonChoiceUsed').textContent = used.fallback === 'konjugateMissing' ? `${t('settings.providers.pythonKonjugateNotHere')} ${why}` : why;
+    $('#pythonPackagesSection').hidden = !choice.konjugate.available;
+    if (choice.konjugate.available) await refreshPythonPackages();
+}
+
+async function refreshPythonPackages() {
+    const { ready, packages } = await pythonPackagesBridge.list();
+    const list = $('#pythonPackagesList');
+    if (!packages.length) {
+        const empty = document.createElement('div');
+        empty.className = 'settingsItem';
+        const text = document.createElement('small');
+        text.className = 'settingsItemHint';
+        text.textContent = t(ready ? 'settings.providers.pythonPackagesNone' : 'settings.providers.pythonPackagesNotMade');
+        empty.append(text);
+        list.replaceChildren(empty);
+        return;
+    }
+    list.replaceChildren(...packages.map((entry) => {
+        const item = document.createElement('div');
+        item.className = 'settingsItem';
+        const text = document.createElement('div');
+        text.className = 'settingsItemText';
+        const name = document.createElement('span');
+        name.className = 'settingsItemLabel';
+        name.textContent = entry.name;
+        const version = document.createElement('small');
+        version.className = 'settingsItemHint';
+        version.textContent = entry.version;
+        text.append(name, version);
+        const control = document.createElement('div');
+        control.className = 'settingsItemControl';
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'settingsButton';
+        remove.textContent = t('settings.providers.remove');
+        remove.setAttribute('aria-label', t('settings.providers.removePackage', { package: entry.name }));
+        remove.addEventListener('click', async () => {
+            remove.disabled = true;
+            const answer = await pythonPackagesBridge.remove(entry.name).catch((error) => ({ ok: false, message: localizedMessage(error) }));
+            $('#pythonPackagesStatus').textContent = answer.ok ? t('settings.providers.packageRemoved', { package: entry.name }) : answer.message;
+            await refreshPythonPackages();
+        });
+        control.append(remove);
+        item.append(text, control);
+        return item;
+    }));
+}
+
+// What an install is doing, from Konjugate's Python as it prepares and installs.
+pythonPackagesBridge?.onProgress((progress) => {
+    const text = progress?.phase === 'environment' ? t('settings.providers.pythonPreparingEnvironment')
+        : progress?.phase === 'install' ? null
+        : progress?.phase ? t('settings.providers.pythonPreparing') : null;
+    if (text) for (const status of document.querySelectorAll('[data-python-progress]')) status.textContent = text;
+});
+
+const formatDownloadSize = (bytes) => (bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} kB`);
+
+// Installs `packages` (names on PyPI; none with `fromFile`, which asks for files) into Konjugate's Python, saying what it does in
+// `status`; for the project, the requested ones join its list (onInstalled). Answers the install's result.
+async function installPythonPackages(packages, { status, fromFile = false, forProject = false } = {}) {
+    status.className = 'assistantConfigurationStatus';
+    status.dataset.pythonProgress = 'true';
+    let size = null;
+    if (!fromFile && packages.length === 1) {
+        status.textContent = t('settings.providers.packageLooking', { package: packages[0] });
+        size = await pythonPackagesBridge.size(packages[0]).catch(() => null);
+        if (size && size.found === false) {
+            delete status.dataset.pythonProgress;
+            status.className = 'assistantConfigurationStatus error';
+            status.textContent = t('settings.providers.packageNotOnPyPI', { package: packages[0] });
+            return { ok: false, installed: [] };
+        }
+    }
+    status.textContent = fromFile ? t('settings.providers.packageInstallingFiles')
+        : size?.size ? t('settings.providers.packageInstallingSize', { packages: joinList(packages), size: formatDownloadSize(size.size) })
+        : t('settings.providers.packageInstalling', { packages: joinList(packages) });
+    const answer = await (fromFile ? pythonPackagesBridge.installFromFiles({ forProject }) : pythonPackagesBridge.install(packages, { forProject }))
+        .catch((error) => ({ ok: false, installed: [], message: localizedMessage(error) }));
+    delete status.dataset.pythonProgress;
+    if (answer.canceled) {
+        status.textContent = '';
+        return answer;
+    }
+    const installed = joinList((answer.installed ?? []).filter((entry) => entry.requested).map((entry) => `${entry.name} ${entry.version}`));
+    status.className = `assistantConfigurationStatus ${answer.ok ? '' : 'error'}`;
+    status.textContent = answer.ok ? t('settings.providers.packageInstalled', { packages: installed || joinList(packages) })
+        : t('settings.providers.packageNotInstalled', { reason: answer.message || '' });
+    return answer;
+}
+
+// A project lists the packages its programs use (python.packages), from an install for it here or in its code editor.
+pythonPackagesBridge?.onInstalled((packages) => {
+    const next = withPythonPackages(projectPythonPackages, packages);
+    if (JSON.stringify(next) === JSON.stringify(projectPythonPackages)) return;
+    projectPythonPackages = next;
+    if (!demonstrationProject) addonDataUnsaved = true;
+    updateHistoryControls();
+});
+
+// On opening a project: the packages it lists that Konjugate's Python here lacks, offered in one click.
+async function offerProjectPythonPackages() {
+    $('#pythonPackagesNotice').hidden = true;
+    if (!pythonPackagesBridge || !projectPythonPackages.length) return;
+    const listed = projectPythonPackages;
+    const [choice, held] = await Promise.all([pythonPackagesBridge.choice(), pythonPackagesBridge.list()]).catch(() => [null, null]);
+    if (!choice || listed !== projectPythonPackages || choice.used.source !== 'konjugate') return;
+    const wanted = packagesToInstall(listed, held.packages);
+    if (!wanted.length) return;
+    $('#pythonPackagesNoticeTitle').textContent = t('notices.pythonPackages.title', { count: wanted.length });
+    $('#pythonPackagesNoticeLines').replaceChildren(...[t('notices.pythonPackages.which', { packages: joinList(wanted.map((entry) => (entry.version ? `${entry.name} ${entry.version}` : entry.name))) })].map((line) => {
+        const item = document.createElement('li');
+        item.textContent = line;
+        return item;
+    }));
+    const install = $('#pythonPackagesNoticeInstall');
+    install.textContent = t('notices.pythonPackages.install', { count: wanted.length });
+    install.disabled = false;
+    install.onclick = async () => {
+        install.disabled = true;
+        const status = document.createElement('li');
+        $('#pythonPackagesNoticeLines').append(status);
+        const answer = await installPythonPackages(wanted.map((entry) => (entry.version ? `${entry.name}==${entry.version}` : entry.name)), { status });
+        install.disabled = Boolean(answer.ok);
+    };
+    $('#pythonPackagesNotice').hidden = false;
+}
+$('#closePythonPackagesNotice').addEventListener('click', () => { $('#pythonPackagesNotice').hidden = true; });
+
 function updateProviderExecutionModeWarning() {
     $('#providerExecutionModeWarning').hidden = $('#providerExecutionMode').value !== 'inProcess';
 }
@@ -10898,7 +11175,7 @@ const settings = createSettingsSheet({
     opened: {
         general: refreshGeneralSettings,
         assistant: prepareAssistantConfigurationPage,
-        providers: () => Promise.all([refreshToolchainField('cpp'), refreshToolchainField('python'), refreshProviderExecutionMode(), refreshFmuBuildsKept(), refreshFmuLibrary()]),
+        providers: () => Promise.all([refreshToolchainField('cpp'), refreshToolchainField('python'), refreshPythonChoice(), refreshProviderExecutionMode(), refreshFmuBuildsKept(), refreshFmuLibrary()]),
         controllers: renderControllerSettings,
         pushService: () => connectionsPanel?.show(),
         newProjects: refreshNewProjectSettings
@@ -11343,7 +11620,56 @@ $('#toolchainPythonBrowse').addEventListener('click', () => browseToolchainField
 $('#toolchainCppTest').addEventListener('click', () => testToolchainField('cpp'));
 $('#toolchainPythonTest').addEventListener('click', () => testToolchainField('python'));
 $('#toolchainCppPath').addEventListener('change', () => keepToolchainField('cpp'));
-$('#toolchainPythonPath').addEventListener('change', () => keepToolchainField('python'));
+$('#toolchainPythonPath').addEventListener('change', async () => {
+    await keepToolchainField('python');
+    delete $('#toolchainPythonPathItem').dataset.choosing;
+    await refreshPythonChoice();
+});
+// Another… shows the path to give; the other choices are kept at once, any path set before cleared.
+$('#pythonChoice').addEventListener('change', async (event) => {
+    const value = event.currentTarget.value;
+    const status = $('#toolchainPythonStatus');
+    status.className = 'assistantConfigurationStatus';
+    status.textContent = '';
+    if (value === 'another') {
+        $('#toolchainPythonPathItem').dataset.choosing = 'true';
+        $('#toolchainPythonPathItem').hidden = false;
+        $('#toolchainPythonPath').focus();
+        return;
+    }
+    delete $('#toolchainPythonPathItem').dataset.choosing;
+    try {
+        await pythonPackagesBridge.choose(value);
+        $('#toolchainPythonPath').value = '';
+        status.textContent = t('settings.toolchain.kept');
+    } catch (error) {
+        status.className = 'assistantConfigurationStatus error';
+        status.textContent = `${t('settings.notKept')} · ${localizedMessage(error)}`;
+    }
+    await refreshPythonChoice();
+});
+$('#pythonPackageInstall').addEventListener('click', async () => {
+    const field = $('#pythonPackageName');
+    const name = field.value.trim();
+    const status = $('#pythonPackagesStatus');
+    if (!validPackageName(name.split('==')[0])) {
+        status.className = 'assistantConfigurationStatus error';
+        status.textContent = t('settings.providers.packageNameNeeded');
+        return;
+    }
+    $('#pythonPackageInstall').disabled = true;
+    const answer = await installPythonPackages([name], { status });
+    $('#pythonPackageInstall').disabled = false;
+    if (answer.ok) field.value = '';
+    await refreshPythonChoice();
+});
+$('#pythonPackageName').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); $('#pythonPackageInstall').click(); } });
+$('#pythonPackageInstallFile').addEventListener('click', async () => {
+    $('#pythonPackageInstallFile').disabled = true;
+    await installPythonPackages([], { status: $('#pythonPackagesStatus'), fromFile: true });
+    $('#pythonPackageInstallFile').disabled = false;
+    await refreshPythonChoice();
+});
 $('#providerExecutionMode').addEventListener('change', async () => {
     updateProviderExecutionModeWarning();
     try {
@@ -11755,6 +12081,7 @@ async function loadProjectDocument(document, {
     projectTuningSetup = normalizeTuningSetup(document?.tuningSetup);
     projectTwinSetup = normalizeTwinSetup(document?.twin);
     projectScenarios = normalizeScenarios(document?.scenarios);
+    projectPythonPackages = normalizePythonPackages(document?.python?.packages);
     projectOwnership = normalizeOwnership(document?.ownership, document?.copyright);
     ownershipSettled = true;
     savedCopyOwnership = null;
@@ -11825,6 +12152,8 @@ async function loadProjectDocument(document, {
     else renderComponentLinkBar();
     // The web edition says at once which plugins this project needs and cannot find, instead of leaving a run to fail.
     offerMissingPlugins(document).catch((error) => console.warn(`Could not check the project's plugins: ${error.message}`));
+    // And the Python packages its programs use that Konjugate's Python here lacks.
+    offerProjectPythonPackages().catch((error) => console.warn(`Could not check the project's Python packages: ${error.message}`));
 }
 
 function replaceModelContents(document) {
@@ -21001,7 +21330,7 @@ function requestSaveContentChoice() {
 // The text of a project file: the model, with its ownership details (`ownership`, or none), add-on data, tuning and twin setups and
 // scenarios. What Save writes, and what the web edition keeps in the browser between visits.
 function projectFileContent(projectDocument, ownership) {
-    return `${JSON.stringify({ ...projectDocument, ...(ownership ? { ownership } : {}), ...(Object.keys(projectAddonData).length ? { addonData: projectAddonData } : {}), ...(projectTuningSetup ? { tuningSetup: projectTuningSetup } : {}), ...(projectTwinSetup ? { twin: projectTwinSetup } : {}), ...(projectScenarios.length ? { scenarios: projectScenarios } : {}) }, null, 4)}\n`;
+    return `${JSON.stringify({ ...projectDocument, ...(ownership ? { ownership } : {}), ...(Object.keys(projectAddonData).length ? { addonData: projectAddonData } : {}), ...(projectTuningSetup ? { tuningSetup: projectTuningSetup } : {}), ...(projectTwinSetup ? { twin: projectTwinSetup } : {}), ...(projectScenarios.length ? { scenarios: projectScenarios } : {}), ...(projectPythonPackages.length ? { python: { packages: projectPythonPackages } } : {}) }, null, 4)}\n`;
 }
 
 // `rename` is a Save As under a new name that stands in for renaming the file (the title bar): the file keeps the ownership details it

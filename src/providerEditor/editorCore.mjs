@@ -24,6 +24,10 @@
 //                                    reason? } (purpose 'objective': its keys in Ports from payload.objectivePorts, and this as Test)
 //   reportStatus(status)          → optional: what lint and Check found on a source, { kind, source, problems: [{ line, message }],
 //                                    checkPassed }, for the card's status line
+//   installPackages(packages)     → optional (the desktop): installs packages into Konjugate's Python, { ok, installed, message },
+//                                    offered when validate answers missingModules ([{ module, package, line }]) with canInstall
+//   useComputerPython()           → optional (the desktop): chooses this computer's Python, offered when validate says it has the
+//                                    missing modules (computerHas)
 //
 // It touches no Electron global, so it runs the same in the window and in the web page.
 
@@ -52,7 +56,7 @@ const asksToRelint = (update) => update.transactions.some((transaction) => trans
 import { programExamples } from '../programExamples.mjs';
 import { formatCell, nudgedValue, outputsUnmoved, plotPath, tableText, testInputs, testSummary, traceTable } from './testTable.mjs';
 import { lintHash } from '../lintScheduler.mjs';
-import { localizedMessage, t, translateTree } from '../i18n.mjs';
+import { joinList, localizedMessage, t, translateTree } from '../i18n.mjs';
 import {
     confirmLeave, createEditorSession, formatLabel, leaveQuestion, portDeclarationLine, problemCountText, programEditorTitle, sameTarget
 } from './editorSession.mjs';
@@ -83,6 +87,10 @@ const markup = `
         <button id="programEditorNoticeConvert" class="linkButton" type="button" data-i18n="codeEditor.convert">Convert to version 2 ›</button>
     </div>
     <div id="programEditorApplyFailure" class="editorNotice failure" hidden role="alert"></div>
+    <div id="programEditorPackages" class="editorNotice" hidden role="status">
+        <span id="programEditorPackagesText"></span>
+        <span id="programEditorPackagesActions"></span>
+    </div>
     <div id="programEditorConvertPanel" class="editorConvertPanel" hidden>
         <p id="programEditorConvertSummary" class="convertSummary"></p>
         <ul id="programEditorConvertNotes" class="convertNotes"></ul>
@@ -616,6 +624,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
             return fromTest;
         }
         diagnostics = result.diagnostics ?? [];
+        showMissingPackages(result);
         lintResult = { source, problems: result.valid ? [] : (diagnostics.length ? diagnostics.filter((diagnostic) => diagnostic.severity !== 'info' && diagnostic.severity !== 'warning') : [{ line: null, message: t('codeEditor.hasProblem') }]).map((diagnostic) => ({ line: diagnostic.line ?? null, message: diagnostic.message })) };
         reportStatus();
         // Hints (an input never read) are underlined but are not problems.
@@ -633,6 +642,63 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         lastMarks = { doc: editorView.state.doc, marks };
         return marks;
     }
+    // A module the program imports that the Python used lacks: said, with Install for each where it goes into Konjugate's Python.
+    let installingPackages = false;
+    function showMissingPackages(result) {
+        if (installingPackages) return;
+        const missing = kind === 'python' ? (result?.missingModules ?? []) : [];
+        const bar = $('#programEditorPackages');
+        // What was just installed stays said once the check that follows finds nothing missing.
+        if (!missing.length && bar.dataset.installed === 'true') return;
+        bar.dataset.installed = 'false';
+        bar.hidden = !missing.length;
+        if (!missing.length) return;
+        const canInstall = Boolean(result.canInstall && host.installPackages);
+        const names = missing.map((entry) => entry.module);
+        $('#programEditorPackagesText').textContent = t(canInstall ? 'codeEditor.python.missingInstall' : 'codeEditor.python.missingOwn', { modules: joinList(names), count: names.length });
+        const packages = [...new Set(missing.map((entry) => entry.package))].slice(0, 4);
+        const button = (text, action) => {
+            const element = document.createElement('button');
+            element.type = 'button';
+            element.className = 'linkButton';
+            element.textContent = text;
+            element.addEventListener('click', action);
+            return element;
+        };
+        $('#programEditorPackagesActions').replaceChildren(
+            ...(canInstall ? packages.map((name) => button(t('codeEditor.python.install', { package: name }), () => installMissing([name]))) : []),
+            // A person whose own Python has them already: that one back, rather than installing again.
+            ...(canInstall && result.computerHas && host.useComputerPython ? [button(t('codeEditor.python.useComputer'), useComputerPython)] : []));
+    }
+    async function useComputerPython() {
+        $('#programEditorPackagesActions').replaceChildren();
+        try {
+            await host.useComputerPython();
+            $('#programEditorPackages').dataset.installed = 'true';
+            $('#programEditorPackagesText').textContent = t('codeEditor.python.usingComputer');
+        } catch (error) {
+            $('#programEditorPackagesText').textContent = localizedMessage(error);
+        }
+        if (view) view.dispatch({ effects: relintEffect.of(null) });
+    }
+    async function installMissing(packages) {
+        installingPackages = true;
+        $('#programEditorPackagesActions').replaceChildren();
+        $('#programEditorPackagesText').textContent = t('codeEditor.python.installing', { packages: joinList(packages) });
+        let answer;
+        try { answer = await host.installPackages(packages); } catch (error) { answer = { ok: false, message: localizedMessage(error) }; }
+        installingPackages = false;
+        if (!answer?.ok) {
+            $('#programEditorPackagesText').textContent = t('codeEditor.python.installFailed', { packages: joinList(packages), reason: answer?.message || '' });
+            return;
+        }
+        $('#programEditorPackages').dataset.installed = 'true';
+        $('#programEditorPackagesText').textContent = t('codeEditor.python.installed', {
+            packages: joinList((answer.installed ?? []).filter((entry) => entry.requested).map((entry) => `${entry.name} ${entry.version}`)) || joinList(packages)
+        });
+        if (view) view.dispatch({ effects: relintEffect.of(null) });
+    }
+
     // The problem count moves the cursor to the first problem.
     $('#programEditorProblems').addEventListener('click', () => {
         const first = diagnostics.find((diagnostic) => diagnostic.line >= 1 && diagnostic.severity !== 'info') ?? diagnostics.find((diagnostic) => diagnostic.line >= 1);

@@ -636,9 +636,27 @@
                         <section class="settingsSection">
                             <h3 class="settingsSectionTitle" data-i18n="settings.providers.pythonInterpreter">Python interpreter</h3>
                             <div class="settingsCard">
-                                <div class="settingsItem settingsItemWide"><div class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.providers.interpreter">Interpreter</span><small id="toolchainPythonDetected" class="settingsItemHint toolchainDetected"></small></div><div class="settingsItemControl toolchainPathRow"><input id="toolchainPythonPath" autocomplete="off" spellcheck="false" placeholder="Automatic" aria-label="Python interpreter" data-i18n-attr="placeholder:settings.providers.toolchainPythonPath;aria-label:settings.providers.toolchainPythonPathLabel"><button id="toolchainPythonBrowse" class="settingsButton" type="button" data-i18n="common.browseEllipsis">Browse…</button><button id="toolchainPythonTest" class="settingsButton" type="button" data-i18n="settings.providers.toolchainPythonTest">Test</button></div></div>
+                                <label class="settingsItem"><span class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.providers.pythonUsed">Python used</span><small id="pythonChoiceUsed" class="settingsItemHint"></small></span>
+                                    <select id="pythonChoice" aria-label="Python used" data-i18n-attr="aria-label:settings.providers.pythonUsed">
+                                        <option value="" data-i18n="settings.providers.pythonAutomatic">Automatic</option>
+                                        <option value="konjugate"></option>
+                                        <option value="computer"></option>
+                                        <option value="another" data-i18n="settings.providers.pythonAnother">Another…</option>
+                                    </select>
+                                </label>
+                                <div id="toolchainPythonPathItem" class="settingsItem settingsItemWide" hidden><div class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.providers.interpreter">Interpreter</span><small id="toolchainPythonDetected" class="settingsItemHint toolchainDetected"></small></div><div class="settingsItemControl toolchainPathRow"><input id="toolchainPythonPath" autocomplete="off" spellcheck="false" placeholder="Automatic" aria-label="Python interpreter" data-i18n-attr="placeholder:settings.providers.toolchainPythonPath;aria-label:settings.providers.toolchainPythonPathLabel"><button id="toolchainPythonBrowse" class="settingsButton" type="button" data-i18n="common.browseEllipsis">Browse…</button><button id="toolchainPythonTest" class="settingsButton" type="button" data-i18n="settings.providers.toolchainPythonTest">Test</button></div></div>
                             </div>
                             <p id="toolchainPythonStatus" class="settingsNote assistantConfigurationStatus"></p>
+                        </section>
+                        <!-- Konjugate's own Python environment's packages (docs/proposals/oneCompilerEveryPlatform.md, stage 6): shown when this installation carries Konjugate's Python. -->
+                        <section class="settingsSection" id="pythonPackagesSection" hidden>
+                            <h3 class="settingsSectionTitle" data-i18n="settings.providers.pythonPackages">Python packages</h3>
+                            <div class="settingsCard" id="pythonPackagesList"></div>
+                            <div class="settingsCard">
+                                <div class="settingsItem settingsItemWide"><div class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.providers.installAPackage">Install a package</span><small class="settingsItemHint" data-i18n="settings.providers.installAPackageHint">By its name on PyPI, such as numpy</small></div><div class="settingsItemControl toolchainPathRow"><input id="pythonPackageName" autocomplete="off" spellcheck="false" placeholder="numpy" aria-label="Package name" data-i18n-attr="placeholder:settings.providers.packageNamePlaceholder;aria-label:settings.providers.packageName"><button id="pythonPackageInstall" class="settingsButton" type="button" data-i18n="settings.providers.install">Install</button><button id="pythonPackageInstallFile" class="settingsButton" type="button" data-i18n="settings.providers.installFromAFile">Install from a file…</button></div></div>
+                            </div>
+                            <p id="pythonPackagesStatus" class="settingsNote assistantConfigurationStatus" role="status"></p>
+                            <p class="settingsNote" data-i18n="settings.providers.pythonPackagesNote">Packages go into Konjugate's own Python environment, never into another Python on this computer. A program that imports a module this environment lacks says so where it is written and when it runs, with Install. Install from a file takes wheels saved on this computer, for one that is offline.</p>
                         </section>
                         <section class="settingsSection">
                             <h3 class="settingsSectionTitle" data-i18n="settings.providers.fmusBuiltFromTheir">FMUs built from their sources</h3>
@@ -855,6 +873,7 @@
                 <p id="runFmuSteps" class="runConfigurationScope runFmuNote runFmuWarning" hidden><span id="runFmuStepsText"></span> <button id="runFmuStepsFix" type="button" hidden></button></p>
                 <label><span data-i18n="run.outputIntervalS">Output interval (s)</span><input id="runOutputInterval" type="number" min="0" step="any" required></label>
                 <p id="runMethodParticipation" class="runConfigurationScope" hidden></p>
+                <p id="runPythonPackages" class="runConfigurationScope" hidden></p>
                 <p id="runConfigurationScope" class="runConfigurationScope"></p>
             </section>
             <label class="runModeSwitch"><span><b id="runModeName" data-i18n="run.offlineSimulation">Offline simulation</b><small id="runModeDescription" data-i18n="run.runModeDescription">Run at maximum speed without wall-clock synchronization.</small></span><input id="runOnlineMode" type="checkbox" role="switch" aria-label="Use online simulation mode" data-i18n-attr="aria-label:run.runOnlineMode"></label>
@@ -1145,11 +1164,17 @@
             <header><div><span class="contextKicker" data-i18n="results.compareOriginal.compareWithOriginal">Compare with original</span><strong id="compareOriginalTitle"></strong></div><button id="closeCompareOriginal" type="button" aria-label="Close" data-i18n-attr="aria-label:common.close">×</button></header>
             <ul id="compareOriginalLines" class="runFailureLines"></ul>
         </aside>
+        <!-- The packages a project's programs use (python.packages) that Konjugate's Python lacks here, offered when the project opens. -->
+        <aside id="pythonPackagesNotice" class="validationPanel runFailurePanel" role="status" aria-label="Python packages" hidden data-i18n-attr="aria-label:settings.providers.pythonPackages">
+            <header><div><span class="contextKicker" data-i18n="settings.providers.pythonPackages">Python packages</span><strong id="pythonPackagesNoticeTitle"></strong></div><button id="closePythonPackagesNotice" type="button" aria-label="Close" data-i18n-attr="aria-label:common.close">×</button></header>
+            <ul id="pythonPackagesNoticeLines" class="runFailureLines"></ul>
+            <div class="runFailureActions"><button id="pythonPackagesNoticeInstall" type="button"></button></div>
+        </aside>
         <!-- Why the last run stopped, in words (src/runFailure.mjs): shown when a run fails, until it is closed or the next run starts. -->
         <aside id="runFailurePanel" class="validationPanel runFailurePanel" role="alert" aria-label="Why the run stopped" hidden data-i18n-attr="aria-label:results.runFailure.runFailurePanel">
             <header><div><span class="contextKicker" data-i18n="results.runFailure.runStopped">Run stopped</span><strong id="runFailureTitle"></strong></div><button id="closeRunFailurePanel" type="button" aria-label="Close" data-i18n-attr="aria-label:common.close">×</button></header>
             <ul id="runFailureLines" class="runFailureLines"></ul>
-            <div class="runFailureActions"><button id="runFailureOpenNode" type="button" hidden data-i18n="results.runFailure.runFailureOpenNode">Open the node</button><button id="runFailureOpenResult" type="button" hidden></button></div>
+            <div class="runFailureActions"><button id="runFailureInstallPackage" type="button" hidden></button><button id="runFailureInstallFile" type="button" hidden data-i18n="settings.providers.installFromAFile">Install from a file…</button><button id="runFailureUseComputer" type="button" hidden></button><button id="runFailureOpenNode" type="button" hidden data-i18n="results.runFailure.runFailureOpenNode">Open the node</button><button id="runFailureOpenResult" type="button" hidden></button></div>
             <details class="runFailureMessage"><summary data-i18n="results.runFailure.theEngineSMessage">The engine's message</summary><code id="runFailureMessage"></code></details>
         </aside>
 

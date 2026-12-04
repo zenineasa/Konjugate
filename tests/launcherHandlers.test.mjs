@@ -256,7 +256,7 @@ test('the Python check is asked of the providers\' Python, saying whether it was
     const asked = [];
     const { ask } = await openedLauncher(t, { deps: { checkPython: async (request) => { asked.push(request); return { found: true, message: 'fine' }; } } });
     assert.deepEqual(await ask('launcherCheckPython', { modules: ['numpy'] }), { ok: true, found: true, message: 'fine' });
-    assert.deepEqual(asked, [{ interpreter: '/usr/bin/python3', chosen: true, modules: ['numpy'] }]);
+    assert.deepEqual(asked, [{ interpreter: '/usr/bin/python3', chosen: true, source: null, modules: ['numpy'] }]);
 });
 
 test('inference takes a CSV and answers the edges and self terms, or says the engine is missing', async (t) => {

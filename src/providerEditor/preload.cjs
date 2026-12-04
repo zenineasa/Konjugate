@@ -18,6 +18,10 @@ contextBridge.exposeInMainWorld('windowControls', Object.freeze({
 contextBridge.exposeInMainWorld('providerEditorWindow', Object.freeze({
     onContent: (callback) => ipcRenderer.on('providerEditorContent', (_event, payload) => callback(payload)),
     validate: (source, kind) => ipcRenderer.invoke('providerEditorValidate', { source, kind }),
+    // A module a Python program imports that Konjugate's Python lacks, installed into it for this program's project.
+    installPython: (packages) => ipcRenderer.invoke('providerEditorInstallPython', packages),
+    // Or this computer's Python, which has it: chosen in Settings › Providers › Python for every program.
+    useComputerPython: () => ipcRenderer.invoke('providerEditorUseComputerPython'),
     apply: (source, target) => ipcRenderer.invoke('providerEditorApply', { source, target }),
     test: (source, kind, request) => ipcRenderer.invoke('providerEditorTest', { source, kind, request }),
     describe: (source, kind, inputs) => ipcRenderer.invoke('providerEditorDescribe', { source, kind, inputs }),

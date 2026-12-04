@@ -465,14 +465,20 @@ jobs:
                   path: konjugate_*.snap
                   retention-days: 7
                   if-no-files-found: ignore
-            # AppArmor's state and snapd's version printed first, proving the confinement checked below is enforced. The manual plugs
-            # connected as a person would; browser-sandbox (allow-sandbox) may be refused for a snap the Store has not granted it,
-            # which is said, and the window is then checked without it only.
+            # AppArmor's state and snapd's version printed first, proving the confinement checked below is enforced. The gnome
+            # extension's content snaps (the GTK runtime, Mesa, the themes) installed first and connected explicitly, as the Store does
+            # for a published snap through their default providers. The manual plugs connected as a person would; browser-sandbox
+            # (allow-sandbox) may be refused for a snap the Store has not granted it, which is said, and the window is then checked
+            # without it only.
             - name: Install it and connect its plugs
               run: |
                   snap version
                   sudo aa-status | head -n 5
+                  sudo snap install gnome-46-2404 mesa-2404 gtk-common-themes
                   sudo snap install --dangerous ./konjugate_*.snap
+                  sudo snap connect konjugate:gnome-46-2404 gnome-46-2404:gnome-46-2404
+                  sudo snap connect konjugate:gpu-2404 mesa-2404:gpu-2404
+                  for plug in gtk-3-themes icon-themes sound-themes; do sudo snap connect "konjugate:$plug" "gtk-common-themes:$plug"; done
                   for plug in joystick alsa removable-media password-manager-service; do sudo snap connect "konjugate:$plug"; done
                   sudo snap connect konjugate:browser-sandbox || echo "::notice::browser-support with allow-sandbox could not be connected; the sandbox fallback is checked only."
                   snap connections konjugate
@@ -499,12 +505,17 @@ jobs:
               run: sudo journalctl -k --no-pager | grep -E 'apparmor="DENIED".*snap\.konjugate' | tail -n 50 || echo "None."
 
     # The Every platform FMUs' release check (docs/proposals/oneCompilerEveryPlatform.md, "The release check", recommendation 16). It only
-    # reports: the release job waits on none of these three jobs. crossBuiltFmus builds, once, on a Mac with the pinned Zig, every case of
+    # reports: the release job waits on none of these three jobs. crossBuiltFmus builds, once, on Linux with the pinned Zig, every case of
     # scripts/crossBuildFmus.mjs as an Every platform FMU with its sources; each runner of crossBuiltFmuChecks runs them against its own
     # engine, its own export and a build from those sources (tests/engine/crossBuiltFmus.mjs); crossBuiltFmuSummary gathers the five reports
     # into the job summary and the src/everyPlatformChecks.mjs a maintainer commits after the release, which the export dialog reads.
+    # On Linux, not a Mac: the release's build and releaseChecks jobs already take four macOS runners at once, and in the dry run
+    # (47381239058) this job waited fifteen minutes for a fifth and was cancelled, never acquired. Zig's output does not depend on the
+    # computer it runs on: the same FMUs built on Linux arm64 (the CI package's engine and packed Zig) and on macOS arm64 had identical
+    # code sections for all six targets, differing only in embedded build paths and timestamps. ubuntu-22.04, where releaseChecks builds
+    # the engine.
     crossBuiltFmus:
-        runs-on: macos-latest
+        runs-on: ubuntu-22.04
         timeout-minutes: 90
         steps:
             - uses: actions/checkout@v4
@@ -521,9 +532,8 @@ jobs:
                   script: |
                       core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
                       core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
-            - name: Install the engine's prerequisites
+            - name: Install the pinned CMake
               run: |
-                  brew install metis libomp
                   python -m pip install cmake==4.3.4
                   cmake --version | head -n1 | grep -q "version 4.3.4"
             - run: npm ci
@@ -615,9 +625,13 @@ jobs:
               with:
                   pattern: cross-built-checks-*
                   path: out/crossBuiltChecks
+            # Reports only: with no report (the FMUs not built, or no runner's check started) it says so in the summary, writes
+            # nothing and succeeds; the module is uploaded only when this run wrote one.
             - name: Gather what matched
+              id: gather
               run: node scripts/everyPlatformChecks.mjs out/crossBuiltChecks --release "${GITHUB_REF_NAME}" --write
             - uses: actions/upload-artifact@v4
+              if: steps.gather.outputs.written == 'true'
               with:
                   name: every-platform-checks
                   path: src/everyPlatformChecks.mjs

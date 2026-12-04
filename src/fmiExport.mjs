@@ -18,6 +18,7 @@ import { LocalizedError } from './i18n.mjs';
 import { fmiAttributes } from './ownership.mjs';
 import { cppProviderSdkPath, resolveEnginePath, runEngine } from './engineAdapter.mjs';
 import { isZig } from './konjugateCompiler.mjs';
+import { everyPlatformTargets } from './everyPlatformTargets.mjs';
 
 function escapeXml(text) {
     return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -75,17 +76,9 @@ export function libraryExtension(platform = process.platform) {
     return '.so';
 }
 
-// What an Every platform export builds for (docs/proposals/oneCompilerEveryPlatform.md, Part C2, recommendation 15): each platform with
-// the target Konjugate's own compiler, Zig, is given, its oldest supported system included (glibc 2.28, macOS 11). The two macOS builds
-// become one universal binary in the merge.
-export const everyPlatformTargets = Object.freeze([
-    { platform: 'win32', arch: 'x64', zig: 'x86_64-windows-gnu' },
-    { platform: 'win32', arch: 'arm64', zig: 'aarch64-windows-gnu' },
-    { platform: 'linux', arch: 'x64', zig: 'x86_64-linux-gnu.2.28' },
-    { platform: 'linux', arch: 'arm64', zig: 'aarch64-linux-gnu.2.28' },
-    { platform: 'darwin', arch: 'x64', zig: 'x86_64-macos.11.0' },
-    { platform: 'darwin', arch: 'arm64', zig: 'aarch64-macos.11.0' }
-]);
+// What an Every platform export builds for: src/everyPlatformTargets.mjs (a module of its own, which the release check's summary reads
+// without the export's imports).
+export { everyPlatformTargets };
 
 // The targets an Every platform export builds, and those it leaves out and why: without the macOS headers (shipDarwinHeaders, the packed
 // Zig's descriptor), Zig cannot build for macOS, so the macOS binary is left out, unless this computer is a Mac whose own compiler builds

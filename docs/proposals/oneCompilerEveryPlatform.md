@@ -241,7 +241,7 @@ sources/
 
 A new job in `release.yml`, `crossBuiltFmus`:
 
-1. On `macos-latest`, with the pinned Zig: export the [FMI compatibility](../../examples/fmi/README.md) examples, the fidelity fixture under Euler, Runge–Kutta 4, Rodas4 and BDF, and the program model of [Measured](#measured), each as FMI 2.0 and 3.0 with **Every platform** and **Include its C++ sources**; upload them.
+1. On `ubuntu-22.04` (first `macos-latest`, but a release's other jobs take four macOS runners and the dry run left this one waiting until it was cancelled; Zig's output does not depend on the computer it runs on), with the pinned Zig: export the [FMI compatibility](../../examples/fmi/README.md) examples, the fidelity fixture under Euler, Runge–Kutta 4, Rodas4 and BDF, and the program model of [Measured](#measured), each as FMI 2.0 and 3.0 with **Every platform** and **Include its C++ sources**; upload them.
 2. In `releaseChecks`, on each of the five runners (`macos-latest`, `macos-15-intel`, `ubuntu-22.04`, `ubuntu-22.04-arm`, `windows-latest`), after `make engine`: download them, import each with Konjugate (Add › FMU… as `tests/engine/fmuSourceImport.mjs` does) and with FMPy, run, and compare every output at every communication point with the engine's own run on that runner, and with that runner's native export: bit for bit where the native export already is, to the Stiff checks' tolerance otherwise, every difference printed with its size. Strip the binaries and rebuild from sources there, and compare again.
 3. Write the table of what matched, per platform and method, as an artifact, which the release copies into the app for the export dialog's "what is checked".
 

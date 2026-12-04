@@ -55,16 +55,18 @@ apps:
   konjugate:
     command: usr/bin/konjugate
     desktop: usr/share/applications/com.konjugate.Konjugate.desktop
-    # The window and its drawing; the home folder; the network (MQTT, Modbus, OPC UA, the assistant's providers, PyPI, update checks) and
-    # listening on it (the push service, the assistant's sign-in loopback, the live twin); the keyring (assistant keys, safeStorage);
-    # gamepads, MIDI controllers (the ALSA sequencer) and removable drives, which are connected by hand until the Store connects them.
+    # Electron links GTK 3, Pango, Cairo, ATK, NSS, CUPS, ALSA, the X11 and Wayland client libraries and Mesa's GBM, which a strict snap
+    # cannot take from the host (the first strictSnap run failed loading libnspr4.so; snapcraft's library linter listed 49 such
+    # libraries). The gnome extension brings them from two shared content snaps, installed once for every snap that uses them:
+    # gnome-46-2404 (GTK and the rest, NSS included) and mesa-2404 through gpu-2404 (Mesa, X11, xcb, Wayland), each of the 49 checked
+    # to be there. Its launchers (desktop-launch, gpu-2404-wrapper) put their libraries on LD_LIBRARY_PATH and set up what GTK needs
+    # at run time (its schemas, pixbuf loaders, themes, fonts); it also adds the desktop, desktop-legacy, gsettings, opengl, wayland
+    # and x11 plugs.
+    extensions: [gnome]
+    # The home folder; the network (MQTT, Modbus, OPC UA, the assistant's providers, PyPI, update checks) and listening on it (the push
+    # service, the assistant's sign-in loopback, the live twin); the keyring (assistant keys, safeStorage); gamepads, MIDI controllers
+    # (the ALSA sequencer) and removable drives, which are connected by hand until the Store connects them.
     plugs:
-      - desktop
-      - desktop-legacy
-      - wayland
-      - x11
-      - opengl
-      - gsettings
       - home
       - network
       - network-bind

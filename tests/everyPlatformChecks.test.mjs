@@ -3,12 +3,13 @@
 // The release's crossBuiltFmus reports gathered into what the export dialog says (scripts/everyPlatformChecks.mjs).
 
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { gatherReports, markdownTable, moduleSource } from '../scripts/everyPlatformChecks.mjs';
+import { gatherReports, markdownTable, moduleSource, summarize } from '../scripts/everyPlatformChecks.mjs';
 
 const reports = [
     { platform: 'darwin-arm64', verdict: 'matched', largestRelative: 0, cases: [{ name: 'A', fmiVersion: '2.0', matched: true }] },
@@ -43,4 +44,39 @@ test('the module the export dialog reads, written from the table', async () => {
 test('until a release has checked them, the app has no table', async () => {
     const { everyPlatformChecks } = await import('../src/everyPlatformChecks.mjs');
     assert.ok(everyPlatformChecks === null || typeof everyPlatformChecks.platforms === 'object');
+});
+
+test('no report at all (the FMUs not built, no check started): said, nothing written, no failure', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'konjugateEveryPlatformChecks-'));
+    try {
+        const modulePath = join(directory, 'everyPlatformChecks.mjs');
+        for (const folder of [join(directory, 'missing'), directory]) {
+            const { markdown, written } = await summarize({ folder, release: 'v9.9.9', write: true, modulePath });
+            assert.equal(written, false);
+            assert.match(markdown, /Not run: no runner reported/);
+            assert.ok(!existsSync(modulePath), 'Nothing is written without a report.');
+        }
+    } finally {
+        await rm(directory, { recursive: true, force: true });
+    }
+});
+
+test('the reports as the artifacts download, one folder per runner, an unreadable one counted as not run', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'konjugateEveryPlatformChecks-'));
+    try {
+        for (const [index, report] of reports.entries()) {
+            await mkdir(join(directory, `cross-built-checks-${index}`));
+            await writeFile(join(directory, `cross-built-checks-${index}`, 'report.json'), JSON.stringify(report));
+        }
+        await mkdir(join(directory, 'cross-built-checks-broken'));
+        await writeFile(join(directory, 'cross-built-checks-broken', 'report.json'), '{ not json');
+        const modulePath = join(directory, 'everyPlatformChecks.mjs');
+        const { table, written } = await summarize({ folder: directory, release: 'v9.9.9', write: true, modulePath });
+        assert.equal(written, true);
+        assert.deepEqual(table.platforms, { 'darwin-arm64': 'matched', 'linux-x64': 'differs' });
+        const { everyPlatformChecks } = await import(pathToFileURL(modulePath).href);
+        assert.equal(everyPlatformChecks.release, 'v9.9.9');
+    } finally {
+        await rm(directory, { recursive: true, force: true });
+    }
 });

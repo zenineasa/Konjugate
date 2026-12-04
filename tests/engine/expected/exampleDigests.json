@@ -39,6 +39,12 @@
             "examples": [
                 "papers/braessPowerGrid.kjt"
             ]
+        },
+        {
+            "recordedWith": "the engine built from ddf121ea (its engine last changed in bdc65a9a), not a release: the v1.4.15 engine has no Rates and Updates (added in 70d40e1e)",
+            "examples": [
+                "papers/quarterCarCoSimulation.kjt"
+            ]
         }
     ],
     "configuration": {
@@ -61,6 +67,7 @@
         "papers/lorenz96Ring.kjt": "a986b0e43be89e23cace19c1d9c85033d87865cd700b2c5f4bc1ea266ebfa9ae",
         "papers/phantomTrafficJam.kjt": "38a281b7888902465bee9b97147eda77e1093fbafcd3be7faa1ce9138ecef6aa",
         "papers/quadrupleTank.kjt": "81106e4c7aeaf35a587c87b593015650c392e24d1cf951aca3664acabbf27038",
+        "papers/quarterCarCoSimulation.kjt": "7e819f73948640975e4584e99ed828a17203110368c158e50c32c6339843f839",
         "pidController/HeatedRoom.kjt": "4f14393dad9c1033390275dd61570b0253ecb69b8f778daef0aea393b4e9c9b2",
         "pidController/HeatedRoomPid.kjt": "4684e8a4ac85791930c1f0a5bf8325af65970a12f08d951ed99212ed716aa7a2",
         "positionControlledJoint.kjt": "d7ef96230ecc0dda4f4738aa8a08c69d6d77d5de9027cf1bcc46d9b87f06e652",

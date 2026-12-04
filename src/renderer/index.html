@@ -103,6 +103,9 @@
             <!-- What a host gets from the FMU (docs/proposals/fmuImportWorkflow.md, stage 7). -->
             <ul id="exportFmuSummary" class="exportFmuSummary" hidden></ul>
             <!-- The FMU's C++ sources beside its binary, off unless asked for (docs/proposals/oneCompilerEveryPlatform.md, recommendation 14). -->
+            <!-- This computer's binary, or one for every platform built by Konjugate's compiler (docs/proposals/oneCompilerEveryPlatform.md, Part C2). -->
+            <label id="exportFmuPlatformsField" hidden><span data-i18n="dialogs.exportCode.platforms">Platforms</span><select id="exportFmuPlatforms"><option value="here" data-i18n="dialogs.exportCode.platformsHere">This computer</option><option value="every" data-i18n="dialogs.exportCode.platformsEvery">Every platform</option></select></label>
+            <p id="exportFmuPlatformsNote" class="builderHint" hidden></p>
             <label id="exportFmuSourcesField" class="saveContentOption" hidden><input id="exportFmuSources" type="checkbox"><span><b data-i18n="dialogs.exportCode.includeSources">Include its C++ sources</b><small data-i18n="dialogs.exportCode.includeSourcesHint">Lets anyone rebuild this FMU for another computer. Your model's equations can be read in them.</small></span></label>
             <label id="exportCodeLanguageField"><span data-i18n="dialogs.exportCode.language">Language</span><select id="exportCodeLanguage"><option value="cpp">C++</option><option id="exportCodeLanguagePython" value="python" data-i18n="dialogs.exportCode.exportCodeLanguagePython">Python</option></select></label>
             <label><span data-i18n="dialogs.exportCode.execution">Execution</span><select id="exportCodeParallelism"><option value="serial" data-i18n="dialogs.exportCode.serial">Serial</option><option id="exportCodeParallelismOpenmp" value="openmp" data-i18n="dialogs.exportCode.exportCodeParallelismOpenmp">OpenMP</option><option id="exportCodeParallelismStdThread" value="stdThread" data-i18n="dialogs.exportCode.exportCodeParallelismStdThread">std::thread</option><option id="exportCodeParallelismMpi" value="mpi" data-i18n="dialogs.exportCode.exportCodeParallelismMpi">MPI</option></select></label>
@@ -1164,6 +1167,12 @@
         <aside id="toolchainNotice" class="validationPanel runFailurePanel" role="status" aria-label="Preparing a toolchain" hidden data-i18n-attr="aria-label:notices.toolchain.toolchainNotice">
             <header><div><span class="contextKicker" id="toolchainNoticeKicker"></span><strong id="toolchainNoticeTitle"></strong></div><button id="closeToolchainNotice" type="button" aria-label="Close" data-i18n-attr="aria-label:common.close">×</button></header>
             <p id="toolchainNoticeProgress" class="builderHint"></p>
+        </aside>
+        <!-- An FMU being built for every platform: each platform as it is built, with Cancel (docs/proposals/oneCompilerEveryPlatform.md, Part C2). -->
+        <aside id="fmuEveryNotice" class="validationPanel runFailurePanel" role="status" aria-label="Building an FMU for every platform" hidden data-i18n-attr="aria-label:notices.fmuEvery.fmuEveryNotice">
+            <header><div><span class="contextKicker" data-i18n="notices.fmuEvery.kicker">Every platform</span><strong id="fmuEveryNoticeTitle"></strong></div><button id="closeFmuEveryNotice" type="button" aria-label="Close" data-i18n-attr="aria-label:common.close">×</button></header>
+            <p id="fmuEveryNoticeProgress" class="builderHint"></p>
+            <div class="runFailureActions"><button id="fmuEveryNoticeCancel" type="button" data-i18n="common.cancel">Cancel</button></div>
         </aside>
         <!-- An FMU just exported, and the way on: Try it as a node (stage 7 of docs/proposals/fmuImportWorkflow.md). -->
         <aside id="exportFmuNotice" class="validationPanel exportFmuNotice" role="status" aria-label="FMU exported" hidden data-i18n-attr="aria-label:notices.exportFmu.exportFmuNotice">

@@ -146,7 +146,12 @@ contextBridge.exposeInMainWorld('projectFiles', {
     save: (path, content, suggestedFilename, password, resultBranches) => ipcRenderer.invoke('projectSave', { path, content, suggestedFilename, password, resultBranches }),
     exportResultsCsv: (suggestedFilename, csv) => ipcRenderer.invoke('projectExportResultsCsv', { suggestedFilename, csv }),
     exportGeneratedProgram: (suggestedFilename, source, kind) => ipcRenderer.invoke('projectExportGeneratedProgram', { suggestedFilename, source, kind }),
-    exportFmu: (suggestedFilename, document, modelName, fmiVersion, stopTime = null, fmuInterface = null, includeSources = false) => ipcRenderer.invoke('projectExportFmu', { suggestedFilename, document, modelName, fmiVersion, stopTime, fmuInterface, includeSources }),
+    exportFmu: (suggestedFilename, document, modelName, fmiVersion, stopTime = null, fmuInterface = null, includeSources = false, everyPlatform = false) => ipcRenderer.invoke('projectExportFmu', { suggestedFilename, document, modelName, fmiVersion, stopTime, fmuInterface, includeSources, everyPlatform }),
+    // Every platform (docs/proposals/oneCompilerEveryPlatform.md, Part C2): what this installation would build and leave out, the
+    // export's progress per platform ({ step, count, platform, arch }), and Cancel.
+    fmuEveryPlatformInfo: () => ipcRenderer.invoke('fmuEveryPlatformInfo'),
+    onFmuExportProgress: (callback) => ipcRenderer.on('fmuExportProgress', (_event, detail) => callback(detail)),
+    cancelFmuExport: () => ipcRenderer.invoke('projectExportFmuCancel'),
     // A new window with the FMU just exported placed as a node, and the run to compare it with (stage 7 of docs/proposals/fmuImportWorkflow.md).
     tryFmuAsNode: (path, original = null) => ipcRenderer.invoke('fmuTryAsNode', { path, original }),
     mergeFmus: () => ipcRenderer.invoke('projectMergeFmus'),

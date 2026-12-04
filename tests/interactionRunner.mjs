@@ -903,6 +903,39 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('#exportCodeDialog').close()`);
     }, { skip: !driver.capabilities.fmuExport && 'FMU export is not available in the web edition' });
 
+    await run('an FMU for every platform: the choice, what it builds and leaves out, its progress per platform, one binary each and their licences', async () => {
+        // docs/proposals/oneCompilerEveryPlatform.md, Part C2: Konjugate's compiler builds Windows and Linux on x64 and arm64 and both Macs (one
+        // universal file in FMI 2.0), merged, with Zig's notices; the first time builds each platform's runtime (minutes).
+        await evaluate(window, `document.querySelector('#exportCodeButton').click()`);
+        await waitFor(window, `document.querySelector('#exportCodeDialog').open`, 'Export code dialog did not open.');
+        assert.equal(await evaluate(window, `document.querySelector('#exportFmuPlatformsField').hidden`), true, 'A standalone program has no platforms to choose.');
+        await evaluate(window, `(() => { const format = document.querySelector('#exportCodeFormat'); format.value = 'fmu'; format.dispatchEvent(new Event('change')); })()`);
+        assert.equal(await evaluate(window, `document.querySelector('#exportFmuPlatformsField').hidden`), false, 'An FMU offers its platforms.');
+        assert.equal(await evaluate(window, `document.querySelector('#exportFmuPlatforms').value`), 'here', 'This computer, unless asked for.');
+        await waitFor(window, `!document.querySelector('#exportFmuPlatforms option[value="every"]').disabled`, 'Every platform was not offered (this installation carries Konjugate\'s compiler).');
+        await evaluate(window, `(() => { const select = document.querySelector('#exportFmuPlatforms'); select.value = 'every'; select.dispatchEvent(new Event('change')); })()`);
+        await waitFor(window, `${trPatternIn('dialogs.exportCode.everyNote', { platforms: ANY }, { within: true })}.test(document.querySelector('#exportFmuPlatformsNote').textContent)`, 'What Every platform builds was not said.');
+        assert.match(await evaluate(window, `document.querySelector('#exportFmuPlatformsNote').textContent`), trPattern('dialogs.exportCode.everyNotChecked', {}, { within: true }), 'No release has checked them yet.');
+        assert.match(await evaluate(window, `document.querySelector('#exportFmuSummary').textContent`), trPattern('dialogs.exportCode.runsEverywhere', { platforms: ANY }, { within: true }));
+        await evaluate(window, `(() => { window.__everySteps = []; window.projectFiles.onFmuExportProgress((detail) => window.__everySteps.push(detail.step)); })()`);
+        const { bytes } = await driver.captureExport(async () => {
+            await evaluate(window, `document.querySelector('#exportCodeSubmit').click()`);
+            await waitFor(window, `!document.querySelector('#fmuEveryNotice').hidden || !document.querySelector('#exportCodeDialog').open`, 'The Every platform notice did not show.', 60000);
+            await waitFor(window, `!document.querySelector('#exportCodeDialog').open`, 'Export dialog should close after the FMU for every platform is written.', 900000);
+        }, { extension: 'fmu', maxAttempts: 2000 });
+        assert.ok(bytes, 'The FMU for every platform was not written.');
+        const entries = unzipSync(bytes);
+        assert.deepEqual(Object.keys(entries).filter((name) => name.startsWith('binaries/') && !name.endsWith('/')).map((name) => name.split('/')[1]).sort(),
+            ['aarch64-linux', 'aarch64-windows', 'darwin64', 'linux64', 'win64'], 'One binary per platform, both Macs in one universal file.');
+        assert.deepEqual(Object.keys(entries).filter((name) => name.startsWith('documentation/licenses/')).sort(),
+            ['README.txt', 'mingwW64.txt', 'musl.txt', 'zig.txt'].map((file) => `documentation/licenses/${file}`));
+        assert.deepEqual(await evaluate(window, `window.__everySteps`), [1, 2, 3, 4, 5, 6], 'Each platform was said as it was built.');
+        assert.equal(await evaluate(window, `document.querySelector('#fmuEveryNotice').hidden`), true, 'The progress notice goes once it is done.');
+        await waitFor(window, `!document.querySelector('#exportFmuNotice').hidden`, 'The export notice did not show.');
+        assert.match(await evaluate(window, `document.querySelector('#exportFmuNoticeLines').textContent`), trPattern('notices.exportFmu.everyPlatform', { platforms: ANY }, { within: true }));
+        await evaluate(window, `document.querySelector('#closeExportFmuNotice').click()`);
+    }, { skip: (!driver.capabilities.fmuExport && 'FMU export is not available in the web edition') || (!packedZigHere && 'no packed Zig in out/packageResources/toolchains (npm run toolchains:pack)') });
+
     await run('a second project window opens independently and does not affect the first', async () => {
         const before = driver.allHandles();
         await evaluate(window, `document.querySelector('#newWindowButton').click()`);

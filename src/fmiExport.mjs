@@ -377,8 +377,9 @@ export function fmuSourceEntries({ modelIdentifier, fmiVersion, source, glueSour
 // `targets` (an Every platform export, everyPlatformPlan): build one binary per target and merge them into one FMU; `zig` is Konjugate's own
 // compiler, which builds every target but this computer's when `compiler` (this computer's, chosen in Settings) is not Zig itself.
 // `onProgress({ step, count, target })` before each build: a platform's first build with Zig also builds its runtime, a minute or two.
+// `signal` stops it (an AbortError): between platforms, and the build running.
 export async function generateFmuPackage(document, { modelName, engineOptions, fmiVersion = '2.0', stopTime = null, fmuInterface = null, compiler = null, includeSources = false,
-    targets = null, zig = null, onProgress = () => {} }) {
+    targets = null, zig = null, onProgress = () => {}, signal = null }) {
     const executable = await resolveEnginePath(engineOptions);
     if (!executable) throw new LocalizedError('fmiExport.noEngine');
 
@@ -404,7 +405,7 @@ export async function generateFmuPackage(document, { modelName, engineOptions, f
                 '--sdk-path', cppProviderSdkPath(engineOptions),
                 ...(builder ? ['--compiler', builder] : []),
                 ...(zigTarget ? ['--target', zigTarget] : [])
-            ]);
+            ], {}, signal);
             if (execution.code !== 0) throw execution.diagnostics ? new Error(execution.diagnostics) : new LocalizedError('engine.process.exitedBuildingFmu', { code: String(execution.code) });
             return zipSync({
                 'modelDescription.xml': new TextEncoder().encode(xml),
@@ -417,6 +418,7 @@ export async function generateFmuPackage(document, { modelName, engineOptions, f
         if (!zig) throw new LocalizedError('fmiExport.everyPlatformNeedsZig');
         const packages = [];
         for (const [index, target] of targets.entries()) {
+            signal?.throwIfAborted();
             onProgress({ step: index + 1, count: targets.length, target });
             const here = target.platform === process.platform && target.arch === process.arch;
             // This computer's own build by its own compiler when that is the one chosen; every other platform by Zig, told its target.

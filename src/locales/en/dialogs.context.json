@@ -51,5 +51,8 @@
     "dialogs.componentLibrary.pickEnds": "Component library, placing a relationship template: what to do next. {source} and {target} are state symbols in quotes, several joined by \"/\".",
     "dialogs.componentLibrary.addedRelationships": "In the status bar, after placing a relationship template from the component library.",
     "dialogs.componentLibrary.placed": "In the status bar after a component from the library was placed; {nodes} is like \"3 nodes\".",
-    "dialogs.exportCode.writeInCpp": "A button after an export refusal naming a Python program: opens the code editor on a C++ version of that program, beside the Python one, to write and test before using it."
+    "dialogs.exportCode.writeInCpp": "A button after an export refusal naming a Python program: opens the code editor on a C++ version of that program, beside the Python one, to write and test before using it.",
+    "dialogs.exportCode.everyNote": "{platforms} is a list of platform names, such as \"Windows x64, Linux arm64 and macOS (Intel)\". glibc is the name of Linux's C library; keep it.",
+    "dialogs.exportCode.everyChecked": "{release} is a version such as v2.4.0. {platforms} is a list of platform names.",
+    "dialogs.exportCode.platformName.win32-x64": "A platform's name in a list. x64 and arm64 are processor names; keep them."
 }

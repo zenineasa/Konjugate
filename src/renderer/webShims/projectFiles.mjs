@@ -318,6 +318,9 @@ export default {
     exportResultsCsv,
     exportGeneratedProgram,
     exportFmu: async () => ({ available: false }),
+    fmuEveryPlatformInfo: async () => ({ available: false, targets: [], leftOut: [] }),
+    onFmuExportProgress: () => {},
+    cancelFmuExport: async () => false,
     mergeFmus: async () => ({ available: false }),
     confirmDiscard,
     autosave

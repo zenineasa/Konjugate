@@ -162,6 +162,7 @@ import {
     CSS2DRenderer
 } from 'three/addons/renderers/CSS2DRenderer.js';
 import { installNumberFields } from './numberFields.mjs';
+import { everyPlatformChecks } from '../everyPlatformChecks.mjs';
 import { currentLanguage, formatDate, formatDateTime, formatExactNumber, formatList, formatNumber as localizedNumber, formatTime, joinList, listSeparator, LocalizedError, localizedKey, localizedMessage, t, translateTree } from '../i18n.mjs';
 import { isUntitledFilename, shownFilename, UNTITLED_FILENAME } from '../untitledProject.mjs';
 import { exampleNeeds } from '../exampleNeeds.mjs';
@@ -9632,7 +9633,14 @@ async function exportFmu(fmiVersion = '2.0') {
         // refused here, said with why, before anything is built.
         const fmuInterface = projectFmuInterface();
         if (fmuInterface?.problems.length) throw new Error(fmuInterface.problems.join(' '));
-        const outcome = await window.projectFiles.exportFmu(`${modelName}.fmu`, document_, modelName, fmiVersion, stopTime, fmuInterface, $('#exportFmuSources').checked);
+        const everyPlatform = !$('#exportFmuPlatformsField').hidden && $('#exportFmuPlatforms').value === 'every';
+        if (everyPlatform) fmuEveryNoticeStart(`${modelName}.fmu`);
+        let outcome;
+        try {
+            outcome = await window.projectFiles.exportFmu(`${modelName}.fmu`, document_, modelName, fmiVersion, stopTime, fmuInterface, $('#exportFmuSources').checked, everyPlatform);
+        } finally {
+            $('#fmuEveryNotice').hidden = true;
+        }
         if (outcome && fmuInterface && projectOpenedAsComponent) markFmuInterfaceNoticeSeen();
         $('#exportCodeDialog').close();
         if (outcome) $('#statusText').textContent = t('dialogs.exportCode.exported', { file: outcome.fileName });
@@ -9645,6 +9653,11 @@ async function exportFmu(fmiVersion = '2.0') {
         if (outcome && tour.active) tutorialExportedKinds.add('fmu');
         if (outcome && tour.active && fmiVersion === '3.0') tutorialExportedKinds.add('fmu3');
     } catch (error) {
+        // Cancel on the Every platform notice: said, not reported as a failure.
+        if (/AbortError|aborted/.test(String(error?.message ?? error))) {
+            $('#statusText').textContent = t('notices.fmuEvery.cancelled');
+            return;
+        }
         console.error('The simulation could not be exported as an FMU.', error);
         showExportError(error, t('dialogs.exportCode.fmuFailed'));
     }
@@ -9853,6 +9866,9 @@ function updateExportCodeFields() {
     $('#exportCodeDescription').textContent = isFmu ? t('dialogs.exportCode.fmuDescription') : t('dialogs.exportCode.exportCodeDescription');
     $('#exportFmuSummary').hidden = !isFmu;
     $('#exportFmuSourcesField').hidden = !isFmu;
+    $('#exportFmuPlatformsField').hidden = !isFmu;
+    $('#exportFmuPlatformsNote').hidden = !isFmu;
+    if (isFmu) refreshEveryPlatformChoice();
     if (isFmu) $('#exportFmuSummary').replaceChildren(...exportFmuSummaryLines().map((line) => (line instanceof Element ? line : Object.assign(document.createElement('li'), { textContent: line }))));
 }
 
@@ -9905,7 +9921,7 @@ function exportFmuSummaryLines() {
     try {
         const fmuInterface = projectFmuInterface();
         if (fmuInterface?.problems.length) return fmuInterface.problems.map((problem) => t('dialogs.exportCode.notExported', { problem }));
-        if (fmuInterface) return [...exportFmuInterfaceLines(fmuInterface), t('dialogs.exportCode.runsOn')];
+        if (fmuInterface) return [...exportFmuInterfaceLines(fmuInterface), runsOnLine()];
         const { stateVariables, parameterVariables, globalTimeStep } = generateFmiModel(stripEdgeGroups(executionProjectDocument(serializeProjectDocument())));
         const parameters = parameterVariables.filter((variable) => variable.causality === 'parameter');
         const inputs = parameterVariables.filter((variable) => variable.causality === 'input');
@@ -9914,7 +9930,7 @@ function exportFmuSummaryLines() {
             t('dialogs.exportCode.outputs', { count: stateVariables.length, examples }),
             t('dialogs.exportCode.parameters', { parameters: parameters.length, inputs: inputs.length }),
             t('dialogs.exportCode.steps', { step: globalTimeStep }),
-            t('dialogs.exportCode.runsOn')
+            runsOnLine()
         ];
     } catch (error) {
         return [t('dialogs.exportCode.cannotExport', { error: localizedMessage(error) })];
@@ -9937,9 +9953,69 @@ function exportComparison(document_, samples, fmuInterface = null) {
     return Object.keys(outputs).length ? { modelName: filenameStem(currentProjectFilename), times: samples.map((sample) => sample.time), outputs } : null;
 }
 
+// ---- Every platform (docs/proposals/oneCompilerEveryPlatform.md, Part C2) -------------------------------------------------------
+// Platforms by name, in the reader's language: "Windows x64", "macOS (Apple Silicon)".
+const platformNames = (list) => formatList(list.map(({ platform, arch }) => t(`dialogs.exportCode.platformName.${platform}-${arch}`)));
+// What the summary says of where the FMU runs: this computer's system, or every platform built.
+function runsOnLine() {
+    return $('#exportFmuPlatforms').value === 'every' && everyPlatformInfo?.available
+        ? t('dialogs.exportCode.runsEverywhere', { platforms: platformNames(everyPlatformInfo.targets) }) : t('dialogs.exportCode.runsOn');
+}
+// What this installation builds and leaves out (asked once per dialog), what a release has checked of it, and the choice itself
+// unavailable without Konjugate's compiler.
+let everyPlatformInfo = null;
+async function refreshEveryPlatformChoice() {
+    everyPlatformInfo ??= await window.projectFiles.fmuEveryPlatformInfo?.().catch(() => null) ?? { available: false, targets: [], leftOut: [] };
+    const select = $('#exportFmuPlatforms');
+    select.querySelector('option[value="every"]').disabled = !everyPlatformInfo.available;
+    if (!everyPlatformInfo.available && select.value === 'every') select.value = 'here';
+    const note = $('#exportFmuPlatformsNote');
+    if (!everyPlatformInfo.available) {
+        note.textContent = t('dialogs.exportCode.everyUnavailable');
+    } else if (select.value === 'every') {
+        const lines = [t('dialogs.exportCode.everyNote', { platforms: platformNames(everyPlatformInfo.targets) })];
+        const macLeftOut = everyPlatformInfo.leftOut.filter((target) => target.reason === 'noMacHeaders');
+        if (macLeftOut.length) lines.push(t('dialogs.exportCode.everyLeftOutMac', { platforms: platformNames(macLeftOut) }));
+        const checked = everyPlatformChecks?.platforms ?? null;
+        if (!checked) lines.push(t('dialogs.exportCode.everyNotChecked'));
+        else {
+            const matched = everyPlatformInfo.targets.filter(({ platform, arch }) => checked[`${platform}-${arch}`] === 'matched');
+            const differs = everyPlatformInfo.targets.filter(({ platform, arch }) => checked[`${platform}-${arch}`] === 'differs');
+            const notRun = everyPlatformInfo.targets.filter(({ platform, arch }) => !checked[`${platform}-${arch}`]);
+            if (matched.length) lines.push(t('dialogs.exportCode.everyChecked', { release: everyPlatformChecks.release, platforms: platformNames(matched) }));
+            if (differs.length) lines.push(t('dialogs.exportCode.everyDiffers', { platforms: platformNames(differs) }));
+            if (notRun.length) lines.push(t('dialogs.exportCode.everyNotRun', { platforms: platformNames(notRun) }));
+        }
+        note.textContent = lines.join(' ');
+    } else {
+        note.textContent = '';
+    }
+    note.hidden = !note.textContent;
+    if (!$('#exportFmuSummary').hidden) $('#exportFmuSummary').replaceChildren(...exportFmuSummaryLines().map((line) => (line instanceof Element ? line : Object.assign(document.createElement('li'), { textContent: line }))));
+}
+$('#exportFmuPlatforms').addEventListener('change', () => refreshEveryPlatformChoice());
+// The build's progress, platform by platform, with Cancel.
+function fmuEveryNoticeStart(file) {
+    $('#fmuEveryNoticeTitle').textContent = t('notices.fmuEvery.title', { file });
+    $('#fmuEveryNoticeProgress').textContent = t('notices.fmuEvery.preparing');
+    $('#fmuEveryNoticeCancel').disabled = false;
+    $('#fmuEveryNotice').hidden = false;
+}
+window.projectFiles?.onFmuExportProgress?.(({ step, count, platform, arch }) => {
+    $('#fmuEveryNoticeProgress').textContent = t('notices.fmuEvery.progress', { platform: platformNames([{ platform, arch }]), step, count });
+});
+$('#fmuEveryNoticeCancel').addEventListener('click', () => {
+    window.projectFiles.cancelFmuExport?.();
+    $('#fmuEveryNoticeCancel').disabled = true;
+    $('#fmuEveryNoticeProgress').textContent = t('notices.fmuEvery.cancelling');
+});
+$('#closeFmuEveryNotice').addEventListener('click', () => { $('#fmuEveryNotice').hidden = true; });
+
 function showExportFmuNotice(outcome, original) {
     $('#exportFmuNoticeTitle').textContent = t('notices.exportFmu.title', { file: outcome.fileName });
     $('#exportFmuNoticeLines').replaceChildren(...[
+        ...(outcome.everyPlatform ? [t('notices.exportFmu.everyPlatform', { platforms: platformNames(everyPlatformInfo?.targets ?? []) })] : []),
+        ...(outcome.leftOut?.some((target) => target.reason === 'noMacHeaders') ? [t('dialogs.exportCode.everyLeftOutMac', { platforms: platformNames(outcome.leftOut) })] : []),
         t('notices.exportFmu.tryHint'),
         original ? t('notices.exportFmu.compared', { count: original.times.length }) : t('notices.exportFmu.runFirst')
     ].map((line) => Object.assign(document.createElement('li'), { textContent: line })));
@@ -10006,6 +10082,8 @@ $('#exportCodeButton').addEventListener('click', () => {
     $('#exportCodeLanguage').value = 'cpp';
     $('#exportCodeParallelism').value = 'serial';
     $('#exportFmuSources').checked = false;
+    $('#exportFmuPlatforms').value = 'here';
+    everyPlatformInfo = null;
     updateExportCodeFields();
     $('#exportCodeError').textContent = '';
     $('#exportCodeDialog').showModal();

@@ -63,8 +63,19 @@ Published results, rebuilt as Konjugate graphs from the papers' own equations an
 
 ## Accuracy and speed
 
-- **584 of 584 accuracy checks pass**, 226 of them on problems from outside the project: Modelica Standard Library reference results, the FMI Reference FMUs, a stiff problem from a published test set and classic equations from the literature.
-- **Timed at matched accuracy** against SciPy, Julia's DifferentialEquations.jl and OpenModelica: the same equations, tolerances and output samples, on seven problems at eight tolerances. Konjugate's stiff solvers reach an error of 1e-6 faster than SciPy's Radau on all seven. Julia is faster on most problems, and the report shows where and by how much.
+**584 of 584 accuracy checks pass, 226 of them on problems we did not write:** 96 used exactly as published (Modelica Standard Library reference results, the FMI Reference FMUs, a stiff problem from a published test set), 130 classic equations from the literature, and 358 of our own models checked against independent tools.
+
+**Speed at matched accuracy:** the fastest solve whose error is at most 1e-6, the same equations, tolerances and output samples in each tool, with the method that achieved it. Lower is better; the fastest in each row is boxed.
+
+| Problem | $\color{#2BB5A0}\boldsymbol{\mathsf{Konjugate}}$ | $\color{#58A6FF}\boldsymbol{\mathsf{Julia}}$ | $\color{#F0883E}\boldsymbol{\mathsf{SciPy}}$ |
+| :--- | :---: | :---: | :---: |
+| Robertson's kinetics, stiff | $\color{#2BB5A0}\boxed{\boldsymbol{\mathsf{0.99\ ms}}}$<br><sub>Rodas4</sub> | $\color{#8B949E}\mathsf{1.19\ ms}$<br><sub>Rodas5P</sub> | $\color{#8B949E}\mathsf{73.8\ ms}$<br><sub>Radau</sub> |
+| Buck converter, switched | $\color{#2BB5A0}\boxed{\boldsymbol{\mathsf{27.2\ ms}}}$<br><sub>Rodas4</sub> | $\color{#8B949E}\mathsf{37.1\ ms}$<br><sub>Rodas4</sub> | $\color{#8B949E}\mathsf{1.44\ s}$<br><sub>Radau</sub> |
+| Van der Pol, μ = 1000, stiff | $\color{#8B949E}\mathsf{2.77\ ms}$<br><sub>Rodas5P</sub> | $\color{#58A6FF}\boxed{\boldsymbol{\mathsf{1.64\ ms}}}$<br><sub>Rodas5P</sub> | $\color{#8B949E}\mathsf{151\ ms}$<br><sub>Radau</sub> |
+| Lorenz, adaptive | $\color{#8B949E}\mathsf{0.86\ ms}$<br><sub>Tsit5</sub> | $\color{#58A6FF}\boxed{\boldsymbol{\mathsf{0.56\ ms}}}$<br><sub>Tsit5</sub> | $\color{#8B949E}\mathsf{10.8\ ms}$<br><sub>DOP853</sub> |
+| Thermal grid, 1,024 nodes, stiff | $\color{#8B949E}\mathsf{22.9\ ms}$<br><sub>Rodas5P</sub> | $\color{#58A6FF}\boxed{\boldsymbol{\mathsf{15.1\ ms}}}$<br><sub>Rodas5P</sub> | $\color{#8B949E}\mathsf{105\ ms}$<br><sub>Radau</sub> |
+
+<sub>One MacBook Air (M1), Konjugate 2.1.8 against Julia's DifferentialEquations.jl and SciPy's `solve_ivp`. 5 of the report's rows: the full comparison, OpenModelica and Konjugate's exported C++ included, has 7 problems at 8 tolerances, and shows where Konjugate trails most (adaptive methods on the 1,024-node grid, 60 ms against Julia's 6.3 ms). In the buck converter every tool finds the switches from the equations; told the exact switching instants, Julia takes 1.6 ms. Each cell is that tool's fastest method; both offer Rodas4 and Rodas5P. Method for method, Konjugate's Rodas4 solves Robertson's kinetics in 0.99 ms against Julia's 2.21 ms, and their Rodas5P runs tie at 1.19 ms.</sub>
 
 Every number, plot and the raw data are in the [benchmark report](https://web.konjugate.com/benchmarks/); how it was measured, and where it stops, is in [How far can you trust Konjugate's answers?](https://www.konjugate.com/2026/11/how-far-can-you-trust-konjugates_01629947874.html) The suite itself is in [benchmarks/](benchmarks/README.md).
 

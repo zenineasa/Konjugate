@@ -430,5 +430,9 @@
     "dialog.filter.pythonPackages": "Python packages",
     "notices.pythonPackages.title": "{count, plural, one {This project's programs use a package Konjugate's Python does not have here} other {This project's programs use # packages Konjugate's Python does not have here}}",
     "notices.pythonPackages.which": "Listed in the project: {packages}.",
-    "notices.pythonPackages.install": "{count, plural, one {Install the package this project's programs use} other {Install the # packages this project's programs use}}"
+    "notices.pythonPackages.install": "{count, plural, one {Install the package this project's programs use} other {Install the # packages this project's programs use}}",
+    "notices.toolchain.name.python": "Konjugate's Python",
+    "notices.toolchain.preparing.python": "Preparing Konjugate's Python (once, about 15 seconds)",
+    "notices.toolchain.notReady.python": "Konjugate's Python could not be prepared",
+    "notices.toolchain.phase.environment": "Making its environment…"
 }

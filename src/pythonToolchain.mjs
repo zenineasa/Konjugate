@@ -10,7 +10,7 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
-import { ensureToolchain } from './packedToolchains.mjs';
+import { createPackedToolchain } from './appToolchains.mjs';
 import { packedFileName, platformKey, pythonPin } from './toolchainPins.mjs';
 import { basename, dirname, join } from 'node:path';
 import { normalisedPackageName, validPackageName, validVersion } from './pythonPackages.mjs';
@@ -167,7 +167,9 @@ export async function downloadSize(name, { fetch = globalThis.fetch, platformKey
 // Konjugate's environment: a virtual environment of the shipped Python in `directory` (the data folder's python/environment),
 // made the first time it is needed and made again when the Python it came from has moved (a new pin unpacks elsewhere) or is
 // gone. `shipped` is { available(): boolean, ensure(): Promise<root> } from the shared toolchain machinery.
-export function createKonjugatePython({ directory, shipped, run = runPython, platform = process.platform, now = () => new Date() }) {
+// `onProgress` hears every preparation, as the shared toolchain notice takes it ({ name: 'python', phase, done, total }): the unpacking's
+// phases, 'environment' while the environment is made, then 'ready', or 'failed' with the error's code.
+export function createKonjugatePython({ directory, shipped, run = runPython, platform = process.platform, now = () => new Date(), onProgress: report = () => {} }) {
     const environment = join(directory, 'environment');
     const markerPath = join(environment, 'konjugate.json');
     const executable = environmentExecutable(environment, platform);
@@ -178,22 +180,29 @@ export function createKonjugatePython({ directory, shipped, run = runPython, pla
         try { return JSON.parse(await readFile(markerPath, 'utf8')); } catch { return null; }
     };
     const make = async (onProgress) => {
-        const root = await shipped.ensure({ onProgress });
-        const base = pythonExecutableIn(root, platform);
-        const marker = await readMarker();
-        if (marker?.base === base && marker.version === pythonVersion && existsSync(executable)) return executable;
-        onProgress?.({ phase: 'environment' });
-        await rm(environment, { recursive: true, force: true });
-        await mkdir(directory, { recursive: true });
-        const made = await run(base, ['-I', '-m', 'venv', '--without-scm-ignore-files', environment], { timeoutMs: 180000 });
-        if (made.code !== 0 || !existsSync(executable)) {
+        const tell = (progress) => { const said = { name: 'python', ...progress }; report(said); onProgress?.(said); };
+        try {
+            const root = await shipped.ensure({ onProgress: tell });
+            const base = pythonExecutableIn(root, platform);
+            const marker = await readMarker();
+            if (marker?.base === base && marker.version === pythonVersion && existsSync(executable)) return executable;
+            tell({ phase: 'environment' });
             await rm(environment, { recursive: true, force: true });
-            const error = new Error((made.stderr || made.stdout).trim() || `venv exited with ${made.code}`); // i18n-ignore: shown under a translated title
-            error.code = 'pythonEnvironment';
+            await mkdir(directory, { recursive: true });
+            const made = await run(base, ['-I', '-m', 'venv', '--without-scm-ignore-files', environment], { timeoutMs: 180000 });
+            if (made.code !== 0 || !existsSync(executable)) {
+                await rm(environment, { recursive: true, force: true });
+                const error = new Error((made.stderr || made.stdout).trim() || `venv exited with ${made.code}`); // i18n-ignore: shown under a translated title
+                error.code = 'pythonEnvironment';
+                throw error;
+            }
+            await writeFile(markerPath, `${JSON.stringify({ base, version: pythonVersion, made: now().toISOString() }, null, 4)}\n`);
+            tell({ phase: 'ready' });
+            return executable;
+        } catch (error) {
+            tell({ phase: 'failed', code: error?.code ?? 'unknown' });
             throw error;
         }
-        await writeFile(markerPath, `${JSON.stringify({ base, version: pythonVersion, made: now().toISOString() }, null, 4)}\n`);
-        return executable;
     };
 
     const api = {
@@ -278,24 +287,28 @@ export function createKonjugatePython({ directory, shipped, run = runPython, pla
 }
 
 // The Python this installation carries: { available(), ensure({ onProgress }) → its unpacked folder (bin/python3, or python.exe) }.
-// The packed archive and its descriptor in the app's resources/toolchains/ folder, made ready in the data folder by the shared
-// machinery (src/packedToolchains.mjs: checked, unpacked, verified, repaired from `repairUrl` when damaged). KONJUGATE_PYTHON_HOME
+// The packed archive and its descriptor in the toolchains folder (src/appToolchains.mjs: the app's resources, or out/packageResources
+// in a checkout), made ready in the data folder by the shared machinery (checked, unpacked, verified, repaired from the release's
+// assets when damaged). Its own 'ready' is not passed on: Konjugate's environment is still to be made then. KONJUGATE_PYTHON_HOME
 // (an unpacked python/ folder) stands in for it in a checkout and in tests.
 export const pythonDescriptorFile = (key = platformKey()) => `${packedFileName(pythonPin, key)}.json`;
-export const pythonRepairUrl = (appVersion, key = platformKey()) => `https://github.com/zenineasa/Konjugate/releases/download/v${appVersion}/${packedFileName(pythonPin, key)}`;
-export function shippedPython({ resourcesPath, packaged, dataDirectory, appVersion = null, env = process.env, platformKey: key = platformKey(), ensure = ensureToolchain }) {
+export function shippedPython({ resourcesDirectory, dataDirectory, appVersion = null, fetchImpl, env = process.env, platformKey: key = platformKey(), create = createPackedToolchain }) {
     const home = env.KONJUGATE_PYTHON_HOME;
-    const resourcesDirectory = resourcesPath ? join(resourcesPath, 'toolchains') : null;
-    const descriptorFile = pythonDescriptorFile(key);
+    let listener = null;
+    const toolchain = home ? null : create({
+        pin: pythonPin, resourcesDirectory, dataDirectory, appVersion, fetchImpl, platform: key,
+        onProgress: (progress) => { if (progress.phase !== 'ready') listener?.(progress); }
+    });
     return {
-        available: () => (home ? existsSync(pythonExecutableIn(home)) : Boolean(packaged && resourcesDirectory && existsSync(join(resourcesDirectory, descriptorFile)))),
+        available: () => (home ? existsSync(pythonExecutableIn(home)) : Boolean(resourcesDirectory && existsSync(join(resourcesDirectory, pythonDescriptorFile(key))))),
         async ensure({ onProgress } = {}) {
             if (home) return home;
-            const { directory } = await ensure({
-                resourcesDirectory, descriptorFile, dataDirectory, onProgress,
-                repairUrl: appVersion ? pythonRepairUrl(appVersion, key) : null
-            });
-            return directory;
+            listener = onProgress ?? null;
+            try {
+                return (await toolchain.prepare()).directory;
+            } finally {
+                listener = null;
+            }
         }
     };
 }

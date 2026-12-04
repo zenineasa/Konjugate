@@ -5,6 +5,7 @@
 // interpreter is faked throughout; tests/engine/konjugatePython.mjs runs the real one through the engine.
 
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,7 +13,7 @@ import test from 'node:test';
 import { selectEntries } from '../src/packedToolchains.mjs';
 import {
     choosePython, createKonjugatePython, downloadSize, environmentExecutable, installedFromReport, missingModuleOf, missingModules,
-    normalizePythonPackages, packageForModule, packagesToInstall, pythonDescriptorFile, pythonExecutableIn, pythonRepairUrl,
+    normalizePythonPackages, packageForModule, packagesToInstall, pythonDescriptorFile, pythonExecutableIn,
     pythonSourcesOf, pythonVersion, shippedPython, validPackageName, withPythonPackages
 } from '../src/pythonToolchain.mjs';
 import { packedFileName, pythonPin, toolchainPins } from '../src/toolchainPins.mjs';
@@ -49,7 +50,7 @@ test('one pin per platform, each a python-build-standalone CPython 3.14 archive 
         assert.match(source.url, new RegExp(`^https://github\\.com/astral-sh/python-build-standalone/releases/download/${pythonPin.upstreamRelease}/cpython-${pythonVersion.replaceAll('.', '\\.')}%2B${pythonPin.upstreamRelease}-.+-install_only_stripped\\.tar\\.gz$`), key);
     }
     assert.equal(pythonDescriptorFile('linux-x64'), `python-${pythonVersion}-linux-x64.tar.zst.json`);
-    assert.equal(pythonRepairUrl('2.4.0', 'win32-x64'), `https://github.com/zenineasa/Konjugate/releases/download/v2.4.0/${packedFileName(pythonPin, 'win32-x64')}`);
+    for (const notice of pythonPin.notices) assert.ok(existsSync(join(import.meta.dirname, '..', 'thirdPartyLicenses', notice.file)), notice.file);
 });
 
 test('the trim drops Tcl/Tk, IDLE, the tests, the manual pages and _dbm (Berkeley DB on Linux); pip, venv and the headers stay', () => {
@@ -79,29 +80,35 @@ test('interpreters: python/ and the environment, per platform', () => {
     assert.equal(environmentExecutable('/d/environment', 'win32'), join('/d/environment', 'Scripts', 'python.exe'));
 });
 
-test('the installation carries Konjugate\'s Python when its packed archive\'s descriptor is in its resources, or KONJUGATE_PYTHON_HOME', async () => {
+test('the installation carries Konjugate\'s Python when its packed archive\'s descriptor is in the toolchains folder, or KONJUGATE_PYTHON_HOME', async () => {
     const resources = await mkdtemp(join(tmpdir(), 'pythonResources-'));
     try {
-        const asked = [];
-        const ensure = async (request) => { asked.push(request); return { directory: join('/data/toolchains', 'python-x'), prepared: true }; };
-        const shipped = () => shippedPython({ resourcesPath: resources, packaged: true, dataDirectory: '/data', appVersion: '2.4.0', env: {}, platformKey: 'darwin-arm64', ensure });
-        assert.equal(shipped().available(), false);
-        await mkdir(join(resources, 'toolchains'));
-        await writeFile(join(resources, 'toolchains', pythonDescriptorFile('darwin-arm64')), '{}');
-        assert.equal(shipped().available(), true);
-        assert.equal(await shipped().ensure(), join('/data/toolchains', 'python-x'));
-        assert.deepEqual(asked[0], {
-            resourcesDirectory: join(resources, 'toolchains'), descriptorFile: pythonDescriptorFile('darwin-arm64'), dataDirectory: '/data',
-            onProgress: undefined, repairUrl: pythonRepairUrl('2.4.0', 'darwin-arm64')
-        });
-        assert.equal(shippedPython({ resourcesPath: resources, packaged: false, env: {}, platformKey: 'darwin-arm64', ensure }).available(), false, 'Not in a checkout.');
+        const made = [];
+        const create = (options) => {
+            made.push(options);
+            return { prepare: async () => {
+                options.onProgress({ name: 'python', phase: 'unpacking', done: 1, total: 2 });
+                options.onProgress({ name: 'python', phase: 'ready' });
+                return { directory: join('/data/toolchains', 'python-x'), prepared: true };
+            } };
+        };
+        const shipped = shippedPython({ resourcesDirectory: resources, dataDirectory: '/data', appVersion: '2.4.0', env: {}, platformKey: 'darwin-arm64', create });
+        assert.equal(made[0].pin, pythonPin);
+        assert.deepEqual([made[0].resourcesDirectory, made[0].dataDirectory, made[0].appVersion, made[0].platform], [resources, '/data', '2.4.0', 'darwin-arm64']);
+        assert.equal(shipped.available(), false);
+        await writeFile(join(resources, pythonDescriptorFile('darwin-arm64')), '{}');
+        assert.equal(shipped.available(), true);
+        const heard = [];
+        assert.equal(await shipped.ensure({ onProgress: (progress) => heard.push(progress.phase) }), join('/data/toolchains', 'python-x'));
+        assert.deepEqual(heard, ['unpacking'], 'Its own ready is not passed on: the environment is still to be made.');
+        assert.equal(shippedPython({ resourcesDirectory: null, env: {}, platformKey: 'darwin-arm64', create }).available(), false);
         const home = join(resources, 'home');
         await mkdir(join(home, 'bin'), { recursive: true });
         await writeFile(join(home, 'bin', 'python3'), '');
-        const fromHome = shippedPython({ resourcesPath: null, packaged: false, env: { KONJUGATE_PYTHON_HOME: home }, platformKey: 'darwin-arm64', ensure });
+        const fromHome = shippedPython({ resourcesDirectory: null, env: { KONJUGATE_PYTHON_HOME: home }, platformKey: 'darwin-arm64', create });
         if (process.platform !== 'win32') assert.equal(fromHome.available(), true);
         assert.equal(await fromHome.ensure(), home);
-        assert.equal(asked.length, 1);
+        assert.equal(made.length, 2, 'None is made for KONJUGATE_PYTHON_HOME.');
     } finally {
         await rm(resources, { recursive: true, force: true });
     }
@@ -172,6 +179,23 @@ test('Konjugate\'s environment is made once, on first use, and made again when i
         // And the same one again, opened by a later session: kept.
         await createKonjugatePython({ directory: join(directory, 'python'), shipped, run, platform: process.platform }).prepare();
         assert.equal(state.made, 2);
+    } finally {
+        await rm(directory, { recursive: true, force: true });
+    }
+});
+
+test('preparing is said as the shared toolchain notice takes it: the unpacking, the environment, ready; or failed with its code', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'konjugatePythonProgress-'));
+    try {
+        const heard = [];
+        const shipped = { available: () => true, ensure: async ({ onProgress }) => { onProgress({ phase: 'unpacking', done: 5, total: 10 }); return directory; } };
+        const python = createKonjugatePython({ directory, shipped, run: fakePython({}).run, onProgress: (progress) => heard.push(progress) });
+        await python.prepare();
+        assert.deepEqual(heard, [{ name: 'python', phase: 'unpacking', done: 5, total: 10 }, { name: 'python', phase: 'environment' }, { name: 'python', phase: 'ready' }]);
+        heard.length = 0;
+        const failing = createKonjugatePython({ directory: join(directory, 'other'), shipped, run: fakePython({ venvFails: true }).run, onProgress: (progress) => heard.push(progress) });
+        await assert.rejects(failing.prepare());
+        assert.deepEqual(heard.at(-1), { name: 'python', phase: 'failed', code: 'pythonEnvironment' });
     } finally {
         await rm(directory, { recursive: true, force: true });
     }

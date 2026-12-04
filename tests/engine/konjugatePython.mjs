@@ -23,7 +23,7 @@ import { promisify } from 'node:util';
 import { decodeResultFile } from '../../src/engineProtocol.mjs';
 import { encodeProjectFile } from '../../src/projectFile.mjs';
 import { packPinnedToolchain } from '../../scripts/packToolchains.mjs';
-import { ensureToolchain } from '../../src/packedToolchains.mjs';
+import { createPackedToolchain } from '../../src/appToolchains.mjs';
 import { createKonjugatePython, missingModuleOf, missingModules, pythonExecutableIn, pythonTrimCheckScript, shippedPython } from '../../src/pythonToolchain.mjs';
 import { platformKey, pythonPin } from '../../src/toolchainPins.mjs';
 
@@ -39,12 +39,9 @@ async function packedPython() {
     assert.ok(pythonPin.sources[key], `No Python is pinned for ${key}.`);
     const resources = join(directory, 'toolchains');
     await packPinnedToolchain(pythonPin, key, { out: resources, cache: join(directory, 'cache'), from: process.env.KONJUGATE_PYTHON_ARCHIVE ?? null, log: () => {} });
-    const ensure = async (request) => {
-        const answer = await ensureToolchain(request);
-        unpackedNow = answer.prepared;
-        return answer;
-    };
-    return shippedPython({ resourcesPath: directory, packaged: true, dataDirectory: join(directory, 'data'), env: {}, platformKey: key, ensure });
+    // As the app makes it (src/appToolchains.mjs), noting whether each call unpacked it.
+    const create = (options) => createPackedToolchain({ ...options, onProgress: (progress) => { if (progress.phase === 'unpacking') unpackedNow = true; options.onProgress(progress); } });
+    return shippedPython({ resourcesDirectory: resources, dataDirectory: join(directory, 'data'), env: {}, platformKey: key, create });
 }
 
 const numpyConduction = `from konjugate.v2 import Input, Output, Parameter, Relationship
@@ -130,6 +127,7 @@ try {
     assert.ok(existsSync(executable), `No engine at ${executable}`);
     const shipped = await packedPython();
     assert.ok(shipped.available(), 'The packed Python is found where the app looks for it.');
+    unpackedNow = false;
     const python = await shipped.ensure();
     assert.equal(unpackedNow, true);
     const { stdout } = await run(pythonExecutableIn(python), ['-I', '-c', pythonTrimCheckScript]);
@@ -159,6 +157,7 @@ try {
     assert.ok(left.length === right.length && left.every((value, index) => Object.is(value, right[index])),
         'The program with NumPy must give the equation\'s bits.');
     // Used (programs run, NumPy installed into the environment beside it), the unpacked Python is still found whole and not unpacked again.
+    unpackedNow = false;
     assert.equal(await shipped.ensure(), python);
     assert.equal(unpackedNow, false, 'The second time, nothing is unpacked again.');
     console.log(`Konjugate's Python: ${interpreter}, NumPy ${installed.installed.find((entry) => entry.name.toLowerCase() === 'numpy').version}: runs and matches the equation.`);

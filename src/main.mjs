@@ -3385,7 +3385,14 @@ let konjugatePythonInstance = null;
 function konjugatePython() {
     konjugatePythonInstance ??= createKonjugatePython({
         directory: join(app.getPath('userData'), 'python'),
-        shipped: shippedPython({ resourcesPath: process.resourcesPath, packaged: app.isPackaged, dataDirectory: app.getPath('userData'), appVersion: app.getVersion() })
+        shipped: shippedPython({
+            resourcesDirectory: toolchainResourcesDirectory({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, applicationPath: app.getAppPath() }),
+            dataDirectory: app.getPath('userData'),
+            appVersion: app.isPackaged ? app.getVersion() : null,
+            fetchImpl: (...args) => net.fetch(...args)
+        }),
+        // Said in every project window, by the notice Konjugate's compiler uses too (src/renderer/renderer.mjs, #toolchainNotice).
+        onProgress: (progress) => broadcastToolchainProgress(progress)
     });
     return konjugatePythonInstance;
 }

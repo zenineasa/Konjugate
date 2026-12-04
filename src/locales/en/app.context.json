@@ -167,5 +167,6 @@
     "notices.pythonPackages.which": "{packages} is a list of package names, each possibly with its version, such as “numpy 2.5.5, scipy”.",
     "main.python.notInThisInstallation": "Konjugate's Python is the Python runtime shipped inside Konjugate's installer. Settings › Providers › Python is a path in the Settings window: keep the same words as settings.providers.pythonInterpreter's page.",
     "notices.toolchain.phase.downloading": "{done} and {total} are whole megabytes.",
-    "notices.toolchain.failed.archiveDamaged": "\"Settings › Providers\" names a place in the app: keep the › between the two names, as elsewhere."
+    "notices.toolchain.failed.archiveDamaged": "\"Settings › Providers\" names a place in the app: keep the › between the two names, as elsewhere.",
+    "notices.toolchain.phase.environment": "The last step of preparing Konjugate's Python: the virtual environment of Konjugate's own, into which packages are installed, is made (once)."
 }

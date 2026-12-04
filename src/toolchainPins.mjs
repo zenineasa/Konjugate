@@ -94,7 +94,26 @@ export const pythonPin = {
         'DLLs/_tkinter.pyd', 'DLLs/tcl*.dll', 'DLLs/tk*.dll', 'DLLs/_test*.pyd', 'DLLs/xxlimited*.pyd', 'DLLs/_dbm*.pyd', 'Scripts/idle*'
     ],
     parts: {},
-    executable: { win32: 'python.exe', default: 'bin/python3' }
+    executable: { win32: 'python.exe', default: 'bin/python3' },
+    // What Settings › General › About › Third-party licences lists under Konjugate's Python, each text in thirdPartyLicenses/ (and the
+    // whole in ThirdPartyNotices.md, "Konjugate's Python"). Component names and licence identifiers are not translated.
+    notices: [
+        { component: 'CPython 3.14.10', licence: 'PSF-2.0', file: 'python/cpython.txt' },
+        { component: 'pip 26.3', licence: 'MIT', file: 'python/pip.txt' },
+        { component: 'OpenSSL 3.5.10', licence: 'Apache-2.0', file: 'python/openssl.txt' },
+        { component: 'SQLite 3.54.1', licence: 'blessing', file: 'python/sqlite.txt' },
+        { component: 'libffi', licence: 'MIT', file: 'python/libffi.txt' },
+        { component: 'Expat 2.11.0', licence: 'MIT', file: 'python/expat.txt' },
+        { component: 'mpdecimal 4.0.0', licence: 'BSD-2-Clause', file: 'python/mpdecimal.txt' },
+        { component: 'XZ Utils (liblzma)', licence: '0BSD', file: 'python/liblzma.txt' },
+        { component: 'bzip2', licence: 'bzip2-1.0.6', file: 'python/bzip2.txt' },
+        { component: 'zlib', licence: 'Zlib', file: 'python/zlib.txt' },
+        { component: 'zlib-ng', licence: 'Zlib', file: 'python/zlibNg.txt' },
+        { component: 'Zstandard', licence: 'BSD-3-Clause', file: 'python/zstd.txt' },
+        { component: 'libedit', licence: 'BSD-3-Clause', file: 'python/libedit.txt' },
+        { component: 'ncurses', licence: 'X11', file: 'python/ncurses.txt' },
+        { component: 'libuuid', licence: 'BSD-3-Clause', file: 'python/libuuid.txt' }
+    ]
 };
 
 export const toolchainPins = { zig: zigPin, python: pythonPin };

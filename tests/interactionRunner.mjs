@@ -7804,10 +7804,14 @@ export async function runInteractionTests(driver) {
         const beforeTwin = driver.allHandles();
         await evaluate(opened, `document.querySelector('${button}').click()`);
         const twin = await driver.waitForNewHandle(beforeTwin, { titleIncludes: tr('twin.titleBar.liveTwin') }, 15000);
+        await twinWindowLoaded(twin);
         await waitFor(twin, `document.querySelector('#modelSummary').textContent.length > 0`, 'The twin window did not show the model.');
         await twinWindowSettled(twin);
         return twin;
     };
+    // A new twin window is found by its title, which it has before its page has loaded; no script runs in it until the page has, so
+    // the model is waited for once it has (its context is handed over then), not out of the same few seconds as a slow load.
+    const twinWindowLoaded = (twin) => waitFor(twin, `document.readyState === 'complete'`, 'The twin window did not load.', 15000);
     // A twin window opens and is then maximized, which on macOS is animated: it is resized for a moment after its content shows, and
     // a menu opened then is closed by the resize (a menu is placed where its button was). Used once its size holds still.
     const twinWindowSettled = (twin) => waitForStableRect(twin, `innerWidth + 'x' + innerHeight`, 'The twin window did not settle at its size.', 5000);
@@ -8404,6 +8408,7 @@ export async function runInteractionTests(driver) {
         const beforeTwin = driver.allHandles();
         await evaluate(opened, `document.querySelector('#liveTwinButton').click()`);
         const twin = await driver.waitForNewHandle(beforeTwin, { titleIncludes: tr('twin.titleBar.liveTwin') }, 15000);
+        await twinWindowLoaded(twin);
         await waitFor(twin, `document.querySelector('#modelSummary').textContent.length > 0`, 'The twin window did not show the model.');
         await twinWindowSettled(twin);
         assert.equal(await evaluate(twin, `document.querySelectorAll('.sourceTiles [data-source]').length`), 4, 'Four places the readings can come from.');
@@ -8869,12 +8874,14 @@ export async function runInteractionTests(driver) {
         await waitFor(twin, `[...document.querySelectorAll('#eventsList li.bad')].some((item) => ${trPatternIn('twin.room.event.pastWarning', { name: 'Bedroom · Air temperature' }, { within: true })}.test(item.textContent))`, 'The bedroom did not drift past the warning.', 120000);
         // Each room judged on its own, seen at the move the bedroom first drifted (scrubbed back to; at full speed the day is over and its
         // window shut by the time it is looked at): the bedroom's strip red, the others' not.
-        const drifted = await evaluate(twin, `(() => {
+        // Once the twin has moved on past it: scrubbed to the latest move is following now, not looking back.
+        const driftedMove = `(() => {
             const twin = window.__debugTwinWindow.twin();
             const bedroom = twin.tiles.find((tile) => tile.target?.label === 'Bedroom · Air temperature').signal;
             return twin.cycles.findIndex((cycle) => cycle.trends?.[bedroom]?.alarm);
-        })()`);
-        assert.ok(drifted >= 0, 'A move where the bedroom drifted past the warning.');
+        })()`;
+        await waitFor(twin, `(() => { const drifted = ${driftedMove}; return drifted >= 0 && drifted < window.__debugTwinWindow.twin().cycles.length - 1; })()`, 'The twin did not move on past the move the bedroom drifted at.', 30000);
+        const drifted = await evaluate(twin, driftedMove);
         await setField(twin, '#timeScrub', String(drifted), 'input');
         assert.equal(await evaluate(twin, `document.querySelector('#tiles').classList.contains('past')`), true);
         const tileState = (name) => evaluate(twin, `[...document.querySelectorAll('#tiles .tile')].find((tile) => tile.querySelector('strong').textContent === ${JSON.stringify(name)}).className`);
@@ -9163,6 +9170,7 @@ export async function runInteractionTests(driver) {
         const beforeTwin = driver.allHandles();
         await evaluate(opened, `document.querySelector('#liveTwinButton').click()`);
         const twin = await driver.waitForNewHandle(beforeTwin, { titleIncludes: tr('twin.titleBar.liveTwin') }, 15000);
+        await twinWindowLoaded(twin);
         await waitFor(twin, `/Water temperature/.test(document.querySelector('#modelSummary').textContent)`, 'The twin window did not show the model.');
         assert.match(await evaluate(twin, `document.querySelector('#modelSummary').textContent`), /Heater power/, 'The shared parameter to drive is offered.');
 
@@ -9223,6 +9231,7 @@ export async function runInteractionTests(driver) {
         const beforeTwin = driver.allHandles();
         await evaluate(opened, `document.querySelector('#liveTwinButton').click()`);
         const twin = await driver.waitForNewHandle(beforeTwin, { titleIncludes: tr('twin.titleBar.liveTwin') }, 15000);
+        await twinWindowLoaded(twin);
         await waitFor(twin, `/Water temperature/.test(document.querySelector('#modelSummary').textContent)`, 'The twin window did not show the model.');
         // The drifting rig's recording, handed over as a file would be (the demonstration button goes into the room at 600× at once).
         const drifting = await readFile(join(process.cwd(), 'examples', 'dataSources', 'simulatedTankRigDrifting.csv'), 'utf8');
@@ -9383,6 +9392,7 @@ export async function runInteractionTests(driver) {
         const beforeTwin = driver.allHandles();
         await evaluate(opened, `document.querySelector('#liveTwinButton').click()`);
         const twin = await driver.waitForNewHandle(beforeTwin, { titleIncludes: tr('twin.titleBar.liveTwin') }, 15000);
+        await twinWindowLoaded(twin);
         await waitFor(twin, `/Water temperature/.test(document.querySelector('#modelSummary').textContent)`, 'The twin window did not show the model.');
         await evaluate(twin, `window.__debugSteering.steering.save({ bindings: [] })`);
         const recording = await readFile(join(process.cwd(), 'examples', 'dataSources', 'simulatedTankRigDrifting.csv'), 'utf8');

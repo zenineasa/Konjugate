@@ -136,6 +136,7 @@
     "run.outputIntervalS": "Intervallo di output (s)",
     "run.parallelWorkThreshold": "Soglia di lavoro parallelo",
     "run.participation.programs": "Con {method}, questi programmi vengono mantenuti una volta per passo globale, accoppiati al primo ordine, perché usano il formato di programma precedente: {names}.",
+    "run.participation.relationshipResetsAtGlobalSteps": "{count, plural, one {Il reset di una relazione viene applicato} many {I # reset di relazioni vengono applicati} other {I # reset di relazioni vengono applicati}} alla fine di ogni passo globale, con fino a un passo globale di ritardo; con Runge–Kutta 4, Adattivo o Stiff {count, plural, one {viene localizzato} many {vengono localizzati} other {vengono localizzati}} esattamente.",
     "run.participation.resetsAtSubsteps": "{count, plural, one {Il suo reset viene applicato} many {I suoi # reset vengono applicati} other {I suoi # reset vengono applicati}} alla fine dei sottopassi, con fino a un sottopasso di ritardo; con Runge–Kutta 4, Adattivo o Stiff {count, plural, one {viene localizzato} many {vengono localizzati} other {vengono localizzati}} esattamente.",
     "run.participation.stepped": "Avanzano per conto proprio e vengono letti dal resto com’erano all’inizio di ogni passo, quindi accoppiati al primo ordine: {names}.",
     "run.participation.useRungeKutta4": "Usa Runge–Kutta 4",

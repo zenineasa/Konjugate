@@ -508,16 +508,27 @@ struct CompiledReset {
     // For messages: the node's name and the state's.
     std::string nodeName;
     std::string stateName;
+    // A relationship's reset (docs/proposals/resetAtEvent.md, stage 3): `localState` is then the state's place in the plan's whole state
+    // vector, `node` the plan's index of the end whose state it sets, and `nodeName` the relationship's name, `ownerId` its id.
+    bool relationship = false;
+    std::size_t node = 0;
+    EntityId ownerId = 0;
 };
 
 // A node's resets, in the order the node lists them (a state's in the order they are written under it), with one task each for its
 // condition (1 while it holds, 0 otherwise; its comparisons, and And, Or and Not) and for its new value, both reading the node's own states,
 // the reset's parameters and the time.
+// The relationships' resets share the shape: their tasks read the plan's whole state vector (every state binding's index is its place
+// there), so they are applied to that vector, never inside a node's substeps.
 struct NodeResets {
     std::vector<CompiledReset> resets;
     std::vector<ContributionTask> conditions;
     std::vector<ContributionTask> values;
 };
+
+// Whether a relationship only resets (docs/proposals/resetAtEvent.md, stage 3): it has resets and no equation, program or several
+// equations, as a collision between two bodies has; it adds no term.
+bool relationshipResetsOnly(const boost::property_tree::ptree& edge);
 
 // Each of `tasks` (a node's reset conditions or values) at `time`, reading the node's own states `localStates` and its parameters as they
 // stand then, into `out`; only those `only` marks when it is given (the rest are left as they are). A value is not checked here: a reset
@@ -635,6 +646,9 @@ struct ExecutionPlan {
     std::vector<EntityId> stateIds;
     std::vector<NodeExecutionPlan> nodes;
     std::vector<std::size_t> taskSubmissionOrder;
+    // The relationships' resets (docs/proposals/resetAtEvent.md, stage 3), in the order of the relationships and, in each, as it lists
+    // them: a collision setting both ends at one condition, or a condition watching another node. Null for a model with none.
+    std::shared_ptr<const NodeResets> relationshipResets;
 };
 
 struct EvaluatedContribution {

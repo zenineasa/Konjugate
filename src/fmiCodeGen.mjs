@@ -115,6 +115,8 @@ function assignValueReferences(model, document, linkedSharedParameter) {
         }
     };
     for (const plan of model.nodePlans) for (const contribution of symbolOwners(plan)) visitSymbols(contribution.symbols);
+    // A relationship's resets read its parameters too, and may be the only part that does (a collision, docs/proposals/resetAtEvent.md).
+    for (const reset of model.relationshipResets ?? []) visitSymbols(reset.symbols);
     uniqueVariableNames(document, stateVariables, parameterVariables, ownerParameterIds);
 
     return { stateVariables, parameterVariables, parameterValueReferences };
@@ -196,8 +198,9 @@ function rewriteInterfaceParameterSymbols(model, exposedText) {
 // reference a per-instance mutable member instead, the one place FMU export's codegen genuinely
 // diverges from the plain export's.
 function rewriteParameterSymbols(model, parameterValueReferences) {
-    for (const plan of model.nodePlans) {
-        for (const contribution of symbolOwners(plan)) {
+    // A relationship's resets read its parameters too (docs/proposals/resetAtEvent.md, stage 3).
+    for (const plan of [...model.nodePlans, { relationshipResets: model.relationshipResets ?? [] }]) {
+        for (const contribution of plan.relationshipResets ?? symbolOwners(plan)) {
             for (const value of contribution.symbols.values()) {
                 const parameter = value.parameter;
                 if (!parameter || value.schedule !== undefined) continue;
@@ -472,6 +475,11 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
             resetMemory.capture.push(`        snapshot.push_back(static_cast<double>(${member}.size()));`, `        for (const auto value : ${member}) snapshot.push_back(static_cast<double>(value));`);
             resetMemory.restore.push(`        ${member}.resize(static_cast<std::size_t>(snapshot[cursor++]));`, `        for (auto& value : ${member}) value = static_cast<unsigned char>(snapshot[cursor++]);`);
         });
+        // The relationships' resets' (stage 3), after the nodes'.
+        if (model.relationshipResets?.length) {
+            resetMemory.capture.push('        snapshot.push_back(static_cast<double>(relationshipResetHeld_.size()));', '        for (const auto value : relationshipResetHeld_) snapshot.push_back(static_cast<double>(value));');
+            resetMemory.restore.push('        relationshipResetHeld_.resize(static_cast<std::size_t>(snapshot[cursor++]));', '        for (auto& value : relationshipResetHeld_) value = static_cast<unsigned char>(snapshot[cursor++]);');
+        }
     }
     const stateCaptureMethods = supportsStateCapture ? [
         '',
@@ -562,7 +570,7 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
         '        started_ = true;',
         // Resets (docs/proposals/resetAtEvent.md), as the plain C++ export applies them: those whose conditions changed since the last step's
         // end fire at this step's instant, before its snapshot; each node's at its substeps' ends; and whether each held, at the step's end.
-        ...cppResetDeclarations(model, { held: resetHeldMember, members: true }).map((line) => `    ${line}`),
+        ...cppResetDeclarations(model, { held: resetHeldMember, members: true, relationshipHeld: 'relationshipResetHeld_', established: 'resetsEstablished_' }).map((line) => `    ${line}`),
         ...cppResetBoundaryLines(model, { vector: 'state_', time: 'currentTime', held: resetHeldMember, established: 'resetsEstablished_' }),
         wholeModel && !programs.length ? '' : '        const std::vector<double> snapshot = state_;',
         stepBlocks,
@@ -595,6 +603,7 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
         ...(hasResets(model) ? [
             '    // Whether each reset\'s condition held at the last step\'s end, and whether the conditions have been read once.',
             ...model.nodePlans.flatMap((plan, nodeIndex) => (plan.resets?.length ? [`    std::vector<unsigned char> ${resetHeldMember(nodeIndex)};`] : [])),
+            ...(model.relationshipResets?.length ? ['    std::vector<unsigned char> relationshipResetHeld_;'] : []),
             '    bool resetsEstablished_ = false;'
         ] : []),
         `    std::vector<double> state_ = { ${stateVariables.map((variable) => doubleLiteral(variable.start)).join(', ')} };`,

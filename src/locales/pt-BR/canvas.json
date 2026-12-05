@@ -31,6 +31,7 @@
     "canvas.bundle.noEquation": "Sem equação",
     "canvas.bundle.noFit": "Os nós selecionados não se encaixam: nada corresponde a {missing}.",
     "canvas.bundle.noOneToOne": "Os nós selecionados não podem ser associados um a um às extremidades do feixe.",
+    "canvas.bundle.resetsOnly": "só reinicializações",
     "canvas.clipboard.copied": "{count, plural, one {# nó copiado} many {# de nós copiados} other {# nós copiados}}",
     "canvas.clipboard.pasted": "{count, plural, one {# nó colado} many {# de nós colados} other {# nós colados}}",
     "canvas.component.component": "Componente",

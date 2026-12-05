@@ -1,5 +1,8 @@
 {
     "cards.reset.add": "A button under a state's equation on a node's Equations tab, beside where its terms are typed. A reset (docs/proposals/resetAtEvent.md) gives a state a new value at the instant a condition becomes true, as a bouncing ball's velocity is reversed at the floor. Keep the +.",
+    "cards.edge.resets.heading": "A heading on a relationship's Equations tab, above its resets (docs/proposals/resetAtEvent.md): rules that give a state of either end a new value at the instant a condition becomes true, as a collision sets both carts' velocities. Short.",
+    "cards.edge.resets.stateLabel": "A choice on a relationship's reset line: which state of its two end nodes the reset sets.",
+    "cards.edge.resets.order": "Under a relationship's resets. A node's own resets are those written on the node's card.",
     "cards.reset.conditionPlaceholder": "Inside an empty math field; keep h < 0 as it is.",
     "cards.reset.fires.becomesTrue": "One of two choices beside a reset's condition: it fires when the condition becomes true (the default). Short.",
     "cards.reset.fires.crosses": "The other choice: it fires when the condition changes either way. Short.",

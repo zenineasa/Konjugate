@@ -96,6 +96,7 @@
     "results.execution.reason.singleNode": "모델에 노드가 하나뿐이어서 직렬 실행을 선택했습니다.",
     "results.execution.reason.stateHandoverOutweighsWork": "매 스텝 상태를 워커에 넘기는 데 분산하는 작업보다 시간이 더 걸려 직렬 실행을 선택했습니다.",
     "results.execution.resets": "{count, plural, other {리셋 #개를 각각 조건이 참이 된 순간에 적용했습니다}}.",
+    "results.execution.resetsAtGlobalSteps": "{count, plural, other {리셋 #개를 적용했습니다}}. 노드의 것은 서브스텝 끝에, 관계의 것은 전역 시간 스텝 끝에 적용했으며 최대 {late} 늦습니다. Runge–Kutta 4, 적응형, 강성에서는 정확한 순간에 찾아냅니다.",
     "results.execution.resetsAtSubsteps": "{count, plural, other {리셋 #개를 서브스텝 끝에 적용했습니다}}(최대 {late} 늦음). Runge–Kutta 4, 적응형, 강성에서는 정확한 순간에 찾아냅니다.",
     "results.execution.stepped": "노드 {count, plural, other {#개}}가 따로 진행하며 나머지와 1차로 결합되었습니다: {names}.",
     "results.execution.switches": "방정식의 조건 {conditions, plural, other {#개}}에서 전환 {events, plural, other {#회}}의 위치를 찾아 정확히 그 시점까지 진행했습니다.",

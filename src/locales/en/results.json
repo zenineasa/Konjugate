@@ -96,6 +96,7 @@
     "results.execution.reason.singleNode": "Serial execution was selected because the model has only one node.",
     "results.execution.reason.stateHandoverOutweighsWork": "Serial execution was selected because handing the states to workers each step would take longer than the work it spreads.",
     "results.execution.resets": "{count, plural, one {# reset} other {# resets}} applied, each at the instant its condition became true.",
+    "results.execution.resetsAtGlobalSteps": "{count, plural, one {# reset} other {# resets}} applied, a node's at its substep ends and a relationship's at the end of its global step, up to {late} late; under Runge–Kutta 4, Adaptive or Stiff they are located exactly.",
     "results.execution.resetsAtSubsteps": "{count, plural, one {# reset} other {# resets}} applied at substep ends, up to {late} late; under Runge–Kutta 4, Adaptive or Stiff they are located exactly.",
     "results.execution.stepped": "{count, plural, one {# node} other {# nodes}} stepped on their own, coupled to the rest at first order: {names}.",
     "results.execution.switches": "{events, plural, one {# switch} other {# switches}} located and stepped to exactly, from {conditions, plural, one {# condition} other {# conditions}} in the equations.",

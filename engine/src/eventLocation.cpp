@@ -160,6 +160,28 @@ EventPlan compileEventPlan(const ExecutionPlan& plan, WholeModelPlan& whole) {
             events.resets.push_back(std::move(condition));
         }
     }
+    // The relationships' resets after the nodes' (stage 3): their comparisons read the plan's whole state vector, so each is a function of
+    // the node whose state the reset sets, evaluated from the whole vector as a relationship's term reads another node.
+    if (plan.relationshipResets) {
+        const auto& relationship = *plan.relationshipResets;
+        for (std::size_t reset = 0; reset < relationship.resets.size(); ++reset) {
+            auto task = relationship.conditions[reset];
+            task.latchSlots.clear();
+            const auto first = events.functions.size();
+            Latcher latcher{task, relationship.resets[reset].node, events.functions};
+            latcher.condition(task.expression);
+            for (auto index = first; index < events.functions.size(); ++index) events.functions[index].reset = true;
+            ResetCondition condition;
+            condition.relationship = true;
+            condition.node = relationship.resets[reset].node;
+            condition.reset = reset;
+            condition.stateIndex = relationship.resets[reset].localState;
+            condition.latched = std::move(task.expression);
+            condition.bindingCount = task.bindings.size();
+            condition.latchSlots = std::move(task.latchSlots);
+            events.resets.push_back(std::move(condition));
+        }
+    }
     return events;
 }
 

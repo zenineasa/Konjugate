@@ -137,6 +137,7 @@
     "run.parallelWorkThreshold": "Parallel work threshold",
     "run.participation.programs": "Under {method}, these programs are held once per global step, coupled at first order, because they use the older program format: {names}.",
     "run.participation.resetsAtSubsteps": "{count, plural, one {Its reset is} other {Its # resets are}} applied at substep ends, up to a substep late; under Runge–Kutta 4, Adaptive or Stiff {count, plural, one {it is} other {they are}} located exactly.",
+    "run.participation.relationshipResetsAtGlobalSteps": "{count, plural, one {A relationship's reset is} other {Relationships' # resets are}} applied at the end of each global step, up to a global step late; under Runge–Kutta 4, Adaptive or Stiff {count, plural, one {it is} other {they are}} located exactly.",
     "run.participation.stepped": "Stepped on their own and read by the rest as they were at each step's start, so coupled at first order: {names}.",
     "run.participation.useRungeKutta4": "Use Runge–Kutta 4",
     "run.partitionCount": "Partition count",

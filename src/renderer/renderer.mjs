@@ -121,7 +121,11 @@ import { remapIds, createGraphFragment, remapGraphFragment, validateGraphFragmen
 import { parseSectionPath, sectionPaths, sectionPathText, sectionTree } from '../librarySections.mjs';
 import { buildUserComponentTemplate, buildUserTemplate, UnstorableSelectionError } from '../userLibrary.mjs';
 import { nodeFromDocument, nodeToDocument, relationshipFromDocument, relationshipToDocument, subsystemToDocument } from '../modelCodec.mjs';
-import { movedReset, newReset, readResetCondition, resetBindingCandidates, resetFromFields, resetIssue, resetWords, stateResets } from '../resets.mjs';
+import {
+    movedRelationshipReset, movedReset, newRelationshipReset, newReset, readResetCondition, relationshipResetCandidates, relationshipResetFromFields, relationshipResetIssue,
+    relationshipResetsOnState, relationshipResetsOnly, relationshipResetState, relationshipResetTargets, relationshipResetWords, resetBindingCandidates, resetFromFields,
+    resetIssue, resetWords, retargetedRelationshipReset, stateResets
+} from '../resets.mjs';
 import { cutRingWithPreviousStep, lateReads, nodeProgramUpdates, nodeUpdates, ringCuts, updateRings, updatesDecidedBy, sayKinds, sayKindsAlike, saysKinds, stateKinds, termsReachingStates } from '../ratesAndUpdates.mjs';
 import { displaySymbols, displaySymbolsToStored, foldedName, foldStates, mergeOwnParts, parameterForSymbol, readerLatexToStored, relationshipLatexInReaderNames, renameSymbols, shortNames, signedPart, stateInReaderNames, symbolsToAddAsParameters } from '../stateEquations.mjs';
 import { nodeSnapshotExcludedKeys, relationshipSnapshotExcludedKeys, snapshotDefinition, snapshotFields } from '../modelDefinition.mjs';
@@ -1410,6 +1414,20 @@ function resetBadge(definition) {
     });
     const label = t('canvas.label.resets', { count: resets.length });
     return `<span class="resetBadge" role="img" aria-label="${escapeHtml(label)}" title="${escapeHtml([label, ...lines].join('\n'))}">↯${resets.length > 1 ? `<small>${escapeHtml(formatNumber(resets.length))}</small>` : ''}</span>`;
+}
+
+// A relationship with resets (stage 3) carries ↯ on its label at the line's midpoint, as a node does beside its name; hovering lists them in
+// words ("Cart A · Velocity: when …, becomes …").
+function relationshipResetBadge(relationship) {
+    const resets = relationship.resets ?? [];
+    if (!resets.length) return '';
+    const nodes = model.nodes.filter((node) => !node.deleted);
+    const lines = resets.map((reset) => {
+        const set = relationshipResetState(relationship, nodes, reset);
+        return t('canvas.label.resetLine', { state: set ? `${set.node.title} · ${set.state.label || set.state.symbol}` : '', words: relationshipResetWords(relationship, nodes, reset) ?? t('canvas.label.resetIncomplete') });
+    });
+    const label = t('canvas.label.resets', { count: resets.length });
+    return ` <span class="resetBadge" role="img" aria-label="${escapeHtml(label)}" title="${escapeHtml([label, ...lines].join('\n'))}">↯${resets.length > 1 ? `<small>${escapeHtml(formatNumber(resets.length))}</small>` : ''}</span>`;
 }
 
 function createNodeLabel(definition, geometry) {
@@ -3823,8 +3841,8 @@ function renderStateLine(node, state, index, equations, names) {
         mark.title = behind.ring ? t('cards.node.behind.ringTitle') : t('cards.node.behind.stepsTitle');
         summary.appendChild(mark);
     }
-    // A state with no rate and only resets (a counter, a relay) says so on its line.
-    if (stateResets(definition, state.id).length && !(equations.reaching.get(Number(state.id)) ?? []).length) {
+    // A state with no rate and only resets (a counter, a relay) says so on its line, a relationship's resets counted.
+    if (stateHasResets(definition, state.id) && !(equations.reaching.get(Number(state.id)) ?? []).length) {
         const only = document.createElement('span');
         only.className = 'stateOnlyResets';
         only.textContent = ` · ${t('cards.reset.onlyResets')}`;
@@ -3880,11 +3898,16 @@ function renderStateLine(node, state, index, equations, names) {
         card.append(equation, resetLines(node, state, equations), ...(lateLine ? [lateLine] : []), help);
         return card;
     }
-    card.append(equation, ...(stateResets(definition, state.id).length ? [resetLines(node, state, equations)] : []), ...(lateLine ? [lateLine] : []));
+    card.append(equation, ...(stateHasResets(definition, state.id) ? [resetLines(node, state, equations)] : []), ...(lateLine ? [lateLine] : []));
     return card;
 }
 
 // ---- Resets (docs/proposals/resetAtEvent.md) ------------------------------------------------------------------------------
+// Whether a state has a reset: its node's own, or a relationship's (stage 3).
+function stateHasResets(definition, stateId) {
+    return stateResets(definition, stateId).length > 0 || relationshipResetsOnState(model.relationships, stateId).length > 0;
+}
+
 // Under a state's equation: its resets, one line each, "↯ when h < 0 : v⁺ = −e·v" with its line in words beneath, and "+ Add a reset" on
 // every Rate state. The ⁺ stays on a reset's line, which sits under an ordinary Rate's equation: it says the value just after the instant.
 function resetLines(node, state, equations) {
@@ -3895,7 +3918,22 @@ function resetLines(node, state, equations) {
     container.className = 'stateResets';
     container.dataset.stateId = String(state.id);
     resets.forEach((reset, position) => container.appendChild(resetLine(node, state, reset, position, resets.length, kind)));
-    if (resets.length > 1) {
+    // A relationship's resets of this state (stage 3): a read-only chip each, after the node's own, which opens the relationship.
+    const nodes = equations.nodes ?? [];
+    const fromRelationships = relationshipResetsOnState(model.relationships, state.id);
+    for (const { edge, reset } of fromRelationships) {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'relationshipResetChip';
+        chip.dataset.relationshipId = String(edge.id);
+        chip.dataset.resetId = String(reset.id);
+        const words = relationshipResetWords(edge, nodes, reset) ?? t('canvas.label.resetIncomplete');
+        chip.innerHTML = `<span class="resetMark">↯</span> ${escapeHtml(edge.title)} <small>${escapeHtml(words)}</small>`;
+        chip.title = t('cards.reset.relationshipChipTitle', { relationship: edge.title });
+        chip.addEventListener('click', () => openRelationshipEditor(edge, undefined, undefined, { tab: 'equations' }));
+        container.appendChild(chip);
+    }
+    if (resets.length + fromRelationships.length > 1) {
         const note = document.createElement('p');
         note.className = 'resetFirstTaken';
         note.textContent = t('cards.reset.firstTaken');
@@ -4328,7 +4366,7 @@ function renderNodeEditorModel(node) {
     equations.late = cachedLateReads(equations);
     renderNodeUpdatesSetting(definition, equations);
     const names = shortNames(equations.nodes);
-    const unchanged = (state) => !(equations.reaching.get(Number(state.id)) ?? []).length && !stateResets(definition, state.id).length;
+    const unchanged = (state) => !(equations.reaching.get(Number(state.id)) ?? []).length && !stateHasResets(definition, state.id);
     let index = 0;
     for (const line of foldStates(definition.states, unchanged)) {
         // A fold of one state, once opened, is that state's own line: its name said once, not on the fold and again on the line.
@@ -5397,6 +5435,7 @@ function applyEdgeModel(definition, snapshot) {
     const fields = snapshotFields(snapshot, relationshipSnapshotExcludedKeys);
     for (const derived of ['directionality', 'color', 'equationModel', 'equation']) delete fields[derived];
     Object.assign(definition, fields);
+    if (!snapshot.resets?.length) delete definition.resets;
     if (snapshot.sharedParameters) model.sharedParameters = structuredClone(snapshot.sharedParameters);
     definition.equationModel = normalizeEdgeEquationModel(definition, snapshot.equationModel);
     definition.equation = definition.equationModel.latex;
@@ -5730,6 +5769,7 @@ function renderEdgeEditor(definition) {
     $('#edgeLanding .landingState').hidden = several;
     renderLanding($('#edgeLanding'), (entry) => entry.type === 'relationship' && entry.edgeId === definition.id, { writtenAsEquation: isEquation && !several });
     renderEdgeDirection(definition, several);
+    renderRelationshipResets(definition);
     if (several) {
         // Several equations are directed, each naming the state it sets: no other end's row is left from before.
         const otherEnd = $('#edgeOtherEndRow');
@@ -5788,6 +5828,178 @@ function renderEdgeEditor(definition) {
         renderProgramOutputRows(definition);
     }
     renderRelationshipRows(definition);
+}
+
+// ---- A relationship's resets (docs/proposals/resetAtEvent.md, stage 3) ---------------------------------------------
+// Under the relationship's equation: its resets, each "↯ when x_B − x_A < w : v_A⁺ = …" with its line in words, setting a Rate state of either
+// end and reading both ends' states, the relationship's parameters and the time, written in the reader's names (x_A, v_B) as its equation is.
+// A collision has two lines sharing one condition; "+ Add a reset" adds the next, the other end's state of the same symbol, condition kept.
+function relationshipResetContext() {
+    const equations = stateEquationContext();
+    return { nodes: equations.nodes, names: shortNames(equations.nodes), kindOf: (stateId) => equations.kinds.get(Number(stateId))?.kind ?? 'rate' };
+}
+
+function renderRelationshipResets(definition) {
+    const container = $('#edgeResets');
+    if (!container) return;
+    container.replaceChildren();
+    const context = relationshipResetContext();
+    const resets = definition.resets ?? [];
+    const heading = document.createElement('h3');
+    heading.className = 'edgeResetsHeading';
+    heading.textContent = t('cards.edge.resets.heading');
+    container.appendChild(heading);
+    if (relationshipResetsOnly(definition)) {
+        const only = document.createElement('p');
+        only.className = 'builderHint edgeResetsOnly';
+        only.textContent = t('cards.edge.resets.only');
+        container.appendChild(only);
+    }
+    resets.forEach((reset, position) => container.appendChild(relationshipResetLine(definition, reset, position, resets.length, context)));
+    if (resets.length > 1) {
+        const note = document.createElement('p');
+        note.className = 'resetFirstTaken';
+        note.textContent = t('cards.edge.resets.order');
+        container.appendChild(note);
+    }
+    const targets = relationshipResetTargets(definition, context.nodes, context.kindOf);
+    if (targets.length && !activeResult) {
+        const sourceNode = context.nodes.find((node) => node.id === definition.source);
+        const targetNode = context.nodes.find((node) => node.id === definition.target);
+        const add = document.createElement('button');
+        add.type = 'button';
+        add.className = 'addReset addRelationshipReset';
+        add.textContent = t('cards.reset.add');
+        add.title = t('cards.edge.resets.addTitle', { source: sourceNode?.title ?? '', target: targetNode?.title ?? '' });
+        add.addEventListener('click', () => addRelationshipReset(definition));
+        container.appendChild(add);
+    }
+}
+
+// A reset's field as the reader sees it (x_A for the source's x), and what was typed back into stored names (sourceX).
+function relationshipResetShown(definition, reset, latex, context) {
+    const candidates = relationshipResetCandidates(definition, context.nodes, reset);
+    return relationshipLatexInReaderNames(latex ?? '', candidates, definition, context.nodes, null, context.names, definition.parameters);
+}
+
+function relationshipResetStored(definition, reset, latex, context) {
+    const candidates = relationshipResetCandidates(definition, context.nodes, reset);
+    return readerLatexToStored(latex ?? '', candidates, definition, context.nodes, null, context.names, definition.parameters);
+}
+
+function relationshipResetLine(definition, reset, position, count, context) {
+    const set = relationshipResetState(definition, context.nodes, reset);
+    const stateName = set ? `${set.node.title} · ${set.state.label || set.state.symbol}` : '';
+    const line = document.createElement('div');
+    line.className = 'resetLine relationshipResetLine';
+    line.dataset.resetId = String(reset.id);
+    const candidates = relationshipResetCandidates(definition, context.nodes, reset);
+    const condition = readResetCondition(reset.when?.latex ?? '', candidates);
+    const targetSymbol = set ? stateInReaderNames(set.state.symbol, set.node.id, null, context.names) : '?';
+    line.innerHTML = /* i18n-ignore: every word in it is from t() */ `
+        <div class="resetMath">
+            <span class="resetMark" title="${escapeHtml(t('cards.reset.markTitle', { state: stateName }))}">↯</span>
+            <span class="resetWhen">${escapeHtml(t('cards.reset.when'))}</span>
+            <math-field class="resetCondition equationMathField" aria-label="${escapeHtml(t('cards.reset.conditionLabel', { state: stateName }))}"></math-field>
+            <select class="resetFires" aria-label="${escapeHtml(t('cards.reset.firesLabel', { state: stateName }))}" ${condition.single ? '' : 'hidden'}>
+                <option value="">${escapeHtml(t('cards.reset.fires.becomesTrue'))}</option>
+                <option value="crosses">${escapeHtml(t('cards.reset.fires.crosses'))}</option>
+            </select>
+            <span class="resetColon">:</span>
+            <select class="resetState" aria-label="${escapeHtml(t('cards.edge.resets.stateLabel'))}" title="${escapeHtml(t('cards.edge.resets.stateLabel'))}"></select>
+            <span class="resetTarget">${latexMarkup(`${targetSymbol}^{+}=`)}</span>
+            <math-field class="resetValue equationMathField" aria-label="${escapeHtml(t('cards.reset.valueLabel', { state: stateName }))}"></math-field>
+            <span class="resetOrder">
+                <button type="button" class="resetUp" title="${escapeHtml(t('cards.reset.moveUp', { state: stateName }))}" ${position ? '' : 'disabled'}>↑</button>
+                <button type="button" class="resetDown" title="${escapeHtml(t('cards.reset.moveDown'))}" ${position + 1 < count ? '' : 'disabled'}>↓</button>
+            </span>
+            <button type="button" class="resetRemove" title="${escapeHtml(t('cards.reset.remove'))}">×</button>
+        </div>
+        <div class="resetWords"></div>
+        <div class="resetIssue" role="status"></div>`;
+    // Which end's state it sets: each Rate state of either end, by node and name.
+    const stateChoice = $('.resetState', line);
+    for (const target of relationshipResetTargets(definition, context.nodes, context.kindOf)) {
+        const node = context.nodes.find((candidate) => candidate.id === target.nodeId);
+        stateChoice.appendChild(new Option(`${node?.title ?? ''} · ${target.state.label || target.state.symbol}`, equationOutputValue(target.role, target.state.id)));
+    }
+    if (!set) stateChoice.appendChild(new Option('—', ''));
+    stateChoice.value = set ? equationOutputValue(reset.role, reset.stateId) : '';
+    const conditionField = $('.resetCondition', line);
+    const valueField = $('.resetValue', line);
+    conditionField.setAttribute('placeholder', `\\text{${t('cards.reset.conditionPlaceholder')}}`); // i18n-ignore: LaTeX around a message from t()
+    valueField.setAttribute('placeholder', `\\text{${t('cards.reset.valuePlaceholder')}}`); // i18n-ignore: LaTeX around a message from t()
+    conditionField.value = relationshipResetShown(definition, reset, reset.when?.latex, context);
+    valueField.value = relationshipResetShown(definition, reset, reset.value?.latex, context);
+    $('.resetFires', line).value = reset.fires === 'crosses' ? 'crosses' : '';
+    $('.resetWords', line).textContent = relationshipResetWords(definition, context.nodes, reset) ?? '';
+    const issue = relationshipResetIssue(definition, context.nodes, reset, context.kindOf)
+        ?? (condition.valid ? null : condition.problems[0]?.message)
+        ?? (reset.value?.mathJson === null || reset.value?.mathJson === undefined ? t('cards.reset.issue.noValue') : null);
+    $('.resetIssue', line).textContent = issue ?? '';
+    line.classList.toggle('invalid', Boolean(issue));
+    if (activeResult) {
+        conditionField.setAttribute('read-only', '');
+        valueField.setAttribute('read-only', '');
+        for (const control of $$('select, button', line)) control.disabled = true;
+    }
+    const undoText = (key) => t(key, { relationship: definition.title });
+    // Only while this line is the one the open card shows: a field left behind by an undo, which closes the card, commits nothing.
+    const current = () => line.isConnected && selectedRelationship?.id === definition.id && !$('#edgeEditor').classList.contains('hidden');
+    const commit = (fields) => {
+        if (!current() || activeResult) return;
+        // A field says it changed twice for one edit: what changes nothing is no step to undo.
+        const existing = (definition.resets ?? []).find((candidate) => candidate.id === reset.id);
+        if (existing && Object.entries(fields).every(([field, latex]) => relationshipResetStored(definition, existing, latex, context)
+            === ((field === 'condition' ? existing.when?.latex : existing.value?.latex) ?? ''))) return;
+        changeEdgeModel(definition, (snapshot) => {
+            const index = (snapshot.resets ?? []).findIndex((candidate) => candidate.id === reset.id);
+            if (index < 0) return;
+            const stored = Object.fromEntries(Object.entries(fields).map(([field, latex]) => [field, relationshipResetStored(snapshot, snapshot.resets[index], latex, context)]));
+            const read = relationshipResetFromFields(snapshot, context.nodes, snapshot.resets[index], { ...stored, newId: allocateModelEntityId });
+            snapshot.resets[index] = read.reset;
+            snapshot.parameters = read.parameters;
+        }, undoText('cards.edge.resets.undo.changed'));
+    };
+    conditionField.addEventListener('change', () => commit({ condition: conditionField.value }));
+    valueField.addEventListener('change', () => commit({ value: valueField.value }));
+    stateChoice.addEventListener('change', () => changeEdgeModel(definition, (snapshot) => {
+        const picked = parseEquationOutput(stateChoice.value);
+        const target = picked && relationshipResetTargets(snapshot, context.nodes, context.kindOf).find((candidate) => candidate.role === picked.role && Number(candidate.state.id) === picked.stateId);
+        const index = (snapshot.resets ?? []).findIndex((candidate) => candidate.id === reset.id);
+        if (target && index >= 0) snapshot.resets[index] = retargetedRelationshipReset(snapshot.resets[index], target);
+    }, undoText('cards.edge.resets.undo.changed')));
+    $('.resetFires', line).addEventListener('change', (event) => changeEdgeModel(definition, (snapshot) => {
+        const target = (snapshot.resets ?? []).find((candidate) => candidate.id === reset.id);
+        if (!target) return;
+        if (event.target.value === 'crosses') target.fires = 'crosses';
+        else delete target.fires;
+    }, undoText('cards.edge.resets.undo.changed')));
+    $('.resetUp', line).addEventListener('click', () => changeEdgeModel(definition, (snapshot) => {
+        snapshot.resets = movedRelationshipReset(snapshot.resets, reset.id, -1);
+    }, undoText('cards.edge.resets.undo.moved')));
+    $('.resetDown', line).addEventListener('click', () => changeEdgeModel(definition, (snapshot) => {
+        snapshot.resets = movedRelationshipReset(snapshot.resets, reset.id, 1);
+    }, undoText('cards.edge.resets.undo.moved')));
+    $('.resetRemove', line).addEventListener('click', () => changeEdgeModel(definition, (snapshot) => {
+        snapshot.resets = (snapshot.resets ?? []).filter((candidate) => candidate.id !== reset.id);
+        if (!snapshot.resets.length) delete snapshot.resets;
+    }, undoText('cards.edge.resets.undo.removed')));
+    return line;
+}
+
+// "+ Add a reset" on a relationship: the next line, the other end's state of the same symbol after a first, its condition kept; the field
+// still to be filled in is focused.
+function addRelationshipReset(definition) {
+    if (activeResult) return;
+    const context = relationshipResetContext();
+    const id = allocateModelEntityId();
+    changeEdgeModel(definition, (snapshot) => {
+        snapshot.resets = [...(snapshot.resets ?? []), newRelationshipReset(snapshot, context.nodes, id, context.kindOf)];
+    }, (after) => t('cards.edge.resets.undo.added', { relationship: after.title }));
+    const line = $(`#edgeResets .resetLine[data-reset-id="${id}"]`);
+    const field = line && ($('.resetCondition', line).value ? $('.resetValue', line) : $('.resetCondition', line));
+    field?.focus();
 }
 
 // ---- A relationship with several equations ------------------------------------------------------------------------
@@ -8303,7 +8515,9 @@ function renderExecutionSummary() {
     const atSubsteps = activeResult.resetsAtSubsteps;
     if (atSubsteps) {
         const late = Math.max(0, ...(atSubsteps.resets ?? []).map((reset) => Number(reset.substep) || 0));
-        methodLines.push(t('results.execution.resetsAtSubsteps', { count: atSubsteps.fired ?? 0, late: formatResultTime(late) }));
+        // A relationship's resets are applied at the end of each global step (stage 3), the nodes' at their substeps' ends.
+        const atGlobalSteps = (atSubsteps.resets ?? []).some((reset) => reset.relationshipId !== undefined);
+        methodLines.push(t(atGlobalSteps ? 'results.execution.resetsAtGlobalSteps' : 'results.execution.resetsAtSubsteps', { count: atSubsteps.fired ?? 0, late: formatResultTime(late) }));
     }
     $('#executionSummaryMethod').textContent = methodLines.join(' ');
     const communication = execution.partitionCommunication ?? {};
@@ -10825,8 +11039,11 @@ function updateRunMethodFields() {
     // Resets under Euler, node by node, are applied at substep ends, up to a substep late (docs/proposals/resetAtEvent.md, Methods): said
     // here, with Runge–Kutta 4, which locates them exactly, one click away.
     const resetCount = method.id === 'nodeByNode' ? model.nodes.filter((node) => !node.deleted).reduce((total, node) => total + (node.resets?.length ?? 0), 0) : 0;
-    if (resetCount) {
-        lines.push(t('run.participation.resetsAtSubsteps', { count: resetCount }));
+    // A relationship's resets, at the end of each global step, up to one late (stage 3).
+    const relationshipResetCount = method.id === 'nodeByNode' ? model.relationships.filter((edge) => !edge.deleted).reduce((total, edge) => total + (edge.resets?.length ?? 0), 0) : 0;
+    if (resetCount) lines.push(t('run.participation.resetsAtSubsteps', { count: resetCount }));
+    if (relationshipResetCount) lines.push(t('run.participation.relationshipResetsAtGlobalSteps', { count: relationshipResetCount }));
+    if (resetCount || relationshipResetCount) {
         const use = document.createElement('button');
         use.type = 'button';
         use.className = 'linkButton runUseRungeKutta4';
@@ -12241,7 +12458,8 @@ function renderRelationshipBundle(overlay, bundle) {
         directionality: relationship.directionality,
         equation: relationship.equation,
         parameter: relationship.parameters?.[0],
-        enabled: isEdgeEffectivelyEnabled(relationship)
+        enabled: isEdgeEffectivelyEnabled(relationship),
+        resets: relationship.resets ?? null
     })));
     if (overlay.signature === signature) return;
     overlay.signature = signature;
@@ -12251,7 +12469,7 @@ function renderRelationshipBundle(overlay, bundle) {
         const parameter = relationship.parameters?.[0];
         const summary = parameter
             ? `${parameter.value}${parameter.unit ? ` ${parameter.unit}` : ''}`
-            : relationship.equation ? t('canvas.bundle.equation') : t('canvas.bundle.noEquation');
+            : relationship.equation ? t('canvas.bundle.equation') : relationshipResetsOnly(relationship) ? t('canvas.bundle.resetsOnly') : t('canvas.bundle.noEquation');
         const enabled = isEdgeEffectivelyEnabled(relationship);
         row.className = 'relationshipRow';
         row.classList.toggle('disabled', !enabled);
@@ -12259,7 +12477,7 @@ function renderRelationshipBundle(overlay, bundle) {
         row.type = 'button';
         row.innerHTML = `
             <i class="relationColor" style="background:#${relationship.color.toString(16).padStart(6, '0')}"></i>
-            <span><b>${relationship.directionality === 'directed' ? '→' : '⇄'}</b> ${escapeHtml(relationship.title)}</span>
+            <span><b>${relationship.directionality === 'directed' ? '→' : '⇄'}</b> ${escapeHtml(relationship.title)}${relationshipResetBadge(relationship)}</span>
             <em>${enabled ? escapeHtml(summary) : escapeHtml(t('canvas.label.disabled'))}</em>
         `;
         overlay.element.appendChild(row);
@@ -12347,7 +12565,7 @@ function serializeProjectDocument() {
         metadata: { units: model.metadata.units },
         // What the model needs of the Konjugate that opens it (docs/projectSchema.md), with an FMU's start values (src/nodeProgram.mjs).
         // With rootPortSignals while one of its in ports carries a test signal (docs/proposals/rootPorts.md, stage 6).
-        ...((requires) => (requires.length ? { requires } : {}))(rootPortRequires(documentRequires(model.requires, visibleNodes, fmuPortsFor), serializedComponentBlock(visibleNodeIds).component)),
+        ...((requires) => (requires.length ? { requires } : {}))(rootPortRequires(documentRequires(model.requires, visibleNodes, fmuPortsFor, model.relationships.filter((edge) => !edge.deleted && visibleNodeIds.has(edge.source) && visibleNodeIds.has(edge.target))), serializedComponentBlock(visibleNodeIds).component)),
         runConfigurations: structuredClone(model.runConfigurations),
         activeRunConfigurationId: model.activeRunConfigurationId,
         ...serializedSharedParameters(visibleNodeIds),

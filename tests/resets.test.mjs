@@ -1,13 +1,19 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 // Resets at events (docs/proposals/resetAtEvent.md): what a reset's fields are read as, its line in words, its order under its state, the
-// file's `requires`, the codec keeping a node's resets (and writing nothing for a node without), and plots drawing the jumps.
+// file's `requires`, the codec keeping a node's resets (and writing nothing for a node without), and plots drawing the jumps; and a
+// relationship's (stage 3): a collision's two lines sharing one condition, its words, the states it may set, and a relationship that only resets.
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { nodeFromDocument, nodeToDocument } from '../src/modelCodec.mjs';
+import { nodeFromDocument, nodeToDocument, relationshipFromDocument, relationshipToDocument } from '../src/modelCodec.mjs';
+import { termsReachingStates } from '../src/ratesAndUpdates.mjs';
 import { documentRequires } from '../src/nodeProgram.mjs';
-import { formulaText, movedReset, newReset, readResetCondition, requiresWithResets, resetBindingCandidates, resetFromFields, resetIssue, resetWords, stateResets } from '../src/resets.mjs';
+import {
+    formulaText, movedRelationshipReset, movedReset, newRelationshipReset, newReset, readResetCondition, relationshipResetCandidates, relationshipResetFromFields,
+    relationshipResetIssue, relationshipResetsOnState, relationshipResetsOnly, relationshipResetTargets, relationshipResetWords, requiresWithResets, resetBindingCandidates,
+    resetFromFields, resetIssue, resetWords, retargetedRelationshipReset, stateResets
+} from '../src/resets.mjs';
 import { resetEvents, resetsBeyondList, withResetJumps } from '../src/renderer/resultPlot.mjs';
 
 const ball = {
@@ -125,4 +131,103 @@ test('plots draw each reset as a jump at its instant, from the event list', () =
     assert.equal(drawn[1], series[1], 'a state no reset sets is drawn as it was');
     assert.equal(resetsBeyondList({ resetsAtSubsteps: { fired: 1500, eventList: [{ time: 1, resetId: 1, stateId: 3 }] } }), true);
     assert.equal(withResetJumps(series, {}), series);
+});
+
+// Two carts and the relationship between them that only resets: a collision.
+const cartA = { id: 1, title: 'Cart A', states: [{ id: 2, symbol: 'x', label: 'Position' }, { id: 3, symbol: 'v', label: 'Velocity' }] };
+const cartB = { id: 5, title: 'Cart B', states: [{ id: 6, symbol: 'x', label: 'Position' }, { id: 7, symbol: 'v', label: 'Velocity' }] };
+const carts = [cartA, cartB];
+const collision = () => ({
+    id: 10, title: 'Collision', source: 1, target: 5, sourceStateId: 2, targetStateId: 6, directionality: 'directed', equation: '',
+    equationModel: { latex: '', output: { role: 'target', stateId: 6 }, bindings: [], mathJson: null },
+    parameters: [{ id: 11, name: 'e', symbol: 'e', value: 0.9, unit: '', mode: 'constant' }]
+});
+
+test('a relationship\'s reset reads both ends and its own parameters, and a new name becomes the relationship\'s parameter', () => {
+    const edge = collision();
+    const candidates = relationshipResetCandidates(edge, carts);
+    assert.deepEqual(candidates.filter((binding) => binding.kind === 'state').map((binding) => binding.symbol), ['sourceX', 'sourceV', 'targetX', 'targetV']);
+    assert.ok(candidates.some((binding) => binding.kind === 'parameter' && binding.symbol === 'e'));
+    const first = newRelationshipReset(edge, carts, 20);
+    assert.equal(first.role, 'target', 'the first sets the state the relationship lands on');
+    assert.equal(first.stateId, 6);
+    const { reset, parameters } = relationshipResetFromFields(edge, carts, retargetedRelationshipReset(first, { role: 'source', state: cartA.states[1] }), {
+        condition: '\\mathrm{targetX} - \\mathrm{sourceX} < \\mathrm{width}', value: '-\\mathrm{e}\\,\\mathrm{sourceV}', newId: ids()
+    });
+    assert.equal(reset.role, 'source');
+    assert.equal(reset.state, 'v');
+    assert.deepEqual(reset.when.mathJson, ['Less', ['Add', 'targetX', ['Negate', 'sourceX']], 'width']);
+    assert.deepEqual(parameters.map((parameter) => parameter.symbol), ['e', 'width'], 'width, typed, is the relationship\'s new parameter');
+    assert.deepEqual(reset.bindings.map((binding) => binding.symbol).sort(), ['e', 'sourceV', 'sourceX', 't', 'targetX', 'width'].sort());
+    assert.ok(reset.bindings.every((binding) => binding.label === undefined));
+    // The second line of a collision: the other end's state of the same symbol, at the same condition.
+    const second = newRelationshipReset({ ...edge, parameters, resets: [reset] }, carts, 21);
+    assert.equal(second.role, 'target');
+    assert.equal(second.stateId, 7);
+    assert.deepEqual(second.when, reset.when);
+    assert.deepEqual(second.bindings.map((binding) => binding.symbol).sort(), ['e', 'sourceX', 't', 'targetX', 'width'].sort(), 'it keeps what the condition reads');
+});
+
+test('a relationship\'s reset in words names each end\'s state with its node', () => {
+    const edge = {
+        ...collision(),
+        parameters: [{ id: 11, name: 'e', symbol: 'e', value: 0.9, unit: '', mode: 'constant' }, { id: 12, name: 'width', symbol: 'w', value: 0.2, unit: 'm', mode: 'constant' }]
+    };
+    const reset = {
+        id: 20, role: 'source', state: 'v', stateId: 3,
+        when: { latex: '', mathJson: ['Less', ['Add', 'targetX', ['Negate', 'sourceX']], 'w'] },
+        value: { latex: '', mathJson: ['Negate', ['Multiply', 'e', 'sourceV']] },
+        bindings: [{ kind: 'state', role: 'source', nodeId: 1, stateId: 2, symbol: 'sourceX' }, { kind: 'state', role: 'target', nodeId: 5, stateId: 6, symbol: 'targetX' },
+            { kind: 'state', role: 'source', nodeId: 1, stateId: 3, symbol: 'sourceV' }]
+    };
+    assert.equal(relationshipResetWords(edge, carts, reset),
+        'when Cart B · Position − Cart A · Position falls below w, Cart A · Velocity becomes −e times what it was');
+    // A kick: B goes up by ε when A fires.
+    const kick = { ...reset, role: 'target', state: 'v', stateId: 7, when: { latex: '', mathJson: ['Greater', 'sourceV', 1] }, value: { latex: '', mathJson: ['Add', 'targetV', 'e'] } };
+    assert.equal(relationshipResetWords(edge, carts, kick), 'when Cart A · Velocity rises above 1, Cart B · Velocity goes up by e');
+    assert.equal(relationshipResetWords(edge, carts, { ...reset, value: { latex: '', mathJson: null } }), null);
+});
+
+test('a relationship\'s reset sets a Rate state of an end: an Update, a program\'s state or a gone one is said', () => {
+    const edge = collision();
+    const kindOf = (stateId) => (stateId === 7 ? 'update' : 'rate');
+    assert.deepEqual(relationshipResetTargets(edge, carts, kindOf).map((target) => [target.role, target.state.id]), [['source', 2], ['source', 3], ['target', 6]]);
+    assert.deepEqual(relationshipResetTargets(edge, [cartA, { ...cartB, implementation: { kind: 'cpp' } }]).map((target) => target.role), ['source', 'source']);
+    const reset = { id: 20, role: 'target', stateId: 7 };
+    assert.match(relationshipResetIssue(edge, carts, reset, kindOf), /Update/);
+    assert.match(relationshipResetIssue(edge, [cartA, { ...cartB, implementation: { kind: 'cpp' } }], reset, () => 'rate'), /Cart B/);
+    assert.ok(relationshipResetIssue(edge, carts, { ...reset, stateId: 99 }, kindOf));
+    assert.equal(relationshipResetIssue(edge, carts, { ...reset, stateId: 6 }, kindOf), null);
+});
+
+test('a relationship that only resets adds no term; its resets are listed on the states they set and reordered', () => {
+    const edge = { ...collision(), resets: [{ id: 20, role: 'source', stateId: 3 }, { id: 21, role: 'target', stateId: 7 }] };
+    assert.equal(relationshipResetsOnly(edge), true);
+    assert.equal(relationshipResetsOnly({ ...edge, equationModel: { ...edge.equationModel, latex: 'k' } }), false);
+    assert.equal(relationshipResetsOnly(collision()), false, 'an empty equation with no reset is not finished, not a collision');
+    const nodes = [{ ...cartA, sourceTerms: [] }, { ...cartB, sourceTerms: [] }];
+    const reaching = termsReachingStates(nodes, [{ ...edge, source: { nodeId: 1, stateId: 2 }, target: { nodeId: 5, stateId: 6 } }]);
+    assert.equal(reaching.get(6), undefined, 'no term reaches the state the relationship lands on');
+    assert.deepEqual(relationshipResetsOnState([edge, { ...edge, id: 30, deleted: true }], 7).map(({ edge: found, reset }) => [found.id, reset.id]), [[10, 21]]);
+    assert.deepEqual(movedRelationshipReset(edge.resets, 21, -1).map((reset) => reset.id), [21, 20]);
+    assert.deepEqual(movedRelationshipReset(edge.resets, 20, -1).map((reset) => reset.id), [20, 21]);
+});
+
+test('a relationship keeps its resets in the file, writes none when it has none, and says requires', () => {
+    const document = {
+        id: 10, name: 'Collision', source: { nodeId: 1, stateId: 2 }, target: { nodeId: 5, stateId: 6 }, directionality: 'directed', enabled: true, equation: '',
+        equationModel: { latex: '', output: { role: 'target', stateId: 6 }, bindings: [], mathJson: null }, parameters: [],
+        resets: [{ id: 20, role: 'source', state: 'v', stateId: 3, when: { latex: 'c', mathJson: ['Less', 'x', 0] }, value: { latex: '0', mathJson: 0 }, bindings: [] }],
+        appearance: { color: '#9c83c4', offset: 0, waypoints: [] }
+    };
+    const context = { relationshipEquationModel: (definition) => definition.equationModel };
+    const definition = relationshipFromDocument(document);
+    assert.deepEqual(definition.resets, document.resets);
+    assert.equal(definition.extraFields?.resets, undefined, 'resets are known, not kept as an unknown field');
+    assert.deepEqual(relationshipToDocument(definition, context).resets, document.resets);
+    const { resets: _resets, ...without } = document;
+    assert.equal('resets' in relationshipToDocument(relationshipFromDocument(without), context), false);
+    assert.deepEqual(requiresWithResets([], [], [document]), ['resets']);
+    assert.deepEqual(requiresWithResets(['resets'], [], [without]), []);
+    assert.deepEqual(documentRequires([], [], () => null, [document]), ['resets']);
 });

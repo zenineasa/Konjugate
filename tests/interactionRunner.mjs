@@ -13973,6 +13973,77 @@ class Heater(Node):
         await evaluate(window, `document.querySelector('#nodeEditor [data-close-card]').click()`);
     });
 
+    await run('a relationship\'s resets: a collision sets both carts at one condition, written on its card, marked on its label, a chip on each cart, and run', async () => {
+        const state = (id, symbol, name, initialValue) => ({ id, name, symbol, initialValue, unit: symbol === 'x' ? 'm' : 'm/s', kind: 'rate' });
+        const cart = (id, name, position, [positionId, velocityId], start) => ({
+            id, name, position, appearance: { type: 'primitive', shape: 'box', color: '#5d7885' },
+            states: [state(positionId, 'x', 'Position', start.x), state(velocityId, 'v', 'Velocity', start.v)],
+            sourceTerms: [{ id: id * 100, state: 'x', expression: 'v', expressionModel: { latex: 'v', output: { stateId: positionId }, mathJson: 'v',
+                bindings: [{ kind: 'state', nodeId: id, stateId: velocityId, symbol: 'v' }] }, parameters: [] }]
+        });
+        const parameter = (id, symbol, value) => ({ id, name: symbol, symbol, value, unit: '', mode: 'constant' });
+        await evaluate(window, `window.__debugProject.load(${JSON.stringify({
+            format: 'konjugate', version: 1, metadata: { units: 'SI' }, subsystems: [], edgeGroups: [], sharedParameters: [],
+            runConfigurations: [{ id: 9, name: 'Run', globalTimeStep: 0.01, outputInterval: 0.01, targetTime: 2, method: 'rungeKutta4' }], activeRunConfigurationId: 9,
+            nodes: [cart(1, 'Cart A', [-2, 0, 0], [11, 12], { x: 0, v: 2 }), cart(2, 'Cart B', [2, 0, 0], [21, 22], { x: 2, v: 0 })],
+            edges: [{ id: 30, name: 'Collision', source: { nodeId: 1, stateId: 11 }, target: { nodeId: 2, stateId: 21 }, directionality: 'directed', enabled: true, equation: '',
+                equationModel: { latex: '', output: { role: 'target', stateId: 21 }, bindings: [], mathJson: null },
+                parameters: [parameter(31, 'mA', 1), parameter(32, 'mB', 3), parameter(33, 'e', 1)], appearance: { color: '#9c83c4', offset: 0 } }]
+        })}, 'carts.kjt')`);
+        await waitFor(window, `document.querySelectorAll('.node-label-container').length === 2`, 'The carts did not load.');
+        await openRelationship('Collision');
+        await evaluate(window, `document.querySelector('#edgeEditor [data-editor-tab="equations"]').click()`);
+        const add = `document.querySelector('#edgeResets .addRelationshipReset')`;
+        await waitFor(window, `Boolean(${add})`, 'A relationship\'s card offers no "+ Add a reset".');
+        const line = (index) => `document.querySelectorAll('#edgeResets .resetLine')[${index}]`;
+        const type = (index, field, latex) => evaluate(window, `(() => { const field = ${line(index)}.querySelector('${field}'); field.setValue(${JSON.stringify(latex)}); field.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        // The first line: Cart A's velocity, chosen from either end's states; a condition reading both carts; a value from the masses and e.
+        await evaluate(window, `${add}.click()`);
+        await waitFor(window, `Boolean(${line(0)})`, 'The first reset line was not added.');
+        await evaluate(window, `(() => { const choice = ${line(0)}.querySelector('.resetState'); choice.value = 'source:12'; choice.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await waitFor(window, `window.__debugProject.serialize().edges[0].resets?.[0]?.stateId === 12`, 'The reset was not set to Cart A\'s velocity.');
+        await type(0, '.resetCondition', '\\mathrm{targetX}-\\mathrm{sourceX}<\\mathrm{width}');
+        await waitFor(window, `Boolean(window.__debugProject.serialize().edges[0].resets[0].when.mathJson)`, 'The condition was not read.');
+        await type(0, '.resetValue', '\\frac{(\\mathrm{mA}-e\\,\\mathrm{mB})\\,\\mathrm{sourceV}+(1+e)\\,\\mathrm{mB}\\,\\mathrm{targetV}}{\\mathrm{mA}+\\mathrm{mB}}');
+        await waitFor(window, `Boolean(${line(0)}?.querySelector('.resetWords').textContent)`, 'The first reset was not said in words.');
+        // The second: Cart B's velocity at the same condition, offered as the next line of a collision.
+        await evaluate(window, `${add}.click()`);
+        await waitFor(window, `window.__debugProject.serialize().edges[0].resets?.length === 2`, 'The second reset line was not added.');
+        const second = await evaluate(window, `window.__debugProject.serialize().edges[0].resets[1]`);
+        assert.deepEqual([second.role, second.stateId], ['target', 22], 'The next line sets the other cart\'s velocity.');
+        assert.deepEqual(second.when.mathJson, ['Less', ['Add', 'targetX', ['Negate', 'sourceX']], 'width'], 'The next line keeps the collision\'s condition.');
+        await type(1, '.resetValue', '\\frac{(\\mathrm{mB}-e\\,\\mathrm{mA})\\,\\mathrm{targetV}+(1+e)\\,\\mathrm{mA}\\,\\mathrm{sourceV}}{\\mathrm{mA}+\\mathrm{mB}}');
+        await waitFor(window, `Boolean(window.__debugProject.serialize().edges[0].resets[1].value.mathJson)`, 'The second value was not read.');
+        const saved = await evaluate(window, `window.__debugProject.serialize()`);
+        assert.ok(saved.requires.includes('resets'), 'The file says it requires resets.');
+        assert.ok(saved.edges[0].parameters.some((item) => item.symbol === 'width'), 'width, typed, became the relationship\'s parameter.');
+        assert.equal(saved.edges[0].equation, '', 'The collision has no equation.');
+        assert.equal(await evaluate(window, `document.querySelectorAll('#edgeResets .resetLine.invalid').length`), 0, 'Neither line has an issue.');
+        // Its label at the middle of its line carries ↯; each cart's velocity shows the reset as a chip that opens the relationship.
+        await waitFor(window, `Boolean(document.querySelector('.relationshipRow[data-relationship="30"] .resetBadge'))`, 'The relationship\'s label is not marked ↯.');
+        await evaluate(window, `document.querySelector('#edgeEditor [data-close-card]').click()`);
+        await evaluate(window, `(() => { const label = [...document.querySelectorAll('.objectLabel')].find((item) => item.textContent.includes('Cart B')); label.click(); })()`);
+        await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden')`, 'Cart B\'s card did not open.');
+        await evaluate(window, `document.querySelector('#nodeEditor [data-editor-tab="equations"]').click()`);
+        const chip = `document.querySelector('#nodeEditorStates .stateResets[data-state-id="22"] .relationshipResetChip')`;
+        await waitFor(window, `Boolean(${chip})`, 'Cart B\'s velocity shows no chip for the collision\'s reset.');
+        await evaluate(window, `${chip}.click()`);
+        await waitFor(window, `!document.querySelector('#edgeEditor').classList.contains('hidden') && document.querySelector('#editEdgeName').value === 'Collision'`, 'The chip did not open the relationship.');
+        await evaluate(window, `document.querySelector('#edgeEditor [data-close-card]').click()`);
+        // The run, under Runge–Kutta 4: one collision, both ends set at it.
+        await waitFor(window, `!document.querySelector('#runButton').disabled`, 'Run was not available.', 15000);
+        await openRunDialog(window);
+        await evaluate(window, `(() => {
+            const online = document.querySelector('#runOnlineMode');
+            if (online.checked) { online.checked = false; online.dispatchEvent(new Event('change', { bubbles: true })); }
+            document.querySelector('#startRun').click();
+        })()`);
+        await waitFor(window, `window.__debugResults.completedTo() === 2`, 'The run did not complete.', 60000);
+        const summary = await evaluate(window, `window.__debugResults.summary()`);
+        assert.equal(summary.integration.resets, 2, 'Both carts were set once, at the collision.');
+        assert.ok((await evaluate(window, `document.querySelector('#executionSummaryMethod').textContent`)).includes(tr('results.execution.resets', { count: 2 })), 'The run\'s summary counts its resets.');
+    });
+
     await run('a run records each part: a relationship\'s Results tab plots what it adds, and chips give each part\'s value at the timeline\'s point', async () => {
         await freshExample();
         await waitFor(window, `!document.querySelector('#runButton').disabled`, 'Run was not available.', 15000);

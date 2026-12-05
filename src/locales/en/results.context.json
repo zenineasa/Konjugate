@@ -1,6 +1,7 @@
 {
     "results.execution.resets": "In the run's summary, beside the method. A reset gives a state a new value at the instant a condition becomes true.",
     "results.execution.resetsAtSubsteps": "In the run's summary under Euler, node by node. {late} is a time with its unit, 10 ms.",
+    "results.execution.resetsAtGlobalSteps": "In the run's summary under Euler, node by node, when relationships have resets. {late} is a time with its unit, 10 ms. Runge–Kutta 4, Adaptive and Stiff are method names.",
     "results.extent": "Each value is a simulation time with its unit, such as 2 s.",
     "results.branches.fromLibrary": "{component} is a component's name and the start of its fingerprint.",
     "results.branches.baseline": "The first run, which forks branch off from.",

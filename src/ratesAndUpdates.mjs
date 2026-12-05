@@ -1,6 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 import { t } from './i18n.mjs';
+import { relationshipResetsOnly } from './resets.mjs';
 
 // Rates and Updates (docs/proposals/ratesAndUpdates.md), as the canvas and code export see them: what each state is, every
 // term that reaches it, and moving a file between the two ways of saying it -- by its states' `kind` (explicit), or, in a
@@ -66,6 +67,8 @@ export function termsReachingStates(nodes, edges, { includeDisabled = false } = 
         if (!counts(nodesById.get(source.nodeId) ?? {}) || !counts(nodesById.get(target.nodeId) ?? {})) continue;
         off = !enabled(edge) || !enabled(nodesById.get(source.nodeId) ?? {}) || !enabled(nodesById.get(target.nodeId) ?? {});
         const nodeIdOf = (role) => (role === 'source' ? source.nodeId : target.nodeId);
+        // A relationship that only resets (a collision, docs/proposals/resetAtEvent.md) adds no term to either end.
+        if (relationshipResetsOnly(edge)) continue;
         const outputs = edge.equationModel?.outputs;
         if (Array.isArray(outputs)) {
             outputs.forEach((output, outputIndex) => add(output.stateId, {

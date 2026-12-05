@@ -2911,6 +2911,14 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .addReset { margin: 2px 0 0 6px; padding: 1px 7px; color: #7d939c; background: none; border: 1px dashed #36515c; border-radius: 10px; font-size: 8px; cursor: pointer; }
 .addReset:hover { color: #b8c7ce; border-color: #3c6670; }
 .stateOnlyResets { color: #9fb2ba; }
+/* A relationship's resets (stage 3): on its card under its equation, with the state each sets; on a node's card, a read-only chip each. */
+.edgeResets { margin-top: 8px; }
+.edgeResetsHeading { margin: 6px 0 2px; }
+.edgeResetsOnly { margin: 2px 0 4px; }
+.resetState { max-width: 150px; padding: 0 2px; font-size: 8px; }
+.relationshipResetChip { display: block; margin: 3px 0; padding: 2px 7px; color: #b8c7ce; text-align: left; background: rgb(224 193 90 / 6%); border: 1px solid #3b5f69; border-radius: 10px; font-size: 8.5px; cursor: pointer; }
+.relationshipResetChip:hover { border-color: #3c6670; background: rgb(224 193 90 / 12%); }
+.relationshipResetChip small { color: #9fb2ba; font-size: 8px; }
 
 /* A relationship's Equations tab, drawn from its side: each state it lands on as a row of that state's equation. */
 #edgeLanding .equationLine { flex-wrap: wrap; align-items: center; gap: 4px; }

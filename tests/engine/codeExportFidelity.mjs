@@ -825,6 +825,72 @@ class Feed(RelationshipProvider):
         /resets, which need the instants their conditions become true/);
     console.log('  Resets: the ball, the counter and the relay matched the engine under Euler in every C++ mode and Python, and under every located method.');
 
+    // --- 11. A relationship's resets (docs/proposals/resetAtEvent.md, stage 3): two carts colliding, B on a spring, the relationship with no
+    // equation setting both velocities at one condition; and pulse coupling, A's relationship to B setting A and kicking B, with B's own reset
+    // firing in the next round when a kick takes it over. Under Euler, node by node (the relationship's at global steps, with the nodes'), in
+    // every C++ mode and in Python; and under every method that locates them ---
+    const endsReset = (id, role, stateId, when, value, bindings) => ({ id, role, stateId, when: { latex: 'c', mathJson: when }, value: { latex: 'v', mathJson: value }, bindings });
+    const resetsOnlyEdge = (id, name, source, target, parameters, resets) => ({
+        id, name, source, target, directionality: 'directed', enabled: true, equation: '',
+        equationModel: { latex: '', output: { role: 'target', stateId: target.stateId }, bindings: [], mathJson: null }, parameters, resets, appearance: { color: '#9c83c4', offset: 0 }
+    });
+    const bodyNode = (id, name, states, sourceTerms, extra = {}) => ({ id, name, position: [0, 0, 0], numerics: { substepsPerGlobalStep: 2 }, states, sourceTerms,
+        appearance: { type: 'primitive', shape: 'box', color: '#2f6970' }, ...extra });
+    const touching = ['Less', ['Add', 'xB', ['Negate', 'xA']], 'width'];
+    const leaving = (own, ownMass, other, otherMass) => ['Divide', ['Add', ['Multiply', ['Add', ownMass, ['Negate', ['Multiply', 'e', otherMass]]], own], ['Multiply', ['Add', '1', 'e'], otherMass, other]], ['Add', 'mA', 'mB']];
+    const cartReads = [stateBinding(1, 11, 'xA'), stateBinding(2, 21, 'xB'), stateBinding(1, 12, 'vA'), stateBinding(2, 22, 'vB'),
+        parameterBinding(31, 'mA'), parameterBinding(32, 'mB'), parameterBinding(33, 'e'), parameterBinding(34, 'width'), { kind: 'time', symbol: 't' }];
+    const leak = ['Divide', ['Add', 'current', ['Negate', 'v']], 'tau'];
+    const relationshipResetModels = {
+        collision: {
+            format: 'konjugate', version: 1, requires: ['resets'], metadata: { units: 'SI' },
+            nodes: [
+                bodyNode(1, 'Cart A', [{ id: 11, name: 'Position', symbol: 'x', initialValue: 0, unit: 'm' }, { id: 12, name: 'Velocity', symbol: 'v', initialValue: 2, unit: 'm/s' }],
+                    [ownPart(101, 11, 'x', 'v', [stateBinding(1, 12, 'v')])]),
+                bodyNode(2, 'Cart B', [{ id: 21, name: 'Position', symbol: 'x', initialValue: 1, unit: 'm' }, { id: 22, name: 'Velocity', symbol: 'v', initialValue: 0, unit: 'm/s' }],
+                    [ownPart(201, 21, 'x', 'v', [stateBinding(2, 22, 'v')]), ownPart(202, 22, 'v', ['Multiply', '-40', ['Add', 'x', '-1']], [stateBinding(2, 21, 'x')])])
+            ],
+            edges: [resetsOnlyEdge(30, 'Collision', { nodeId: 1, stateId: 11 }, { nodeId: 2, stateId: 21 },
+                [parameterOf(31, 'mA', 1), parameterOf(32, 'mB', 1.5), parameterOf(33, 'e', 0.9), parameterOf(34, 'width', 0.2)],
+                [endsReset(35, 'source', 12, touching, leaving('vA', 'mA', 'vB', 'mB'), cartReads), endsReset(36, 'target', 22, touching, leaving('vB', 'mB', 'vA', 'mA'), cartReads)])]
+        },
+        pulses: {
+            format: 'konjugate', version: 1, requires: ['resets'], metadata: { units: 'SI' },
+            nodes: [
+                bodyNode(1, 'A', [{ id: 11, name: 'Potential', symbol: 'v', initialValue: 0, unit: '' }],
+                    [ownPart(101, 11, 'v', leak, [stateBinding(1, 11, 'v'), parameterBinding(102, 'current'), parameterBinding(103, 'tau')], [parameterOf(102, 'current', 1.5), parameterOf(103, 'tau', 0.1)])]),
+                bodyNode(2, 'B', [{ id: 21, name: 'Potential', symbol: 'v', initialValue: 0.5, unit: '' }],
+                    [ownPart(201, 21, 'v', leak, [stateBinding(2, 21, 'v'), parameterBinding(202, 'current'), parameterBinding(203, 'tau')], [parameterOf(202, 'current', 0.9), parameterOf(203, 'tau', 0.1)])],
+                    { resets: [resetOf(204, 21, 'v', ['Greater', 'v', 'theta'], '0', [stateBinding(2, 21, 'v'), parameterBinding(205, 'theta')], [parameterOf(205, 'theta', 1)])] })
+            ],
+            edges: [resetsOnlyEdge(30, 'Pulse', { nodeId: 1, stateId: 11 }, { nodeId: 2, stateId: 21 }, [parameterOf(31, 'theta', 1), parameterOf(32, 'epsilon', 0.2)], [
+                endsReset(33, 'source', 11, ['Greater', 'vA', 'theta'], '0', [stateBinding(1, 11, 'vA'), parameterBinding(31, 'theta')]),
+                endsReset(34, 'target', 21, ['Greater', 'vA', 'theta'], ['Add', 'vB', 'epsilon'], [stateBinding(1, 11, 'vA'), stateBinding(2, 21, 'vB'), parameterBinding(31, 'theta'), parameterBinding(32, 'epsilon')])
+            ])]
+        }
+    };
+    for (const [name, model] of Object.entries(relationshipResetModels)) {
+        const states = model.nodes.flatMap((node) => node.states.map((state) => state.id));
+        const reference = await runEngine(model, `${name}RelationshipResets`);
+        assert.ok((reference.resetsAtSubsteps?.fired ?? 0) > 0, `The ${name} must reset under Euler.`);
+        assert.ok(reference.resetsAtSubsteps.resets.some((reset) => reset.relationshipId === 30), `The ${name}'s relationship resets under Euler.`);
+        const exported = { ...structuredClone(model), exportDefaultTargetTime: targetTime, runConfigurations: [{ id: 900, globalTimeStep, outputInterval }], activeRunConfigurationId: 900 };
+        const digits = { absolute: 1e-12, relative: 1e-12 };
+        await exportAndCompare(exported, reference, states, `C++ (${name}, Euler with a relationship's resets, serial)`, 'cpp', 'serial', { tolerances: digits });
+        await exportAndCompare(exported, reference, states, `C++ (${name}, Euler with a relationship's resets, openmp)`, 'cpp', 'openmp', { compilerArgs: openmpCompilerArgs, tolerances: digits });
+        await exportAndCompare(exported, reference, states, `C++ (${name}, Euler with a relationship's resets, stdThread)`, 'cpp', 'stdThread', { compilerArgs: process.platform === 'win32' ? [] : ['-pthread'], tolerances: digits });
+        if (mpiAvailable) await exportAndCompare(exported, reference, states, `C++ (${name}, Euler with a relationship's resets, mpi)`, 'cpp', 'mpi', { runViaMpi: 2, tolerances: digits });
+        await exportAndCompare(exported, reference, states, `Python (${name}, Euler with a relationship's resets)`, 'python', 'serial', { tolerances: { absolute: 1e-9, relative: 1e-9 } });
+        for (const configuration of [{ method: 'rungeKutta4', stepsPerGlobalStep: 2 }, { method: 'dormandPrince54', tolerance: { relative: 1e-9 } }, { method: 'tsit5', tolerance: { relative: 1e-9 } },
+            { method: 'rodas4', tolerance: { relative: 1e-8, absolute: 1e-10 } }, { method: 'rodas5p', tolerance: { relative: 1e-8, absolute: 1e-10 } }, { method: 'bdf', tolerance: { relative: 1e-8, absolute: 1e-10 } }]) {
+            const located = await runAndCompareAll(structuredClone(model), configuration, `${name} with a relationship's resets, ${configuration.method}`, states);
+            assert.ok(located.integration.resets > 0, `The ${name} must reset under ${configuration.method}.`);
+        }
+    }
+    assert.throws(() => generateStandaloneProgram({ ...structuredClone(relationshipResetModels.collision), runConfigurations: [{ id: 900, globalTimeStep, outputInterval, method: 'dormandPrince54', stepsPerGlobalStep: 3 }], activeRunConfigurationId: 900 }, 'cpp'),
+        /Relationship "Collision" has resets, which need the instants/);
+    console.log('  Relationship resets: the collision and the pulses matched the engine under Euler in every C++ mode and Python, and under every located method.');
+
     assert.ok(comparisons >= 5 * expectedTimes.length * 3, 'Expected at least 5 states compared at every sampled time across several variants.');
     console.log(`✓ code export fidelity: every generated variant matched the real engine across ${comparisons} state/time comparisons.`);
 } finally {

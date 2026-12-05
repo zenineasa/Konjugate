@@ -31,6 +31,7 @@
     "canvas.bundle.noEquation": "Pas d’équation",
     "canvas.bundle.noFit": "Les nœuds sélectionnés ne conviennent pas : rien ne correspond à {missing}.",
     "canvas.bundle.noOneToOne": "Les nœuds sélectionnés ne peuvent pas être associés un à un aux extrémités du faisceau.",
+    "canvas.bundle.resetsOnly": "réinitialisations seules",
     "canvas.clipboard.copied": "{count, plural, one {# nœud copié} many {# nœuds copiés} other {# nœuds copiés}}",
     "canvas.clipboard.pasted": "{count, plural, one {# nœud collé} many {# nœuds collés} other {# nœuds collés}}",
     "canvas.component.component": "Composant",

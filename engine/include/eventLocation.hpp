@@ -30,7 +30,10 @@ struct SwitchingFunction {
 
 // A reset's condition under event location: its comparisons read their functions' latches, so whether it holds follows the latches.
 struct ResetCondition {
-    // The plan's index of the node, the reset's place among the node's resets, and the plan's index of the state it sets.
+    // The plan's index of the node, the reset's place among the node's resets, and the plan's index of the state it sets. A relationship's
+    // reset (docs/proposals/resetAtEvent.md, stage 3): `relationship`, `reset` its place among the plan's relationship resets, and `node` the
+    // end whose state it sets.
+    bool relationship = false;
     std::size_t node = 0;
     std::size_t reset = 0;
     std::size_t stateIndex = 0;
@@ -41,7 +44,7 @@ struct ResetCondition {
 
 struct EventPlan {
     std::vector<SwitchingFunction> functions;
-    // Every reset of every node that takes part in stages, in plan order, node by node.
+    // Every reset of every node that takes part in stages, in plan order, node by node; then every relationship's, in plan order.
     std::vector<ResetCondition> resets;
 };
 

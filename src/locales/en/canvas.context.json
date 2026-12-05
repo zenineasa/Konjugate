@@ -1,6 +1,7 @@
 {
     "canvas.label.resetLine": "One line of the ↯ mark's hover list: {state} is a state's name, {words} its reset in words (cards.reset.words.line).",
     "canvas.label.resets": "The hover text of the ↯ mark beside a node's name on the canvas: how many resets the node has. A reset gives a state a new value at the instant a condition becomes true.",
+    "canvas.bundle.resetsOnly": "On a relationship's row in the label at the middle of its line on the canvas, in place of a value: the relationship has no equation and acts only through resets (a collision). Lower case, very short.",
     "toolstrip.runButtonTitle": "Tooltip of the Run button while no engine is found.",
     "canvas.help.inspect": "Lower case: follows its gesture, shown bold before it (Left click inspect).",
     "canvas.help.actions": "Lower case, after Right click.",

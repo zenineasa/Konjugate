@@ -1,5 +1,6 @@
 {
     "run.participation.resetsAtSubsteps": "Under Method in the Run dialog, when Euler, node by node is chosen and the model has resets (a state set to a new value at the instant a condition becomes true). Runge–Kutta 4, Adaptive and Stiff are method names.",
+    "run.participation.relationshipResetsAtGlobalSteps": "Under Method in the Run dialog, when Euler, node by node is chosen and a relationship has resets (a state of an end set to a new value at the instant a condition becomes true, as in a collision). Runge–Kutta 4, Adaptive and Stiff are method names.",
     "run.participation.useRungeKutta4": "A link button that switches the method to Runge–Kutta 4.",
     "run.simulationSecondsWallSecond": "How many seconds of simulation time pass in one real second.",
     "run.metisKWay": "METIS is a library's name; k-way is its partitioning method.",

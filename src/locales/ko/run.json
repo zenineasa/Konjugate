@@ -136,6 +136,7 @@
     "run.outputIntervalS": "출력 간격(s)",
     "run.parallelWorkThreshold": "병렬 작업 임곗값",
     "run.participation.programs": "{method}에서 이 프로그램들은 이전 프로그램 형식을 쓰므로 전역 스텝마다 한 번 유지되며 1차로 결합됩니다: {names}.",
+    "run.participation.relationshipResetsAtGlobalSteps": "{count, plural, other {관계의 리셋 #개는 각 전역 시간 스텝의 끝에 적용되며 최대 한 전역 스텝 늦습니다}}. Runge–Kutta 4, 적응형, 강성에서는 정확한 순간에 찾아냅니다.",
     "run.participation.resetsAtSubsteps": "{count, plural, other {리셋 #개는 서브스텝 끝에 적용되며 최대 한 서브스텝 늦습니다}}. Runge–Kutta 4, 적응형, 강성에서는 정확한 순간에 찾아냅니다.",
     "run.participation.stepped": "따로 진행하며 나머지는 각 스텝 시작 때의 값으로 읽으므로 1차로 결합됩니다: {names}.",
     "run.participation.useRungeKutta4": "Runge–Kutta 4 사용",

@@ -31,6 +31,7 @@
     "canvas.bundle.needsStates": "{endpoint} (needs states {states})",
     "canvas.bundle.noFit": "The selected nodes don''t fit: nothing matches {missing}.",
     "canvas.bundle.noOneToOne": "The selected nodes cannot be matched to the bundle''s endpoints one-to-one.",
+    "canvas.bundle.resetsOnly": "resets only",
     "canvas.clipboard.copied": "{count, plural, one {# node copied} other {# nodes copied}}",
     "canvas.clipboard.pasted": "{count, plural, one {# node pasted} other {# nodes pasted}}",
     "canvas.component.component": "Component",

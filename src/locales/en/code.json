@@ -278,6 +278,8 @@
     "codeExport.relationshipSeveralOutputs": "The relationship \"{name}\" is a program with several outputs, which code export cannot write yet -- export blocked.",
     "codeExport.resets": "Node \"{node}\" has resets, which give a state a new value at the instant a condition becomes true; an FMU writes them only under Euler, node by node: choose Euler in the Run dialog to export it as an FMU.",
     "codeExport.resetsUnlocated": "Node \"{node}\" has resets, which need the instants their conditions become true: export it under Euler, Runge–Kutta 4, or Adaptive or Stiff with their error control on.",
+    "codeExport.relationshipResets": "Relationship \"{name}\" has resets, which give a state a new value at the instant a condition becomes true; an FMU writes them only under Euler, node by node: choose Euler in the Run dialog to export it as an FMU.",
+    "codeExport.relationshipResetsUnlocated": "Relationship \"{name}\" has resets, which need the instants their conditions become true: export it under Euler, Runge–Kutta 4, or Adaptive or Stiff with their error control on.",
     "codeExport.scheduleEmpty": "Parameter \"{parameter}\" has a schedule with no samples.",
     "codeExport.scheduleInterpolation": "Parameter \"{parameter}\" has a schedule whose interpolation is neither linear nor hold.",
     "codeExport.scheduleSamples": "Parameter \"{parameter}\" has a schedule whose samples are not finite [time, value] pairs in increasing time.",

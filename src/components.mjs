@@ -945,8 +945,8 @@ export function componentDocumentOf(document, subsystemId) {
     // would run it with other numbers.
     const others = (result.requires ?? []).filter((entry) => entry !== settlingNodeProgramsRequirement);
     const settled = (result.nodes ?? []).some((node) => programSettlesUpdates(node)) ? [...others, settlingNodeProgramsRequirement] : others;
-    // A component holding a reset says so too (docs/proposals/resetAtEvent.md).
-    const requires = requiresWithResets(settled, result.nodes);
+    // A component holding a reset, a node's or a relationship's, says so too (docs/proposals/resetAtEvent.md).
+    const requires = requiresWithResets(settled, result.nodes, result.edges);
     if (requires.length) result.requires = requires;
     else delete result.requires;
     return result;

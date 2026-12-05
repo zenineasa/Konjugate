@@ -136,6 +136,7 @@
     "run.outputIntervalS": "Ausgabeintervall (s)",
     "run.parallelWorkThreshold": "Schwelle für parallele Arbeit",
     "run.participation.programs": "Unter „{method}“ werden diese Programme einmal pro globalem Zeitschritt gehalten, in erster Ordnung gekoppelt, weil sie das ältere Programmformat verwenden: {names}.",
+    "run.participation.relationshipResetsAtGlobalSteps": "{count, plural, one {Die Rücksetzung einer Beziehung wird} other {Die # Rücksetzungen von Beziehungen werden}} am Ende jedes globalen Zeitschritts angewendet, bis zu einem globalen Zeitschritt zu spät; mit Runge–Kutta 4, Adaptiv oder Steif {count, plural, one {wird sie} other {werden sie}} genau bestimmt.",
     "run.participation.resetsAtSubsteps": "{count, plural, one {Seine Rücksetzung wird} other {Seine # Rücksetzungen werden}} am Ende von Teilschritten angewendet, bis zu einem Teilschritt zu spät; mit Runge–Kutta 4, Adaptiv oder Steif {count, plural, one {wird sie} other {werden sie}} genau bestimmt.",
     "run.participation.stepped": "Für sich gerechnet und von den übrigen so gelesen, wie sie zu Beginn jedes Schritts waren, also in erster Ordnung gekoppelt: {names}.",
     "run.participation.useRungeKutta4": "Runge–Kutta 4 verwenden",

@@ -96,6 +96,7 @@
     "results.execution.reason.singleNode": "Die serielle Ausführung wurde gewählt, weil das Modell nur einen Knoten hat.",
     "results.execution.reason.stateHandoverOutweighsWork": "Die serielle Ausführung wurde gewählt, weil die Übergabe der Zustände an die Worker in jedem Schritt länger dauern würde als die Arbeit, die sie verteilt.",
     "results.execution.resets": "{count, plural, one {# Rücksetzung} other {# Rücksetzungen}} angewendet, jede zu dem Zeitpunkt, zu dem ihre Bedingung wahr wurde.",
+    "results.execution.resetsAtGlobalSteps": "{count, plural, one {# Rücksetzung} other {# Rücksetzungen}} angewendet, die eines Knotens am Ende seiner Teilschritte und die einer Beziehung am Ende ihres globalen Zeitschritts, bis zu {late} zu spät; mit Runge–Kutta 4, Adaptiv oder Steif werden sie genau bestimmt.",
     "results.execution.resetsAtSubsteps": "{count, plural, one {# Rücksetzung} other {# Rücksetzungen}} am Ende von Teilschritten angewendet, bis zu {late} zu spät; mit Runge–Kutta 4, Adaptiv oder Steif werden sie genau bestimmt.",
     "results.execution.stepped": "{count, plural, one {# Knoten} other {# Knoten}} für sich gerechnet, mit den übrigen in erster Ordnung gekoppelt: {names}.",
     "results.execution.switches": "{events, plural, one {# Umschaltung} other {# Umschaltungen}} gefunden und genau angesteuert, aus {conditions, plural, one {# Bedingung} other {# Bedingungen}} in den Gleichungen.",

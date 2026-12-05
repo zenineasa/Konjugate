@@ -136,6 +136,7 @@
     "run.outputIntervalS": "输出间隔 (s)",
     "run.parallelWorkThreshold": "并行工作阈值",
     "run.participation.programs": "在 {method} 下，这些程序因使用旧的程序格式，每个全局时间步只保持一次，以一阶方式耦合：{names}。",
+    "run.participation.relationshipResetsAtGlobalSteps": "{count, plural, other {关系的 # 个重置在每个全局时间步结束时应用，最多晚一个全局步}}；在 Runge–Kutta 4、自适应或刚性方法下，它们被精确定位。",
     "run.participation.resetsAtSubsteps": "{count, plural, other {它的 # 个重置在子步结束时应用，最多晚一个子步}}；在 Runge–Kutta 4、自适应或刚性方法下，它们被精确定位。",
     "run.participation.stepped": "独立推进，其余部分读取它们在每步开始时的值，因此以一阶方式耦合：{names}。",
     "run.participation.useRungeKutta4": "使用 Runge–Kutta 4",

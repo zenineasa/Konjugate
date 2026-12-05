@@ -31,6 +31,7 @@
     "canvas.bundle.noEquation": "无方程",
     "canvas.bundle.noFit": "所选节点不匹配：没有与 {missing} 相符的节点。",
     "canvas.bundle.noOneToOne": "所选节点无法与关系束的端点一一对应。",
+    "canvas.bundle.resetsOnly": "仅重置",
     "canvas.clipboard.copied": "{count, plural, other {已复制 # 个节点}}",
     "canvas.clipboard.pasted": "{count, plural, other {已粘贴 # 个节点}}",
     "canvas.component.component": "组件",

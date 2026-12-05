@@ -31,6 +31,7 @@
     "canvas.bundle.noEquation": "방정식 없음",
     "canvas.bundle.noFit": "선택한 노드가 맞지 않습니다: {missing}에 맞는 것이 없습니다.",
     "canvas.bundle.noOneToOne": "선택한 노드를 번들의 끝점에 일대일로 대응시킬 수 없습니다.",
+    "canvas.bundle.resetsOnly": "리셋만",
     "canvas.clipboard.copied": "{count, plural, other {노드 #개 복사됨}}",
     "canvas.clipboard.pasted": "{count, plural, other {노드 #개 붙여넣음}}",
     "canvas.component.component": "컴포넌트",

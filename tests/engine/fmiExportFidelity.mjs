@@ -384,6 +384,90 @@ print(json.dumps({'rows': rows, 'first': first, 'second': second}))
             { modelName: 'ballRk4', engineOptions: { applicationPath: join(import.meta.dirname, '..', '..'), resourcesPath: '', packaged: false } }), /an FMU writes them only under Euler/);
         console.log(`✓ FMU resets: FMPy's simulation of the bouncing ball matched the real engine (largest relative difference ${largestBallDifference.toExponential(2)}), a restore across a bounce continued to the bit, and a whole-model method is refused by name.`);
 
+        // --- 8c. A relationship's resets (docs/proposals/resetAtEvent.md, stage 3): an FMU of pulse coupling, A's relationship to B setting A
+        // and kicking B when A fires, B's own reset firing in the round after a kick takes it over, all at the end of the global step as the
+        // engine applies them under Euler, node by node; a state captured before a spike and restored gives the same values after it ---
+        const pulseBinding = (nodeId, stateId, symbol) => ({ kind: 'state', nodeId, stateId, symbol });
+        const pulseParameter = (id, symbol, value) => ({ id, name: symbol, symbol, value, unit: '', mode: 'constant' });
+        const leakTerm = (id, nodeId, stateId, current, currentId) => ({ id, state: 'v', expression: 'l', expressionModel: { latex: 'l',
+            bindings: [pulseBinding(nodeId, stateId, 'v'), { kind: 'parameter', parameterId: currentId, symbol: 'current' }, { kind: 'parameter', parameterId: currentId + 1, symbol: 'tau' }],
+            output: { stateId }, mathJson: ['Divide', ['Add', 'current', ['Negate', 'v']], 'tau'] }, parameters: [pulseParameter(currentId, 'current', current), pulseParameter(currentId + 1, 'tau', 0.1)] });
+        const pulses = {
+            format: 'konjugate', version: 1, requires: ['resets'], metadata: { units: 'SI' },
+            nodes: [
+                { id: 1, name: 'A', position: [0, 0, 0], numerics: { substepsPerGlobalStep: 2 }, states: [{ id: 11, name: 'Potential', symbol: 'v', initialValue: 0, unit: '' }],
+                    sourceTerms: [leakTerm(101, 1, 11, 1.5, 102)], appearance: { type: 'primitive', shape: 'sphere', color: '#c0613f' } },
+                { id: 2, name: 'B', position: [1, 0, 0], numerics: { substepsPerGlobalStep: 2 }, states: [{ id: 21, name: 'Potential', symbol: 'v', initialValue: 0.5, unit: '' }],
+                    sourceTerms: [leakTerm(201, 2, 21, 0.9, 202)],
+                    resets: [{ id: 204, state: 'v', stateId: 21, when: { latex: 'c', mathJson: ['Greater', 'v', 'theta'] }, value: { latex: '0', mathJson: '0' },
+                        bindings: [pulseBinding(2, 21, 'v'), { kind: 'parameter', parameterId: 205, symbol: 'theta' }], parameters: [pulseParameter(205, 'theta', 1)] }],
+                    appearance: { type: 'primitive', shape: 'sphere', color: '#3f8fc0' } }
+            ],
+            edges: [{ id: 30, name: 'Pulse', source: { nodeId: 1, stateId: 11 }, target: { nodeId: 2, stateId: 21 }, directionality: 'directed', enabled: true, equation: '',
+                equationModel: { latex: '', output: { role: 'target', stateId: 21 }, bindings: [], mathJson: null },
+                parameters: [pulseParameter(31, 'threshold', 1), pulseParameter(32, 'strength', 0.2)],
+                resets: [
+                    { id: 33, role: 'source', stateId: 11, when: { latex: 'c', mathJson: ['Greater', 'vA', 'threshold'] }, value: { latex: '0', mathJson: '0' },
+                        bindings: [pulseBinding(1, 11, 'vA'), { kind: 'parameter', parameterId: 31, symbol: 'threshold' }] },
+                    { id: 34, role: 'target', stateId: 21, when: { latex: 'c', mathJson: ['Greater', 'vA', 'threshold'] }, value: { latex: 'k', mathJson: ['Add', 'vB', 'strength'] },
+                        bindings: [pulseBinding(1, 11, 'vA'), pulseBinding(2, 21, 'vB'), { kind: 'parameter', parameterId: 31, symbol: 'threshold' }, { kind: 'parameter', parameterId: 32, symbol: 'strength' }] }
+                ],
+                appearance: { color: '#9c83c4', offset: 0 } }],
+            runConfigurations: [{ id: 900, globalTimeStep, outputInterval: communicationStepSize }], activeRunConfigurationId: 900
+        };
+        const pulsesEngine = await runRealEngine(executable, directory, pulses, 'pulses');
+        assert.ok(pulsesEngine.resetsAtSubsteps?.eventList.some((event) => event.resetId === 34), 'B must be kicked in the engine run.');
+        assert.ok(pulsesEngine.resetsAtSubsteps.eventList.some((event) => event.resetId === 204 && event.round === 1), 'A kick must take B over, firing its own reset in round 1.');
+        const pulsesFmuPath = join(directory, 'pulses.fmu');
+        await writeFile(pulsesFmuPath, await generateFmuPackage(pulses, { modelName: 'pulsesFidelityFixture', engineOptions: { applicationPath: join(import.meta.dirname, '..', '..'), resourcesPath: '', packaged: false } }));
+        const pulsesDriverPath = join(directory, 'drivePulses.py');
+        await writeFile(pulsesDriverPath, `
+import json
+${fmpyPlatforms}
+from fmpy import simulate_fmu, read_model_description, extract
+from fmpy.fmi2 import FMU2Slave
+path = ${JSON.stringify(pulsesFmuPath)}
+names = ['A.Potential', 'B.Potential']
+result = simulate_fmu(path, start_time=0.0, stop_time=${targetTime}, output_interval=${communicationStepSize}, output=names)
+rows = [dict(zip(result.dtype.names, [float(v) for v in row])) for row in result]
+description = read_model_description(path)
+references = {variable.name: variable.valueReference for variable in description.modelVariables}
+fmu = FMU2Slave(guid=description.guid, unzipDirectory=extract(path), modelIdentifier=description.coSimulation.modelIdentifier, instanceName='pulses')
+fmu.instantiate(); fmu.setupExperiment(startTime=0.0); fmu.enterInitializationMode(); fmu.exitInitializationMode()
+time = 0.0
+for _ in range(1):
+    fmu.doStep(currentCommunicationPoint=time, communicationStepSize=${communicationStepSize}); time += ${communicationStepSize}
+saved = fmu.getFMUstate(); saved_time = time
+for _ in range(6):
+    fmu.doStep(currentCommunicationPoint=time, communicationStepSize=${communicationStepSize}); time += ${communicationStepSize}
+first = fmu.getReal([references[name] for name in names])
+fmu.setFMUstate(saved); time = saved_time
+for _ in range(6):
+    fmu.doStep(currentCommunicationPoint=time, communicationStepSize=${communicationStepSize}); time += ${communicationStepSize}
+second = fmu.getReal([references[name] for name in names])
+print(json.dumps({'rows': rows, 'first': first, 'second': second}))
+`, 'utf8');
+        const pulsesSimulation = await execute(python, [pulsesDriverPath]);
+        assert.equal(pulsesSimulation.code, 0, `FMPy must simulate the pulses FMU successfully: ${pulsesSimulation.stderr ?? ''}`);
+        const pulsesRun = JSON.parse(pulsesSimulation.stdout.trim().split('\n').at(-1));
+        let largestPulsesDifference = 0;
+        for (const sample of pulsesEngine.samples) {
+            const row = pulsesRun.rows.find((candidate) => Math.abs(candidate.time - sample.time) < 1e-6);
+            assert.ok(row, `FMPy did not report a pulses row at t=${sample.time}.`);
+            for (const { stateId, value } of sample.states) {
+                largestPulsesDifference = Math.max(largestPulsesDifference, Math.abs(row[stateId === 11 ? 'A.Potential' : 'B.Potential'] - value) / Math.max(1, Math.abs(value)));
+                comparisons += 1;
+            }
+        }
+        assert.ok(largestPulsesDifference < 1e-12, `The pulses FMU should give the engine's numbers, differed by ${largestPulsesDifference}.`);
+        assert.deepEqual(pulsesRun.second, pulsesRun.first, 'A state captured before a spike and restored gives the same values after it.');
+        // Without B's own reset, which is refused first, by its node's name.
+        const pulsesAlone = { ...structuredClone(pulses), runConfigurations: [{ id: 900, globalTimeStep, outputInterval: communicationStepSize, method: 'rungeKutta4' }] };
+        delete pulsesAlone.nodes[1].resets;
+        await assert.rejects(generateFmuPackage(pulsesAlone,
+            { modelName: 'pulsesRk4', engineOptions: { applicationPath: join(import.meta.dirname, '..', '..'), resourcesPath: '', packaged: false } }), /Relationship "Pulse" has resets/);
+        console.log(`✓ FMU relationship resets: FMPy's simulation of pulse coupling matched the real engine (largest relative difference ${largestPulsesDifference.toExponential(2)}), a restore across a spike continued to the bit, and a whole-model method is refused by name.`);
+
         // --- 8. Stiff (docs/proposals/integrators.md), and Runge–Kutta 4 and Adaptive (docs/proposals/oneCompilerEveryPlatform.md,
         // recommendation 9): an FMU under each takes each global step inside fmi2DoStep as the engine takes it -- the same stages, exact
         // Jacobian, error control and Updates, the controller's memory kept from one step to the next -- with the live parameter set by the host ---

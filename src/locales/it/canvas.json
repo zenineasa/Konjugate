@@ -31,6 +31,7 @@
     "canvas.bundle.noEquation": "Nessuna equazione",
     "canvas.bundle.noFit": "I nodi selezionati non sono adatti: nulla corrisponde a {missing}.",
     "canvas.bundle.noOneToOne": "I nodi selezionati non possono essere abbinati uno a uno agli estremi del fascio.",
+    "canvas.bundle.resetsOnly": "solo reset",
     "canvas.clipboard.copied": "{count, plural, one {# nodo copiato} many {# nodi copiati} other {# nodi copiati}}",
     "canvas.clipboard.pasted": "{count, plural, one {# nodo incollato} many {# nodi incollati} other {# nodi incollati}}",
     "canvas.component.component": "Componente",

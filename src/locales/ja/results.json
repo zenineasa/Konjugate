@@ -96,6 +96,7 @@
     "results.execution.reason.singleNode": "モデルにノードが 1 つしかないため、シリアル実行が選ばれました。",
     "results.execution.reason.stateHandoverOutweighsWork": "ステップごとに状態をワーカーに渡す時間が、分散される処理より長くかかるため、シリアル実行が選ばれました。",
     "results.execution.resets": "{count, plural, other {リセット # 件を、それぞれ条件が真になった瞬間に適用しました}}。",
+    "results.execution.resetsAtGlobalSteps": "{count, plural, other {リセット # 件を適用しました}}。ノードのものはサブステップの終わりに、関係のものはグローバルタイムステップの終わりに適用し、最大 {late} 遅れます。Runge–Kutta 4、適応型、スティッフでは正確な時刻に特定されます。",
     "results.execution.resetsAtSubsteps": "{count, plural, other {リセット # 件をサブステップの終わりに適用しました}}（最大 {late} の遅れ）。Runge–Kutta 4、適応型、スティッフでは正確な時刻に特定されます。",
     "results.execution.stepped": "{count, plural, other {ノード # 個}}は独自に進み、ほかとは 1 次で結合されます：{names}。",
     "results.execution.switches": "式の中の{conditions, plural, other {条件 # 個}}から、{events, plural, other {切り替わり # 回}}を見つけて、その瞬間まで正確に進みました。",

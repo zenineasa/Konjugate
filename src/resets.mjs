@@ -5,10 +5,13 @@
 // in `resets`, written only when it has one, each
 //   { id, state, stateId, when: { latex, mathJson }, fires?: "crosses", value: { latex, mathJson }, bindings, parameters }
 // with the bindings its condition and value read (the node's own states, the reset's parameters, the time), as a source term's expressionModel
-// has them. A file holding one lists "resets" in its top-level `requires`, so every engine that does not know them refuses it by name.
+// has them. A relationship keeps its own in `resets` too (stage 3), each { id, role, state, stateId, when, fires?, value, bindings }: `role`
+// names the end whose state it sets, as an edge's output does, and its bindings read both ends' states, the relationship's own parameters and
+// the time, as its equation's do; a collision sets both ends at one condition, and a relationship with resets and no equation acts only
+// through them. A file holding one lists "resets" in its top-level `requires`, so every engine that does not know them refuses it by name.
 // This module reads what is typed into a reset's two fields, says its line in words, and keeps `requires`; it has no DOM.
 
-import { bindingsRead, timeBinding, validateEquationLatex } from './equationModel.mjs';
+import { bindingsRead, reconcileEquationBindings, timeBinding, validateEquationLatex } from './equationModel.mjs';
 import { formatNumber, t } from './i18n.mjs';
 
 export const resetsRequirement = 'resets';
@@ -18,10 +21,21 @@ export function nodesHaveResets(nodes) {
     return (nodes ?? []).some((node) => !node?.deleted && Array.isArray(node?.resets) && node.resets.length > 0);
 }
 
-// A document's `requires` with "resets" while a node has one, and without it otherwise; every other entry kept as it was, in order.
-export function requiresWithResets(previous, nodes) {
+// Whether any of `edges` (the canvas's relationships or a document's edges) has a reset (stage 3).
+export function relationshipsHaveResets(edges) {
+    return (edges ?? []).some((edge) => !edge?.deleted && Array.isArray(edge?.resets) && edge.resets.length > 0);
+}
+
+// Whether a model of `nodes` and `edges` has a reset anywhere.
+export function modelHasResets(nodes, edges = []) {
+    return nodesHaveResets(nodes) || relationshipsHaveResets(edges);
+}
+
+// A document's `requires` with "resets" while a node or a relationship has one, and without it otherwise; every other entry kept as it was,
+// in order.
+export function requiresWithResets(previous, nodes, edges = []) {
     const others = (previous ?? []).filter((entry) => entry !== resetsRequirement);
-    return nodesHaveResets(nodes) ? [...others, resetsRequirement] : others;
+    return modelHasResets(nodes, edges) ? [...others, resetsRequirement] : others;
 }
 
 // What a reset's fields may read: every state of its node, its own parameters, and the time.
@@ -264,4 +278,188 @@ export function resetIssue(definition, reset, kindOf) {
     if (definition.implementation) return t('cards.reset.issue.program');
     if (kindOf?.(state.id) === 'update') return t('cards.reset.issue.update', { state: state.label || state.symbol });
     return null;
+}
+
+// ---- A relationship's resets (stage 3) ------------------------------------------------------------------------------------
+// Written as a node's are, on the relationship's card: "↯ when x_B − x_A < w : v_A⁺ = …", each setting a Rate state of one of its two ends,
+// its condition and value reading both ends' states, the relationship's own parameters and the time, as its equation reads them (stored as
+// sourceX, targetV; shown in the reader's names, x_A, v_B). A collision has two lines that share the condition, one for each end.
+
+// Whether a relationship only resets: it has resets and no equation, program or several equations, as a collision between two bodies. It
+// adds no term to either end (the engine's relationshipResetsOnly).
+export function relationshipResetsOnly(edge) {
+    if (!Array.isArray(edge?.resets) || !edge.resets.length) return false;
+    if (edge.implementation && edge.implementation.kind !== 'equation') return false;
+    if (Array.isArray(edge.equationModel?.outputs)) return false;
+    return !String(edge.equationModel?.latex ?? '').trim() && !String(edge.equation ?? '').trim();
+}
+
+const endId = (edge, role) => {
+    const end = edge?.[role];
+    return end !== null && typeof end === 'object' ? end.nodeId : end;
+};
+
+// The relationship's two end nodes from `nodes` (the canvas's definitions or a document's nodes).
+export function relationshipEnds(edge, nodes) {
+    const byId = new Map((nodes ?? []).map((node) => [node.id, node]));
+    return { sourceNode: byId.get(endId(edge, 'source')) ?? null, targetNode: byId.get(endId(edge, 'target')) ?? null };
+}
+
+// What a relationship's reset may read: both ends' states, the relationship's parameters and the time, each with the symbol the
+// relationship's equation already uses for it (or this reset does), so one name means one thing on the card.
+export function relationshipResetCandidates(edge, nodes, reset = {}) {
+    const { sourceNode, targetNode } = relationshipEnds(edge, nodes);
+    const existing = [...(reset.bindings ?? []), ...(edge.equationModel?.bindings ?? [])];
+    return reconcileEquationBindings(existing, sourceNode, targetNode, edge.parameters ?? []);
+}
+
+// The relationship's reset as the file keeps it, from what was typed into its two fields, in stored names (sourceX): { reset, parameters },
+// `parameters` the relationship's, with a new one (value 1) for each name typed that is neither an end's state nor one of them, when
+// `newId` gives ids, so −e·v_A reads at once.
+export function relationshipResetFromFields(edge, nodes, reset, { condition = reset.when?.latex ?? '', value = reset.value?.latex ?? '', newId = null } = {}) {
+    let parameters = edge.parameters ?? [];
+    if (newId) {
+        const first = relationshipResetCandidates(edge, nodes, reset);
+        const unknown = new Set([...(readResetCondition(condition, first).unknownSymbols ?? []), ...(readResetValue(value, first).unknownSymbols ?? [])]
+            .filter((symbol) => /^[A-Za-z][A-Za-z0-9]*$/.test(symbol)));
+        if (unknown.size) parameters = [...parameters, ...[...unknown].map((symbol) => ({ id: newId(), name: symbol, symbol, value: 1, unit: '', mode: 'constant' }))];
+    }
+    const candidates = relationshipResetCandidates({ ...edge, parameters }, nodes, reset);
+    const when = readResetCondition(condition, candidates);
+    const becomes = readResetValue(value, candidates);
+    const read = new Set([...bindingsRead(candidates, when).map((binding) => binding.symbol), ...bindingsRead(candidates, becomes).map((binding) => binding.symbol)]);
+    const { id, role, state: _state, stateId, when: _when, fires, value: _value, bindings: _bindings, ...rest } = reset;
+    const { sourceNode, targetNode } = relationshipEnds(edge, nodes);
+    const end = role === 'source' ? sourceNode : targetNode;
+    const state = (end?.states ?? []).find((candidate) => Number(candidate.id) === Number(stateId));
+    const keepsFires = fires === 'crosses' && (!when.valid || when.single);
+    return {
+        parameters,
+        reset: {
+            id,
+            role,
+            state: state?.symbol ?? reset.state,
+            stateId,
+            when: { latex: String(condition), mathJson: when.valid ? when.mathJson : null },
+            ...(keepsFires ? { fires: 'crosses' } : {}),
+            value: { latex: String(value), mathJson: becomes.valid ? becomes.mathJson : null },
+            bindings: candidates.filter((binding) => read.has(binding.symbol)).map(({ label, ...binding }) => binding),
+            ...rest
+        }
+    };
+}
+
+// The states a relationship's reset may set: each Rate state of either end, as { role, nodeId, state }, in order (source first). `kindOf`
+// says a state's kind ('rate' or 'update'); an Update is left out, as are the states of an end whose program owns them.
+export function relationshipResetTargets(edge, nodes, kindOf = () => 'rate') {
+    const { sourceNode, targetNode } = relationshipEnds(edge, nodes);
+    const targets = [];
+    for (const [role, node] of [['source', sourceNode], ['target', targetNode]]) {
+        if (!node || node.implementation) continue;
+        for (const state of node.states ?? []) if (kindOf(state.id) !== 'update') targets.push({ role, nodeId: node.id, state });
+    }
+    return targets;
+}
+
+// A new reset on the relationship: the next line of a collision. After a reset of one end it sets the other end's state of the same symbol
+// (v_A, then v_B), with the same condition, so a collision's condition is typed once; the first one sets the state the relationship lands on.
+export function newRelationshipReset(edge, nodes, id, kindOf = () => 'rate') {
+    const targets = relationshipResetTargets(edge, nodes, kindOf);
+    const last = (edge.resets ?? []).at(-1);
+    let target = null;
+    if (last) {
+        const { sourceNode, targetNode } = relationshipEnds(edge, nodes);
+        const lastState = ((last.role === 'source' ? sourceNode : targetNode)?.states ?? []).find((state) => Number(state.id) === Number(last.stateId));
+        const otherRole = last.role === 'source' ? 'target' : 'source';
+        target = targets.find((candidate) => candidate.role === otherRole && candidate.state.symbol === lastState?.symbol)
+            ?? targets.find((candidate) => candidate.role === otherRole) ?? null;
+    }
+    const landsOn = edge.equationModel?.output ?? null;
+    target ??= targets.find((candidate) => landsOn && candidate.role === landsOn.role && Number(candidate.state.id) === Number(landsOn.stateId)) ?? targets[0] ?? null;
+    const base = {
+        id, role: target?.role ?? 'target', state: target?.state.symbol ?? '', stateId: target?.state.id ?? null,
+        when: { latex: last?.when?.latex ?? '', mathJson: last?.when?.mathJson ?? null }, value: { latex: '', mathJson: null },
+        bindings: (last?.bindings ?? []).filter((binding) => binding.kind !== 'state' || readsSymbol(last.when?.mathJson, binding.symbol))
+    };
+    return last?.fires === 'crosses' ? { ...base, fires: 'crosses' } : base;
+}
+
+function readsSymbol(expression, symbol) {
+    if (expression === symbol) return true;
+    return Array.isArray(expression) && expression.slice(1).some((operand) => readsSymbol(operand, symbol));
+}
+
+// The relationship's reset set to another of its ends' states: its role and state, its fields as they were.
+export function retargetedRelationshipReset(reset, target) {
+    return { ...reset, role: target.role, state: target.state.symbol, stateId: target.state.id };
+}
+
+// The names a relationship's reset line uses: each end's state as "Cart A · Velocity", each parameter by the symbol it is shown with.
+export function relationshipResetNames(edge, nodes, reset) {
+    const names = new Map();
+    const { sourceNode, targetNode } = relationshipEnds(edge, nodes);
+    for (const binding of relationshipResetCandidates(edge, nodes, reset)) {
+        if (binding.kind !== 'state') continue;
+        const node = binding.role === 'source' ? sourceNode : targetNode;
+        const state = (node?.states ?? []).find((candidate) => Number(candidate.id) === Number(binding.stateId));
+        if (state) names.set(binding.symbol, endStateName(node, state));
+    }
+    for (const parameter of edge.parameters ?? []) names.set(parameter.symbol, parameter.displaySymbol || parameter.symbol);
+    return (symbol) => names.get(symbol) ?? symbol;
+}
+
+function endStateName(node, state) {
+    return `${node.title ?? node.name ?? ''} · ${state.label || state.name || state.symbol}`;
+}
+
+// The state a relationship's reset sets, with its node: { node, state }, or null when it is gone.
+export function relationshipResetState(edge, nodes, reset) {
+    const { sourceNode, targetNode } = relationshipEnds(edge, nodes);
+    const node = reset.role === 'source' ? sourceNode : reset.role === 'target' ? targetNode : null;
+    const state = (node?.states ?? []).find((candidate) => Number(candidate.id) === Number(reset.stateId));
+    return node && state ? { node, state } : null;
+}
+
+// A relationship's reset line in words: "when Cart B · Position − Cart A · Position falls below w, Cart A · Velocity becomes …". Null while its
+// condition or value cannot be read.
+export function relationshipResetWords(edge, nodes, reset) {
+    if (!reset?.when?.mathJson || reset.value?.mathJson === null || reset.value?.mathJson === undefined) return null;
+    const name = relationshipResetNames(edge, nodes, reset);
+    const set = relationshipResetState(edge, nodes, reset);
+    const symbol = (relationshipResetCandidates(edge, nodes, reset)
+        .find((binding) => binding.kind === 'state' && binding.role === reset.role && Number(binding.stateId) === Number(reset.stateId)))?.symbol;
+    return t('cards.reset.words.line', {
+        when: conditionWords(reset.when.mathJson, reset.fires, name),
+        then: valueWords(reset.value.mathJson, symbol ?? '', set ? endStateName(set.node, set.state) : (reset.state ?? ''), name)
+    });
+}
+
+// What is wrong with a relationship's reset, in words, for its line: the state it sets is gone, an Update, or a program's.
+export function relationshipResetIssue(edge, nodes, reset, kindOf) {
+    const set = relationshipResetState(edge, nodes, reset);
+    if (!set) return t('cards.reset.issue.noState');
+    if (set.node.implementation) return t('cards.reset.issue.programEnd', { node: set.node.title ?? set.node.name ?? '' });
+    if (kindOf?.(set.state.id) === 'update') return t('cards.reset.issue.update', { state: set.state.label || set.state.symbol });
+    return null;
+}
+
+// Every relationship's reset that sets `stateId`, as { edge, reset }, in the order of the relationships: the read-only chips under a state
+// on its node's card.
+export function relationshipResetsOnState(edges, stateId) {
+    const found = [];
+    for (const edge of edges ?? []) {
+        if (edge?.deleted) continue;
+        for (const reset of edge.resets ?? []) if (Number(reset.stateId) === Number(stateId)) found.push({ edge, reset });
+    }
+    return found;
+}
+
+// One of a relationship's resets moved up (−1) or down (+1) among all of them: the relationship's list with the two swapped.
+export function movedRelationshipReset(resets, resetId, direction) {
+    const list = [...(resets ?? [])];
+    const index = list.findIndex((reset) => reset.id === resetId);
+    const other = index + direction;
+    if (index < 0 || other < 0 || other >= list.length) return list;
+    [list[index], list[other]] = [list[other], list[index]];
+    return list;
 }

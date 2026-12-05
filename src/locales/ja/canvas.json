@@ -31,6 +31,7 @@
     "canvas.bundle.noEquation": "式なし",
     "canvas.bundle.noFit": "選択したノードが合いません：{missing} に合うものがありません。",
     "canvas.bundle.noOneToOne": "選択したノードをバンドルの端点に一対一で対応させられません。",
+    "canvas.bundle.resetsOnly": "リセットのみ",
     "canvas.clipboard.copied": "{count, plural, other {ノード # 個をコピーしました}}",
     "canvas.clipboard.pasted": "{count, plural, other {ノード # 個を貼り付けました}}",
     "canvas.component.component": "コンポーネント",

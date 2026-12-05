@@ -30,7 +30,7 @@ const nodeDocumentKeys = new Set([
 const stateDocumentKeys = new Set(['id', 'name', 'symbol', 'initialValue', 'unit', 'tuning', 'kind', 'numerics']);
 const relationshipDocumentKeys = new Set([
     'id', 'groupId', 'name', 'description', 'source', 'target', 'directionality', 'enabled', 'equation', 'equationModel',
-    'implementation', 'parameters', 'appearance'
+    'implementation', 'parameters', 'resets', 'appearance'
 ]);
 
 function unknownFields(document, knownKeys) {
@@ -183,6 +183,8 @@ export function relationshipFromDocument(edge, { pasted = false } = {}) {
         },
         implementation: edge.implementation ?? null,
         parameters: edge.parameters ?? [],
+        // Its resets (docs/proposals/resetAtEvent.md, stage 3), kept as the file has them; absent from a relationship with none.
+        ...(Array.isArray(edge.resets) && edge.resets.length ? { resets: structuredClone(edge.resets) } : {}),
         color: colorToNumber(edge.appearance?.color, '#9c83c4'),
         offset: Number(edge.appearance?.offset) || 0,
         waypoints: !pasted && Array.isArray(edge.appearance?.waypoints) ? edge.appearance.waypoints.map((point) => point.map(Number)) : [],
@@ -207,6 +209,8 @@ export function relationshipToDocument(definition, context) {
         equationModel: context.relationshipEquationModel(definition),
         ...(definition.implementation ? { implementation: withProgramVersion(definition.implementation) } : {}),
         parameters: definition.parameters ?? [],
+        // Written only when the relationship has a reset, so every other relationship saves exactly as before.
+        ...(definition.resets?.length ? { resets: structuredClone(definition.resets) } : {}),
         appearance: {
             color: colorToText(definition.color),
             offset: definition.offset,

@@ -96,6 +96,7 @@
     "results.execution.reason.singleNode": "由于模型只有一个节点，选择了串行执行。",
     "results.execution.reason.stateHandoverOutweighsWork": "由于每步把状态交给工作线程所需的时间比分摊的工作还长，选择了串行执行。",
     "results.execution.resets": "{count, plural, other {已应用 # 个重置，每个都在其条件变为真的瞬间}}。",
+    "results.execution.resetsAtGlobalSteps": "{count, plural, other {已应用 # 个重置}}：节点的在其子步结束时，关系的在其全局时间步结束时，最多晚 {late}；在 Runge–Kutta 4、自适应或刚性方法下，它们被精确定位。",
     "results.execution.resetsAtSubsteps": "{count, plural, other {已在子步结束时应用 # 个重置}}，最多晚 {late}；在 Runge–Kutta 4、自适应或刚性方法下，它们被精确定位。",
     "results.execution.stepped": "{count, plural, other {# 个节点}}独立推进，与其余部分以一阶方式耦合：{names}。",
     "results.execution.switches": "根据方程中的 {conditions, plural, other {# 个条件}}，定位并精确推进到了 {events, plural, other {# 次切换}}。",

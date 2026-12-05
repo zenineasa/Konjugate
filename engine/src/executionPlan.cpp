@@ -1440,6 +1440,17 @@ std::unordered_map<EntityId, SubsystemUpdates> readSubsystemUpdates(const boost:
 
 }
 
+// A relationship that only resets (docs/proposals/resetAtEvent.md, stage 3): resets, and no equation, program or several equations, as
+// a collision between two bodies is. It adds no term.
+bool relationshipResetsOnly(const boost::property_tree::ptree& edge) {
+    const auto resets = edge.get_child_optional("resets");
+    if (!resets || resets->empty()) return false;
+    const auto kind = value(edge, "implementation.kind");
+    if (!kind.empty() && kind != "equation") return false;
+    if (edge.get_child_optional("equationModel.outputs")) return false;
+    return value(edge, "equationModel.latex").empty() && value(edge, "equation").empty();
+}
+
 ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) {
     checkRequiredFeatures(document);
     // Only a version 2 program reads the model's names, units and labels: worked out the first time one does, not for every model.
@@ -1783,6 +1794,7 @@ ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) 
         }
     }
 
+    std::shared_ptr<NodeResets> relationshipResets;
     for (const auto& edgeItem : document.get_child("edges")) {
         const auto& edge = edgeItem.second;
         // Same rule as a disabled node: skip a disabled edge, or one whose endpoint is disabled
@@ -1792,6 +1804,76 @@ ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) 
             disabledNodeIds.contains(idValue(edge, "source.nodeId")) ||
             disabledNodeIds.contains(idValue(edge, "target.nodeId"))) {
             continue;
+        }
+        // The relationship's resets (docs/proposals/resetAtEvent.md, stage 3): each sets a Rate state of one of its ends, reading both ends'
+        // states, the relationship's parameters and the time from the plan's whole state vector. A relationship with resets and no equation
+        // (a collision) adds no term.
+        if (const auto resets = edge.get_child_optional("resets"); resets && !resets->empty()) {
+            if (!relationshipResets) relationshipResets = std::make_shared<NodeResets>();
+            const std::unordered_map<EntityId, std::size_t> noLocalStates;
+            for (const auto& resetItem : *resets) {
+                const auto& reset = resetItem.second;
+                const auto role = value(reset, "role");
+                CompiledReset entry;
+                entry.resetId = idValue(reset, "id");
+                entry.relationship = true;
+                entry.ownerId = idValue(edge, "id");
+                entry.nodeName = value(edge, "name");
+                const auto messageArguments = [&](const std::string& variant) {
+                    return MessageArguments().variant(variant).entity("node", "relationship", std::to_string(entry.ownerId), entry.nodeName);
+                };
+                if (role != "source" && role != "target") {
+                    throw CodedError("resetStateInvalid", "A reset of relationship " + entry.nodeName + " must say which end's state it sets.", messageArguments("role"));
+                }
+                const auto endNodeId = idValue(edge, role + ".nodeId");
+                const boost::property_tree::ptree* endNode = nullptr;
+                for (const auto& nodeItem : document.get_child("nodes")) if (idValue(nodeItem.second, "id") == endNodeId) endNode = &nodeItem.second;
+                if (reset.get_child_optional("stateId")) entry.stateId = idValue(reset, "stateId");
+                else if (endNode) for (const auto& stateItem : endNode->get_child("states")) {
+                    if (value(stateItem.second, "symbol") == value(reset, "state")) entry.stateId = idValue(stateItem.second, "id");
+                }
+                const auto owner = plan.stateNodes.find(entry.stateId);
+                if (!endNode || owner == plan.stateNodes.end() || owner->second != endNodeId) {
+                    throw CodedError("resetStateInvalid", "A reset of relationship " + entry.nodeName + " sets a state its end does not have.",
+                        messageArguments("relationshipMissing"));
+                }
+                if (endNode->get_child_optional("implementation")) {
+                    throw CodedError("resetStateInvalid", "A relationship's reset cannot set a state of a node whose program or FMU owns its states.",
+                        messageArguments("programEnd"));
+                }
+                for (const auto& stateItem : endNode->get_child("states")) {
+                    if (idValue(stateItem.second, "id") == entry.stateId) entry.stateName = value(stateItem.second, "name");
+                }
+                if (stateKinds.explicitUpdates.contains(entry.stateId)) {
+                    throw CodedError("resetIntoUpdateState", entry.stateName + " is an Update: it is worked out again at every global "
+                        "step, so a value set at an event would last only until then.",
+                        MessageArguments().entity("state", "state", std::to_string(entry.stateId), entry.stateName));
+                }
+                entry.localState = plan.stateIndexes.at(entry.stateId);
+                entry.node = nodeIndexes.at(endNodeId);
+                entry.crosses = value(reset, "fires") == "crosses";
+                ContributionTask condition;
+                condition.sourceId = entry.resetId;
+                condition.outputStateId = entry.stateId;
+                condition.outputStateIndex = entry.localState;
+                if (const auto bindings = reset.get_child_optional("bindings")) {
+                    condition.bindings = compileBindings(*bindings, 0, false, plan.stateIndexes, noLocalStates, "symbol");
+                }
+                if (const auto parameters = edge.get_child_optional("parameters")) for (const auto& parameterItem : *parameters) {
+                    condition.parameters.push_back(compileParameter(parameterItem.second, sharedParameters, storedSchedules));
+                }
+                ContributionTask newValue = condition;
+                condition.expression = compileExpression(reset.get_child("when.mathJson"));
+                newValue.expression = compileExpression(reset.get_child("value.mathJson"));
+                for (auto* task : {&condition, &newValue}) {
+                    bindTask(*task);
+                    task->program = compileExpressionProgram(task->expression);
+                }
+                relationshipResets->resets.push_back(std::move(entry));
+                relationshipResets->conditions.push_back(std::move(condition));
+                relationshipResets->values.push_back(std::move(newValue));
+            }
+            if (relationshipResetsOnly(edge)) continue;
         }
         const auto implementationKind = value(edge, "implementation.kind");
         // An algebraic relationship (equationModel.outputs): compiled apart from the nodes' tasks, as it
@@ -1903,6 +1985,7 @@ ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) 
         for (const auto& definition : relationship.definitions) relationship.definitionPrograms.push_back(relationshipProgram(definition, relationship));
     }
     for (auto& output : plan.algebraicOutputs) output.program = relationshipProgram(output.expression, plan.algebraicRelationships[output.relationship]);
+    plan.relationshipResets = std::move(relationshipResets);
     for (auto& node : plan.nodes) {
         node.hasParameterSchedules = scheduled(node.contributions) || scheduled(node.algebraicTasks) || (node.nodeProvider &&
             std::any_of(node.nodeProvider->parameters.begin(), node.nodeProvider->parameters.end(), [](const auto& parameter) { return parameter.schedule != nullptr; }));
@@ -2616,14 +2699,14 @@ void throwResetsCascade(const CompiledReset& reset, double time, std::size_t rou
     throw CodedError("resetsCascade", "Resets set each other without end at " + resetTimeText(time) + " s: " + reset.nodeName + "'s reset of " +
         reset.stateName + " fired " + std::to_string(rounds) + " times without time passing. A reset's new value must not make its own "
         "condition become true again.",
-        MessageArguments().entity("node", "node", "", reset.nodeName).entity("state", "state", std::to_string(reset.stateId), reset.stateName)
+        MessageArguments().entity("node", reset.relationship ? "relationship" : "node", reset.relationship ? std::to_string(reset.ownerId) : "", reset.nodeName).entity("state", "state", std::to_string(reset.stateId), reset.stateName)
             .number("time", time).number("rounds", static_cast<double>(rounds)).text("resetId", std::to_string(reset.resetId)));
 }
 
 void throwResetValueNotFinite(const CompiledReset& reset, double time) {
     throw CodedError("resetValueNotFinite", reset.nodeName + "'s reset of " + reset.stateName + " gave a value that is not a finite number at " +
         resetTimeText(time) + " s, so the run stopped there.",
-        MessageArguments().entity("node", "node", "", reset.nodeName).entity("state", "state", std::to_string(reset.stateId), reset.stateName)
+        MessageArguments().entity("node", reset.relationship ? "relationship" : "node", reset.relationship ? std::to_string(reset.ownerId) : "", reset.nodeName).entity("state", "state", std::to_string(reset.stateId), reset.stateName)
             .number("time", time).text("resetId", std::to_string(reset.resetId)));
 }
 

@@ -84,3 +84,17 @@ const fit = async (count, backend, maxIterations) => {
     assert.ok(events.length <= 11, `${label}, limit 10: ${events.length} simulations.`);
     console.log(`${label}, limit 10: ${events.length} simulations.`);
 }
+
+// 4. Probes side by side on a model of several nodes (whose runs partition it, and so redirect stdout around METIS): every simulation's
+// progress event still arrives, within the bounds, and the fit is the one the Tank Calibration guide describes.
+{
+    const project = await decodeProjectFile(await readFile(join(root, 'examples', 'tankCalibration.kjt')));
+    const csv = await readFile(join(root, 'examples', 'tankCalibrationMeasured.csv'), 'utf8');
+    const events = [];
+    const { report } = await fitWithEngine(project, csv, { backend: 'nlopt-slsqp', maxIterations: 300 }, { ...engineOptions, onProgress: (event) => events.push(event) });
+    assert.equal(events.length, report.evaluations, `Tank, SLSQP: ${events.length} progress events for ${report.evaluations} simulations.`);
+    assert.ok(events.length <= 301, `Tank, SLSQP: ${events.length} simulations with a limit of 300.`);
+    const capacitance = report.finalParameters.find((entry) => Number(entry.parameterId) === 20).value;
+    assert.ok(Math.abs(capacitance / 209000 - 1) < 0.01, `Tank, SLSQP: capacitance ${capacitance}.`);
+    console.log(`Tank, SLSQP: ${events.length} simulations, each reported, capacitance ${capacitance.toFixed(0)} J/K.`);
+}

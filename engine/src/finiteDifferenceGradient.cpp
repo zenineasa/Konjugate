@@ -39,15 +39,18 @@ std::size_t finiteDifferenceProbeCount(const std::vector<double>& point, const s
     return count;
 }
 
-std::vector<double> finiteDifferenceGradient(const LossFunction& probe, const std::vector<double>& point, double valueAtPoint,
+std::vector<double> finiteDifferenceGradient(const ProbeFunction& probe, const std::vector<double>& point, double valueAtPoint,
     const std::vector<ParameterBounds>& bounds, double relativeStep) {
-    std::vector<double> gradient(point.size(), 0.0);
+    // Where each dimension's two probes go, and the probes themselves, in order.
+    std::vector<Probe> plan(point.size());
+    std::vector<std::vector<double>> probes;
+    probes.reserve(2 * point.size());
     for (std::size_t index = 0; index < point.size(); ++index) {
         // A dimension without bounds (only direct callers of this function) is differenced centrally, as it always was.
-        const auto where = index < bounds.size() ? probeFor(point[index], bounds[index], relativeStep)
+        plan[index] = index < bounds.size() ? probeFor(point[index], bounds[index], relativeStep)
             : Probe{Difference::central, std::max(1e-8, std::abs(point[index]) * relativeStep)};
-        const double step = where.step;
-        switch (where.difference) {
+        const double step = plan[index].step;
+        switch (plan[index].difference) {
         case Difference::none:
             break;
         case Difference::central: {
@@ -55,13 +58,13 @@ std::vector<double> finiteDifferenceGradient(const LossFunction& probe, const st
             forward[index] += step;
             auto backward = point;
             backward[index] -= step;
-            gradient[index] = (probe(forward) - probe(backward)) / (2.0 * step);
+            probes.push_back(std::move(forward));
+            probes.push_back(std::move(backward));
             break;
         }
         case Difference::forward:
         case Difference::backward: {
-            // f'(p) = (-3 f(p) + 4 f(p + h) - f(p + 2h)) / 2h, with h negative for the backward difference.
-            const double signedStep = where.difference == Difference::forward ? step : -step;
+            const double signedStep = plan[index].difference == Difference::forward ? step : -step;
             // Clamped as well, so that rounding in p + 2h cannot put a probe an ulp past the bound.
             const double lower = std::min(bounds[index].minimum, bounds[index].maximum);
             const double upper = std::max(bounds[index].minimum, bounds[index].maximum);
@@ -69,9 +72,31 @@ std::vector<double> finiteDifferenceGradient(const LossFunction& probe, const st
             one[index] = std::clamp(point[index] + signedStep, lower, upper);
             auto two = point;
             two[index] = std::clamp(point[index] + 2.0 * signedStep, lower, upper);
-            const double atOne = probe(one);
-            const double atTwo = probe(two);
-            gradient[index] = (-3.0 * valueAtPoint + 4.0 * atOne - atTwo) / (2.0 * signedStep);
+            probes.push_back(std::move(one));
+            probes.push_back(std::move(two));
+            break;
+        }
+        }
+    }
+    const auto scores = probes.empty() ? std::vector<double>{} : probe(probes);
+
+    std::vector<double> gradient(point.size(), 0.0);
+    std::size_t next = 0;
+    for (std::size_t index = 0; index < point.size(); ++index) {
+        const double step = plan[index].step;
+        switch (plan[index].difference) {
+        case Difference::none:
+            break;
+        case Difference::central:
+            gradient[index] = (scores[next] - scores[next + 1]) / (2.0 * step);
+            next += 2;
+            break;
+        case Difference::forward:
+        case Difference::backward: {
+            // f'(p) = (-3 f(p) + 4 f(p + h) - f(p + 2h)) / 2h, with h negative for the backward difference.
+            const double signedStep = plan[index].difference == Difference::forward ? step : -step;
+            gradient[index] = (-3.0 * valueAtPoint + 4.0 * scores[next] - scores[next + 1]) / (2.0 * signedStep);
+            next += 2;
             break;
         }
         }

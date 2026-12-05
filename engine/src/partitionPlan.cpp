@@ -7,6 +7,7 @@
 #include <iostream>
 #include <limits>
 #include <map>
+#include <mutex>
 #include <numeric>
 #include <stdexcept>
 #include <unordered_map>
@@ -344,6 +345,11 @@ PartitionPlan createMetisPartitionPlan(const DependencyGraph& graph,
     options[METIS_OPTION_NUMBERING] = 0;
     options[METIS_OPTION_SEED] = 0;
     options[METIS_OPTION_NCUTS] = 1;
+    // One METIS call at a time in the process: the redirect swaps the process's one stdout, and two runs doing it at once (a tuning's
+    // probes run side by side, docs/proposals/tuningGradients.md) would each restore what the other had redirected, leaving stdout
+    // pointed at stderr and the fit's progress stream lost.
+    static std::mutex metisCall;
+    const std::lock_guard metisLock(metisCall);
     const MetisStdoutRedirect redirectStdout;
 #if defined(_MSC_VER)
     const auto result = safeMetisPartGraphKway(

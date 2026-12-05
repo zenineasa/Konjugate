@@ -26,10 +26,12 @@ struct FittingProgressUpdate {
 // Runs a full simulation trial and scores it against measured data -- see
 // engine/src/parameterFitting.cpp. A black box to every backend: no analytic gradient exists,
 // so gradient-based backends must finite-difference this themselves (see
-// finiteDifferenceGradient.hpp). A backend's difference probes go through the separate `probe`
-// function optimize() is given, when it is given one: a probe is scored and counted like any
-// trial, but is never a candidate for the best values (docs/proposals/tuningGradients.md).
+// finiteDifferenceGradient.hpp).
 using LossFunction = std::function<double(const std::vector<double>&)>;
+// A gradient's difference probes, all of one point's at once, scored in the order given (docs/proposals/tuningGradients.md,
+// recommendations 1 and 2): each is scored and counted like any trial, but is never a candidate for the best values, and they may be
+// simulated side by side, their scores combined by index, so the gradient is the same on any number of cores.
+using ProbeFunction = std::function<std::vector<double>(const std::vector<std::vector<double>>&)>;
 using FittingProgressCallback = std::function<void(const FittingProgressUpdate&)>;
 
 struct FittingOptions {
@@ -39,6 +41,9 @@ struct FittingOptions {
     // Stop the search after this many seconds (0 for no limit), keeping the best found. Checked between simulations, so a
     // single long simulation can overrun it.
     double maxSeconds = 0.0;
+    // How many of a gradient's probes may be simulated at once (0 for one per core); 1 runs them one after another. The numbers are the
+    // same either way.
+    std::size_t probeThreads = 0;
 };
 
 struct OptimizationResult {
@@ -58,7 +63,7 @@ public:
     virtual std::string id() const = 0;
     virtual OptimizationResult optimize(const LossFunction& loss, const std::vector<double>& initialValues,
         const std::vector<ParameterBounds>& bounds, const FittingOptions& options,
-        const FittingProgressCallback& onProgress, const LossFunction& probe = {}) const = 0;
+        const FittingProgressCallback& onProgress, const ProbeFunction& probe = {}) const = 0;
 };
 
 }

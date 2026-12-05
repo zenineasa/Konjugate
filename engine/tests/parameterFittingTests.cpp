@@ -400,6 +400,15 @@ void everyLocalNloptAlgorithmStaysTrappedWhileIsresEscapes() {
     }
 }
 
+// A batch of probes scored one after another by a single-point function.
+konjugate::ProbeFunction oneByOne(const konjugate::LossFunction& loss) {
+    return [loss](const std::vector<std::vector<double>>& points) {
+        std::vector<double> scores;
+        for (const auto& point : points) scores.push_back(loss(point));
+        return scores;
+    };
+}
+
 // docs/proposals/tuningGradients.md, recommendation 1: a difference probe never leaves a parameter's bounds (one-sided at a bound, with
 // the same two probes and order of accuracy), and a parameter fixed by equal bounds gets none.
 void finiteDifferenceProbesStayInsideTheBounds() {
@@ -415,7 +424,7 @@ void finiteDifferenceProbesStayInsideTheBounds() {
     // At the upper bound of the first, the lower bound of the second, the third fixed.
     const std::vector<double> atBounds = {2.0, -1.0, 4.0};
     require(konjugate::finiteDifferenceProbeCount(atBounds, bounds) == 4, "Two probes for each free parameter, none for a fixed one.");
-    const auto gradient = konjugate::finiteDifferenceGradient(recorded, atBounds, quadratic(atBounds), bounds);
+    const auto gradient = konjugate::finiteDifferenceGradient(oneByOne(recorded), atBounds, quadratic(atBounds), bounds);
     require(probes.size() == 4, "Expected four probes, got " + std::to_string(probes.size()) + ".");
     for (const auto& probe : probes) for (std::size_t index = 0; index < probe.size(); ++index) {
         require(probe[index] >= bounds[index].minimum && probe[index] <= bounds[index].maximum,
@@ -429,7 +438,7 @@ void finiteDifferenceProbesStayInsideTheBounds() {
     // Inside the bounds, central differences exactly as before: the same probes, the same formula, the same bits.
     probes.clear();
     const std::vector<double> inside = {1.0, 2.0, 4.0};
-    const auto central = konjugate::finiteDifferenceGradient(recorded, inside, quadratic(inside), bounds);
+    const auto central = konjugate::finiteDifferenceGradient(oneByOne(recorded), inside, quadratic(inside), bounds);
     for (std::size_t index = 0; index < 2; ++index) {
         const double step = std::max(1e-8, std::abs(inside[index]) * 1e-4);
         auto forward = inside;
@@ -444,7 +453,7 @@ void finiteDifferenceProbesStayInsideTheBounds() {
     const std::vector<konjugate::ParameterBounds> narrow = {{1.0, 1.0 + 1e-6}};
     const auto line = [](const std::vector<double>& point) { return 5.0 * point[0]; };
     const konjugate::LossFunction recordedLine = [&](const std::vector<double>& point) { probes.push_back(point); return line(point); };
-    const auto slope = konjugate::finiteDifferenceGradient(recordedLine, {1.0}, line({1.0}), narrow);
+    const auto slope = konjugate::finiteDifferenceGradient(oneByOne(recordedLine), {1.0}, line({1.0}), narrow);
     for (const auto& probe : probes) require(probe[0] >= 1.0 && probe[0] <= 1.0 + 1e-6, "A probe left narrow bounds.");
     require(approxEqual(slope[0], 5.0, 1e-6), "A narrow interval's slope: expected 5, got " + std::to_string(slope[0]) + ".");
 }
@@ -476,7 +485,7 @@ void gradientSearchesCountProbesAndNeverReturnOne() {
             konjugate::FittingOptions options;
             options.maxIterations = limit;
             const auto backend = konjugate::createNloptBackend(backendId);
-            const auto result = backend->optimize(loss, {0.5, 0.0}, bounds, options, nullptr, probe);
+            const auto result = backend->optimize(loss, {0.5, 0.0}, bounds, options, nullptr, oneByOne(probe));
             const std::string label = std::string(backendId) + " with a limit of " + std::to_string(limit);
             require(searched + probed <= limit, label + ": ran " + std::to_string(searched + probed) + " simulations.");
             require(probed > 0, label + ": expected difference probes.");
@@ -519,6 +528,50 @@ void aFitPinnedAtItsBoundNeverReportsAProbe() {
         // The starting values, then at most the limit.
         require(simulations <= 61 && report.evaluations == simulations,
             std::string(backendId) + ": ran " + std::to_string(simulations) + " simulations with a limit of 60.");
+    }
+}
+
+// Recommendation 2: a point's probes run side by side and are recorded in the order they were asked for, so a fit is the same, to the
+// bit, on one thread and on eight: the report, and every trial's values and score in the order the monitor saw them.
+void probesSideBySideChangeNoNumber() {
+    const auto measured = generateTwoParameterMeasuredSeries(0.5, 0.15, 0.05, 40);
+    for (const auto* backendId : {"nlopt-slsqp", "nlopt-mma", "nlopt-ccsaq"}) {
+        const auto fit = [&](std::size_t threads) {
+            konjugate::FittingProblem problem;
+            problem.baseDocument = buildTwoParameterDocument(0.2, 0.3);
+            problem.measured = measured;
+            problem.mapping = {{"sourceTemperature", 11, 1.0}, {"middleTemperature", 14, 1.0}, {"targetTemperature", 12, 1.0}};
+            problem.tunableParameters = konjugate::findTunableParameters(problem.baseDocument);
+            problem.optimizerBackendId = backendId;
+            problem.options.maxIterations = 120;
+            problem.options.probeThreads = threads;
+            std::vector<std::vector<double>> trials;
+            konjugate::FittingMonitor monitor;
+            monitor.onTrial = [&](const konjugate::FittingTrialEvent& event) {
+                auto row = event.parameterValues;
+                row.push_back(event.loss);
+                row.push_back(event.bestLoss);
+                row.insert(row.end(), event.bestParameterValues.begin(), event.bestParameterValues.end());
+                trials.push_back(std::move(row));
+            };
+            const auto report = konjugate::runParameterFit(problem, nullptr, monitor);
+            return std::make_pair(report, trials);
+        };
+        const auto [oneReport, oneTrials] = fit(1);
+        const auto [eightReport, eightTrials] = fit(8);
+        const std::string label = backendId;
+        require(oneTrials.size() > 20, label + ": expected a fit with probes, got " + std::to_string(oneTrials.size()) + " simulations.");
+        require(oneTrials == eightTrials, label + ": the trials differ between one thread and eight.");
+        require(oneReport.finalLoss == eightReport.finalLoss && oneReport.evaluations == eightReport.evaluations
+            && oneReport.terminationReason == eightReport.terminationReason, label + ": the reports differ between one thread and eight.");
+        for (std::size_t index = 0; index < oneReport.finalParameters.size(); ++index) {
+            require(oneReport.finalParameters[index] == eightReport.finalParameters[index], label + ": a fitted value differs.");
+        }
+        require(oneReport.iterations.size() == eightReport.iterations.size(), label + ": the steps differ.");
+        for (std::size_t index = 0; index < oneReport.iterations.size(); ++index) {
+            require(oneReport.iterations[index].loss == eightReport.iterations[index].loss
+                && oneReport.iterations[index].parameterValues == eightReport.iterations[index].parameterValues, label + ": a step differs.");
+        }
     }
 }
 
@@ -739,6 +792,7 @@ int main() {
         finiteDifferenceProbesStayInsideTheBounds();
         gradientSearchesCountProbesAndNeverReturnOne();
         aFitPinnedAtItsBoundNeverReportsAProbe();
+        probesSideBySideChangeNoNumber();
         std::cout << "Parameter fitting tests passed.\n";
         return 0;
     } catch (const std::exception& error) {

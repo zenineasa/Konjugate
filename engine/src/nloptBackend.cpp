@@ -71,7 +71,7 @@ std::string describeNloptResult(nlopt::result outcome) {
 // does that today).
 struct NloptContext {
     const LossFunction* loss = nullptr;
-    const LossFunction* probe = nullptr;
+    const ProbeFunction* probe = nullptr;
     const FittingProgressCallback* onProgress = nullptr;
     const std::vector<ParameterBounds>* bounds = nullptr;
     std::size_t iteration = 0;
@@ -108,9 +108,9 @@ double nloptObjective(const std::vector<double>& point, std::vector<double>& gra
             context->budgetSpent = true;
             throw nlopt::forced_stop();
         }
-        const LossFunction counted = [context](const std::vector<double>& probePoint) {
-            context->simulations += 1;
-            return (*context->probe)(probePoint);
+        const ProbeFunction counted = [context](const std::vector<std::vector<double>>& probePoints) {
+            context->simulations += probePoints.size();
+            return (*context->probe)(probePoints);
         };
         gradient = finiteDifferenceGradient(counted, point, loss, *context->bounds);
     }
@@ -125,7 +125,7 @@ public:
 
     OptimizationResult optimize(const LossFunction& loss, const std::vector<double>& initialValues,
         const std::vector<ParameterBounds>& bounds, const FittingOptions& options,
-        const FittingProgressCallback& onProgress, const LossFunction& probe) const override {
+        const FittingProgressCallback& onProgress, const ProbeFunction& probe) const override {
         const auto* info = findAlgorithm(algorithmId_);
         if (!info) throw std::invalid_argument("Unrecognized NLopt algorithm id: " + algorithmId_);
         const auto dimension = initialValues.size();
@@ -143,7 +143,14 @@ public:
         static const FittingProgressCallback noProgress = [](const FittingProgressUpdate&) {};
         NloptContext context;
         context.loss = &loss;
-        context.probe = probe ? &probe : &loss;
+        // Without a probe function of the caller's, the probes are calls of the loss, one after another.
+        const ProbeFunction probeByLoss = [&loss](const std::vector<std::vector<double>>& points) {
+            std::vector<double> scores;
+            scores.reserve(points.size());
+            for (const auto& point : points) scores.push_back(loss(point));
+            return scores;
+        };
+        context.probe = probe ? &probe : &probeByLoss;
         context.onProgress = onProgress ? &onProgress : &noProgress;
         context.bounds = &bounds;
         context.budget = info->gradientBased ? options.maxIterations : std::numeric_limits<std::size_t>::max();

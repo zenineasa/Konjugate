@@ -4,6 +4,7 @@
 #include "runMeasure.hpp"
 #include "nloptBackend.hpp"
 #include "simulationRunner.hpp"
+#include "taskExecutor.hpp"
 #include "engineProtocol.pb.h"
 #include <boost/property_tree/json_parser.hpp>
 #include <algorithm>
@@ -12,8 +13,10 @@
 #include <cmath>
 #include <limits>
 #include <fstream>
+#include <future>
 #include <sstream>
 #include <stdexcept>
+#include <thread>
 
 namespace konjugate {
 namespace {
@@ -376,6 +379,15 @@ FittingTrialScore evaluateFittingTrial(const FittingProblem& problem, const std:
 }
 
 namespace {
+// Whether a document runs anything that keeps state outside one simulation: a program or an FMU, as a node's, a term's or a relationship's
+// implementation, anywhere in it.
+bool namesAnImplementation(const boost::property_tree::ptree& tree) {
+    for (const auto& [key, child] : tree) {
+        if (key == "implementation" || namesAnImplementation(child)) return true;
+    }
+    return false;
+}
+
 // Thrown from inside the loss to unwind an optimizer when the fit is to end now; the optimizer backends turn any exception from the
 // loss into an early return, and runParameterFit() reads the best simulated values from its own record, not from the optimizer.
 struct FittingStopped : std::runtime_error {
@@ -439,28 +451,44 @@ FittingReport runParameterFit(const FittingProblem& problem, const FittingProgre
     double startObjective = std::numeric_limits<double>::quiet_NaN();
     double startViolation = 0.0;
 
-    // Every simulation goes through here: it asks whether to go on, runs it, keeps the best, and tells the monitor. A gradient's
-    // difference probe is a simulation like any other (counted, and a failed one is a failed trial), but never a candidate for the best
-    // values: a probe a step past the best point is not an answer the search chose, and was reported as one (a torque constant bounded
-    // at 2 given as 2.0002, docs/proposals/tuningGradients.md).
-    const auto score = [&](const std::vector<double>& values, bool baseline, bool probe) {
-        if (!baseline) {
-            if (monitor.stopRequested && monitor.stopRequested()) {
-                stopReason = "stoppedByUser";
-                throw FittingStopped(stopReason);
-            }
-            if (problem.options.maxSeconds > 0.0 && elapsedSeconds() >= problem.options.maxSeconds) {
-                stopReason = "maxTimeReached";
-                throw FittingStopped(stopReason);
-            }
+    // Whether to go on: asked before every simulation but the starting values' (and before each batch of probes run side by side).
+    const auto checkGoOn = [&] {
+        if (monitor.stopRequested && monitor.stopRequested()) {
+            stopReason = "stoppedByUser";
+            throw FittingStopped(stopReason);
         }
+        if (problem.options.maxSeconds > 0.0 && elapsedSeconds() >= problem.options.maxSeconds) {
+            stopReason = "maxTimeReached";
+            throw FittingStopped(stopReason);
+        }
+    };
+    // One simulation and its measures, touching nothing shared, so that several may run at once; a simulation that fails is a failed
+    // trial, not an error.
+    struct TrialOutcome {
+        bool ran = false;
+        FittingTrialScore trial;
+    };
+    const auto simulate = [&](const std::vector<double>& values, const std::filesystem::path& scratch) {
+        TrialOutcome outcome;
+        try {
+            outcome.trial = scoreFittingTrial(problem, measures, values, scratch);
+            outcome.ran = true;
+        } catch (const std::exception&) {
+        }
+        return outcome;
+    };
+    // What a simulation's outcome does to the fit, one at a time, in the order the search asked for them: counts it, keeps the best, and
+    // tells the monitor. A gradient's difference probe is a simulation like any other (counted, and a failed one is a failed trial), but
+    // never a candidate for the best values: a probe a step past the best point is not an answer the search chose, and was reported as
+    // one (a torque constant bounded at 2 given as 2.0002, docs/proposals/tuningGradients.md).
+    const auto record = [&](const std::vector<double>& values, const TrialOutcome& outcome, bool baseline, bool probe) {
         evaluations += 1;
         double loss = 0.0;
         double violation = 0.0;
-        bool failed = false;
+        bool failed = !outcome.ran;
         std::vector<double> reached;
-        try {
-            const auto trial = scoreFittingTrial(problem, measures, values, scratchPath);
+        if (outcome.ran) {
+            const auto& trial = outcome.trial;
             if (baseline) penaltyScale = std::isfinite(trial.objective) ? 1e3 * std::max(1.0, std::abs(trial.objective)) : 1e6;
             loss = trial.objective + penaltyScale * trial.violationSquares;
             reached = trial.reached;
@@ -475,8 +503,6 @@ FittingReport runParameterFit(const FittingProblem& problem, const FittingProgre
                 bestFeasibleValues = values;
                 bestFeasibleReached = reached;
             }
-        } catch (const std::exception&) {
-            failed = true;
         }
         if (failed) {
             failedTrials += 1;
@@ -509,14 +535,58 @@ FittingReport runParameterFit(const FittingProblem& problem, const FittingProgre
         }
         return loss;
     };
+    const auto score = [&](const std::vector<double>& values, bool baseline, bool probe) {
+        if (!baseline) checkGoOn();
+        return record(values, simulate(values, scratchPath), baseline, probe);
+    };
 
     // The starting values first, on their own: it is what every later value is compared with, and how long it took is the cost of
     // one simulation, which is what lets the app say how long the rest should take.
     score(initialValues, true, false);
 
+    // A point's probes side by side (recommendation 2), each simulated into a result file of its own, and recorded afterwards in the
+    // order they were asked for, so the gradient, the counts and the events are the same as one after another. Only when nothing a
+    // trial runs keeps state outside it: a program or an FMU in the model, or a program as the objective, runs its probes one at a time.
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+    // The default web build has no threads; a TaskExecutor there would abort the whole WASM instance (see simulationRunner.cpp).
+    const bool probesSideBySide = false;
+#else
+    const bool probesSideBySide = problem.options.probeThreads != 1 && !problem.program && !namesAnImplementation(problem.baseDocument);
+#endif
+    std::unique_ptr<TaskExecutor> probeExecutor;
+    if (probesSideBySide) {
+        const std::size_t cores = std::max(1u, std::thread::hardware_concurrency());
+        const std::size_t threads = problem.options.probeThreads ? problem.options.probeThreads : cores;
+        const std::size_t most = 2 * problem.tunableParameters.size();
+        if (threads > 1 && most > 1) probeExecutor = std::make_unique<TaskExecutor>(std::min(threads, most));
+    }
+    const auto probeScratch = [&](std::size_t index) {
+        auto path = scratchPath;
+        path += "-probe" + std::to_string(index);
+        return path;
+    };
+
     std::vector<FittingProgressUpdate> iterationLog;
     const LossFunction loss = [&](const std::vector<double>& values) { return score(values, false, false); };
-    const LossFunction probe = [&](const std::vector<double>& values) { return score(values, false, true); };
+    const ProbeFunction probe = [&](const std::vector<std::vector<double>>& points) {
+        std::vector<double> scores;
+        scores.reserve(points.size());
+        if (!probeExecutor || points.size() < 2) {
+            for (const auto& point : points) scores.push_back(score(point, false, true));
+            return scores;
+        }
+        checkGoOn();
+        std::vector<std::future<TrialOutcome>> running;
+        running.reserve(points.size());
+        for (std::size_t index = 0; index < points.size(); ++index) {
+            running.push_back(probeExecutor->submit([&, index] { return simulate(points[index], probeScratch(index)); }));
+        }
+        std::vector<TrialOutcome> outcomes;
+        outcomes.reserve(points.size());
+        for (auto& future : running) outcomes.push_back(future.get());
+        for (std::size_t index = 0; index < points.size(); ++index) scores.push_back(record(points[index], outcomes[index], false, true));
+        return scores;
+    };
     const FittingProgressCallback captureProgress = [&](const FittingProgressUpdate& update) {
         iterationLog.push_back(update);
         if (onProgress) onProgress(update);
@@ -548,6 +618,9 @@ FittingReport runParameterFit(const FittingProblem& problem, const FittingProgre
 
     std::error_code removeError;
     std::filesystem::remove(scratchPath, removeError);
+    if (probeExecutor) for (std::size_t index = 0; index < 2 * problem.tunableParameters.size(); ++index) {
+        std::filesystem::remove(probeScratch(index), removeError);
+    }
 
     FittingReport report;
     report.backend = problem.optimizerBackendId;

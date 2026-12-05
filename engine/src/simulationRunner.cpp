@@ -2876,6 +2876,11 @@ void Simulation::findSettledFromIndexes() {
 
 void Simulation::recordResetEvent(std::size_t place, double time, std::size_t round, double before, double after) {
     ++resetsFired;
+    // The stability monitor reads a state a reset set as a jump, not as growth (docs/proposals/resetAtEvent.md).
+    if (stabilityMonitor) {
+        const auto& reset = resetAt(place);
+        stabilityMonitor->noteReset(reset.relationship ? reset.localState : executionPlan.nodes[resetPlaces[place].node].stateIndexes.at(reset.localState));
+    }
     ++resetsThisGlobalStep;
     if (resetEventList.size() < 1000) resetEventList.push_back({time, place, round, before, after});
     if (!resetFiringsThisStep[place]++) resetFirstThisStep[place] = time;

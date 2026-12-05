@@ -14,7 +14,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
-import { encodeProjectFile } from '../../src/projectFile.mjs';
+import { decodeProjectFile, encodeProjectFile } from '../../src/projectFile.mjs';
 import { decodeResultFile } from '../../src/engineProtocol.mjs';
 
 function execute(command, args) {
@@ -52,13 +52,13 @@ function decayDocument(substeps) {
     };
 }
 
-async function runOnce(executable, directory, label, document, stabilityMonitoring) {
+async function runOnce(executable, directory, label, document, stabilityMonitoring, timing = {}) {
     const inputPath = join(directory, `${label}.kjt`);
     const configPath = join(directory, `${label}.config.json`);
     const outputPath = join(directory, `${label}.result.bin`);
     await writeFile(inputPath, await encodeProjectFile(JSON.stringify(document)));
     await writeFile(configPath, JSON.stringify({
-        name: label, targetTime: 2, globalTimeStep, outputInterval: globalTimeStep,
+        name: label, targetTime: 2, globalTimeStep, outputInterval: globalTimeStep, ...timing,
         ...(stabilityMonitoring ? { stabilityMonitoring } : {})
     }));
     assert.equal(await execute(executable, ['run', inputPath, '--configuration', configPath, '--output', outputPath]), 0, `${label}: run must succeed.`);
@@ -90,6 +90,32 @@ try {
     const stable = await runOnce(executable, directory, 'stable', decayDocument(8), { nodeIds: [1] });
     assert.deepEqual(stable.stabilityFindings, [], 'A monitored but genuinely stable, well-substepped run should produce no findings.');
     console.log('✓ a monitored, stable run stays silent.');
+
+    // Growth that a reset ends is the model's own, not a developing instability (docs/proposals/resetAtEvent.md): Izhikevich's regular
+    // spiking and chattering neurons, whose potential grows each step until its firing resets it, and the bouncing ball, whose fall its
+    // bounce ends, stay quiet, monitored, though their Jacobian at an upstroke is locally unstable.
+    const bundled = async (path) => JSON.parse(await decodeProjectFile(await readFile(new URL(`../../examples/${path}`, import.meta.url))));
+    const gallery = await bundled('papers/spikingNeuronGallery.kjt');
+    const galleryRun = gallery.runConfigurations[0];
+    for (const [nodeId, name] of [[100, 'regular spiking'], [300, 'chattering']]) {
+        const neuron = await runOnce(executable, directory, `neuron${nodeId}`, gallery, { nodeIds: [nodeId] },
+            { targetTime: galleryRun.targetTime, globalTimeStep: galleryRun.globalTimeStep, outputInterval: galleryRun.outputInterval });
+        assert.deepEqual(neuron.stabilityFindings, [], `The ${name} neuron's spikes, each ended by its reset, are not instability.`);
+    }
+    const ball = await bundled('bouncingBall.kjt');
+    const bounced = await runOnce(executable, directory, 'ball', ball, { nodeIds: ball.nodes.map((node) => node.id) }, { targetTime: 5, globalTimeStep: 0.01, outputInterval: 0.01 });
+    assert.deepEqual(bounced.stabilityFindings, [], 'The ball\'s falls, each ended by its bounce, are not instability.');
+    console.log('✓ growth a reset ends (Izhikevich RS and CH neurons, the bouncing ball) is not flagged.');
+
+    // A node with a reset that never ends its growth is still flagged, both tiers, once the growth has run away.
+    const guarded = decayDocument(1);
+    guarded.requires = ['resets'];
+    guarded.nodes[0].resets = [{ id: 31, state: 'x', stateId: 11, when: { latex: 'x > 10^{12}', mathJson: ['Greater', 'x', 1e12] }, value: { latex: '0', mathJson: 0 },
+        bindings: [{ kind: 'state', nodeId: 1, stateId: 11, symbol: 'x' }], parameters: [] }];
+    const runaway = await runOnce(executable, directory, 'runaway', guarded, { nodeIds: [1] }, { targetTime: 10 });
+    assert.ok(runaway.stabilityFindings.some((finding) => finding.code === 'duringRunGrowthTrend'), 'Growth no reset ends is still flagged.');
+    assert.ok(runaway.stabilityFindings.some((finding) => finding.code === 'duringRunPotentiallyUnstable'), 'And still confirmed by the re-check.');
+    console.log('✓ a node with a reset that never ends its runaway growth is still flagged, both tiers.');
 } finally {
     await rm(directory, { recursive: true, force: true });
 }

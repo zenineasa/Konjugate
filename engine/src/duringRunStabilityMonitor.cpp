@@ -17,6 +17,9 @@ namespace {
 constexpr double growthRatioThreshold = 1.05;
 constexpr double negligibleDifference = 1e-9;
 constexpr std::size_t minimumConsecutiveGrowthSteps = 4;
+// A node some reset sets says its held findings once a growing state's change per step is this many times the larger of its size and its
+// change when held, with no reset of the node in between: growth that has run away, not growth a reset ends.
+constexpr double runawayGrowth = 1e3;
 
 const NodeExecutionPlan* findNode(const ExecutionPlan& plan, EntityId nodeId) {
     const auto found = std::find_if(plan.nodes.begin(), plan.nodes.end(),
@@ -30,18 +33,41 @@ DuringRunStabilityMonitor::DuringRunStabilityMonitor(
     const ExecutionPlan& plan, std::unordered_set<EntityId> monitoredNodeIds, double globalTimeStep, std::size_t tier2PerStepBudget,
     std::optional<std::unordered_set<EntityId>> rechecked)
     : plan_(plan), monitoredNodeIds_(std::move(monitoredNodeIds)), globalTimeStep_(globalTimeStep), tier2PerStepBudget_(tier2PerStepBudget),
-      rechecked_(std::move(rechecked)) {}
+      rechecked_(std::move(rechecked)) {
+    // The states resets set: a node's own, and a relationship's (whose state index is already its place in the whole vector).
+    for (const auto& node : plan_.nodes) {
+        if (!node.resets) continue;
+        for (const auto& reset : node.resets->resets) resetStates_.insert(node.stateIndexes.at(reset.localState));
+    }
+    if (plan_.relationshipResets) for (const auto& reset : plan_.relationshipResets->resets) resetStates_.insert(reset.localState);
+}
 
 std::vector<DuringRunStabilityFinding> DuringRunStabilityMonitor::observeGlobalStep(
     const StateValues& synchronizedStates, double globalTime) {
     std::vector<DuringRunStabilityFinding> findings;
-    if (monitoredNodeIds_.empty()) return findings;
+    if (monitoredNodeIds_.empty()) {
+        resetsThisStep_.clear();
+        return findings;
+    }
 
     for (const auto nodeId : monitoredNodeIds_) {
         const auto* node = findNode(plan_, nodeId);
         if (!node) continue;
         auto& nodeTrends = trendsByNode_[nodeId];
         bool crossedThisStep = false;
+        // A node some reset sets (docs/proposals/resetAtEvent.md): a reset of it in this step ends whatever growth it had, the jump read as
+        // no difference and every finding held for that growth dropped.
+        const bool resetNode = std::any_of(node->stateIndexes.begin(), node->stateIndexes.end(),
+            [&](std::size_t index) { return resetStates_.contains(index); });
+        if (resetNode && std::any_of(node->stateIndexes.begin(), node->stateIndexes.end(), [&](std::size_t index) { return resetsThisStep_.contains(index); })) {
+            heldByNode_.erase(nodeId);
+            for (std::size_t localIndex = 0; localIndex < node->stateIndexes.size(); ++localIndex) {
+                nodeTrends[localIndex] = StateTrend{};
+                nodeTrends[localIndex].previousValue = synchronizedStates.at(node->stateIndexes[localIndex]);
+            }
+            continue;
+        }
+        auto& output = resetNode ? heldByNode_[nodeId].findings : findings;
 
         for (std::size_t localIndex = 0; localIndex < node->stateIndexes.size(); ++localIndex) {
             const auto currentValue = synchronizedStates.at(node->stateIndexes[localIndex]);
@@ -66,8 +92,28 @@ std::vector<DuringRunStabilityFinding> DuringRunStabilityMonitor::observeGlobalS
                 std::ostringstream message;
                 message << "This state has grown for " << trend.consecutiveGrowthSteps
                         << " consecutive global steps -- possible developing instability.";
-                findings.push_back({nodeId, node->stateIds.at(localIndex), "duringRunGrowthTrend", message.str(), globalTime, {}});
-                findings.back().arguments.number("steps", static_cast<double>(trend.consecutiveGrowthSteps));
+                output.push_back({nodeId, node->stateIds.at(localIndex), "duringRunGrowthTrend", message.str(), globalTime, {}});
+                output.back().arguments.number("steps", static_cast<double>(trend.consecutiveGrowthSteps));
+                if (resetNode) heldByNode_[nodeId].growing.emplace_back(localIndex, std::max(differenceMagnitude, std::abs(currentValue)));
+            }
+        }
+
+        // Held findings: the re-check is asked for when they are said; said once a growing state's change has run away with no reset.
+        if (resetNode) {
+            if (const auto held = heldByNode_.find(nodeId); held != heldByNode_.end() && held->second.findings.empty()) {
+                heldByNode_.erase(held);
+            } else if (held != heldByNode_.end()) {
+                held->second.recheck = held->second.recheck || crossedThisStep;
+                crossedThisStep = false;
+                const bool runaway = std::any_of(held->second.growing.begin(), held->second.growing.end(), [&](const auto& entry) {
+                    const auto now = nodeTrends[entry.first].previousDifferenceMagnitude;
+                    return !std::isfinite(now) || now > runawayGrowth * entry.second;
+                });
+                if (runaway) {
+                    findings.insert(findings.end(), held->second.findings.begin(), held->second.findings.end());
+                    crossedThisStep = held->second.recheck;
+                    heldByNode_.erase(held);
+                }
             }
         }
 
@@ -77,6 +123,7 @@ std::vector<DuringRunStabilityFinding> DuringRunStabilityMonitor::observeGlobalS
         }
     }
 
+    resetsThisStep_.clear();
     observeVerletCoupling(synchronizedStates, globalTime, findings);
 
     // Tier 2: spend at most tier2PerStepBudget_ re-checks this call, FIFO, leaving the rest queued

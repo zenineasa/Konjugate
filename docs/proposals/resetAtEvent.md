@@ -253,7 +253,7 @@ A reset of a state that a higher-index constraint ties down would break the hidd
 
 ### Stability analysis, tuning and the twin
 
-- **The stability analysis** linearises the flow between events. For a model with resets, its findings say "between resets", and it does not judge the resets themselves. An impact map's stability is a different analysis, not proposed.
+- **The stability analysis** linearises the flow between events. For a model with resets, its findings say "between resets", and it does not judge the resets themselves. An impact map's stability is a different analysis, not proposed. The during-run monitor reads the growth a node's reset ends as the model's own, not as a developing instability ([Numerical stability diagnostics](numericalStabilityDiagnostics.md)).
 - **Tuning** can fit $e$ or a threshold like any parameter. An objective is continuous in them, but its slope jumps where an event appears or disappears.
 - **The state estimator's ensemble members** each locate their own events, at their own instants.
 

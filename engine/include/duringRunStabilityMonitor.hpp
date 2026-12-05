@@ -60,6 +60,12 @@ public:
     // re-reports a finding already returned by an earlier call for the same growth episode.
     std::vector<DuringRunStabilityFinding> observeGlobalStep(const StateValues& synchronizedStates, double globalTime);
 
+    // A reset set the state at `stateIndex` (its place in the plan's state vector) since the last observeGlobalStep()
+    // (docs/proposals/resetAtEvent.md). Growth that a reset ends is the model's own (a neuron's upstroke ended by its firing, a ball's fall
+    // by its bounce), not a developing instability: a node some reset sets holds its findings, drops them when one of its resets fires, and
+    // says them only if its growth runs away first, its change per step a thousand times its size (or change) when held, or not finite.
+    void noteReset(std::size_t stateIndex) { resetsThisStep_.insert(stateIndex); }
+
 private:
     struct StateTrend {
         double previousValue = 0;
@@ -98,6 +104,17 @@ private:
     // Keyed by (nodeId, local state index within that node).
     std::unordered_map<EntityId, std::unordered_map<std::size_t, StateTrend>> trendsByNode_;
     std::vector<EntityId> pendingTier2Queue_;
+    // The states some reset sets (their places in the plan's state vector), and those a reset set since the last step was observed.
+    std::unordered_set<std::size_t> resetStates_;
+    std::unordered_set<std::size_t> resetsThisStep_;
+    // A node some reset sets: the findings of its growth held, whether they asked for the re-check, and each growing state's size or change
+    // per step when it was held, the larger (by its place among the node's states), to say them once its change is a thousand times that.
+    struct HeldFindings {
+        std::vector<DuringRunStabilityFinding> findings;
+        bool recheck = false;
+        std::vector<std::pair<std::size_t, double>> growing;
+    };
+    std::unordered_map<EntityId, HeldFindings> heldByNode_;
     bool verletWatchesStarted_ = false;
     std::vector<VerletCouplingWatch> verletWatches_;
 };

@@ -10,7 +10,7 @@ import { nodeFromDocument, nodeToDocument, relationshipFromDocument, relationshi
 import { termsReachingStates } from '../src/ratesAndUpdates.mjs';
 import { documentRequires } from '../src/nodeProgram.mjs';
 import {
-    formulaText, movedRelationshipReset, movedReset, newRelationshipReset, newReset, readResetCondition, relationshipResetCandidates, relationshipResetFromFields,
+    displaySymbolText, formulaText, movedRelationshipReset, movedReset, newRelationshipReset, newReset, readResetCondition, relationshipResetCandidates, relationshipResetFromFields,
     relationshipResetIssue, relationshipResetsOnState, relationshipResetsOnly, relationshipResetTargets, relationshipResetWords, requiresWithResets, resetBindingCandidates,
     resetFromFields, resetIssue, resetWords, retargetedRelationshipReset, stateResets
 } from '../src/resets.mjs';
@@ -230,4 +230,21 @@ test('a relationship keeps its resets in the file, writes none when it has none,
     assert.deepEqual(requiresWithResets([], [], [document]), ['resets']);
     assert.deepEqual(requiresWithResets(['resets'], [], [without]), []);
     assert.deepEqual(documentRequires([], [], () => null, [document]), ['resets']);
+});
+
+test('a parameter shown with a display symbol is said by it as text in a reset\'s words, never as its LaTeX', () => {
+    assert.equal(displaySymbolText({ symbol: 'epsilon', displaySymbol: '\\varepsilon' }), 'ε');
+    assert.equal(displaySymbolText({ symbol: 'omegaZero', displaySymbol: '\\omega_{0}' }), 'ω_0');
+    assert.equal(displaySymbolText({ symbol: 'k', displaySymbol: '\\mathrm{k}' }), 'k');
+    assert.equal(displaySymbolText({ symbol: 'ratio', displaySymbol: '\\frac{a}{b}' }), 'ratio', 'what cannot be written as text is said by its symbol');
+    assert.equal(displaySymbolText({ symbol: 'g' }), 'g');
+    // A relationship's kick, as konjugate-117's fireflies have it: B goes up by ε.
+    const edge = { ...collision(), parameters: [{ id: 11, name: 'Strength', symbol: 'epsilon', displaySymbol: '\\varepsilon', value: 0.1, unit: '', mode: 'constant' }] };
+    const kick = { id: 21, role: 'target', state: 'v', stateId: 7, when: { latex: '', mathJson: ['Greater', 'sourceV', 1] }, value: { latex: '', mathJson: ['Add', 'targetV', 'epsilon'] } };
+    assert.equal(relationshipResetWords(edge, carts, kick), 'when Cart A · Velocity rises above 1, Cart B · Velocity goes up by ε');
+    // And a node's own reset, the same way.
+    const node = { ...ball, resets: [] };
+    const reset = { id: 9, state: 'velocity', stateId: 3, when: { latex: '', mathJson: ['Less', 'height', 0] }, value: { latex: '', mathJson: ['Negate', ['Multiply', 'restitution', 'velocity']] },
+        parameters: [{ id: 10, name: 'Restitution', symbol: 'restitution', displaySymbol: '\\varepsilon', value: 0.8 }] };
+    assert.equal(resetWords(node, reset), 'when Height falls below 0, Velocity becomes −ε times what it was');
 });

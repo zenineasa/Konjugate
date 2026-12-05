@@ -14019,6 +14019,10 @@ class Heater(Node):
         assert.ok(saved.edges[0].parameters.some((item) => item.symbol === 'width'), 'width, typed, became the relationship\'s parameter.');
         assert.equal(saved.edges[0].equation, '', 'The collision has no equation.');
         assert.equal(await evaluate(window, `document.querySelectorAll('#edgeResets .resetLine.invalid').length`), 0, 'Neither line has an issue.');
+        // A relationship that only resets says it has no equation, and its empty equation field is no error.
+        await waitFor(window, `Boolean(document.querySelector('#edgeResets .edgeResetsOnly'))`, 'The card does not say the collision has no equation.');
+        assert.notEqual(await evaluate(window, `document.querySelector('#equationDiagnostics').dataset.verdict`), 'invalid', 'The empty equation of a collision is not an error.');
+        assert.equal(await evaluate(window, `document.querySelector('#equationDiagnostics').textContent`), '', 'Nothing is said under the empty equation.');
         // Its label at the middle of its line carries ↯; each cart's velocity shows the reset as a chip that opens the relationship.
         await waitFor(window, `Boolean(document.querySelector('.relationshipRow[data-relationship="30"] .resetBadge'))`, 'The relationship\'s label is not marked ↯.');
         await evaluate(window, `document.querySelector('#edgeEditor [data-close-card]').click()`);

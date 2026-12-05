@@ -5814,7 +5814,9 @@ function renderEdgeEditor(definition) {
         const stored = String(definition.equationModel.latex ?? '').trim() === '0' ? '' : definition.equationModel.latex;
         edgeEquation.load(relationshipLatexInReaderNames(stored, definition.equationModel.bindings, definition, context.equations.nodes, null, context.names, definition.parameters));
         output.value = equationOutputValue(definition.equationModel.output.role, definition.equationModel.output.stateId);
-        edgeEquation.diagnose(definition.equationModel.bindings, definition.equationModel.latex);
+        // A relationship that only resets (a collision) has no equation to check: its empty field is no error.
+        if (relationshipResetsOnly(definition)) edgeEquation.showVerdict(true, '', { hint: true });
+        else edgeEquation.diagnose(definition.equationModel.bindings, definition.equationModel.latex);
         renderRelationshipReferences(definition, definition.equationModel.bindings);
     } else {
         edgeEquation.show(false);

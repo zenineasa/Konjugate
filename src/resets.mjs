@@ -204,11 +204,31 @@ export function formulaText(expression, name) {
     return write(expression);
 }
 
+const greekText = {
+    alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ϵ', varepsilon: 'ε', zeta: 'ζ', eta: 'η', theta: 'θ', vartheta: 'ϑ', iota: 'ι', kappa: 'κ',
+    varkappa: 'ϰ', lambda: 'λ', mu: 'μ', nu: 'ν', xi: 'ξ', pi: 'π', varpi: 'ϖ', rho: 'ρ', varrho: 'ϱ', sigma: 'σ', varsigma: 'ς', tau: 'τ',
+    upsilon: 'υ', phi: 'ϕ', varphi: 'φ', chi: 'χ', psi: 'ψ', omega: 'ω', Gamma: 'Γ', Delta: 'Δ', Theta: 'Θ', Lambda: 'Λ', Xi: 'Ξ', Pi: 'Π',
+    Sigma: 'Σ', Upsilon: 'Υ', Phi: 'Φ', Psi: 'Ψ', Omega: 'Ω'
+};
+
+// A parameter as a line in words shows it: by its display symbol, which is LaTeX (\varepsilon, \omega_{0}, \mathrm{k}), written as text
+// (ε, ω_0, k); by its symbol when the display symbol is anything else, or there is none.
+export function displaySymbolText(parameter) {
+    const display = String(parameter?.displaySymbol ?? '').trim();
+    if (!display) return parameter?.symbol ?? '';
+    const text = display
+        .replace(/\\(mathrm|text|mathit|operatorname)\{([^{}]*)\}/g, '$2')
+        .replace(/\\([A-Za-z]+)/g, (whole, name) => greekText[name] ?? whole)
+        .replace(/_\{([^{}]*)\}/g, '_$1')
+        .replace(/[{}]/g, '');
+    return /[\\^]/.test(text) ? parameter.symbol : text;
+}
+
 // The names a reset's line uses: each state by its name, each parameter by the symbol it is shown with, the time as written.
 export function resetNames(definition, reset) {
     const names = new Map();
     for (const state of definition.states ?? []) names.set(state.symbol, state.label || state.name || state.symbol);
-    for (const parameter of reset.parameters ?? []) names.set(parameter.symbol, parameter.displaySymbol || parameter.symbol);
+    for (const parameter of reset.parameters ?? []) names.set(parameter.symbol, displaySymbolText(parameter));
     return (symbol) => names.get(symbol) ?? symbol;
 }
 
@@ -404,7 +424,7 @@ export function relationshipResetNames(edge, nodes, reset) {
         const state = (node?.states ?? []).find((candidate) => Number(candidate.id) === Number(binding.stateId));
         if (state) names.set(binding.symbol, endStateName(node, state));
     }
-    for (const parameter of edge.parameters ?? []) names.set(parameter.symbol, parameter.displaySymbol || parameter.symbol);
+    for (const parameter of edge.parameters ?? []) names.set(parameter.symbol, displaySymbolText(parameter));
     return (symbol) => names.get(symbol) ?? symbol;
 }
 

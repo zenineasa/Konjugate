@@ -496,6 +496,7 @@
     "cards.node.updates.programOlderFormat": "收敛不涵盖此节点的程序：在旧格式中，它从步开始时读取的值推进整个步，因此它读取的一切，包括变化率和时间，都晚一步。要让计算收敛，请将其转换为当前格式，并写成关系程序：一个节点汇集其输入，另一个节点保存其输出。",
     "cards.node.updates.programStepAfter": "当程序的值比所读取的值晚一步时，收敛不涵盖此节点的程序：它根据步开始时的更新（以及步结束时的变化率）计算这些值，并在该步的更新之后设置，因此它读取的更新晚一步，而读取其值的更新又晚一步。为程序的值选择“在步内收敛”，即可让它们与周围的更新一起收敛。",
     "cards.node.updates.setBySubsystem": "由子系统设置",
+    "cards.node.verletCouplingNote": "Verlet 适用于单个节点或弱耦合的节点。在没有阻尼的强耦合节点之间，每个节点读取其他节点的值晚了一个时间步，因此无论子步多少，它们的能量每个时间步都会增长：请对仿真使用 Runge–Kutta 4（仿真设置，方法）。",
     "cards.node.verletSecondOrderStates": "Verlet，二阶（状态分两部分）",
     "cards.ownPart.fieldLabel": "{state}：此节点的自身部分",
     "cards.ownPart.placeholder": "输入此节点自身的项",

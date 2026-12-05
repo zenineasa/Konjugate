@@ -16,6 +16,7 @@ Start with Euler, node by node. Change the method when you see one of these sign
 
 * **Halving the global step changes the results you care about.** Use Runge–Kutta 4, or Adaptive to have the steps chosen for you. Evidence: [Convergence order](../benchmarks/verification/convergenceOrder).
 * **Energy grows in an oscillator that should keep it: a spring, a pendulum, an LC circuit.** On the node's Numerics tab, set Integration to Semi-implicit Euler, or Verlet for second order. Evidence: [Harmonic oscillator](../benchmarks/mechanical/harmonicOscillator), [Pendulum](../benchmarks/mechanical/pendulum).
+* **Energy grows across Verlet nodes coupled to each other without damping, or the model check says so.** Verlet is for a node on its own or weakly coupled. Each node reads the others a step late, which adds energy at every step across nodes strongly coupled without damping: use Runge–Kutta 4 for the run. Semi-implicit Euler grows it faster. Evidence: [Graph split](../benchmarks/coupling/graphSplit).
 * **Results jump or lag at a switch: a PWM, a thermostat, a contact.** Use Runge–Kutta 4, Adaptive or Stiff: each finds the instant a condition switches and steps to it. Evidence: [Switched circuits](../benchmarks/electrical/switchedCircuits), [Bouncing ball](../benchmarks/mechanical/bouncingBall).
 * **Tightly coupled nodes need many substeps, or disagree with the same model built as one node.** Use Runge–Kutta 4, Adaptive or Stiff, which step every node together. Evidence: [Graph split](../benchmarks/coupling/graphSplit).
 * **The model check says the model is stiff, or Adaptive takes tiny steps and rejects many.** Use Stiff. Evidence: [Robertson](../benchmarks/chemistry/robertson), [Van der Pol](../benchmarks/oscillators/vanDerPol), [Prothero–Robinson](../benchmarks/verification/protheroRobinson).
@@ -25,7 +26,7 @@ Start with Euler, node by node. Change the method when you see one of these sign
 ## The methods
 
 * **Euler, node by node**: The default. Each node steps on its own: quick, and fine for a first look. A node's Integration can be Explicit, Semi-implicit or Verlet.
-* **Semi-implicit Euler and Verlet**: For a node that oscillates: its energy stays bounded instead of growing. Verlet is second order.
+* **Semi-implicit Euler and Verlet**: For a node that oscillates: its energy stays bounded instead of growing. Verlet is second order. Both are for a node on its own or weakly coupled: across strongly coupled nodes without damping, use Runge–Kutta 4.
 * **Runge–Kutta 4**: Smooth models, accurate at a step you choose.
 * **Adaptive**: An accurate answer without choosing the step: it keeps the error within a tolerance. Its solver is Tsit5.
 * **Adaptive, Dormand–Prince**: The classic pair (MATLAB's ode45, SciPy's RK45), Adaptive's method before Tsit5: about the same work for a somewhat larger error.

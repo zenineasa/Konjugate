@@ -4149,6 +4149,8 @@ function renderNodeEditorModel(node) {
     $('#editNodeSubsteps').value = definition.substepsPerGlobalStep;
     $('#editNodeIntegration').value = definition.integration ?? 'explicit';
     $('#nodeVerletHint').hidden = definition.integration !== 'verlet';
+    // Beside Verlet, where it stops keeping energy (docs/proposals/extrapolatedCoupling.md, Verlet nodes): nodes coupled both ways.
+    $('#nodeVerletCouplingNote').hidden = definition.integration !== 'verlet';
     $('#nodeSemiImplicitHint').hidden = definition.integration === 'verlet';
     const configuration = model.runConfigurations.find((item) => item.id === model.activeRunConfigurationId);
     $('#nodeEffectiveTimeStep').textContent = `${(configuration.globalTimeStep / definition.substepsPerGlobalStep).toPrecision(6)} s`;

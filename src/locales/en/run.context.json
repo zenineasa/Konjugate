@@ -17,6 +17,7 @@
     "run.methodGuide.benchmarks.vanDerPol": "A benchmark's name; its page on GitHub stays in English.",
     "run.methodGuide.benchmarks.protheroRobinson": "A benchmark's name; its page on GitHub stays in English.",
     "run.methodGuide.benchmarks.stiffNetwork": "A benchmark's name; its page on GitHub stays in English.",
+    "run.methodGuide.signs.verletCoupled.sign": "A sign in Choosing a method (the Run dialog's \"?\"); the model check is the list of warnings before a run. Verlet is the name of an integration method.",
     "runFailure.call.setting": "What an FMU was doing when it refused or failed, put into \"The run stopped: the FMU in 'Motor' refused {call}.\" In German it follows \"bei\", so it is in the dative, and the FMU is \"die FMU\" (ihr).",
     "runFailure.call.getting": "What an FMU was doing when it refused or failed, put into \"The run stopped: the FMU in 'Motor' refused {call}.\" In German it follows \"bei\", so it is in the dative, and the FMU is \"die FMU\" (ihr).",
     "runFailure.call.stepOf": "What an FMU was doing when it refused or failed, put into \"The run stopped: the FMU in 'Motor' refused {call}.\" In German it follows \"bei\", so it is in the dative, and the FMU is \"die FMU\" (ihr).",

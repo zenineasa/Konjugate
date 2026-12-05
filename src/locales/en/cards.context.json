@@ -16,6 +16,7 @@
     "boxPorts.dropNowhere": "{box} is a box on the canvas (an FMU, a component), {terminal} one of its inputs or outputs; {role} is what was dragged.",
     "boxPorts.isRate": "{state} is Node.symbol. Rate and Update are the two kinds of state (glossary).",
     "cards.node.noOwnParts": "The node card's Parameters tab when the node has no terms of its own.",
+    "cards.node.verletCouplingNote": "Under the Integration choice on a node's Numerics tab, shown when Verlet is chosen. Verlet and Runge–Kutta 4 are names of integration methods; Run settings and Method are names in the Run dialog.",
     "cards.node.partOnState": "Heading of a node's own part's parameters: the state the part is on.",
     "cards.node.partOwnProgram": "{part} is \"On {state}\"; {language} is C++ or Python.",
     "cards.node.undo.addedPluginPart": "What Undo and the status bar call this change.",

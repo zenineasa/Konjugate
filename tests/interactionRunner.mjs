@@ -3418,6 +3418,30 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('#closeExecutionSummary').click()`);
     });
 
+    // Verlet is for a node on its own or weakly coupled (docs/proposals/extrapolatedCoupling.md, Verlet nodes): a node's Numerics tab says
+    // so beside the Verlet choice, and its Integration "?" marks the sign for Verlet nodes coupled both ways with the other for its topic.
+    await run('a node\'s Numerics tab says beside Verlet that it is for a node on its own or weakly coupled, and its "?" marks the sign', async () => {
+        await freshExample('springMassDamper');
+        await evaluate(window, `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Suspended mass')).click()`);
+        await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden')`, 'The mass did not open.');
+        await evaluate(window, `document.querySelector('#nodeEditor [data-editor-tab="numerics"]').click()`);
+        assert.equal(await evaluate(window, `document.querySelector('#nodeVerletCouplingNote').hidden`), true, 'No note under Explicit Euler.');
+        const choose = (integration) => evaluate(window, `(() => { const select = document.querySelector('#editNodeIntegration'); select.value = ${JSON.stringify(integration)}; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await choose('verlet');
+        await waitFor(window, `!document.querySelector('#nodeVerletCouplingNote').hidden`, 'Choosing Verlet did not show the note.');
+        assert.equal(await evaluate(window, `document.querySelector('#nodeVerletCouplingNote').textContent`), tr('cards.node.verletCouplingNote'));
+        await evaluate(window, `document.querySelector('#nodeIntegrationHelp').click()`);
+        await waitFor(window, `document.querySelector('#methodGuideDialog').open`, 'The Integration "?" did not open Choosing a method.');
+        const marked = await evaluate(window, `[...document.querySelectorAll('#methodGuideSigns .methodGuideHighlight')].map((item) => item.textContent)`);
+        assert.equal(marked.length, 2, 'The two Integration signs are marked.');
+        assert.ok(marked[1].includes(tr('run.methodGuide.signs.verletCoupled.sign')) && marked[1].includes(tr('run.methodGuide.signs.verletCoupled.advice')), 'The coupled Verlet sign and its advice.');
+        assert.ok(marked[1].includes(tr('run.methodGuide.benchmarks.graphSplit')), 'With the benchmark behind it.');
+        await evaluate(window, `document.querySelector('#methodGuideClose').click()`);
+        await choose('explicit');
+        await waitFor(window, `document.querySelector('#nodeVerletCouplingNote').hidden`, 'The note stayed after leaving Verlet.');
+        await evaluate(window, `document.querySelector('#nodeEditor [data-close-card]').click()`);
+    });
+
     await run('the Run dialog\'s Adaptive shows its tolerances, saves only what is not the default, takes a state\'s own tolerance, and the result counts its steps', async () => {
         await freshExample();
         const activeConfiguration = `(() => { const project = window.__debugProject.serialize(); return project.runConfigurations.find((item) => item.id === project.activeRunConfigurationId); })()`;

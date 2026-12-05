@@ -339,6 +339,7 @@
     "cards.node.nodeSemiImplicitHint": "Semi-implicit updates the node's states one after another in their listed order, each from the states updated before it: list a speed before the position it moves, and an oscillation keeps its energy. Reorder the states on the Equations tab with their ↑ and ↓ buttons, or Alt (⌥ on a Mac) with the arrow keys.",
     "cards.node.nodeToleranceMethodName": "Adaptive",
     "cards.node.nodeVerletHint": "Verlet moves the node's states in two parts, split at the first state whose rate reads one listed above it: the first part half a step, the second a whole step, then the first the other half. It is second order, and an oscillation keeps its energy. Each state's rate may read only the other part, as a position reads its speed and a speed reads positions, so a damped speed is refused, with the reason. Other nodes are read as they were at the start of the global step, so between nodes it is still first order.",
+    "cards.node.verletCouplingNote": "Verlet is for a node on its own or weakly coupled. Across nodes strongly coupled without damping, each reads the others a step late and their energy grows at every step, whatever the substeps: use Runge–Kutta 4 for the run (Run settings, Method).",
     "cards.node.noneItsStatesChange": "None: its states change by their own equations and its relationships",
     "cards.node.numerics": "Numerics",
     "cards.node.oncePerStep": "Once per step",

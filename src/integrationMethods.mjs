@@ -134,6 +134,13 @@ export const methodGuide = Object.freeze({
             evidence: Object.freeze([Object.freeze({ name: 'Harmonic oscillator', path: 'mechanical/harmonicOscillator' }), Object.freeze({ name: 'Pendulum', path: 'mechanical/pendulum' })])
         }),
         Object.freeze({
+            id: 'verletCoupled',
+            sign: 'Energy grows across Verlet nodes coupled to each other without damping, or the model check says so.',
+            topic: 'integration',
+            advice: 'Verlet is for a node on its own or weakly coupled. Each node reads the others a step late, which adds energy at every step across nodes strongly coupled without damping: use Runge–Kutta 4 for the run. Semi-implicit Euler grows it faster.',
+            evidence: Object.freeze([Object.freeze({ name: 'Graph split', path: 'coupling/graphSplit' })])
+        }),
+        Object.freeze({
             id: 'switches',
             sign: 'Results jump or lag at a switch: a PWM, a thermostat, a contact.',
             advice: 'Use Runge–Kutta 4, Adaptive or Stiff: each finds the instant a condition switches and steps to it.',
@@ -170,7 +177,7 @@ export const methodGuide = Object.freeze({
     ]),
     methods: Object.freeze([
         Object.freeze({ id: 'nodeByNode', name: 'Euler, node by node', use: 'The default. Each node steps on its own: quick, and fine for a first look. A node\'s Integration can be Explicit, Semi-implicit or Verlet.' }),
-        Object.freeze({ id: 'semiImplicit', name: 'Semi-implicit Euler and Verlet', use: 'For a node that oscillates: its energy stays bounded instead of growing. Verlet is second order.' }),
+        Object.freeze({ id: 'semiImplicit', name: 'Semi-implicit Euler and Verlet', use: 'For a node that oscillates: its energy stays bounded instead of growing. Verlet is second order. Both are for a node on its own or weakly coupled: across strongly coupled nodes without damping, use Runge–Kutta 4.' }),
         Object.freeze({ id: 'rungeKutta4', name: 'Runge–Kutta 4', use: 'Smooth models, accurate at a step you choose.' }),
         Object.freeze({ id: 'adaptive', name: 'Adaptive', use: 'An accurate answer without choosing the step: it keeps the error within a tolerance. Its solver is Tsit5.' }),
         Object.freeze({ id: 'dormandPrince', name: 'Adaptive, Dormand–Prince', use: 'The classic pair (MATLAB\'s ode45, SciPy\'s RK45), Adaptive\'s method before Tsit5: about the same work for a somewhat larger error.' }),

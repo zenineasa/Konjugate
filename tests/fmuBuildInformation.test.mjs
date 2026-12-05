@@ -16,6 +16,7 @@ import { platformTuple } from '../src/fmiBinary.mjs';
 import { inspectFmuArchive, installFmuArchive } from '../src/fmuPackage.mjs';
 import { describeInstalledFmuPorts } from '../src/fmiResolver.mjs';
 import { buildInformationLine, fmuAboutLines } from '../src/nodeProgram.mjs';
+import { buildDescriptionXml as konjugateBuildDescription } from '../src/fmiExport.mjs';
 
 const here = join(import.meta.dirname, 'fixtures', 'fmuSources', 'referenceFmus');
 const reference = async (version) => ({
@@ -143,4 +144,15 @@ test('an FMU with sources and no binaries is accepted, installed, and About says
     } finally {
         await rm(directory, { recursive: true, force: true });
     }
+});
+
+test('a Konjugate FMU built from its sources contracts multiply-adds as the engine for that platform is built', async () => {
+    // Within an expression on macOS (AppleClang's engine), never on Linux (GCC's) or Windows (MSVC's): engine/src/cppToolchain.cpp, fpContractFlag.
+    const { description, names } = await reference('2.0');
+    const konjugate = { description: { ...description, generationTool: 'Konjugate' }, names: [...names, 'sources/konjugate/simulationModel.hpp'], buildDescriptionXml: konjugateBuildDescription('BouncingBall', '2.0') };
+    const options = (tuple) => fmuBuildInformation({ ...konjugate, tuple }).recipe.compilerOptions;
+    for (const tuple of ['aarch64-darwin', 'x86_64-darwin']) assert.deepEqual(options(tuple).clang, ['-O1', '-ffp-contract=on'], tuple);
+    for (const tuple of ['aarch64-linux', 'x86_64-linux', 'x86_64-windows']) assert.deepEqual(options(tuple).clang, ['-O1', '-ffp-contract=off'], tuple);
+    assert.deepEqual(options('x86_64-linux').gcc, ['-O1', '-ffp-contract=off']);
+    assert.deepEqual(options('x86_64-windows').msvc, ['/O1']);
 });

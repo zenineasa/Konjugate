@@ -16,12 +16,17 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# Fuse a multiply and an add only within one source expression, as Clang does by default, so the engine rounds as the FMUs and
-# C++ providers it compiles (cppToolchain.cpp, at -O1) do. GCC's C++ default (fast) fuses across statements from -O2 but not at
-# -O1, which made an FMU differ from the engine in the last bit on aarch64 Linux. No effect under Clang/AppleClang (already their
-# default) or on x86-64 without FMA; MSVC does not take the flag.
+# Multiply-add contraction, said outright so the engine rounds as the programs and FMUs it builds do (cppToolchain.cpp, fpContractFlag,
+# which follows this): within one source expression on macOS (AppleClang's own default), never elsewhere. GCC's C++ default (fast)
+# fuses across statements from -O2, which made an FMU differ from the engine in the last bit on aarch64 Linux; and GCC before 14
+# treats "on" as "off", so the Linux engine (GCC 11.4 on the release's runners) has never fused: "off" keeps it so when GCC changes.
+# No effect on x86-64 without FMA. MSVC does not take the flag; its /fp:precise generates no contractions since Visual Studio 2022.
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    add_compile_options(-ffp-contract=on)
+    if(APPLE)
+        add_compile_options(-ffp-contract=on)
+    else()
+        add_compile_options(-ffp-contract=off)
+    endif()
 endif()
 
 find_package(ZLIB REQUIRED)

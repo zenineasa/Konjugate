@@ -147,7 +147,7 @@ export function fmuBuildInformation({ description, names, buildDescriptionXml = 
     const languages = new Set(sets.map((set) => (/^C\+\+/.test(set.language ?? '') ? 'C++' : 'C')));
     const exporter = recogniseExporter(description, names);
     // The exporter's recipe (src/fmuRecipes.mjs): what its sources need beyond the standard, or why they cannot be built here.
-    const chosenRecipe = exporterRecipe(exporter, { cmakeListsText, platform: tuple.endsWith('-windows') ? 'win32' : 'other' });
+    const chosenRecipe = exporterRecipe(exporter, { cmakeListsText, platform: tuple.endsWith('-windows') ? 'win32' : tuple.endsWith('-darwin') ? 'darwin' : 'other' });
     if (chosenRecipe?.problem) problems.push(chosenRecipe.problem);
     return {
         from, modelIdentifier, platform: tuple, configuration,

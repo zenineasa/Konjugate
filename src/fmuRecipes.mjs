@@ -20,12 +20,14 @@ export const openModelicaRecipeVersion = 1;
 
 // Konjugate's own FMUs exported with their sources (docs/proposals/oneCompilerEveryPlatform.md, recommendation 14): built with the flags
 // Konjugate builds their binaries with (engine/src/cppToolchain.cpp, buildSharedLibrary: -O1, and multiply-adds contracted as the engine
-// contracts them; /O1 with MSVC), after the builder's own, so the library gives the shipped binary's numbers. Their build description
-// names no compiler options, which are compiler-specific; this recipe says them for each compiler Konjugate knows.
-const konjugateRecipe = Object.freeze({
-    name: 'Konjugate', version: 1,
-    compilerOptions: Object.freeze({ clang: ['-O1', '-ffp-contract=on'], gcc: ['-O1', '-ffp-contract=on'], msvc: ['/O1'] })
-});
+// for that platform is built, fpContractFlag: within an expression on macOS, never on Linux or Windows; /O1 with MSVC, which does not
+// contract under its default /fp:precise), after the builder's own, so the library gives the shipped binary's numbers. Their build
+// description names no compiler options, which are compiler-specific; this recipe says them for each compiler Konjugate knows.
+export function konjugateCompilerOptions(platform = process.platform) {
+    const contract = platform === 'darwin' ? '-ffp-contract=on' : '-ffp-contract=off';
+    return Object.freeze({ clang: Object.freeze(['-O1', contract]), gcc: Object.freeze(['-O1', contract]), msvc: Object.freeze(['/O1']) });
+}
+const konjugateRecipe = (platform) => Object.freeze({ name: 'Konjugate', version: 2, compilerOptions: konjugateCompilerOptions(platform) });
 
 // The files OpenModelica's own build compiles, as its CMakeLists globs them, relative to sources/.
 const openModelicaCompiles = [
@@ -38,7 +40,7 @@ const openModelicaLeavesOut = [/^[^/]+_info\.c$/, /^simulation\/solver\/(sundial
 // The recipe for an FMU, from its build information's `exporter` (fmuBuildInformation) and its CMakeLists.txt as text: `{ recipe }`,
 // `{ problem }` (a phrase following "Konjugate cannot build it: "), or null when Konjugate keeps no recipe for its exporter.
 export function exporterRecipe(exporter, { cmakeListsText = null, platform = process.platform } = {}) {
-    if (exporter?.id === 'konjugate') return { recipe: konjugateRecipe };
+    if (exporter?.id === 'konjugate') return { recipe: konjugateRecipe(platform) };
     if (exporter?.id !== 'openModelica') return null;
     const [major, minor] = String(exporter.version).split('.').map(Number);
     if (major !== 1 || !(minor >= 20)) {

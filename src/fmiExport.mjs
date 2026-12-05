@@ -312,7 +312,9 @@ export function sourcesReadme({ modelIdentifier, fmiVersion, ownership = null })
     const major = fmiVersion === '3.0' ? 3 : 2;
     const glue = sourceFileNames(fmiVersion)[1];
     const headers = `<FMI ${major}.0 headers>`;
-    const flags = `-std=c++20 -O1 -ffp-contract=on -shared -fPIC -DFMI${major}_OVERRIDE_FUNCTION_PREFIX -I${headers} -I.`;
+    // Multiply-adds contracted as Konjugate's engine for the platform is built (engine/src/cppToolchain.cpp, fpContractFlag): never on Linux
+    // or Windows, within an expression on macOS.
+    const flags = `-std=c++20 -O1 -ffp-contract=off -shared -fPIC -DFMI${major}_OVERRIDE_FUNCTION_PREFIX -I${headers} -I.`;
     const rights = fmiAttributes(ownership);
     const owner = [rights.copyright ?? rights.author, rights.license ? `licence: ${rights.license}` : ''].filter(Boolean).join(', ');
     return [
@@ -330,14 +332,15 @@ export function sourcesReadme({ modelIdentifier, fmiVersion, ownership = null })
         'folder of binaries/ that names its platform (FMI 3.0: x86_64-linux, aarch64-darwin, x86_64-windows ...; FMI 2.0: linux64,',
         'darwin64, win64), named as below.',
         '',
-        'clang or gcc (Linux; on a Mac use clang++ and add -mmacosx-version-min=11.0, naming the library .dylib):',
+        'clang or gcc (Linux; on a Mac use clang++ with -ffp-contract=on in place of -ffp-contract=off, add -mmacosx-version-min=11.0',
+        'and name the library .dylib):',
         `    c++ ${flags} model.cpp ${glue} -o ${modelIdentifier}.so`,
         '',
         'Microsoft Visual C++ (Windows, in a Developer Command Prompt):',
         `    cl /std:c++20 /O1 /EHsc /LD /DFMI${major}_OVERRIDE_FUNCTION_PREFIX /I${headers} /I. model.cpp ${glue} /Fe${modelIdentifier}.dll`,
         '',
         'Zig (for this computer, or for another with -target, for example x86_64-linux-gnu.2.28, aarch64-macos.11.0 or',
-        'x86_64-windows-gnu):',
+        'x86_64-windows-gnu; for a macOS target, -ffp-contract=on in place of -ffp-contract=off):',
         `    zig c++ ${flags} model.cpp ${glue} -o ${modelIdentifier}.so`,
         '',
         'Licence',

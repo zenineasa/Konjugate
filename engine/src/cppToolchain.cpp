@@ -391,6 +391,14 @@ bool namesMsvc(const std::string& compiler) {
     return lower.find("cl.exe") != std::string::npos || lower == "cl";
 }
 
+
+// Whether a multiply and an add may be fused into one instruction, per target, as Konjugate's engine for that target is built
+// (engine/CMakeLists.txt), so a program, worker or FMU built here rounds as that engine does: within one expression on macOS, where the
+// engine is AppleClang with -ffp-contract=on; never on Linux, where it is GCC (11.4 on the release's ubuntu-22.04 runners, which before
+// GCC 14 treats "on" as "off") and never on Windows, where it is MSVC under /fp:precise, which generates no contractions since Visual
+// Studio 2022. Clang, and so Zig, fuses within an expression under "on": an FMU Zig built for aarch64 Linux that way differed from the
+// Linux engine in the last bits (the release check, 6 of 16 cases). x86-64 without FMA rounds the same either way.
+const char* fpContractFlag(bool macTarget) { return macTarget ? "-ffp-contract=on" : "-ffp-contract=off"; }
 // The compiler's whole argument list for buildNativeArtifact, the paths already absolute. Shared with nativeArtifactIdentity, which
 // gives it stand-ins for the paths, so a build cache keyed by it changes exactly when the arguments do.
 std::vector<std::string> nativeArtifactArguments(const std::string& compiler, const std::string& sourcePath, const std::string& gluePath,
@@ -408,7 +416,7 @@ std::vector<std::string> nativeArtifactArguments(const std::string& compiler, co
         const std::string target = zigTarget.empty() ? zigHostTarget() : zigTarget;
         const bool windowsTarget = target.find("windows") != std::string::npos;
         const bool linuxTarget = target.find("linux") != std::string::npos;
-        arguments = {"c++", "-target", target, "-std=c++20", "-O1", "-ffp-contract=on", "-fvisibility=hidden"};
+        arguments = {"c++", "-target", target, "-std=c++20", "-O1", fpContractFlag(target.find("macos") != std::string::npos), "-fvisibility=hidden"};
         if (!includeDirectory.empty()) arguments.push_back("-I" + includeDirectory.string());
         if (sharedLibrary) {
             arguments.push_back("-shared");
@@ -441,9 +449,13 @@ std::vector<std::string> nativeArtifactArguments(const std::string& compiler, co
         }
 #endif
     } else {
-        // -ffp-contract=on, as engine/CMakeLists.txt builds the engine: GCC's default fuses multiply-adds at -O2 but not at -O1,
-        // so without it an FMU or provider built here rounds differently from the engine on aarch64 Linux.
-        arguments = {"-std=c++20", "-O1", "-ffp-contract=on"};
+        // Contraction as the engine for this computer is built (fpContractFlag): GCC's own default fuses multiply-adds across
+        // statements at -O2 but not at -O1, and Clang's within an expression, either of which would round differently from the engine.
+#ifdef __APPLE__
+        arguments = {"-std=c++20", "-O1", fpContractFlag(true)};
+#else
+        arguments = {"-std=c++20", "-O1", fpContractFlag(false)};
+#endif
         if (!includeDirectory.empty()) arguments.push_back("-I" + includeDirectory.string());
         if (sharedLibrary) {
             arguments.push_back("-shared");

@@ -35,9 +35,10 @@ test('the sources an FMU carries: the model, the glue, the one header they inclu
 
 test('the README gives the exact commands for each compiler, keeps the plain names, and says whose each file is', () => {
     const readme = sourcesReadme({ modelIdentifier: 'Tank', fmiVersion: '3.0', ownership: { owner: 'Ada', copyright: 'Copyright © 2026 Ada', license: { id: 'MIT' } } });
-    assert.match(readme, /c\+\+ -std=c\+\+20 -O1 -ffp-contract=on -shared -fPIC -DFMI3_OVERRIDE_FUNCTION_PREFIX -I<FMI 3\.0 headers> -I\. model\.cpp fmi3Glue\.cpp -o Tank\.so/);
+    assert.match(readme, /c\+\+ -std=c\+\+20 -O1 -ffp-contract=off -shared -fPIC -DFMI3_OVERRIDE_FUNCTION_PREFIX -I<FMI 3\.0 headers> -I\. model\.cpp fmi3Glue\.cpp -o Tank\.so/);
     assert.match(readme, /cl \/std:c\+\+20 \/O1 \/EHsc \/LD \/DFMI3_OVERRIDE_FUNCTION_PREFIX \/I<FMI 3\.0 headers> \/I\. model\.cpp fmi3Glue\.cpp \/FeTank\.dll/);
-    assert.match(readme, /zig c\+\+ -std=c\+\+20 -O1 -ffp-contract=on/);
+    assert.match(readme, /zig c\+\+ -std=c\+\+20 -O1 -ffp-contract=off/);
+    assert.match(readme, /on a Mac use clang\+\+ with -ffp-contract=on in place of -ffp-contract=off/);
     assert.match(readme, /FMI3_FUNCTION_PREFIX=Tank_/);
     assert.match(readme, /Mozilla Public License 2\.0/);
     assert.match(readme, /is its author's: Copyright © 2026 Ada, licence: MIT\./);
@@ -83,11 +84,14 @@ test('Konjugate\'s importer recognises its own FMUs and builds their C++ with th
     const exporter = recogniseExporter({ generationTool: 'Konjugate' }, names);
     assert.equal(exporter?.id, 'konjugate');
     assert.equal(recogniseExporter({ generationTool: 'Konjugate' }, ['sources/model.cpp']), null, 'Its header is part of what makes it one.');
-    const { recipe } = exporterRecipe(exporter);
+    // Multiply-adds contracted as Konjugate's engine for the platform is built: never on Linux or Windows, within an expression on macOS.
+    const { recipe } = exporterRecipe(exporter, { platform: 'linux' });
+    assert.deepEqual(exporterRecipe(exporter, { platform: 'win32' }).recipe.compilerOptions.clang, ['-O1', '-ffp-contract=off']);
+    assert.deepEqual(exporterRecipe(exporter, { platform: 'darwin' }).recipe.compilerOptions.clang, ['-O1', '-ffp-contract=on']);
     const build = { configuration: { sourceFileSets: [{ language: 'C++20', sourceFiles: ['model.cpp', 'fmi3Glue.cpp'], definitions: [], includeDirectories: ['.'] }] }, problems: [] };
     const planned = (compilerFamily) => fmuSourceBuildPlan(build, { fmiVersion: '3.0', sourceRoot: '/s', headersDirectory: '/h', objectDirectory: '/o', output: '/l', compilerFamily, recipe }).plan.sets[0];
-    assert.deepEqual(planned('clang').compilerOptions, ['-O1', '-ffp-contract=on']);
-    assert.deepEqual(planned('gcc').compilerOptions, ['-O1', '-ffp-contract=on']);
+    assert.deepEqual(planned('clang').compilerOptions, ['-O1', '-ffp-contract=off']);
+    assert.deepEqual(planned('gcc').compilerOptions, ['-O1', '-ffp-contract=off']);
     assert.deepEqual(planned('msvc').compilerOptions, ['/O1']);
     assert.equal(planned('clang').language, 'c++');
     assert.ok(planned('clang').definitions.includes('FMI3_OVERRIDE_FUNCTION_PREFIX'));

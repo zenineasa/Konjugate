@@ -120,3 +120,21 @@ for (const method of ['rungeKutta4', 'dormandPrince54', 'tsit5', 'rodas4', 'roda
     assert.ok(Math.abs(capacitance / 209000 - 1) < 0.01, `Tank, SLSQP: capacitance ${capacitance}.`);
     console.log(`Tank, SLSQP: ${events.length} simulations, each reported, capacitance ${capacitance.toFixed(0)} J/K.`);
 }
+
+// 6. The automatic choice (recommendation 7): Tank Calibration's fit to its measurements by Levenberg–Marquardt with exact gradients, in a
+// handful of simulations to BOBYQA's loss (BOBYQA takes 49), the report and the first progress event saying what searched and with which
+// gradient, in codes the card says in words.
+{
+    const project = await decodeProjectFile(await readFile(join(root, 'examples', 'tankCalibration.kjt')));
+    const csv = await readFile(join(root, 'examples', 'tankCalibrationMeasured.csv'), 'utf8');
+    const events = [];
+    const { report } = await fitWithEngine(project, csv, { backend: 'automatic', maxIterations: 300 }, { ...engineOptions, onProgress: (event) => events.push(event) });
+    assert.equal(report.backend, 'konjugate-levenberg-marquardt');
+    assert.equal(report.backendChoice, 'leastSquares');
+    assert.equal(report.gradient, 'exact');
+    assert.equal(events[0].backend, 'konjugate-levenberg-marquardt');
+    assert.equal(events[0].gradient, 'exact');
+    assert.ok(report.evaluations < 15, `Tank, automatic: ${report.evaluations} simulations.`);
+    assert.ok(report.finalLoss <= 0.5725295560523179 * (1 + 1e-6), `Tank, automatic: loss ${report.finalLoss}.`);
+    console.log(`Tank, automatic: Levenberg–Marquardt, ${report.evaluations} simulations (BOBYQA 49), loss ${report.finalLoss.toPrecision(9)}.`);
+}

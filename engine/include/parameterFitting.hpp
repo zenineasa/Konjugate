@@ -128,8 +128,14 @@ void loadFittingObjective(const std::filesystem::path& path, FittingProblem& pro
 void checkFittingObjective(const FittingProblem& problem);
 
 
+// The backend that chooses for itself (docs/proposals/tuningGradients.md): Levenberg–Marquardt, SLSQP or BOBYQA, by the gradient the fit has.
+inline constexpr const char* automaticBackendId = "automatic";
+
 struct FittingReport {
+    // The backend that searched (the one chosen, for "automatic"), and for "automatic" why: "leastSquares" (measured data, exact gradient),
+    // "exactGradient" (another objective, exact gradient) or "noExactGradient".
     std::string backend;
+    std::string backendChoice;
     std::vector<FittingProgressUpdate> iterations;
     std::vector<std::pair<std::uint64_t, double>> finalParameters; // parameterId -> fitted value
     bool converged = false;
@@ -159,6 +165,11 @@ struct FittingReport {
         std::vector<std::uint64_t> exactParameters;
         std::vector<std::uint64_t> differencedParameters;
         std::string reason;
+        // The reason as a code (GradientLimitation::code, sensitivities.hpp), and the method it names, for the app to say.
+        std::string reasonCode;
+        std::string reasonMethod;
+        // The note as a code: "switchesNotLocated" for the note above.
+        std::string noteCode;
         // Said beside an exact gradient: a model with switching conditions under Euler node by node, whose switches are not located, so
         // the gradient (that of what Euler computes) does not see them.
         std::string note;
@@ -178,6 +189,12 @@ struct FittingTrialEvent {
     std::vector<double> bestParameterValues;
     bool baseline = false;
     std::vector<std::uint64_t> parameterIds; // set on the baseline event only
+    // Set on the baseline event only: the backend that searches (the one chosen, for "automatic"), why it was chosen, the gradient it takes
+    // ("none", "exact" or "differences") and, for differences, why (GradientLimitation::code).
+    std::string backend;
+    std::string backendChoice;
+    std::string gradient;
+    std::string gradientReason;
     double violation = 0.0;
     double bestViolation = 0.0;
 };
@@ -221,6 +238,11 @@ struct FittingTrialScore {
     bool hasGradient = false;
     std::vector<double> objectiveGradient;
     std::vector<std::vector<double>> reachedGradients;
+    // For a fit to measured data, with sensitivities: each weighted residual sqrt(w) (simulated - measured), row by row and mapping by
+    // mapping, whose squares sum to the objective, and their Jacobian, one row per residual and a column per tuned parameter
+    // (Levenberg–Marquardt's, docs/proposals/tuningGradients.md, recommendation 7). Empty otherwise.
+    std::vector<double> residuals;
+    std::vector<double> residualJacobian;
 };
 FittingTrialScore evaluateFittingTrial(const FittingProblem& problem, const std::vector<double>& parameterValues,
     const std::filesystem::path& scratchOutputPath);

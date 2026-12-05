@@ -609,6 +609,15 @@ message FittingReport {
     repeated FittingLimitReport final_limits = 14;
     double start_objective = 15;
     double start_violation = 16;
+    // Which gradient the search took (docs/proposals/tuningGradients.md, "Where a person meets it"): "none" (a search that takes none),
+    // "exact" (from the runs' forward sensitivities) or "differences"; for differences, why, as a code the app says in words
+    // (tuning.gradientReason.<code>), with the method it names; a note beside an exact gradient as a code ("switchesNotLocated"); and for
+    // the automatic backend, why it chose the one in `backend` ("leastSquares", "exactGradient" or "noExactGradient").
+    string gradient = 17;
+    string gradient_reason = 18;
+    string gradient_reason_method = 19;
+    string gradient_note = 20;
+    string backend_choice = 21;
 }
 
 message FittingLimitReport {
@@ -635,6 +644,12 @@ message FittingProgressEvent {
     // The largest relative constraint violation of this simulation and of the best one so far (0 when there are no constraints).
     double violation = 11;
     double best_violation = 12;
+    // On the baseline only: the backend searching (the one chosen, for "automatic") and why, and the gradient it takes and why
+    // (FittingReport's fields of the same names).
+    string backend = 13;
+    string backend_choice = 14;
+    string gradient = 15;
+    string gradient_reason = 16;
 }
 
 // An objective written as a program (docs/proposals/tuningEditorsAndPrograms.md, "An objective that is a program"): the engine

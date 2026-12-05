@@ -99,6 +99,34 @@ bool SquaredErrorMeasure::gradient(const TrialRun& run, std::vector<double>& gra
     return true;
 }
 
+bool SquaredErrorMeasure::residuals(const TrialRun& run, std::vector<double>& values, std::vector<double>& jacobian) const {
+    if (!run.hasSensitivities()) return false;
+    const auto& samples = run.samples;
+    const auto count = run.sensitivities->parameters.size();
+    const auto stateCount = samples.stateIds.size();
+    std::vector<std::size_t> states, columns;
+    for (const auto& mapping : problem_.mapping) {
+        const auto stateIt = std::find(samples.stateIds.begin(), samples.stateIds.end(), mapping.stateId);
+        const auto columnIt = std::find(problem_.measured.columnNames.begin(), problem_.measured.columnNames.end(), mapping.csvColumnName);
+        if (stateIt == samples.stateIds.end() || columnIt == problem_.measured.columnNames.end()) return false;
+        states.push_back(static_cast<std::size_t>(std::distance(samples.stateIds.begin(), stateIt)));
+        columns.push_back(static_cast<std::size_t>(std::distance(problem_.measured.columnNames.begin(), columnIt)));
+    }
+    values.clear();
+    jacobian.clear();
+    const auto pairedRowCount = std::min(problem_.measured.rows.size(), samples.valuesByTime.size());
+    for (std::size_t row = 0; row < pairedRowCount; ++row) {
+        const auto& moved = run.sensitivities->samples[row];
+        if (moved.size() != stateCount * count) return false;
+        for (std::size_t mappingIndex = 0; mappingIndex < problem_.mapping.size(); ++mappingIndex) {
+            const double weight = std::sqrt(problem_.mapping[mappingIndex].weight);
+            values.push_back(weight * (samples.valuesByTime[row][states[mappingIndex]] - problem_.measured.rows[row][columns[mappingIndex]]));
+            for (std::size_t parameter = 0; parameter < count; ++parameter) jacobian.push_back(weight * moved[states[mappingIndex] * count + parameter]);
+        }
+    }
+    return true;
+}
+
 RunLength ExpressionMeasure::runLength() const {
     if (!(problem_.targetTime > 0.0) || !(problem_.timeStep > 0.0)) throw std::runtime_error("An objective needs a run length and a time step above zero.");
     return {problem_.targetTime, problem_.timeStep};

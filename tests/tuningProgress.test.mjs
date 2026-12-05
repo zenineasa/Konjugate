@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { convergenceTraces, estimateText, formatDuration, formatLoss, formatShare, limitOutcomeText, limitTolerance, noImprovementWindow, summarizeTuning, tuningWarnings } from '../src/renderer/tuningProgress.mjs';
+import { convergenceTraces, estimateText, formatDuration, formatLoss, formatShare, gradientReasonText, gradientText, limitOutcomeText, limitTolerance, noImprovementWindow, summarizeTuning, tuningWarnings } from '../src/renderer/tuningProgress.mjs';
 
 let failedSoFar = 0;
 const event = (iteration, loss, bestLoss, { failed = false, elapsed = iteration * 0.5, baseline = iteration === 1 } = {}) => {
@@ -116,4 +116,22 @@ test('each limit is said with its tolerance, whether it holds, and what it came 
 test('the warning during a search says any limit broken, however little', () => {
     const summary = { failedTrials: 0, sinceImprovement: 0, bestViolation: 0.0003 };
     assert.deepEqual(tuningWarnings(summary), ['The best so far still breaks a limit by 0.03%. Breaking one is penalised, so the search is working to bring it back inside.']);
+});
+
+test('the result says what searched and with which gradient: the automatic choice and its reason, or the gradient a chosen optimizer took', () => {
+    const name = (id) => ({ 'konjugate-levenberg-marquardt': 'Levenberg–Marquardt', 'nlopt-slsqp': 'SLSQP', 'nlopt-bobyqa': 'BOBYQA' })[id] ?? id;
+    assert.equal(gradientText({ backend: 'konjugate-levenberg-marquardt', backendChoice: 'leastSquares', gradient: 'exact' }, name),
+        'Fitting by Levenberg–Marquardt with exact gradients, because every tuned parameter is in an equation.');
+    assert.equal(gradientText({ backend: 'nlopt-slsqp', backendChoice: 'exactGradient', gradient: 'exact' }, name),
+        'Searching by SLSQP with exact gradients, because every tuned parameter is in an equation.');
+    assert.equal(gradientText({ backend: 'nlopt-bobyqa', backendChoice: 'noExactGradient', gradient: 'none', gradientReason: 'methodNotDifferentiated', gradientReasonMethod: 'bdf' }, name),
+        'Searching by BOBYQA, which needs no gradient, because the model runs BDF, whose steps are not differentiated yet.');
+    assert.equal(gradientText({ backend: 'nlopt-slsqp', gradient: 'differences', gradientReason: 'programObjective' }, name),
+        'Gradients: differences, because the objective is a program, which gives no derivatives.');
+    assert.equal(gradientText({ backend: 'nlopt-mma', gradient: 'exact', gradientNote: 'switchesNotLocated' }, name),
+        'Gradients: exact. Switches are not located under Euler, node by node, so the gradient does not see them; Runge–Kutta 4 gives a gradient that sees them.');
+    // A search that takes no gradient, chosen by the person, says nothing more; an unknown reason is said generally.
+    assert.equal(gradientText({ backend: 'nlopt-bobyqa', gradient: 'none' }, name), '');
+    assert.equal(gradientReasonText('somethingNew'), 'the model does not allow exact ones');
+    assert.equal(gradientText(undefined), '');
 });

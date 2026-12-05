@@ -39,6 +39,11 @@ void writeFittingReport(const std::filesystem::path& path, const FittingReport& 
     message.set_elapsed_seconds(report.elapsedSeconds);
     message.set_stopped(report.stopped);
     message.set_final_violation(report.finalViolation);
+    message.set_gradient(report.gradient.kind);
+    message.set_gradient_reason(report.gradient.reasonCode);
+    message.set_gradient_reason_method(report.gradient.reasonMethod);
+    message.set_gradient_note(report.gradient.noteCode);
+    message.set_backend_choice(report.backendChoice);
     for (const auto& outcome : report.finalLimits) {
         auto* entry = message.add_final_limits();
         entry->set_limit(outcome.limit);

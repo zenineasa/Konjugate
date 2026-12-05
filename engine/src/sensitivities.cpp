@@ -33,41 +33,42 @@ std::size_t tunedIndexOf(const CompiledParameter& parameter, const std::vector<S
 
 }
 
-std::optional<std::string> sensitivitiesUnsupported(const ExecutionPlan& plan, const IntegrationSettings& integration,
-                                                    const WholeModelPlan* whole, bool switching) {
+std::optional<GradientLimitation> sensitivitiesUnsupported(const ExecutionPlan& plan, const IntegrationSettings& integration,
+                                                          const WholeModelPlan* whole, bool switching) {
     const bool nodeByNode = integration.method == IntegrationMethod::nodeByNode;
     const bool explicitMethod = integration.method == IntegrationMethod::rungeKutta4 || isExplicitPair(integration.method);
     const bool rosenbrock = isRosenbrock(integration.method);
     if (!nodeByNode && !explicitMethod && !rosenbrock) {
-        return "the model runs " + std::string(integrationMethodName(integration.method)) + ", whose steps are not differentiated yet";
+        return GradientLimitation{"methodNotDifferentiated", "the model runs " + std::string(integrationMethodName(integration.method)) +
+            ", whose steps are not differentiated yet", std::string(integrationMethodName(integration.method))};
     }
-    if (!plan.updateSteps.empty()) return "the model has Updates, which are not differentiated yet";
+    if (!plan.updateSteps.empty()) return GradientLimitation{"updates", "the model has Updates, which are not differentiated yet", {}};
     for (const auto& node : plan.nodes) {
-        if (node.nodeProvider) return "a node is a program or an FMU, which gives no derivatives";
-        if (nodeByNode && node.semiImplicit) return "a node integrates semi-implicitly, which is not differentiated yet";
-        if (nodeByNode && node.verlet) return "a node integrates by Verlet, which is not differentiated yet";
+        if (node.nodeProvider) return GradientLimitation{"nodeProgram", "a node is a program or an FMU, which gives no derivatives", {}};
+        if (nodeByNode && node.semiImplicit) return GradientLimitation{"semiImplicit", "a node integrates semi-implicitly, which is not differentiated yet", {}};
+        if (nodeByNode && node.verlet) return GradientLimitation{"verlet", "a node integrates by Verlet, which is not differentiated yet", {}};
         // A reset sets a state at an instant (docs/proposals/resetAtEvent.md): the jump is not differentiated yet.
-        if (node.resets) return "a node has resets, whose jumps are not differentiated yet";
+        if (node.resets) return GradientLimitation{"resets", "a node has resets, whose jumps are not differentiated yet", {}};
         for (const auto& task : node.contributions) {
-            if (task.implementation != ContributionImplementation::equation) return "a term is a program, which gives no derivatives";
-            if (!task.latchSlots.empty()) return "a condition is latched, which is not differentiated yet";
+            if (task.implementation != ContributionImplementation::equation) return GradientLimitation{"termProgram", "a term is a program, which gives no derivatives", {}};
+            if (!task.latchSlots.empty()) return GradientLimitation{"latched", "a condition is latched, which is not differentiated yet", {}};
             for (std::size_t binding = 0; binding < task.bindings.size(); ++binding) {
                 try {
                     static_cast<void>(differentiateExpression(task.expression, binding));
                 } catch (const std::exception&) {
-                    return "an equation uses an operation that cannot be differentiated";
+                    return GradientLimitation{"notDifferentiable", "an equation uses an operation that cannot be differentiated", {}};
                 }
             }
         }
     }
     if (rosenbrock) {
-        if (integration.jacobian == JacobianMethod::finiteDifference) return "the stiff method's Jacobian is by finite differences, whose steps are not differentiated";
-        if (whole && stagesReadTime(plan, *whole)) return "the model reads the time, whose derivative in the stiff method's steps is not differentiated yet";
+        if (integration.jacobian == JacobianMethod::finiteDifference) return GradientLimitation{"jacobianByDifferences", "the stiff method's Jacobian is by finite differences, whose steps are not differentiated", {}};
+        if (whole && stagesReadTime(plan, *whole)) return GradientLimitation{"readsTime", "the model reads the time, whose derivative in the stiff method's steps is not differentiated yet", {}};
     }
     if (explicitMethod || rosenbrock) {
-        if (!whole) return "the run's whole-model plan is not known";
+        if (!whole) return GradientLimitation{"other", "the run's whole-model plan is not known", {}};
         static_cast<void>(switching);
-        if (!whole->steppedNodes.empty() || !whole->heldTerms.empty()) return "a node or a term is stepped on its own (a program), which gives no derivatives";
+        if (!whole->steppedNodes.empty() || !whole->heldTerms.empty()) return GradientLimitation{"stepped", "a node or a term is stepped on its own (a program), which gives no derivatives", {}};
     }
     return std::nullopt;
 }

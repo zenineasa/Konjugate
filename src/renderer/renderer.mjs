@@ -23,7 +23,7 @@ import { fmuReplacementPlan, instanceRunByPortName, replaceInstanceWithFmu } fro
 import { bindPort, entryIndexByKey, referenceToProviderBinding, sourceTermReferenceToBinding } from '../programBinding.mjs';
 import { measuredAt, objectivePorts } from '../objectiveTest.mjs';
 import { ConnectionsPanel } from './connectionsPanel.mjs';
-import { convergenceTraces, estimateText, formatDuration, formatLoss, formatShare, limitOutcomeText, summarizeTuning, tuningWarnings } from './tuningProgress.mjs';
+import { convergenceTraces, estimateText, formatDuration, formatLoss, formatShare, gradientText, limitOutcomeText, summarizeTuning, tuningWarnings } from './tuningProgress.mjs';
 import { normalizeTuningSetup, sameTuningSetup, tuningSetupFromRun } from '../tuningSetup.mjs';
 import { normalizeTwinSetup } from '../twinSetup.mjs';
 import { adaptiveIntegrationMethod, adaptiveSolvers, benchmarkEvidenceUrl, defaultAdaptiveSolver, defaultStiffJacobian, defaultStiffSolver, defaultTolerance as defaultIntegrationTolerance, dialogMethodOf, integrationMethod, integrationMethodProblem, integrationMethods, methodGuide, methodOf, nameList, stageParticipation, stepsPerGlobalStepOf, stiffIntegrationMethod, stiffJacobians, stiffSolvers, toleranceBeyondPrecision, toleranceOf, withIntegrationMethod } from '../integrationMethods.mjs';
@@ -14373,6 +14373,10 @@ let parameterTuningReplay = null;
 // this dropdown offers. An id with no entry here just falls back to showing its raw id.
 // Each optimizer by its name and the kind it is, the kind said in the reader's language.
 const PARAMETER_TUNING_BACKEND_LABELS = {
+    // The engine's own choice, first and so the default (docs/proposals/tuningGradients.md): Levenberg–Marquardt, SLSQP or BOBYQA by the
+    // gradient the model allows; then Konjugate's own Levenberg–Marquardt, for measured data.
+    automatic: ['', 'automatic'],
+    'konjugate-levenberg-marquardt': ['Levenberg–Marquardt', 'leastSquares'],
     'nlopt-bobyqa': ['BOBYQA', 'derivativeFree'],
     'nlopt-cobyla': ['COBYLA', 'derivativeFree'],
     'nlopt-neldermead': ['Nelder-Mead', 'derivativeFree'],
@@ -14384,6 +14388,8 @@ const PARAMETER_TUNING_BACKEND_LABELS = {
     'nlopt-ccsaq': ['CCSAQ', 'gradientBased']
 };
 const parameterTuningBackendLabel = (id) => (PARAMETER_TUNING_BACKEND_LABELS[id] ? t(`tuning.optimizerKind.${PARAMETER_TUNING_BACKEND_LABELS[id][1]}`, { name: PARAMETER_TUNING_BACKEND_LABELS[id][0] }) : id);
+// An optimizer's own name, for the sentence saying what searched and with which gradient.
+const parameterTuningBackendName = (id) => PARAMETER_TUNING_BACKEND_LABELS[id]?.[0] || id;
 
 // Caches the in-flight/resolved promise itself (not just its value) so concurrent calls before
 // the first capabilities() round-trip finishes all await the same request rather than each
@@ -15778,7 +15784,7 @@ async function calibrateOnStretch() {
             return row;
         }));
         status.className = 'equationDiagnostics valid';
-        status.textContent = `${parameterTuningEndText(result.report)} ${t('tuning.calibrate.replayLater')}`;
+        status.textContent = `${parameterTuningResultText(result.report)} ${t('tuning.calibrate.replayLater')}`;
         $('#replayCalibrateApply').hidden = false;
     } catch (error) {
         status.textContent = t('tuning.calibrate.failed', { error: localizedMessage(error).replace(/^ENGINE_FAILURE: /, '') });
@@ -16090,7 +16096,9 @@ function updateParameterTuningProgress() {
     if (!summary) return;
     run.parameterIds ??= run.events[0].parameterIds;
     const estimate = estimateText(run.events, run.limits);
-    $('#parameterTuningEstimate').textContent = summary.remainingSeconds !== null ? `${estimate} ${t('tuning.run.left', { span: formatDuration(summary.remainingSeconds) })}` : estimate;
+    const searching = gradientText(run.events[0], parameterTuningBackendName);
+    const timing = summary.remainingSeconds !== null ? `${estimate} ${t('tuning.run.left', { span: formatDuration(summary.remainingSeconds) })}` : estimate;
+    $('#parameterTuningEstimate').textContent = searching ? `${timing} ${searching}` : timing;
     $('#parameterTuningStats').hidden = false;
     $('#parameterTuningStatSimulations').textContent = String(summary.simulations);
     $('#parameterTuningStatElapsed').textContent = formatDuration(summary.elapsedSeconds);
@@ -16160,6 +16168,8 @@ const parameterTuningEndText = (report) => {
     // Number(null) silently coerces to 0, which would misleadingly read as a perfect fit.
     return t('tuning.end.finished', { converged: String(Boolean(report.converged)), reason: report.terminationReason, word, value: finalLossText, took });
 };
+// The end, and what searched with which gradient.
+const parameterTuningResultText = (report) => [parameterTuningEndText(report), gradientText(report, parameterTuningBackendName)].filter(Boolean).join(' ');
 
 $('#runParameterTuning').addEventListener('click', async () => {
     if (!parameterTuningState || activeResult || parameterTuningRun) return;
@@ -16246,7 +16256,7 @@ $('#runParameterTuning').addEventListener('click', async () => {
         }
         if (!result.available) throw new Error(t('engineUnavailable.fitting'));
         parameterTuningState.report = result.report;
-        progress.textContent = parameterTuningEndText(result.report);
+        progress.textContent = parameterTuningResultText(result.report);
         $('#parameterTuningEstimate').textContent = '';
         await drawParameterTuningPlot(run);
         renderParameterTuningReview();

@@ -37,6 +37,10 @@ using ProbeFunction = std::function<std::vector<double>(const std::vector<std::v
 // and is differenced.
 using GradientFunction = std::function<double(const std::vector<double>&, std::vector<double>& gradient)>;
 
+// A sum of squares from one simulation: returns the loss (the residuals' squares summed) and writes the residuals and their Jacobian (one
+// row per residual, a column per coordinate); an empty Jacobian when this trial could not give one.
+using ResidualFunction = std::function<double(const std::vector<double>&, std::vector<double>& residuals, std::vector<double>& jacobian)>;
+
 // What a search minimises, and the ways it may learn its slope.
 struct OptimizationObjective {
     LossFunction loss;
@@ -45,6 +49,8 @@ struct OptimizationObjective {
     // The loss with an exact gradient in one simulation, for the coordinates `exact` marks; the others are differenced.
     GradientFunction valueAndGradient;
     std::vector<unsigned char> exact;
+    // For a fit to measured data with exact gradients: its residuals and their Jacobian (Levenberg–Marquardt's).
+    ResidualFunction residuals;
 };
 using FittingProgressCallback = std::function<void(const FittingProgressUpdate&)>;
 
@@ -87,7 +93,7 @@ public:
     OptimizationResult optimize(const LossFunction& loss, const std::vector<double>& initialValues,
         const std::vector<ParameterBounds>& bounds, const FittingOptions& options,
         const FittingProgressCallback& onProgress, const ProbeFunction& probe = {}) const {
-        return optimize(OptimizationObjective{loss, probe, {}, {}}, initialValues, bounds, options, onProgress);
+        return optimize(OptimizationObjective{loss, probe, {}, {}, {}}, initialValues, bounds, options, onProgress);
     }
 };
 

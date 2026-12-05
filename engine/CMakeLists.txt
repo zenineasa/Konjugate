@@ -151,6 +151,7 @@ add_executable(konjugateEngine
     src/main.cpp
     src/modelValidator.cpp
     src/nloptBackend.cpp
+    src/levenbergMarquardt.cpp
     src/fittingObjective.cpp
     src/runMeasure.cpp
     src/childProcess.cpp
@@ -542,6 +543,7 @@ if(BUILD_TESTING)
         src/childProcess.cpp
         src/modelValidator.cpp
         src/nloptBackend.cpp
+        src/levenbergMarquardt.cpp
         src/parameterFitting.cpp
         src/parameterFittingReport.cpp
         src/partitionPlan.cpp

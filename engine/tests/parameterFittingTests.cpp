@@ -717,7 +717,7 @@ void exampleGradientsAgreeWithDifferences() {
     for (auto& example : cases) {
         const auto measures = konjugate::makeFittingMeasures(example.problem);
         const auto unavailable = konjugate::exactGradientUnavailable(example.problem, measures);
-        require(!unavailable, example.name + ": exact gradients should be available, but " + unavailable.value_or(""));
+        require(!unavailable, example.name + ": exact gradients should be available, but " + (unavailable ? unavailable->message : std::string()));
         const auto loss = [&](const std::vector<double>& values) { return konjugate::scoreFittingTrial(example.problem, measures, values, scratch).objective; };
         for (const auto& point : example.points) {
             konjugate::SensitivityRequest request;
@@ -876,7 +876,7 @@ void eventGradientsAgreeWithDifferences() {
             const auto measures = konjugate::makeFittingMeasures(problem);
             const auto unavailable = konjugate::exactGradientUnavailable(problem, measures);
             const std::string label = std::string("Bouncing ball under ") + method + ", " + expression;
-            require(!unavailable, label + ": exact gradients should be available, but " + unavailable.value_or(""));
+            require(!unavailable, label + ": exact gradients should be available, but " + (unavailable ? unavailable->message : std::string()));
             const auto scratch = std::filesystem::temp_directory_path() / "konjugateEventGradientTest.bin";
             const auto loss = [&](const std::vector<double>& values) { return konjugate::scoreFittingTrial(problem, measures, values, scratch).objective; };
             for (const auto& point : std::vector<std::vector<double>>{{1.0, 9.81, 20.0}, {0.8, 11.0, 30.0}, {1.2, 8.5, 12.0}}) {
@@ -975,6 +975,79 @@ void eventGradientsAgreeWithDifferences() {
     require(compared >= 70, "Too few components compared: " + std::to_string(compared) + " (" + std::to_string(skipped) + " whose differences had not converged).");
     std::cout << "Event gradients: " << compared << " components within 1e-4 of differences (of the gradient's largest), " << skipped
               << " not compared (differences not converged).\n";
+}
+
+// Recommendation 7: Levenberg–Marquardt for measured data, one simulation a step from the residuals' exact Jacobian, and the automatic
+// choice. Tank Calibration's fit, and a fit of four of the DC motor's parameters to its current and speed simulated with known values,
+// reach BOBYQA's loss (to 1e-6 relative, or the data's zero) in fewer simulations than BOBYQA's 49 (the proposal's target: under 15).
+void levenbergMarquardtFitsMeasuredData() {
+    const auto fit = [](konjugate::FittingProblem problem, const std::string& backend) {
+        problem.optimizerBackendId = backend;
+        problem.options.maxIterations = 300;
+        return konjugate::runParameterFit(problem);
+    };
+    // Tank Calibration, as the guide fits it.
+    {
+        const auto bobyqa = fit(tankProblem(), "nlopt-bobyqa");
+        const auto lm = fit(tankProblem(), "konjugate-levenberg-marquardt");
+        const auto chosen = fit(tankProblem(), "automatic");
+        require(chosen.backend == "konjugate-levenberg-marquardt" && chosen.backendChoice == "leastSquares",
+            "Automatic should choose Levenberg–Marquardt for measured data, chose " + chosen.backend + " (" + chosen.backendChoice + ").");
+        require(lm.gradient.kind == "exact", "Levenberg–Marquardt's gradient: " + lm.gradient.kind + ".");
+        require(lm.finalLoss <= bobyqa.finalLoss * (1.0 + 1e-6), "Tank: Levenberg–Marquardt reached " + std::to_string(lm.finalLoss) + ", BOBYQA " + std::to_string(bobyqa.finalLoss) + ".");
+        require(lm.evaluations < 15, "Tank: Levenberg–Marquardt took " + std::to_string(lm.evaluations) + " simulations.");
+        require(chosen.evaluations == lm.evaluations && chosen.finalLoss == lm.finalLoss, "Automatic should be Levenberg–Marquardt's fit exactly.");
+        std::cout << "Tank Calibration: Levenberg–Marquardt " << lm.evaluations << " simulations to " << lm.finalLoss << " (" << lm.elapsedSeconds
+                  << " s), BOBYQA " << bobyqa.evaluations << " to " << bobyqa.finalLoss << " (" << bobyqa.elapsedSeconds << " s).\n";
+    }
+    // The motor's four parameters from data simulated with known values (resistance 3, inductance 0.02, the torque constant 0.7 as the motor
+    // term and as the generator term read it).
+    {
+        auto truth = motorProblem(4);
+        for (auto& term : truth.baseDocument.get_child("nodes").begin()->second.get_child("sourceTerms")) {
+            for (auto& parameter : term.second.get_child("parameters")) {
+                const auto id = parameter.second.get<std::uint64_t>("id");
+                if (id == 201) parameter.second.put("value", 3.0);
+                if (id == 202) parameter.second.put("value", 0.02);
+                if (id == 203 || id == 204) parameter.second.put("value", 0.7);
+            }
+        }
+        boost::property_tree::ptree configuration;
+        configuration.put("targetTime", 2.0);
+        configuration.put("globalTimeStep", 0.001);
+        configuration.put("outputInterval", 0.001);
+        const auto scratch = std::filesystem::temp_directory_path() / "konjugateMotorTruth.bin";
+        konjugate::runSimulation(truth.baseDocument, configuration, scratch);
+        const auto samples = konjugate::readSimulationSamples(scratch);
+        konjugate::InferenceSeries measured;
+        measured.columnNames = {"current", "speed"};
+        measured.timeStep = 0.001;
+        const auto column = [&](std::uint64_t id) { return static_cast<std::size_t>(std::find(samples.stateIds.begin(), samples.stateIds.end(), id) - samples.stateIds.begin()); };
+        for (const auto& row : samples.valuesByTime) measured.rows.push_back({row[column(2)], row[column(3)]});
+        auto problem = motorProblem(4);
+        problem.objective.clear();
+        problem.objectiveVariables.clear();
+        problem.measured = measured;
+        problem.mapping = {{"current", 2, 1.0}, {"speed", 3, 1.0}};
+        const auto bobyqa = fit(problem, "nlopt-bobyqa");
+        const auto lm = fit(problem, "automatic");
+        require(lm.backend == "konjugate-levenberg-marquardt", "Automatic should choose Levenberg–Marquardt for the motor's data.");
+        require(lm.finalLoss <= std::max(bobyqa.finalLoss * (1.0 + 1e-6), 1e-12), "Motor: Levenberg–Marquardt reached " + std::to_string(lm.finalLoss) +
+            ", BOBYQA " + std::to_string(bobyqa.finalLoss) + ".");
+        require(lm.evaluations < 30 && lm.evaluations < bobyqa.evaluations, "Motor: Levenberg–Marquardt took " + std::to_string(lm.evaluations) +
+            " simulations, BOBYQA " + std::to_string(bobyqa.evaluations) + ".");
+        std::cout << "Motor, four parameters from data: Levenberg–Marquardt " << lm.evaluations << " simulations to " << lm.finalLoss << " (" << lm.elapsedSeconds
+                  << " s), BOBYQA " << bobyqa.evaluations << " to " << bobyqa.finalLoss << " (" << bobyqa.elapsedSeconds << " s).\n";
+    }
+    // The other choices: an objective with an exact gradient is searched by SLSQP; differences asked for, by BOBYQA, saying why.
+    {
+        const auto slsqp = fit(motorProblem(4), "automatic");
+        require(slsqp.backend == "nlopt-slsqp" && slsqp.backendChoice == "exactGradient", "An objective with an exact gradient: chose " + slsqp.backend + ".");
+        auto problem = motorProblem(4);
+        problem.options.exactGradients = false;
+        const auto bobyqa = fit(problem, "automatic");
+        require(bobyqa.backend == "nlopt-bobyqa" && bobyqa.backendChoice == "noExactGradient", "No exact gradient: chose " + bobyqa.backend + ".");
+    }
 }
 
 void createNloptBackendRejectsAnUnrecognizedAlgorithmId() {
@@ -1181,6 +1254,7 @@ int main() {
         exactGradientsAgreeWithDifferences();
         exampleGradientsAgreeWithDifferences();
         eventGradientsAgreeWithDifferences();
+        levenbergMarquardtFitsMeasuredData();
         examplesRunTheSameWithSensitivities();
         findTunableParametersIgnoresParametersWithoutTuning();
         autoMapColumnsToStatesMatchesBySymbolCaseInsensitively();

@@ -6,6 +6,7 @@
 #include "wholeModelIntegration.hpp"
 #include "eventLocation.hpp"
 #include "nloptBackend.hpp"
+#include "levenbergMarquardt.hpp"
 #include "simulationRunner.hpp"
 #include "taskExecutor.hpp"
 #include "engineProtocol.pb.h"
@@ -32,6 +33,7 @@ boost::property_tree::ptree& childAt(boost::property_tree::ptree& parent, std::s
 
 std::unique_ptr<OptimizerBackend> createOptimizerBackend(const std::string& backendId) {
     if (backendId.starts_with("nlopt-")) return createNloptBackend(backendId);
+    if (backendId == levenbergMarquardtBackendId) return createLevenbergMarquardtBackend();
     throw std::invalid_argument("Unrecognized optimizer backend id: " + backendId);
 }
 
@@ -343,10 +345,10 @@ std::vector<SensitivityParameter> sensitivityParameters(const FittingProblem& pr
     return parameters;
 }
 
-std::optional<std::string> exactGradientUnavailable(const FittingProblem& problem, const FittingMeasures& measures) {
-    if (const auto* reason = measures.objective->noGradient()) return std::string(reason);
+std::optional<GradientLimitation> exactGradientUnavailable(const FittingProblem& problem, const FittingMeasures& measures) {
+    if (const auto* reason = measures.objective->noGradient()) return GradientLimitation{"programObjective", reason, {}};
     for (const auto& [constraint, measure] : measures.limits) {
-        if (const auto* reason = measure->noGradient()) return std::string(reason);
+        if (const auto* reason = measure->noGradient()) return GradientLimitation{"programObjective", reason, {}};
     }
     try {
         const auto configuration = fittingRunConfiguration(problem.baseDocument, measures.objective->runLength());
@@ -360,7 +362,7 @@ std::optional<std::string> exactGradientUnavailable(const FittingProblem& proble
         const bool switching = locates && !compileEventPlan(plan, whole).functions.empty();
         return sensitivitiesUnsupported(plan, integration, &whole, switching);
     } catch (const std::exception& error) {
-        return std::string(error.what());
+        return GradientLimitation{"other", error.what(), {}};
     }
 }
 
@@ -429,6 +431,11 @@ FittingTrialScore scoreFittingTrial(const FittingProblem& problem, const Fitting
             score.objectiveGradient.clear();
             score.reachedGradients.clear();
         }
+        // A fit to measured data, as written (never maximised, and with no limits): its residuals too.
+        if (score.hasGradient && !problem.maximize && measures.limits.empty() && !measures.objective->residuals(run, score.residuals, score.residualJacobian)) {
+            score.residuals.clear();
+            score.residualJacobian.clear();
+        }
     }
     return score;
 }
@@ -456,12 +463,38 @@ struct FittingStopped : std::runtime_error {
 }
 
 FittingReport runParameterFit(const FittingProblem& problem, const FittingProgressCallback& onProgress, const FittingMonitor& monitor) {
-    const auto backend = createOptimizerBackend(problem.optimizerBackendId);
+    // "automatic" is chosen below, once it is known whether the gradient is exact; any other id is checked now, before anything runs.
+    const bool automatic = problem.optimizerBackendId == automaticBackendId;
+    auto backend = automatic ? nullptr : createOptimizerBackend(problem.optimizerBackendId);
     // An objective that cannot be read is the person's to fix, so it ends the fit before any simulation instead of scoring every trial as failed.
     checkFittingObjective(problem);
     // What scores a trial, made once for the whole fit rather than read again for every simulation. Its limits may be drawn in a little
     // in the rounds that bring the best values back inside them (below); what a limit is judged against is always the one written.
     auto measures = makeFittingMeasures(problem);
+    std::optional<std::optional<GradientLimitation>> knownUnavailable;
+    const auto unavailableNow = [&] {
+        if (!knownUnavailable) knownUnavailable = problem.options.exactGradients ? exactGradientUnavailable(problem, measures)
+            : std::optional<GradientLimitation>(GradientLimitation{"requested", "the fit was asked to difference every gradient", {}});
+        return *knownUnavailable;
+    };
+    // The automatic choice (docs/proposals/tuningGradients.md, "Where a person meets it"): Levenberg–Marquardt for measured data when the
+    // gradient is exact, SLSQP for any other objective whose gradient is exact, BOBYQA, which needs none, when it is not.
+    std::string backendId = problem.optimizerBackendId;
+    std::string backendChoice;
+    if (automatic) {
+        const bool measuredData = problem.objective.empty() && !problem.program && measures.limits.empty() && !problem.maximize;
+        if (!unavailableNow() && measuredData) {
+            backendId = levenbergMarquardtBackendId;
+            backendChoice = "leastSquares";
+        } else if (!unavailableNow()) {
+            backendId = "nlopt-slsqp";
+            backendChoice = "exactGradient";
+        } else {
+            backendId = "nlopt-bobyqa";
+            backendChoice = "noExactGradient";
+        }
+        backend = createOptimizerBackend(backendId);
+    }
     std::vector<FittingConstraint> writtenLimits;
     for (const auto& [constraint, measure] : measures.limits) writtenLimits.push_back(constraint);
     // How far a trial's reached values pass the written limits, the largest, relative to each limit as the penalty measures it.
@@ -590,7 +623,14 @@ FittingReport runParameterFit(const FittingProblem& problem, const FittingProgre
             event.baseline = baseline;
             event.violation = failed ? 0.0 : violation;
             event.bestViolation = bestViolation;
-            if (baseline) for (const auto& tunable : problem.tunableParameters) event.parameterIds.push_back(tunable.parameterId);
+            if (baseline) {
+                for (const auto& tunable : problem.tunableParameters) event.parameterIds.push_back(tunable.parameterId);
+                // What the search is and the gradient it takes, said from the start.
+                event.backend = backendId;
+                event.backendChoice = backendChoice;
+                event.gradient = !backend->usesGradient() ? "none" : unavailableNow() ? "differences" : "exact";
+                if (backend->usesGradient() && unavailableNow()) event.gradientReason = unavailableNow()->code;
+            }
             monitor.onTrial(event);
         }
         return loss;
@@ -655,22 +695,49 @@ FittingReport runParameterFit(const FittingProblem& problem, const FittingProgre
     // Exact gradients (docs/proposals/tuningGradients.md, recommendations 3 and 6) for a search that asks for one, when the model, its
     // method and every measure allow them: the loss and its gradient from one simulation and its forward sensitivities. Otherwise, and
     // for any trial whose run could not give them, the gradient is differences, as it always was.
-    OptimizationObjective objective{loss, probe, {}, {}};
+    OptimizationObjective objective{loss, probe, {}, {}, {}};
     FittingReport::GradientUse gradientUse;
     std::size_t differencedTrials = 0;
     std::string differencedTrialReason;
     const auto sensitivityList = sensitivityParameters(problem);
     if (backend->usesGradient()) {
-        const auto unavailable = problem.options.exactGradients ? exactGradientUnavailable(problem, measures)
-            : std::optional<std::string>("the fit was asked to difference every gradient");
+        const auto unavailable = unavailableNow();
         for (const auto& tunable : problem.tunableParameters) {
             (unavailable ? gradientUse.differencedParameters : gradientUse.exactParameters).push_back(tunable.parameterId);
         }
         gradientUse.kind = unavailable ? "differences" : "exact";
-        if (unavailable) gradientUse.reason = *unavailable;
+        if (unavailable) {
+            gradientUse.reason = unavailable->message;
+            gradientUse.reasonCode = unavailable->code;
+            gradientUse.reasonMethod = unavailable->method;
+        }
         else gradientUse.note = exactGradientNote(problem, measures);
+        if (!gradientUse.note.empty()) gradientUse.noteCode = "switchesNotLocated";
         if (!unavailable) {
             objective.exact.assign(problem.tunableParameters.size(), 1);
+            // A fit to measured data: its residuals and their Jacobian from one simulation (Levenberg–Marquardt's).
+            objective.residuals = [&](const std::vector<double>& values, std::vector<double>& residuals, std::vector<double>& jacobian) {
+                checkGoOn();
+                SensitivityRequest request;
+                request.parameters = sensitivityList;
+                TrialOutcome outcome;
+                try {
+                    outcome.trial = scoreFittingTrial(problem, measures, values, scratchPath, &request);
+                    outcome.ran = true;
+                } catch (const std::exception&) {
+                }
+                const double value = record(values, outcome, false, false);
+                residuals.clear();
+                jacobian.clear();
+                if (!outcome.ran || outcome.trial.residuals.empty() || !std::isfinite(value)) {
+                    ++differencedTrials;
+                    differencedTrialReason = !outcome.ran ? "its simulation failed" : request.computed ? "a measure gave no residuals" : request.unavailable;
+                    return value;
+                }
+                residuals = std::move(outcome.trial.residuals);
+                jacobian = std::move(outcome.trial.residualJacobian);
+                return value;
+            };
             objective.valueAndGradient = [&](const std::vector<double>& values, std::vector<double>& gradient) {
                 checkGoOn();
                 SensitivityRequest request;
@@ -744,7 +811,8 @@ FittingReport runParameterFit(const FittingProblem& problem, const FittingProgre
     }
 
     FittingReport report;
-    report.backend = problem.optimizerBackendId;
+    report.backend = backendId;
+    report.backendChoice = backendChoice;
     report.iterations = std::move(iterationLog);
     report.stopped = !stopReason.empty();
     report.converged = report.stopped ? false : outcome.converged;

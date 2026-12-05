@@ -2227,7 +2227,7 @@ void Simulation::startSensitivities(SensitivityRequest& request) {
     request.samples.clear();
     const bool wholeModelMethod = integration.method != IntegrationMethod::nodeByNode;
     if (const auto reason = sensitivitiesUnsupported(executionPlan, integration, wholeModelMethod ? &wholeModel : nullptr, switching.has_value())) {
-        request.unavailable = *reason;
+        request.unavailable = reason->message;
         return;
     }
     if (samples.size() != 1 || sessionMode) {

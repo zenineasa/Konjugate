@@ -6,6 +6,7 @@
 #include "fmiImport.hpp"
 #include "modelValidator.hpp"
 #include "nloptBackend.hpp"
+#include "levenbergMarquardt.hpp"
 #include "parameterFitting.hpp"
 #include "parameterFittingReport.hpp"
 #include "partitionPlan.hpp"
@@ -214,7 +215,9 @@ int main(int argc, char** argv) {
     // closes explicitly (atomicWrite()'s std::ofstream::close(), writeFramedMessage()'s explicit
     // flush()).
     // Every optimizer backend runParameterFit() will accept in this build.
-    const auto optimizerBackendIds = konjugate::nloptAlgorithmIds();
+    // The automatic choice first, the card's default, then Konjugate's own Levenberg–Marquardt, then NLopt's.
+    auto optimizerBackendIds = konjugate::nloptAlgorithmIds();
+    optimizerBackendIds.insert(optimizerBackendIds.begin(), {konjugate::automaticBackendId, konjugate::levenbergMarquardtBackendId});
     // Every parameter schedule mode this build evaluates (executionPlan.cpp's evaluateParameterSchedule).
     const std::vector<std::string> parameterScheduleModes = {"step", "ramp", "pulse", "piecewise", "waveform"};
 
@@ -569,6 +572,12 @@ int main(int argc, char** argv) {
                     event.set_violation(trial.violation);
                     event.set_best_violation(trial.bestViolation);
                     for (const auto id : trial.parameterIds) event.add_parameter_ids(id);
+                    if (trial.baseline) {
+                        event.set_backend(trial.backend);
+                        event.set_backend_choice(trial.backendChoice);
+                        event.set_gradient(trial.gradient);
+                        event.set_gradient_reason(trial.gradientReason);
+                    }
                     writeFramedMessage(std::cout, event);
                 };
             }

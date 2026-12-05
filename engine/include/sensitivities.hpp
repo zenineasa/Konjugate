@@ -43,10 +43,18 @@ struct SensitivityRequest {
     std::vector<std::vector<double>> samples;
 };
 
-// Why a model under a method cannot have its sensitivities worked out yet, in words; none when it can. `whole` is the run's whole-model
+// Why a tuning's gradient is differenced rather than exact: a code the app says in the person's language (tuning.gradientReason.<code>),
+// the sentence in English, and for methodNotDifferentiated the method's name.
+struct GradientLimitation {
+    std::string code;
+    std::string message;
+    std::string method;
+};
+
+// Why a model under a method cannot have its sensitivities worked out yet; none when it can. `whole` is the run's whole-model
 // plan under a whole-model method (which terms take part in stages, which nodes are stepped); `switching` whether it locates events.
-std::optional<std::string> sensitivitiesUnsupported(const ExecutionPlan& plan, const IntegrationSettings& integration,
-                                                    const WholeModelPlan* whole = nullptr, bool switching = false);
+std::optional<GradientLimitation> sensitivitiesUnsupported(const ExecutionPlan& plan, const IntegrationSettings& integration,
+                                                          const WholeModelPlan* whole = nullptr, bool switching = false);
 
 // The sensitivities of one run, stepped beside it. Reads the run's states; changes nothing the run reads.
 class SensitivityTracker {

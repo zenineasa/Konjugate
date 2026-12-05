@@ -61,6 +61,14 @@ public:
     }
     // Whether gradient() can give one at all, known before any trial; why not, in words, when it cannot.
     virtual const char* noGradient() const { return "the objective is a program, which gives no derivatives"; }
+    // A sum of squares' residuals and their Jacobian (FittingTrialScore::residuals), from the run's sensitivities; false when this
+    // measure is not one, or the run has none.
+    virtual bool residuals(const TrialRun& run, std::vector<double>& values, std::vector<double>& jacobian) const {
+        static_cast<void>(run);
+        static_cast<void>(values);
+        static_cast<void>(jacobian);
+        return false;
+    }
 };
 
 // Fitting measured data: the weighted squared difference between each mapped column and its state, the rows paired with the samples
@@ -72,6 +80,7 @@ public:
     double evaluate(const TrialRun& run) const override;
     // Sum of 2 w (simulated - measured) dx/dp over the paired rows.
     bool gradient(const TrialRun& run, std::vector<double>& gradient) const override;
+    bool residuals(const TrialRun& run, std::vector<double>& values, std::vector<double>& jacobian) const override;
     const char* noGradient() const override { return nullptr; }
 
 private:
@@ -152,7 +161,7 @@ boost::property_tree::ptree fittingRunConfiguration(const boost::property_tree::
 std::vector<SensitivityParameter> sensitivityParameters(const FittingProblem& problem);
 
 // Why the trials of `problem`, scored by `measures`, cannot have exact gradients, in words; none when they can.
-std::optional<std::string> exactGradientUnavailable(const FittingProblem& problem, const FittingMeasures& measures);
+std::optional<GradientLimitation> exactGradientUnavailable(const FittingProblem& problem, const FittingMeasures& measures);
 
 // What to say beside an exact gradient for `problem`, in words; empty when nothing (FittingReport::GradientUse::note).
 std::string exactGradientNote(const FittingProblem& problem, const FittingMeasures& measures);

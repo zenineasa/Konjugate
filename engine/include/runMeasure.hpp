@@ -154,4 +154,7 @@ std::vector<SensitivityParameter> sensitivityParameters(const FittingProblem& pr
 // Why the trials of `problem`, scored by `measures`, cannot have exact gradients, in words; none when they can.
 std::optional<std::string> exactGradientUnavailable(const FittingProblem& problem, const FittingMeasures& measures);
 
+// What to say beside an exact gradient for `problem`, in words; empty when nothing (FittingReport::GradientUse::note).
+std::string exactGradientNote(const FittingProblem& problem, const FittingMeasures& measures);
+
 }

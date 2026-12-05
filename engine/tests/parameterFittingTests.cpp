@@ -697,7 +697,7 @@ void exampleGradientsAgreeWithDifferences() {
     std::vector<Case> cases;
     cases.push_back({"Tank", tankProblem(), {}});
     cases.push_back({"Motor", motorProblem(4), {}});
-    for (const auto* method : {"rungeKutta4", "dormandPrince54", "tsit5"}) {
+    for (const auto* method : {"rungeKutta4", "dormandPrince54", "tsit5", "rodas4", "rodas5p"}) {
         cases.push_back({std::string("Tank, ") + method, withMethod(tankProblem(), method), {}});
         cases.push_back({std::string("Motor, ") + method, withMethod(motorProblem(4), method), {}});
     }
@@ -787,6 +787,12 @@ void examplesRunTheSameWithSensitivities() {
         configuration.put("targetTime", 200 * step);
         configuration.put("globalTimeStep", step);
         configuration.put("outputInterval", step);
+        // The model's own method, and the stiff ones (whose steps are differentiated their own way), shorter.
+        for (const auto* method : {"", "rodas4", "rodas5p"}) {
+        if (*method) {
+            configuration.put("method", method);
+            configuration.put("targetTime", 50 * step);
+        }
         konjugate::SensitivityRequest request;
         for (const auto& node : plan.nodes) {
             for (const auto& task : node.contributions) for (const auto& parameter : task.parameters) {
@@ -823,9 +829,152 @@ void examplesRunTheSameWithSensitivities() {
             require(request.samples.size() == actual.times.size(), entry.path().filename().string() + ": a sensitivity for every sample.");
         }
         ++compared;
+        }
     }
-    require(compared >= 50 && computed >= 20, "Expected the models to be compared (" + std::to_string(compared) + ", " + std::to_string(computed) + " with sensitivities).");
-    std::cout << "Bit identity with sensitivities on: " << compared << " example and benchmark models, " << computed << " of them with sensitivities worked out.\n";
+    require(compared >= 150 && computed >= 80, "Expected the models to be compared (" + std::to_string(compared) + ", " + std::to_string(computed) + " with sensitivities).");
+    std::cout << "Bit identity with sensitivities on: " << compared << " runs of the example and benchmark models (their own method, Rodas4, Rodas5P), "
+              << computed << " of them with sensitivities worked out.\n";
+}
+
+// Recommendation 5: the jumps at located events. The bouncing-ball benchmark (benchmarks/mechanical/bouncingBall): the floor's damping makes
+// the rate jump where the ball meets it, so the gradient through a contact is right only with the jump (without it Runge–Kutta 4 and
+// Dormand–Prince were 2% out, and further after a second event). The drop height (an initial value), gravity and the floor's damping
+// tuned, the objectives read across the first contact (about 0.4515 s) and, at the second point, a whole contact and the ball leaving
+// the floor; under each method that locates events, within a relative 1e-4 of central differences at three points, wherever the
+// differences have themselves converged that far (halving their step; an adaptive method's moving mesh can keep them from it). The jump
+// is the continuous one, dtau/dp from the switching function: Runge–Kutta 4, whose fixed steps locate an event on a cubic through the
+// step, agrees with it once its step resolves the contact (2^-12 s here; at the benchmark's 2^-9 s, h omega = 0.2 in contact, its own
+// differences are up to 1% away in a small component).
+void eventGradientsAgreeWithDifferences() {
+    std::size_t compared = 0;
+    std::size_t skipped = 0;
+    for (const auto* method : {"rungeKutta4", "dormandPrince54", "rodas4", "rodas5p", "tsit5"}) {
+        for (const auto* expression : {"final(velocity)", "integral(height^2) + final(height)"}) {
+            konjugate::FittingProblem problem;
+            problem.baseDocument = readExample("benchmarks/mechanical/bouncingBall/bouncingBall.kjt");
+            const auto active = problem.baseDocument.get<std::string>("activeRunConfigurationId", "");
+            for (auto& run : problem.baseDocument.get_child("runConfigurations")) {
+                if (run.second.get<std::string>("id", "") == active) run.second.put("method", method);
+            }
+            auto& states = problem.baseDocument.get_child("nodes").begin()->second.get_child("states");
+            states.begin()->second.put("tuning.minimum", 0.5);
+            states.begin()->second.put("tuning.maximum", 2.0);
+            for (auto& term : problem.baseDocument.get_child("nodes").begin()->second.get_child("sourceTerms")) {
+                if (const auto parameters = term.second.get_child_optional("parameters")) for (auto& parameter : *parameters) {
+                    const auto id = parameter.second.get<std::uint64_t>("id");
+                    if (id == 5) { parameter.second.put("tuning.minimum", 5.0); parameter.second.put("tuning.maximum", 15.0); }
+                    if (id == 7) { parameter.second.put("tuning.minimum", 5.0); parameter.second.put("tuning.maximum", 40.0); }
+                }
+            }
+            problem.tunableParameters = konjugate::findTunableParameters(problem.baseDocument);
+            require(problem.tunableParameters.size() == 3, "Expected the height, gravity and damping tuned.");
+            problem.objective = expression;
+            problem.objectiveVariables = {{"height", konjugate::ObjectiveVariable::Kind::state, 2, "", 0.0},
+                                          {"velocity", konjugate::ObjectiveVariable::Kind::state, 3, "", 0.0}};
+            problem.targetTime = 0.46;
+            problem.timeStep = std::string(method) == "rungeKutta4" ? 0.000244140625 : 0.001953125;
+            const auto measures = konjugate::makeFittingMeasures(problem);
+            const auto unavailable = konjugate::exactGradientUnavailable(problem, measures);
+            const std::string label = std::string("Bouncing ball under ") + method + ", " + expression;
+            require(!unavailable, label + ": exact gradients should be available, but " + unavailable.value_or(""));
+            const auto scratch = std::filesystem::temp_directory_path() / "konjugateEventGradientTest.bin";
+            const auto loss = [&](const std::vector<double>& values) { return konjugate::scoreFittingTrial(problem, measures, values, scratch).objective; };
+            for (const auto& point : std::vector<std::vector<double>>{{1.0, 9.81, 20.0}, {0.8, 11.0, 30.0}, {1.2, 8.5, 12.0}}) {
+                konjugate::SensitivityRequest request;
+                request.parameters = konjugate::sensitivityParameters(problem);
+                const auto score = konjugate::scoreFittingTrial(problem, measures, point, scratch, &request);
+                require(score.hasGradient, label + ": no gradient: " + request.unavailable);
+                std::vector<double> coarse(point.size()), fine(point.size());
+                double largest = 0.0;
+                for (std::size_t index = 0; index < point.size(); ++index) {
+                    const auto central = [&](double step) {
+                        auto forward = point;
+                        auto backward = point;
+                        forward[index] += step;
+                        backward[index] -= step;
+                        return (loss(forward) - loss(backward)) / (2.0 * step);
+                    };
+                    coarse[index] = central(1e-5 * point[index]);
+                    fine[index] = central(0.5e-5 * point[index]);
+                    largest = std::max(largest, std::abs(fine[index]));
+                }
+                // Each component against the gradient's largest, as a gradient is judged.
+                const double scale = std::max(largest, 1e-9 * std::max(1.0, std::abs(score.objective)));
+                for (std::size_t index = 0; index < point.size(); ++index) {
+                    const std::string where = label + ", parameter " + std::to_string(index) + " at (" + std::to_string(point[0]) + ", " +
+                        std::to_string(point[1]) + ", " + std::to_string(point[2]) + ")";
+                    if (!(std::abs(coarse[index] - fine[index]) / scale < 1e-5)) {
+                        ++skipped;
+                        continue;
+                    }
+                    ++compared;
+                    require(std::abs(score.objectiveGradient[index] - fine[index]) / scale < 1e-4,
+                        where + ": exact " + std::to_string(score.objectiveGradient[index]) + ", differences " + std::to_string(fine[index]) + ".");
+                }
+            }
+        }
+    }
+    // A fit through contacts: the drop height and the floor's damping tuned so the ball stays near 0.25 m over a second (two contacts), by
+    // SLSQP with exact gradients and with differences, under each method: the same answer in fewer simulations.
+    for (const auto* method : {"rungeKutta4", "dormandPrince54", "rodas4"}) {
+        std::size_t simulations[2] = {0, 0};
+        double losses[2] = {0.0, 0.0};
+        double seconds[2] = {0.0, 0.0};
+        for (const bool exact : {true, false}) {
+            konjugate::FittingProblem problem;
+            problem.baseDocument = readExample("benchmarks/mechanical/bouncingBall/bouncingBall.kjt");
+            const auto active = problem.baseDocument.get<std::string>("activeRunConfigurationId", "");
+            for (auto& run : problem.baseDocument.get_child("runConfigurations")) {
+                if (run.second.get<std::string>("id", "") == active) run.second.put("method", method);
+            }
+            auto& state = problem.baseDocument.get_child("nodes").begin()->second.get_child("states").begin()->second;
+            state.put("tuning.minimum", 0.5);
+            state.put("tuning.maximum", 2.0);
+            for (auto& term : problem.baseDocument.get_child("nodes").begin()->second.get_child("sourceTerms")) {
+                if (const auto parameters = term.second.get_child_optional("parameters")) for (auto& parameter : *parameters) {
+                    if (parameter.second.get<std::uint64_t>("id") == 7) { parameter.second.put("tuning.minimum", 5.0); parameter.second.put("tuning.maximum", 40.0); }
+                }
+            }
+            problem.tunableParameters = konjugate::findTunableParameters(problem.baseDocument);
+            problem.objective = "integral((height - 0.25)^2)";
+            problem.objectiveVariables = {{"height", konjugate::ObjectiveVariable::Kind::state, 2, "", 0.0}};
+            problem.targetTime = 1.0;
+            problem.timeStep = 0.001953125;
+            problem.optimizerBackendId = "nlopt-slsqp";
+            problem.options.maxIterations = 300;
+            problem.options.exactGradients = exact;
+            const auto report = konjugate::runParameterFit(problem);
+            simulations[exact ? 0 : 1] = report.evaluations;
+            losses[exact ? 0 : 1] = report.finalLoss;
+            seconds[exact ? 0 : 1] = report.elapsedSeconds;
+            require(report.gradient.kind == (exact ? "exact" : "differences"), std::string(method) + ": the gradient was " + report.gradient.kind + ".");
+        }
+        require(simulations[0] < simulations[1], std::string(method) + ": exact gradients took " + std::to_string(simulations[0]) + " simulations, differences " +
+            std::to_string(simulations[1]) + ".");
+        require(losses[0] <= losses[1] * (1.0 + 1e-3), std::string(method) + ": exact gradients reached " + std::to_string(losses[0]) + ", differences " +
+            std::to_string(losses[1]) + ".");
+        std::cout << "Bouncing ball fit under " << method << ": " << simulations[0] << " simulations (" << seconds[0] << " s) with exact gradients, "
+                  << simulations[1] << " (" << seconds[1] << " s) with differences; loss " << losses[0] << " and " << losses[1] << ".\n";
+    }
+    // Under Euler node by node the same model's gradient is exact for what Euler computes, which does not locate the contact: said so.
+    {
+        konjugate::FittingProblem problem;
+        problem.baseDocument = readExample("benchmarks/mechanical/bouncingBall/bouncingBall.kjt");
+        auto& state = problem.baseDocument.get_child("nodes").begin()->second.get_child("states").begin()->second;
+        state.put("tuning.minimum", 0.5);
+        state.put("tuning.maximum", 2.0);
+        problem.tunableParameters = konjugate::findTunableParameters(problem.baseDocument);
+        problem.objective = "final(height)";
+        problem.objectiveVariables = {{"height", konjugate::ObjectiveVariable::Kind::state, 2, "", 0.0}};
+        problem.targetTime = 0.46;
+        problem.timeStep = 0.001953125;
+        const auto measures = konjugate::makeFittingMeasures(problem);
+        require(!konjugate::exactGradientUnavailable(problem, measures), "Euler node by node gives the bouncing ball an exact gradient.");
+        require(konjugate::exactGradientNote(problem, measures).find("not located") != std::string::npos, "Under Euler the gradient says the switches are not located.");
+    }
+    require(compared >= 70, "Too few components compared: " + std::to_string(compared) + " (" + std::to_string(skipped) + " whose differences had not converged).");
+    std::cout << "Event gradients: " << compared << " components within 1e-4 of differences (of the gradient's largest), " << skipped
+              << " not compared (differences not converged).\n";
 }
 
 void createNloptBackendRejectsAnUnrecognizedAlgorithmId() {
@@ -1031,6 +1180,7 @@ int main() {
     try {
         exactGradientsAgreeWithDifferences();
         exampleGradientsAgreeWithDifferences();
+        eventGradientsAgreeWithDifferences();
         examplesRunTheSameWithSensitivities();
         findTunableParametersIgnoresParametersWithoutTuning();
         autoMapColumnsToStatesMatchesBySymbolCaseInsensitively();

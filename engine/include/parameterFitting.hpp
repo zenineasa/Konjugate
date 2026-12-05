@@ -159,6 +159,9 @@ struct FittingReport {
         std::vector<std::uint64_t> exactParameters;
         std::vector<std::uint64_t> differencedParameters;
         std::string reason;
+        // Said beside an exact gradient: a model with switching conditions under Euler node by node, whose switches are not located, so
+        // the gradient (that of what Euler computes) does not see them.
+        std::string note;
     };
     GradientUse gradient;
 };

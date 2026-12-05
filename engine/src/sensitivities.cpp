@@ -2,6 +2,12 @@
 
 #include "sensitivities.hpp"
 #include "jacobianAssembly.hpp"
+#include "konjugate/integrators/rodas4.hpp"
+#include "konjugate/integrators/rodas5p.hpp"
+
+#include <Eigen/Dense>
+#include <Eigen/SparseCore>
+#include <Eigen/SparseLU>
 
 #include <cmath>
 #include <limits>
@@ -31,7 +37,8 @@ std::optional<std::string> sensitivitiesUnsupported(const ExecutionPlan& plan, c
                                                     const WholeModelPlan* whole, bool switching) {
     const bool nodeByNode = integration.method == IntegrationMethod::nodeByNode;
     const bool explicitMethod = integration.method == IntegrationMethod::rungeKutta4 || isExplicitPair(integration.method);
-    if (!nodeByNode && !explicitMethod) {
+    const bool rosenbrock = isRosenbrock(integration.method);
+    if (!nodeByNode && !explicitMethod && !rosenbrock) {
         return "the model runs " + std::string(integrationMethodName(integration.method)) + ", whose steps are not differentiated yet";
     }
     if (!plan.updateSteps.empty()) return "the model has Updates, which are not differentiated yet";
@@ -51,9 +58,13 @@ std::optional<std::string> sensitivitiesUnsupported(const ExecutionPlan& plan, c
             }
         }
     }
-    if (explicitMethod) {
+    if (rosenbrock) {
+        if (integration.jacobian == JacobianMethod::finiteDifference) return "the stiff method's Jacobian is by finite differences, whose steps are not differentiated";
+        if (whole && stagesReadTime(plan, *whole)) return "the model reads the time, whose derivative in the stiff method's steps is not differentiated yet";
+    }
+    if (explicitMethod || rosenbrock) {
         if (!whole) return "the run's whole-model plan is not known";
-        if (switching) return "the model's switching conditions are located, and the jumps at them are not differentiated yet";
+        static_cast<void>(switching);
         if (!whole->steppedNodes.empty() || !whole->heldTerms.empty()) return "a node or a term is stepped on its own (a program), which gives no derivatives";
     }
     return std::nullopt;
@@ -73,6 +84,18 @@ struct SensitivityTracker::TaskTerms {
     std::vector<DerivativeTerm> terms;
     double sign = 1.0;
 };
+
+// One term's second derivative: with respect to a state binding (`first`, whose first derivative it differentiates) and then a state or a
+// tuned parameter binding (`second`).
+struct SensitivityTracker::SecondTerm {
+    BindingSource firstSource = BindingSource::localState;
+    std::size_t first = none;
+    BindingSource secondSource = BindingSource::localState;
+    std::size_t second = none;
+    CompiledExpression expression;
+    ExpressionProgram program;
+};
+
 
 SensitivityTracker::SensitivityTracker(const ExecutionPlan& plan, std::vector<SensitivityParameter> parameters, const WholeModelPlan* whole)
     : plan_(plan), parameters_(std::move(parameters)), whole_(whole) {
@@ -141,10 +164,11 @@ void SensitivityTracker::beginWholeModelStep(double time, const StateValues& sta
     stepStartStates_ = states;
     stageTimes_.clear();
     stageStates_.clear();
+    stageLatches_.clear();
 }
 
 void SensitivityTracker::stageTangent(double time, const StateValues& stageStates, const std::vector<double>& stageSensitivities,
-                                      std::vector<double>& rates) {
+                                      std::vector<double>& rates, const std::vector<double>* latches) {
     const auto count = parameters_.size();
     rates.assign(stageSensitivities.size(), 0.0);
     std::vector<double> symbols;
@@ -159,15 +183,7 @@ void SensitivityTracker::stageTangent(double time, const StateValues& stageState
             const auto& task = contributions[taskIndex];
             const auto& compiled = tasks[taskIndex];
             if (compiled.terms.empty()) continue;
-            // The symbols as evaluateNodeStage binds them: the node's own states and other nodes' alike from the stage's values.
-            symbols.resize(task.bindings.size());
-            for (std::size_t binding = 0; binding < task.bindings.size(); ++binding) {
-                const auto& bound = task.bindings[binding];
-                if (bound.source == BindingSource::parameter) symbols[binding] = parameterValues.at(taskIndex).at(bound.parameterIndex);
-                else if (bound.source == BindingSource::localState) symbols[binding] = stageStates.at(node.stateIndexes.at(bound.valueIndex));
-                else if (bound.source == BindingSource::simulationTime) symbols[binding] = time;
-                else symbols[binding] = stageStates.at(bound.valueIndex);
-            }
+            stageSymbols(nodeIndex, taskIndex, time, stageStates, parameterValues, symbols, latches);
             auto* rate = &rates[node.stateIndexes.at(task.outputStateIndex) * count];
             for (const auto& term : compiled.terms) {
                 const double derivative = compiled.sign * evaluateExpressionProgram(term.expression, term.program, symbols);
@@ -185,7 +201,8 @@ void SensitivityTracker::stageTangent(double time, const StateValues& stageState
 }
 
 void SensitivityTracker::explicitStep(const std::vector<double>& times, const std::vector<StateValues>& stageStates, double step,
-                                      const double* a, const double* b, std::size_t stages, std::size_t stride) {
+                                      const double* a, const double* b, std::size_t stages, std::size_t stride,
+                                      const std::vector<std::vector<double>>* stageLatches) {
     const auto count = parameters_.size();
     const auto& integrated = whole_->integrated;
     // Stage i's dx/dp is the step's start's plus h sum_j a[i][j] dK_j/dp, every state the method does not integrate held; the step's
@@ -202,7 +219,8 @@ void SensitivityTracker::explicitStep(const std::vector<double>& times, const st
                 for (std::size_t parameter = 0; parameter < count; ++parameter) stage[state * count + parameter] += weight * rates[earlier][state * count + parameter];
             }
         }
-        stageTangent(times[index], stageStates[index], stage, rates[index]);
+        stageTangent(times[index], stageStates[index], stage, rates[index],
+            stageLatches && index < stageLatches->size() && !(*stageLatches)[index].empty() ? &(*stageLatches)[index] : nullptr);
     }
     for (std::size_t index = 0; index < stages; ++index) {
         const double weight = step * b[index];
@@ -214,18 +232,424 @@ void SensitivityTracker::explicitStep(const std::vector<double>& times, const st
     }
 }
 
-void SensitivityTracker::rungeKutta4Stage(std::size_t stage, double time, const StateValues& stageStates, double step) {
-    if (stage == 0) {
-        stageTimes_.clear();
-        stageStates_.clear();
+void SensitivityTracker::secondDerivativesAt(double time, const StateValues& states, std::vector<SecondValue>& out) {
+    if (secondTerms_.empty()) {
+        secondTerms_.resize(plan_.nodes.size());
+        for (std::size_t nodeIndex = 0; nodeIndex < plan_.nodes.size(); ++nodeIndex) {
+            const auto& contributions = whole_->nodes[nodeIndex].stageNode.contributions;
+            auto& nodeSeconds = secondTerms_[nodeIndex];
+            nodeSeconds.resize(contributions.size());
+            for (std::size_t taskIndex = 0; taskIndex < contributions.size(); ++taskIndex) {
+                const auto& task = contributions[taskIndex];
+                for (std::size_t first = 0; first < task.bindings.size(); ++first) {
+                    const auto& firstBound = task.bindings[first];
+                    if (firstBound.source != BindingSource::localState && firstBound.source != BindingSource::synchronizationSnapshot) continue;
+                    const auto derivative = differentiateExpression(task.expression, first);
+                    if (!derivative) continue;
+                    for (std::size_t second = 0; second < task.bindings.size(); ++second) {
+                        const auto& secondBound = task.bindings[second];
+                        std::size_t index = secondBound.valueIndex;
+                        if (secondBound.source == BindingSource::simulationTime) continue;
+                        if (secondBound.source == BindingSource::parameter) {
+                            index = secondBound.parameterIndex < task.parameters.size() ? tunedIndexOf(task.parameters[secondBound.parameterIndex], parameters_) : none;
+                            if (index == none) continue;
+                        }
+                        auto twice = differentiateExpression(*derivative, second);
+                        if (!twice) continue;
+                        SecondTerm term;
+                        term.firstSource = firstBound.source;
+                        term.first = firstBound.valueIndex;
+                        term.secondSource = secondBound.source;
+                        term.second = index;
+                        term.program = compileExpressionProgram(*twice);
+                        term.expression = std::move(*twice);
+                        nodeSeconds[taskIndex].push_back(std::move(term));
+                    }
+                }
+            }
+        }
     }
-    stageTimes_.push_back(time);
-    stageStates_.push_back(stageStates);
-    if (stage != 3) return;
-    if (stageStates_.size() != 4) throw std::runtime_error("A Runge–Kutta 4 step's stages were not all seen.");
+    out.clear();
+    std::vector<double> symbols;
+    for (std::size_t nodeIndex = 0; nodeIndex < plan_.nodes.size(); ++nodeIndex) {
+        const auto& wholeNode = whole_->nodes[nodeIndex];
+        if (wholeNode.stepped) continue;
+        const auto& node = plan_.nodes[nodeIndex];
+        const auto& contributions = wholeNode.stageNode.contributions;
+        const auto parameterValues = resolveParameterValues(contributions, *liveParameterValues_, *activeSchedules_, time);
+        for (std::size_t taskIndex = 0; taskIndex < contributions.size(); ++taskIndex) {
+            const auto& terms = secondTerms_[nodeIndex][taskIndex];
+            if (terms.empty()) continue;
+            const auto& task = contributions[taskIndex];
+            stageSymbols(nodeIndex, taskIndex, time, states, parameterValues, symbols);
+            const double sign = task.negateOutput ? -1.0 : 1.0;
+            const auto row = node.stateIndexes.at(task.outputStateIndex);
+            for (const auto& term : terms) {
+                const double second = sign * evaluateExpressionProgram(term.expression, term.program, symbols);
+                if (!std::isfinite(second)) throw std::runtime_error("A sensitivity's second derivative is not a finite number.");
+                SecondValue value;
+                value.row = row;
+                value.first = term.firstSource == BindingSource::localState ? node.stateIndexes.at(term.first) : term.first;
+                value.secondIsParameter = term.secondSource == BindingSource::parameter;
+                value.second = value.secondIsParameter ? term.second
+                    : term.secondSource == BindingSource::localState ? node.stateIndexes.at(term.second) : term.second;
+                value.value = second;
+                out.push_back(value);
+            }
+        }
+    }
+}
+
+void SensitivityTracker::rosenbrockAccepted(bool rodas5p, double time, double step, double endStage, const StateValues& states,
+                                            const std::vector<const std::vector<double>*>& k, const std::vector<std::size_t>& integratedStates) {
+    const auto count = parameters_.size();
+    const std::size_t n = integratedStates.size();
+    // The method in one form: stage i at y + sum_j a[i][j] k_j and t + c[i] h (the step's end, read just before it, when c[i] is 1), and
+    // (I / (h gamma) - J) k_i = f(stage i) + sum_j (C[i][j] / h) k_j; the step ends at the last stage plus its k. Rodas4's fifth stage is
+    // its sixth's values less k5, so its sixth row is the fifth's with k5 added. Made once for each method.
+    struct Method {
+        std::size_t stages = 0;
+        double gamma = 0.0;
+        std::vector<double> a, C, c;
+    };
+    static const Method rodas4Method = [] {
+        using T = integrators::Rodas4Tableau;
+        Method method{T::stages, T::gamma, {}, {}, {}};
+        for (std::size_t row = 0; row < T::stages; ++row) {
+            method.c.push_back(T::c[row]);
+            for (std::size_t column = 0; column < T::stages; ++column) {
+                const std::size_t from = std::min<std::size_t>(row, 4);
+                double value = column < 4 && from > 0 ? T::a[from][column] : 0.0;
+                if (row == 5 && column == 4) value = 1.0;
+                method.a.push_back(value);
+                method.C.push_back(column < 5 ? T::C[row][column] : 0.0);
+            }
+        }
+        return method;
+    }();
+    static const Method rodas5pMethod = [] {
+        using T = integrators::Rodas5PTableau;
+        Method method{T::stages, T::gamma, {}, {}, {}};
+        for (std::size_t row = 0; row < T::stages; ++row) {
+            method.c.push_back(T::c[row]);
+            for (std::size_t column = 0; column < T::stages; ++column) {
+                method.a.push_back(column + 1 < T::stages ? T::a[row][column] : 0.0);
+                method.C.push_back(column + 1 < T::stages ? T::C[row][column] : 0.0);
+            }
+        }
+        return method;
+    }();
+    const auto& method = rodas5p ? rodas5pMethod : rodas4Method;
+    const std::size_t stages = method.stages;
+    const double gamma = method.gamma;
+    const auto& a = method.a;
+    const auto& C = method.C;
+    const auto& c = method.c;
+    if (k.size() != stages) throw std::runtime_error("A stiff step's stages were not all seen.");
+    // The stages' values and times, as the method made them.
+    std::vector<StateValues> stageStates(stages, states);
+    std::vector<double> stageTimes(stages, time);
+    for (std::size_t index = 1; index < stages; ++index) {
+        for (std::size_t row = 0; row < n; ++row) {
+            double value = states[integratedStates[row]];
+            for (std::size_t column = 0; column < index; ++column) value += a[index * stages + column] * (*k[column])[row];
+            stageStates[index][integratedStates[row]] = value;
+        }
+        stageTimes[index] = c[index] == 1.0 ? endStage : time + c[index] * step;
+    }
+    // J at the step's start, by position, and I / (h gamma) - J factorised.
+    std::vector<double> unit(states.size(), 0.0);
+    std::vector<std::size_t> position(states.size(), none);
+    for (std::size_t row = 0; row < n; ++row) position[integratedStates[row]] = row;
+    std::vector<Eigen::Triplet<double>> entries;
+    for (std::size_t row = 0; row < n; ++row) entries.emplace_back(row, row, 1.0 / (step * gamma));
+    {
+        std::vector<double> symbols;
+        for (std::size_t nodeIndex = 0; nodeIndex < plan_.nodes.size(); ++nodeIndex) {
+            const auto& wholeNode = whole_->nodes[nodeIndex];
+            if (wholeNode.stepped) continue;
+            const auto& node = plan_.nodes[nodeIndex];
+            const auto& contributions = wholeNode.stageNode.contributions;
+            const auto parameterValues = resolveParameterValues(contributions, *liveParameterValues_, *activeSchedules_, time);
+            for (std::size_t taskIndex = 0; taskIndex < contributions.size(); ++taskIndex) {
+                const auto& task = contributions[taskIndex];
+                const auto& compiled = stageTerms_[nodeIndex][taskIndex];
+                const auto output = position[node.stateIndexes.at(task.outputStateIndex)];
+                if (output == none) continue;
+                stageSymbols(nodeIndex, taskIndex, time, states, parameterValues, symbols);
+                for (const auto& term : compiled.terms) {
+                    if (term.source == BindingSource::parameter) continue;
+                    const auto state = term.source == BindingSource::localState ? node.stateIndexes.at(term.index) : term.index;
+                    if (position[state] == none) continue;
+                    entries.emplace_back(output, position[state], -compiled.sign * evaluateExpressionProgram(term.expression, term.program, symbols));
+                }
+            }
+        }
+    }
+    // Dense for a small system, where a sparse factorisation's analysis costs more than the arithmetic; sparse otherwise.
+    const bool dense = n <= 64;
+    Eigen::PartialPivLU<Eigen::MatrixXd> denseFactorisation;
+    Eigen::SparseLU<Eigen::SparseMatrix<double>> sparseFactorisation;
+    if (dense) {
+        Eigen::MatrixXd matrix = Eigen::MatrixXd::Zero(static_cast<Eigen::Index>(n), static_cast<Eigen::Index>(n));
+        for (const auto& entry : entries) matrix(entry.row(), entry.col()) += entry.value();
+        denseFactorisation.compute(matrix);
+    } else {
+        Eigen::SparseMatrix<double> matrix(static_cast<Eigen::Index>(n), static_cast<Eigen::Index>(n));
+        matrix.setFromTriplets(entries.begin(), entries.end());
+        sparseFactorisation.compute(matrix);
+        if (sparseFactorisation.info() != Eigen::Success) throw std::runtime_error("A stiff step's matrix could not be factorised for its sensitivities.");
+    }
+    // The stages' dk/dp, by position and parameter.
+    const auto start = sensitivities_;
+    std::vector<std::vector<double>> movedK(stages, std::vector<double>(n * count, 0.0));
+    std::vector<double> stageMoved, rates, bent(states.size() * count);
+    // The second derivatives at the step's start, once for every stage's (dJ) k_i.
+    std::vector<SecondValue> seconds;
+    secondDerivativesAt(time, states, seconds);
+    Eigen::VectorXd right(static_cast<Eigen::Index>(n));
+    for (std::size_t index = 0; index < stages; ++index) {
+        stageMoved = start;
+        for (std::size_t row = 0; row < n; ++row) {
+            const auto state = integratedStates[row];
+            for (std::size_t column = 0; column < index; ++column) {
+                const double weight = a[index * stages + column];
+                if (weight == 0.0) continue;
+                for (std::size_t parameter = 0; parameter < count; ++parameter) stageMoved[state * count + parameter] += weight * movedK[column][row * count + parameter];
+            }
+        }
+        stageTangent(stageTimes[index], stageStates[index], stageMoved, rates);
+        // (dJ) k_i at the step's start, along the start's sensitivities.
+        for (std::size_t row = 0; row < n; ++row) unit[integratedStates[row]] = (*k[index])[row];
+        std::fill(bent.begin(), bent.end(), 0.0);
+        for (const auto& second : seconds) {
+            const double weight = second.value * unit[second.first];
+            if (weight == 0.0) continue;
+            auto* row = &bent[second.row * count];
+            if (second.secondIsParameter) row[second.second] += weight;
+            else for (std::size_t parameter = 0; parameter < count; ++parameter) row[parameter] += weight * start[second.second * count + parameter];
+        }
+        for (std::size_t parameter = 0; parameter < count; ++parameter) {
+            for (std::size_t row = 0; row < n; ++row) {
+                const auto state = integratedStates[row];
+                double value = rates[state * count + parameter] + bent[state * count + parameter];
+                for (std::size_t column = 0; column < index; ++column) value += C[index * stages + column] / step * movedK[column][row * count + parameter];
+                right[static_cast<Eigen::Index>(row)] = value;
+            }
+            const Eigen::VectorXd solved = dense ? Eigen::VectorXd(denseFactorisation.solve(right)) : Eigen::VectorXd(sparseFactorisation.solve(right));
+            for (std::size_t row = 0; row < n; ++row) movedK[index][row * count + parameter] = solved[static_cast<Eigen::Index>(row)];
+        }
+        if (index + 1 == stages) {
+            // The step ends at the last stage plus its k.
+            for (std::size_t row = 0; row < n; ++row) {
+                const auto state = integratedStates[row];
+                for (std::size_t parameter = 0; parameter < count; ++parameter) {
+                    sensitivities_[state * count + parameter] = stageMoved[state * count + parameter] + movedK[index][row * count + parameter];
+                }
+            }
+        }
+    }
+    // Where the sensitivities now are: the step's end, its states as the method makes them.
+    stepStartTime_ = time + step;
+    stepStartStates_ = stageStates[stages - 1];
+    for (std::size_t row = 0; row < n; ++row) stepStartStates_[integratedStates[row]] += (*k[stages - 1])[row];
+}
+
+namespace {
+
+// Two times the same instant, within rounding: an event's time and a step's end are worked out by different sums.
+bool sameTime(double left, double right) {
+    return std::abs(left - right) <= 1e-12 * std::max({1.0, std::abs(left), std::abs(right)});
+}
+
+}
+
+void SensitivityTracker::stageSymbols(std::size_t nodeIndex, std::size_t taskIndex, double time, const StateValues& states,
+                                      const NodeParameterValues& parameters, std::vector<double>& symbols, const std::vector<double>* latches) const {
+    const auto& node = plan_.nodes[nodeIndex];
+    const auto& task = whole_->nodes[nodeIndex].stageNode.contributions[taskIndex];
+    // As evaluateNodeStage binds them: the node's own states and other nodes' alike from the stage's values, then any latches.
+    symbols.resize(task.bindings.size());
+    for (std::size_t binding = 0; binding < task.bindings.size(); ++binding) {
+        const auto& bound = task.bindings[binding];
+        if (bound.source == BindingSource::parameter) symbols[binding] = parameters.at(taskIndex).at(bound.parameterIndex);
+        else if (bound.source == BindingSource::localState) symbols[binding] = states.at(node.stateIndexes.at(bound.valueIndex));
+        else if (bound.source == BindingSource::simulationTime) symbols[binding] = time;
+        else symbols[binding] = states.at(bound.valueIndex);
+    }
+    if (!task.latchSlots.empty()) {
+        const auto* read = latches ? latches : latches_;
+        if (!read) throw std::runtime_error("A latched condition's sensitivities need its latches.");
+        for (const auto slot : task.latchSlots) symbols.push_back(read->at(slot));
+    }
+}
+
+void SensitivityTracker::rungeKutta4Stage(std::size_t stage, double time, const StateValues& stageStates) {
+    if (stage >= 8) return;
+    if (stage % 4 == 0) {
+        // A new try: the last one stands when it ended here; one that started here was given up for a step to an event.
+        if (tryComplete_ && tryTimes_.size() == 4 && !sameTime(tryTimes_[0], time) && sameTime(tryTimes_[3], time)) keepRungeKutta4Try();
+        tryComplete_ = false;
+        tryTimes_.clear();
+        tryStates_.clear();
+        tryLatches_.clear();
+        reached(time, stageStates);
+    }
+    tryTimes_.push_back(time);
+    tryStates_.push_back(stageStates);
+    tryLatches_.push_back(latches_ ? *latches_ : std::vector<double>{});
+    if (stage % 4 == 3) tryComplete_ = tryTimes_.size() == 4;
+}
+
+void SensitivityTracker::keepRungeKutta4Try() {
     static constexpr double a[16] = {0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0};
     static constexpr double b[4] = {1.0 / 6.0, 1.0 / 3.0, 1.0 / 3.0, 1.0 / 6.0};
-    explicitStep(stageTimes_, stageStates_, step, a, b, 4, 4);
+    explicitStep(tryTimes_, tryStates_, tryTimes_[3] - tryTimes_[0], a, b, 4, 4, &tryLatches_);
+    stepStartTime_ = tryTimes_[3];
+    tryComplete_ = false;
+    tryTimes_.clear();
+    tryStates_.clear();
+}
+
+void SensitivityTracker::endWholeModelStep(double time, const StateValues& states) {
+    if (tryComplete_ && tryTimes_.size() == 4 && sameTime(tryTimes_[3], time)) keepRungeKutta4Try();
+    tryComplete_ = false;
+    tryTimes_.clear();
+    tryStates_.clear();
+    reached(time, states);
+    if (!pendingJumps_.empty()) throw std::runtime_error("An event's jump was not reached by the sensitivities.");
+}
+
+void SensitivityTracker::setEvents(const EventPlan* events, const std::vector<double>* latches) {
+    events_ = events;
+    latches_ = latches;
+    switchingTerms_.clear();
+    switchingTimeTerms_.clear();
+    if (!events_) return;
+    // g = left - right: each side's derivatives by binding, as a term's, and with respect to the time.
+    const auto compileSide = [&](const ContributionTask& side) {
+        TaskTerms terms;
+        for (std::size_t binding = 0; binding < side.bindings.size(); ++binding) {
+            const auto& bound = side.bindings[binding];
+            if (bound.source == BindingSource::simulationTime) continue;
+            DerivativeTerm term;
+            term.binding = binding;
+            term.source = bound.source;
+            term.index = bound.source == BindingSource::parameter
+                ? (bound.parameterIndex < side.parameters.size() ? tunedIndexOf(side.parameters[bound.parameterIndex], parameters_) : none)
+                : bound.valueIndex;
+            if (term.index == none) continue;
+            auto derivative = differentiateExpression(side.expression, binding);
+            if (!derivative) continue;
+            term.program = compileExpressionProgram(*derivative);
+            term.expression = std::move(*derivative);
+            terms.terms.push_back(std::move(term));
+        }
+        return terms;
+    };
+    const auto timeDerivative = [](const ContributionTask& side) -> std::optional<CompiledExpression> {
+        for (std::size_t binding = 0; binding < side.bindings.size(); ++binding) {
+            if (side.bindings[binding].source == BindingSource::simulationTime) return differentiateExpression(side.expression, binding);
+        }
+        return std::nullopt;
+    };
+    for (const auto& function : events_->functions) {
+        switchingTerms_.emplace_back(compileSide(function.left), compileSide(function.right));
+        switchingTimeTerms_.emplace_back(timeDerivative(function.left), timeDerivative(function.right));
+    }
+}
+
+void SensitivityTracker::rates(double time, const StateValues& states, const std::vector<double>& latches, std::vector<double>& out) const {
+    out.assign(states.size(), 0.0);
+    std::vector<double> symbols;
+    for (std::size_t nodeIndex = 0; nodeIndex < plan_.nodes.size(); ++nodeIndex) {
+        const auto& wholeNode = whole_->nodes[nodeIndex];
+        if (wholeNode.stepped) continue;
+        const auto& node = plan_.nodes[nodeIndex];
+        const auto& contributions = wholeNode.stageNode.contributions;
+        const auto parameterValues = resolveParameterValues(contributions, *liveParameterValues_, *activeSchedules_, time);
+        for (std::size_t taskIndex = 0; taskIndex < contributions.size(); ++taskIndex) {
+            const auto& task = contributions[taskIndex];
+            stageSymbols(nodeIndex, taskIndex, time, states, parameterValues, symbols);
+            // The latches asked for, not the current ones.
+            for (std::size_t index = 0; index < task.latchSlots.size(); ++index) symbols[task.bindings.size() + index] = latches.at(task.latchSlots[index]);
+            const double value = evaluateExpressionProgram(task.expression, task.program, symbols);
+            out[node.stateIndexes.at(task.outputStateIndex)] += task.negateOutput ? -value : value;
+        }
+    }
+}
+
+void SensitivityTracker::eventFired(double time, const std::vector<std::size_t>& flipping, const std::vector<double>& before) {
+    if (flipping.empty()) return;
+    pendingJumps_.push_back({time, flipping, before});
+    // Already there (a stiff step is differentiated before its event fires, and an event at a step's very start has no step): at once.
+    if (sameTime(stepStartTime_, time) && !stepStartStates_.empty()) applyJumps(stepStartStates_);
+}
+
+void SensitivityTracker::reached(double time, const StateValues& states) {
+    if (!sameTime(stepStartTime_, time)) return;
+    stepStartStates_ = states;
+    if (!pendingJumps_.empty()) applyJumps(states);
+}
+
+void SensitivityTracker::applyJumps(const StateValues& states) {
+    const auto count = parameters_.size();
+    std::vector<PendingJump> later;
+    std::vector<double> symbols;
+    for (auto& jump : pendingJumps_) {
+        if (!sameTime(jump.time, stepStartTime_)) {
+            later.push_back(std::move(jump));
+            continue;
+        }
+        const double time = stepStartTime_;
+        // The rates either side of the switch, at the instant.
+        std::vector<double> before, after;
+        rates(time, states, jump.before, before);
+        rates(time, states, *latches_, after);
+        // The first condition that changed fixes the instant: dtau/dp from its function g = left - right.
+        const auto conditionIndex = jump.flipping.front();
+        const auto& function = events_->functions.at(conditionIndex);
+        const auto& node = plan_.nodes.at(function.node);
+        std::vector<double> movedG(count, 0.0);
+        double slope = 0.0;
+        const auto side = [&](const ContributionTask& task, const TaskTerms& terms, const std::optional<CompiledExpression>& byTime, double sign) {
+            const auto parameterValues = resolveParameterValues(std::vector<ContributionTask>{task}, *liveParameterValues_, *activeSchedules_, time);
+            symbols.resize(task.bindings.size());
+            for (std::size_t binding = 0; binding < task.bindings.size(); ++binding) {
+                const auto& bound = task.bindings[binding];
+                if (bound.source == BindingSource::parameter) symbols[binding] = parameterValues.at(0).at(bound.parameterIndex);
+                else if (bound.source == BindingSource::localState) symbols[binding] = states.at(node.stateIndexes.at(bound.valueIndex));
+                else if (bound.source == BindingSource::simulationTime) symbols[binding] = time;
+                else symbols[binding] = states.at(bound.valueIndex);
+            }
+            for (const auto& term : terms.terms) {
+                const double derivative = sign * evaluateExpressionProgram(term.expression, term.program, symbols);
+                if (term.source == BindingSource::parameter) {
+                    movedG[term.index] += derivative;
+                    continue;
+                }
+                const auto state = term.source == BindingSource::localState ? node.stateIndexes.at(term.index) : term.index;
+                for (std::size_t parameter = 0; parameter < count; ++parameter) movedG[parameter] += derivative * sensitivities_[state * count + parameter];
+                slope += derivative * before[state];
+            }
+            if (byTime) slope += sign * byTime->evaluate(symbols);
+        };
+        side(function.left, switchingTerms_.at(conditionIndex).first, switchingTimeTerms_.at(conditionIndex).first, 1.0);
+        side(function.right, switchingTerms_.at(conditionIndex).second, switchingTimeTerms_.at(conditionIndex).second, -1.0);
+        // A grazing contact: the switching function does not cross zero, and the instant has no derivative.
+        double scale = 0.0;
+        for (std::size_t state = 0; state < before.size(); ++state) scale = std::max(scale, std::abs(before[state]));
+        if (!(std::abs(slope) > 1e-10 * std::max(1.0, scale)) || !std::isfinite(slope)) {
+            throw std::runtime_error("an event grazes its switch, where its instant has no derivative");
+        }
+        for (std::size_t parameter = 0; parameter < count; ++parameter) {
+            const double moved = -movedG[parameter] / slope;
+            for (std::size_t state = 0; state < before.size(); ++state) {
+                sensitivities_[state * count + parameter] += (before[state] - after[state]) * moved;
+            }
+        }
+    }
+    pendingJumps_ = std::move(later);
 }
 
 void SensitivityTracker::explicitPairStage(double time, const StateValues& stageStates) {
@@ -233,9 +657,11 @@ void SensitivityTracker::explicitPairStage(double time, const StateValues& stage
     if (stageStates_.size() == 6) {
         stageTimes_.erase(stageTimes_.begin());
         stageStates_.erase(stageStates_.begin());
+        stageLatches_.erase(stageLatches_.begin());
     }
     stageTimes_.push_back(time);
     stageStates_.push_back(stageStates);
+    stageLatches_.push_back(latches_ ? *latches_ : std::vector<double>{});
 }
 
 void SensitivityTracker::explicitPairAccepted(double time, double step, const StateValues& states, const double* a, const double* b,
@@ -243,17 +669,21 @@ void SensitivityTracker::explicitPairAccepted(double time, double step, const St
     // The accepted step's evaluations after its first are the last six made (a rejected or refused attempt is always followed by a whole
     // new one); its first stage is the step's start. Stage `stages - 1` (at the new states) carries no weight in the step.
     if (stageStates_.size() != 6 || stages != 7) throw std::runtime_error("An adaptive step's stages were not all seen.");
+    // The step's first stage was evaluated in the mode its second was (an event flips the latches only between steps).
     std::vector<double> times{stepStartTime_};
     std::vector<StateValues> stageStates{stepStartStates_};
+    std::vector<std::vector<double>> latches{stageLatches_.front()};
     for (std::size_t index = 0; index + 1 < stageStates_.size(); ++index) {
         times.push_back(stageTimes_[index]);
         stageStates.push_back(std::move(stageStates_[index]));
+        latches.push_back(std::move(stageLatches_[index]));
     }
-    explicitStep(times, stageStates, step, a, b, stages - 1, stages);
+    explicitStep(times, stageStates, step, a, b, stages - 1, stages, &latches);
     stepStartTime_ = time;
-    stepStartStates_ = states;
     stageTimes_.clear();
     stageStates_.clear();
+    stageLatches_.clear();
+    reached(time, states);
 }
 
 void SensitivityTracker::afterNodeByNodeStep(const StateValues& snapshot, double time, double step, const EntityValues& liveParameterValues,

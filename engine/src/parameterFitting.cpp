@@ -364,6 +364,17 @@ std::optional<std::string> exactGradientUnavailable(const FittingProblem& proble
     }
 }
 
+std::string exactGradientNote(const FittingProblem& problem, const FittingMeasures& measures) {
+    try {
+        const auto configuration = fittingRunConfiguration(problem.baseDocument, measures.objective->runLength());
+        if (integrationSettingsFromTree(configuration).method != IntegrationMethod::nodeByNode) return {};
+        if (unlocatedConditions(compileExecutionPlan(problem.baseDocument)).empty()) return {};
+        return "switches are not located under Euler, node by node, so the gradient does not see them; Runge–Kutta 4 gives a gradient that sees them";
+    } catch (const std::exception&) {
+        return {};
+    }
+}
+
 FittingTrialScore scoreFittingTrial(const FittingProblem& problem, const FittingMeasures& measures, const std::vector<double>& parameterValues,
     const std::filesystem::path& scratchOutputPath, SensitivityRequest* sensitivities) {
     // ptree assignment is a deep copy -- each trial gets its own document, the base is untouched.
@@ -657,6 +668,7 @@ FittingReport runParameterFit(const FittingProblem& problem, const FittingProgre
         }
         gradientUse.kind = unavailable ? "differences" : "exact";
         if (unavailable) gradientUse.reason = *unavailable;
+        else gradientUse.note = exactGradientNote(problem, measures);
         if (!unavailable) {
             objective.exact.assign(problem.tunableParameters.size(), 1);
             objective.valueAndGradient = [&](const std::vector<double>& values, std::vector<double>& gradient) {

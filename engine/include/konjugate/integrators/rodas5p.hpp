@@ -293,6 +293,11 @@ void rodas5pGlobalStepWithEvents(double startTime, double endTime, std::vector<d
         ++statistics.acceptedSteps;
         statistics.smallestStep = std::min(statistics.smallestStep, step);
         statistics.largestStep = std::max(statistics.largestStep, step);
+        if constexpr (ObservesRosenbrockStages<Events>) {
+            std::vector<const std::vector<double>*> stages;
+            for (const auto& stageK : k) stages.push_back(&stageK);
+            events.acceptedRosenbrock(time, step, endStage, states, stages);
+        }
         while (nextSample < sampleTimes.size() && sampleTimes[nextSample] <= end) {
             dense((sampleTimes[nextSample] - time) / step, point);
             sample(sampleTimes[nextSample], static_cast<const std::vector<double>&>(point));

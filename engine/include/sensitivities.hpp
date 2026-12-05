@@ -13,6 +13,7 @@
 // words (SensitivityRequest::unavailable); the fit then differences those parameters, as before.
 
 #include "executionPlan.hpp"
+#include "eventLocation.hpp"
 #include "wholeModelIntegration.hpp"
 
 #include <cstddef>
@@ -71,25 +72,66 @@ public:
     // A whole-model global step begins at `time` from `states`; the parameters as the stages resolve them, for the steps that follow.
     void beginWholeModelStep(double time, const StateValues& states, const EntityValues& liveParameterValues,
                              const std::vector<ParameterSchedule>& activeSchedules);
-    // Runge–Kutta 4: stage `stage` (0 .. 3) of an internal step of size `step` evaluated at `time` from `stageStates`; after the fourth,
-    // the step differentiated as rungeKutta4GlobalStep takes it.
-    void rungeKutta4Stage(std::size_t stage, double time, const StateValues& stageStates, double step);
+    // Runge–Kutta 4: an evaluation numbered `stage` as rungeKutta4GlobalStep(WithEvents) numbers them (0 .. 3 a grid step's first try, 4 ..
+    // 7 a try after an event, 8 the end's derivative for locating) at `time` from `stageStates`. A try is differentiated once it is known to
+    // be kept: the next try starts at its end, an event fires at its end, or the global step ends (endWholeModelStep).
+    void rungeKutta4Stage(std::size_t stage, double time, const StateValues& stageStates);
+    // The integrator has finished the global step at `states`: a try still waiting is differentiated, and a jump still waiting applied.
+    void endWholeModelStep(double time, const StateValues& states);
+    // Located events (docs/proposals/tuningGradients.md, Events): the run's switching functions and their latches, when it locates them.
+    void setEvents(const EventPlan* events, const std::vector<double>* latches);
+    // The conditions `flipping` changed at `time` (the latches were `before`): their jump is applied once the sensitivities reach `time`,
+    // dtau/dp = -(g_x S + g_p) / (g_x f- + g_t) and S+ = S- + (f- - f+) dtau/dp. Throws for a grazing event, where it does not exist.
+    void eventFired(double time, const std::vector<std::size_t>& flipping, const std::vector<double>& before);
+    // The states at `time`, where the sensitivities now are after an accepted step: a jump waiting there is applied.
+    void reached(double time, const StateValues& states);
     // Dormand–Prince 5(4) or Tsit5: an evaluation at `time` from `stageStates`, kept until the step it belongs to is accepted or not.
     void explicitPairStage(double time, const StateValues& stageStates);
     // The step that ended at `time` after `step` was accepted with `states`: differentiated with its tableau (a, b, the stages it
     // used) from its stages, the last evaluations kept, its size held.
     void explicitPairAccepted(double time, double step, const StateValues& states, const double* a, const double* b, std::size_t stages);
+    // Rodas4 or Rodas5P: the step accepted from `time` with `states`, of size `step`, its last stages evaluated at `endStage`, with its
+    // k_i by position of `integratedStates`: differentiated as the method takes it, (I / (h gamma) - J) dk_i = J(Y_i) dY_i + df/dp(Y_i) +
+    // sum_j (C_ij / h) dk_j + (dJ) k_i, J at the step's start and dJ its derivative along dx/dp (second derivatives of the equations).
+    void rosenbrockAccepted(bool rodas5p, double time, double step, double endStage, const StateValues& states,
+                            const std::vector<const std::vector<double>*>& k, const std::vector<std::size_t>& integratedStates);
 
 private:
     struct DerivativeTerm;
     struct TaskTerms;
     // dK/dp at a stage: the derivatives of the integrated states at (time, stageStates), moved by `stageSensitivities` (the stage's dx/dp),
     // into `rates` (states x parameters, rows of integrated states only).
-    void stageTangent(double time, const StateValues& stageStates, const std::vector<double>& stageSensitivities, std::vector<double>& rates);
+    void stageTangent(double time, const StateValues& stageStates, const std::vector<double>& stageSensitivities, std::vector<double>& rates,
+                      const std::vector<double>* latches = nullptr);
+    struct SecondTerm;
+    // One second derivative's value at a point: d2 f_row / dx_first d(second), `second` a state (plan index) or a tuned parameter.
+    struct SecondValue {
+        std::size_t row = 0;
+        std::size_t first = 0;
+        bool secondIsParameter = false;
+        std::size_t second = 0;
+        double value = 0.0;
+    };
+    // Every second derivative of the stage terms at (time, states), compiled the first time it is asked for.
+    void secondDerivativesAt(double time, const StateValues& states, std::vector<SecondValue>& out);
     // One explicit Runge–Kutta step of size `step` from its first `stages` stages (`times`, `stageStates`), with `a` (row-major, `stride`
     // entries a row) and `b`.
+    // `stageLatches`, when given, the latches each stage was evaluated with (a step differentiated after its event has flipped them).
     void explicitStep(const std::vector<double>& times, const std::vector<StateValues>& stageStates, double step, const double* a,
-                      const double* b, std::size_t stages, std::size_t stride);
+                      const double* b, std::size_t stages, std::size_t stride, const std::vector<std::vector<double>>* stageLatches = nullptr);
+    // The stage terms' symbols at (time, states) for task `taskIndex` of node `nodeIndex`, the latches appended for a latched term.
+    void stageSymbols(std::size_t nodeIndex, std::size_t taskIndex, double time, const StateValues& states, const NodeParameterValues& parameters,
+                      std::vector<double>& symbols, const std::vector<double>* latches = nullptr) const;
+    // The integrated states' derivatives at (time, states) with `latches`, by plan index.
+    void rates(double time, const StateValues& states, const std::vector<double>& latches, std::vector<double>& out) const;
+    // The Runge–Kutta 4 try waiting, differentiated.
+    void keepRungeKutta4Try();
+    void applyJumps(const StateValues& states);
+    struct PendingJump {
+        double time = 0.0;
+        std::vector<std::size_t> flipping;
+        std::vector<double> before;
+    };
     const ExecutionPlan& plan_;
     std::vector<SensitivityParameter> parameters_;
     std::vector<double> sensitivities_;
@@ -100,12 +142,27 @@ private:
     // Under a whole-model method: its plan, each node's stage terms' derivatives, and the stages kept for the step being taken.
     const WholeModelPlan* whole_ = nullptr;
     std::vector<std::vector<TaskTerms>> stageTerms_;
+    // Per node, per stage task: its second derivatives, compiled the first time a Rosenbrock step asks for them.
+    std::vector<std::vector<std::vector<SecondTerm>>> secondTerms_;
     const EntityValues* liveParameterValues_ = nullptr;
     const std::vector<ParameterSchedule>* activeSchedules_ = nullptr;
+    // Where the sensitivities are: the time and the states they belong to.
     double stepStartTime_ = 0.0;
     StateValues stepStartStates_;
+    // Located events: the functions, the latches the stages read, each function's derivatives (g = left - right), the jumps waiting.
+    const EventPlan* events_ = nullptr;
+    const std::vector<double>* latches_ = nullptr;
+    std::vector<std::pair<TaskTerms, TaskTerms>> switchingTerms_;
+    std::vector<std::pair<std::optional<CompiledExpression>, std::optional<CompiledExpression>>> switchingTimeTerms_;
+    std::vector<PendingJump> pendingJumps_;
+    // Runge–Kutta 4: the try being taken, kept until it is known to stand.
+    std::vector<double> tryTimes_;
+    std::vector<StateValues> tryStates_;
+    std::vector<std::vector<double>> tryLatches_;
+    bool tryComplete_ = false;
     std::vector<double> stageTimes_;
     std::vector<StateValues> stageStates_;
+    std::vector<std::vector<double>> stageLatches_;
 };
 
 }

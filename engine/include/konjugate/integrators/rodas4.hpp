@@ -49,6 +49,14 @@ bool acceptedStep(Events& events, double time, double step, const std::vector<do
 
 namespace konjugate::integrators {
 
+// An events object that differentiates the Rosenbrock methods' steps (the engine's forward sensitivities, sensitivities.hpp) is shown each
+// accepted step's stages: its start `time` and `states`, its size, the time its last stages were evaluated at, and every k_i by position.
+// Called before the step's states move on; nothing else in the step changes.
+template <typename Events>
+concept ObservesRosenbrockStages = requires(Events& events, const std::vector<double>& states, const std::vector<const std::vector<double>*>& k) {
+    events.acceptedRosenbrock(0.0, 0.0, 0.0, states, k);
+};
+
 // The method's coefficients in Hairer's form: stage i is evaluated at t + c[i] h from y + sum_j a[i][j] k_j, and solves
 // (I / (h gamma) - J) k_i = f(stage) + sum_j (C[i][j] / h) k_j + h d[i] df/dt; the step ends at the sixth stage's values plus k6, and k6
 // is the error estimate (the solution less the embedded one). The dense output's coefficients are hd (rows 1 and 2).
@@ -381,6 +389,7 @@ void rodas4GlobalStepWithEvents(double startTime, double endTime, std::vector<do
         ++statistics.acceptedSteps;
         statistics.smallestStep = std::min(statistics.smallestStep, step);
         statistics.largestStep = std::max(statistics.largestStep, step);
+        if constexpr (ObservesRosenbrockStages<Events>) events.acceptedRosenbrock(time, step, endStage, states, {&k1, &k2, &k3, &k4, &k5, &k6});
         // The dense output: y0 (1 - theta) + theta (y1 + (1 - theta) (w1 + theta w2)), w1 and w2 from k1 .. k5.
         while (nextSample < sampleTimes.size() && sampleTimes[nextSample] <= end) {
             const double theta = (sampleTimes[nextSample] - time) / step;

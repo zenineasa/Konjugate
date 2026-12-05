@@ -97,6 +97,41 @@ struct ProgramStepEvents {
     bool accepted(double time, double step, const std::vector<double>& states) { return onAccepted(time, step, states); }
 };
 
+// The events a step is given when the run works out its sensitivities (sensitivities.hpp): the switching conditions' (or none), forwarded
+// as they are, and around them what the sensitivities need to see -- each event fired with the latches before it, each accepted step
+// (and a stiff step's stages) -- none of which changes what the step does: accepted() says nothing changed, as having no hook does.
+template <typename Inner, typename Fired, typename Accepted, typename Stages>
+struct SensitivityStepEvents {
+    Inner& inner;
+    Fired onFired;
+    Accepted onAccepted;
+    Stages onStages;
+    // The inner events' latches, which BDF reads (latchesOf); none for an inner that has none.
+    const std::vector<double>& latches = ProgramStepEvents<Inner, Accepted>::latchesFor(inner);
+    bool active() const { return inner.active(); }
+    void beginStep(double time, const std::vector<double>& states) { inner.beginStep(time, states); }
+    template <typename At>
+    bool locate(double from, double to, At&& at, double& when) { return inner.locate(from, to, std::forward<At>(at), when); }
+    void fire(double time) {
+        if constexpr (requires { inner.flipping; inner.latches; }) {
+            const auto flipping = inner.flipping;
+            const auto before = inner.latches;
+            inner.fire(time);
+            onFired(time, flipping, before);
+        } else {
+            inner.fire(time);
+        }
+    }
+    bool accepted(double time, double step, const std::vector<double>& states) {
+        onAccepted(time, step, states);
+        return false;
+    }
+    void acceptedRosenbrock(double time, double step, double endStage, const std::vector<double>& states,
+                            const std::vector<const std::vector<double>*>& k) {
+        onStages(time, step, endStage, states, k);
+    }
+};
+
 // A version 2 program's memory in a result's checkpoint (protocol ProgramMemory), and back: reals as doubles, integers and flags as
 // integers, a random stream's seed and counter as words.
 void encodeProgramMemory(const ProgramMemoryState& memory, protocol::ProgramMemory& encoded) {
@@ -2008,6 +2043,7 @@ void Simulation::startSensitivities(SensitivityRequest& request) {
         request.unavailable = error.what();
         return;
     }
+    if (switching) sensitivityTracker->setEvents(&eventPlan, &switching->latches);
     sensitivityRequest = &request;
     request.computed = true;
     request.samples.push_back(sensitivityTracker->sample());
@@ -2655,11 +2691,8 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
                 ProgramStepEvents<integrators::DormandPrince54NoEvents, decltype(advance)> events{none, advance};
                 globalStepWith(events);
             }
-        } else if (switching) {
-            globalStepWith(*switching);
         } else if (sensitivityTracker) {
-            // Each accepted step differentiated from the stages it used (sensitivities.hpp); accepted() says nothing changed, as having no
-            // such hook does, so the run takes the same steps.
+            // Each accepted step differentiated from the stages it used, and each event's jump (sensitivities.hpp).
             const auto differentiate = [&](double time, double step, const Values& accepted) {
                 trackSensitivities([&](SensitivityTracker& tracker) {
                     if (integration.method == IntegrationMethod::tsit5) {
@@ -2669,10 +2702,22 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
                             integrators::DormandPrince54Tableau::b, 7);
                     }
                 });
-                return false;
             };
-            ProgramStepEvents<integrators::DormandPrince54NoEvents, decltype(differentiate)> events{none, differentiate};
-            globalStepWith(events);
+            const auto fired = [&](double time, const std::vector<std::size_t>& flipping, const std::vector<double>& before) {
+                trackSensitivities([&](SensitivityTracker& tracker) { tracker.eventFired(time, flipping, before); });
+            };
+            const auto noStages = [](double, double, double, const Values&, const std::vector<const Values*>&) {};
+            if (switching) {
+                SensitivityStepEvents<std::remove_reference_t<decltype(*switching)>, decltype(fired), decltype(differentiate), decltype(noStages)>
+                    events{*switching, fired, differentiate, noStages};
+                globalStepWith(events);
+            } else {
+                SensitivityStepEvents<integrators::DormandPrince54NoEvents, decltype(fired), decltype(differentiate), decltype(noStages)>
+                    events{none, fired, differentiate, noStages};
+                globalStepWith(events);
+            }
+        } else if (switching) {
+            globalStepWith(*switching);
         } else {
             globalStepWith(none);
         }
@@ -2718,6 +2763,28 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
                 globalStepWith(events);
             } else {
                 ProgramStepEvents<integrators::Rodas4NoEvents, decltype(advance)> events{none, advance};
+                globalStepWith(events);
+            }
+        } else if (sensitivityTracker) {
+            // Each accepted step differentiated from its stages, before its event (if any) fires, and each event's jump (sensitivities.hpp).
+            const auto stages = [&](double time, double step, double endStage, const Values& start, const std::vector<const Values*>& k) {
+                trackSensitivities([&](SensitivityTracker& tracker) {
+                    tracker.rosenbrockAccepted(integration.method == IntegrationMethod::rodas5p, time, step, endStage, start, k, stiffSystem->integratedStates);
+                });
+            };
+            const auto reachedThere = [&](double time, double, const Values& accepted) {
+                trackSensitivities([&](SensitivityTracker& tracker) { tracker.reached(time, accepted); });
+            };
+            const auto fired = [&](double time, const std::vector<std::size_t>& flipping, const std::vector<double>& before) {
+                trackSensitivities([&](SensitivityTracker& tracker) { tracker.eventFired(time, flipping, before); });
+            };
+            if (switching) {
+                SensitivityStepEvents<std::remove_reference_t<decltype(*switching)>, decltype(fired), decltype(reachedThere), decltype(stages)>
+                    events{*switching, fired, reachedThere, stages};
+                globalStepWith(events);
+            } else {
+                SensitivityStepEvents<integrators::Rodas4NoEvents, decltype(fired), decltype(reachedThere), decltype(stages)>
+                    events{none, fired, reachedThere, stages};
                 globalStepWith(events);
             }
         } else if (switching) {
@@ -2770,10 +2837,21 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
         const auto evaluateRungeKutta = [&](std::size_t step, std::size_t stage, double time, const Values& stageStates, Values& derivatives) {
             callContext.stage = stage + 1;
             evaluateAt(step == 0 && stage == 0, time, stageStates, derivatives);
-            trackSensitivities([&](SensitivityTracker& tracker) { tracker.rungeKutta4Stage(stage, time, stageStates, internalStep); });
+            trackSensitivities([&](SensitivityTracker& tracker) { tracker.rungeKutta4Stage(stage, time, stageStates); });
         };
         if (!programsAdvanceAtSteps) {
-            if (switching) {
+            if (switching && sensitivityTracker) {
+                // Each event's jump; the tries themselves are seen through the evaluations (sensitivities.hpp).
+                const auto fired = [&](double time, const std::vector<std::size_t>& flipping, const std::vector<double>& before) {
+                    trackSensitivities([&](SensitivityTracker& tracker) { tracker.eventFired(time, flipping, before); });
+                };
+                const auto nothing = [](double, double, const Values&) {};
+                const auto noStages = [](double, double, double, const Values&, const std::vector<const Values*>&) {};
+                SensitivityStepEvents<std::remove_reference_t<decltype(*switching)>, decltype(fired), decltype(nothing), decltype(noStages)>
+                    events{*switching, fired, nothing, noStages};
+                integrators::rungeKutta4GlobalStepWithEvents(currentTime, synchronizationStep, steps, reached, wholeModel.integrated, events,
+                    evaluateRungeKutta);
+            } else if (switching) {
                 integrators::rungeKutta4GlobalStepWithEvents(currentTime, synchronizationStep, steps, reached, wholeModel.integrated, *switching,
                     evaluateRungeKutta);
             } else {
@@ -2798,6 +2876,7 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
         }
     }
     callContext = {};
+    trackSensitivities([&](SensitivityTracker& tracker) { tracker.endWholeModelStep(elapsed, reached); });
     // The events located this global step: each instant counted once, however many conditions changed at it; the first thousand kept
     // for the result, each with its condition. A global step that reached the limit is said once, as a finding.
     if (switching) {

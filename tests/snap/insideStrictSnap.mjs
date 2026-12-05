@@ -6,7 +6,7 @@
 //
 //   echo 'ELECTRON_RUN_AS_NODE=1 "$SNAP/usr/lib/konjugate/Konjugate" tests/snap/insideStrictSnap.mjs' | snap run --shell konjugate
 //
-// KONJUGATE_STRICT_SNAP_ONLY=<words> runs only the checks whose name holds them (the job runs the window's again without allow-sandbox).
+// KONJUGATE_STRICT_SNAP_ONLY=<words> runs only the checks whose name holds them.
 //
 // 1. The snap carries Zig and Python unpacked and nothing of a compiler is on the host's side of the confinement.
 // 2. A C++ program built by the snap's Zig into $SNAP_USER_COMMON and loaded in-process; a program in the earlier format run as a worker
@@ -17,8 +17,8 @@
 //    this computer run by the engine.
 // 5. Konjugate's Python environment made in $SNAP_USER_DATA, NumPy installed into it from PyPI, and a program importing it run.
 // 6. The app itself through the snap's launcher: --cli validate and --cli run of a model with a C++ program (the app choosing its own
-//    compiler, the host having none), then, with a display, the window opened for twenty seconds and closed, leaving no process and no
-//    shared memory behind.
+//    compiler, the host having none), then, with a display, the window opened for twenty seconds, started with --no-sandbox (the snap
+//    asks for no allow-sandbox, its confinement being the boundary), and closed, leaving no process and no shared memory behind.
 // Exits 1 naming what failed.
 
 import assert from 'node:assert/strict';
@@ -264,21 +264,30 @@ std::unique_ptr<konjugate::sdk::v1::RelationshipProvider> createRelationshipProv
         return {};
     });
 
-    await check('the window opened under a display for twenty seconds, then closed with nothing left behind', async () => {
+    await check('the window opened under a display for twenty seconds with --no-sandbox, then closed with nothing left behind', async () => {
         if (!process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) return { skipped: 'no display (run it under Xvfb)' };
-        const sandbox = await execute('unshare', ['--user', '--map-root-user', 'true']);
-        const started = await execute(launcher, [join(root, 'examples', 'thermalEquilibrium.kjt')], { env: appEnvironment, timeoutMs: 20000 });
-        assert.ok(started.timedOut, `The app ended by itself (code ${started.code}) instead of staying open:\n${started.stderr.slice(-4000)}`);
-        await new Promise((done) => setTimeout(done, 5000));
         const app = join(process.env.SNAP, 'usr', 'lib', 'konjugate', 'Konjugate');
-        const left = [];
-        for (const pid of (await readdir('/proc')).filter((name) => /^\d+$/.test(name) && Number(name) !== process.pid)) {
-            const command = await readFile(join('/proc', pid, 'cmdline'), 'utf8').catch(() => '');
-            if (command.startsWith(app)) left.push(`${pid} ${command.replace(/\0/g, ' ').slice(0, 200)}`);
-        }
+        // The app's processes, each as its arguments; the launcher execs the app, so its main process is the one without --type=.
+        const appProcesses = async () => {
+            const found = [];
+            for (const pid of (await readdir('/proc')).filter((name) => /^\d+$/.test(name) && Number(name) !== process.pid)) {
+                const command = await readFile(join('/proc', pid, 'cmdline'), 'utf8').catch(() => '');
+                if (command.startsWith(app)) found.push({ pid, args: command.split('\0').filter(Boolean) });
+            }
+            return found;
+        };
+        const running = execute(launcher, [join(root, 'examples', 'thermalEquilibrium.kjt')], { env: appEnvironment, timeoutMs: 20000 });
+        await new Promise((done) => setTimeout(done, 10000));
+        const main = (await appProcesses()).filter(({ args }) => !args.some((arg) => arg.startsWith('--type=')));
+        const started = await running;
+        assert.ok(started.timedOut, `The app ended by itself (code ${started.code}) instead of staying open:\n${started.stderr.slice(-4000)}`);
+        assert.equal(main.length, 1, `Not one main process of the app while its window was open: ${main.map(({ pid, args }) => `${pid} ${args.join(' ')}`).join('; ') || 'none'}`);
+        assert.ok(main[0].args.includes('--no-sandbox'), `The app was not started with --no-sandbox: ${main[0].args.join(' ').slice(0, 300)}`);
+        await new Promise((done) => setTimeout(done, 5000));
+        const left = (await appProcesses()).map(({ pid, args }) => `${pid} ${args.join(' ').slice(0, 200)}`);
         assert.deepEqual(left, [], 'Processes were left.');
         const shared = (await readdir('/dev/shm').catch(() => [])).filter((name) => name.startsWith(`snap.${layout.instance}.`));
-        return { note: `${sandbox.code === 0 ? 'Chromium\'s sandbox on' : 'with --no-sandbox (no user namespace)'}${shared.length ? `; left in /dev/shm: ${shared.join(', ')}` : ''}` };
+        return { note: `with --no-sandbox${shared.length ? `; left in /dev/shm: ${shared.join(', ')}` : ''}` };
     });
 } finally {
     await rm(work, { recursive: true, force: true });

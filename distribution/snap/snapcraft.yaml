@@ -43,14 +43,6 @@ base: core24
 # Classic stays the documented fallback (docs/packageManagerDistribution.md) should the strictSnap release check find a blocker.
 confinement: strict
 
-# Chromium's own sandbox needs user namespaces, which browser-support gives only with allow-sandbox, an attribute snapd's base declaration
-# denies until the Snap Store grants it for this snap (the request: distribution/snap/storeRequest.md). Until then the launcher starts
-# Electron with --no-sandbox, the snap's confinement being the boundary.
-plugs:
-  browser-sandbox:
-    interface: browser-support
-    allow-sandbox: true
-
 apps:
   konjugate:
     command: usr/bin/konjugate
@@ -65,12 +57,16 @@ apps:
     extensions: [gnome]
     # The home folder; the network (MQTT, Modbus, OPC UA, the assistant's providers, PyPI, update checks) and listening on it (the push
     # service, the assistant's sign-in loopback, the live twin); the keyring (assistant keys, safeStorage); gamepads, MIDI controllers
-    # (the ALSA sequencer) and removable drives, which are connected by hand until the Store connects them.
+    # (the ALSA sequencer) and removable drives, which are connected by hand until the Store connects them. browser-support is asked for
+    # without allow-sandbox: Chromium's own sandbox would need it for user namespaces, but snapd's base declaration denies it, and the
+    # Snap Store grants it only to vetted publishers, mostly real browsers (asking held revision 9 for a person's review). Electron
+    # starts with --no-sandbox instead (launch.sh) and the strict confinement is the boundary, as for most Electron snaps. Revisit if
+    # Konjugate becomes a verified publisher.
     plugs:
       - home
       - network
       - network-bind
-      - browser-sandbox
+      - browser-support
       - password-manager-service
       - joystick
       - alsa

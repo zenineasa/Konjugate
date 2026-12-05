@@ -406,8 +406,8 @@ jobs:
     # connected as a person (or, once granted, the Store) would, and checked from inside its confinement by tests/snap/insideStrictSnap.mjs
     # run with the snap's own Electron as Node: a C++ program built by the snap's Zig and loaded in-process, a worker over shared memory,
     # an FMU exported and run and the same FMU built from its sources, an Every platform FMU with its Linux binary run,
-    # Konjugate's Python with NumPy from PyPI, and the app itself through the snap's launcher, --cli and a window under Xvfb, with
-    # browser-support's allow-sandbox connected and again without it. The package carries the toolchains only when
+    # Konjugate's Python with NumPy from PyPI, and the app itself through the snap's launcher, --cli and a window under Xvfb started
+    # with --no-sandbox (the snap asks for no allow-sandbox, its confinement being the boundary). The package carries the toolchains only when
     # SHIP_KONJUGATE_TOOLCHAINS is 'true'; otherwise they are packed here into it (a strict snap cannot work without them). The snap is
     # kept a week as an artifact for inspection (snap-strict-*, whatever the checks said); once every check has passed on an
     # architecture, the same file is uploaded again as snap-tested-Linux-<arch>, which is exactly what snapRelease publishes to the Snap
@@ -473,9 +473,8 @@ jobs:
                   if-no-files-found: ignore
             # AppArmor's state and snapd's version printed first, proving the confinement checked below is enforced. The gnome
             # extension's content snaps (the GTK runtime, Mesa, the themes) installed first and connected explicitly, as the Store does
-            # for a published snap through their default providers. The manual plugs connected as a person would; browser-sandbox
-            # (allow-sandbox) may be refused for a snap the Store has not granted it, which is said, and the window is then checked
-            # without it only.
+            # for a published snap through their default providers. The manual plugs connected as a person would; browser-support,
+            # asked for without allow-sandbox, connects by itself.
             - name: Install it and connect its plugs
               run: |
                   snap version
@@ -486,7 +485,6 @@ jobs:
                   sudo snap connect konjugate:gpu-2404 mesa-2404:gpu-2404
                   for plug in gtk-3-themes icon-themes sound-themes; do sudo snap connect "konjugate:$plug" "gtk-common-themes:$plug"; done
                   for plug in joystick alsa removable-media password-manager-service; do sudo snap connect "konjugate:$plug"; done
-                  sudo snap connect konjugate:browser-sandbox || echo "::notice::browser-support with allow-sandbox could not be connected; the sandbox fallback is checked only."
                   snap connections konjugate
                   sudo apt-get update
                   sudo apt-get install -y --no-install-recommends xvfb
@@ -497,14 +495,6 @@ jobs:
                   set -e
                   cd "$GITHUB_WORKSPACE"
                   ELECTRON_RUN_AS_NODE=1 "\$SNAP/usr/lib/konjugate/Konjugate" tests/snap/insideStrictSnap.mjs
-                  EOF
-            - name: The window again, without allow-sandbox
-              run: |
-                  sudo snap disconnect konjugate:browser-sandbox || true
-                  xvfb-run -a snap run --shell konjugate <<EOF
-                  set -e
-                  cd "$GITHUB_WORKSPACE"
-                  KONJUGATE_STRICT_SNAP_ONLY=window ELECTRON_RUN_AS_NODE=1 "\$SNAP/usr/lib/konjugate/Konjugate" tests/snap/insideStrictSnap.mjs
                   EOF
             # Reached only when every step above passed (no `if: always()`): the snap that was built, installed and checked here, the
             # one snapRelease publishes for this architecture.

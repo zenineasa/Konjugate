@@ -6,8 +6,9 @@ appDir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 # An AppImage cannot make Electron's chrome-sandbox helper setuid, so Chromium's sandbox relies on
 # unprivileged user namespaces. Some kernels block those: Ubuntu 24.04 and later restrict them with
 # AppArmor, and Debian can switch them off with a sysctl. On such a system Electron would refuse to
-# start, so the sandbox is turned off there and only there; everywhere else it stays on. The snap's
-# launcher (distribution/snap/launch.sh) makes the same check -- keep the two in step.
+# start, so the sandbox is turned off there and only there; everywhere else it stays on. The .deb's
+# wrapper (scripts/debPackage.mjs) makes the same check -- keep the two in step. The snap's launcher
+# (distribution/snap/launch.sh) does not: it always turns the sandbox off, its confinement being the boundary.
 restrictedByAppArmor="$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)"
 disabledBySysctl="$(cat /proc/sys/kernel/unprivileged_userns_clone 2>/dev/null)"
 

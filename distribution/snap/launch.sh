@@ -12,10 +12,10 @@
 # PYTHONPATH the gnome extension's launcher (desktop-launch, run before this) points at its runtime's Python 3.12 packages: Konjugate's
 # Python is another version, and its environment holds what a program imports.
 #
-# Chromium's sandbox needs unprivileged user namespaces, which the snap may create only once the Snap Store grants browser-support's
-# allow-sandbox (distribution/snap/storeRequest.md), and some kernels refuse anyway (a sysctl on Debian). So it is tried: when this snap
-# cannot make a user namespace, Electron starts with --no-sandbox, the snap's own confinement being the boundary, as most Electron snaps
-# do; once it can, the sandbox stays on with nothing to change here.
+# Electron always starts with --no-sandbox here. Chromium's sandbox needs unprivileged user namespaces, which a snap may create only with
+# browser-support's allow-sandbox, and the Snap Store grants that only to vetted publishers, mostly real browsers; the snap does not ask
+# for it (snapcraft.yaml), so the strict confinement is the boundary, as for most Electron snaps. Revisit if Konjugate becomes a verified
+# publisher.
 
 if [ -n "$SNAP_USER_COMMON" ]; then
     export ZIG_GLOBAL_CACHE_DIR="${ZIG_GLOBAL_CACHE_DIR:-$SNAP_USER_COMMON/zig-cache}"
@@ -25,8 +25,4 @@ fi
 export PYTHONNOUSERSITE=1
 unset PYTHONPATH
 
-if ! unshare --user --map-root-user true 2>/dev/null; then
-    set -- --no-sandbox "$@"
-fi
-
-exec "$SNAP/usr/lib/konjugate/Konjugate" "$@"
+exec "$SNAP/usr/lib/konjugate/Konjugate" --no-sandbox "$@"

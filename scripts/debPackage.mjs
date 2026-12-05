@@ -88,7 +88,8 @@ export function controlFile({ version, architecture, installedSizeKilobytes, mai
 // What /usr/bin/konjugate runs. The sandbox helper is installed setuid root, so Chromium's sandbox
 // normally just works; the check below only matters if something has stripped that bit (a copy
 // made without permissions, say), and then falls back exactly like the AppImage's launcher
-// (packaging/linux/AppRun) and the snap's (distribution/snap/launch.sh) -- keep the three in step.
+// (packaging/linux/AppRun) -- keep the two in step. The snap's launcher (distribution/snap/launch.sh)
+// always turns the sandbox off instead, its confinement being the boundary.
 export function wrapperScript() {
     return `#!/bin/sh
 # Copyright © 2026 Zenin Easa Panthakkalakath

@@ -1,12 +1,10 @@
 <!-- Copyright © 2026 Zenin Easa Panthakkalakath -->
 
-<!-- The request for the snapcraft forum's store-requests category (https://forum.snapcraft.io/c/store-requests/19), drafted for the
-project's owner to post (docs/proposals/oneCompilerEveryPlatform.md, recommendation 24). Not posted by anyone else, and not by CI. Each
-paragraph is one line, as the forum shows it. -->
+<!-- The request for the snapcraft forum's store-requests category (https://forum.snapcraft.io/c/store-requests/19), drafted for the project's owner to post (docs/proposals/oneCompilerEveryPlatform.md, recommendation 24). Not posted by anyone else, and not by CI. Each paragraph is one line, as the forum shows it. -->
 
-# konjugate: auto-connect joystick, alsa, removable-media and password-manager-service; browser-support with allow-sandbox
+# konjugate: auto-connect joystick, alsa, removable-media and password-manager-service
 
-Hello. Konjugate (https://snapcraft.io/konjugate, source at https://github.com/zenineasa/Konjugate, MPL-2.0) is a desktop application for building engineering simulations and digital twins as graphs of components. Its snap moves from classic to **strict** confinement with this revision: the C++ compiler (Zig) and the Python it runs people's programs with are now inside the snap, so it no longer needs the host's toolchains, which was the reason for the classic request in topic 54041. We would like to withdraw that request and ask for the following for the strict snap instead.
+Hello. Konjugate (https://snapcraft.io/konjugate, source at https://github.com/zenineasa/Konjugate, MPL-2.0) is a desktop application for building engineering simulations and digital twins as graphs of components. Its snap is **strict** as of version 2.3.5 (revision 9): the C++ compiler (Zig) and the Python it runs people's programs with are now inside the snap, so it no longer needs the host's toolchains, which was the reason for the classic request in topic 54041. We would like to withdraw that request and ask for auto-connection of the four plugs below for the strict snap instead.
 
 ## Auto-connection
 
@@ -17,12 +15,8 @@ Hello. Konjugate (https://snapcraft.io/konjugate, source at https://github.com/z
 
 Until these are granted, the app tells a person how to connect each plug at the point it matters (for example "In the snap, allow Konjugate to read gamepads: Settings › Apps › Konjugate, or snap connect konjugate:joystick in a terminal" while waiting for a control), and everything else works.
 
-## browser-support with allow-sandbox: true
-
-Konjugate is an Electron application. With allow-sandbox granted, Chromium's own sandbox runs under AppArmor's user-namespace mediation, as it does in the other Electron snaps that have it. Until then its launcher starts Electron with --no-sandbox when the snap cannot create a user namespace (it tries `unshare --user` first), the snap's confinement being the boundary; nothing else depends on it.
-
 ## How it is checked
 
-Every release builds the strict snap, installs it with `snap install --dangerous` on Ubuntu 24.04 (x86-64 and arm64) with these plugs connected, and runs inside its confinement: a model with a C++ program built by the snap's Zig and loaded in-process, an FMU exported and run, a Python program importing NumPy installed into the snap's own environment, and the application started headless. The manifest is at https://github.com/zenineasa/Konjugate/blob/master/distribution/snap/snapcraft.yaml.
+Every release builds the strict snap, installs it with `snap install --dangerous` on Ubuntu 24.04 (x86-64 and arm64) with these plugs connected, and runs inside its confinement: a model with a C++ program built by the snap's Zig and loaded in-process, an FMU exported and run, a Python program importing NumPy installed into the snap's own environment, and the application itself, from the command line and with its window opened under Xvfb. The manifest is at https://github.com/zenineasa/Konjugate/blob/master/distribution/snap/snapcraft.yaml.
 
 Thank you for considering it.

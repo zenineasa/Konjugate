@@ -51,6 +51,12 @@ struct OptimizationObjective {
     std::vector<unsigned char> exact;
     // For a fit to measured data with exact gradients: its residuals and their Jacobian (Levenberg–Marquardt's).
     ResidualFunction residuals;
+    // Limits as real constraints, for a search that takes them (SLSQP) when their gradients are exact (docs/proposals/tuningGradients.md,
+    // recommendation 7): from one simulation, the objective (with no penalty) and its gradient, and each limit's value, at most 0 when it
+    // holds, with its gradient (row-major, a row per limit). Empty when the limits are penalties instead.
+    std::size_t constraintCount = 0;
+    std::function<double(const std::vector<double>&, std::vector<double>& gradient, std::vector<double>& constraints,
+                         std::vector<double>& constraintGradients)> constrained;
 };
 using FittingProgressCallback = std::function<void(const FittingProgressUpdate&)>;
 
@@ -93,7 +99,7 @@ public:
     OptimizationResult optimize(const LossFunction& loss, const std::vector<double>& initialValues,
         const std::vector<ParameterBounds>& bounds, const FittingOptions& options,
         const FittingProgressCallback& onProgress, const ProbeFunction& probe = {}) const {
-        return optimize(OptimizationObjective{loss, probe, {}, {}, {}}, initialValues, bounds, options, onProgress);
+        return optimize(OptimizationObjective{loss, probe, {}, {}, {}, 0, {}}, initialValues, bounds, options, onProgress);
     }
 };
 

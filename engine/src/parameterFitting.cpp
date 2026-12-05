@@ -539,6 +539,10 @@ FittingReport runParameterFit(const FittingProblem& problem, const FittingProgre
     // The best values that keep every written limit, by the objective alone: what is reported when there are limits and any trial kept
     // them, so a limit reported as holding holds (the penalty alone lets the best values settle a little past a limit).
     double bestFeasibleObjective = std::numeric_limits<double>::infinity();
+    // How far past a written limit still keeps it: nothing, but for limits passed to SLSQP as constraints, which it holds to its own
+    // tolerance (and lands on, where the objective pulls past them).
+    double keepsWithin = 0.0;
+    double bestFeasibleViolation = 0.0;
     std::vector<double> bestFeasibleValues;
     std::vector<double> bestFeasibleReached;
     double startObjective = std::numeric_limits<double>::quiet_NaN();
@@ -591,8 +595,9 @@ FittingReport runParameterFit(const FittingProblem& problem, const FittingProgre
                 startObjective = shown(trial.objective);
                 startViolation = violation;
             }
-            if (!failed && !probe && !writtenLimits.empty() && violation == 0.0 && trial.objective < bestFeasibleObjective) {
+            if (!failed && !probe && !writtenLimits.empty() && violation <= keepsWithin && trial.objective < bestFeasibleObjective) {
                 bestFeasibleObjective = trial.objective;
+                bestFeasibleViolation = violation;
                 bestFeasibleValues = values;
                 bestFeasibleReached = reached;
             }
@@ -695,7 +700,8 @@ FittingReport runParameterFit(const FittingProblem& problem, const FittingProgre
     // Exact gradients (docs/proposals/tuningGradients.md, recommendations 3 and 6) for a search that asks for one, when the model, its
     // method and every measure allow them: the loss and its gradient from one simulation and its forward sensitivities. Otherwise, and
     // for any trial whose run could not give them, the gradient is differences, as it always was.
-    OptimizationObjective objective{loss, probe, {}, {}, {}};
+    OptimizationObjective objective{loss, probe, {}, {}, {}, 0, {}};
+    bool limitsAsConstraints = false;
     FittingReport::GradientUse gradientUse;
     std::size_t differencedTrials = 0;
     std::string differencedTrialReason;
@@ -738,6 +744,55 @@ FittingReport runParameterFit(const FittingProblem& problem, const FittingProgre
                 jacobian = std::move(outcome.trial.residualJacobian);
                 return value;
             };
+            // Limits as constraints for SLSQP (recommendation 7): the objective without the penalty, and each limit's relative excess,
+            // at most 0 when it holds, as scoreFittingTrial measures it, with their gradients from the same simulation.
+            if (backendId == "nlopt-slsqp" && !measures.limits.empty()) {
+                limitsAsConstraints = true;
+                keepsWithin = 1e-6;
+                objective.constraintCount = measures.limits.size();
+                objective.constrained = [&](const std::vector<double>& values, std::vector<double>& gradient, std::vector<double>& constraints,
+                                            std::vector<double>& constraintGradients) {
+                    checkGoOn();
+                    SensitivityRequest request;
+                    request.parameters = sensitivityList;
+                    TrialOutcome outcome;
+                    try {
+                        outcome.trial = scoreFittingTrial(problem, measures, values, scratchPath, &request);
+                        outcome.ran = true;
+                    } catch (const std::exception&) {
+                    }
+                    const double penalised = record(values, outcome, false, false);
+                    const auto count = values.size();
+                    const auto limits = measures.limits.size();
+                    gradient.assign(count, 0.0);
+                    constraints.assign(limits, 1.0);
+                    constraintGradients.assign(limits * count, 0.0);
+                    if (!outcome.ran || !outcome.trial.hasGradient || !std::isfinite(penalised)) {
+                        // A run that failed: a value worse than any seen, every limit counted as broken, no slope to follow.
+                        ++differencedTrials;
+                        differencedTrialReason = !outcome.ran ? "its simulation failed" : request.unavailable;
+                        return penalised;
+                    }
+                    const auto& trial = outcome.trial;
+                    gradient = trial.objectiveGradient;
+                    for (std::size_t index = 0; index < limits; ++index) {
+                        const auto& constraint = measures.limits[index].first;
+                        const double reached = trial.reached[index];
+                        const bool selfScaled = constraint.limit == 0.0 && std::abs(reached) > 1.0;
+                        const double scale = constraint.limit != 0.0 ? std::abs(constraint.limit) : std::max(1.0, std::abs(reached));
+                        const double excess = constraint.atMost ? reached - constraint.limit : constraint.limit - reached;
+                        // A millionth inside the limit, so SLSQP, which lands on a limit to its own tolerance, lands within it.
+                        constraints[index] = excess / scale + 1e-6;
+                        for (std::size_t parameter = 0; parameter < count; ++parameter) {
+                            const double moved = trial.reachedGradients[index][parameter];
+                            const double excessMoved = constraint.atMost ? moved : -moved;
+                            const double scaleMoved = selfScaled ? (reached > 0.0 ? moved : -moved) : 0.0;
+                            constraintGradients[index * count + parameter] = (excessMoved * scale - excess * scaleMoved) / (scale * scale);
+                        }
+                    }
+                    return trial.objective;
+                };
+            }
             objective.valueAndGradient = [&](const std::vector<double>& values, std::vector<double>& gradient) {
                 checkGoOn();
                 SensitivityRequest request;
@@ -786,7 +841,7 @@ FittingReport runParameterFit(const FittingProblem& problem, const FittingProgre
     // objective pulls that way (a tank held to 340 K ending at 340.16 K). Each round draws the limits that are passed in by half as much
     // again as they were passed, and searches on from the best so far, until the best values keep them (at most three rounds; what was
     // found is kept, and a fit stopped or out of time is not carried on).
-    for (int round = 0; round < 3 && stopReason.empty() && std::isfinite(bestLoss) && bestViolation > 0.0; ++round) {
+    for (int round = 0; round < 3 && !limitsAsConstraints && stopReason.empty() && std::isfinite(bestLoss) && bestViolation > 0.0; ++round) {
         for (std::size_t index = 0; index < measures.limits.size() && index < bestReached.size(); ++index) {
             const auto& written = writtenLimits[index];
             const double excess = written.atMost ? bestReached[index] - written.limit : written.limit - bestReached[index];
@@ -825,7 +880,7 @@ FittingReport runParameterFit(const FittingProblem& problem, const FittingProgre
     const bool feasible = !bestFeasibleValues.empty();
     const bool haveBest = feasible || std::isfinite(bestLoss);
     report.finalLoss = feasible ? shown(bestFeasibleObjective) : shown(haveBest ? bestLoss : outcome.loss);
-    report.finalViolation = feasible ? 0.0 : haveBest ? bestViolation : 0.0;
+    report.finalViolation = feasible ? bestFeasibleViolation : haveBest ? bestViolation : 0.0;
     const auto& finalValues = feasible ? bestFeasibleValues : haveBest ? bestValues : outcome.parameterValues;
     const auto& finalReached = feasible ? bestFeasibleReached : bestReached;
     for (std::size_t index = 0; index < writtenLimits.size(); ++index) {

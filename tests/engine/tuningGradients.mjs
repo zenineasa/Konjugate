@@ -138,3 +138,17 @@ for (const method of ['rungeKutta4', 'dormandPrince54', 'tsit5', 'rodas4', 'roda
     assert.ok(report.finalLoss <= 0.5725295560523179 * (1 + 1e-6), `Tank, automatic: loss ${report.finalLoss}.`);
     console.log(`Tank, automatic: Levenberg–Marquardt, ${report.evaluations} simulations (BOBYQA 49), loss ${report.finalLoss.toPrecision(9)}.`);
 }
+
+// 7. A limit passed to SLSQP as a constraint (recommendation 7) when its gradient is exact: the tank's final temperature maximised and its
+// highest held to 340 K lands on the limit, inside it, in a few simulations, where the penalty searches settle short of it (COBYLA and BOBYQA,
+// 339.97 K in 100 and more) or, with the penalty alone, past it (340.16 K, docs/proposals/parameterTuningObjectives.md).
+{
+    const project = await decodeProjectFile(await readFile(join(root, 'examples', 'tankCalibration.kjt')));
+    const objective = { expression: 'final(tank)', direction: 'maximise', targetTime: 48 * 600, timeStep: 600, variables: [{ name: 'tank', kind: 'state', id: 2 }],
+        constraints: [{ expression: 'max(tank)', relation: '<=', limit: 340 }] };
+    const { report } = await fitWithEngine(project, '', { backend: 'automatic', maxIterations: 300, objective }, engineOptions);
+    assert.equal(report.backend, 'nlopt-slsqp');
+    assert.ok(report.finalLimits[0].reached <= 340 && report.finalLimits[0].reached > 339.99, `The limit holds, on it: ${report.finalLimits[0].reached} K.`);
+    assert.ok(report.evaluations < 20, `${report.evaluations} simulations.`);
+    console.log(`A 340 K limit as an SLSQP constraint: ${report.finalLimits[0].reached.toFixed(4)} K in ${report.evaluations} simulations.`);
+}

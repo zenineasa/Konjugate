@@ -90,6 +90,50 @@ struct NloptContext {
     std::vector<double> bestPoint;
 };
 
+// Limits as constraints: the objective and every limit come from one simulation, kept for the point it was run at, since NLopt asks for the
+// objective and the constraints at the same point one after the other.
+struct ConstrainedContext {
+    NloptContext* base = nullptr;
+    std::vector<double> point;
+    double value = 0.0;
+    std::vector<double> gradient, constraints, constraintGradients;
+    bool have = false;
+    void at(const std::vector<double>& where) {
+        if (have && where == point) return;
+        auto& context = *base;
+        if (context.simulations + 1 > context.budget) {
+            context.budgetSpent = true;
+            throw nlopt::forced_stop();
+        }
+        context.simulations += 1;
+        value = context.objective->constrained(where, gradient, constraints, constraintGradients);
+        point = where;
+        have = true;
+        if (value < context.bestLoss || context.bestPoint.empty()) {
+            context.bestLoss = value;
+            context.bestPoint = where;
+        }
+        context.iteration += 1;
+        if (*context.onProgress) (*context.onProgress)({context.iteration, value, where});
+    }
+};
+
+double constrainedObjective(const std::vector<double>& point, std::vector<double>& gradient, void* data) {
+    auto* context = static_cast<ConstrainedContext*>(data);
+    context->at(point);
+    if (!gradient.empty()) gradient = context->gradient;
+    return context->value;
+}
+
+void constrainedLimits(unsigned count, double* result, unsigned dimension, const double* point, double* gradient, void* data) {
+    auto* context = static_cast<ConstrainedContext*>(data);
+    context->at(std::vector<double>(point, point + dimension));
+    for (unsigned index = 0; index < count; ++index) {
+        result[index] = context->constraints.at(index);
+        if (gradient) for (unsigned column = 0; column < dimension; ++column) gradient[index * dimension + column] = context->constraintGradients.at(index * dimension + column);
+    }
+}
+
 double nloptObjective(const std::vector<double>& point, std::vector<double>& gradient, void* data) {
     auto* context = static_cast<NloptContext*>(data);
     const auto& objective = *context->objective;
@@ -187,7 +231,14 @@ public:
         context.onProgress = onProgress ? &onProgress : &noProgress;
         context.bounds = &bounds;
         context.budget = info->gradientBased ? options.maxIterations : std::numeric_limits<std::size_t>::max();
-        solver.set_min_objective(nloptObjective, &context);
+        ConstrainedContext constrained;
+        constrained.base = &context;
+        if (objective.constrained && objective.constraintCount && info->algorithm == nlopt::LD_SLSQP) {
+            solver.set_min_objective(constrainedObjective, &constrained);
+            solver.add_inequality_mconstraint(constrainedLimits, &constrained, std::vector<double>(objective.constraintCount, 1e-9));
+        } else {
+            solver.set_min_objective(nloptObjective, &context);
+        }
 
         OptimizationResult result;
         result.parameterValues = initialValues;

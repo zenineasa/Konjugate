@@ -127,6 +127,39 @@ bool SquaredErrorMeasure::residuals(const TrialRun& run, std::vector<double>& va
     return true;
 }
 
+bool ProgramMeasure::gradient(const TrialRun& run, std::vector<double>& gradient) const {
+    if (!run.hasSensitivities()) return false;
+    const auto count = run.sensitivities->parameters.size();
+    const auto stateCount = run.samples.stateIds.size();
+    const auto kept = reports_;
+    gradient.assign(count, 0.0);
+    bool fine = true;
+    for (std::size_t parameter = 0; parameter < count && fine; ++parameter) {
+        const double value = parameter < run.parameterValues.size() ? run.parameterValues[parameter] : 0.0;
+        const double step = std::max(1e-8, std::abs(value) * 1e-4);
+        double sides[2] = {0.0, 0.0};
+        for (int side = 0; side < 2 && fine; ++side) {
+            const double moved = side == 0 ? step : -step;
+            SimulationSamples samples = run.samples;
+            for (std::size_t row = 0; row < samples.valuesByTime.size(); ++row) {
+                const auto& sensitivity = run.sensitivities->samples[row];
+                for (std::size_t column = 0; column < stateCount; ++column) samples.valuesByTime[row][column] += moved * sensitivity[column * count + parameter];
+            }
+            auto values = run.parameterValues;
+            if (parameter < values.size()) values[parameter] += moved;
+            try {
+                sides[side] = evaluate(TrialRun(samples, run.problem, values));
+            } catch (const std::exception&) {
+                fine = false;
+            }
+            fine = fine && std::isfinite(sides[side]);
+        }
+        if (fine) gradient[parameter] = (sides[0] - sides[1]) / (2.0 * step);
+    }
+    reports_ = kept;
+    return fine;
+}
+
 RunLength ExpressionMeasure::runLength() const {
     if (!(problem_.targetTime > 0.0) || !(problem_.timeStep > 0.0)) throw std::runtime_error("An objective needs a run length and a time step above zero.");
     return {problem_.targetTime, problem_.timeStep};

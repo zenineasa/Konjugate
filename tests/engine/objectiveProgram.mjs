@@ -58,6 +58,19 @@ try {
         recovers(report, 'The Python objective');
         assert.equal(report.failedTrials, 0);
 
+        // The same program differentiated along the run's sensitivities (docs/proposals/tuningGradients.md, recommendation 6): the automatic
+        // choice searches by SLSQP, the program asked for the run moved either way along each parameter's sensitivities, no extra
+        // simulation, and finds the same values in fewer simulations.
+        const automatic = await fitWithEngine(project, csv, {
+            backend: 'automatic', maxIterations: 300,
+            objective: { program: { bindings, language: 'python', source: pythonSource }, direction: 'minimise', targetTime, timeStep, variables: [], constraints: [] }
+        }, engineOptions);
+        assert.equal(automatic.report.backend, 'nlopt-slsqp');
+        assert.equal(automatic.report.gradient, 'exact');
+        recovers(automatic.report, 'The Python objective along the sensitivities');
+        assert.ok(automatic.report.evaluations < report.evaluations, `${automatic.report.evaluations} simulations along the sensitivities, ${report.evaluations} by BOBYQA.`);
+        console.log(`The Python objective along the sensitivities: ${automatic.report.evaluations} simulations (BOBYQA ${report.evaluations}).`);
+
         // Crashes on the first trial only (it leaves a mark the first time), then behaves: one failed trial, and the fit goes on.
         const mark = join(directory, 'crashed');
         const crashing = `import os

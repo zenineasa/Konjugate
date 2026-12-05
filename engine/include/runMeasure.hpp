@@ -114,6 +114,11 @@ public:
     ProgramMeasure(const FittingProblem& problem, const ObjectiveProgram& program);
     RunLength runLength() const override;
     double evaluate(const TrialRun& run) const override;
+    // By directional differences along the run's sensitivities (docs/proposals/tuningGradients.md, recommendation 6): for each tuned
+    // parameter the program is given the run moved by plus and minus a step along it, and the parameter with it -- two calls of the
+    // program a parameter, and no simulation. What the trial reported is kept as it was.
+    bool gradient(const TrialRun& run, std::vector<double>& gradient) const override;
+    const char* noGradient() const override { return nullptr; }
     // What the last trial reported beside its number, by name.
     const std::vector<std::pair<std::string, double>>& reports() const { return reports_; }
 

@@ -1,7 +1,7 @@
 ---
 type: Proposal
 title: Resets at events
-description: "Setting a state's value at the instant a condition becomes true -- a bouncing ball's velocity reversed at contact, a counter incremented at each crossing, a relay set on an edge, a controller's integrator reset, a dose added, a neuron's potential returned after it fires -- written as a reset under the state it sets (\"when h < 0: v ← −e·v\"), located exactly by the event location the whole-model methods already have and applied at substep ends under Euler, node by node; what Updates, latched conditions, settling and program memory already serve and what they cannot; the instant, simultaneous resets, cascades and a guard against Zeno behaviour; Updates, checkpoints, programs and algebraic constraints; determinism, export, FMUs and the web; a file that changes only where a reset is written; benchmarks against exact solutions; and a staged plan."
+description: "Accepted 5 December 2026 (all eight decisions and all twelve recommendations, with three changes: the Update notation v⁺ = …, requires refreshed for 2.3, and the bundled ball without h⁺ = 0). Setting a state's value at the instant a condition becomes true -- a bouncing ball's velocity reversed at contact, a counter incremented at each crossing, a relay set on an edge, a controller's integrator reset, a dose added, a neuron's potential returned after it fires -- written as a reset under the state it sets (\"when h < 0: v⁺ = −e·v\"), located exactly by the event location the whole-model methods already have and applied at substep ends under Euler, node by node; what Updates, latched conditions, settling and program memory already serve and what they cannot; the instant, simultaneous resets, cascades and a guard against Zeno behaviour; Updates, checkpoints, programs and algebraic constraints; determinism, export, FMUs and the web; a file that changes only where a reset is written; benchmarks against exact solutions; and a staged plan."
 tags: [proposals, engine, numerics, events, integrators, equations, editors]
 status: draft
 implementation: none
@@ -11,7 +11,7 @@ implementation: none
 
 # Resets at events
 
-**Status: proposed 23 November 2026, design only; nothing here is built. It takes up decision 3 of [Integrators, Event location](integrators.md#event-location-built-the-stage-after-adaptive) ("No reinitialisation in this stage ... a separate proposal for setting a state at an event follows") and builds on what that stage built: switching conditions found in a Rate equation's `Which`, latched through each step and located on the step's interpolant (`engine/include/konjugate/integrators/events.hpp`, `engine/src/eventLocation.cpp`). It also leans on [Rates and updates](ratesAndUpdates.md) (Updates set at global steps only), [Program SDK version 2](programSdkV2.md) (declared memory and `advance()`), and [One editor for nodes and relationships](unifiedEntityEditors.md) (one equation per state, its left side giving the state's order). [Algebraic constraints](algebraicConstraints.md) is deferred and is mentioned only for how it would interact. The [open questions](#open-questions) each carry a recommendation.**
+**Status: accepted 5 December 2026: the user accepted all eight [decisions](#decisions-in-brief) and all twelve recommendations in [Open questions](#open-questions), with three changes, made in place below. A reset is written in the notation Konjugate already uses for an Update ($x^{+} = \dots$, [Rates and updates](ratesAndUpdates.md)), so "when $h < 0$: $v^{+} = -e\,v$", its right-hand side reading the values just before the instant; open question 9 is brought up to date, since Konjugate 2.3 already writes and checks `requires`; and the bundled bouncing ball leaves out the reset $h^{+} = 0$, as Modelica's classic ball does. Proposed 23 November 2026. It takes up decision 3 of [Integrators, Event location](integrators.md#event-location-built-the-stage-after-adaptive) ("No reinitialisation in this stage ... a separate proposal for setting a state at an event follows") and builds on what that stage built: switching conditions found in a Rate equation's `Which`, latched through each step and located on the step's interpolant (`engine/include/konjugate/integrators/events.hpp`, `engine/src/eventLocation.cpp`). It also leans on [Rates and updates](ratesAndUpdates.md) (Updates set at global steps only), [Program SDK version 2](programSdkV2.md) (declared memory and `advance()`), and [One editor for nodes and relationships](unifiedEntityEditors.md) (one equation per state, its left side giving the state's order). [Algebraic constraints](algebraicConstraints.md) is deferred and is mentioned only for how it would interact. The [open questions](#open-questions) each carry a recommendation.**
 
 ## The problem
 
@@ -21,13 +21,13 @@ Konjugate cannot write that today. A Rate state only changes by integrating its 
 
 So the bouncing ball in the benchmarks (`benchmarks/mechanical/bouncingBall`) has a floor that is a stiff spring and damper. That gives a contact about 31 ms long, a coefficient of restitution that follows from the damping ratio rather than being stated, and a stiff model whose contact stability limit is 2 ms under explicit Euler. It is a fine benchmark of event location. It is the wrong model for a person who means "the ball bounces back at 0.8 of its speed".
 
-This proposal adds a **reset**: a rule, kept under the state it sets, that gives the state a new value at the instant a condition becomes true. Modelica writes this as `when h < 0 then reinit(v, -e*pre(v))`.
+This proposal adds a **reset**: a rule, kept under the state it sets, that gives the state a new value at the instant a condition becomes true. Modelica writes this as `when h < 0 then reinit(v, -e*pre(v))`. Konjugate writes it in the notation of an Update, "when $h < 0$: $v^{+} = -e\,v$": $v^{+}$ is the value just after the instant, and every symbol on the right-hand side, $v$ included, is the value just before it.
 
 ## Decisions in brief
 
-These are the recommendations. Each open choice among them is listed in [Open questions](#open-questions).
+The user accepted all eight on 5 December 2026, with the notation changed to an Update's ($x^{+} = \dots$). Each open choice among them is listed in [Open questions](#open-questions), where every recommendation was accepted too.
 
-1. **A reset belongs to the state it sets.** It is one line under that state's equation, "when $h < 0$: $v \leftarrow -e\,v$", owned by the node in the first stage and by a relationship later.
+1. **A reset belongs to the state it sets.** It is one line under that state's equation, "when $h < 0$: $v^{+} = -e\,v$", owned by the node in the first stage and by a relationship later. It is written as an Update is ($x^{+} = \dots$, the state's value just after), and its right-hand side reads the values just before the instant.
 2. **It fires when its condition becomes true.** The condition is a comparison, or comparisons joined by and, or and not, exactly as a `Which` condition is written. Its direction is the way the comparison is written: $h < 0$ fires as $h$ falls through 0, and $h > 0$ as it rises through. "Either way" is a stated choice, read "when $h$ crosses 0". A condition that already holds when the run starts does not fire.
 3. **The instant is exact under Runge–Kutta 4, Adaptive and Stiff.** Every comparison in a reset's condition is a switching function in the set event location already watches, latched and located in the same way, and the step is cut to end on it. Under Euler, node by node, a reset is checked at the end of each of its node's substeps and applied there, up to one substep late, and the run says so.
 4. **Every reset that fires at one instant reads the values just before it** (Modelica's `pre`), and all of them are applied together. The order they are worked out in never matters, as for Updates. Two resets of one state at one instant: the first listed under the state is taken.
@@ -40,7 +40,7 @@ These are the recommendations. Each open choice among them is listed in [Open qu
 
 ### The needs, with examples
 
-**Impacts.** A bouncing ball, $v \leftarrow -e\,v$ when $h < 0$. Other impacts follow the same pattern:
+**Impacts.** A bouncing ball, $v^{+} = -e\,v$ when $h < 0$. Other impacts follow the same pattern:
 
 - a hammer and anvil;
 - a valve that slams shut;
@@ -50,7 +50,7 @@ These are the recommendations. Each open choice among them is listed in [Open qu
 
 The coefficient of restitution is a parameter a person states and fits, not a property that emerges from a stiff spring.
 
-**Counters.** Revolutions of a shaft, $n \leftarrow n + 1$ when $\theta > 2\pi$, together with $\theta \leftarrow \theta - 2\pi$ to keep the angle wrapped. Other counters work the same way:
+**Counters.** Revolutions of a shaft, $n^{+} = n + 1$ when $\theta > 2\pi$, together with $\theta^{+} = \theta - 2\pi$ to keep the angle wrapped. Other counters work the same way:
 
 - spikes of a neuron;
 - vehicles past a sensor in a traffic twin;
@@ -59,7 +59,7 @@ The coefficient of restitution is a parameter a person states and fits, not a pr
 
 A counter is a Rate state with no rate. It changes only at its resets, so its value is exact at every instant, however many crossings fall in a global step.
 
-**Relays, latches and hysteresis.** A thermostat sets a relay state with two resets: on $\leftarrow 1$ when $T < 19.5$ and on $\leftarrow 0$ when $T > 20.5$. Its heater reads that state. Other cases:
+**Relays, latches and hysteresis.** A thermostat sets a relay state with two resets: $\text{on}^{+} = 1$ when $T < 19.5$ and $\text{on}^{+} = 0$ when $T > 20.5$. Its heater reads that state. Other cases:
 
 - a flip-flop set on a rising edge;
 - a pump that latches on at a high level until a low one;
@@ -68,7 +68,7 @@ A counter is a Rate state with no rate. It changes only at its resets, so its va
 
 **Resets of integrators in controllers.**
 
-- A PI controller's integral emptied when its setpoint changes ("when $t > t_s$: $I \leftarrow 0$", a condition on time).
+- A PI controller's integral emptied when its setpoint changes ("when $t > t_s$: $I^{+} = 0$", a condition on time).
 - A Clegg integrator, reset to 0 whenever its input crosses zero.
 - Back-calculation set at the moment of saturation.
 - A sample-and-hold driven by a comparator.
@@ -76,12 +76,12 @@ A counter is a Rate state with no rate. It changes only at its resets, so its va
 
 **Piecewise state jumps.**
 
-- A bolus dose in pharmacokinetics: $A \leftarrow A + D$ at $t = 8$ h.
-- An integrate-and-fire neuron: $V \leftarrow V_{\text{reset}}$ when $V > \theta$.
+- A bolus dose in pharmacokinetics: $A^{+} = A + D$ at $t = 8$ h.
+- An integrate-and-fire neuron: $V^{+} = V_{\text{reset}}$ when $V > \theta$.
 - A relaxation oscillator's capacitor discharged through a spark gap.
 - A dosing siphon emptying when full.
 - A cell dividing, its mass halved.
-- An inventory reordered at its reorder point, $s \leftarrow s + Q$ when $s < r$, in a Logistics Toolbox model.
+- An inventory reordered at its reorder point, $s^{+} = s + Q$ when $s < r$, in a Logistics Toolbox model.
 - A sawtooth generator.
 
 ### What is already served, and what is not
@@ -109,7 +109,7 @@ Version 2 memory remains the right home for logic that is a program's own busine
 | --- | --- | --- | --- |
 | Fits one equation per state | yes: it is part of what changes the state | no: one block may set several states, so a state's changes are spread over several places | partly |
 | Where a person looks for "why did $v$ jump" | on $v$'s row | anywhere in the node | on the canvas |
-| One condition setting several states (a ball's $v$, and $h \leftarrow 0$) | written on each state, compiled once | written once | once |
+| One condition setting several states (a ball's $v$, and $h^{+} = 0$) | written on each state, compiled once | written once | once |
 | Order of two resets of one state | their order under the state, visible | the order of blocks, harder to see | not defined |
 
 **Recommendation: under the state it sets.** One condition that sets several states is written on each of them. The engine compiles identical conditions into one switching function, so the resets fire at the same instant to the bit. The editor offers the node's existing conditions when a reset is added ("when $h < 0$, as Velocity's"), so a person types a condition only once.
@@ -121,12 +121,13 @@ A state's row on the Equations tab ([One editor for nodes and relationships](uni
 ```
 Velocity · v · starts at 0 m/s
   dv/dt = −g
-  ↯ when  h < 0  :  v ← −e·v                    when Height falls below 0, Velocity becomes −e times what it was
+  ↯ when  h < 0  :  v⁺ = −e·v                    when Height falls below 0, Velocity becomes −e times what it was
   + Add a term    + Add a reset
 ```
 
 - **"+ Add a reset"** sits beside "+ Add a term" on every Rate state's row. That is the plain, visible entry point.
 - **The condition is a math field**, typed as a `Which` condition is: $h < 0$, $\theta > 2\pi$, $T < 19.5 \wedge \text{on} = 1$. Beside it is a small choice: **becomes true** (the default) or **crosses**, which is shown only when the condition is a single comparison. The words beside the line then say "falls below", "rises above" or "crosses", so the direction is read and not guessed.
+- **The ⁺ stays on a reset's line.** An Update's row shows a plain "x =", since the whole row is an Update. A reset's line sits under an ordinary Rate's row ($\frac{dv}{dt} = \dots$), so its left side keeps the ⁺, "v⁺ =", to say that it gives the value just after the instant, not a rate.
 - **The value is a math field**: the state's new value, reading any of the node's states, its parameters and the time. Each value is the one held **just before** the instant. The value may read its own state, as $-e\,v$ does.
 - **The line in words**, in small type, always appears: "when Height falls below 0, Velocity becomes −e times what it was". It is generated from the math in the reader's names, as chips are.
 - **Order.** Several resets under one state are listed in order, with ↑ ↓ to reorder them. The first one that fires at an instant is the one taken (below), and the row says so when there are two.
@@ -140,7 +141,7 @@ Velocity · v · starts at 0 m/s
 
 **On a relationship's card (stage 3)**, a reset onto an end's state is written the same way. A collision sets both ends at one condition, so it has two lines that share the condition, as a term running both ways has two rows. On each node, the relationship's reset is a read-only chip under the state, opening the relationship.
 
-**Higher orders.** Once a state of order 2 exists ($\frac{d^2h}{dt^2} = -g$), its reset chooses which it sets: the state, or its hidden derivative. In that case "when $h < 0$: $h' \leftarrow -e\,h'$" is the ball in one state. Until then the ball has two states, $h$ and $v$, as today.
+**Higher orders.** Once a state of order 2 exists ($\frac{d^2h}{dt^2} = -g$), its reset chooses which it sets: the state, or its hidden derivative. In that case "when $h < 0$: ${h'}^{+} = -e\,h'$" is the ball in one state. Until then the ball has two states, $h$ and $v$, as today.
 
 ### On the canvas
 
@@ -153,15 +154,15 @@ Velocity · v · starts at 0 m/s
 ```
 Height · h · starts at 1 m
   dh/dt = v
-  ↯ when  h < 0  :  h ← 0                          when Height falls below 0, Height becomes 0
 Velocity · v · starts at 0 m/s
   dv/dt = −g        (while h > 0 or v > 0; 0 otherwise)
-  ↯ when  h < 0  :  v ← −e·v  if  −e·v > v_rest,  else 0
+  ↯ when  h < 0  :  v⁺ = −e·v  if  −e·v > v_rest,  else 0
+                                                   when Height falls below 0, Velocity becomes −e times what it was, or 0 below the rest speed
 ```
 
-The first reset puts the ball back on the floor. Without it the ball sits a rounding below the floor, since the instant is located where the condition already holds.
+The bundled example has this one reset, as Modelica's classic bouncing ball does. The instant is located where the condition already holds, so at each bounce the ball sits a rounding below the floor, about $10^{-12}$ m, and leaves again from there. That changes nothing a plot can show. Its guide mentions the tidier form as optional: a second reset on Height, "when $h < 0$: $h^{+} = 0$" (when Height falls below 0, Height becomes 0), puts the ball back exactly on the floor, for a person who wants it to rest at 0 rather than about $10^{-12}$ m below.
 
-The `Which` on $dv/dt$ together with $v_{\text{rest}}$ gives the ball a way to stop: a bounce slower than $v_{\text{rest}}$ ends with the ball resting on the floor. The library's example is written this way, so the Zeno guard below never has to stop it. The plain form, with only "when $h < 0$: $v \leftarrow -e\,v$", is valid. It bounces correctly until its bounces accumulate, and then stops with the Zeno message.
+The `Which` on $dv/dt$ together with $v_{\text{rest}}$ gives the ball a way to stop: a bounce slower than $v_{\text{rest}}$ ends with the ball resting on the floor. The library's example is written this way, so the Zeno guard below never has to stop it. The plain form, with only "when $h < 0$: $v^{+} = -e\,v$", is valid. It bounces correctly until its bounces accumulate, and then stops with the Zeno message.
 
 ## Semantics
 
@@ -186,7 +187,7 @@ Each reset keeps whether its condition **held** after the last instant it was re
 
 Three consequences follow. A condition already true at the run's start does not fire. A condition true when a run is restored with its states replaced (a twin's rewind) does not fire. A compound condition ($T < 19.5 \wedge \text{enabled} = 1$) fires on the edge of the whole condition, not of each part.
 
-**Arming**, as built, carries over. After a switching function's crossing, it is not located again until it is clear of zero by more than rounding. That keeps a ball resting a rounding below the floor from firing again and again. A function that a reset moves clear of zero is armed at once. For example, $\theta \leftarrow \theta - 2\pi$ takes $\theta - 2\pi$ from 0 to $-2\pi$, so the next turn is counted.
+**Arming**, as built, carries over. After a switching function's crossing, it is not located again until it is clear of zero by more than rounding. That keeps a ball resting a rounding below the floor from firing again and again. A function that a reset moves clear of zero is armed at once. For example, $\theta^{+} = \theta - 2\pi$ takes $\theta - 2\pi$ from 0 to $-2\pi$, so the next turn is counted.
 
 **Conditions that change at a global step.** An Update replaced at the end of a step can make a reset's condition true. So can a live parameter set, a recorded intervention or a schedule's step. The engine already reads every latch afresh at a global step's start and records a change there as an event. A reset whose condition became true there fires there, at the global step's instant, after the Updates. A counter of an Update's edges therefore counts them. A condition on time against a constant ("when $t > t_s$") is a breakpoint known in advance. Adaptive and Stiff land on it as they land on a schedule's corners, and Runge–Kutta 4 locates it like any other.
 
@@ -200,7 +201,7 @@ Several resets fire at one instant when their conditions cross within the locati
 
 A reset can make another condition true at the same instant. Examples: a counter reaching 3 triggers a second reset, or a reset of $\theta$ lands it past another threshold. After step 5 above, every reset whose condition has newly become true fires in a **round** of its own at the same $t^*$. It reads the values the previous round left, and the rounds go on until none fires. The event list records each firing's round.
 
-A reset that fires in its own cascade with no time passing (n ← n + 1 when n > 0) would never end. Past 100 rounds the run stops, keeping its samples so far, with "Resets set each other without end at t = 3.000 s: Count (when Count > 0) fired 100 times without time passing. A reset's new value must not make its own condition become true again". A reset of a state cannot fire in its own round twice, because a condition becomes true only once per reading.
+A reset that fires in its own cascade with no time passing (n⁺ = n + 1 when n > 0) would never end. Past 100 rounds the run stops, keeping its samples so far, with "Resets set each other without end at t = 3.000 s: Count (when Count > 0) fired 100 times without time passing. A reset's new value must not make its own condition become true again". A reset of a state cannot fire in its own round twice, because a condition becomes true only once per reading.
 
 ### Zeno behaviour
 
@@ -328,11 +329,11 @@ The validator gives the new rules their codes:
 
 A reset's value that is not finite at an instant stops the run with `resetValueNotFinite`, naming the reset and the instant.
 
-**`requires: ["resets"]`** is written on the project document whenever a reset exists. It is the first entry of the lever [Integrators](integrators.md#decisions) added: every engine from the one that added `requires` refuses an entry it does not know, by name ("This model requires "resets", which this version of Konjugate does not know; open it in a newer version."). A version that has `requires` but not resets cannot run the ball through the floor quietly.
+**`requires: ["resets"]`** is written on the project document whenever a reset exists. It joins the entries `requires` already carries (`settlingNodePrograms`, `fmuAttachments`), the lever [Integrators](integrators.md#decisions) added. Konjugate 2.3 already writes and checks `requires`, and every engine that does not know resets refuses the file by name ("This model requires "resets", which this version of Konjugate does not know; open it in a newer version."). No released version that checks `requires` can run the ball through the floor quietly.
 
 | Change | Written when | Older files in this version | This version's files in older versions |
 | --- | --- | --- | --- |
-| A node's `resets` | only when it has one | absent: no resets, identical numbers | from the version with `requires`: refused by name through `requires`. The released 1.4 series knows neither field: it ignores both, keeps them where it preserves fields it does not know, and runs the model without its resets (open question 9) |
+| A node's `resets` | only when it has one | absent: no resets, identical numbers | refused by name through `requires` by every engine that does not know resets, which is every released 2.x engine (open question 9) |
 | `requires: ["resets"]` | only when a reset exists | absent | as above |
 | A relationship's `resets` (stage 3) | only when it has one | absent | as above |
 
@@ -364,19 +365,19 @@ The [benchmark suite](../../benchmarks/README.md) is the proof, with its rules u
 - **Zeno.** The plain ball stops with `resetsZeno` before $t_\infty = t_1(1+e)/(1-e) = 4.0637$ s. The message's predicted accumulation instant is checked against $t_\infty$. The library's form, with a rest speed, comes to rest and runs to 10 s.
 - **Under Euler, node by node**, impacts are late by at most one substep, and the error is first order.
 
-**A counter** (`verification/eventCounter`): an integrate-and-fire neuron, $\dot V = (I - V)/\tau$, $V \leftarrow 0$ and $n \leftarrow n + 1$ when $V > \theta$. With $\tau = 10$ ms, $I = 1.5$ and $\theta = 1$, the period is exactly $T = \tau \ln \frac{I}{I - \theta} = 10.986$ ms.
+**A counter** (`verification/eventCounter`): an integrate-and-fire neuron, $\dot V = (I - V)/\tau$, $V^{+} = 0$ and $n^{+} = n + 1$ when $V > \theta$. With $\tau = 10$ ms, $I = 1.5$ and $\theta = 1$, the period is exactly $T = \tau \ln \frac{I}{I - \theta} = 10.986$ ms.
 
 - The spike times are $kT$, at the method's order.
 - $n(t) = \lfloor t/T \rfloor$ exactly, at a global step of 0.1 s, about nine spikes a step. An Update counter would count one.
-- A shaft's revolutions ($\theta \leftarrow \theta - 2\pi$ with $n \leftarrow n + 1$) count exactly over $10^4$ turns.
+- A shaft's revolutions ($\theta^{+} = \theta - 2\pi$ with $n^{+} = n + 1$) count exactly over $10^4$ turns.
 
-**An integrator reset**: a PI controller on a first-order plant whose setpoint steps at $t_s$, with its integral reset there ("when $t > t_s$: $I \leftarrow 0$").
+**An integrator reset**: a PI controller on a first-order plant whose setpoint steps at $t_s$, with its integral reset there ("when $t > t_s$: $I^{+} = 0$").
 
 - The closed-loop response is exact, as a sum of exponentials.
 - Adaptive and Stiff land on $t_s$ as a breakpoint.
-- A bolus dose ($A \leftarrow A + D$ at 8 h and 16 h) against $A(t) = \sum_i D\,e^{-k(t - t_i)}$.
+- A bolus dose ($A^{+} = A + D$ at 8 h and 16 h) against $A(t) = \sum_i D\,e^{-k(t - t_i)}$.
 
-**A relay with hysteresis**: $\dot T = (T_a + P R\,\text{on} - T)/\tau$, with $T_a = 15$ and $P R = 10$, and on $\leftarrow 1$ when $T < 19.5$ and on $\leftarrow 0$ when $T > 20.5$.
+**A relay with hysteresis**: $\dot T = (T_a + P R\,\text{on} - T)/\tau$, with $T_a = 15$ and $P R = 10$, and $\text{on}^{+} = 1$ when $T < 19.5$ and $\text{on}^{+} = 0$ when $T > 20.5$.
 
 - It switches every $\tau \ln(11/9)$ exactly, alternately on and off.
 - Each switch is compared with the version 2 memory form, which switches up to an accepted step late.
@@ -431,14 +432,14 @@ The [benchmark suite](../../benchmarks/README.md) is the proof, with its rules u
 ## Open questions
 
 1. **Where a reset is written.** Under the state it sets; as a free-standing "when" block on the node; or as a relationship of its own. *Recommendation: under the state*, for one equation per state, a visible order for conflicts, and "why did $v$ jump" answered on $v$'s row.
-2. **Words.** "Reset" in the file, the help and messages, and "↯ when … : $v \leftarrow$ …" with its line in words in the editor; or "jump", or Modelica's "reinit". "Reset" is also how [Prediction-actual window](predictionActualWindow.md) describes moving a model to its measurements. *Recommendation: "reset"*: it is the word controllers (integrator reset), counters and circuits use. The twin's use is about the whole model at once, and its documents can say "reset to the measurements" where it matters.
+2. **Words.** "Reset" in the file, the help and messages, and "↯ when … : $v^{+} =$ …" with its line in words in the editor; or "jump", or Modelica's "reinit". "Reset" is also how [Prediction-actual window](predictionActualWindow.md) describes moving a model to its measurements. *Recommendation: "reset"*: it is the word controllers (integrator reset), counters and circuits use. The twin's use is about the whole model at once, and its documents can say "reset to the measurements" where it matters.
 3. **Euler, node by node.** Apply resets at substep ends, up to a substep late, and say so; or refuse a model with resets until a whole-model method is chosen. *Recommendation: apply and say*: Euler is the default, the short path to a running model matters, and the summary and the Run dialog's one-click switch keep it honest.
 4. **Two resets of one state at one instant.** Take the first listed, with a note; refuse at validation when two conditions could coincide; or stop the run. *Recommendation: the first listed*, since validation cannot tell in general and a stopped run for a corner case is harsh. The note says it happened.
 5. **Zeno.** Stop with a message naming the accumulation instant; carry on unlocated, as chattering does; or rest automatically. *Recommendation: stop*, keeping the samples so far, because carrying on unlocated skips resets and resting invents physics. The bundled example shows how a model comes to rest.
 6. **A condition true at the run's start.** Never fires, or fires once at the start. *Recommendation: never*, as Modelica's `when`: a reset acts on a change. A person who wants a value at the start sets the start value.
 7. **Conditions changed at a global step** by an Update, a live parameter or a schedule. Fire there, or only on crossings located within steps. *Recommendation: fire there*, so a counter of an Update's edges counts every edge, and a reset driven by a live control acts when the control lands.
 8. **Reading values just before or just after.** Every reset at an instant reads $x(t^{*-})$, with cascades in rounds; or each reads the latest values in a set order. *Recommendation: just before*: it is the rule that makes Updates independent of order, and it makes simultaneous resets (the corner, a collision's two ends) right by construction.
-9. **The released 1.4 series**, which ignores `resets` and `requires` and runs the model without its resets. Accept it, as `method` and `kind` are accepted; or write a marker that 1.4 refuses. *Recommendation: accept*, and ship resets in a release no earlier than the one that ships `requires`. Every engine from then on refuses the file by name rather than quietly running a ball through its floor. Resets need not gate 2.0; if they land after it, `requires` is exactly what makes 2.0 refuse them by name.
+9. **Older versions.** Konjugate is at 2.3 and already writes and checks `requires`; an engine refuses an entry it does not know, by name. *Decision (refreshed 5 December 2026; the earlier text was about the 1.4 series, which predates `requires`)*: a file with a reset writes `requires: ["resets"]`, and every engine that does not know resets refuses it by name ("This model requires "resets", which this version of Konjugate does not know; open it in a newer version.") rather than quietly running a ball through its floor. A file without a reset writes no `requires` entry for it and stays byte for byte what the version before wrote.
 10. **The limits.** 100 rounds at an instant and the built 100 events per global step, fixed; or set per run. *Recommendation: fixed*, as event location's are, with the messages naming them. A model that meets them legitimately is unknown so far.
 11. **Relationship resets in the first stage.** Needed for collisions between two bodies and for a condition watching another node. *Recommendation: a later stage (3)*. Node resets cover every example above but collisions, and the Euler rule for resets that cross nodes wants measuring first.
 12. **Plots drawing jumps.** Record each firing's value before and after in the event list and draw the jump; or plot samples only. *Recommendation: record and draw*. Without it, the ball's plot is a sawtooth of straight lines through the floor between samples, which misreads the model. Beyond the event list's first thousand firings, plots fall back to samples and say so.

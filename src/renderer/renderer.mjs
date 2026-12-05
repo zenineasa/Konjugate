@@ -3986,6 +3986,11 @@ function resetLine(node, state, reset, position, count, kind) {
 // What was typed into a reset's condition or value, read and kept (a new name becoming a parameter of the reset) as one undoable step.
 function commitReset(node, state, resetId, fields) {
     if (activeResult) return;
+    // A field says it changed twice for one edit (MathLive's change as it loses the keyboard, and the change itself): what changes nothing
+    // is no step to undo, or the first Undo would take back only the repeat.
+    const current = (node.userData.definition.resets ?? []).find((candidate) => candidate.id === resetId);
+    const typedAsIs = ({ condition = current?.when?.latex ?? '', value = current?.value?.latex ?? '' }) => condition === (current?.when?.latex ?? '') && value === (current?.value?.latex ?? '');
+    if (current && typedAsIs(fields)) return;
     changeNodeModel(node, (snapshot) => {
         const index = (snapshot.resets ?? []).findIndex((candidate) => candidate.id === resetId);
         if (index < 0) return;

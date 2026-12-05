@@ -183,6 +183,8 @@
     "run.stoppedPartial": "仿真已停止 · 已保留部分结果",
     "run.threadPool": "线程池",
     "run.untilTooSoon": "“仿真至”必须比 {start} 至少晚一个全局时间步（{step}）：{earliest} 或更晚。",
+    "run.useRungeKutta4.button": "使用 Runge–Kutta 4",
+    "run.useRungeKutta4.done": "模型现在使用 Runge–Kutta 4 运行（仿真设置）。",
     "run.useStiff.button": "使用刚性方法",
     "run.useStiff.done": "模型现在使用刚性方法运行（仿真设置）。",
     "run.watchForNumericalInstability": "在此次仿真执行期间监视数值不稳定性。",

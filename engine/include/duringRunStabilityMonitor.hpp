@@ -5,6 +5,7 @@
 #include "executionPlan.hpp"
 #include "messageArguments.hpp"
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -47,8 +48,12 @@ struct DuringRunStabilityFinding {
 // observeGlobalStep() call, with the rest carried over to later calls in FIFO order.
 class DuringRunStabilityMonitor {
 public:
+    // rechecked: the nodes whose Tier-2 re-check applies, those stepped on their own with their Integration (all of them under Euler,
+    // node by node, the default); under a whole-model method only the nodes it steps on their own (a node that is a program of its own),
+    // since the re-check judges a node as its own integration steps it, which is not how Runge–Kutta 4, Adaptive or Stiff step the rest.
     DuringRunStabilityMonitor(const ExecutionPlan& plan, std::unordered_set<EntityId> monitoredNodeIds,
-                              double globalTimeStep, std::size_t tier2PerStepBudget = 4);
+                              double globalTimeStep, std::size_t tier2PerStepBudget = 4,
+                              std::optional<std::unordered_set<EntityId>> rechecked = std::nullopt);
 
     // Call once per completed global step, with that step's own settled state vector. Returns
     // whatever new findings (Tier 1 and/or Tier 2) this particular call produced -- never
@@ -70,6 +75,7 @@ private:
     std::unordered_set<EntityId> monitoredNodeIds_;
     double globalTimeStep_;
     std::size_t tier2PerStepBudget_;
+    std::optional<std::unordered_set<EntityId>> rechecked_;
     // Keyed by (nodeId, local state index within that node).
     std::unordered_map<EntityId, std::unordered_map<std::size_t, StateTrend>> trendsByNode_;
     std::vector<EntityId> pendingTier2Queue_;

@@ -62,6 +62,8 @@
     "parameterSchedule.summary.none": "One line saying what a schedule does, beside it in the Schedule dialog. Times and values are as typed.",
     "parameterSchedule.summary.held": "One line saying what a schedule does, beside it in the Schedule dialog. Times and values are as typed.",
     "parameterSchedule.summary.linear": "One line saying what a schedule does, beside it in the Schedule dialog. Times and values are as typed.",
+    "run.useRungeKutta4.button": "Offered beside the finding that a node oscillates without damping and Explicit Euler grows it: switching the whole run's method to Runge–Kutta 4 (the other choice beside it is semi-implicit Euler for that node). Runge–Kutta 4 is the method's name in the Run dialog.",
+    "run.useRungeKutta4.done": "In the status bar once the run's method has been switched to Runge–Kutta 4 from an undamped oscillation's finding.",
     "run.useStiff.button": "Offered with a validation finding that the model is stiff: switching the run method to Stiff. Stiff is the method's name in the Run dialog.",
     "run.useStiff.done": "Offered with a validation finding that the model is stiff: switching the run method to Stiff. In the status bar once done.",
     "run.fmuBuildFirst": "Tooltip of Run when a node's FMU must be built from its sources before the model can run. Run is the button's name.",

@@ -183,6 +183,8 @@
     "run.stoppedPartial": "シミュレーション停止 · 途中までの結果を保持",
     "run.threadPool": "スレッドプール",
     "run.untilTooSoon": "終了時間は {start} より少なくとも 1 グローバルタイムステップ（{step}）後、つまり {earliest} 以降にしてください。",
+    "run.useRungeKutta4.button": "Runge–Kutta 4 を使う",
+    "run.useRungeKutta4.done": "モデルは Runge–Kutta 4 でシミュレーションされるようになりました（シミュレーション設定）。",
     "run.useStiff.button": "スティッフを使う",
     "run.useStiff.done": "モデルはスティッフでシミュレーションされるようになりました（シミュレーション設定）。",
     "run.watchForNumericalInstability": "このシミュレーションの実行中に数値の不安定さを監視します。",

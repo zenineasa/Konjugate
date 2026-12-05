@@ -183,6 +183,8 @@
     "run.stoppedPartial": "Simulation stopped · partial results retained",
     "run.threadPool": "Thread pool",
     "run.untilTooSoon": "Run until must be at least one global timestep ({step}) after {start}: {earliest} or later.",
+    "run.useRungeKutta4.button": "Use Runge–Kutta 4",
+    "run.useRungeKutta4.done": "The model now runs with Runge–Kutta 4 (Run settings).",
     "run.useStiff.button": "Use Stiff",
     "run.useStiff.done": "The model now runs with Stiff (Run settings).",
     "run.watchForNumericalInstability": "Watch for numerical instability while this run executes.",

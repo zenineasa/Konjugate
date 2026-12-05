@@ -183,6 +183,8 @@
     "run.stoppedPartial": "시뮬레이션 중지 · 부분 결과 유지",
     "run.threadPool": "스레드 풀",
     "run.untilTooSoon": "실행 종료 시간은 {start}보다 최소 전역 시간 스텝 하나({step}) 뒤여야 합니다: {earliest} 이상.",
+    "run.useRungeKutta4.button": "Runge–Kutta 4 사용",
+    "run.useRungeKutta4.done": "이제 모델이 Runge–Kutta 4로 실행됩니다(시뮬레이션 설정).",
     "run.useStiff.button": "강성 사용",
     "run.useStiff.done": "이제 모델이 강성으로 실행됩니다(시뮬레이션 설정).",
     "run.watchForNumericalInstability": "이 시뮬레이션 실행 중 수치 불안정을 감시합니다.",

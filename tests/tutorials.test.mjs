@@ -17,6 +17,7 @@ import { tuneController, tuneControllerValues } from '../src/tutorials/tuneContr
 import { heatingRecordCsv } from '../scripts/generateHeatingRecord.mjs';
 import { buildFromComponentsValues } from '../src/tutorials/buildFromComponents.mjs';
 import { fixInstabilityValues } from '../src/tutorials/fixInstability.mjs';
+import { chooseMethod, chooseMethodValues } from '../src/tutorials/chooseMethod.mjs';
 import { optimiseObjectiveValues } from '../src/tutorials/optimiseObjective.mjs';
 import { steerByHandValues } from '../src/tutorials/steerByHand.mjs';
 import { whatIfBranchesValues } from '../src/tutorials/whatIfBranches.mjs';
@@ -242,6 +243,10 @@ test('the list is searched by title, tags, sentence and starting example, every 
     assert.equal(ids('what if')[0], 'whatIfBranches');
     assert.equal(ids('stability')[0], 'fixInstability');
     assert.equal(ids('substeps')[0], 'fixInstability');
+    assert.equal(ids('Runge-Kutta')[0], 'chooseMethod');
+    assert.equal(ids('stiff method')[0], 'chooseMethod');
+    assert.equal(ids('adaptive')[0], 'chooseMethod');
+    assert.equal(ids('integration method')[0], 'chooseMethod');
     assert.equal(ids('digital twin')[0], 'liveTwin');
     assert.equal(ids('keyboard')[0], 'steerByHand');
     assert.equal(ids('gamepad')[0], 'steerByHand');
@@ -342,6 +347,67 @@ test('the controller tutorial asks for a run, a changed gain and a run with that
     const facts = (document) => ({ document, start, ui: ui({ runModel: start, plotsSeen: ['Joint link'] }) });
     assert.equal(brokenStep(facts(changed), rerunIndex, tuneController.steps), null);
     assert.equal(tuneController.steps[brokenStep(facts(start), rerunIndex, tuneController.steps)].id, 'openController');
+});
+
+test('the methods tutorial meets each method where its sign shows, on the example as shipped', async () => {
+    const values = chooseMethodValues;
+    const start = await exampleDocument(chooseMethod.start.example);
+    const damping = start.edges.find((edge) => edge.name === values.damper).parameters.find((parameter) => parameter.symbol === values.damping.symbol);
+    assert.equal(damping.id, values.damping.parameterId, 'The skip sets the damping by this id.');
+    assert.equal(damping.value, values.damping.from, 'The card says the damping starts at this value.');
+    const mass = start.nodes.find((node) => node.id === values.nodeId);
+    assert.equal(mass.name, values.node);
+    assert.equal(mass.numerics.integration ?? 'explicit', 'explicit', 'The mass starts with Explicit Euler, which the undamped warning is about.');
+    assert.equal(start.runConfigurations, undefined, 'The example runs with the default method, Euler, node by node.');
+    const model = (dampingValue, { method, integration } = {}) => {
+        const document = structuredClone(start);
+        document.edges.find((edge) => edge.name === values.damper).parameters.find((parameter) => parameter.symbol === values.damping.symbol).value = dampingValue;
+        if (integration) document.nodes.find((node) => node.id === values.nodeId).numerics.integration = integration;
+        document.runConfigurations = [{ id: 900, name: 'Default', globalTimeStep: 0.01, outputInterval: 0.01, ...(method ? { method } : {}) }];
+        document.activeRunConfigurationId = 900;
+        return document;
+    };
+    const undamped = model(0);
+    const semiImplicit = model(0, { integration: 'semiImplicit' });
+    const rungeKutta = model(0, { method: 'rungeKutta4' });
+    const heavy = model(values.damping.heavy, { integration: 'semiImplicit' });
+    const adaptive = model(values.damping.heavy, { integration: 'semiImplicit', method: 'tsit5' });
+    const stiff = model(values.damping.heavy, { integration: 'semiImplicit', method: 'rodas4' });
+    const plotted = { plotsSeen: [values.node] };
+    assert.deepEqual(play(chooseMethod, start, [
+        { ui: { hasResult: true, runModel: start } },
+        { ui: { hasResult: true, runModel: start, ...plotted } },
+        { ui: { runModel: start, ...plotted } },
+        { document: undamped, ui: { runModel: start, ...plotted } },
+        { document: semiImplicit, ui: { runModel: start, ...plotted } },
+        { document: semiImplicit, ui: { hasResult: true, runModel: undamped, ...plotted } },
+        { document: semiImplicit, ui: { hasResult: true, runModel: semiImplicit, ...plotted } },
+        { document: semiImplicit, ui: { hasResult: true, runModel: semiImplicit, ...plotted, plotsSeenSinceRun: [values.node] } },
+        { document: semiImplicit, ui: { runModel: semiImplicit, ...plotted } },
+        { document: heavy, ui: { runModel: semiImplicit, ...plotted } },
+        { document: heavy, ui: { hasResult: true, runModel: heavy, ...plotted } },
+        { document: adaptive, ui: { hasResult: true, runModel: adaptive, ...plotted } },
+        { document: adaptive, ui: { hasResult: true, runModel: adaptive, ...plotted, executionSummarySeenSinceRun: true } },
+        { document: stiff, ui: { runModel: adaptive, ...plotted } },
+        { document: stiff, ui: { hasResult: true, runModel: stiff, ...plotted } },
+        { document: stiff, ui: { hasResult: true, runModel: stiff, ...plotted, executionSummarySeenSinceRun: true } }
+    ]), ['plotEuler', 'closeResults', 'removeDamping', 'keepEnergy', 'runSteady', 'runSteady', 'plotSteady', 'backToEditing', 'heavyDamper', 'runAdaptive', 'runAdaptive', 'adaptiveSummary', 'useStiff', 'runStiff', 'stiffSummary', 'finish'],
+    'A run from before the fix does not count as the steady run, nor a run with the heavy damper under Euler as Adaptive\'s.');
+    // Runge–Kutta 4 for the run keeps the energy as semi-implicit Euler for the mass does.
+    const keepEnergy = chooseMethod.steps.find((step) => step.id === 'keepEnergy');
+    assert.equal(keepEnergy.done({ document: rungeKutta, start, ui: ui() }), true);
+    assert.equal(keepEnergy.done({ document: undamped, start, ui: ui() }), false);
+    // The later steps keep the earlier ones done: the heavy damper's results on screen undo neither closing the results nor the steady run.
+    const stiffSummaryIndex = chooseMethod.steps.findIndex((step) => step.id === 'stiffSummary');
+    assert.equal(brokenStep({ document: stiff, start, ui: ui({ hasResult: true, runModel: stiff, ...plotted }) }, stiffSummaryIndex, chooseMethod.steps), null);
+    // Putting the damping back as shipped undoes taking it away.
+    assert.equal(chooseMethod.steps[brokenStep({ document: model(values.damping.from, { method: 'rodas4' }), start, ui: ui({ runModel: stiff, ...plotted }) }, stiffSummaryIndex, chooseMethod.steps)].id, 'removeDamping');
+    // In the Run dialog the ring is on Method until it says Adaptive, then on Start.
+    const runAdaptive = chooseMethod.steps.find((step) => step.id === 'runAdaptive');
+    assert.equal(runAdaptive.target({ runDialogOpen: false }), '#runButton');
+    assert.equal(runAdaptive.target({ runDialogOpen: true, runDialog: { method: 'nodeByNode' } }), '#runMethod');
+    assert.equal(runAdaptive.target({ runDialogOpen: true, runDialog: { method: values.adaptive } }), '#startRun');
+    assert.equal(runAdaptive.method, values.adaptive, 'Its skip chooses Adaptive in the dialog.');
 });
 
 test('only the closing card of the first-model tour is a bonus step; the others\' closing cards are not numbered', () => {

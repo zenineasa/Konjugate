@@ -1272,6 +1272,8 @@ window.__debugProject = {
 window.__debugResults = {
     jobId: () => activeEngineJobId,
     completedTo: () => (activeResult?.lifecycle === 'completed' ? Number(activeResult.availableResultTime) : null),
+    // How the open run was integrated (its method, steps and rejections) and the codes of its stability findings.
+    summary: () => (activeResult ? structuredClone({ integration: activeResult.integration ?? null, findings: (activeResult.stabilityFindings ?? []).map((finding) => finding.code) }) : null),
     partsOf: (name) => relationshipPartSeries(activeResult, serializeProjectDocument().edges.find((edge) => edge.name === name)?.id, () => ({})).map(({ partIndex }) => partIndex)
 };
 
@@ -7444,7 +7446,8 @@ async function useStiffMethod() {
 }
 
 // An undamped oscillation that Explicit Euler grows is fixed by semi-implicit Euler for its node (docs/proposals/integrators.md,
-// decision 1): the warning, and the finding a run raises for it, offer that as one click beside them, undone as one step.
+// decision 1): the warning, and the finding a run raises for it, offer that as one click beside them, undone as one step, and
+// Runge–Kutta 4 for the whole run as the other (both findings are raised only under Euler, node by node).
 function withSemiImplicitAction(item, nodeId) {
     if (nodeId === null || !nodeObjects.has(nodeId)) return item;
     const row = document.createElement('div');
@@ -7452,10 +7455,30 @@ function withSemiImplicitAction(item, nodeId) {
     const action = document.createElement('button');
     action.type = 'button';
     action.className = 'issueAction';
+    action.dataset.action = 'useSemiImplicit';
     labelSemiImplicitAction(action);
     action.addEventListener('click', () => useSemiImplicit(nodeId));
-    row.append(item, action);
+    const rungeKutta = document.createElement('button');
+    rungeKutta.type = 'button';
+    rungeKutta.className = 'issueAction';
+    rungeKutta.dataset.action = 'useRungeKutta4';
+    rungeKutta.textContent = t('run.useRungeKutta4.button');
+    rungeKutta.title = t('run.methods.rungeKutta4.description');
+    rungeKutta.addEventListener('click', () => useRungeKutta4Method());
+    row.append(item, action, rungeKutta);
     return row;
+}
+
+// "Use Runge–Kutta 4", beside an undamped oscillation's finding (docs/proposals/integrators.md, decision 1): one click sets the active run
+// configuration's method to Runge–Kutta 4 at one step a global step, as one undoable step, closing a shown result first as "Use Stiff" does.
+async function useRungeKutta4Method() {
+    if (activeResult) await discardResultPlayback();
+    const before = structuredClone(activeRunConfiguration());
+    const after = withIntegrationMethod(before, 'rungeKutta4', 1, toleranceOf(before));
+    if (JSON.stringify(before) === JSON.stringify(after)) return;
+    applyRunConfiguration(after);
+    recordHistory({ undo: () => applyRunConfiguration(before), redo: () => applyRunConfiguration(after) });
+    $('#statusText').textContent = t('run.useRungeKutta4.done');
 }
 
 // A ring's warning offers to cut it with a Previous step (docs/proposals/updateTiming.md, change 3): the action lists the ring's
@@ -19709,6 +19732,8 @@ let tutorialEnteredSubsystem = false;
 // The values a tutorial's checks have read from a live run, by run and state (a live run keeps only its latest sample).
 const tutorialSeriesSeen = new Map();
 let tutorialExecutionSummaryShown = false;
+// The runs whose execution summary has been on screen while a tutorial ran, by job.
+const tutorialExecutionSummaryJobs = new Set();
 // The view while a tutorial ran: whether the camera has been locked to 2D, and the node labels' detail it started with.
 let tutorialLockedTo2D = false;
 let tutorialNodeLabelDetail = null;
@@ -19920,6 +19945,8 @@ async function runTutorialModel(step) {
     if (activeResult) await closeResultPlayback({ confirm: false });
     await waitUntil(() => currentValidation.valid && !$('#runButton').disabled, 15000);
     fillRunDialog(step.runSeconds);
+    // A step that asks for a method (the methods tutorial's Adaptive) chooses it, as the person would, in the dialog's Method.
+    if (step.method && $('#runMethod').value !== step.method) setField('#runMethod', step.method, 'change');
     $('#startRun').click();
     // The step is done when the run is: the card waits with it (its buttons off), rather than moving on to a step about results.
     await waitUntil(() => simulationRunning, 5000);
@@ -19972,7 +19999,7 @@ const tour = createTour({
                 // Whether a relationship's card has shown a tab (its Details, say) while the tutorial ran, by the relationship's name: kept.
                 edgeTabSeen: (relationship, tab) => tutorialEdgeTabsSeen.has(`${relationship}\u0000${tab}`),
                 runDialogOpen: $('#runLaunchDialog').open,
-                runDialog: { online: $('#runOnlineMode').checked, pacing: $('#runPacingMode').value, targetTime: $('#runTargetTime').value },
+                runDialog: { online: $('#runOnlineMode').checked, pacing: $('#runPacingMode').value, targetTime: $('#runTargetTime').value, method: $('#runMethod').value },
                 closeResultsDialogOpen: $('#closeResultsDialog').open,
                 // The close button of an editor open at the side, which can cover the end of the timeline.
                 openEditorClose: document.querySelector('.contextCard.editorCard:not(.hidden) > header [data-close-card]'),
@@ -20138,6 +20165,12 @@ const tour = createTour({
                     if (!$('#executionSummaryCard').classList.contains('hidden')) tutorialExecutionSummaryShown = true;
                     return tutorialExecutionSummaryShown;
                 })(),
+                // Whether the execution summary has been on screen with the latest run's result (a step after a second run asks).
+                executionSummarySeenSinceRun: (() => {
+                    if (activeResult && !simulationRunning && !$('#executionSummaryCard').classList.contains('hidden')) tutorialExecutionSummaryJobs.add(activeEngineJobId);
+                    return Boolean(tutorialRunModel?.finished) && tutorialExecutionSummaryJobs.has(tutorialRunModel.jobId);
+                })(),
+                stabilityFindingsOpen: !$('#stabilityFindingsCard').classList.contains('hidden'),
                 subsystemLabelOf: (name) => [...document.querySelectorAll('.subsystemLabel')].find((label) => label.querySelector('strong')?.textContent === name) ?? null,
                 // The Open button on a subsystem box's label, which steps inside it (a click on the box only selects it).
                 subsystemOpenOf: (name) => [...document.querySelectorAll('.subsystemLabel')].find((label) => label.querySelector('strong')?.textContent === name)?.querySelector('.subsystemOpen') ?? null,
@@ -20238,6 +20271,24 @@ const tour = createTour({
         },
         openValidationList: async () => {
             if ($('#validationPanel').hidden) $('#validationSummary').click();
+        },
+        // An undamped oscillation's warning followed by its "Use semi-implicit", from the check's list (the methods tutorial).
+        useSemiImplicit: async (step) => {
+            const action = () => document.querySelector('#validationIssues [data-action="useSemiImplicit"]');
+            await waitUntil(() => Boolean(action()), 10000);
+            if ($('#validationPanel').hidden) $('#validationSummary').click();
+            action()?.click();
+            const node = model.nodes.find((candidate) => !candidate.deleted && candidate.title === step.node);
+            await waitUntil(() => nodeObjects.get(node?.id)?.userData.definition.integration === 'semiImplicit', 5000);
+        },
+        // "Use Stiff" beside Adaptive's stiffness finding (or the check's): from the Stability list when a result has it.
+        useStiff: async () => {
+            const offered = () => document.querySelector('#stabilityFindingsList .useStiffMethod') ?? document.querySelector('#validationIssues .useStiffMethod');
+            await waitUntil(() => Boolean(offered()), 10000);
+            if (document.querySelector('#stabilityFindingsList .useStiffMethod') && $('#stabilityFindingsCard').classList.contains('hidden')) $('#stabilitySummaryButton').click();
+            if (offered()) offered().click();
+            else await useStiffMethod();
+            await waitUntil(() => dialogMethodOf(methodOf(activeRunConfiguration())) === stiffIntegrationMethod, 5000);
         },
         followStabilityWarning: async (step) => {
             await waitUntil(() => (currentValidation.issues ?? []).some((issue) => issue.code === step.warning), 10000);
@@ -21185,6 +21236,7 @@ async function startTutorial(id, { resumeAt = null } = {}) {
     tutorialEnteredSubsystem = false;
     tutorialSeriesSeen.clear();
     tutorialExecutionSummaryShown = false;
+    tutorialExecutionSummaryJobs.clear();
     tutorialLockedTo2D = false;
     tutorialWaveformRuns.clear();
     tutorialChangesShown = false;

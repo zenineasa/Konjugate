@@ -183,6 +183,8 @@
     "run.stoppedPartial": "Simulazione arrestata · risultati parziali conservati",
     "run.threadPool": "Pool di thread",
     "run.untilTooSoon": "La fine della simulazione deve essere almeno un passo temporale globale ({step}) dopo {start}: {earliest} o dopo.",
+    "run.useRungeKutta4.button": "Usa Runge–Kutta 4",
+    "run.useRungeKutta4.done": "Il modello viene ora eseguito con Runge–Kutta 4 (impostazioni di simulazione).",
     "run.useStiff.button": "Usa Stiff",
     "run.useStiff.done": "Il modello viene ora eseguito con Stiff (impostazioni di simulazione).",
     "run.watchForNumericalInstability": "Controllare l’instabilità numerica durante l’esecuzione di questa simulazione.",

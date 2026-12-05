@@ -106,6 +106,22 @@ void monitorDoesNotReflagAnOngoingGrowthEpisodeEveryStep() {
         std::to_string(growthFindingCount) + ").");
 }
 
+// Under a whole-model method the re-check applies only to the nodes stepped on their own (none here): the growth is still reported,
+// but no Explicit Euler verdict is given for a node Runge–Kutta 4, Adaptive or Stiff steps.
+void monitorRechecksOnlyTheNodesSteppedOnTheirOwn() {
+    const auto plan = konjugate::compileExecutionPlan(decayProject(21, 1));
+    konjugate::DuringRunStabilityMonitor monitor(plan, {1}, 0.1, 4, std::unordered_set<konjugate::EntityId>{});
+    const auto findings = driveSteps(plan, monitor, 0.1, 20);
+    require(std::any_of(findings.begin(), findings.end(), [](const auto& finding) { return finding.code == "duringRunGrowthTrend"; }),
+        "Tier 1 should still flag the growing trajectory of a node the whole-model method steps.");
+    require(std::none_of(findings.begin(), findings.end(), [](const auto& finding) { return finding.code == "duringRunPotentiallyUnstable"; }),
+        "Tier 2 should not judge a node by its own integration when a whole-model method steps it.");
+    konjugate::DuringRunStabilityMonitor stepped(plan, {1}, 0.1, 4, std::unordered_set<konjugate::EntityId>{1});
+    const auto steppedFindings = driveSteps(plan, stepped, 0.1, 20);
+    require(std::any_of(steppedFindings.begin(), steppedFindings.end(), [](const auto& finding) { return finding.code == "duringRunPotentiallyUnstable"; }),
+        "Tier 2 should still re-check a node stepped on its own.");
+}
+
 }
 
 int main() {
@@ -114,6 +130,7 @@ int main() {
         monitorFlagsAGenuinelyUnstableMonitoredNode();
         monitorStaysSilentForAStableMonitoredNode();
         monitorDoesNotReflagAnOngoingGrowthEpisodeEveryStep();
+        monitorRechecksOnlyTheNodesSteppedOnTheirOwn();
     } catch (const std::exception& error) {
         std::fprintf(stderr, "duringRunStabilityMonitorTests failed: %s\n", error.what());
         return 1;

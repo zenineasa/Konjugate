@@ -15641,6 +15641,101 @@ class Heater(Node):
         await waitFor(window, `!window.__debugTour.active()`, 'Finishing did not end the tutorial.');
     });
 
+    await run('the methods tutorial meets each method where its sign shows: Euler fine, energy kept by Runge–Kutta 4, Adaptive slowed by stiffness, Stiff', async () => {
+        const { press, waitForStep, clickLabel, clean, readAndGoOn } = tutorialHelpers();
+        await clean();
+        assert.equal(await evaluate(window, `window.__debugTour.startTutorial('chooseMethod')`), true);
+        await waitForStep('welcome');
+        await press('.tourFloating .tourPrimary');
+        // Euler, node by node, by hand: Run, 20 s, Start.
+        await waitForStep('runEuler');
+        await waitFor(window, `!document.querySelector('#runButton').disabled`, 'Run was not ready.', 15000);
+        await press('#runButton');
+        await waitFor(window, `document.querySelector('#runLaunchDialog').open`, 'The Run dialog did not open.');
+        assert.equal(await evaluate(window, `document.querySelector('#runMethod').value`), 'nodeByNode', 'The example runs with Euler, node by node.');
+        await evaluate(window, `(() => { const input = document.querySelector('#runTargetTime'); input.value = '20'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+        await press('#startRun');
+        await waitForStep('plotEuler', 60000);
+        await waitFor(window, `!window.__debugTour.blockers().simulationRunning`, 'The Euler run did not end.', 60000);
+        await clickLabel('Suspended mass');
+        await readAndGoOn('plotEuler');
+        await waitForStep('closeResults');
+        await press('.tourFloating .tourSkipStep');
+        await waitForStep('removeDamping', 30000);
+        await press('.tourFloating .tourSkipStep');
+        // The check finds the undamped swing and offers both fixes beside it; Runge–Kutta 4 is taken, by hand.
+        await waitForStep('keepEnergy', 15000);
+        await settle(window, 'validation');
+        const undamped = `document.querySelector('#validationIssues .validationIssue[data-code="numericsUndampedOscillation"]')`;
+        await waitFor(window, `Boolean(${undamped})`, 'The check did not warn about the undamped swing.', 15000);
+        assert.equal(await evaluate(window, `${undamped}.closest('.issueWithAction').querySelectorAll(':scope > .issueAction').length`), 2, 'Semi-implicit Euler and Runge–Kutta 4 are both offered.');
+        assert.equal(await evaluate(window, `${undamped}.closest('.issueWithAction').querySelector('[data-action="useRungeKutta4"]').textContent`), tr('run.useRungeKutta4.button'));
+        await press('#validationSummary');
+        await waitFor(window, `!document.querySelector('#validationPanel').hidden`, 'The check\'s list did not open.');
+        await evaluate(window, `document.querySelector('#validationIssues [data-action="useRungeKutta4"]').click()`);
+        await waitForStep('runSteady', 15000);
+        const configuration = await evaluate(window, `(() => { const document_ = window.__debugProject.serialize(); return document_.runConfigurations.find((entry) => entry.id === document_.activeRunConfigurationId); })()`);
+        assert.equal(configuration.method, 'rungeKutta4', 'The run now uses Runge–Kutta 4.');
+        assert.equal(await evaluate(window, `document.querySelector('#statusText').textContent`), tr('run.useRungeKutta4.done'));
+        await settle(window, 'validation');
+        assert.equal(await evaluate(window, `Boolean(${undamped})`), false, 'The warning is gone under Runge–Kutta 4.');
+        await press('.tourFloating .tourSkipStep');
+        await waitForStep('plotSteady', 60000);
+        await waitFor(window, `!window.__debugTour.blockers().simulationRunning`, 'The steady run did not end.', 60000);
+        {
+            const summary = await evaluate(window, `window.__debugResults.summary()`);
+            assert.equal(summary.integration?.method, 'rungeKutta4');
+            assert.equal(summary.findings.includes('duringRunUndampedOscillation'), false, 'Runge–Kutta 4 is not judged by Explicit Euler during the run.');
+            const swing = await evaluate(window, `(() => { const samples = window.__debugSteering.result().samples.filter((sample) => sample.time > 16.8); return Math.max(...samples.map((sample) => Math.abs(sample.states.find((entry) => entry.stateId === 2).value))); })()`);
+            assert.ok(Math.abs(swing - 0.1) < 0.001, `The swing keeps its 0.1 m to the end: ${swing}.`);
+        }
+        // The mass's card was closed with the results before: one click opens it, and its plot of this run.
+        await clickLabel('Suspended mass');
+        await readAndGoOn('plotSteady');
+        await waitForStep('backToEditing');
+        await press('.tourFloating .tourSkipStep');
+        await waitForStep('heavyDamper', 30000);
+        await press('.tourFloating .tourSkipStep');
+        // Adaptive chosen in the Run dialog, by hand: the ring moves from Method to Start.
+        await waitForStep('runAdaptive', 15000);
+        await waitFor(window, `!document.querySelector('#runButton').disabled`, 'Run was not ready.', 15000);
+        await press('#runButton');
+        await waitFor(window, `document.querySelector('#runLaunchDialog').open`, 'The Run dialog did not open.');
+        await evaluate(window, `(() => { const select = document.querySelector('#runMethod'); select.value = 'dormandPrince54'; select.dispatchEvent(new Event('change', { bubbles: true })); const input = document.querySelector('#runTargetTime'); input.value = '20'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+        await press('#startRun');
+        await waitForStep('adaptiveSummary', 120000);
+        await waitFor(window, `!window.__debugTour.blockers().simulationRunning`, 'The Adaptive run did not end.', 120000);
+        {
+            const { integration, findings } = await evaluate(window, `window.__debugResults.summary()`);
+            assert.equal(integration.method, 'tsit5', 'Adaptive ran with its default solver.');
+            assert.ok(integration.steps > 11000 && integration.steps < 13000, `Adaptive took about 12,000 steps, as the card says: ${integration.steps}.`);
+            assert.ok(integration.rejectedSteps > 1500 && integration.rejectedSteps < 2500, `Adaptive rejected about 2,000, as the card says: ${integration.rejectedSteps}.`);
+            assert.ok(findings.includes('adaptiveStepsLimitedByStiffness'), 'Adaptive\'s stiffness test fired.');
+        }
+        await press('#executionSummaryButton');
+        await readAndGoOn('adaptiveSummary');
+        // "Use Stiff" from the Stability list, by hand.
+        await waitForStep('useStiff');
+        await press('#stabilitySummaryButton');
+        await waitFor(window, `Boolean(document.querySelector('#stabilityFindingsList .useStiffMethod'))`, 'Stability did not offer Use Stiff.');
+        await evaluate(window, `document.querySelector('#stabilityFindingsList .useStiffMethod').click()`);
+        await waitForStep('runStiff', 15000);
+        await press('.tourFloating .tourSkipStep');
+        await waitForStep('stiffSummary', 120000);
+        await waitFor(window, `!window.__debugTour.blockers().simulationRunning`, 'The Stiff run did not end.', 120000);
+        {
+            const { integration } = await evaluate(window, `window.__debugResults.summary()`);
+            assert.equal(integration.method, 'rodas4', 'Use Stiff chose Rosenbrock.');
+            assert.ok(integration.steps >= 2000 && integration.steps < 2200, `Stiff took about 2,000 steps, one each global step: ${integration.steps}.`);
+            assert.ok(integration.rejectedSteps <= 5, `Stiff rejected almost none: ${integration.rejectedSteps}.`);
+        }
+        if (await evaluate(window, `document.querySelector('#executionSummaryCard').classList.contains('hidden')`)) await press('#executionSummaryButton');
+        await readAndGoOn('stiffSummary');
+        await waitForStep('finish');
+        await press('.tourFloating .tourPrimary');
+        await waitFor(window, `!window.__debugTour.active()`, 'Finishing did not end the tutorial.');
+    });
+
     await run('the components tutorial builds a motor and its load from library parts and relationships, and runs it', async () => {
         const { press, waitForStep, clickLabel, clean, readAndGoOn } = tutorialHelpers();
         await clean();
@@ -16244,7 +16339,7 @@ class Heater(Node):
         };
         // KONJUGATE_INTERACTION_TUTORIALS=refitTwin,liveTwin skips through only those, to check one tutorial without the rest.
         const onlyTutorials = process.env.KONJUGATE_INTERACTION_TUTORIALS?.split(',').map((entry) => entry.trim()).filter(Boolean) ?? null;
-        for (const id of ['firstModel', 'buildFromComponents', 'organiseModel', 'reuseComponent', 'equationsThatDoMore', ...(driver.capabilities.multiWindow ? ['programRelationship'] : []), ...(driver.capabilities.aiAssistant ? ['askAssistant'] : []), 'parametersAndRuns', 'layoutModel', 'fixInstability', 'calibrateTank', 'optimiseObjective', 'tuneController', ...(driver.capabilities.multiWindow ? ['steerByHand', 'driveWithJoysticks'] : []), ...(driver.capabilities.forks ? ['scheduleChanges'] : []), ...(driver.capabilities.forks ? ['whatIfBranches'] : []), 'discoverEquations', 'replayLog', ...(driver.capabilities.multiWindow ? ['keepAndShare', 'exportModel'] : []), ...(driver.capabilities.fmuExport ? ['fmuRoundTrip', 'controllerFromAnotherTool'] : []), ...(driver.capabilities.multiWindow ? ['extendKonjugate', 'liveTwin', 'matchSignals', 'refitTwin'] : [])].filter((entry) => !onlyTutorials || onlyTutorials.includes(entry))) {
+        for (const id of ['firstModel', 'buildFromComponents', 'organiseModel', 'reuseComponent', 'equationsThatDoMore', ...(driver.capabilities.multiWindow ? ['programRelationship'] : []), ...(driver.capabilities.aiAssistant ? ['askAssistant'] : []), 'parametersAndRuns', 'layoutModel', 'fixInstability', 'chooseMethod', 'calibrateTank', 'optimiseObjective', 'tuneController', ...(driver.capabilities.multiWindow ? ['steerByHand', 'driveWithJoysticks'] : []), ...(driver.capabilities.forks ? ['scheduleChanges'] : []), ...(driver.capabilities.forks ? ['whatIfBranches'] : []), 'discoverEquations', 'replayLog', ...(driver.capabilities.multiWindow ? ['keepAndShare', 'exportModel'] : []), ...(driver.capabilities.fmuExport ? ['fmuRoundTrip', 'controllerFromAnotherTool'] : []), ...(driver.capabilities.multiWindow ? ['extendKonjugate', 'liveTwin', 'matchSignals', 'refitTwin'] : [])].filter((entry) => !onlyTutorials || onlyTutorials.includes(entry))) {
             await clean();
             // The assistant's model is the person's to set up; here, the fake Ollama's, in use (as an earlier test may have left it).
             if (id === 'askAssistant') {
@@ -16319,6 +16414,10 @@ class Heater(Node):
             } else if (id === 'fixInstability') {
                 assert.equal(saved.nodes.find((node) => node.name === 'Suspended mass').numerics.substepsPerGlobalStep, 11);
                 assert.equal(await evaluate(window, `document.querySelector('#validationIssues').textContent.includes('unstable')`), false, 'The warning is gone.');
+            } else if (id === 'chooseMethod') {
+                // Skipping keeps the oscillation with semi-implicit Euler for the mass, and "Use Stiff" leaves the run on Rosenbrock.
+                assert.equal(saved.nodes.find((node) => node.name === 'Suspended mass').numerics.integration, 'semiImplicit');
+                assert.equal(saved.runConfigurations.find((entry) => entry.id === saved.activeRunConfigurationId).method, 'rodas4');
             } else if (id === 'optimiseObjective') {
                 // The search lands at its limit: held, or a whisker over it (the report says by how much).
                 assert.match(await evaluate(window, `document.querySelector('#parameterTuningComparisonStatus').textContent`), trPattern('tuning.limitOutcome.line', { number: 'only', bound: 'atMost', limit: '340 K', tolerance: '0.01', verdict: tr('tuning.limitOutcome.holds'), reached: ANY }, { within: true }), 'The skipped search was not reported against its limit.');

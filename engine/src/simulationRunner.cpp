@@ -1613,7 +1613,15 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
     if (const auto stabilityMonitoring = configuration.get_child_optional("stabilityMonitoring.nodeIds")) {
         for (const auto& entry : *stabilityMonitoring) stabilityMonitoredNodeIds.insert(entry.second.get_value<EntityId>());
     }
-    stabilityMonitor.emplace(executionPlan, stabilityMonitoredNodeIds, globalTimeStep);
+    // Under a whole-model method the Tier-2 re-check, which judges a node as its own Integration steps it, applies only to the nodes
+    // still stepped on their own: the rest are stepped by Runge–Kutta 4, Adaptive or Stiff, which an Explicit Euler verdict does not
+    // describe (it would call an oscillation Runge–Kutta 4 keeps bounded growing). Their growth trends (Tier 1) are still reported.
+    std::optional<std::unordered_set<EntityId>> rechecked;
+    if (integration.method != IntegrationMethod::nodeByNode) {
+        rechecked.emplace();
+        for (const auto index : wholeModel.steppedNodes) rechecked->insert(executionPlan.nodes[index].nodeId);
+    }
+    stabilityMonitor.emplace(executionPlan, stabilityMonitoredNodeIds, globalTimeStep, 4, std::move(rechecked));
     if (eventStream) {
         protocol::EngineEvent event;
         event.set_protocol_version(1);

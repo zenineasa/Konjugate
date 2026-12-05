@@ -25,8 +25,10 @@ const NodeExecutionPlan* findNode(const ExecutionPlan& plan, EntityId nodeId) {
 }
 
 DuringRunStabilityMonitor::DuringRunStabilityMonitor(
-    const ExecutionPlan& plan, std::unordered_set<EntityId> monitoredNodeIds, double globalTimeStep, std::size_t tier2PerStepBudget)
-    : plan_(plan), monitoredNodeIds_(std::move(monitoredNodeIds)), globalTimeStep_(globalTimeStep), tier2PerStepBudget_(tier2PerStepBudget) {}
+    const ExecutionPlan& plan, std::unordered_set<EntityId> monitoredNodeIds, double globalTimeStep, std::size_t tier2PerStepBudget,
+    std::optional<std::unordered_set<EntityId>> rechecked)
+    : plan_(plan), monitoredNodeIds_(std::move(monitoredNodeIds)), globalTimeStep_(globalTimeStep), tier2PerStepBudget_(tier2PerStepBudget),
+      rechecked_(std::move(rechecked)) {}
 
 std::vector<DuringRunStabilityFinding> DuringRunStabilityMonitor::observeGlobalStep(
     const StateValues& synchronizedStates, double globalTime) {
@@ -67,7 +69,8 @@ std::vector<DuringRunStabilityFinding> DuringRunStabilityMonitor::observeGlobalS
             }
         }
 
-        if (crossedThisStep && std::find(pendingTier2Queue_.begin(), pendingTier2Queue_.end(), nodeId) == pendingTier2Queue_.end()) {
+        if (crossedThisStep && (!rechecked_ || rechecked_->contains(nodeId))
+            && std::find(pendingTier2Queue_.begin(), pendingTier2Queue_.end(), nodeId) == pendingTier2Queue_.end()) {
             pendingTier2Queue_.push_back(nodeId);
         }
     }

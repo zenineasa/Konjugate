@@ -23,6 +23,7 @@
         { "id": "papers/lorenz96Ring", "domains": ["climate"], "topics": ["papers", "digitalTwin", "driveItLive"] },
         { "id": "papers/braessPowerGrid", "domains": ["electrical"], "topics": ["papers", "driveItLive"] },
         { "id": "papers/quarterCarCoSimulation", "domains": ["mechanical"], "topics": ["papers", "driveItLive"] },
-        { "id": "papers/spikingNeuronGallery", "domains": ["electrical"], "topics": ["papers", "driveItLive"] }
+        { "id": "papers/spikingNeuronGallery", "domains": ["electrical"], "topics": ["papers", "driveItLive"] },
+        { "id": "papers/simplestWalker", "domains": ["mechanical", "robotics"], "topics": ["papers", "driveItLive"] }
     ]
 }

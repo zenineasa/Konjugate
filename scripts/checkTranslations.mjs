@@ -25,6 +25,10 @@
 // <code>.drafted.json holds the MD5 of the English each message was drafted from (scripts/translateLocale.mjs apply), so a
 // draft from an English since changed is found to translate again.
 //
+// The README's translations (readme/, scripts/readmeTranslations.mjs) are reported too: for each language, the sections whose
+// English has changed since they were translated, and whether the tour GIF's captions have; a README version not as its sources
+// make it is an error here (tests/readmeTranslations.test.mjs fails on it in npm test).
+//
 // node scripts/checkTranslations.mjs                 the report, and errors if any
 // node scripts/checkTranslations.mjs --sign-off de   record every German message as reviewed against today's English
 
@@ -324,6 +328,15 @@ export function reportTable(report) {
     return lines.join('\n');
 }
 
+// The README's translations, a row per language: the sections behind the English (scripts/readmeTranslations.mjs).
+export function readmeTable({ sections, translations }) {
+    const lines = ['| README | Sections | Behind the English | Tour captions |', '| --- | ---: | --- | --- |'];
+    for (const translation of translations) {
+        lines.push(`| ${translation.code} | ${sections.length} | ${translation.behind.length ? translation.behind.join(', ') : 'none'} | ${translation.tourBehind ? 'behind' : 'current'} |`);
+    }
+    return lines.join('\n');
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     const signOffAt = process.argv.indexOf('--sign-off');
     if (signOffAt >= 0) {
@@ -336,6 +349,10 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     }
     const { errors, report } = await checkTranslations();
     console.log(reportTable(report));
+    const { checkReadmes } = await import('./readmeTranslations.mjs');
+    const readmes = await checkReadmes();
+    errors.push(...readmes.problems);
+    console.log(`\n${readmeTable(readmes.state)}`);
     for (const row of report) {
         for (const [what, keys] of [['stale', row.stale], ['missing', row.missing]]) {
             if (keys.length && process.argv.includes('--keys')) console.log(`\n${row.code} ${what}:\n  ${keys.join('\n  ')}`);

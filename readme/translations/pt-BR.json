@@ -1,0 +1,79 @@
+{
+    "behind": "Esta tradução pode estar desatualizada em relação à [versão em inglês](ReadMe.md).",
+    "tour": {
+        "graph": {
+            "caption": "O grafo é o modelo",
+            "note": "Quatro pontos de virada climáticos, e como cada um empurra os outros"
+        },
+        "equation": {
+            "caption": "Cada relação é uma equação legível",
+            "note": "Escrita e exibida em LaTeX"
+        },
+        "result": {
+            "caption": "Reconstrua resultados publicados",
+            "note": "Wunderling et al. (2021): com 1,6 °C de aquecimento, a Groenlândia vira"
+        },
+        "live": {
+            "caption": "Altere enquanto roda",
+            "note": "Um setpoint movido à mão no meio da execução, e a junta acompanha"
+        },
+        "fork": {
+            "caption": "Ramifique uma execução e compare os ramos",
+            "note": "A mesma execução, com outro setpoint a partir de 15 s"
+        },
+        "fit": {
+            "caption": "Ajuste parâmetros a dados medidos",
+            "note": "As duas incógnitas de um tanque aquecido, a partir de oito horas de leituras"
+        },
+        "causal": {
+            "caption": "Deixe os dados proporem a estrutura",
+            "note": "Inferência causal num CSV, revisada antes de qualquer coisa ser adicionada"
+        },
+        "export": {
+            "caption": "Exporte C++, Python ou uma FMU",
+            "note": "Código independente, ou Co-Simulation FMI 2.0 e 3.0"
+        },
+        "checks": {
+            "caption": "Verificado, não só afirmado",
+            "note": "Cada número, gráfico e os dados brutos estão publicados",
+            "columns": [
+                [
+                    "584 / 584",
+                    "verificações de precisão passam,",
+                    "em cada versão"
+                ],
+                [
+                    "226",
+                    "delas contra referências",
+                    "publicadas por outros"
+                ],
+                [
+                    "SciPy · Julia",
+                    "comparados no tempo,",
+                    "com a mesma precisão"
+                ]
+            ]
+        },
+        "end": {
+            "caption": "",
+            "note": "",
+            "tagline": "Sistemas dinâmicos como grafos, num motor nativo em C++",
+            "platforms": "Livre e de código aberto · macOS, Windows, Linux e no seu navegador"
+        }
+    },
+    "drafted": {
+        "intro": "295b96ce2187c1a303b58b69b5b6ecc5",
+        "how-it-works": "1ed9e78e680d2080eeed6a7f35505ce2",
+        "accuracy-and-speed": "ae772fa529fc9e7a83956419da73e9a9",
+        "papers-rebuilt": "9fd06e32042880ad0dbeb12ee69770f8",
+        "why-not-a-script": "6193d249caa78eaf6ba87d503665698f",
+        "what-you-can-do-with-it": "728bb05850e3df8cf61857ce4b5c0806",
+        "get-konjugate": "71d6e1ccf9e5c70d224b8407ad7c21a4",
+        "build-on-konjugate": "aa2d6b268dfa1be0621f0a77c726e746",
+        "build-from-source": "1061d5352a50b7ee4e7582dcf37ef07c",
+        "citing-konjugate": "46fc713342ada0daab28d0f538c4ac5b",
+        "community-and-contributing": "4b5b4ed374e802bec831c8629cbb9b64",
+        "license": "709c935ce13c119776c933e068b2abb0",
+        "tour": "94afd29f34953453e9d98d2b1b6259e7"
+    }
+}

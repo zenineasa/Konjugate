@@ -6,11 +6,16 @@
 //
 //     npm run readme:tour                      every scene
 //     npm run readme:tour -- --compose-only    the footage already in out/readmeTour/frames, composed again
+//     npm run readme:tour -- --lang de         the German tour, konjugateTour.de.gif, for readme/ReadMe.de.md: the app in German,
+//                                              the captions from readme/translations/de.json (--lang de,fr for several, --lang all
+//                                              for every language the README is translated into; their footage is kept in
+//                                              out/readmeTour/<code>/frames)
 //
 // Re-run it when the interface changes enough that the GIF no longer matches the app. A scene whose controls have moved fails with
 // its step named; fix that step in record.mjs, and its crops in compose.mjs if the layout moved.
 
 import { spawn } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
 
 const step = (command, args, env = {}) => new Promise((resolveStep, rejectStep) => {
     const child = spawn(command, args, { stdio: 'inherit', env: { ...process.env, ...env } });
@@ -18,7 +23,18 @@ const step = (command, args, env = {}) => new Promise((resolveStep, rejectStep) 
 });
 
 const composeOnly = process.argv.includes('--compose-only');
-if (!composeOnly) {
-    await step(process.execPath, ['scripts/exploreApp.mjs', 'scripts/readmeTour/record.mjs', '--out', 'out/readmeTour/frames', '--minutes', '20']);
+const langIndex = process.argv.findIndex((argument) => argument === '--lang' || argument.startsWith('--lang='));
+const langArgument = langIndex < 0 ? 'en' : process.argv[langIndex].startsWith('--lang=') ? process.argv[langIndex].slice('--lang='.length) : process.argv[langIndex + 1];
+const { languages } = JSON.parse(await readFile('src/locales/languages.json', 'utf8'));
+const codes = langArgument === 'all' ? languages.map((language) => language.code).filter((code) => code !== 'en') : (langArgument ?? '').split(',').filter(Boolean);
+for (const code of codes) {
+    if (!languages.some((language) => language.code === code)) throw new Error(`--lang ${code}: Konjugate has no such language (src/locales/languages.json).`);
 }
-await step(process.execPath, ['scripts/readmeTour/compose.mjs']);
+
+for (const code of codes) {
+    const frames = code === 'en' ? 'out/readmeTour/frames' : `out/readmeTour/${code}/frames`;
+    if (!composeOnly) {
+        await step(process.execPath, ['scripts/exploreApp.mjs', 'scripts/readmeTour/record.mjs', '--out', frames, '--minutes', '20', ...(code === 'en' ? [] : ['--lang', code])]);
+    }
+    await step(process.execPath, ['scripts/readmeTour/compose.mjs', '--frames', frames, ...(code === 'en' ? [] : ['--lang', code])]);
+}

@@ -1,5 +1,7 @@
 <!-- Copyright © 2026 Zenin Easa Panthakkalakath -->
 
+**English** · [Deutsch](readme/ReadMe.de.md) · [Español](readme/ReadMe.es.md) · [Français](readme/ReadMe.fr.md) · [Italiano](readme/ReadMe.it.md) · [日本語](readme/ReadMe.ja.md) · [한국어](readme/ReadMe.ko.md) · [Português (Brasil)](readme/ReadMe.pt-BR.md) · [简体中文](readme/ReadMe.zh-Hans.md)
+
 # Konjugate
 
 **Simulate dynamical systems as graphs: each relationship an equation you write in LaTeX, the whole system solved by a native C++ engine.**

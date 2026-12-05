@@ -4,13 +4,18 @@
 // slide, a caption above a window onto the real app, the window easing between the crops that matter, the scenes crossfading, a
 // progress bar along the bottom as a slide deck has. The frames are drawn on a canvas in Chromium (Playwright) and encoded by gifski.
 //
-//     node scripts/readmeTour/compose.mjs [--frames out/readmeTour/frames] [--out assets/ForReadme]
+//     node scripts/readmeTour/compose.mjs [--frames out/readmeTour/frames] [--out assets/ForReadme] [--lang <code>]
 //
-// Writes konjugateTour.gif, and konjugateTour.png, one frame of it for those who ask for reduced motion.
+// Writes konjugateTour.gif, and konjugateTour.png, one frame of it for those who ask for reduced motion. With --lang, the captions
+// are that language's, from readme/translations/<code>.json ("tour"; an English caption it lacks stays English), and the files are
+// konjugateTour.<code>.gif and .png, for readme/ReadMe.<code>.md; they are encoded smaller than the English (fewer frames a second,
+// a lower gifski quality), as a translated README is read by fewer. KONJUGATE_TOUR_QUALITY, KONJUGATE_TOUR_FPS and
+// KONJUGATE_TOUR_WIDTH override either.
 
 import { execFile } from 'node:child_process';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
@@ -18,12 +23,16 @@ const argument = (name, fallback) => {
     const index = process.argv.indexOf(name);
     return index > 0 ? process.argv[index + 1] : fallback;
 };
-const framesFolder = resolve(argument('--frames', 'out/readmeTour/frames'));
+const lang = argument('--lang', 'en');
+const framesFolder = resolve(argument('--frames', lang === 'en' ? 'out/readmeTour/frames' : `out/readmeTour/${lang}/frames`));
 const outputFolder = resolve(argument('--out', 'assets/ForReadme'));
-const workFolder = resolve('out/readmeTour/composed');
+const workFolder = resolve(lang === 'en' ? 'out/readmeTour/composed' : `out/readmeTour/${lang}/composed`);
+const outputName = lang === 'en' ? 'konjugateTour' : `konjugateTour.${lang}`;
 const gifski = process.env.GIFSKI ?? 'gifski';
+const translated = lang === 'en' ? {} : JSON.parse(await readFile(resolve('readme/translations', `${lang}.json`), 'utf8')).tour ?? {};
 
-const FPS = 12;
+const FPS = Number(process.env.KONJUGATE_TOUR_FPS ?? (lang === 'en' ? 12 : 10));
+const QUALITY = process.env.KONJUGATE_TOUR_QUALITY ?? (lang === 'en' ? '85' : '60');
 const FADE = 0.35;
 // The canvas is drawn at twice the GIF's size and scaled down by gifski, so text is smooth.
 const WIDTH = 960;
@@ -85,14 +94,29 @@ const scenes = [
     {
         card: 'checks', duration: 2600,
         caption: 'Checked, not just claimed',
-        note: 'Every number, plot and the raw data are published'
+        note: 'Every number, plot and the raw data are published',
+        columns: [
+            ['584 / 584', 'accuracy checks pass,', 'on every release'],
+            ['226', 'of them against references', 'published by others'],
+            ['SciPy · Julia', 'timed against, at', 'matched accuracy']
+        ]
     },
     {
         card: 'end', duration: 3200,
         caption: '',
-        note: ''
+        note: '',
+        tagline: 'Dynamical systems as graphs, on a native C++ engine',
+        platforms: 'Free and open source · macOS, Windows, Linux and in your browser'
     }
 ];
+
+// The words of each scene a translation gives, by the scene's footage or card: { caption, note } and, for the cards, columns
+// (each [figure, line, line]), tagline and platforms.
+export const tourWords = (scene) => ({ caption: scene.caption, note: scene.note, ...(scene.columns ? { columns: scene.columns } : {}), ...(scene.tagline ? { tagline: scene.tagline, platforms: scene.platforms } : {}) });
+export const sceneName = (scene) => scene.footage ?? scene.card;
+const english = structuredClone(Object.fromEntries(scenes.map((scene) => [sceneName(scene), tourWords(scene)])));
+export const englishTour = () => english;
+for (const scene of scenes) Object.assign(scene, translated[sceneName(scene)] ?? {});
 
 async function loadFootage(scene) {
     const { frames } = JSON.parse(await readFile(join(framesFolder, scene.footage, 'frames.json'), 'utf8'));
@@ -168,16 +192,26 @@ function background(ctx) {
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, W, H);
 }
+// The largest font up to \`size\` at which every line fits in \`width\`: a caption longer in another language is set smaller, not cut.
+function fitFont(ctx, weight, size, lines, width) {
+    let px = size;
+    for (;;) {
+        ctx.font = weight + ' ' + px + 'px ' + FONT;
+        if (px <= size * 0.6 || lines.every((line) => ctx.measureText(line ?? '').width <= width)) return;
+        px -= 0.5;
+    }
+}
 function header(ctx, scene) {
     ctx.textBaseline = 'alphabetic';
+    // The caption's room: the box's width, less the logo and name at the top right.
     if (scene.caption) {
         ctx.fillStyle = '#f2f7f8';
-        ctx.font = '650 30px ' + FONT;
+        fitFont(ctx, 650, 30, [scene.caption], BOX.width - 130);
         ctx.fillText(scene.caption, BOX.x + 2, 56);
     }
     if (scene.note) {
         ctx.fillStyle = '#8ea3b0';
-        ctx.font = '400 16px ' + FONT;
+        fitFont(ctx, 400, 16, [scene.note], BOX.width - 4);
         ctx.fillText(scene.note, BOX.x + 2, 84);
     }
 }
@@ -203,11 +237,7 @@ async function card(ctx, scene) {
         frameBox(ctx, () => {
             ctx.fillStyle = '#0d1822';
             ctx.fillRect(BOX.x, BOX.y, BOX.width, BOX.height);
-            const columns = [
-                ['584 / 584', 'accuracy checks pass,', 'on every release'],
-                ['226', 'of them against references', 'published by others'],
-                ['SciPy · Julia', 'timed against, at', 'matched accuracy']
-            ];
+            const columns = scene.columns;
             columns.forEach(([big, line1, line2], index) => {
                 const centre = BOX.x + BOX.width * (index + 0.5) / 3;
                 ctx.textAlign = 'center';
@@ -215,7 +245,7 @@ async function card(ctx, scene) {
                 ctx.font = '700 ' + (big.length > 9 ? 34 : 44) + 'px ' + FONT;
                 ctx.fillText(big, centre, BOX.y + 200);
                 ctx.fillStyle = '#c9d6dc';
-                ctx.font = '400 17px ' + FONT;
+                fitFont(ctx, 400, 17, [line1, line2], BOX.width / 3 - 24);
                 ctx.fillText(line1, centre, BOX.y + 240);
                 ctx.fillText(line2, centre, BOX.y + 264);
                 if (index) {
@@ -234,11 +264,11 @@ async function card(ctx, scene) {
         ctx.font = '700 50px ' + FONT;
         ctx.fillText('Konjugate', W / 2, 300);
         ctx.fillStyle = '#c9d6dc';
-        ctx.font = '400 20px ' + FONT;
-        ctx.fillText('Dynamical systems as graphs, on a native C++ engine', W / 2, 340);
+        fitFont(ctx, 400, 20, [scene.tagline], W - 80);
+        ctx.fillText(scene.tagline, W / 2, 340);
         ctx.fillStyle = '#8ea3b0';
-        ctx.font = '400 17px ' + FONT;
-        ctx.fillText('Free and open source · macOS, Windows, Linux and in your browser', W / 2, 372);
+        fitFont(ctx, 400, 17, [scene.platforms], W - 80);
+        ctx.fillText(scene.platforms, W / 2, 372);
         ctx.fillStyle = TEAL;
         ctx.font = '600 24px ' + FONT;
         ctx.fillText('web.konjugate.com', W / 2, 440);
@@ -348,17 +378,17 @@ async function main() {
         const still = await tab.evaluate(([all, one]) => window.render(all, one), [plain, { a: { scene: stillScene, t: scenes[stillScene].duration / 1000 - 0.1 }, progress: { scene: stillScene, of: scenes.length } }]);
         await mkdir(outputFolder, { recursive: true });
         await writeFile(join(workFolder, 'still.png'), Buffer.from(still, 'base64'));
-        await run('ffmpeg', ['-loglevel', 'error', '-y', '-i', join(workFolder, 'still.png'), '-vf', `scale=${WIDTH}:-1:flags=lanczos`, join(outputFolder, 'konjugateTour.png')]);
+        await run('ffmpeg', ['-loglevel', 'error', '-y', '-i', join(workFolder, 'still.png'), '-vf', `scale=${WIDTH}:-1:flags=lanczos`, join(outputFolder, `${outputName}.png`)]);
     } finally {
         await browser.close();
     }
-    const gif = join(outputFolder, 'konjugateTour.gif');
+    const gif = join(outputFolder, `${outputName}.gif`);
     const pngs = frames.map((_, index) => join(workFolder, `${String(index).padStart(5, '0')}.png`));
-    await run(gifski, ['--fps', String(FPS), '--quality', process.env.KONJUGATE_TOUR_QUALITY ?? '85', '--width', String(WIDTH), '--output', gif, ...pngs], { maxBuffer: 64 * 1024 * 1024 });
-    console.log(`Wrote ${gif} and konjugateTour.png.`);
+    await run(gifski, ['--fps', String(FPS), '--quality', QUALITY, '--width', String(process.env.KONJUGATE_TOUR_WIDTH ?? WIDTH), '--output', gif, ...pngs], { maxBuffer: 64 * 1024 * 1024 });
+    console.log(`Wrote ${gif} and ${outputName}.png.`);
 }
 
-main().catch((error) => {
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch((error) => {
     console.error(error);
     process.exit(1);
 });

@@ -1,0 +1,79 @@
+{
+    "behind": "이 번역은 [영어 버전](ReadMe.md)보다 오래되었을 수 있습니다.",
+    "tour": {
+        "graph": {
+            "caption": "그래프가 곧 모델",
+            "note": "네 가지 기후 티핑 요소와, 각각이 서로를 어떻게 미는지"
+        },
+        "equation": {
+            "caption": "모든 관계는 읽을 수 있는 방정식",
+            "note": "LaTeX로 쓰고 LaTeX로 표시"
+        },
+        "result": {
+            "caption": "공개된 결과 재현하기",
+            "note": "Wunderling et al. (2021): 1.6 °C 온난화에서 그린란드가 무너짐"
+        },
+        "live": {
+            "caption": "실행 중에 바꾸기",
+            "note": "실행 중에 손으로 옮긴 설정값을 관절이 따라감"
+        },
+        "fork": {
+            "caption": "실행을 분기하고 비교하기",
+            "note": "같은 실행을, 15초부터 다른 설정값으로"
+        },
+        "fit": {
+            "caption": "측정 데이터에 파라미터 맞추기",
+            "note": "가열 탱크의 두 미지수를, 8시간의 측정값에서"
+        },
+        "causal": {
+            "caption": "데이터가 구조를 제안하게 하기",
+            "note": "CSV에 대한 인과 추론, 추가하기 전에 검토"
+        },
+        "export": {
+            "caption": "C++, Python, FMU로 내보내기",
+            "note": "독립 실행형 코드, 또는 FMI 2.0과 3.0 Co-Simulation"
+        },
+        "checks": {
+            "caption": "주장만이 아니라 검증까지",
+            "note": "모든 수치, 플롯, 원시 데이터를 공개",
+            "columns": [
+                [
+                    "584 / 584",
+                    "정확도 검사 통과,",
+                    "릴리스마다"
+                ],
+                [
+                    "226",
+                    "개는 다른 이들이 공개한",
+                    "참조와 대조"
+                ],
+                [
+                    "SciPy · Julia",
+                    "와 같은 정확도에서",
+                    "속도 비교"
+                ]
+            ]
+        },
+        "end": {
+            "caption": "",
+            "note": "",
+            "tagline": "동적 시스템을 그래프로, 네이티브 C++ 엔진 위에서",
+            "platforms": "무료 오픈 소스 · macOS, Windows, Linux, 브라우저"
+        }
+    },
+    "drafted": {
+        "intro": "295b96ce2187c1a303b58b69b5b6ecc5",
+        "how-it-works": "1ed9e78e680d2080eeed6a7f35505ce2",
+        "accuracy-and-speed": "ae772fa529fc9e7a83956419da73e9a9",
+        "papers-rebuilt": "9fd06e32042880ad0dbeb12ee69770f8",
+        "why-not-a-script": "6193d249caa78eaf6ba87d503665698f",
+        "what-you-can-do-with-it": "728bb05850e3df8cf61857ce4b5c0806",
+        "get-konjugate": "71d6e1ccf9e5c70d224b8407ad7c21a4",
+        "build-on-konjugate": "aa2d6b268dfa1be0621f0a77c726e746",
+        "build-from-source": "1061d5352a50b7ee4e7582dcf37ef07c",
+        "citing-konjugate": "46fc713342ada0daab28d0f538c4ac5b",
+        "community-and-contributing": "4b5b4ed374e802bec831c8629cbb9b64",
+        "license": "709c935ce13c119776c933e068b2abb0",
+        "tour": "94afd29f34953453e9d98d2b1b6259e7"
+    }
+}

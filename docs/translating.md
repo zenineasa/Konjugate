@@ -87,6 +87,25 @@ node scripts/checkTranslations.mjs --sign-off de
 
 records each German message as reviewed against today's English. Then set `"reviewed": true` for the language in `languages.json`; from that release the picker no longer marks it unreviewed. A message added or changed in English later shows in English until it is reviewed and signed off again; the table counts them, so nothing goes stale unseen.
 
+## The README
+
+The README is translated too: `ReadMe.md` at the root is the English, the one GitHub shows, and `readme/ReadMe.<code>.md` is each other language's, with a line of languages at the top of every version to move between them. Do not edit `readme/ReadMe.<code>.md`; `scripts/readmeTranslations.mjs` makes it from two files:
+
+| File | What it is |
+| --- | --- |
+| `readme/translations/<code>.md` | The translation, section by section. Each section opens with `<!-- section: <id> -->`, the id of the English section it translates: `intro` for everything above the first `## ` heading, else the heading in lower case with hyphens (`how-it-works`, `papers-rebuilt`). Write it as `ReadMe.md` is written, with links relative to the root; the script rewrites them for `readme/` and points the tour at the language's own GIF. |
+| `readme/translations/<code>.json` | `behind`, the one-line notice shown while the translation is behind the English, its link written as `ReadMe.md`; `tour`, the tour GIF's captions; `drafted`, the fingerprint of the English each section and the captions were translated from. |
+
+Translate the prose, the headings, the alt texts and the badge labels (a label is in the badge's address, percent-encoded). Keep as the English has them: code blocks, maths, link targets, product and document names, and numbers other than how decimals are written. A language not yet signed off is marked with the app's own word for unreviewed, read from its catalog.
+
+```sh
+node scripts/readmeTranslations.mjs                 # writes every readme/ReadMe.<code>.md and the root's line of languages
+node scripts/readmeTranslations.mjs --drafted fr    # records fr as translated from today's English (or name sections: --drafted fr intro tour)
+node scripts/readmeTranslations.mjs --check         # says what is out of date, writing nothing
+```
+
+When `ReadMe.md` changes, run the script: every translation whose section has changed shows the notice that it may be behind, linking to the English, and a section it lacks is shown in English, until it is translated again and recorded with `--drafted`. `npm test` fails while a README version is not as the script makes it, and `checkTranslations.mjs` lists, per language, the sections behind. The tour GIF is `assets/ForReadme/konjugateTour.<code>.gif`, recorded with the app in that language and the captions from `tour`: `npm run readme:tour -- --lang fr` (or `--lang all`), which drives the app off the screen.
+
 ## Keeping in step
 
 English changes with the app. Run the check before each release, review what it lists as stale or not yet reviewed, and sign off again. A language never shows a blank or a key: whatever it lacks is shown in English.

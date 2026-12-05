@@ -5,10 +5,13 @@
 //
 //     node scripts/exploreApp.mjs scripts/readmeTour/record.mjs --out out/readmeTour/frames --minutes 20
 //
-// The window is 1280 × 800 so the interface is large in each crop. Frames are whole windows; compose.mjs crops them.
+// The window is 1280 × 800 so the interface is large in each crop. Frames are whole windows; compose.mjs crops them. Run with
+// exploreApp.mjs's --lang, it records the app in that language: every wait below is on the app's own words in the language it
+// started in (t()), or on no words at all.
 
 import { readFile, mkdir, writeFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { t } from '../../src/i18n.mjs';
 
 const WIDTH = 1280;
 const HEIGHT = 800;
@@ -65,13 +68,18 @@ export async function explore(driver, { window, waitFor, sleep, log, outputDirec
     await window.resize(WIDTH, HEIGHT);
     await sleep(1500);
     // Every "Discard unsaved changes?" on the way is answered Discard changes.
-    driver.setDialogPolicy((dialog) => (dialog.buttons?.includes('Discard changes') ? { button: 'Discard changes' } : undefined));
+    const discard = t('dialog.discard.button');
+    driver.setDialogPolicy((dialog) => (dialog.buttons?.includes(discard) ? { button: discard } : undefined));
 
     const evaluate = (expression) => window.evaluate(expression);
     const click = (selector) => evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
     const waitForSelectorOpen = (selector, timeout) => waitFor(window, `document.querySelector(${JSON.stringify(selector)})?.open`, `${selector} did not open.`, timeout);
+    const complete = t('run.complete');
+    // A parameter's value field, whatever the parameter: its label in this language, split where the name goes.
+    const valueLabel = t('results.parameters.valueOf', { parameter: '\u0000' }).split('\u0000');
     const statusSays = (text) => `document.querySelector('#statusText')?.textContent.startsWith(${JSON.stringify(text)})`;
 
+    log(`language ${await evaluate('document.documentElement.lang')}: "${complete}"`);
     async function openExample(id) {
         await click('#exampleButton');
         await waitForSelectorOpen('#examplesExplorerDialog');
@@ -139,7 +147,7 @@ export async function explore(driver, { window, waitFor, sleep, log, outputDirec
             await waitFor(window, `!document.querySelector('#causalInferenceMappingSection').hidden`, 'The mapping did not show.', 10000);
             await sleep(1500);
             await click('#runCausalInference');
-            await waitFor(window, `document.querySelector('#causalInferenceStatus')?.textContent.startsWith('Found')`, 'Causal inference found nothing.', 60000);
+            await waitFor(window, `!document.querySelector('#commitCausalInference').hidden`, 'Causal inference found nothing.', 60000);
             record.mark('found');
             await sleep(2500);
             await click('#commitCausalInference');
@@ -170,7 +178,7 @@ export async function explore(driver, { window, waitFor, sleep, log, outputDirec
             await evaluate(`document.querySelector('#edgeEditor [data-close-card]')?.click()`);
             await sleep(400);
             await run({ targetTime: 150000 });
-            await waitFor(window, statusSays('Simulation complete'), 'The climate run did not finish.', 120000);
+            await waitFor(window, statusSays(complete), 'The climate run did not finish.', 120000);
             await sleep(600);
             await evaluate(`[...document.querySelectorAll('.node-label-container')].find((label) => label.innerText.startsWith('Greenland')).click()`);
             await sleep(600);
@@ -207,7 +215,7 @@ export async function explore(driver, { window, waitFor, sleep, log, outputDirec
             record.mark('end');
         }],
         ['fork', async (record) => {
-            await waitFor(window, statusSays('Simulation complete'), 'The live run did not finish.', 60000);
+            await waitFor(window, statusSays(complete), 'The live run did not finish.', 60000);
             await evaluate(`document.querySelector('#liveParameterButton[aria-expanded="true"]')?.click()`);
             await evaluate(`(() => { const timeline = document.querySelector('#resultTimeline'); timeline.value = String(Number(timeline.max) / 2); timeline.dispatchEvent(new Event('input', { bubbles: true })); })()`);
             await sleep(600);
@@ -217,14 +225,14 @@ export async function explore(driver, { window, waitFor, sleep, log, outputDirec
             await sleep(900);
             await click('#forkHereButton');
             await sleep(900);
-            await evaluate(`(() => { const input = document.querySelector('#forkParameterRows input[type=number][aria-label$="value"]'); input.value = '0.4'; input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+            await evaluate(`(() => { const input = [...document.querySelectorAll('#forkParameterRows input[type=number]')].find((candidate) => { const label = candidate.getAttribute('aria-label') ?? ''; return label.startsWith(${JSON.stringify(valueLabel[0])}) && label.endsWith(${JSON.stringify(valueLabel[1])}); }); input.value = '0.4'; input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
             await sleep(900);
             await click('#confirmForkParameters');
             await waitForSelectorOpen('#runLaunchDialog');
             await evaluate(`(() => { const online = document.querySelector('#runOnlineMode'); if (online.checked) online.click(); })()`);
             await sleep(400);
             await click('#startRun');
-            await waitFor(window, statusSays('Simulation complete'), 'The fork did not finish.', 60000);
+            await waitFor(window, statusSays(complete), 'The fork did not finish.', 60000);
             await sleep(600);
             await click('#branchesButton');
             await sleep(500);

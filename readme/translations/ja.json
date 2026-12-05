@@ -1,0 +1,79 @@
+{
+    "behind": "この翻訳は[英語版](ReadMe.md)より古くなっている可能性があります。",
+    "tour": {
+        "graph": {
+            "caption": "グラフがそのままモデル",
+            "note": "四つの気候ティッピング要素と、それぞれが互いをどう押すか"
+        },
+        "equation": {
+            "caption": "どの関係も読める方程式",
+            "note": "LaTeX で書き、LaTeX で表示"
+        },
+        "result": {
+            "caption": "公開された結果を再現する",
+            "note": "Wunderling et al. (2021)：1.6 °C の温暖化でグリーンランドが転換する"
+        },
+        "live": {
+            "caption": "実行中に変える",
+            "note": "実行中に手で動かした目標値に、関節が追従する"
+        },
+        "fork": {
+            "caption": "実行を分岐させ、ブランチを比べる",
+            "note": "同じ実行を、15 秒から別の目標値で"
+        },
+        "fit": {
+            "caption": "測定データにパラメーターを合わせる",
+            "note": "加熱タンクの二つの未知数を、8 時間分の測定値から"
+        },
+        "causal": {
+            "caption": "データに構造を提案させる",
+            "note": "CSV に対する因果推論。追加する前に確認できる"
+        },
+        "export": {
+            "caption": "C++、Python、FMU にエクスポート",
+            "note": "単体のコード、または FMI 2.0 と 3.0 の Co-Simulation"
+        },
+        "checks": {
+            "caption": "主張だけでなく、検証済み",
+            "note": "すべての数値、プロット、生データを公開",
+            "columns": [
+                [
+                    "584 / 584",
+                    "精度チェックに合格、",
+                    "リリースごとに"
+                ],
+                [
+                    "226",
+                    "件は他者が公開した",
+                    "参照と照合"
+                ],
+                [
+                    "SciPy · Julia",
+                    "と同じ精度で",
+                    "速度を比較"
+                ]
+            ]
+        },
+        "end": {
+            "caption": "",
+            "note": "",
+            "tagline": "動的システムをグラフで、ネイティブ C++ エンジンの上で",
+            "platforms": "無料のオープンソース · macOS、Windows、Linux、ブラウザー"
+        }
+    },
+    "drafted": {
+        "intro": "295b96ce2187c1a303b58b69b5b6ecc5",
+        "how-it-works": "1ed9e78e680d2080eeed6a7f35505ce2",
+        "accuracy-and-speed": "ae772fa529fc9e7a83956419da73e9a9",
+        "papers-rebuilt": "9fd06e32042880ad0dbeb12ee69770f8",
+        "why-not-a-script": "6193d249caa78eaf6ba87d503665698f",
+        "what-you-can-do-with-it": "728bb05850e3df8cf61857ce4b5c0806",
+        "get-konjugate": "71d6e1ccf9e5c70d224b8407ad7c21a4",
+        "build-on-konjugate": "aa2d6b268dfa1be0621f0a77c726e746",
+        "build-from-source": "1061d5352a50b7ee4e7582dcf37ef07c",
+        "citing-konjugate": "46fc713342ada0daab28d0f538c4ac5b",
+        "community-and-contributing": "4b5b4ed374e802bec831c8629cbb9b64",
+        "license": "709c935ce13c119776c933e068b2abb0",
+        "tour": "94afd29f34953453e9d98d2b1b6259e7"
+    }
+}

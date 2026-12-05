@@ -1,0 +1,79 @@
+{
+    "behind": "此翻译可能落后于[英文版](ReadMe.md)。",
+    "tour": {
+        "graph": {
+            "caption": "图就是模型",
+            "note": "四个气候临界要素，以及它们如何相互推动"
+        },
+        "equation": {
+            "caption": "每个关系都是一条可读的方程",
+            "note": "用 LaTeX 书写和显示"
+        },
+        "result": {
+            "caption": "重建已发表的结果",
+            "note": "Wunderling et al. (2021)：升温 1.6 °C 时，格陵兰越过临界点"
+        },
+        "live": {
+            "caption": "在运行时修改",
+            "note": "运行中途手动调整设定值，关节随之跟随"
+        },
+        "fork": {
+            "caption": "让运行分叉并对比分支",
+            "note": "同一次运行，从 15 秒起使用另一个设定值"
+        },
+        "fit": {
+            "caption": "用测量数据拟合参数",
+            "note": "一个加热水箱的两个未知量，来自八小时的读数"
+        },
+        "causal": {
+            "caption": "让数据提出结构",
+            "note": "对 CSV 进行因果推断，添加之前先审查"
+        },
+        "export": {
+            "caption": "导出 C++、Python 或 FMU",
+            "note": "独立代码，或 FMI 2.0 和 3.0 联合仿真"
+        },
+        "checks": {
+            "caption": "经过检验，而不只是声称",
+            "note": "每个数字、图表和原始数据都已公开",
+            "columns": [
+                [
+                    "584 / 584",
+                    "项精度检查通过，",
+                    "每个版本都检查"
+                ],
+                [
+                    "226",
+                    "项对照他人",
+                    "发表的参考"
+                ],
+                [
+                    "SciPy · Julia",
+                    "在相同精度下",
+                    "与之计时对比"
+                ]
+            ]
+        },
+        "end": {
+            "caption": "",
+            "note": "",
+            "tagline": "以图表示动态系统，基于原生 C++ 引擎",
+            "platforms": "免费开源 · macOS、Windows、Linux 和浏览器"
+        }
+    },
+    "drafted": {
+        "intro": "295b96ce2187c1a303b58b69b5b6ecc5",
+        "how-it-works": "1ed9e78e680d2080eeed6a7f35505ce2",
+        "accuracy-and-speed": "ae772fa529fc9e7a83956419da73e9a9",
+        "papers-rebuilt": "9fd06e32042880ad0dbeb12ee69770f8",
+        "why-not-a-script": "6193d249caa78eaf6ba87d503665698f",
+        "what-you-can-do-with-it": "728bb05850e3df8cf61857ce4b5c0806",
+        "get-konjugate": "71d6e1ccf9e5c70d224b8407ad7c21a4",
+        "build-on-konjugate": "aa2d6b268dfa1be0621f0a77c726e746",
+        "build-from-source": "1061d5352a50b7ee4e7582dcf37ef07c",
+        "citing-konjugate": "46fc713342ada0daab28d0f538c4ac5b",
+        "community-and-contributing": "4b5b4ed374e802bec831c8629cbb9b64",
+        "license": "709c935ce13c119776c933e068b2abb0",
+        "tour": "94afd29f34953453e9d98d2b1b6259e7"
+    }
+}

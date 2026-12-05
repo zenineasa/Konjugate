@@ -362,6 +362,69 @@ test('the model is described with its Updates, as the engine reads them: each Up
     assert.equal(plain.nodes[0].states[0].kind, undefined);
 });
 
+test('a counter is built as an Update: its state says its kind, and its term sets its value from the step before', () => {
+    const { document, changes } = applyAssistantProposal(emptyProject(), {
+        proposalVersion: 1,
+        operations: [
+            { kind: 'addNode', ref: 'counter', name: 'Counter' },
+            { kind: 'addState', ref: 'count', nodeRef: 'counter', name: 'Count', symbol: 'n', initialValue: 0, stateKind: 'update' },
+            { kind: 'addSourceTerm', ref: 'tick', nodeRef: 'counter', outputStateRef: 'count', latex: '\\mathrm{n} + 1', setsValue: true },
+            { kind: 'updateNode', nodeRef: 'counter', updates: 'settle', updatesLimit: 20 }
+        ]
+    }, { idFactory: idFactory() });
+    const [node] = document.nodes;
+    assert.equal(node.states[0].kind, 'update');
+    assert.equal(node.sourceTerms[0].setsValue, true);
+    assert.equal(node.updates, 'settle');
+    assert.equal(node.updatesLimit, 20);
+    // An empty model says no kinds and holds nothing to convert, so the conversion has nothing to say beyond its line.
+    assert.equal(changes[0].kind, 'sayKinds');
+});
+
+test('saying a kind in a model that says none first makes it say every kind as it runs now, so nothing else changes', () => {
+    const legacy = {
+        ...emptyProject(),
+        nodes: [
+            { id: 1, name: 'Meter', states: [{ id: 2, name: 'Reading', symbol: 'r', initialValue: 0, unit: '' }, { id: 3, name: 'Level', symbol: 'level', initialValue: 1, unit: 'm' }],
+                sourceTerms: [{ id: 4, state: 'r', expression: '\\mathrm{level}', setsValue: true }] },
+            { id: 5, name: 'Tank', states: [{ id: 6, name: 'Volume', symbol: 'v', initialValue: 1, unit: 'm^3' }], sourceTerms: [] }
+        ]
+    };
+    const { document, changes } = applyAssistantProposal(legacy, {
+        proposalVersion: 1, operations: [{ kind: 'addState', ref: 'total', nodeRef: 5, name: 'Total', symbol: 'total', initialValue: 0, stateKind: 'update' }]
+    }, { idFactory: () => 7 });
+    assert.equal(changes[0].kind, 'sayKinds');
+    assert.equal(changes.length, 2);
+    // What was an Update by its setsValue term says so, and its node keeps settling, as every node of the older file did.
+    assert.deepEqual(document.nodes[0].states.map((state) => state.kind), ['update', 'rate']);
+    assert.equal(document.nodes[0].updates, 'settle');
+    assert.equal(document.nodes[0].sourceTerms[0].setsValue, undefined);
+    assert.deepEqual(document.nodes[1].states.map((state) => state.kind), ['rate', 'update']);
+    // The original is left as it was.
+    assert.equal(legacy.nodes[0].states[0].kind, undefined);
+
+    // A proposal that says no kind leaves an older file as it is.
+    const plain = applyAssistantProposal(legacy, { proposalVersion: 1, operations: [{ kind: 'updateState', stateRef: 6, initialValue: 2 }] });
+    assert.equal(plain.document.nodes[0].states[0].kind, undefined);
+    assert.ok(!plain.changes.some((change) => change.kind === 'sayKinds'));
+});
+
+test('updateState changes a state\'s kind, and kinds and settling refuse values they do not have', () => {
+    const project = { ...emptyProject(), nodes: [{ id: 1, name: 'A', states: [{ id: 2, name: 'x', symbol: 'x', initialValue: 0, unit: '', kind: 'rate' }], sourceTerms: [] }] };
+    const { document, changes } = applyAssistantProposal(project, { proposalVersion: 1, operations: [{ kind: 'updateState', stateRef: 2, stateKind: 'update' }] });
+    assert.equal(document.nodes[0].states[0].kind, 'update');
+    assert.deepEqual(changes[0].fields, [{ field: 'kind', before: 'rate', after: 'update' }]);
+    for (const operation of [
+        { kind: 'updateState', stateRef: 2, stateKind: 'algebraic' },
+        { kind: 'addState', ref: 'y', nodeRef: 1, name: 'y', symbol: 'y', initialValue: 0, stateKind: 'Update' },
+        { kind: 'updateNode', nodeRef: 1, updates: 'always' },
+        { kind: 'updateNode', nodeRef: 1, updatesLimit: 0 },
+        { kind: 'updateNode', nodeRef: 1, updatesLimit: 2.5 }
+    ]) {
+        assert.throws(() => applyAssistantProposal(project, { proposalVersion: 1, operations: [operation] }, { idFactory: () => 9 }), AssistantProposalError, JSON.stringify(operation));
+    }
+});
+
 test('setEdgeEquation will not replace a relationship\'s several equations with one', () => {
     const project = {
         format: 'konjugate', version: 1, metadata: { units: 'SI' }, runConfigurations: [],

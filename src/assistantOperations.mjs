@@ -3,7 +3,7 @@
 import { reconcileEquationBindings, timeBinding, validateEquationLatex } from './equationModel.mjs';
 import { LocalizedError, messagePart, t } from './i18n.mjs';
 import { programSourceVersion } from './providerTemplate.mjs';
-import { nodeUpdates, saysKinds, stateKinds } from './ratesAndUpdates.mjs';
+import { nodeUpdates, sayKinds, saysKinds, stateKinds } from './ratesAndUpdates.mjs';
 
 export const assistantProposalVersion = 1;
 const symbolPattern = /^[a-z][A-Za-z0-9]*$/;
@@ -339,6 +339,21 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
     const changedFields = (before, after) => Object.keys(after)
         .filter((field) => JSON.stringify(before[field]) !== JSON.stringify(after[field]))
         .map((field) => ({ field, before: before[field], after: after[field] }));
+    const requireStateKind = (value, operationIndex) => {
+        if (value !== 'rate' && value !== 'update') throw new AssistantProposalError('assistant.proposal.notStateKind', { field: 'stateKind' }, operationIndex);
+        return value;
+    };
+
+    // Rates and Updates (docs/projectSchema.md): one state saying its kind makes the engine read the whole file by other rules
+    // (a node then settles its Updates only when it says so), so a proposal that says a kind or a node's updates in a file that
+    // says none first makes the file say every kind as the engine reads it now, every node holding an Update settling, as the
+    // canvas does: nothing else changes, and the proposal's own changes then mean what they say.
+    const asksKinds = proposal.operations.some((operation) => ((operation.kind === 'addState' || operation.kind === 'updateState') && operation.stateKind !== undefined)
+        || (operation.kind === 'updateNode' && (operation.updates !== undefined || operation.updatesLimit !== undefined)));
+    if (asksKinds && !saysKinds(document.nodes)) {
+        sayKinds(document.nodes, document.edges);
+        changes.push({ kind: 'sayKinds', action: 'update', label: t('assistant.change.sayKinds') });
+    }
 
     proposal.operations.forEach((operation, operationIndex) => {
         switch (operation.kind) {
@@ -375,7 +390,8 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
                 name: requireText(operation.name, 'name', operationIndex),
                 symbol,
                 initialValue: requireNumber(operation.initialValue, 'initialValue', operationIndex),
-                unit: typeof operation.unit === 'string' ? operation.unit.trim() : ''
+                unit: typeof operation.unit === 'string' ? operation.unit.trim() : '',
+                ...(operation.stateKind !== undefined ? { kind: requireStateKind(operation.stateKind, operationIndex) } : {})
             };
             allocate(operation, 'state', state, node, operationIndex);
             node.states.push(state);
@@ -502,6 +518,15 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
                 if (typeof operation.enabled !== 'boolean') throw new AssistantProposalError('assistant.proposal.notBoolean', { field: 'enabled' }, operationIndex);
                 node.enabled = operation.enabled;
             }
+            if (operation.updates !== undefined) {
+                if (operation.updates !== 'settle' && operation.updates !== 'oncePerStep') throw new AssistantProposalError('assistant.proposal.notUpdates', { field: 'updates' }, operationIndex);
+                node.updates = operation.updates;
+            }
+            if (operation.updatesLimit !== undefined) {
+                const limit = requireNumber(operation.updatesLimit, 'updatesLimit', operationIndex);
+                if (!Number.isInteger(limit) || limit < 1) throw new AssistantProposalError('assistant.proposal.notPositiveInteger', { field: 'updatesLimit' }, operationIndex);
+                node.updatesLimit = limit;
+            }
             const fields = changedFields(before, node);
             if (!fields.length) throw new AssistantProposalError('assistant.proposal.changesNothing', { operation: 'updateNode' }, operationIndex);
             changes.push({ kind: operation.kind, action: 'update', entityId: node.id, focusEntityId: node.id, label: `Update node “${before.name}”`, fields });
@@ -514,6 +539,7 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
             if (operation.name !== undefined) state.name = requireText(operation.name, 'name', operationIndex);
             if (operation.initialValue !== undefined) state.initialValue = requireNumber(operation.initialValue, 'initialValue', operationIndex);
             if (operation.unit !== undefined) state.unit = String(operation.unit).trim();
+            if (operation.stateKind !== undefined) state.kind = requireStateKind(operation.stateKind, operationIndex);
             const fields = changedFields(before, state);
             if (!fields.length) throw new AssistantProposalError('assistant.proposal.changesNothing', { operation: 'updateState' }, operationIndex);
             changes.push({ kind: operation.kind, action: 'update', entityId: state.id, focusEntityId: entity.parent.id, label: t('assistant.change.updateState', { symbol: state.symbol, owner: entity.parent.name }), fields });

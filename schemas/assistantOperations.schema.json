@@ -72,7 +72,8 @@
             "required": ["kind", "ref", "nodeRef", "name", "symbol", "initialValue"],
             "properties": {
                 "kind": { "const": "addState" }, "ref": { "$ref": "#/$defs/ref" }, "nodeRef": { "$ref": "#/$defs/entityRef" },
-                "name": { "type": "string", "minLength": 1 }, "symbol": { "$ref": "#/$defs/symbol" }, "initialValue": { "type": "number" }, "unit": { "type": "string" }
+                "name": { "type": "string", "minLength": 1 }, "symbol": { "$ref": "#/$defs/symbol" }, "initialValue": { "type": "number" }, "unit": { "type": "string" },
+                "stateKind": { "enum": ["rate", "update"] }
             }
         },
         "addSourceTerm": {
@@ -80,7 +81,7 @@
             "required": ["kind", "ref", "nodeRef", "outputStateRef", "latex"],
             "properties": {
                 "kind": { "const": "addSourceTerm" }, "ref": { "$ref": "#/$defs/ref" }, "nodeRef": { "$ref": "#/$defs/entityRef" },
-                "outputStateRef": { "$ref": "#/$defs/entityRef" }, "latex": { "type": "string", "minLength": 1 }
+                "outputStateRef": { "$ref": "#/$defs/entityRef" }, "latex": { "type": "string", "minLength": 1 }, "setsValue": { "type": "boolean" }
             }
         },
         "addEdge": {
@@ -117,7 +118,8 @@
                 "name": { "type": "string", "minLength": 1 }, "type": { "type": "string", "minLength": 1 },
                 "substepsPerGlobalStep": { "type": "integer", "minimum": 1 },
                 "shape": { "enum": ["box", "cylinder", "sphere"] }, "color": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
-                "enabled": { "type": "boolean" }
+                "enabled": { "type": "boolean" },
+                "updates": { "enum": ["oncePerStep", "settle"] }, "updatesLimit": { "type": "integer", "minimum": 1 }
             }
         },
         "updateState": {
@@ -125,7 +127,8 @@
             "required": ["kind", "stateRef"], "minProperties": 3,
             "properties": {
                 "kind": { "const": "updateState" }, "stateRef": { "$ref": "#/$defs/entityRef" },
-                "name": { "type": "string", "minLength": 1 }, "initialValue": { "type": "number" }, "unit": { "type": "string" }
+                "name": { "type": "string", "minLength": 1 }, "initialValue": { "type": "number" }, "unit": { "type": "string" },
+                "stateKind": { "enum": ["rate", "update"] }
             }
         },
         "updateEdge": {

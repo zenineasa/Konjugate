@@ -1,4 +1,5 @@
 {
+    "assistant.change.sayKinds": "79670c5577c78ae7d22a5f42ce19b951",
     "assistant.change.writeProgram": "7497a342fadfdbac9345049fe3f44f38",
     "assistant.diff.added": "17c6d9736cf9bcb9be490c60c6433bd4",
     "assistant.diff.changed": "17c93c0cac29107126403919c7ead82d",
@@ -8,7 +9,9 @@
     "assistant.history.forkTitle": "736154551b00c21b5c271269ab5bdf83",
     "assistant.history.untitled": "573ffea6fec9bfdbf9bf4f85e8562d78",
     "assistant.proposal.edgeHasSeveralEquations": "e7dff56ee3dda20d90aed6ce4a78d493",
+    "assistant.proposal.notStateKind": "59b517cb2ed2d52af32429b5bfe2f7b9",
     "assistant.proposal.notTheProgram": "66848a663d57f3dc3fadd5f4238a7e58",
+    "assistant.proposal.notUpdates": "ece96e78e7b6caa2dad2c7c7b5657606",
     "assistant.proposal.programAlone": "99fc8717127fefcadb0507b7e577ae13",
     "assistant.proposal.programNotAsked": "204330e27f476f304a889460cc3854ca",
     "assistant.proposal.programNotCpp": "455747ee093a180f15f0ddb979528634",

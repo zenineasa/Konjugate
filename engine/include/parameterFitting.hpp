@@ -276,6 +276,8 @@ struct GradientCheck {
     struct Point {
         std::vector<double> values;
         double objective = 0.0;
+        // The same from a run without sensitivities: equal to the bit, as working them out changes nothing the run does.
+        double plainObjective = 0.0;
         std::vector<double> gradient;
         std::vector<double> differences;
         std::vector<double> finerDifferences;

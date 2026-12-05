@@ -603,6 +603,7 @@ int main(int argc, char** argv) {
                 for (std::size_t index = 0; index < check.points.size(); ++index) {
                     const auto& point = check.points[index];
                     out << (index ? "," : "") << "{\"values\":" << numbers(point.values) << ",\"objective\":" << numbers({point.objective}).substr(1, numbers({point.objective}).size() - 2)
+                        << ",\"plainObjective\":" << numbers({point.plainObjective}).substr(1, numbers({point.plainObjective}).size() - 2)
                         << ",\"gradient\":" << numbers(point.gradient) << ",\"differences\":" << numbers(point.differences)
                         << ",\"finerDifferences\":" << numbers(point.finerDifferences) << ",\"unavailable\":" << quoted(point.unavailable) << "}";
                 }

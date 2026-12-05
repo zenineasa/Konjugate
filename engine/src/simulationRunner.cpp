@@ -2238,12 +2238,19 @@ void Simulation::startSensitivities(SensitivityRequest& request) {
         return;
     }
     try {
-        sensitivityTracker = std::make_unique<SensitivityTracker>(executionPlan, request.parameters, wholeModelMethod ? &wholeModel : nullptr);
+        sensitivityTracker = std::make_unique<SensitivityTracker>(executionPlan, request.parameters, wholeModelMethod ? &wholeModel : nullptr,
+            providerRuntime.get(), &integration);
     } catch (const std::exception& error) {
         request.unavailable = error.what();
         return;
     }
     if (switching) sensitivityTracker->setEvents(&eventPlan, &switching->latches);
+    // Parameters the run found it cannot follow (a program with memory): left to differences, said with why.
+    request.differencedInRun = sensitivityTracker->differencedInRun();
+    if (const auto& reason = sensitivityTracker->differencedInRunReason()) {
+        request.differencedInRunCode = reason->code;
+        request.differencedInRunReason = reason->message;
+    }
     sensitivityRequest = &request;
     request.computed = true;
     request.samples.push_back(sensitivityTracker->sample());
@@ -2975,7 +2982,10 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
     }
     auto reached = snapshot;
     trackSensitivities([&](SensitivityTracker& tracker) {
-        tracker.beginWholeModelStep(currentTime, reached, runControl.parameterValues, runControl.activeSchedules);
+        // The step programs at stages are given, as the stages give it (StageRequest below).
+        tracker.beginWholeModelStep(currentTime, reached, runControl.parameterValues, runControl.activeSchedules,
+            integration.method == IntegrationMethod::rungeKutta4 ? synchronizationStep / static_cast<double>(std::max<std::size_t>(1, integration.stepsPerGlobalStep))
+                                                                 : synchronizationStep);
     });
     const auto steps = integration.stepsPerGlobalStep;
     const auto internalStep = synchronizationStep / static_cast<double>(std::max<std::size_t>(1, steps));

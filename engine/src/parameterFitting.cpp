@@ -359,7 +359,7 @@ std::vector<std::optional<GradientLimitation>> gradientLimitations(const Fitting
         const auto parameters = sensitivityParameters(problem);
         if (integration.method == IntegrationMethod::nodeByNode) {
             if (const auto unsupported = sensitivitiesUnsupported(plan, integration)) return all(*unsupported);
-            return parametersReachingPrograms(plan, parameters);
+            return parametersReachingPrograms(plan, parameters, nullptr, nullptr, programTermRule(integration));
         }
         // As the run decides: the whole-model plan, and whether its switching conditions are located (simulationRunner.cpp). With no
         // programs known to be pure here, every program is held or stepped, which reaches at least as far as the run's own plan does.
@@ -369,7 +369,7 @@ std::vector<std::optional<GradientLimitation>> gradientLimitations(const Fitting
         const auto events = locates ? compileEventPlan(plan, whole) : EventPlan{};
         const bool switching = !events.functions.empty();
         if (const auto unsupported = sensitivitiesUnsupported(plan, integration, &whole, switching)) return all(*unsupported);
-        return parametersReachingPrograms(plan, parameters, &whole, switching ? &events : nullptr);
+        return parametersReachingPrograms(plan, parameters, &whole, switching ? &events : nullptr, programTermRule(integration));
     } catch (const std::exception& error) {
         return all(GradientLimitation{"other", error.what(), {}});
     }
@@ -448,8 +448,11 @@ FittingTrialScore scoreFittingTrial(const FittingProblem& problem, const Fitting
             score.reachedGradients.clear();
         }
         // A parameter left to whole-run differences has no exact component, whatever its zero sensitivities gave.
+        const auto differencedHere = [&](std::size_t index) {
+            return sensitivities->parameters[index].differenced || (index < sensitivities->differencedInRun.size() && sensitivities->differencedInRun[index]);
+        };
         for (std::size_t index = 0; score.hasGradient && index < sensitivities->parameters.size(); ++index) {
-            if (!sensitivities->parameters[index].differenced) continue;
+            if (!differencedHere(index)) continue;
             if (index < score.objectiveGradient.size()) score.objectiveGradient[index] = std::numeric_limits<double>::quiet_NaN();
             for (auto& gradient : score.reachedGradients) if (index < gradient.size()) gradient[index] = std::numeric_limits<double>::quiet_NaN();
         }
@@ -461,7 +464,7 @@ FittingTrialScore scoreFittingTrial(const FittingProblem& problem, const Fitting
         }
         const auto columns = sensitivities->parameters.size();
         for (std::size_t index = 0; columns && index < score.residualJacobian.size(); ++index) {
-            if (sensitivities->parameters[index % columns].differenced) score.residualJacobian[index] = std::numeric_limits<double>::quiet_NaN();
+            if (differencedHere(index % columns)) score.residualJacobian[index] = std::numeric_limits<double>::quiet_NaN();
         }
     }
     return score;
@@ -516,9 +519,17 @@ GradientCheck checkFittingGradient(const FittingProblem& problem, const std::vec
         request.parameters = parameters;
         const auto score = scoreFittingTrial(problem, measures, values, scratch, exactCount ? &request : nullptr);
         point.objective = score.objective;
+        point.plainObjective = loss(values);
         point.gradient.assign(values.size(), std::numeric_limits<double>::quiet_NaN());
         if (score.hasGradient) point.gradient = score.objectiveGradient;
         else point.unavailable = exactCount ? (request.computed ? "a measure gave no gradient" : request.unavailable) : "no parameter is exact";
+        // A parameter the run left to differences (a program found to keep memory) is said so.
+        for (std::size_t index = 0; index < request.differencedInRun.size() && index < check.exact.size(); ++index) {
+            if (!request.differencedInRun[index] || !check.exact[index]) continue;
+            check.exact[index] = 0;
+            --exactCount;
+            if (check.reasonCode.empty()) check.reasonCode = request.differencedInRunCode;
+        }
         for (std::size_t index = 0; index < values.size(); ++index) {
             const auto central = [&](double step) {
                 auto forward = values;
@@ -533,6 +544,7 @@ GradientCheck checkFittingGradient(const FittingProblem& problem, const std::vec
         }
         check.points.push_back(std::move(point));
     }
+    check.kind = exactCount == 0 ? "differences" : exactCount == parameters.size() ? "exact" : "mixed";
     std::error_code removeError;
     std::filesystem::remove(scratch, removeError);
     return check;
@@ -808,6 +820,16 @@ FittingReport runParameterFit(const FittingProblem& problem, const FittingProgre
     std::size_t differencedTrials = 0;
     std::string differencedTrialReason;
     auto sensitivityList = sensitivityParameters(problem);
+    // Parameters a trial's run left to differences although the fit did not (a version 2 program found to keep memory), and why.
+    std::vector<unsigned char> differencedByRuns(problem.tunableParameters.size(), 0);
+    std::optional<GradientLimitation> differencedByRunsReason;
+    const auto noteRun = [&](const SensitivityRequest& request) {
+        for (std::size_t index = 0; index < request.differencedInRun.size() && index < differencedByRuns.size(); ++index) {
+            if (!request.differencedInRun[index]) continue;
+            differencedByRuns[index] = 1;
+            if (!differencedByRunsReason) differencedByRunsReason = GradientLimitation{request.differencedInRunCode, request.differencedInRunReason, {}};
+        }
+    };
     const bool mixed = backend->usesGradient() && mixedNow();
     if (backend->usesGradient()) {
         const auto unavailable = unavailableNow();
@@ -838,6 +860,7 @@ FittingReport runParameterFit(const FittingProblem& problem, const FittingProgre
                     TrialOutcome outcome;
                     try {
                         outcome.trial = scoreFittingTrial(problem, measures, values, scratchPath, &request);
+                        noteRun(request);
                         outcome.ran = true;
                     } catch (const std::exception&) {
                     }
@@ -853,6 +876,7 @@ FittingReport runParameterFit(const FittingProblem& problem, const FittingProgre
                 TrialOutcome outcome;
                 try {
                     outcome.trial = scoreFittingTrial(problem, measures, values, scratchPath, &request);
+                    noteRun(request);
                     outcome.ran = true;
                 } catch (const std::exception&) {
                 }
@@ -882,6 +906,7 @@ FittingReport runParameterFit(const FittingProblem& problem, const FittingProgre
                     TrialOutcome outcome;
                     try {
                         outcome.trial = scoreFittingTrial(problem, measures, values, scratchPath, &request);
+                        noteRun(request);
                         outcome.ran = true;
                     } catch (const std::exception&) {
                     }
@@ -924,6 +949,7 @@ FittingReport runParameterFit(const FittingProblem& problem, const FittingProgre
                 TrialOutcome outcome;
                 try {
                     outcome.trial = scoreFittingTrial(problem, measures, values, scratchPath, &request);
+                    noteRun(request);
                     outcome.ran = true;
                 } catch (const std::exception&) {
                 }
@@ -1014,6 +1040,20 @@ FittingReport runParameterFit(const FittingProblem& problem, const FittingProgre
     report.startObjective = startObjective;
     report.startViolation = startViolation;
     // A trial whose run could not give its sensitivities was differenced: said beside the reason the rest were exact.
+    // The parameters the runs left to differences are said as differenced, with why when nothing else was.
+    if (std::any_of(differencedByRuns.begin(), differencedByRuns.end(), [](unsigned char flag) { return flag != 0; })) {
+        gradientUse.exactParameters.clear();
+        gradientUse.differencedParameters.clear();
+        for (std::size_t index = 0; index < problem.tunableParameters.size(); ++index) {
+            const bool differenced = differencedByRuns[index] || (knownLimitations && (*knownLimitations)[index]);
+            (differenced ? gradientUse.differencedParameters : gradientUse.exactParameters).push_back(problem.tunableParameters[index].parameterId);
+        }
+        gradientUse.kind = gradientUse.exactParameters.empty() ? "differences" : "mixed";
+        if (gradientUse.reasonCode.empty() && differencedByRunsReason) {
+            gradientUse.reason = differencedByRunsReason->message;
+            gradientUse.reasonCode = differencedByRunsReason->code;
+        }
+    }
     if ((gradientUse.kind == "exact" || gradientUse.kind == "mixed") && differencedTrials) {
         const auto trials = std::to_string(differencedTrials) + (differencedTrials == 1 ? " trial was" : " trials were") + " differenced: " + differencedTrialReason;
         gradientUse.reason = gradientUse.kind == "mixed" ? gradientUse.reason + "; " + trials : trials;

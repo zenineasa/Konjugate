@@ -363,5 +363,7 @@
     "tuning.gradientReason.termProgram": "a term is a program, which gives no derivatives",
     "tuning.gradientReason.updates": "the model has Updates, which are not differentiated yet",
     "tuning.gradientReason.verlet": "a node integrates by Verlet, which is not differentiated yet",
-    "tuning.gradientReason.resets": "a node has resets, whose jumps are not differentiated yet"
+    "tuning.gradientReason.resets": "a node has resets, whose jumps are not differentiated yet",
+    "tuning.gradientReason.programMemory": "a program keeps memory, which its derivatives do not follow",
+    "tuning.gradientReason.programUnderStiff": "a program's part in the stiff method's steps is not differentiated yet"
 }

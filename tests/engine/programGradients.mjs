@@ -24,6 +24,7 @@ import { basename, dirname, join } from 'node:path';
 import { checkGradientWithEngine, fitWithEngine } from '../../src/engineAdapter.mjs';
 import { decodeProjectFile } from '../../src/projectFile.mjs';
 import { installReferenceFmu } from './fixtures/referenceFmuFidelity.mjs';
+import { document as programDocument } from './fixtures/programModels.mjs';
 
 const root = join(import.meta.dirname, '..', '..');
 const executable = process.argv[2] ?? join(root, 'out', 'engine', process.platform === 'win32' ? 'konjugateEngine.exe' : 'konjugateEngine');
@@ -34,14 +35,17 @@ const baseOptions = basename(engineParentDirectory) === 'out'
 const python = ['python3', 'python'].find((candidate) => spawnSync(candidate, ['--version']).status === 0);
 
 // Each exact component within a relative 1e-5 of the converged differences (of the gradient's largest, as a gradient is judged), each
-// differenced one given as none (null), the differences themselves converged; the label as expected.
+// differenced one given as none (null), the differences themselves converged; the label as expected; and the objective the same to the bit
+// with sensitivities as without.
 function checkPoints(label, check, expectedExact) {
     assert.deepEqual(check.exact, expectedExact, `${label}: exact ${JSON.stringify(check.exact)}.`);
     const exactCount = expectedExact.filter(Boolean).length;
     assert.equal(check.kind, exactCount === expectedExact.length ? 'exact' : exactCount ? 'mixed' : 'differences', `${label}: kind ${check.kind}.`);
     let compared = 0;
     for (const point of check.points) {
-        assert.equal(point.unavailable, '', `${label}: no sensitivities at ${point.values}: ${point.unavailable}.`);
+        if (exactCount) assert.equal(point.unavailable, '', `${label}: no sensitivities at ${point.values}: ${point.unavailable}.`);
+        // Working the sensitivities out (calling a program again among them) changes nothing the run does.
+        assert.ok(Object.is(point.objective, point.plainObjective), `${label}: the objective is ${point.objective} with sensitivities and ${point.plainObjective} without.`);
         const largest = Math.max(...point.finerDifferences.map(Math.abs), 1e-12);
         point.values.forEach((value, index) => {
             const fine = point.finerDifferences[index];
@@ -207,6 +211,77 @@ if (python) {
     } finally {
         await rm(packages, { recursive: true, force: true });
     }
+}
+
+// 3. Version 2 programs (stage 4's second part): a pure program's part of the tangent from its own jacobian(), or by a directional
+// difference along the sensitivities, inside the run. Conduction from a wall into a room, written as a version 2 Python program reading
+// both temperatures and its two parameters (both tuned); the wall's temperature relaxing towards 330 K at a tuned rate, an equation
+// whose influence reaches the program's input. Every parameter exact, under Euler node by node, Runge–Kutta 4 and Dormand–Prince 5(4),
+// with and without jacobian(); under Rodas4 the program's part of the stiff steps is not differentiated, and the three are differenced;
+// a version 2 program with memory (a running mean of its input) leaves the parameters reaching it to differences, the run saying why.
+if (python) {
+    const conduction = await readFile(join(root, 'examples', 'providers', 'conduction.py'), 'utf8');
+    const withJacobian = `${conduction.trimEnd()}
+
+    def jacobian(self, t, x):
+        g = x.conductance / x.capacity
+        return {("warming", "hot"): g, ("warming", "cold"): -g}
+`;
+    const remembering = `from konjugate.v2 import Input, Memory, Output, Parameter, Relationship
+
+
+class Conduction(Relationship):
+    hot = Input("K")
+    cold = Input("K")
+    conductance = Parameter("W/K")
+    capacity = Parameter("J/K")
+    mean = Memory(310.0)
+    warming = Output("K/s")
+
+    def evaluate(self, t, x):
+        return x.conductance * (0.5 * (x.hot + x.mean) - x.cold) / x.capacity
+
+    def advance(self, step, x, m):
+        m.mean = 0.9 * x.mean + 0.1 * x.hot
+`;
+    const conductionModel = (source, method) => {
+        const project = programDocument('python', source, 'K', 290);
+        if (method) project.runConfigurations[0].method = method;
+        for (const parameter of project.edges[0].parameters) parameter.tuning = { minimum: 0.5, maximum: 20 };
+        project.nodes[0].sourceTerms = [{
+            id: 50, state: 'temperature', expression: 'rate (330 - temperature)',
+            expressionModel: {
+                latex: '', output: { stateId: 11 }, mathJson: ['Multiply', 'rate', ['Add', 330, ['Negate', 'temperature']]],
+                bindings: [{ kind: 'state', nodeId: 1, stateId: 11, symbol: 'temperature' }, { kind: 'parameter', parameterId: 51, symbol: 'rate' }]
+            },
+            parameters: [{ id: 51, name: 'Rate', symbol: 'rate', value: 0.5, unit: '1/s', mode: 'constant', tuning: { minimum: 0.05, maximum: 5 } }]
+        }];
+        return JSON.stringify(project);
+    };
+    const objective = { expression: 'integral((room - 300)^2)', direction: 'minimise', targetTime: 2, timeStep: 0.01, variables: [{ name: 'room', kind: 'state', id: 21 }] };
+    // In the order the fit tunes them: the conductance and the capacity (the relationship's), then the wall's rate.
+    const points = [[2, 6, 1.5], [9, 1.5, 0.2]];
+    for (const [label, source] of [['without jacobian()', conduction], ['with jacobian()', withJacobian]]) {
+        for (const method of [null, 'rungeKutta4', 'dormandPrince54']) {
+            const check = await checkGradientWithEngine(conductionModel(source, method), '', { objective, points }, baseOptions);
+            compared += checkPoints(`Version 2 program ${label}, ${method ?? 'Euler'}`, check, [true, true, true]);
+        }
+    }
+    const stiff = await checkGradientWithEngine(conductionModel(withJacobian, 'rodas4'), '', { objective, points }, baseOptions);
+    assert.equal(stiff.reason, 'programUnderStiff', `Version 2 program under Rodas4: ${stiff.reason}.`);
+    checkPoints('Version 2 program under Rodas4', stiff, [false, false, false]);
+    const memory = await checkGradientWithEngine(conductionModel(remembering, null), '', { objective, points }, baseOptions);
+    assert.equal(memory.reason, 'programMemory', `Version 2 program with memory: ${memory.reason}.`);
+    checkPoints('Version 2 program with memory', memory, [false, false, false]);
+    // A fit of the three by SLSQP with the program's part by directional differences, against every component differenced.
+    const { report } = await fitWithEngine(conductionModel(conduction, null), '', { backend: 'automatic', maxIterations: 300, objective }, baseOptions);
+    const { report: differenced } = await fitWithEngine(conductionModel(conduction, null), '', { backend: 'nlopt-slsqp', maxIterations: 300, objective, gradient: 'differences' }, baseOptions);
+    const { report: bobyqa } = await fitWithEngine(conductionModel(conduction, null), '', { backend: 'nlopt-bobyqa', maxIterations: 300, objective }, baseOptions);
+    assert.equal(report.backend, 'nlopt-slsqp');
+    assert.equal(report.gradient, 'exact');
+    assert.ok(report.finalLoss <= Math.min(differenced.finalLoss, bobyqa.finalLoss) * (1 + 1e-6) + 1e-12, `Version 2 program: SLSQP reached ${report.finalLoss}, by differences ${differenced.finalLoss}, BOBYQA ${bobyqa.finalLoss}.`);
+    assert.ok(report.evaluations < differenced.evaluations, `Version 2 program: ${report.evaluations} simulations exact, ${differenced.evaluations} by differences.`);
+    lines.push(`Version 2 program: every parameter exact under Euler, Runge–Kutta 4 and Dormand–Prince 5(4), with and without jacobian(); Rodas4 and a program with memory differenced, saying why; SLSQP ${report.evaluations} simulations (by differences ${differenced.evaluations}, BOBYQA ${bobyqa.evaluations}), loss ${report.finalLoss.toPrecision(9)} (${differenced.finalLoss.toPrecision(9)}, ${bobyqa.finalLoss.toPrecision(9)}).`);
 }
 
 for (const line of lines) console.log(line);

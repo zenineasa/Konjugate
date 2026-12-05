@@ -91,5 +91,7 @@
     "tuning.gradientReason.termProgram": "A clause after 'because'. A term of an equation written as a program.",
     "tuning.gradientReason.updates": "A clause after 'because'. Updates are states set by value each step rather than integrated (the editor's name for them).",
     "tuning.gradientReason.verlet": "A clause after 'because'. Verlet is a node's integration setting, a proper name.",
-    "tuning.gradientReason.resets": "A clause after 'because'. A reset sets a state's value at an event (the editor's Reset); its jump is not differentiated yet."
+    "tuning.gradientReason.resets": "A clause after 'because'. A reset sets a state's value at an event (the editor's Reset); its jump is not differentiated yet.",
+    "tuning.gradientReason.programMemory": "A clause after 'because'. A version 2 program (C++ or Python) that keeps memory between steps: its outputs then depend on its past, which the exact gradient does not follow, so the parameters reaching it are estimated by extra simulations.",
+    "tuning.gradientReason.programUnderStiff": "A clause after 'because'. The model has a program (C++ or Python) and runs a Stiff method (Rodas4, Rodas5P): the program's part of the steps is not yet worked into the exact gradient."
 }

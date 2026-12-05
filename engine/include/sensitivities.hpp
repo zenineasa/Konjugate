@@ -19,6 +19,7 @@
 #include "wholeModelIntegration.hpp"
 
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -46,6 +47,11 @@ struct SensitivityRequest {
     // Per recorded sample, in the result's order: dx/dp as [state * parameters.size() + parameter], the states in the result's state
     // table's order (the plan's stateIds).
     std::vector<std::vector<double>> samples;
+    // Out: per parameter, left to differences by the run although not marked so (it reaches a program the run found it cannot follow,
+    // such as a version 2 program with memory), with why as a code and in words (GradientLimitation); its column stays zero.
+    std::vector<unsigned char> differencedInRun;
+    std::string differencedInRunCode;
+    std::string differencedInRunReason;
 };
 
 // Why a tuning's gradient is differenced rather than exact: a code the app says in the person's language (tuning.gradientReason.<code>),
@@ -61,25 +67,43 @@ struct GradientLimitation {
 std::optional<GradientLimitation> sensitivitiesUnsupported(const ExecutionPlan& plan, const IntegrationSettings& integration,
                                                           const WholeModelPlan* whole = nullptr, bool switching = false);
 
+// How the sensitivities treat a program term (a relationship's or a node's own part written as a program): followed through it, by its
+// derivatives (none), or why not. A version 2 program with no memory is pure and can be evaluated again at the same inputs, so its part
+// of the tangent is its own Jacobian (jacobian(), when it supplies one) or a directional difference of it along the sensitivities (one
+// more evaluation per parameter) under Euler node by node and the explicit methods; under Rosenbrock its Jacobian's own
+// derivative would be needed. With `providers` (in a run): one with memory, a clock or advanced after every step is not followed (its
+// outputs move with the parameters through its memory too), nor one a whole-model method holds; without (before a run), every version 2
+// program is taken to be followable, and the run says otherwise (SensitivityRequest::differencedInRun).
+using ProgramTermRule = std::function<std::optional<GradientLimitation>(const ContributionTask&)>;
+ProgramTermRule programTermRule(const IntegrationSettings& integration, const ProviderEvaluator* providers = nullptr);
+
 // Per tuned parameter, in order: why its sensitivity cannot be followed through the run, or none when it can. A parameter's influence
 // is followed from the equations that read it (or the state whose initial value it is) through every equation reading a state it moves;
 // once it reaches anything a program or an FMU reads (a term's or a node's program, a node an FMU owns, a node stepped on its own, a
 // node whose substeps take a program, or, with `events`, a switching condition reading a state a program moves), the program gives no
 // derivative of what it does with it, so the parameter is left to whole-run differences. A parameter whose influence never reaches one
-// is exact however many programs the model has: nothing a program computes moves with it.
+// is exact however many programs the model has: nothing a program computes moves with it. A program term `programs` follows (none for
+// it) is followed through like an equation.
 std::vector<std::optional<GradientLimitation>> parametersReachingPrograms(const ExecutionPlan& plan, const std::vector<SensitivityParameter>& parameters,
-                                                                          const WholeModelPlan* whole = nullptr, const EventPlan* events = nullptr);
+                                                                          const WholeModelPlan* whole = nullptr, const EventPlan* events = nullptr,
+                                                                          const ProgramTermRule& programs = {});
 
 // The sensitivities of one run, stepped beside it. Reads the run's states; changes nothing the run reads.
 class SensitivityTracker {
 public:
-    // `whole`, under a whole-model method: its plan, which the stage tangents read.
-    SensitivityTracker(const ExecutionPlan& plan, std::vector<SensitivityParameter> parameters, const WholeModelPlan* whole = nullptr);
+    // `whole`, under a whole-model method: its plan, which the stage tangents read. `providers`, the run's programs, and `integration`
+    // its method, for the program terms the sensitivities follow (programTermRule); without them every program term is not followed.
+    SensitivityTracker(const ExecutionPlan& plan, std::vector<SensitivityParameter> parameters, const WholeModelPlan* whole = nullptr,
+                       ProviderEvaluator* providers = nullptr, const IntegrationSettings* integration = nullptr);
     ~SensitivityTracker();
     SensitivityTracker(const SensitivityTracker&) = delete;
     SensitivityTracker& operator=(const SensitivityTracker&) = delete;
 
     std::size_t parameterCount() const noexcept { return parameters_.size(); }
+    // The parameters as followed: those the run found it cannot follow marked differenced, with why (SensitivityRequest).
+    const std::vector<SensitivityParameter>& parameters() const noexcept { return parameters_; }
+    const std::vector<unsigned char>& differencedInRun() const noexcept { return differencedInRun_; }
+    const std::optional<GradientLimitation>& differencedInRunReason() const noexcept { return differencedInRunReason_; }
     // dx/dp now, as [state * parameterCount() + parameter], the states in the plan's index order.
     const std::vector<double>& current() const noexcept { return sensitivities_; }
     // The same, the states in the result's order (SensitivityRequest::samples).
@@ -91,9 +115,10 @@ public:
     void afterNodeByNodeStep(const StateValues& snapshot, double time, double step, const EntityValues& liveParameterValues,
                              const std::vector<ParameterSchedule>& activeSchedules);
 
-    // A whole-model global step begins at `time` from `states`; the parameters as the stages resolve them, for the steps that follow.
+    // A whole-model global step begins at `time` from `states`; the parameters as the stages resolve them, and the step programs at
+    // stages are given (`stageStepSize`, as the stages give it), for the steps that follow.
     void beginWholeModelStep(double time, const StateValues& states, const EntityValues& liveParameterValues,
-                             const std::vector<ParameterSchedule>& activeSchedules);
+                             const std::vector<ParameterSchedule>& activeSchedules, double stageStepSize = 0.0);
     // Runge–Kutta 4: an evaluation numbered `stage` as rungeKutta4GlobalStep(WithEvents) numbers them (0 .. 3 a grid step's first try, 4 ..
     // 7 a try after an event, 8 the end's derivative for locating) at `time` from `stageStates`. A try is differentiated once it is known to
     // be kept: the next try starts at its end, an event fires at its end, or the global step ends (endWholeModelStep).
@@ -146,8 +171,15 @@ private:
                       std::vector<double>& symbols, const std::vector<double>* latches = nullptr) const;
     // The integrated states' derivatives at (time, states) with `latches`, by plan index.
     void rates(double time, const StateValues& states, const std::vector<double>& latches, std::vector<double>& out) const;
-    // Throws when a parameter not marked differenced reaches a program (parametersReachingPrograms), with `events` when they are located.
-    void checkReach(const EventPlan* events) const;
+    // A parameter not marked differenced that reaches a program the run cannot follow (parametersReachingPrograms, with `events` when
+    // they are located) is marked differenced in this run, its column left zero.
+    void checkReach(const EventPlan* events);
+    // Every task's derivative terms, and the sensitivities at the start (a tuned initial value's own), for the parameters followed.
+    void compileTerms();
+    // A followed program term's part of the tangent at `symbols` (its inputs in binding order) at `time` with `step`: added, with
+    // `sign`, to `rate` (one entry per parameter), each input moved by `moved(binding)` (its dx/dp row, or none for one no parameter moves).
+    void programTangent(const ContributionTask& task, const std::vector<double>& symbols, double time, double step, double sign,
+                        const std::function<const double*(std::size_t)>& moved, double* rate);
     // The Runge–Kutta 4 try waiting, differentiated.
     void keepRungeKutta4Try();
     void applyJumps(const StateValues& states);
@@ -165,6 +197,13 @@ private:
     std::vector<std::vector<TaskTerms>> nodeTerms_;
     // Per node: owned by a program, or with a program in substeps of its own, so Euler node by node leaves its sensitivities as they are.
     std::vector<unsigned char> skippedNodes_;
+    // The run's programs and which program terms are followed; the step programs at stages are given; parameters marked differenced by
+    // the run, and why.
+    ProviderEvaluator* providers_ = nullptr;
+    ProgramTermRule programRule_;
+    double stageStepSize_ = 0.0;
+    std::vector<unsigned char> differencedInRun_;
+    std::optional<GradientLimitation> differencedInRunReason_;
     // Under a whole-model method: its plan, each node's stage terms' derivatives, and the stages kept for the step being taken.
     const WholeModelPlan* whole_ = nullptr;
     std::vector<std::vector<TaskTerms>> stageTerms_;

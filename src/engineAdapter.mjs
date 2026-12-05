@@ -264,7 +264,7 @@ export async function inferWithEngine(csvContent, config, options) {
 // columns the expression names. The values in events and in the report are the objective as written, rising when it is maximised.
 // The gradient a fit would take, checked (docs/proposals/tuningGradients.md, Accuracy): with the fit's own setup (`config` as fitWithEngine
 // takes it, and `config.points`, more points as arrays of values in the tuned parameters' order), at the starting values and each point,
-// the engine's { kind, reason, parameterIds, exact, points: [{ values, objective, gradient, differences, finerDifferences, unavailable }] },
+// the engine's { kind, reason, parameterIds, exact, points: [{ values, objective, plainObjective, gradient, differences, finerDifferences, unavailable }] },
 // a gradient component null where it is left to differences. Nothing is fitted.
 export async function checkGradientWithEngine(content, csvContent, config, options) {
     const executable = await resolveEnginePath(options);

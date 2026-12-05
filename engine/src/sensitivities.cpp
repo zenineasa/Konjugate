@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <span>
 #include <stdexcept>
 
 namespace konjugate {
@@ -64,12 +65,42 @@ std::size_t boundState(const NodeExecutionPlan& node, const CompiledBinding& bou
 
 }
 
+ProgramTermRule programTermRule(const IntegrationSettings& integration, const ProviderEvaluator* providers) {
+    const bool rosenbrock = isRosenbrock(integration.method);
+    const bool wholeModel = integration.method != IntegrationMethod::nodeByNode;
+    // The owners of version 2 programs with memory, as (owner, kind): asked once.
+    std::vector<std::pair<EntityId, std::uint8_t>> remembering;
+    if (providers) for (const auto& memory : providers->programMemory()) if (!memory.fields.empty()) remembering.emplace_back(memory.owner, memory.ownerKind);
+    return [rosenbrock, wholeModel, providers, remembering](const ContributionTask& task) -> std::optional<GradientLimitation> {
+        if (task.implementation == ContributionImplementation::equation) return std::nullopt;
+        if (task.programVersion < 2) return GradientLimitation{"termProgram", "a term is a program, which gives no derivatives", {}};
+        if (rosenbrock) return GradientLimitation{"programUnderStiff", "a program's part in the stiff method's steps is not differentiated yet", {}};
+        if (!providers) return std::nullopt;
+        const bool memory = providers->programAdvancesEachStep(task.sourceId) || providers->programClockPeriod(task.sourceId) > 0 ||
+            std::find(remembering.begin(), remembering.end(), std::make_pair(task.sourceId, task.programOwnerKind)) != remembering.end();
+        if (memory) return GradientLimitation{"programMemory", "a program keeps memory, which its derivatives do not follow", {}};
+        if (wholeModel && !providers->declaredPure(providerProcessKey(task))) {
+            return GradientLimitation{"stepped", "a node or a term is stepped on its own (a program), which gives no derivatives", {}};
+        }
+        return std::nullopt;
+    };
+}
+
 std::vector<std::optional<GradientLimitation>> parametersReachingPrograms(const ExecutionPlan& plan, const std::vector<SensitivityParameter>& parameters,
-                                                                          const WholeModelPlan* whole, const EventPlan* events) {
+                                                                          const WholeModelPlan* whole, const EventPlan* events,
+                                                                          const ProgramTermRule& programs) {
     const auto stateCount = plan.initialStates.size();
     const GradientLimitation byTerm{"termProgram", "a term is a program, which gives no derivatives", {}};
     const GradientLimitation byNode{"nodeProgram", "a node is a program or an FMU, which gives no derivatives", {}};
     const GradientLimitation byStepped{"stepped", "a node or a term is stepped on its own (a program), which gives no derivatives", {}};
+    // Why each program term is not followed (kept here, so the reasons below can point at them), or none for one followed.
+    std::vector<std::vector<std::optional<GradientLimitation>>> termReasons(plan.nodes.size());
+    for (std::size_t nodeIndex = 0; nodeIndex < plan.nodes.size(); ++nodeIndex) {
+        for (const auto& task : plan.nodes[nodeIndex].contributions) {
+            if (task.implementation == ContributionImplementation::equation) termReasons[nodeIndex].emplace_back();
+            else termReasons[nodeIndex].push_back(programs ? programs(task) : std::optional<GradientLimitation>(byTerm));
+        }
+    }
     // What a program reads (a state it binds, or one whose value it sets, so an equation adding to it is overwritten), with why; and what a
     // program moves (a state it adds to or sets), for the switching conditions.
     std::vector<const GradientLimitation*> read(stateCount, nullptr);
@@ -94,22 +125,24 @@ std::vector<std::optional<GradientLimitation>> parametersReachingPrograms(const 
     for (std::size_t nodeIndex = 0; nodeIndex < plan.nodes.size(); ++nodeIndex) {
         const auto& node = plan.nodes[nodeIndex];
         bool hasProgram = false;
-        for (const auto& task : node.contributions) {
+        for (std::size_t taskIndex = 0; taskIndex < node.contributions.size(); ++taskIndex) {
+            const auto& task = node.contributions[taskIndex];
             const auto output = node.stateIndexes.at(task.outputStateIndex);
-            const bool program = task.implementation != ContributionImplementation::equation;
+            if (task.implementation != ContributionImplementation::equation) moved[output] = 1;
+            // A program term not followed: what it reads is the program's; one followed is an equation here.
+            const auto* program = termReasons[nodeIndex][taskIndex] ? &*termReasons[nodeIndex][taskIndex] : nullptr;
             hasProgram = hasProgram || program;
-            if (program) moved[output] = 1;
             for (const auto& bound : task.bindings) {
                 if (bound.source == BindingSource::parameter) {
                     const auto tuned = tunedOf(task, bound);
                     if (tuned == none) continue;
-                    if (program) { if (!readDirectly[tuned]) readDirectly[tuned] = &byTerm; }
+                    if (program) { if (!readDirectly[tuned]) readDirectly[tuned] = program; }
                     else fromParameter[tuned].push_back(output);
                     continue;
                 }
                 const auto state = boundState(node, bound);
                 if (state == none) continue;
-                if (program) markRead(state, byTerm);
+                if (program) markRead(state, *program);
                 else fromState[state].push_back(output);
             }
         }
@@ -241,6 +274,8 @@ struct SensitivityTracker::DerivativeTerm {
 struct SensitivityTracker::TaskTerms {
     std::vector<DerivativeTerm> terms;
     double sign = 1.0;
+    // A program term the sensitivities follow through the program itself (programTangent).
+    bool program = false;
 };
 
 // One term's second derivative: with respect to a state binding (`first`, whose first derivative it differentiates) and then a state or a
@@ -255,27 +290,50 @@ struct SensitivityTracker::SecondTerm {
 };
 
 
-SensitivityTracker::SensitivityTracker(const ExecutionPlan& plan, std::vector<SensitivityParameter> parameters, const WholeModelPlan* whole)
-    : plan_(plan), parameters_(std::move(parameters)), whole_(whole) {
+SensitivityTracker::SensitivityTracker(const ExecutionPlan& plan, std::vector<SensitivityParameter> parameters, const WholeModelPlan* whole,
+                                       ProviderEvaluator* providers, const IntegrationSettings* integration)
+    : plan_(plan), parameters_(std::move(parameters)), whole_(whole), providers_(providers) {
+    if (providers_ && integration) programRule_ = programTermRule(*integration, providers_);
+    differencedInRun_.assign(parameters_.size(), 0);
+    resultOrder_.reserve(plan.stateIds.size());
+    for (const auto stateId : plan.stateIds) resultOrder_.push_back(plan.stateIndexes.at(stateId));
+    // A parameter that reaches a program the run cannot follow is left to differences (checked before the terms are made, so its
+    // column has none).
+    checkReach(nullptr);
+    compileTerms();
+    // A node a program owns, or whose substeps take one not followed, moves with none of the parameters followed (so checked): its
+    // sensitivities stay as they are, and its substeps are not worked out again, which would run its program again.
+    skippedNodes_.assign(plan.nodes.size(), 0);
+    for (std::size_t nodeIndex = 0; nodeIndex < plan.nodes.size(); ++nodeIndex) {
+        const auto& node = plan.nodes[nodeIndex];
+        const bool program = std::any_of(node.contributions.begin(), node.contributions.end(),
+            [&](const ContributionTask& task) { return task.implementation != ContributionImplementation::equation && (!programRule_ || programRule_(task)); });
+        skippedNodes_[nodeIndex] = node.nodeProvider || (program && node.substeps > 1) ? 1 : 0;
+    }
+}
+
+void SensitivityTracker::compileTerms() {
     const auto count = parameters_.size();
-    sensitivities_.assign(plan.initialStates.size() * count, 0.0);
+    sensitivities_.assign(plan_.initialStates.size() * count, 0.0);
     // A tuned initial value moves its own state one for one at the start.
     for (std::size_t index = 0; index < count; ++index) {
         if (!parameters_[index].initialValue || parameters_[index].differenced) continue;
-        const auto found = plan.stateIndexes.find(parameters_[index].id);
-        if (found != plan.stateIndexes.end()) sensitivities_[found->second * count + index] = 1.0;
+        const auto found = plan_.stateIndexes.find(parameters_[index].id);
+        if (found != plan_.stateIndexes.end()) sensitivities_[found->second * count + index] = 1.0;
     }
-    resultOrder_.reserve(plan.stateIds.size());
-    for (const auto stateId : plan.stateIds) resultOrder_.push_back(plan.stateIndexes.at(stateId));
-    // Each task's derivatives by binding: with respect to each state it reads, and each tuned parameter it carries.
+    // Each task's derivatives by binding: with respect to each state it reads, and each tuned parameter it carries. A program term
+    // followed is marked, its part worked out from the program itself (programTangent); one not followed moves with no parameter
+    // followed (checkReach), and has nothing here.
     const auto compile = [&](const std::vector<ContributionTask>& contributions) {
         std::vector<TaskTerms> tasks(contributions.size());
         for (std::size_t taskIndex = 0; taskIndex < contributions.size(); ++taskIndex) {
             const auto& task = contributions[taskIndex];
             auto& compiled = tasks[taskIndex];
             compiled.sign = task.negateOutput ? -1.0 : 1.0;
-            // A program's term moves with no parameter whose sensitivity is worked out (checked below): it has no terms here.
-            if (task.implementation != ContributionImplementation::equation) continue;
+            if (task.implementation != ContributionImplementation::equation) {
+                compiled.program = programRule_ && !programRule_(task);
+                continue;
+            }
             for (std::size_t binding = 0; binding < task.bindings.size(); ++binding) {
                 const auto& bound = task.bindings[binding];
                 if (bound.source == BindingSource::simulationTime) continue;
@@ -297,19 +355,11 @@ SensitivityTracker::SensitivityTracker(const ExecutionPlan& plan, std::vector<Se
         }
         return tasks;
     };
-    nodeTerms_.reserve(plan.nodes.size());
-    for (const auto& node : plan.nodes) nodeTerms_.push_back(compile(node.contributions));
-    // A parameter the fit did not mark differenced must not reach a program: what the program does with it is not followed.
-    checkReach(nullptr);
-    // A node a program owns, or whose substeps take one, moves with none of the parameters (so checked): its sensitivities stay as they
-    // are, and its substeps are not worked out again, which would run its program again.
-    skippedNodes_.assign(plan.nodes.size(), 0);
-    for (std::size_t nodeIndex = 0; nodeIndex < plan.nodes.size(); ++nodeIndex) {
-        const auto& node = plan.nodes[nodeIndex];
-        const bool program = std::any_of(node.contributions.begin(), node.contributions.end(),
-            [](const ContributionTask& task) { return task.implementation != ContributionImplementation::equation; });
-        skippedNodes_[nodeIndex] = node.nodeProvider || (program && node.substeps > 1) ? 1 : 0;
-    }
+    nodeTerms_.clear();
+    nodeTerms_.reserve(plan_.nodes.size());
+    for (const auto& node : plan_.nodes) nodeTerms_.push_back(compile(node.contributions));
+    stageTerms_.clear();
+    secondTerms_.clear();
     if (whole_) {
         stageTerms_.reserve(whole_->nodes.size());
         for (const auto& node : whole_->nodes) stageTerms_.push_back(compile(node.stageNode.contributions));
@@ -318,10 +368,13 @@ SensitivityTracker::SensitivityTracker(const ExecutionPlan& plan, std::vector<Se
 
 SensitivityTracker::~SensitivityTracker() = default;
 
-void SensitivityTracker::checkReach(const EventPlan* events) const {
-    const auto reasons = parametersReachingPrograms(plan_, parameters_, whole_, events);
+void SensitivityTracker::checkReach(const EventPlan* events) {
+    const auto reasons = parametersReachingPrograms(plan_, parameters_, whole_, events, programRule_);
     for (std::size_t index = 0; index < parameters_.size(); ++index) {
-        if (reasons[index] && !parameters_[index].differenced) throw std::runtime_error(reasons[index]->message);
+        if (!reasons[index] || parameters_[index].differenced) continue;
+        parameters_[index].differenced = true;
+        differencedInRun_[index] = 1;
+        if (!differencedInRunReason_) differencedInRunReason_ = reasons[index];
     }
 }
 
@@ -335,7 +388,8 @@ std::vector<double> SensitivityTracker::sample() const {
 }
 
 void SensitivityTracker::beginWholeModelStep(double time, const StateValues& states, const EntityValues& liveParameterValues,
-                                             const std::vector<ParameterSchedule>& activeSchedules) {
+                                             const std::vector<ParameterSchedule>& activeSchedules, double stageStepSize) {
+    stageStepSize_ = stageStepSize;
     liveParameterValues_ = &liveParameterValues;
     activeSchedules_ = &activeSchedules;
     stepStartTime_ = time;
@@ -343,6 +397,89 @@ void SensitivityTracker::beginWholeModelStep(double time, const StateValues& sta
     stageTimes_.clear();
     stageStates_.clear();
     stageLatches_.clear();
+}
+
+void SensitivityTracker::programTangent(const ContributionTask& task, const std::vector<double>& symbols, double time, double step, double sign,
+                                        const std::function<const double*(std::size_t)>& moved, double* rate) {
+    const auto count = parameters_.size();
+    const auto bindings = task.bindings.size();
+    // Each input's dx/dp row: a state's sensitivities, a tuned parameter's unit column, nothing for the time or another parameter.
+    std::vector<const double*> rows(bindings, nullptr);
+    std::vector<std::size_t> unit(bindings, none);
+    bool any = false;
+    for (std::size_t binding = 0; binding < bindings; ++binding) {
+        const auto& bound = task.bindings[binding];
+        if (bound.source == BindingSource::simulationTime) continue;
+        if (bound.source == BindingSource::parameter) {
+            unit[binding] = bound.parameterIndex < task.parameters.size() ? tunedIndexOf(task.parameters[bound.parameterIndex], parameters_) : none;
+            any = any || unit[binding] != none;
+            continue;
+        }
+        rows[binding] = moved(binding);
+        any = any || rows[binding];
+    }
+    if (!any) return;
+    const auto direction = [&](std::size_t binding, std::size_t parameter) {
+        if (unit[binding] != none) return unit[binding] == parameter ? 1.0 : 0.0;
+        return rows[binding] ? rows[binding][parameter] : 0.0;
+    };
+    // The program's own Jacobian, when it supplies one: exact in the states it reads. It gives a state's entries (programs.md, Jacobians
+    // for Stiff), so a tuned parameter the program reads itself is still moved locally below.
+    const bool supplied = providers_->suppliesJacobian(task);
+    if (supplied) {
+        std::vector<std::vector<double>> derivatives;
+        if (!providers_->evaluateJacobianBatch({&task}, {std::span<const double>(symbols)}, time, step, derivatives) || derivatives.size() != 1 ||
+            derivatives.front().size() != bindings) {
+            throw std::runtime_error("A program that gives its Jacobian gave none for its sensitivities.");
+        }
+        for (std::size_t parameter = 0; parameter < count; ++parameter) {
+            double value = 0.0;
+            for (std::size_t binding = 0; binding < bindings; ++binding) if (rows[binding]) value += derivatives.front()[binding] * rows[binding][parameter];
+            if (!std::isfinite(value)) throw std::runtime_error("A program's derivative for its sensitivities is not a finite number.");
+            rate[parameter] += sign * value;
+        }
+    }
+    // Otherwise (and for the parameters the program reads itself) a directional difference along each parameter's dx/dp, against the
+    // program at the inputs as they are: the step a square root of the rounding, relative to the inputs moved, so the difference is good
+    // to about eight digits.
+    const auto along = [&](std::size_t binding, std::size_t parameter) {
+        if (supplied && unit[binding] == none) return 0.0;
+        return direction(binding, parameter);
+    };
+    std::vector<std::vector<double>> inputs{symbols};
+    std::vector<std::size_t> which;
+    std::vector<double> steps;
+    for (std::size_t parameter = 0; parameter < count; ++parameter) {
+        if (parameters_[parameter].differenced) continue;
+        double size = 0.0, scale = 0.0;
+        for (std::size_t binding = 0; binding < bindings; ++binding) {
+            const double moving = along(binding, parameter);
+            if (moving == 0.0) continue;
+            size = std::max(size, std::abs(moving));
+            scale = std::max(scale, std::abs(symbols[binding]));
+        }
+        if (size == 0.0) continue;
+        const double h = 1.4901161193847656e-8 * std::max(scale, 1.0) / size;
+        auto shifted = symbols;
+        for (std::size_t binding = 0; binding < bindings; ++binding) shifted[binding] += h * along(binding, parameter);
+        inputs.push_back(std::move(shifted));
+        which.push_back(parameter);
+        steps.push_back(h);
+    }
+    if (which.empty()) return;
+    // One call each: a batch holds one evaluation of an instance, whose inputs it keeps while evaluating.
+    std::vector<double> values;
+    values.reserve(inputs.size());
+    for (const auto& input : inputs) {
+        const auto value = providers_->evaluateBatch({&task}, {std::span<const double>(input)}, time, step);
+        if (value.size() != 1) throw std::runtime_error("A program gave the wrong number of values for its sensitivities.");
+        values.push_back(value.front());
+    }
+    for (std::size_t index = 0; index < which.size(); ++index) {
+        const double value = (values[index + 1] - values[0]) / steps[index];
+        if (!std::isfinite(value)) throw std::runtime_error("A program's derivative for its sensitivities is not a finite number.");
+        rate[which[index]] += sign * value;
+    }
 }
 
 void SensitivityTracker::stageTangent(double time, const StateValues& stageStates, const std::vector<double>& stageSensitivities,
@@ -360,6 +497,15 @@ void SensitivityTracker::stageTangent(double time, const StateValues& stageState
         for (std::size_t taskIndex = 0; taskIndex < contributions.size(); ++taskIndex) {
             const auto& task = contributions[taskIndex];
             const auto& compiled = tasks[taskIndex];
+            if (compiled.program) {
+                stageSymbols(nodeIndex, taskIndex, time, stageStates, parameterValues, symbols);
+                programTangent(task, symbols, time, stageStepSize_, compiled.sign, [&](std::size_t binding) -> const double* {
+                    const auto& bound = task.bindings[binding];
+                    const auto state = bound.source == BindingSource::localState ? node.stateIndexes.at(bound.valueIndex) : bound.valueIndex;
+                    return &stageSensitivities[state * count];
+                }, &rates[node.stateIndexes.at(task.outputStateIndex) * count]);
+                continue;
+            }
             if (compiled.terms.empty()) continue;
             stageSymbols(nodeIndex, taskIndex, time, stageStates, parameterValues, symbols, latches);
             auto* rate = &rates[node.stateIndexes.at(task.outputStateIndex) * count];
@@ -705,7 +851,10 @@ void SensitivityTracker::setEvents(const EventPlan* events, const std::vector<do
     switchingTerms_.clear();
     switchingTimeTerms_.clear();
     if (!events_) return;
+    // A condition reading a state a program moves may leave more parameters to differences: their columns then start again, empty.
+    const auto before = differencedInRun_;
     checkReach(events_);
+    if (differencedInRun_ != before) compileTerms();
     // g = left - right: each side's derivatives by binding, as a term's, and with respect to the time.
     const auto compileSide = [&](const ContributionTask& side) {
         TaskTerms terms;
@@ -905,7 +1054,7 @@ void SensitivityTracker::afterNodeByNodeStep(const StateValues& snapshot, double
             for (std::size_t taskIndex = 0; taskIndex < node.contributions.size(); ++taskIndex) {
                 const auto& task = node.contributions[taskIndex];
                 const auto& compiled = tasks[taskIndex];
-                if (compiled.terms.empty()) continue;
+                if (compiled.terms.empty() && !compiled.program) continue;
                 // The symbols as evaluateContributionTasks binds them.
                 symbols.resize(task.bindings.size());
                 for (std::size_t binding = 0; binding < task.bindings.size(); ++binding) {
@@ -916,6 +1065,13 @@ void SensitivityTracker::afterNodeByNodeStep(const StateValues& snapshot, double
                     else symbols[binding] = snapshot.at(bound.valueIndex);
                 }
                 auto* rate = &rates[task.outputStateIndex * count];
+                if (compiled.program) {
+                    programTangent(task, symbols, substepTime, substep, compiled.sign, [&](std::size_t binding) -> const double* {
+                        const auto& bound = task.bindings[binding];
+                        return bound.source == BindingSource::localState ? &localSensitivities[bound.valueIndex * count] : &atStart[bound.valueIndex * count];
+                    }, rate);
+                    continue;
+                }
                 for (const auto& term : compiled.terms) {
                     const double derivative = compiled.sign * evaluateExpressionProgram(term.expression, term.program, symbols);
                     if (!std::isfinite(derivative)) throw std::runtime_error("A sensitivity's derivative is not a finite number.");
@@ -929,7 +1085,7 @@ void SensitivityTracker::afterNodeByNodeStep(const StateValues& snapshot, double
             }
             // The next substep's states, exactly as integrateNode reaches them; the last substep's are the step's, already known.
             if (index + 1 < node.substeps) {
-                evaluateContributionTasksInto(node, local, snapshot, parameterValues, substepTime, substep, nullptr, nullptr, nullptr, nullptr,
+                evaluateContributionTasksInto(node, local, snapshot, parameterValues, substepTime, substep, providers_, nullptr, nullptr, nullptr,
                     evaluated, symbolsByTask);
                 reduceContributionsInto(evaluated, derivatives);
                 for (const auto& derivative : derivatives) local.at(derivative.first) += substep * derivative.second;

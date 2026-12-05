@@ -767,6 +767,64 @@ class Feed(RelationshipProvider):
     damped.activeRunConfigurationId = 900;
     assert.throws(() => generateStandaloneProgram(damped, 'cpp'), /Node "Mass" cannot be integrated with Verlet: the rate of V reads V itself/);
 
+    // --- 10. Resets at events (docs/proposals/resetAtEvent.md): a ball that bounces and comes to rest, a counter of a neuron's spikes and a
+    // relay with hysteresis, under Euler, node by node (resets at substep ends) in every C++ mode and in Python, their numbers the engine's
+    // but for the digits the CSV keeps; and under every method that locates them, in C++ and Python ---
+    const stateBinding = (nodeId, stateId, symbol) => ({ kind: 'state', nodeId, stateId, symbol });
+    const parameterBinding = (parameterId, symbol) => ({ kind: 'parameter', parameterId, symbol });
+    const parameterOf = (id, symbol, value) => ({ id, name: symbol, symbol, value, unit: '', mode: 'constant' });
+    const ownPart = (id, stateId, state, mathJson, bindings, parameters = []) => ({ id, state, expression: 'x', expressionModel: { latex: 'x', bindings, output: { stateId }, mathJson }, parameters });
+    const resetOf = (id, stateId, state, when, value, bindings, parameters = []) => ({ id, state, stateId, when: { latex: 'c', mathJson: when }, value: { latex: 'v', mathJson: value }, bindings, parameters });
+    const resetDocument = (name, states, sourceTerms, resets, substeps = 1) => ({
+        format: 'konjugate', version: 1, requires: ['resets'], metadata: { units: 'SI' },
+        nodes: [{ id: 1, name, position: [0, 0, 0], numerics: { substepsPerGlobalStep: substeps }, states, sourceTerms, resets, appearance: { type: 'primitive', shape: 'box', color: '#2f6970' } }],
+        edges: []
+    });
+    const bounced = ['Negate', ['Multiply', 'restitution', 'velocity']];
+    const resetModels = {
+        ball: resetDocument('Ball', [{ id: 11, name: 'Height', symbol: 'height', initialValue: 1, unit: 'm' }, { id: 12, name: 'Velocity', symbol: 'velocity', initialValue: 0, unit: 'm/s' }], [
+            ownPart(101, 11, 'height', 'velocity', [stateBinding(1, 12, 'velocity')]),
+            ownPart(102, 12, 'velocity', ['Which', ['Or', ['Greater', 'height', '0'], ['Greater', 'velocity', '0']], ['Negate', 'gravity'], 'True', '0'],
+                [stateBinding(1, 11, 'height'), stateBinding(1, 12, 'velocity'), parameterBinding(103, 'gravity')], [parameterOf(103, 'gravity', 9.81)])
+        ], [resetOf(104, 12, 'velocity', ['Less', 'height', '0'], ['Which', ['Greater', bounced, 'restSpeed'], bounced, 'True', '0'],
+            [stateBinding(1, 11, 'height'), stateBinding(1, 12, 'velocity'), parameterBinding(105, 'restitution'), parameterBinding(106, 'restSpeed')],
+            [parameterOf(105, 'restitution', 0.8), parameterOf(106, 'restSpeed', 0.5)])], 4),
+        counter: resetDocument('Neuron', [{ id: 11, name: 'Potential', symbol: 'potential', initialValue: 0, unit: '' }, { id: 12, name: 'Spikes', symbol: 'spikes', initialValue: 0, unit: '' }], [
+            ownPart(101, 11, 'potential', ['Divide', ['Add', 'current', ['Negate', 'potential']], 'tau'], [stateBinding(1, 11, 'potential'), parameterBinding(102, 'current'), parameterBinding(103, 'tau')],
+                [parameterOf(102, 'current', 1.5), parameterOf(103, 'tau', 0.1)])
+        ], [
+            resetOf(104, 11, 'potential', ['Greater', 'potential', 'threshold'], '0', [stateBinding(1, 11, 'potential'), parameterBinding(105, 'threshold')], [parameterOf(105, 'threshold', 1)]),
+            resetOf(106, 12, 'spikes', ['Greater', 'potential', 'threshold'], ['Add', 'spikes', '1'], [stateBinding(1, 11, 'potential'), stateBinding(1, 12, 'spikes'), parameterBinding(107, 'threshold')], [parameterOf(107, 'threshold', 1)])
+        ], 4),
+        relay: resetDocument('Room', [{ id: 11, name: 'Temperature', symbol: 'temperature', initialValue: 20.5, unit: '°C' }, { id: 12, name: 'On', symbol: 'on', initialValue: 0, unit: '' }], [
+            ownPart(101, 11, 'temperature', ['Divide', ['Add', '15', ['Multiply', '10', 'on'], ['Negate', 'temperature']], '1'], [stateBinding(1, 11, 'temperature'), stateBinding(1, 12, 'on')])
+        ], [
+            resetOf(104, 12, 'on', ['Less', 'temperature', '19.5'], '1', [stateBinding(1, 11, 'temperature')]),
+            resetOf(105, 12, 'on', ['Greater', 'temperature', '20.5'], '0', [stateBinding(1, 11, 'temperature')])
+        ], 2)
+    };
+    for (const [name, model] of Object.entries(resetModels)) {
+        const states = model.nodes.flatMap((node) => node.states.map((state) => state.id));
+        const reference = await runEngine(model, `${name}Resets`);
+        assert.ok((reference.resetsAtSubsteps?.fired ?? 0) > 0, `The ${name} must reset under Euler.`);
+        const exported = { ...structuredClone(model), exportDefaultTargetTime: targetTime, runConfigurations: [{ id: 900, globalTimeStep, outputInterval }], activeRunConfigurationId: 900 };
+        const digits = { absolute: 1e-12, relative: 1e-12 };
+        await exportAndCompare(exported, reference, states, `C++ (${name}, Euler with resets, serial)`, 'cpp', 'serial', { tolerances: digits });
+        await exportAndCompare(exported, reference, states, `C++ (${name}, Euler with resets, openmp)`, 'cpp', 'openmp', { compilerArgs: openmpCompilerArgs, tolerances: digits });
+        await exportAndCompare(exported, reference, states, `C++ (${name}, Euler with resets, stdThread)`, 'cpp', 'stdThread', { compilerArgs: process.platform === 'win32' ? [] : ['-pthread'], tolerances: digits });
+        if (mpiAvailable) await exportAndCompare(exported, reference, states, `C++ (${name}, Euler with resets, mpi)`, 'cpp', 'mpi', { runViaMpi: 2, tolerances: digits });
+        await exportAndCompare(exported, reference, states, `Python (${name}, Euler with resets)`, 'python', 'serial', { tolerances: { absolute: 1e-9, relative: 1e-9 } });
+        for (const configuration of [{ method: 'rungeKutta4', stepsPerGlobalStep: 2 }, { method: 'dormandPrince54', tolerance: { relative: 1e-9 } }, { method: 'tsit5', tolerance: { relative: 1e-9 } },
+            { method: 'rodas4', tolerance: { relative: 1e-8, absolute: 1e-10 } }, { method: 'rodas5p', tolerance: { relative: 1e-8, absolute: 1e-10 } }, { method: 'bdf', tolerance: { relative: 1e-8, absolute: 1e-10 } }]) {
+            const located = await runAndCompareAll(structuredClone(model), configuration, `${name} with resets, ${configuration.method}`, states);
+            assert.ok(located.integration.resets > 0, `The ${name} must reset under ${configuration.method}.`);
+        }
+    }
+    // Where resets would not be located, export refuses them as the engine does; an FMU writes them under Euler only.
+    assert.throws(() => generateStandaloneProgram({ ...structuredClone(resetModels.ball), runConfigurations: [{ id: 900, globalTimeStep, outputInterval, method: 'dormandPrince54', stepsPerGlobalStep: 3 }], activeRunConfigurationId: 900 }, 'cpp'),
+        /resets, which need the instants their conditions become true/);
+    console.log('  Resets: the ball, the counter and the relay matched the engine under Euler in every C++ mode and Python, and under every located method.');
+
     assert.ok(comparisons >= 5 * expectedTimes.length * 3, 'Expected at least 5 states compared at every sampled time across several variants.');
     console.log(`✓ code export fidelity: every generated variant matched the real engine across ${comparisons} state/time comparisons.`);
 } finally {

@@ -313,6 +313,77 @@ print(json.dumps([dict(zip(result.dtype.names, [float(v) for v in row])) for row
         assert.ok(largestVerletDifference < 1e-12, `The Verlet FMU should give the engine's numbers, differed by ${largestVerletDifference}.`);
         console.log(`✓ FMU Verlet: FMPy's simulation matched the real engine, largest relative difference ${largestVerletDifference.toExponential(2)}.`);
 
+        // --- 8b. Resets at events (docs/proposals/resetAtEvent.md): an FMU of a ball that bounces, its bounce a reset applied at the end of
+        // the substep it falls below the floor in, as the engine applies it under Euler, node by node; a state captured before a bounce and
+        // restored gives the same values after it; and under a whole-model method the export refuses the resets by name ---
+        const resetBinding = (stateId, symbol) => ({ kind: 'state', nodeId: 1, stateId, symbol });
+        const bounced = ['Negate', ['Multiply', 'restitution', 'velocity']];
+        const ball = {
+            format: 'konjugate', version: 1, requires: ['resets'], metadata: { units: 'SI' },
+            nodes: [{ id: 1, name: 'Ball', position: [0, 0, 0], numerics: { substepsPerGlobalStep: 4 },
+                states: [{ id: 11, name: 'Height', symbol: 'height', initialValue: 1, unit: 'm' }, { id: 12, name: 'Velocity', symbol: 'velocity', initialValue: 0, unit: 'm/s' }],
+                sourceTerms: [
+                    { id: 101, state: 'height', expression: 'v', expressionModel: { latex: 'v', bindings: [resetBinding(12, 'velocity')], output: { stateId: 11 }, mathJson: 'velocity' } },
+                    { id: 102, state: 'velocity', expression: 'g', expressionModel: { latex: 'g', bindings: [resetBinding(11, 'height'), resetBinding(12, 'velocity'), { kind: 'parameter', parameterId: 103, symbol: 'gravity' }],
+                        output: { stateId: 12 }, mathJson: ['Which', ['Or', ['Greater', 'height', '0'], ['Greater', 'velocity', '0']], ['Negate', 'gravity'], 'True', '0'] },
+                    parameters: [{ id: 103, name: 'Gravity', symbol: 'gravity', value: 9.81, unit: 'm/s²', mode: 'constant' }] }
+                ],
+                resets: [{ id: 104, state: 'velocity', stateId: 12, when: { latex: 'c', mathJson: ['Less', 'height', '0'] },
+                    value: { latex: 'v', mathJson: ['Which', ['Greater', bounced, 'restSpeed'], bounced, 'True', '0'] },
+                    bindings: [resetBinding(11, 'height'), resetBinding(12, 'velocity'), { kind: 'parameter', parameterId: 105, symbol: 'restitution' }, { kind: 'parameter', parameterId: 106, symbol: 'restSpeed' }],
+                    parameters: [{ id: 105, name: 'Restitution', symbol: 'restitution', value: 0.8, unit: '', mode: 'constant' }, { id: 106, name: 'Rest speed', symbol: 'restSpeed', value: 0.5, unit: 'm/s', mode: 'constant' }] }],
+                appearance: { type: 'primitive', shape: 'sphere', color: '#c0613f' } }],
+            edges: [], runConfigurations: [{ id: 900, globalTimeStep, outputInterval: communicationStepSize }], activeRunConfigurationId: 900
+        };
+        const ballEngine = await runRealEngine(executable, directory, ball, 'ball');
+        assert.ok(ballEngine.resetsAtSubsteps?.fired > 0, 'The ball must bounce in the engine run.');
+        const ballFmuPath = join(directory, 'ball.fmu');
+        await writeFile(ballFmuPath, await generateFmuPackage(ball, { modelName: 'ballFidelityFixture', engineOptions: { applicationPath: join(import.meta.dirname, '..', '..'), resourcesPath: '', packaged: false } }));
+        const ballDriverPath = join(directory, 'driveBall.py');
+        await writeFile(ballDriverPath, `
+import json
+${fmpyPlatforms}
+from fmpy import simulate_fmu, read_model_description, extract
+from fmpy.fmi2 import FMU2Slave
+path = ${JSON.stringify(ballFmuPath)}
+names = ['Ball.Height', 'Ball.Velocity']
+result = simulate_fmu(path, start_time=0.0, stop_time=${targetTime}, output_interval=${communicationStepSize}, output=names)
+rows = [dict(zip(result.dtype.names, [float(v) for v in row])) for row in result]
+description = read_model_description(path)
+references = {variable.name: variable.valueReference for variable in description.modelVariables}
+fmu = FMU2Slave(guid=description.guid, unzipDirectory=extract(path), modelIdentifier=description.coSimulation.modelIdentifier, instanceName='ball')
+fmu.instantiate(); fmu.setupExperiment(startTime=0.0); fmu.enterInitializationMode(); fmu.exitInitializationMode()
+time = 0.0
+for _ in range(2):
+    fmu.doStep(currentCommunicationPoint=time, communicationStepSize=${communicationStepSize}); time += ${communicationStepSize}
+saved = fmu.getFMUstate(); saved_time = time
+for _ in range(4):
+    fmu.doStep(currentCommunicationPoint=time, communicationStepSize=${communicationStepSize}); time += ${communicationStepSize}
+first = fmu.getReal([references[name] for name in names])
+fmu.setFMUstate(saved); time = saved_time
+for _ in range(4):
+    fmu.doStep(currentCommunicationPoint=time, communicationStepSize=${communicationStepSize}); time += ${communicationStepSize}
+second = fmu.getReal([references[name] for name in names])
+print(json.dumps({'rows': rows, 'first': first, 'second': second}))
+`, 'utf8');
+        const ballSimulation = await execute(python, [ballDriverPath]);
+        assert.equal(ballSimulation.code, 0, 'FMPy must simulate the ball FMU successfully.');
+        const ballRun = JSON.parse(ballSimulation.stdout.trim().split('\n').at(-1));
+        let largestBallDifference = 0;
+        for (const sample of ballEngine.samples) {
+            const row = ballRun.rows.find((candidate) => Math.abs(candidate.time - sample.time) < 1e-6);
+            assert.ok(row, `FMPy did not report a ball row at t=${sample.time}.`);
+            for (const { stateId, value } of sample.states) {
+                largestBallDifference = Math.max(largestBallDifference, Math.abs(row[stateId === 11 ? 'Ball.Height' : 'Ball.Velocity'] - value) / Math.max(1, Math.abs(value)));
+                comparisons += 1;
+            }
+        }
+        assert.ok(largestBallDifference < 1e-12, `The ball FMU should give the engine's numbers, differed by ${largestBallDifference}.`);
+        assert.deepEqual(ballRun.second, ballRun.first, 'A state captured before a bounce and restored gives the same values after it.');
+        await assert.rejects(generateFmuPackage({ ...ball, runConfigurations: [{ id: 900, globalTimeStep, outputInterval: communicationStepSize, method: 'rungeKutta4' }] },
+            { modelName: 'ballRk4', engineOptions: { applicationPath: join(import.meta.dirname, '..', '..'), resourcesPath: '', packaged: false } }), /an FMU writes them only under Euler/);
+        console.log(`✓ FMU resets: FMPy's simulation of the bouncing ball matched the real engine (largest relative difference ${largestBallDifference.toExponential(2)}), a restore across a bounce continued to the bit, and a whole-model method is refused by name.`);
+
         // --- 8. Stiff (docs/proposals/integrators.md), and Runge–Kutta 4 and Adaptive (docs/proposals/oneCompilerEveryPlatform.md,
         // recommendation 9): an FMU under each takes each global step inside fmi2DoStep as the engine takes it -- the same stages, exact
         // Jacobian, error control and Updates, the controller's memory kept from one step to the next -- with the live parameter set by the host ---

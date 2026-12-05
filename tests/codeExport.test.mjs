@@ -821,3 +821,25 @@ test('a node program that settles its values is refused by name, by code export 
     delete plain.nodes[0].implementation.updates;
     assert.equal(generateStandaloneProgram(rates, 'python'), generateStandaloneProgram(plain, 'python'));
 });
+
+// Resets at events (docs/proposals/resetAtEvent.md): the C++ export pastes the engine's own resets.hpp, byte for byte, only into a program
+// whose model has a reset; a program without one is written as before.
+test('the C++ export pastes the engine\'s own resets header, only into a model with resets', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const { resetsCpp } = await import('../src/integratorSources.mjs');
+    const header = await readFile(new URL('../engine/include/konjugate/integrators/resets.hpp', import.meta.url), 'utf8');
+    assert.equal(resetsCpp, header, 'src/integratorSources.mjs must carry the header exactly as engine/include/konjugate/integrators/resets.hpp has it.');
+    const plain = singleNodeSourceTermModel();
+    assert.ok(!generateStandaloneProgram(plain, 'cpp').includes('struct Resets'), 'A model without resets is written without them.');
+    const withReset = singleNodeSourceTermModel();
+    const node = withReset.nodes[0];
+    const state = node.states[0];
+    node.resets = [{ id: 9001, state: state.symbol, stateId: state.id, when: { latex: 'x > 1', mathJson: ['Greater', state.symbol, '1'] }, value: { latex: '0', mathJson: '0' },
+        bindings: [{ kind: 'state', nodeId: node.id, stateId: state.id, symbol: state.symbol }], parameters: [] }];
+    withReset.requires = ['resets'];
+    const cpp = generateStandaloneProgram(withReset, 'cpp');
+    assert.ok(cpp.includes(header.replace(/^#pragma once\n/m, '')), 'The header must be pasted in, less its #pragma once.');
+    assert.ok(cpp.includes('applyResets0(currentTime + (substep + 1) * nodeTimeStep, state, resetHeldNow);'), 'Under Euler each substep ends with the node\'s resets.');
+    const python = generateStandaloneProgram(withReset, 'python');
+    assert.ok(python.includes('class Resets:') && python.includes('apply_resets_0(current_time + (substep + 1) * node_time_step, state, reset_held_now)'));
+});

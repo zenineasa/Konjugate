@@ -27,6 +27,7 @@ import { exportNoticeLines } from './ownership.mjs';
 import { programSettlesUpdates, saysKinds, sourceTermStateId, stateKinds, termsReachingStates } from './ratesAndUpdates.mjs';
 import { integrationMethod, methodOf, stepsPerGlobalStepOf, toleranceOf } from './integrationMethods.mjs';
 import { differentiateNode } from './expressionDerivative.mjs';
+import { resetsCpp, resetsPython } from './integratorSources.mjs';
 import { bdfCpp, bdfPython, dormandPrince54Cpp, dormandPrince54Python, tsit5Cpp, tsit5Python, eventsCpp, eventsPython, linearSolveCpp, rodas4Cpp, rodas4Python, rodas5pCpp, rodas5pPython, rungeKutta4Cpp,
     rungeKutta4Python, stiffSystemCpp, stiffSystemPython } from './integratorSources.mjs';
 import { programSourceVersion } from './providerTemplate.mjs';
@@ -196,8 +197,8 @@ export function compileExpressionNode(node) {
 // A contribution reads the substep's start time; an algebraic term reads the instant of the states it
 // is computed from, which the emitted code holds in algebraicTime (see cppAlgebraicLines).
 const timeTexts = {
-    cpp: { start: 'stepTime', algebraic: 'algebraicTime' },
-    python: { start: 'step_time', algebraic: 'algebraic_time' }
+    cpp: { start: 'stepTime', algebraic: 'algebraicTime', reset: 'resetTime' },
+    python: { start: 'step_time', algebraic: 'algebraic_time', reset: 'reset_time' }
 };
 
 // A parameter that follows a stored schedule reads it at the instant the engine resolves it: the
@@ -280,8 +281,100 @@ function latchConditions(model) {
             }
         }
     });
+    // Each reset's condition after every term's, as the engine compiles them (docs/proposals/resetAtEvent.md): its comparisons functions of
+    // their own, armed again once clear of what they overshot, and the reset's condition read from their latches. A model without resets
+    // numbers its functions as before.
+    functions.resets = [];
+    model.nodePlans.forEach((plan, nodeIndex) => {
+        for (const reset of plan.resets ?? []) {
+            const latches = new Map();
+            const latch = (comparison, left, right) => {
+                const key = `__latch${functions.length}`;
+                latches.set(key, { text: `switching.latches[${functions.length}]`, python: `switching.latches[${functions.length}]` });
+                functions.push({ nodeIndex, plan, comparison, left, right, symbols: reset.symbols, reset: true });
+                return key;
+            };
+            const condition = (expression) => {
+                if (Array.isArray(expression) && expression[0] in orderings && expression.length >= 3) {
+                    const comparison = orderings[expression[0]];
+                    const reads = [];
+                    for (let pair = 1; pair + 1 < expression.length; ++pair) reads.push(latch(comparison, expression[pair], expression[pair + 1]));
+                    return reads.length === 1 ? reads[0] : ['And', ...reads];
+                }
+                if (Array.isArray(expression) && ['And', 'Or', 'Not'].includes(expression[0])) return [expression[0], ...expression.slice(1).map(condition)];
+                return expression;
+            };
+            const latched = condition(reset.condition);
+            functions.resets.push({ nodeIndex, plan, reset, latched, latches, globalIndex: model.stateRecord.get(plan.node.states[reset.stateLocalIndex].id).globalIndex });
+        }
+    });
     return functions;
 }
+
+// Under a whole-model method (docs/proposals/resetAtEvent.md): each reset's condition read from its comparisons' latches, its new value
+// from its node's states in the whole vector just before the instant, and `resets`, which applies them (resets.hpp) with the latches read
+// again after each round; `resetting`, the events the method is given, applying them after an event it lands on; and applyWholeResets,
+// which a global step's instant calls too. A global step that has used up its events while resets fire stops, as the engine's Zeno guard.
+function cppWholeResetLines(model, functions) {
+    const resets = functions.resets ?? [];
+    if (!resets.length) return [];
+    const latchTexts = (entry) => new Map([...entry.latches].map(([key, value]) => [key, value.text]));
+    return [
+        '    // Resets (docs/proposals/resetAtEvent.md): each reset\'s condition read from its comparisons\' latches, and its new value from its node\'s',
+        '    // states just before the instant; applied at each event a step lands on, and at each global step\'s instant.',
+        `    switching.resetArming = { ${functions.map((fn) => (fn.reset ? 1 : 0)).join(', ')} };`,
+        `    switching.overshoots.assign(${functions.length}, 0.0);`,
+        '    const auto resetHeldOf = [&](double, const std::vector<double>&, std::vector<unsigned char>& held) {',
+        `        held.resize(${resets.length});`,
+        ...resets.map((entry, index) => `        held[${index}] = ${emitExpression(compileExpressionNode(entry.latched), latchTexts(entry), cppOperators)} ? 1 : 0;`),
+        '    };',
+        '    const auto resetValuesOf = [&](double resetTime, const std::vector<double>& values, const std::vector<unsigned char>& firing, std::vector<double>& next) {',
+        '        static_cast<void>(resetTime);',
+        `        next.resize(${resets.length});`,
+        ...resets.map((entry, index) => {
+            const seed = entry.plan.node.states.map((state) => `values[${model.stateRecord.get(state.id).globalIndex}]`).join(', ');
+            return `        if (firing[${index}]) { [[maybe_unused]] const double state[${entry.plan.node.states.length}] = { ${seed} }; next[${index}] = ${emitExpression(compileExpressionNode(entry.reset.value), symbolTexts(entry.reset.symbols, 'cpp'), cppOperators)}; }`;
+        }),
+        '    };',
+        `    konjugate::integrators::Resets resets(resetHeldOf, resetValuesOf, std::vector<std::size_t>{ ${resets.map((entry) => entry.globalIndex).join(', ')} },`,
+        `        std::vector<unsigned char>{ ${resets.map((entry) => (entry.reset.crosses ? 1 : 0)).join(', ')} });`,
+        '    std::size_t resetsThisGlobalStep = 0;',
+        '    const auto applyWholeResets = [&](double resetTime, std::vector<double>& values) {',
+        '        const std::size_t before = resets.fired.size();',
+        '        const bool changed = resets.apply(resetTime, values, [&](double when, std::vector<double>& reached) { switching.relatch(when, reached, true); });',
+        '        resetsThisGlobalStep += resets.fired.size() - before;',
+        '        resets.fired.clear();',
+        ...resets.flatMap((entry, index) => [
+            `        if (resets.endless && resets.culprit == ${index}) throw std::runtime_error(${resetMessages(entry.reset).endless('resetTime', 'cpp')});`,
+            `        if (resets.notFinite && resets.culprit == ${index}) throw std::runtime_error(${resetMessages(entry.reset).notFinite('resetTime', 'cpp')});`
+        ]),
+        '        if (switching.chattering && resetsThisGlobalStep) throw std::runtime_error("Resets fired without end within one global step, ending at " + std::to_string(resetTime) + " s: the model asks for infinitely many resets in a finite time. Give it a way to come to rest.");',
+        '        return changed;',
+        '    };',
+        '    ResettingEvents<decltype(switching), decltype(applyWholeResets)> resetting{switching, applyWholeResets};'
+    ];
+}
+
+// The events a whole-model method is given when the model has resets, as the engine's ResettingEvents (engine/src/simulationRunner.cpp).
+const resettingEventsCpp = `// The events a whole-model method is given when the model has resets (docs/proposals/resetAtEvent.md): the switching conditions', and after
+// a step that landed on an event is accepted, the resets that fire there, applied to the states.
+template <typename Inner, typename Reset>
+struct ResettingEvents {
+    Inner& inner;
+    Reset& onReset;
+    const std::vector<double>& latches = inner.latches;
+    bool active() const { return inner.active(); }
+    void beginStep(double time, const std::vector<double>& states) { inner.beginStep(time, states); }
+    template <typename At>
+    bool locate(double from, double to, At&& at, double& when) { return inner.locate(from, to, std::forward<At>(at), when); }
+    void fire(double time) { inner.fire(time); }
+    // Programs advanced after each step the method accepts, when the inner events advance them.
+    bool accepted(double time, double step, const std::vector<double>& states) requires requires(Inner& events) { events.accepted(time, step, states); } {
+        return static_cast<bool>(inner.accepted(time, step, states));
+    }
+    bool reset(double time, std::vector<double>& states) { return onReset(time, states); }
+};
+`;
 
 // ---- graph build: mirrors engine/src/executionPlan.cpp's compileExecutionPlan exactly enough to
 // reproduce its numerics, without needing any of its parallel-execution/checkpoint machinery. ----
@@ -407,6 +500,20 @@ export function buildModel(sourceDocument, options = {}) {
         }
         plan.algebraic = orderAlgebraicTasks(plan);
         if (plan.node.implementation) plan.nodeProvider = buildNodeProvider(plan, stateRecord, schedules, updateStateIds);
+        // The node's resets (docs/proposals/resetAtEvent.md): each condition and new value with the symbols they read, the node's own states,
+        // the reset's parameters and the time, all at the reset's instant.
+        plan.resets = (plan.node.resets ?? []).map((reset) => {
+            const stateId = reset.stateId ?? plan.node.states.find((state) => state.symbol === reset.state)?.id;
+            const built = buildContribution({
+                entityLabel: `reset on node "${plan.node.name}"`, entity: messagePart('codeExport.entity.sourceTerm', { node: plan.node.name }), ownerPlan: plan, alwaysLocal: true, // i18n-ignore: entityLabel names the part in the exported code's comments and in bug errors
+                time: 'reset', bindings: reset.bindings ?? [], outputStateId: stateId, mathJson: ['List', reset.when?.mathJson, reset.value?.mathJson], implementation: null,
+                negate: false, parameters: reset.parameters ?? [], identifierField: 'symbol', owner: { id: reset.id, text: `node ${plan.node.name}'s reset`, seed: 0 }
+            }, stateRecord, schedules);
+            return {
+                id: reset.id, stateLocalIndex: built.outputLocalIndex, crosses: reset.fires === 'crosses', condition: reset.when.mathJson, value: reset.value.mathJson,
+                symbols: built.symbols, nodeName: plan.node.name, stateName: plan.node.states.find((state) => state.id === stateId)?.name ?? ''
+            };
+        });
     }
 
     for (const node of enabledNodes) {
@@ -419,9 +526,9 @@ export function buildModel(sourceDocument, options = {}) {
         if (!options.wholeModel && node.numerics?.integration === 'semiImplicit') {
             throw new LocalizedError('codeExport.semiImplicit', { node: node.name });
         }
-        // Resets at events (docs/proposals/resetAtEvent.md) are not written by code export or FMU export yet: refused by name rather than
-        // left out, which would run the model without them.
-        if (node.resets?.length) throw new LocalizedError('codeExport.resets', { node: node.name });
+        // Resets at events (docs/proposals/resetAtEvent.md): an FMU writes them under Euler, node by node, only; under a whole-model method it
+        // refuses them by name rather than leave them out, which would run the model without them.
+        if (node.resets?.length && options.wholeModel && options.fmu) throw new LocalizedError('codeExport.resets', { node: node.name });
     }
     for (const edge of document.edges ?? []) {
         if (edge.enabled === false) continue;
@@ -560,7 +667,104 @@ function verletGroups(plan) {
 // terms held from the substep's start; the first part half a step with its rates at the start, the second a whole step with its rates
 // at the middle, the first the other half with its rates at the end, which are the next substep's at its start. Each block sets its
 // own stepTime, the instant a time binding or a schedule reads.
-export function cppNodeSubstepLines(plan, emitContribution, { nodeLines = [], afterSubstep = [] } = {}) {
+
+// ---- Resets (docs/proposals/resetAtEvent.md), under Euler, node by node, as the engine applies them (applyNodeResets in
+// engine/src/executionPlan.cpp): at the end of each of a node's substeps, every condition read again and the resets that became true
+// applied together, each reading the node's states just before the instant, in rounds; and at a global step's instant, before the nodes
+// step, those an Update or a schedule made true since the last step's end. The rounds are engine/include/konjugate/integrators/resets.hpp,
+// pasted in. ----
+
+export const hasResets = (model) => model.nodePlans.some((plan) => plan.resets?.length);
+
+// The words a run stopped with, as the engine says them.
+const resetMessages = (reset) => ({
+    endless: (time, language) => (language === 'cpp'
+        ? `"Resets set each other without end at " + std::to_string(${time}) + " s: ${cppStringText(`${reset.nodeName}'s reset of ${reset.stateName}`)} fired 100 times without time passing. A reset's new value must not make its own condition become true again."`
+        : `f"Resets set each other without end at {${time}} s: ${pythonStringText(`${reset.nodeName}'s reset of ${reset.stateName}`)} fired 100 times without time passing. A reset's new value must not make its own condition become true again."`), // i18n-ignore: the exported program's own message, the engine's words
+    notFinite: (time, language) => (language === 'cpp'
+        ? `"${cppStringText(`${reset.nodeName}'s reset of ${reset.stateName}`)} gave a value that is not a finite number at " + std::to_string(${time}) + " s, so the run stopped there."`
+        : `f"${pythonStringText(`${reset.nodeName}'s reset of ${reset.stateName}`)} gave a value that is not a finite number at {${time}} s, so the run stopped there."`) // i18n-ignore: the exported program's own message, the engine's words
+});
+const cppStringText = (text) => text.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+const pythonStringText = (text) => text.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\{/g, '{{').replace(/\}/g, '}}');
+
+// At main's scope, for each node with resets: its conditions and its new values, read from the node's states (`state`, its own order), and
+// applyResets<n>(time, state, held), which applies them at `time` to the node's states in place, whether any changed; and the conditions
+// as they held at the last global step's end (resetHeld<n>).
+export function cppResetDeclarations(model, { held = (nodeIndex) => `resetHeld${nodeIndex}`, members = false } = {}) {
+    const lines = [];
+    model.nodePlans.forEach((plan, nodeIndex) => {
+        if (!plan.resets?.length) return;
+        const count = plan.resets.length;
+        const stateCount = plan.node.states.length;
+        lines.push(
+            `    // Node ${plan.node.name}'s resets: each condition (1 while it holds) and new value, from the node's states just before the instant.`,
+            `    const auto resetConditions${nodeIndex} = [&](double resetTime, const std::vector<double>& values, std::vector<unsigned char>& held) {`,
+            '        [[maybe_unused]] const double* state = values.data();',
+            '        static_cast<void>(resetTime);',
+            `        held.resize(${count});`,
+            ...plan.resets.map((reset, index) => `        held[${index}] = ${emitExpression(compileExpressionNode(reset.condition), symbolTexts(reset.symbols, 'cpp'), cppOperators)} ? 1 : 0;`),
+            '    };',
+            `    const auto resetValues${nodeIndex} = [&](double resetTime, const std::vector<double>& values, const std::vector<unsigned char>& firing, std::vector<double>& next) {`,
+            '        [[maybe_unused]] const double* state = values.data();',
+            '        static_cast<void>(resetTime);',
+            `        next.resize(${count});`,
+            ...plan.resets.map((reset, index) => `        if (firing[${index}]) next[${index}] = ${emitExpression(compileExpressionNode(reset.value), symbolTexts(reset.symbols, 'cpp'), cppOperators)};`),
+            '    };',
+            `    const auto applyResets${nodeIndex} = [&](double resetTime, double* state, std::vector<unsigned char>& held) {`,
+            `        std::vector<double> values(state, state + ${stateCount});`,
+            `        konjugate::integrators::Resets resets(resetConditions${nodeIndex}, resetValues${nodeIndex}, std::vector<std::size_t>{ ${plan.resets.map((reset) => reset.stateLocalIndex).join(', ')} },`,
+            `            std::vector<unsigned char>{ ${plan.resets.map((reset) => (reset.crosses ? 1 : 0)).join(', ')} });`,
+            '        resets.held = held;',
+            '        const bool changed = resets.apply(resetTime, values, [](double, std::vector<double>&) {});',
+            '        held = resets.held;',
+            ...plan.resets.flatMap((reset, index) => [
+                `        if (resets.endless && resets.culprit == ${index}) throw std::runtime_error(${resetMessages(reset).endless('resetTime', 'cpp')});`,
+                `        if (resets.notFinite && resets.culprit == ${index}) throw std::runtime_error(${resetMessages(reset).notFinite('resetTime', 'cpp')});`
+            ]),
+            `        for (int index = 0; index < ${stateCount}; ++index) state[index] = values[static_cast<std::size_t>(index)];`,
+            '        return changed;',
+            '    };',
+            ...(members ? [] : [`    std::vector<unsigned char> ${held(nodeIndex)};`])
+        );
+    });
+    if (lines.length && !members) lines.push('    bool resetsEstablished = false;');
+    return lines;
+}
+
+// A node's states in the whole vector, as a C++ or Python list.
+const nodeStateList = (model, plan, vector) => plan.node.states.map((state) => `${vector}[${model.stateRecord.get(state.id).globalIndex}]`);
+
+// At a global step's instant, before its snapshot: the resets whose conditions changed since the last step's end fire there, on the whole
+// vector, so every node reads them; the first step reads them without firing.
+export function cppResetBoundaryLines(model, { vector = 'globalState', time = 'static_cast<double>(step) * globalTimeStep', held = (nodeIndex) => `resetHeld${nodeIndex}`,
+    established = 'resetsEstablished' } = {}) {
+    if (!hasResets(model)) return [];
+    const lines = [`        if (${established}) {`];
+    model.nodePlans.forEach((plan, nodeIndex) => {
+        if (!plan.resets?.length) return;
+        const list = nodeStateList(model, plan, vector);
+        lines.push(
+            `            double resetState${nodeIndex}[${list.length}] = { ${list.join(', ')} };`,
+            `            applyResets${nodeIndex}(${time}, resetState${nodeIndex}, ${held(nodeIndex)});`,
+            ...list.map((entry, index) => `            ${entry} = resetState${nodeIndex}[${index}];`)
+        );
+    });
+    lines.push('        }', `        ${established} = true;`);
+    return lines;
+}
+
+// At the global step's end, before its Updates: whether each condition held, for the next step's instant.
+export function cppResetEndLines(model, { vector = 'globalState', time = 'static_cast<double>(step + 1) * globalTimeStep', held = (nodeIndex) => `resetHeld${nodeIndex}` } = {}) {
+    const lines = [];
+    model.nodePlans.forEach((plan, nodeIndex) => {
+        if (!plan.resets?.length) return;
+        lines.push(`        resetConditions${nodeIndex}(${time}, std::vector<double>{ ${nodeStateList(model, plan, vector).join(', ')} }, ${held(nodeIndex)});`);
+    });
+    return lines;
+}
+
+export function cppNodeSubstepLines(plan, emitContribution, { nodeLines = [], afterSubstep = [], resets = null } = {}) {
     const stateCount = plan.node.states.length;
     const lines = (contributions) => contributions.map(emitContribution).join('\n');
     if (!plan.verletKicked) {
@@ -573,6 +777,7 @@ export function cppNodeSubstepLines(plan, emitContribution, { nodeLines = [], af
             ...nodeLines,
             `            for (int index = 0; index < ${stateCount}; ++index) state[index] += nodeTimeStep * derivative[index];`,
             ...afterSubstep,
+            resets ? `            ${resets}(currentTime + (substep + 1) * nodeTimeStep, state, resetHeldNow);` : '',
             '        }'
         ].filter(Boolean).join('\n');
     }
@@ -607,12 +812,14 @@ export function cppNodeSubstepLines(plan, emitContribution, { nodeLines = [], af
         block('currentTime + (substep + 1) * nodeTimeStep', groups.kick, [copy('kick')]),
         ...kick,
         ...afterSubstep,
+        // A reset at the substep's end: the first part's rates are read again from the states it set.
+        resets ? `            if (${resets}(currentTime + (substep + 1) * nodeTimeStep, state, resetHeldNow)) ${block('currentTime + (substep + 1) * nodeTimeStep', groups.kick, [copy('kick')]).trim()}` : '',
         '        }'
     ].filter(Boolean).join('\n');
 }
 
 // The same in Python, from `node_time_step` on, indented for a node's block.
-function pythonNodeSubstepLines(plan, emitContribution) {
+function pythonNodeSubstepLines(plan, emitContribution, resets = null) {
     const stateCount = plan.node.states.length;
     const lines = (contributions) => contributions.map(emitContribution).join('\n');
     const groups = verletGroups(plan);
@@ -639,7 +846,15 @@ function pythonNodeSubstepLines(plan, emitContribution) {
         `        derivative = [0.0] * ${stateCount}`,
         lines(groups.kick),
         '        kick = derivative',
-        ...kick
+        ...kick,
+        // A reset at the substep's end: the first part's rates are read again from the states it set.
+        ...(resets ? [
+            `        if ${resets}(current_time + (substep + 1) * node_time_step, state, reset_held_now):`,
+            '            step_time = current_time + (substep + 1) * node_time_step',
+            `            derivative = [0.0] * ${stateCount}`,
+            lines(groups.kick).split('\n').map((line) => `    ${line}`).join('\n'),
+            '            kick = derivative'
+        ] : [])
     ].filter(Boolean).join('\n');
 }
 
@@ -762,6 +977,8 @@ function parameterSymbol(parameter, time, schedules) {
 
 function buildContribution(spec, stateRecord, schedules) {
     const { entityLabel, entity, ownerPlan, alwaysLocal, algebraic = false, bindings, outputStateId, mathJson, implementation, negate, parameters, identifierField, owner, editorTarget = null } = spec;
+    // When its time and scheduled parameters are read: a reset's at its instant (docs/proposals/resetAtEvent.md).
+    const timeKind = spec.time ?? (algebraic ? 'algebraic' : 'start');
     const outputLocalIndex = ownerPlan.localIndexByStateId.get(outputStateId);
     if (outputLocalIndex === undefined) throw new Error(`The ${entityLabel} targets a state that is not on its own node.`); // i18n-ignore: the model passed validation before this: a bug if a person ever meets it
     const symbols = new Map();
@@ -770,13 +987,13 @@ function buildContribution(spec, stateRecord, schedules) {
         if (binding.kind === 'time') {
             // Language-specific, resolved by symbolTexts(): substep start for a derivative, end
             // for an algebraic term -- the same instants the engine uses.
-            symbols.set(key, { time: algebraic ? 'algebraic' : 'start', comment: 'simulation time', unit: 's' });
+            symbols.set(key, { time: timeKind, comment: 'simulation time', unit: 's' });
             continue;
         }
         if (binding.kind === 'parameter') {
             const parameter = (parameters ?? []).find((item) => item.id === binding.parameterId);
             if (!parameter) throw new Error(`The ${entityLabel} has an unresolved parameter binding.`); // i18n-ignore: the model passed validation before this: a bug if a person ever meets it
-            symbols.set(key, { ...parameterSymbol(parameter, algebraic ? 'algebraic' : 'start', schedules), unit: parameter.unit ?? '' });
+            symbols.set(key, { ...parameterSymbol(parameter, timeKind, schedules), unit: parameter.unit ?? '' });
         } else {
             const record = stateRecord.get(binding.stateId);
             if (!record) throw new Error(`The ${entityLabel} references a disabled or missing state.`); // i18n-ignore: the model passed validation before this: a bug if a person ever meets it
@@ -950,6 +1167,8 @@ export function generateStandaloneProgram(document, kind, options = {}) {
     const outputInterval = runConfiguration?.outputInterval ?? globalTimeStep;
     // Event location, as the engine: under Runge–Kutta 4, Adaptive, Stiff and BDF (not Dormand–Prince or Rodas4 with the error control off).
     const locating = method === 'rungeKutta4' || method === 'bdf' || ((isExplicitPair(method) || isRosenbrock(method)) && !runConfiguration?.stepsPerGlobalStep);
+    // Resets need their instants located (docs/proposals/resetAtEvent.md): refused, as the engine refuses them, where they would not be.
+    if (wholeModel && !locating && hasResets(model)) throw new LocalizedError('codeExport.resetsUnlocated', { node: model.nodePlans.find((plan) => plan.resets?.length).node.name });
     const switching = locating ? latchConditions(model) : [];
     const meta = {
         switching,
@@ -1320,11 +1539,14 @@ function cppNodeIntegratorLambdas(model, providerInfo) {
         const commitLines = plan.node.states.map((state, index) => (
             `        globalState[${model.stateRecord.get(state.id).globalIndex}] = state[${index}];`
         )).join('\n');
+        const resets = plan.resets?.length ? `applyResets${nodeIndex}` : null;
         return [
             `    // Node: ${plan.node.name}`,
             `    const auto integrateNode${nodeIndex} = [&]() {`,
             `        double state[${stateCount}] = { ${seed} };`,
-            cppNodeSubstepLines(plan, emitContribution, { nodeLines: nodeProgram, afterSubstep: cppProgramAdvanceLines(plan, providerInfo, model) }),
+            // Its resets' conditions read at the step's start, without firing: an edge at the instant was the step's, before this.
+            ...(resets ? [`        std::vector<unsigned char> resetHeldNow;\n        resetConditions${nodeIndex}(currentTime, std::vector<double>(state, state + ${stateCount}), resetHeldNow);`] : []),
+            cppNodeSubstepLines(plan, emitContribution, { nodeLines: nodeProgram, afterSubstep: cppProgramAdvanceLines(plan, providerInfo, model), resets }),
             cppAlgebraicLines(plan, providerInfo),
             commitLines,
             '    };'
@@ -1734,6 +1956,7 @@ function cppSwitchingLines(model, functions) {
         '    // terms read the condition latched through each step, and a step that crosses a switch is retaken to end on it.',
         '    const auto evaluateSwitching = [&](double time, const std::vector<double>& snapshot, std::vector<double>& values) {',
         '        [[maybe_unused]] const double stepTime = time;',
+        ...(functions.resets?.length ? ['        [[maybe_unused]] const double resetTime = time;'] : []),
         ...blocks,
         '    };',
         `    konjugate::integrators::Switching<std::function<void(double, const std::vector<double>&, std::vector<double>&)>> switching(evaluateSwitching, { ${functions.map((fn) => fn.comparison).join(', ')} });`
@@ -2068,6 +2291,9 @@ export function cppExplicitFmuPieces(model, providers, providerInfo, runConfigur
 
 function cppWholeModelLoopLines(model, providers, providerInfo, meta) {
     const located = meta.switching?.length > 0;
+    // With resets the method is given `resetting`, the switching conditions with the resets applied at the events located.
+    const withResets = (meta.switching?.resets?.length ?? 0) > 0;
+    const switchingEvents = withResets ? 'resetting' : 'switching';
     const nodeIntegratorList = model.nodePlans.map((_plan, nodeIndex) => `stageNode${nodeIndex}`).join(', ');
     const adaptive = isExplicitPair(meta.method);
     const bdf = meta.method === 'bdf';
@@ -2075,16 +2301,17 @@ function cppWholeModelLoopLines(model, providers, providerInfo, meta) {
     // Programs in the current format: evaluated at every stage, advanced after every step the method accepts (through its events), their
     // clocks ticking and their Updates set at each global step's end.
     const programs = programEntries(model).length > 0;
-    const events = programs ? 'programEvents' : located ? 'switching' : null;
+    const events = programs ? (withResets ? 'programResetting' : 'programEvents') : located ? switchingEvents : null;
     const withEvents = events ? 'WithEvents' : '';
     const eventsArgument = events ? ` ${events},` : '';
     const noEvents = adaptive ? 'DormandPrince54NoEvents' : bdf ? 'BdfNoEvents' : 'Rodas4NoEvents';
     const programEventLines = programs && (adaptive || stiff) ? [
         located ? null : `        konjugate::integrators::${noEvents} noEvents;`,
-        `        ProgramStepEvents<std::remove_reference_t<decltype(${located ? 'switching' : 'noEvents'})>, decltype(advancePrograms)> programEvents{${located ? 'switching' : 'noEvents'}, advancePrograms};`
+        `        ProgramStepEvents<std::remove_reference_t<decltype(${located ? 'switching' : 'noEvents'})>, decltype(advancePrograms)> programEvents{${located ? 'switching' : 'noEvents'}, advancePrograms};`,
+        withResets ? '        ResettingEvents<decltype(programEvents), decltype(applyWholeResets)> programResetting{programEvents, applyWholeResets};' : null
     ].filter(Boolean) : [];
     const rungeKutta4Call = (start, size, steps, evaluate) => (located
-        ? `konjugate::integrators::rungeKutta4GlobalStepWithEvents(${start}, ${size}, ${steps}, globalState, integrated, switching, ${evaluate});`
+        ? `konjugate::integrators::rungeKutta4GlobalStepWithEvents(${start}, ${size}, ${steps}, globalState, integrated, ${switchingEvents}, ${evaluate});`
         : `konjugate::integrators::rungeKutta4GlobalStep(${start}, ${size}, ${steps}, globalState, integrated, ${evaluate});`);
     return [
         `    // ${integrationMethod(meta.method).summaryName}, the whole model at once: every node evaluated at each stage from every node's`,
@@ -2099,6 +2326,7 @@ function cppWholeModelLoopLines(model, providers, providerInfo, meta) {
         '    [[maybe_unused]] std::size_t stageIndex = 0;',
         '    double stepTime = 0;',
         ...cppSwitchingLines(model, meta.switching ?? []),
+        ...cppWholeResetLines(model, meta.switching ?? []),
         cppStageLambdas(model, providerInfo, adaptive || stiff ? 'konjugate::integrators::StageRejected' : 'std::runtime_error'),
         `    std::vector<std::function<void()>> nodeIntegrators = { ${nodeIntegratorList} };`,
         '    const auto evaluateStage = [&](std::size_t internalStep, std::size_t stage, double time, const std::vector<double>& states, std::vector<double>& rates) {',
@@ -2170,7 +2398,17 @@ function cppWholeModelLoopLines(model, providers, providerInfo, meta) {
         '    for (std::size_t step = 0; step < steps; ++step) {',
         '        const double currentTime = step * globalTimeStep;',
         programs ? '        const std::vector<double> snapshot = globalState;' : null,
-        located ? '        switching.beginGlobalStep(currentTime, globalState);' : null,
+        located && !withResets ? '        switching.beginGlobalStep(currentTime, globalState);' : null,
+        // With resets: read without firing at the run's start; otherwise those an Update or a schedule made true fire at this instant.
+        ...(withResets ? [
+            '        {',
+            '            const bool firstReading = !switching.established;',
+            '            switching.beginGlobalStep(currentTime, globalState);',
+            '            resetsThisGlobalStep = 0;',
+            '            if (firstReading) resets.establish(currentTime, globalState);',
+            '            else applyWholeResets(currentTime, globalState);',
+            '        }'
+        ] : []),
         ...programEventLines,
         adaptive
             ? ['        const double endTime = std::min(targetTime, (step + 1) * globalTimeStep);',
@@ -2211,6 +2449,7 @@ function cppWholeModelLoopLines(model, providers, providerInfo, meta) {
                     `            ${rungeKutta4Call('currentTime', 'globalTimeStep', 'stepsPerGlobalStep', 'evaluateStage')}`,
                     '        }'].join('\n')
                 : `        ${rungeKutta4Call('currentTime', 'globalTimeStep', 'stepsPerGlobalStep', 'evaluateStage')}`,
+        withResets ? '        if (switching.chattering && resetsThisGlobalStep) throw std::runtime_error("Resets fired without end within the global step ending at " + std::to_string((step + 1) * globalTimeStep) + " s: the model asks for infinitely many resets in a finite time. Give it a way to come to rest.");' : null,
         ...cppWholeModelUpdateLines(model, providerInfo),
         ...(programs ? cppProgramStepEndLines(model, providerInfo, bdf) : []),
         '        if ((step + 1) % outputEveryStep == 0) writeRow((step + 1) * globalTimeStep);',
@@ -2320,6 +2559,8 @@ function generateCpp(model, providers, meta, document) {
         meta.method === 'rodas5p' ? `${rodas5pCpp.replace(/^#pragma once\n/m, '').replace(/^#include "rodas4\.hpp"\n/m, '')}\n` : null,
         meta.method === 'bdf' ? `${bdfCpp.replace(/^#pragma once\n/m, '').replace(/^#include "stiffSystem\.hpp"\n/m, '')}\n` : null,
         meta.switching?.length ? `${eventsCpp.replace(/^#pragma once\n/m, '')}\n` : null,
+        hasResets(model) ? `${resetsCpp.replace(/^#pragma once\n/m, '')}\n` : null,
+        meta.switching?.resets?.length ? resettingEventsCpp : null,
         'int main(int argc, char** argv) {',
         isMpi ? '    MPI_Init(&argc, &argv);' : null,
         `    double targetTime = ${doubleLiteral(meta.defaultTargetTime)};`,
@@ -2341,13 +2582,16 @@ function generateCpp(model, providers, meta, document) {
         outputSetupLines.join('\n'),
         '    writeRow(0);',
         ...(meta.method !== 'nodeByNode' ? cppWholeModelLoopLines(model, providers, providerInfo, meta) : [
+            ...cppResetDeclarations(model),
             '    const auto steps = static_cast<std::size_t>(std::ceil(targetTime / globalTimeStep - 1e-9));',
             '    for (std::size_t step = 0; step < steps; ++step) {',
+            ...cppResetBoundaryLines(model),
             '        const std::vector<double> snapshot = globalState;',
             '        const double currentTime = step * globalTimeStep;',
             nodeLambdas.split('\n').map((line) => `    ${line}`).join('\n'),
             `        std::vector<std::function<void()>> nodeIntegrators = { ${nodeIntegratorList} };`,
             dispatchLines.join('\n'),
+            ...cppResetEndLines(model),
             ...(model.oncePerStep ? [cppOncePerStepLines(model)] : []),
             ...cppProgramStepEndLines(model, providerInfo),
             '        if ((step + 1) % outputEveryStep == 0) writeRow((step + 1) * globalTimeStep);',
@@ -2552,6 +2796,70 @@ function emitPythonNodeProvider(nodeProvider, info) {
 // nodes in its own contiguous block (see mpiSetupLines's C++ counterpart / nodeStateOffsetLiterals
 // for why a contiguous-by-node-order partition is what makes the later single comm.allgather()
 // sufficient to reconcile the full state list).
+// The same in Python, inside run() before its loop.
+function pythonResetDeclarations(model) {
+    const lines = [];
+    model.nodePlans.forEach((plan, nodeIndex) => {
+        if (!plan.resets?.length) return;
+        const count = plan.resets.length;
+        lines.push(
+            `    # Node ${plan.node.name}'s resets: each condition (1 while it holds) and new value, from the node's states just before the instant.`,
+            `    def reset_conditions_${nodeIndex}(reset_time, state):`,
+            `        return [${plan.resets.map((reset) => `1 if ${emitExpression(compileExpressionNode(reset.condition), symbolTexts(reset.symbols, 'python'), pythonOperators)} else 0`).join(', ')}]`,
+            '',
+            `    def reset_values_${nodeIndex}(reset_time, state, firing):`,
+            `        next_values = [0.0] * ${count}`,
+            ...plan.resets.flatMap((reset, index) => [
+                `        if firing[${index}]:`,
+                `            next_values[${index}] = ${emitExpression(compileExpressionNode(reset.value), symbolTexts(reset.symbols, 'python'), pythonOperators)}`
+            ]),
+            '        return next_values',
+            '',
+            `    def apply_resets_${nodeIndex}(reset_time, state, held):`,
+            `        resets = Resets(reset_conditions_${nodeIndex}, reset_values_${nodeIndex}, [${plan.resets.map((reset) => reset.stateLocalIndex).join(', ')}], [${plan.resets.map((reset) => (reset.crosses ? 1 : 0)).join(', ')}])`,
+            '        resets.held = list(held)',
+            '        changed = resets.apply(reset_time, state, lambda _time, _values: None)',
+            '        held[:] = resets.held',
+            ...plan.resets.flatMap((reset, index) => [
+                `        if resets.endless and resets.culprit == ${index}:`,
+                `            raise RuntimeError(${resetMessages(reset).endless('reset_time', 'python')})`,
+                `        if resets.not_finite and resets.culprit == ${index}:`,
+                `            raise RuntimeError(${resetMessages(reset).notFinite('reset_time', 'python')})`
+            ]),
+            '        return changed',
+            '',
+            `    reset_held_${nodeIndex} = []`
+        );
+    });
+    if (lines.length) lines.push('    resets_established = False');
+    return lines;
+}
+
+function pythonResetBoundaryLines(model) {
+    if (!hasResets(model)) return [];
+    const lines = ['        if resets_established:'];
+    model.nodePlans.forEach((plan, nodeIndex) => {
+        if (!plan.resets?.length) return;
+        const list = nodeStateList(model, plan, 'global_state');
+        lines.push(
+            `            reset_state_${nodeIndex} = [${list.join(', ')}]`,
+            `            apply_resets_${nodeIndex}(step * global_time_step, reset_state_${nodeIndex}, reset_held_${nodeIndex})`,
+            ...list.map((entry, index) => `            ${entry} = reset_state_${nodeIndex}[${index}]`)
+        );
+    });
+    lines.push('        resets_established = True');
+    return lines;
+}
+
+function pythonResetEndLines(model) {
+    const lines = [];
+    model.nodePlans.forEach((plan, nodeIndex) => {
+        if (!plan.resets?.length) return;
+        lines.push(`        reset_held_${nodeIndex}[:] = reset_conditions_${nodeIndex}((step + 1) * global_time_step, [${nodeStateList(model, plan, 'global_state').join(', ')}])`);
+    });
+    return lines;
+}
+
 function pythonNodeBlockLines(model, providerInfo, isMpi) {
     return model.nodePlans.map((plan, nodeIndex) => {
         const stateCount = plan.node.states.length;
@@ -2571,16 +2879,22 @@ function pythonNodeBlockLines(model, providerInfo, isMpi) {
         const commitLines = plan.node.states.map((state, index) => (
             `    global_state[${model.stateRecord.get(state.id).globalIndex}] = state[${index}]`
         )).join('\n');
+        // Its resets (docs/proposals/resetAtEvent.md): read at the step's start without firing, and applied at each substep's end.
+        const resets = plan.resets?.length ? `apply_resets_${nodeIndex}` : null;
+        const heldNow = resets ? `    reset_held_now = reset_conditions_${nodeIndex}(current_time, list(state))` : '';
+        const resetLine = resets ? `        ${resets}(current_time + (substep + 1) * node_time_step, state, reset_held_now)` : '';
         const body = plan.verletKicked ? [
             `    # Node: ${plan.node.name}`,
             `    state = [${seed}]`,
-            pythonNodeSubstepLines(plan, emitContribution),
+            heldNow,
+            pythonNodeSubstepLines(plan, emitContribution, resets),
             ...advanceLines,
             algebraicAtEnd,
             commitLines
         ].filter(Boolean).join('\n') : [
             `    # Node: ${plan.node.name}`,
             `    state = [${seed}]`,
+            heldNow,
             `    node_time_step = global_time_step / ${plan.substeps}`,
             `    for substep in range(${plan.substeps}):`,
             '        step_time = current_time + substep * node_time_step',
@@ -2592,6 +2906,7 @@ function pythonNodeBlockLines(model, providerInfo, isMpi) {
             `        for index in range(${stateCount}):`,
             '            state[index] += node_time_step * derivative[index]',
             ...advanceLines,
+            resetLine,
             algebraicAtEnd,
             commitLines
         ].filter(Boolean).join('\n');
@@ -2639,7 +2954,8 @@ function pythonSwitchingLines(model, functions) {
         '    # Event location (docs/proposals/integrators.md): each comparison of a condition in a Rate equation, g = a - b, watched; the',
         '    # terms read the condition latched through each step, and a step that crosses a switch is retaken to end on it.',
         '    def evaluate_switching(time, snapshot, values):',
-        '        step_time = time'
+        '        step_time = time',
+        ...(functions.resets?.length ? ['        reset_time = time'] : [])
     ];
     let node = -1;
     functions.forEach((fn, index) => {
@@ -2654,8 +2970,87 @@ function pythonSwitchingLines(model, functions) {
     });
     lines.push('');
     lines.push(`    switching = Switching(evaluate_switching, [${functions.map((fn) => fn.comparison).join(', ')}])`);
-    return lines;
+    return [...lines, ...pythonWholeResetLines(model, functions)];
 }
+
+// The same as cppWholeResetLines, in Python.
+function pythonWholeResetLines(model, functions) {
+    const resets = functions.resets ?? [];
+    if (!resets.length) return [];
+    const latchTexts = (entry) => new Map([...entry.latches].map(([key, value]) => [key, value.python]));
+    return [
+        "    # Resets (docs/proposals/resetAtEvent.md): each reset's condition read from its comparisons' latches, and its new value from its node's",
+        "    # states just before the instant; applied at each event a step lands on, and at each global step's instant.",
+        `    switching.reset_arming = [${functions.map((fn) => (fn.reset ? 1 : 0)).join(', ')}]`,
+        `    switching.overshoots = [0.0] * ${functions.length}`,
+        '',
+        '    def reset_held_of(_time, _values):',
+        `        return [${resets.map((entry) => `1 if ${emitExpression(compileExpressionNode(entry.latched), latchTexts(entry), pythonOperators)} else 0`).join(', ')}]`,
+        '',
+        '    def reset_values_of(reset_time, values, firing):',
+        `        next_values = [0.0] * ${resets.length}`,
+        ...resets.flatMap((entry, index) => [
+            `        if firing[${index}]:`,
+            `            state = [${entry.plan.node.states.map((state) => `values[${model.stateRecord.get(state.id).globalIndex}]`).join(', ')}]`,
+            `            next_values[${index}] = ${emitExpression(compileExpressionNode(entry.reset.value), symbolTexts(entry.reset.symbols, 'python'), pythonOperators)}`
+        ]),
+        '        return next_values',
+        '',
+        `    resets = Resets(reset_held_of, reset_values_of, [${resets.map((entry) => entry.globalIndex).join(', ')}], [${resets.map((entry) => (entry.reset.crosses ? 1 : 0)).join(', ')}])`,
+        '    resets_this_global_step = [0]',
+        '',
+        '    def apply_whole_resets(reset_time, values):',
+        '        before = len(resets.fired)',
+        '        changed = resets.apply(reset_time, values, lambda when, reached: switching.relatch(when, reached, True))',
+        '        resets_this_global_step[0] += len(resets.fired) - before',
+        '        resets.fired.clear()',
+        ...resets.flatMap((entry, index) => [
+            `        if resets.endless and resets.culprit == ${index}:`,
+            `            raise RuntimeError(${resetMessages(entry.reset).endless('reset_time', 'python')})`,
+            `        if resets.not_finite and resets.culprit == ${index}:`,
+            `            raise RuntimeError(${resetMessages(entry.reset).notFinite('reset_time', 'python')})`
+        ]),
+        '        if switching.chattering and resets_this_global_step[0]:',
+        '            raise RuntimeError(f"Resets fired without end within one global step, ending at {reset_time} s: the model asks for infinitely many resets in a finite time. Give it a way to come to rest.")',
+        '        return changed',
+        '',
+        '    resetting = ResettingEvents(switching, apply_whole_resets)'
+    ];
+}
+
+const resettingEventsPython = `class ResettingEvents:
+    """The events a whole-model method is given when the model has resets (docs/proposals/resetAtEvent.md): the switching conditions', and
+    after a step that landed on an event is accepted, the resets that fire there, applied to the states."""
+
+    def __init__(self, inner, on_reset):
+        self.inner = inner
+        self.on_reset = on_reset
+
+    @property
+    def latches(self):
+        return self.inner.latches
+
+    def active(self):
+        return self.inner.active()
+
+    def begin_step(self, time, states):
+        self.inner.begin_step(time, states)
+
+    def locate(self, from_time, to_time, at):
+        return self.inner.locate(from_time, to_time, at)
+
+    def fire(self, time):
+        self.inner.fire(time)
+
+    def accepted(self, time, step, states):
+        # Programs advanced after each step the method accepts, when the inner events advance them.
+        accepted = getattr(self.inner, "accepted", None)
+        return bool(accepted(time, step, states)) if accepted is not None else False
+
+    def reset(self, time, states):
+        return self.on_reset(time, states)
+`;
+
 
 function pythonWholeModelLoopLines(model, providers, providerInfo, meta, isMpi) {
     const located = meta.switching?.length > 0;
@@ -2690,10 +3085,13 @@ function pythonWholeModelLoopLines(model, providers, providerInfo, meta, isMpi) 
     const adaptiveCall = meta.method === 'tsit5' ? 'tsit5_global_step' : 'dormand_prince_54_global_step';
     const bdf = meta.method === 'bdf';
     const stiff = isRosenbrock(meta.method) || bdf;
-    const events = programs ? 'program_events' : located ? 'switching' : null;
+    // With resets the method is given `resetting`, the switching conditions with the resets applied at the events located.
+    const withResets = (meta.switching?.resets?.length ?? 0) > 0;
+    const switchingEvents = withResets ? 'resetting' : 'switching';
+    const events = programs ? (withResets ? 'program_resetting' : 'program_events') : located ? switchingEvents : null;
     const eventsArgument = events ? `, ${events}` : '';
     const rungeKutta4Call = (start, size, steps, evaluate) => (located
-        ? `runge_kutta_4_global_step_with_events(${start}, ${size}, ${steps}, global_state, integrated, switching, ${evaluate})`
+        ? `runge_kutta_4_global_step_with_events(${start}, ${size}, ${steps}, global_state, integrated, ${switchingEvents}, ${evaluate})`
         : `runge_kutta_4_global_step(${start}, ${size}, ${steps}, global_state, integrated, ${evaluate})`);
     const schedulesBreakpoints = model.schedules.length
         ? ['        times = sorted(time for _hold, schedule_times, _values in PARAMETER_SCHEDULES for time in schedule_times if from_time < time < to_time)']
@@ -2756,12 +3154,22 @@ function pythonWholeModelLoopLines(model, providers, providerInfo, meta, isMpi) 
         ] : []),
         ...(programs ? pythonAdvanceProgramsLines(model, providerInfo) : []),
         programs ? `    program_events = ProgramStepEvents(${located ? 'switching' : 'None'}, advance_programs)` : '',
+        ...(programs && withResets ? ['    program_resetting = ResettingEvents(program_events, apply_whole_resets)'] : []),
         programs && bdf ? '    program_memory_ticked = False' : '',
         '    steps = math.ceil(target_time / global_time_step - 1e-9)',
         '    for step in range(steps):',
         '        current_time = step * global_time_step',
         programs ? '        snapshot = list(global_state)' : '',
-        located ? '        switching.begin_global_step(current_time, global_state)' : '',
+        located && !withResets ? '        switching.begin_global_step(current_time, global_state)' : '',
+        ...(withResets ? [
+            '        first_reading = not switching.established',
+            '        switching.begin_global_step(current_time, global_state)',
+            '        resets_this_global_step[0] = 0',
+            '        if first_reading:',
+            '            resets.establish(current_time, global_state)',
+            '        else:',
+            '            apply_whole_resets(current_time, global_state)'
+        ] : []),
         adaptive
             ? ['        end_time = min(target_time, (step + 1) * global_time_step)',
                 `        ${adaptiveCall}(current_time, end_time, global_state, integrated, error_groups, relative_tolerance, absolute_tolerance,`,
@@ -2792,6 +3200,10 @@ function pythonWholeModelLoopLines(model, providers, providerInfo, meta, isMpi) 
                     '        else:',
                     `            ${rungeKutta4Call('current_time', 'global_time_step', 'steps_per_global_step', 'evaluate_stage')}`].join('\n')
                 : `        ${rungeKutta4Call('current_time', 'global_time_step', 'steps_per_global_step', 'evaluate_stage')}`,
+        ...(withResets ? [
+            '        if switching.chattering and resets_this_global_step[0]:',
+            '            raise RuntimeError(f"Resets fired without end within the global step ending at {(step + 1) * global_time_step} s: the model asks for infinitely many resets in a finite time. Give it a way to come to rest.")'
+        ] : []),
         ...updateBlocks,
         ...(programs ? pythonProgramStepEndLines(model, providerInfo, bdf) : [])
     ];
@@ -2883,6 +3295,8 @@ function generatePython(model, providers, meta, document) {
         meta.method === 'rodas5p' ? `${rodas5pPython}\n` : '',
         meta.switching?.length ? `${eventsPython}\n` : '',
         meta.method === 'bdf' ? `${bdfPython}\n` : '',
+        ...(hasResets(model) ? [`${resetsPython}\n`] : []),
+        ...(meta.switching?.resets?.length ? [`${resettingEventsPython}\n`] : []),
         'def run(target_time, output_path):',
         `    global_time_step = ${doubleLiteral(meta.globalTimeStep)}`,
         `    output_interval = ${doubleLiteral(meta.outputInterval)}`,
@@ -2896,12 +3310,15 @@ function generatePython(model, providers, meta, document) {
         outputSetupLines.join('\n'),
         '    write_row(0)',
         ...(meta.method !== 'nodeByNode' ? pythonWholeModelLoopLines(model, providers, providerInfo, meta, isMpi) : [
+            ...pythonResetDeclarations(model),
             '    steps = math.ceil(target_time / global_time_step - 1e-9)',
             '    for step in range(steps):',
+            ...pythonResetBoundaryLines(model),
             '        snapshot = list(global_state)',
             '        current_time = step * global_time_step',
             nodeBlocks.split('\n').map((line) => `    ${line}`).join('\n'),
             ...gatherLines,
+            ...pythonResetEndLines(model),
             ...(model.oncePerStep ? [pythonOncePerStepLines(model)] : []),
             ...pythonProgramStepEndLines(model, providerInfo)
         ]),

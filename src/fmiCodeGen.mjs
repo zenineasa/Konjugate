@@ -20,14 +20,17 @@ import {
     buildModel, collectProviders, cppExplicitFmuPieces, cppScheduleLines, cppSdkNamespace, cppSdkNodeNamespace, cppStiffFmuPieces, doubleLiteral,
     cppAlgebraicLines, cppNodeSubstepLines, emitCppAlgebraicTask, emitCppProviderContribution, emitCppRegularContribution, stripLeadingCppInclude,
     cppProgramAdvanceLines, cppProgramInstantLines, cppProgramStartLines, emitCppNodeProgram, programEntries, programRuntimeCpp,
-    cppOncePerStepLines, emitCppNodeProvider, refuseFmuNodes, shareProgramInstances, symbolText, updateStateIndexes
+    cppOncePerStepLines, emitCppNodeProvider, refuseFmuNodes, shareProgramInstances, symbolText, updateStateIndexes, cppResetDeclarations, cppResetBoundaryLines,
+    cppResetEndLines, hasResets
 } from './codeExport.mjs';
+import { resetsCpp } from './integratorSources.mjs';
 import { LocalizedError, messagePart } from './i18n.mjs';
 import { programSdkCpp } from './programSdkSources.mjs';
 import { programSourceVersion } from './providerTemplate.mjs';
 
 // The symbols of every term, and of a node's own program (in the current format or the older one), that a parameter can reach.
-const symbolOwners = (plan) => [...plan.algebraic, ...plan.oncePerStep, ...plan.contributions, ...(plan.nodeProvider ? [plan.nodeProvider] : [])];
+const resetHeldMember = (nodeIndex) => `resetHeld${nodeIndex}_`;
+const symbolOwners = (plan) => [...plan.algebraic, ...plan.oncePerStep, ...plan.contributions, ...(plan.nodeProvider ? [plan.nodeProvider] : []), ...(plan.resets ?? [])];
 
 // Assigns a stable FMI valueReference to every state (as an "output") and every parameter --
 // live (mode: "live") as causality="input"/variability="continuous", constant otherwise as
@@ -205,7 +208,7 @@ function rewriteParameterSymbols(model, parameterValueReferences) {
 }
 
 function cppNodeStepBlocks(model, providerInfo) {
-    return model.nodePlans.map((plan) => {
+    return model.nodePlans.map((plan, nodeIndex) => {
         const stateCount = plan.node.states.length;
         const seed = plan.node.states.map((state) => `snapshot[${model.stateRecord.get(state.id).globalIndex}]`).join(', ');
         const emitContribution = (contribution) => (contribution.implementation
@@ -218,12 +221,15 @@ function cppNodeStepBlocks(model, providerInfo) {
         const nodeLines = !plan.nodeProvider ? []
             : plan.nodeProvider.program ? [emitCppNodeProgram(plan.nodeProvider, providerInfo.get(plan.nodeProvider))]
             : [emitCppNodeProvider(plan.nodeProvider, providerInfo.get(plan.nodeProvider))];
+        // Its resets (docs/proposals/resetAtEvent.md), as codeExport.mjs writes them: read at the step's start, applied at each substep's end.
+        const resets = plan.resets?.length ? `applyResets${nodeIndex}` : null;
         return [
             `    // Node: ${plan.node.name}`,
             '    {',
             `        double state[${stateCount}] = { ${seed} };`,
+            ...(resets ? [`        std::vector<unsigned char> resetHeldNow;\n        resetConditions${nodeIndex}(currentTime, std::vector<double>(state, state + ${stateCount}), resetHeldNow);`] : []),
             // Euler or Verlet, as codeExport.mjs writes a node's substeps.
-            cppNodeSubstepLines(plan, emitContribution, { nodeLines, afterSubstep: cppProgramAdvanceLines(plan, providerInfo, model) }),
+            cppNodeSubstepLines(plan, emitContribution, { nodeLines, afterSubstep: cppProgramAdvanceLines(plan, providerInfo, model), resets }),
             cppAlgebraicLines(plan, providerInfo),
             commitLines,
             '    }'
@@ -320,7 +326,7 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
     if (!integrationMethod(method)) throw new LocalizedError('codeExport.unknownMethod', { method });
     const stiff = method === 'rodas4' || method === 'rodas5p' || method === 'bdf';
     const wholeModel = method !== 'nodeByNode';
-    const model = buildModel(document, { wholeModel });
+    const model = buildModel(document, { wholeModel, fmu: true });
     if (wholeModel) {
         // A C++ node program in the older format is stepped on its own, which a whole-model method's FMU cannot do: said with the way out.
         // Read from its source, as collectProviders reads it (which marks a program in the current format only afterwards).
@@ -455,6 +461,18 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
         ...parameterVariables.map((variable) => `    double parameterValue_${variable.valueReference} = ${doubleLiteral(variable.start)};`)
     ].join('\n');
 
+    // A captured state keeps whether each reset's condition held (docs/proposals/resetAtEvent.md, Export): a flag, then each list, its length first.
+    const resetMemory = { capture: [], restore: [] };
+    if (hasResets(model)) {
+        resetMemory.capture.push('        snapshot.push_back(resetsEstablished_ ? 1.0 : 0.0);');
+        resetMemory.restore.push('        resetsEstablished_ = snapshot[cursor++] != 0.0;');
+        model.nodePlans.forEach((plan, nodeIndex) => {
+            if (!plan.resets?.length) return;
+            const member = resetHeldMember(nodeIndex);
+            resetMemory.capture.push(`        snapshot.push_back(static_cast<double>(${member}.size()));`, `        for (const auto value : ${member}) snapshot.push_back(static_cast<double>(value));`);
+            resetMemory.restore.push(`        ${member}.resize(static_cast<std::size_t>(snapshot[cursor++]));`, `        for (auto& value : ${member}) value = static_cast<unsigned char>(snapshot[cursor++]);`);
+        });
+    }
     const stateCaptureMethods = supportsStateCapture ? [
         '',
         '    bool supportsStateCapture() const override { return true; }',
@@ -464,6 +482,7 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
         parameterVariables.map((variable) => `        snapshot.push_back(parameterValue_${variable.valueReference});`).join('\n'),
         programMemoryCapture,
         ...(wholeModelPieces?.memory.capture ?? []),
+        ...resetMemory.capture,
         '        return snapshot;',
         '    }',
         '',
@@ -474,9 +493,10 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
         '        for (std::size_t index = 0; index < state_.size(); ++index) state_[index] = snapshot[index];',
         parameterVariables.map((variable, index) => `        parameterValue_${variable.valueReference} = snapshot[state_.size() + ${index}];`).join('\n'),
         inputVariables.map((variable) => `        inputValue_${variable.valueReference} = state_[${stateIndex.get(variable.stateId)}];`).join('\n'),
-        programMemoryRestore || wholeModelPieces?.memory.restore.length ? `        std::size_t cursor = state_.size() + ${parameterVariables.length};` : '',
+        programMemoryRestore || wholeModelPieces?.memory.restore.length || resetMemory.restore.length ? `        std::size_t cursor = state_.size() + ${parameterVariables.length};` : '',
         programMemoryRestore,
         ...(wholeModelPieces?.memory.restore ?? []),
+        ...resetMemory.restore,
         '    }'
     ].filter(Boolean).join('\n') : '';
 
@@ -491,7 +511,7 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
         '#include <memory>',
         '#include <stdexcept>',
         providers.length ? '#include <span>' : '',
-        olderNodePrograms ? '#include <string>' : '',
+        olderNodePrograms || hasResets(model) ? '#include <string>' : '',
         providers.length ? '#include <string_view>' : '',
         olderNodePrograms ? '#include <utility>' : '',
         '#include <vector>'
@@ -509,6 +529,7 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
         programs.length ? `${programSdkCpp.replace(/^#pragma once\n/m, '')}\n\n${programRuntimeCpp}` : '',
         providerBlocks.join('\n'),
         wholeModel ? wholeModelPieces.headers : '',
+        ...(hasResets(model) ? [`${resetsCpp.replace(/^#pragma once\n/m, '')}\n`] : []),
         'namespace {',
         '',
         cppScheduleLines(model),
@@ -539,8 +560,13 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
         '',
         '    void doStep(double currentTime, double globalTimeStep) override {',
         '        started_ = true;',
+        // Resets (docs/proposals/resetAtEvent.md), as the plain C++ export applies them: those whose conditions changed since the last step's
+        // end fire at this step's instant, before its snapshot; each node's at its substeps' ends; and whether each held, at the step's end.
+        ...cppResetDeclarations(model, { held: resetHeldMember, members: true }).map((line) => `    ${line}`),
+        ...cppResetBoundaryLines(model, { vector: 'state_', time: 'currentTime', held: resetHeldMember, established: 'resetsEstablished_' }),
         wholeModel && !programs.length ? '' : '        const std::vector<double> snapshot = state_;',
         stepBlocks,
+        ...cppResetEndLines(model, { vector: 'state_', time: '(currentTime + globalTimeStep)', held: resetHeldMember }),
         // A node's Updates worked out once per step, after every node has stepped (codeExport.mjs); nothing at all in a model without.
         ...(!wholeModel && model.oncePerStep ? [cppOncePerStepLines(model, { state: 'state_', indent: '    ' })] : []),
         programStepEnd,
@@ -566,6 +592,11 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
             `    std::vector<double> currentInputs() const { return { ${[...inputVariables.map((variable) => `inputValue_${variable.valueReference}`), ...parameterVariables.map((variable) => `parameterValue_${variable.valueReference}`)].join(', ')} }; }`
         ] : []),
         '    bool started_ = false;',
+        ...(hasResets(model) ? [
+            '    // Whether each reset\'s condition held at the last step\'s end, and whether the conditions have been read once.',
+            ...model.nodePlans.flatMap((plan, nodeIndex) => (plan.resets?.length ? [`    std::vector<unsigned char> ${resetHeldMember(nodeIndex)};`] : [])),
+            '    bool resetsEstablished_ = false;'
+        ] : []),
         `    std::vector<double> state_ = { ${stateVariables.map((variable) => doubleLiteral(variable.start)).join(', ')} };`,
         programs.length ? `    const std::vector<double> initialState_ = { ${stateVariables.map((variable) => doubleLiteral(variable.start)).join(', ')} };` : '',
         parameterMembers,

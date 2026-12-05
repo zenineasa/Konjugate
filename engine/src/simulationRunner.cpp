@@ -1320,6 +1320,9 @@ private:
     void applyEulerBoundaryResets(double time, Values& values);
     void readEulerResetHeld(double time, const Values& values);
     void reportResetConflict(double time, std::size_t taken, std::size_t dropped);
+    // A firing of a node's reset under Euler, node by node, or the note of a conflict (ResetFiringRecord::conflict); `offset` is the
+    // node's first reset's place in the run's list.
+    void recordEulerFiring(std::size_t offset, const ResetFiringRecord& firing);
     [[noreturn]] void throwZeno(std::size_t place, double time) const;
     void writeResetEvent(std::ostream& json, const ResetEvent& event, std::size_t index) const {
         const auto& reset = executionPlan.nodes[resetPlaces[event.reset].node].resets->resets[resetPlaces[event.reset].reset];
@@ -2810,6 +2813,11 @@ void Simulation::reportResetConflict(double time, std::size_t taken, std::size_t
     stabilityFindings.push_back(std::move(finding));
 }
 
+void Simulation::recordEulerFiring(std::size_t offset, const ResetFiringRecord& firing) {
+    if (firing.conflict) reportResetConflict(firing.time, offset + firing.reset, offset + firing.dropped);
+    else recordResetEvent(offset + firing.reset, firing.time, firing.round, firing.before, firing.after);
+}
+
 void Simulation::throwZeno(std::size_t place, double time) const {
     const auto& reset = executionPlan.nodes[resetPlaces[place].node].resets->resets[resetPlaces[place].reset];
     const auto count = resetFiringsThisStep[place];
@@ -2876,7 +2884,7 @@ void Simulation::applyEulerBoundaryResets(double time, Values& values) {
             std::vector<ResetFiringRecord> firings;
             applyNodeResets(*compiled.resets, local, runControl.parameterValues, runControl.activeSchedules, time, eulerResetHeld[node], firings);
             for (std::size_t index = 0; index < local.size(); ++index) values[compiled.stateIndexes[index]] = local[index];
-            for (const auto& firing : firings) recordResetEvent(offset + firing.reset, firing.time, firing.round, firing.before, firing.after);
+            for (const auto& firing : firings) recordEulerFiring(offset, firing);
         }
         offset += compiled.resets->resets.size();
     }
@@ -2913,7 +2921,7 @@ void Simulation::integrateStep(std::size_t step, double synchronizationStep, dou
         std::size_t offset = 0;
         for (std::size_t index = 0; index < executionPlan.nodes.size(); ++index) {
             if (!executionPlan.nodes[index].resets) continue;
-            for (const auto& firing : nodeResults[index].resets) recordResetEvent(offset + firing.reset, firing.time, firing.round, firing.before, firing.after);
+            for (const auto& firing : nodeResults[index].resets) recordEulerFiring(offset, firing);
             offset += executionPlan.nodes[index].resets->resets.size();
         }
     }

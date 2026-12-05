@@ -15879,6 +15879,84 @@ class Heater(Node):
         await waitFor(window, `!${warning}`, 'The warning stayed under Runge–Kutta 4.', 15000);
     });
 
+    await run('the bouncing ball tutorial reads the reset under Velocity, adds one under Height, and runs it under Euler and Runge–Kutta 4', async () => {
+        const { press, waitForStep, clickLabel, clean, readAndGoOn } = tutorialHelpers();
+        await clean();
+        assert.equal(await evaluate(window, `window.__debugTour.startTutorial('ballThatBounces')`), true);
+        await waitForStep('welcome');
+        await press('.tourFloating .tourPrimary');
+        // The Ball's card, by hand: the reset under Velocity, its ⁺ and its line in words.
+        await waitForStep('seeReset');
+        await clickLabel('Ball');
+        const line = (stateId) => `document.querySelector('#nodeEditorStates .stateResets[data-state-id="${stateId}"] .resetLine')`;
+        await waitFor(window, `Boolean(${line(3)})`, 'The Ball\'s card did not show the reset under Velocity.');
+        assert.equal(await evaluate(window, `${line(3)}.querySelector('.resetTarget').textContent.includes('+')`), true, 'The reset\'s line keeps its ⁺.');
+        assert.ok((await evaluate(window, `${line(3)}.querySelector('.resetWords').textContent`)).length > 0, 'The reset is said in words beneath.');
+        await readAndGoOn('seeReset');
+        // Run, by hand: the dialog says Runge–Kutta 4, as the card does.
+        await waitForStep('run');
+        await waitFor(window, `!document.querySelector('#runButton').disabled`, 'Run was not ready.', 15000);
+        await press('#runButton');
+        await waitFor(window, `document.querySelector('#runLaunchDialog').open`, 'The Run dialog did not open.');
+        assert.equal(await evaluate(window, `document.querySelector('#runMethod').value`), 'rungeKutta4', 'The example runs under Runge–Kutta 4.');
+        await press('#startRun');
+        await waitForStep('plotJumps', 60000);
+        await waitFor(window, `!window.__debugTour.blockers().simulationRunning`, 'The run did not end.', 60000);
+        assert.equal((await evaluate(window, `window.__debugResults.summary()`)).integration.resets, 17, 'The card\'s 17 resets.');
+        await clickLabel('Ball');
+        await readAndGoOn('plotJumps');
+        await waitForStep('closeResults');
+        await press('.tourFloating .tourSkipStep');
+        // + Add a reset under Height, by hand: its condition the first reset's, its value typed.
+        await waitForStep('addReset', 30000);
+        await clickLabel('Ball');
+        const add = `document.querySelector('#nodeEditorStates .stateResets[data-state-id="2"] .addReset')`;
+        await waitFor(window, `Boolean(${add})`, 'Height has no + Add a reset.');
+        await evaluate(window, `${add}.click()`);
+        await waitFor(window, `Boolean(${line(2)})`, 'The new reset was not added under Height.');
+        assert.equal(await evaluate(window, `${line(2)}.querySelector('.resetCondition').value`), '\\mathrm{height} < 0', 'The new reset starts with the node\'s first condition.');
+        assert.equal(await evaluate(window, `window.__debugTour.step()`), 'addReset', 'A reset with no value yet is not the step done.');
+        await evaluate(window, `(() => { const field = ${line(2)}.querySelector('.resetValue'); field.setValue('0'); field.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        // Euler, chosen in the Run dialog by hand: the line under Method says the resets are applied at substep ends.
+        await waitForStep('runEuler', 15000);
+        await evaluate(window, `document.activeElement?.blur()`);
+        await waitFor(window, `!document.querySelector('#runButton').disabled`, 'Run was not ready.', 15000);
+        await press('#runButton');
+        await waitFor(window, `document.querySelector('#runLaunchDialog').open`, 'The Run dialog did not open.');
+        await evaluate(window, `(() => { const select = document.querySelector('#runMethod'); select.value = 'nodeByNode'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await waitFor(window, `!document.querySelector('#runMethodParticipation').hidden`, 'The Run dialog did not say how Euler treats resets.');
+        assert.ok((await evaluate(window, `document.querySelector('#runMethodParticipation').textContent`)).includes(tr('run.participation.resetsAtSubsteps', { count: 2 })), 'The line under Method names the two resets.');
+        await press('#startRun');
+        await waitForStep('eulerSummary', 60000);
+        await waitFor(window, `!window.__debugTour.blockers().simulationRunning`, 'The Euler run did not end.', 60000);
+        assert.equal((await evaluate(window, `window.__debugResults.summary()`)).resetsAtSubsteps.fired, 26, 'The card\'s 26 resets.');
+        await press('#executionSummaryButton');
+        await waitFor(window, `document.querySelector('#executionSummaryMethod').textContent.includes(${JSON.stringify(tr('results.execution.resetsAtSubsteps', { count: 26, late: '0.01 s' }))})`, 'The execution summary did not say the resets were applied at substep ends, up to 0.01 s late.');
+        await readAndGoOn('eulerSummary');
+        // Back to Runge–Kutta 4 by the link under Method: the ring moves from it to Start.
+        await waitForStep('runLocated');
+        await press('#closeResults');
+        await waitFor(window, `document.querySelector('#closeResultsDialog').open`, 'Close and edit did not ask.');
+        await press('#confirmCloseResults');
+        await waitFor(window, `!document.querySelector('#runButton').disabled`, 'Run was not ready.', 15000);
+        await press('#runButton');
+        await waitFor(window, `document.querySelector('#runLaunchDialog').open`, 'The Run dialog did not open.');
+        const ringOn = (selector) => `!document.querySelector('.tourRing').hidden && Math.abs(document.querySelector('.tourRing').getBoundingClientRect().top - document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().top) < 8`;
+        await waitFor(window, ringOn('#runMethodParticipation .runUseRungeKutta4'), 'The ring was not on Use Runge–Kutta 4.');
+        await evaluate(window, `document.querySelector('#runMethodParticipation .runUseRungeKutta4').click()`);
+        assert.equal(await evaluate(window, `document.querySelector('#runMethod').value`), 'rungeKutta4');
+        await waitFor(window, ringOn('#startRun'), 'The ring did not move to Start.');
+        await press('#startRun');
+        await waitForStep('finish', 60000);
+        await waitFor(window, `!window.__debugTour.blockers().simulationRunning`, 'The last run did not end.', 60000);
+        {
+            const result = { resets: (await evaluate(window, `window.__debugResults.summary()`)).integration.resets, height: await evaluate(window, `window.__debugSteering.result().samples.at(-1).states.find((entry) => entry.stateId === 2).value`) };
+            assert.deepEqual(result, { resets: 34, height: 0 }, 'The card\'s 34 resets, and the ball resting at exactly 0.');
+        }
+        await press('.tourFloating .tourPrimary');
+        await waitFor(window, `!window.__debugTour.active()`, 'Finishing did not end the tutorial.');
+    });
+
     await run('the components tutorial builds a motor and its load from library parts and relationships, and runs it', async () => {
         const { press, waitForStep, clickLabel, clean, readAndGoOn } = tutorialHelpers();
         await clean();
@@ -16482,7 +16560,7 @@ class Heater(Node):
         };
         // KONJUGATE_INTERACTION_TUTORIALS=refitTwin,liveTwin skips through only those, to check one tutorial without the rest.
         const onlyTutorials = process.env.KONJUGATE_INTERACTION_TUTORIALS?.split(',').map((entry) => entry.trim()).filter(Boolean) ?? null;
-        for (const id of ['firstModel', 'buildFromComponents', 'organiseModel', 'reuseComponent', 'equationsThatDoMore', ...(driver.capabilities.multiWindow ? ['programRelationship'] : []), ...(driver.capabilities.aiAssistant ? ['askAssistant'] : []), 'parametersAndRuns', 'layoutModel', 'fixInstability', 'chooseMethod', 'calibrateTank', 'optimiseObjective', 'tuneController', ...(driver.capabilities.multiWindow ? ['steerByHand', 'driveWithJoysticks'] : []), ...(driver.capabilities.forks ? ['scheduleChanges'] : []), ...(driver.capabilities.forks ? ['whatIfBranches'] : []), 'discoverEquations', 'replayLog', ...(driver.capabilities.multiWindow ? ['keepAndShare', 'exportModel'] : []), ...(driver.capabilities.fmuExport ? ['fmuRoundTrip', 'controllerFromAnotherTool'] : []), ...(driver.capabilities.multiWindow ? ['extendKonjugate', 'liveTwin', 'matchSignals', 'refitTwin'] : [])].filter((entry) => !onlyTutorials || onlyTutorials.includes(entry))) {
+        for (const id of ['firstModel', 'buildFromComponents', 'organiseModel', 'reuseComponent', 'equationsThatDoMore', ...(driver.capabilities.multiWindow ? ['programRelationship'] : []), ...(driver.capabilities.aiAssistant ? ['askAssistant'] : []), 'parametersAndRuns', 'layoutModel', 'fixInstability', 'chooseMethod', 'ballThatBounces', 'calibrateTank', 'optimiseObjective', 'tuneController', ...(driver.capabilities.multiWindow ? ['steerByHand', 'driveWithJoysticks'] : []), ...(driver.capabilities.forks ? ['scheduleChanges'] : []), ...(driver.capabilities.forks ? ['whatIfBranches'] : []), 'discoverEquations', 'replayLog', ...(driver.capabilities.multiWindow ? ['keepAndShare', 'exportModel'] : []), ...(driver.capabilities.fmuExport ? ['fmuRoundTrip', 'controllerFromAnotherTool'] : []), ...(driver.capabilities.multiWindow ? ['extendKonjugate', 'liveTwin', 'matchSignals', 'refitTwin'] : [])].filter((entry) => !onlyTutorials || onlyTutorials.includes(entry))) {
             await clean();
             // The assistant's model is the person's to set up; here, the fake Ollama's, in use (as an earlier test may have left it).
             if (id === 'askAssistant') {
@@ -16561,6 +16639,10 @@ class Heater(Node):
                 // Skipping keeps the oscillation with semi-implicit Euler for the mass, and "Use Stiff" leaves the run on Rosenbrock.
                 assert.equal(saved.nodes.find((node) => node.name === 'Suspended mass').numerics.integration, 'semiImplicit');
                 assert.equal(saved.runConfigurations.find((entry) => entry.id === saved.activeRunConfigurationId).method, 'rodas4');
+            } else if (id === 'ballThatBounces') {
+                // Skipping adds h⁺ = 0 under Height, with the first reset's condition, and leaves the run on Runge–Kutta 4.
+                assert.deepEqual(saved.nodes.find((node) => node.name === 'Ball').resets.map((reset) => [reset.state, reset.when.mathJson, typeof reset.value.mathJson === 'number' ? reset.value.mathJson : 'formula']), [['velocity', ['Less', 'height', 0], 'formula'], ['height', ['Less', 'height', 0], 0]]);
+                assert.equal(saved.runConfigurations.find((entry) => entry.id === saved.activeRunConfigurationId).method, 'rungeKutta4');
             } else if (id === 'optimiseObjective') {
                 // The search lands at its limit: held, or a whisker over it (the report says by how much).
                 assert.match(await evaluate(window, `document.querySelector('#parameterTuningComparisonStatus').textContent`), trPattern('tuning.limitOutcome.line', { number: 'only', bound: 'atMost', limit: '340 K', tolerance: '0.01', verdict: tr('tuning.limitOutcome.holds'), reached: ANY }, { within: true }), 'The skipped search was not reported against its limit.');

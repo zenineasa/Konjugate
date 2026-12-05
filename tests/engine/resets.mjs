@@ -6,7 +6,7 @@
 //     rest; the plain ball stops with the Zeno message at the instant its bounces pile up at;
 //   - the serial, thread-pool and partitioned backends give the same bits, and a run to T equals a run to T / 2 continued from its checkpoint,
 //     mid-bounce, under every method, Euler included;
-//   - Euler, node by node, applies them at substep ends, up to a substep late, and says so in the result;
+//   - Euler, node by node, applies them at substep ends, up to a substep late, and says so in the result, conflicts included;
 //   - a counter counts every crossing, nine to a global step; resets that set each other without end stop the run by name; two resets of
 //     one state at one instant take the first listed and say so; a condition true at the start does not fire; one an Update makes true
 //     fires at the global step; resets at one instant read the values just before it.
@@ -204,11 +204,10 @@ try {
         const swapped = await run(swap, { targetTime: 1, globalTimeStep: 0.125, outputInterval: 0.125, ...method });
         const [, x, y] = swapped.samples.at(-1).states.map((state) => state.value);
         assert.deepEqual([x, y], [2, 1], `${method.method ?? 'Euler'}: x and y swapped, each from the other's value just before.`);
-        if (method.method) {
-            const conflict = swapped.stabilityFindings?.find((finding) => finding.code === 'resetsConflict')
-                ?? (swapped.duringRunStabilityFindings ?? []).find((finding) => finding.code === 'resetsConflict');
-            assert.ok(conflict, `${method.method}: the conflict is said once.`);
-        }
+        // Euler, node by node, too: the node's substep ends meet the conflict, and the run says so as the whole-model methods do.
+        const conflicts = [...(swapped.stabilityFindings ?? []), ...(swapped.duringRunStabilityFindings ?? [])].filter((finding) => finding.code === 'resetsConflict');
+        assert.equal(conflicts.length, 1, `${method.method ?? 'Euler'}: the conflict is said once.`);
+        assert.match(conflicts[0].message, /^Y had two resets at [0-9.]+ s; the first listed under it was taken\.$/, `${method.method ?? 'Euler'}: the note names the state.`);
     }
 
     // A condition true at the start does not fire; one an Update makes true fires at the global step it is made true at.

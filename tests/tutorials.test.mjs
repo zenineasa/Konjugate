@@ -18,6 +18,8 @@ import { heatingRecordCsv } from '../scripts/generateHeatingRecord.mjs';
 import { buildFromComponentsValues } from '../src/tutorials/buildFromComponents.mjs';
 import { fixInstabilityValues } from '../src/tutorials/fixInstability.mjs';
 import { chooseMethod, chooseMethodValues } from '../src/tutorials/chooseMethod.mjs';
+import { ballThatBounces, ballThatBouncesValues } from '../src/tutorials/ballThatBounces.mjs';
+import { newReset, resetFromFields } from '../src/resets.mjs';
 import { optimiseObjectiveValues } from '../src/tutorials/optimiseObjective.mjs';
 import { steerByHandValues } from '../src/tutorials/steerByHand.mjs';
 import { whatIfBranchesValues } from '../src/tutorials/whatIfBranches.mjs';
@@ -408,6 +410,66 @@ test('the methods tutorial meets each method where its sign shows, on the exampl
     assert.equal(runAdaptive.target({ runDialogOpen: true, runDialog: { method: 'nodeByNode' } }), '#runMethod');
     assert.equal(runAdaptive.target({ runDialogOpen: true, runDialog: { method: values.adaptive } }), '#startRun');
     assert.equal(runAdaptive.method, values.adaptive, 'Its skip chooses Adaptive in the dialog.');
+});
+
+test('the bouncing ball tutorial reads the example\'s reset, adds one under Height and runs it under Euler, then Runge–Kutta 4', async () => {
+    const values = ballThatBouncesValues;
+    const start = await exampleDocument(ballThatBounces.start.example);
+    const ball = start.nodes.find((node) => node.id === values.nodeId);
+    assert.equal(ball.name, values.node);
+    assert.equal(ball.states.find((state) => state.id === values.velocity.stateId).symbol, values.velocity.symbol);
+    assert.equal(ball.states.find((state) => state.id === values.height.stateId).symbol, values.height.symbol);
+    assert.deepEqual(ball.resets.map((reset) => reset.stateId), [values.velocity.stateId], 'The example has one reset, under Velocity, and none under Height.');
+    assert.equal(start.runConfigurations.find((configuration) => configuration.id === start.activeRunConfigurationId).method, values.located, 'The example runs under Runge–Kutta 4.');
+    // The reset as "+ Add a reset" starts it (the node's first reset's condition) and as typing its value finishes it.
+    const height = ball.states.find((state) => state.id === values.height.stateId);
+    const withReset = (value) => {
+        const document = structuredClone(start);
+        const node = document.nodes.find((candidate) => candidate.id === values.nodeId);
+        const added = newReset(node, height, 900);
+        node.resets = [...node.resets, value === undefined ? added : resetFromFields(node, added, { value })];
+        return document;
+    };
+    const empty = withReset();
+    const rested = withReset(values.restValue);
+    assert.equal(rested.nodes[0].resets.at(-1).when.latex, ball.resets[0].when.latex, 'Its condition is the first reset\'s, typed once.');
+    const withMethod = (document, method) => {
+        const changed = structuredClone(document);
+        changed.runConfigurations = changed.runConfigurations.map((configuration) => (configuration.id === changed.activeRunConfigurationId ? { ...configuration, method } : configuration));
+        return changed;
+    };
+    const euler = withMethod(rested, values.euler);
+    const located = withMethod(euler, values.located);
+    const plotted = { plotsSeen: [values.node] };
+    assert.deepEqual(play(ballThatBounces, start, [
+        { ui: { nodeEditorFor: values.node } },
+        { ui: { hasResult: true, runModel: start } },
+        { ui: { hasResult: true, runModel: start, ...plotted } },
+        { ui: { runModel: start, ...plotted } },
+        { document: empty, ui: { runModel: start, nodeEditorFor: values.node, ...plotted } },
+        { document: rested, ui: { runModel: start, ...plotted } },
+        { document: rested, ui: { hasResult: true, runModel: rested, ...plotted } },
+        { document: euler, ui: { hasResult: true, runModel: euler, ...plotted } },
+        { document: euler, ui: { hasResult: true, runModel: euler, ...plotted, executionSummarySeenSinceRun: true } },
+        { document: located, ui: { runModel: euler, ...plotted } },
+        { document: located, ui: { hasResult: true, runModel: located, ...plotted } }
+    ]), ['run', 'plotJumps', 'closeResults', 'addReset', 'addReset', 'runEuler', 'runEuler', 'eulerSummary', 'runLocated', 'runLocated', 'finish'],
+    'A reset with no value yet is not the step done, nor a run under Runge–Kutta 4 the Euler run.');
+    // The run under Runge–Kutta 4 that ends it keeps the Euler run and its summary done; taking the new reset away undoes adding it.
+    const finishIndex = ballThatBounces.steps.findIndex((step) => step.id === 'finish');
+    assert.equal(brokenStep({ document: located, start, ui: ui({ hasResult: true, runModel: located, ...plotted }) }, finishIndex, ballThatBounces.steps), null);
+    assert.equal(ballThatBounces.steps[brokenStep({ document: withMethod(start, values.located), start, ui: ui({ runModel: located, ...plotted }) }, finishIndex, ballThatBounces.steps)].id, 'addReset');
+    // In the Run dialog: the results closed first, then Method (or, for Runge–Kutta 4, the link under it), then Start.
+    const runEuler = ballThatBounces.steps.find((step) => step.id === 'runEuler');
+    const runLocated = ballThatBounces.steps.find((step) => step.id === 'runLocated');
+    assert.equal(runEuler.target(ui({ hasResult: true })), '#closeResults');
+    assert.equal(runEuler.target(ui({ runDialogOpen: true, runDialog: { method: values.located } })), '#runMethod');
+    assert.equal(runEuler.target(ui({ runDialogOpen: true, runDialog: { method: values.euler } })), '#startRun');
+    assert.equal(runLocated.target(ui({ runDialogOpen: true, runDialog: { method: values.euler } })), '#runMethodParticipation .runUseRungeKutta4');
+    assert.equal(runLocated.target(ui({ runDialogOpen: true, runDialog: { method: values.located } })), '#startRun');
+    assert.deepEqual([runEuler.method, runLocated.method], [values.euler, values.located], 'Their skips choose the method in the dialog.');
+    assert.equal(searchTutorials('reset')[0].id, 'ballThatBounces');
+    assert.equal(searchTutorials('bouncing ball')[0].id, 'ballThatBounces');
 });
 
 test('only the closing card of the first-model tour is a bonus step; the others\' closing cards are not numbered', () => {

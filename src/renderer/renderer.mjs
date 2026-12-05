@@ -1274,7 +1274,7 @@ window.__debugResults = {
     jobId: () => activeEngineJobId,
     completedTo: () => (activeResult?.lifecycle === 'completed' ? Number(activeResult.availableResultTime) : null),
     // How the open run was integrated (its method, steps and rejections) and the codes of its stability findings.
-    summary: () => (activeResult ? structuredClone({ integration: activeResult.integration ?? null, findings: (activeResult.stabilityFindings ?? []).map((finding) => finding.code) }) : null),
+    summary: () => (activeResult ? structuredClone({ integration: activeResult.integration ?? null, resetsAtSubsteps: activeResult.resetsAtSubsteps ?? null, findings: (activeResult.stabilityFindings ?? []).map((finding) => finding.code) }) : null),
     partsOf: (name) => relationshipPartSeries(activeResult, serializeProjectDocument().edges.find((edge) => edge.name === name)?.id, () => ({})).map(({ partIndex }) => partIndex)
 };
 
@@ -21192,6 +21192,43 @@ const tour = createTour({
             field().setValue(step.latex);
             field().dispatchEvent(new Event('input', { bubbles: true }));
             await waitUntil(() => $(`#nodeEditorStates .stateCard[data-state-id="${state.id}"] .ownPartDiagnostics`)?.classList.contains('valid'), 10000);
+            field().dispatchEvent(new Event('change', { bubbles: true }));
+        },
+        // A node's card opened as a click on it opens it, on its Equations tab (the bouncing ball's reset, src/tutorials/ballThatBounces.mjs).
+        openNode: async (step) => {
+            await waitUntil(() => !simulationRunning, 60000);
+            const node = [...nodeObjects.values()].find((object) => object.userData.definition.title === step.node && object.visible);
+            if (!node) return;
+            selectNode(node);
+            openNodeEditor(node.userData.definition, undefined, undefined, { tab: 'equations' });
+        },
+        // A reset added under a state as a person adds one: "+ Add a reset" (its condition the node's first reset's), then its value typed.
+        addReset: async (step) => {
+            await waitUntil(() => !simulationRunning, 60000);
+            if (activeResult) await closeResultPlayback({ confirm: false });
+            const node = [...nodeObjects.values()].find((object) => object.userData.definition.title === step.node && object.visible);
+            const state = node?.userData.definition.states.find((candidate) => candidate.symbol === step.state);
+            if (!state) return;
+            selectNode(node);
+            openNodeEditor(node.userData.definition, undefined, undefined, { tab: 'equations' });
+            const resetsOf = () => (node.userData.definition.resets ?? []).filter((reset) => Number(reset.stateId) === Number(state.id));
+            // An empty one left from before is filled in rather than another added.
+            let reset = resetsOf().find((candidate) => candidate.value?.mathJson == null);
+            if (!reset) {
+                const add = () => $(`#nodeEditorStates .stateResets[data-state-id="${state.id}"] .addReset`);
+                if (!add()) $(`#nodeEditorStates .stateFold[data-symbols~="${state.symbol}"] .stateSummary`)?.click();
+                await waitUntil(() => Boolean(add()), 3000);
+                if (!add()) return;
+                const before = new Set(resetsOf().map((candidate) => candidate.id));
+                add().click();
+                await waitUntil(() => resetsOf().some((candidate) => !before.has(candidate.id)), 3000);
+                reset = resetsOf().find((candidate) => !before.has(candidate.id));
+            }
+            const field = () => $(`#nodeEditorStates .resetLine[data-reset-id="${reset?.id}"] .resetValue`);
+            await waitUntil(() => Boolean(field()), 3000);
+            if (!field()) return;
+            field().focus();
+            field().setValue(step.value);
             field().dispatchEvent(new Event('change', { bubbles: true }));
         },
         addState: async (step) => {

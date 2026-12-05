@@ -2649,6 +2649,7 @@ bool applyNodeResets(const NodeResets& resets, StateValues& localStates, const E
     const bool changed = apply.apply(time, localStates, [](double, std::vector<double>&) {});
     held = apply.held;
     for (const auto& firing : apply.fired) firings.push_back({firing.time, firing.reset, firing.round, firing.before, firing.after});
+    if (apply.conflict) firings.push_back({apply.conflictTime, apply.conflictTaken, 0, 0, 0, true, apply.conflictDropped});
     if (apply.endless) throwResetsCascade(resets.resets.at(apply.culprit), time, apply.roundLimit);
     if (apply.notFinite) throwResetValueNotFinite(resets.resets.at(apply.culprit), time);
     return changed;

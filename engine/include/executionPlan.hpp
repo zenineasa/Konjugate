@@ -536,6 +536,9 @@ struct ResetFiringRecord {
     std::size_t round = 0;
     double before = 0;
     double after = 0;
+    // Not a firing but the note that two resets of one state fired at `time`: `reset` was taken (the first listed), `dropped` was not.
+    bool conflict = false;
+    std::size_t dropped = 0;
 };
 bool applyNodeResets(const NodeResets& resets, StateValues& localStates, const EntityValues& liveParameterValues,
                      const std::vector<ParameterSchedule>& activeSchedules, double time, std::vector<unsigned char>& held,

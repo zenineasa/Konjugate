@@ -7,6 +7,7 @@
 // states what the model must look like afterwards, and that nothing it did not name changed.
 
 import { applyAssistantProposal, summarizeDocumentForAssistant } from '../../src/assistantOperations.mjs';
+import { sourceTermStateId, stateKinds } from '../../src/ratesAndUpdates.mjs';
 
 export const evalStages = Object.freeze(['generate', 'kind', 'apply', 'native', 'outcome']);
 
@@ -32,7 +33,44 @@ function edgesBetween(document, from, to, either = false) {
 }
 
 // Each check returns null when it holds, or a short sentence saying what was wrong.
+// A node's states named like `state` (by name or symbol).
+const statesNamed = (node, state) => (node.states ?? []).filter((candidate) => nameMatches(candidate.name, state) || candidate.symbol === state);
+
 const checks = {
+    // A state is a Rate or an Update as the engine reads it (docs/projectSchema.md, Rates and updates).
+    stateKind: ({ result }, { node, state, kind }) => {
+        const nodes = nodesNamed(result, node);
+        if (!nodes.length) return `no node named like “${node}”`;
+        const kinds = stateKinds(result.nodes, result.edges);
+        const candidates = nodes.flatMap((candidate) => (state === undefined ? candidate.states ?? [] : statesNamed(candidate, state)));
+        if (!candidates.length) return `“${node}” has no state named like “${state}”`;
+        return candidates.some((candidate) => kinds.get(Number(candidate.id))?.kind === kind) ? null : `“${node}”${state ? ` ${state}` : ''} is not ${kind === 'update' ? 'an Update' : 'a Rate'}`;
+    },
+    // The node's own terms on a state, their equations holding every token of `uses`.
+    termEquation: ({ result }, { node, state, uses = [] }) => {
+        const nodes = nodesNamed(result, node);
+        if (!nodes.length) return `no node named like “${node}”`;
+        const holds = nodes.some((candidate) => {
+            const targets = new Set((state === undefined ? candidate.states ?? [] : statesNamed(candidate, state)).map((item) => item.id));
+            return (candidate.sourceTerms ?? []).some((term) => targets.has(sourceTermStateId(candidate, term))
+                && uses.every((token) => normalized(term.expressionModel?.latex ?? term.expression).includes(normalized(token))));
+        });
+        return holds ? null : `no term of “${node}”${state ? ` on ${state}` : ''} uses ${uses.join(', ')}`;
+    },
+    // A parameter of one of the node's own terms.
+    termParameter: ({ result }, { node, value, tolerance }) => {
+        const nodes = nodesNamed(result, node);
+        if (!nodes.length) return `no node named like “${node}”`;
+        const holds = nodes.some((candidate) => (candidate.sourceTerms ?? []).some((term) => (term.parameters ?? []).some((parameter) => value === undefined || numbersMatch(parameter.value, value, tolerance))));
+        return holds ? null : `“${node}” has no term parameter${value === undefined ? '' : ` = ${value}`}`;
+    },
+    // A shared parameter of that value, and at least `linked` parameters (of relationships or terms) following it.
+    sharedParameter: ({ result }, { value, linked = 0, tolerance }) => {
+        const shared = (result.sharedParameters ?? []).filter((parameter) => value === undefined || numbersMatch(parameter.value, value, tolerance));
+        if (!shared.length) return `no shared parameter${value === undefined ? '' : ` = ${value}`}`;
+        const followers = [...result.edges.flatMap((edge) => edge.parameters ?? []), ...result.nodes.flatMap((node) => (node.sourceTerms ?? []).flatMap((term) => term.parameters ?? []))];
+        return shared.some((parameter) => followers.filter((candidate) => candidate.sharedParameterId === parameter.id).length >= linked) ? null : `fewer than ${linked} parameters follow the shared parameter`;
+    },
     nodesAdded: ({ base, result }, { count }) => {
         const known = new Set(base.nodes.map((node) => node.id));
         const added = result.nodes.filter((node) => !known.has(node.id)).length;
@@ -90,8 +128,11 @@ const checks = {
     edgeParameter: ({ result }, { from, to, symbol, value, unit, tolerance, all = false, either }) => {
         const edges = edgesBetween(result, from, to, either);
         if (!edges.length) return `no relationship from “${from}” to “${to}”`;
+        // A parameter linked to a shared one runs with the shared value, whatever its own says.
+        const shared = new Map((result.sharedParameters ?? []).map((parameter) => [parameter.id, parameter]));
+        const effective = (parameter) => (parameter.sharedParameterId !== undefined && shared.has(parameter.sharedParameterId) ? shared.get(parameter.sharedParameterId).value : parameter.value);
         const matches = (parameter) =>
-            (value === undefined || numbersMatch(parameter.value, value, tolerance)) &&
+            (value === undefined || numbersMatch(effective(parameter), value, tolerance)) &&
             (unit === undefined || normalized(parameter.unit) === normalized(unit));
         const carrying = edges.flatMap((edge) => (edge.parameters ?? []).filter((parameter) => symbol === undefined || parameter.symbol === symbol));
         const holds = all ? carrying.length > 0 && carrying.every(matches) : carrying.some(matches);

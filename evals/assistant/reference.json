@@ -1947,7 +1947,7 @@
       "operations": [
         {
           "kind": "updateParameter",
-          "parameterRef": 96,
+          "parameterRef": 58,
           "value": 5
         }
       ]
@@ -6658,15 +6658,11 @@
       ]
     },
     "g0503UpdateParameterLogisticsPortNetwork": {
-      "responseKind": "proposal",
-      "proposalVersion": 1,
-      "summary": "Set the parameter.",
-      "operations": [
-        {
-          "kind": "updateParameter",
-          "parameterRef": 98,
-          "value": 3
-        }
+      "responseKind": "clarification",
+      "question": "Inventory adjustment time is one shared value that both warehouses' dispatch uses. Change it for both, or for Warehouse B only?",
+      "suggestions": [
+        "Change it for both warehouses",
+        "Warehouse B only"
       ]
     },
     "g0462UpdateParameterBatteryPoweredJoint": {
@@ -6932,15 +6928,11 @@
       ]
     },
     "g0502UpdateParameterLogisticsPortNetwork": {
-      "responseKind": "proposal",
-      "proposalVersion": 1,
-      "summary": "Set the parameter.",
-      "operations": [
-        {
-          "kind": "updateParameter",
-          "parameterRef": 87,
-          "value": 12
-        }
+      "responseKind": "clarification",
+      "question": "Inventory adjustment time is one shared value that both warehouses' dispatch uses. Change it for both, or for Warehouse A only?",
+      "suggestions": [
+        "Change it for both warehouses",
+        "Warehouse A only"
       ]
     },
     "g0459UpdateParameterBatteryPoweredJoint": {
@@ -7156,15 +7148,11 @@
       ]
     },
     "g0506UpdateParameterLogisticsPortNetwork": {
-      "responseKind": "proposal",
-      "proposalVersion": 1,
-      "summary": "Set the parameter.",
-      "operations": [
-        {
-          "kind": "updateParameter",
-          "parameterRef": 91,
-          "value": 12.5
-        }
+      "responseKind": "clarification",
+      "question": "The outage end is one shared value that both warehouses' dispatch uses. Change it for both, or for Warehouse A only?",
+      "suggestions": [
+        "Change it for both warehouses",
+        "Warehouse A only"
       ]
     },
     "g0457UpdateParameterBatteryPoweredJoint": {
@@ -14235,6 +14223,232 @@
           "kind": "updateState",
           "stateRef": 6,
           "initialValue": 72000000
+        }
+      ]
+    },
+    "updatesCounter": {
+      "responseKind": "proposal",
+      "proposalVersion": 1,
+      "summary": "Reference answer.",
+      "operations": [
+        {
+          "kind": "addNode",
+          "ref": "counter",
+          "name": "Counter"
+        },
+        {
+          "kind": "addState",
+          "ref": "count",
+          "nodeRef": "counter",
+          "name": "Count",
+          "symbol": "n",
+          "initialValue": 0,
+          "stateKind": "update"
+        },
+        {
+          "kind": "addSourceTerm",
+          "ref": "tick",
+          "nodeRef": "counter",
+          "outputStateRef": "count",
+          "latex": "\\mathrm{n} + 1",
+          "setsValue": true
+        }
+      ]
+    },
+    "updatesAverage": {
+      "responseKind": "proposal",
+      "proposalVersion": 1,
+      "summary": "Reference answer.",
+      "operations": [
+        {
+          "kind": "addNode",
+          "ref": "pair",
+          "name": "Sensor Pair"
+        },
+        {
+          "kind": "addState",
+          "ref": "a",
+          "nodeRef": "pair",
+          "name": "Reading a",
+          "symbol": "a",
+          "initialValue": 2
+        },
+        {
+          "kind": "addState",
+          "ref": "b",
+          "nodeRef": "pair",
+          "name": "Reading b",
+          "symbol": "b",
+          "initialValue": 4
+        },
+        {
+          "kind": "addState",
+          "ref": "mean",
+          "nodeRef": "pair",
+          "name": "Mean",
+          "symbol": "mean",
+          "initialValue": 3,
+          "stateKind": "update"
+        },
+        {
+          "kind": "addSourceTerm",
+          "ref": "average",
+          "nodeRef": "pair",
+          "outputStateRef": "mean",
+          "latex": "\\frac{\\mathrm{a} + \\mathrm{b}}{2}",
+          "setsValue": true
+        }
+      ]
+    },
+    "updatesInterest": {
+      "responseKind": "proposal",
+      "proposalVersion": 1,
+      "summary": "Reference answer.",
+      "operations": [
+        {
+          "kind": "addNode",
+          "ref": "ledger",
+          "name": "Ledger"
+        },
+        {
+          "kind": "addState",
+          "ref": "balance",
+          "nodeRef": "ledger",
+          "name": "Balance",
+          "symbol": "balance",
+          "initialValue": 100,
+          "stateKind": "update"
+        },
+        {
+          "kind": "addSourceTerm",
+          "ref": "interest",
+          "nodeRef": "ledger",
+          "outputStateRef": "balance",
+          "latex": "1.01 \\cdot \\mathrm{balance}",
+          "setsValue": true
+        }
+      ]
+    },
+    "sharedOutsideTemperature": {
+      "responseKind": "proposal",
+      "proposalVersion": 1,
+      "summary": "Reference answer.",
+      "operations": [
+        {
+          "kind": "addSharedParameter",
+          "ref": "outside",
+          "name": "Outside temperature",
+          "symbol": "outside",
+          "value": 280,
+          "unit": "K"
+        },
+        {
+          "kind": "addNode",
+          "ref": "roomA",
+          "name": "Room A"
+        },
+        {
+          "kind": "addState",
+          "ref": "roomAT",
+          "nodeRef": "roomA",
+          "name": "Temperature",
+          "symbol": "temperature",
+          "initialValue": 300,
+          "unit": "K"
+        },
+        {
+          "kind": "addSourceTerm",
+          "ref": "roomALoss",
+          "nodeRef": "roomA",
+          "outputStateRef": "roomAT",
+          "latex": "-\\mathrm{k} \\cdot (\\mathrm{temperature} - \\mathrm{outside})",
+          "parameters": [
+            {
+              "name": "Cooling rate",
+              "symbol": "k",
+              "value": 0.01,
+              "unit": "1/s"
+            },
+            {
+              "name": "Outside temperature",
+              "symbol": "outside",
+              "value": 280,
+              "unit": "K",
+              "sharedParameterRef": "outside"
+            }
+          ]
+        },
+        {
+          "kind": "addNode",
+          "ref": "roomB",
+          "name": "Room B"
+        },
+        {
+          "kind": "addState",
+          "ref": "roomBT",
+          "nodeRef": "roomB",
+          "name": "Temperature",
+          "symbol": "temperature",
+          "initialValue": 300,
+          "unit": "K"
+        },
+        {
+          "kind": "addSourceTerm",
+          "ref": "roomBLoss",
+          "nodeRef": "roomB",
+          "outputStateRef": "roomBT",
+          "latex": "-\\mathrm{k} \\cdot (\\mathrm{temperature} - \\mathrm{outside})",
+          "parameters": [
+            {
+              "name": "Cooling rate",
+              "symbol": "k",
+              "value": 0.01,
+              "unit": "1/s"
+            },
+            {
+              "name": "Outside temperature",
+              "symbol": "outside",
+              "value": 280,
+              "unit": "K",
+              "sharedParameterRef": "outside"
+            }
+          ]
+        }
+      ]
+    },
+    "termParameterDrain": {
+      "responseKind": "proposal",
+      "proposalVersion": 1,
+      "summary": "Reference answer.",
+      "operations": [
+        {
+          "kind": "addNode",
+          "ref": "tank",
+          "name": "Tank"
+        },
+        {
+          "kind": "addState",
+          "ref": "level",
+          "nodeRef": "tank",
+          "name": "Level",
+          "symbol": "level",
+          "initialValue": 2,
+          "unit": "m"
+        },
+        {
+          "kind": "addSourceTerm",
+          "ref": "drain",
+          "nodeRef": "tank",
+          "outputStateRef": "level",
+          "latex": "-\\mathrm{k} \\cdot \\mathrm{level}",
+          "parameters": [
+            {
+              "name": "Drain rate",
+              "symbol": "k",
+              "value": 0.1,
+              "unit": "1/s"
+            }
+          ]
         }
       ]
     }

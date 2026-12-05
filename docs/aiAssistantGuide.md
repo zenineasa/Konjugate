@@ -12,7 +12,7 @@ status: stable
 
 ## Overview
 
-Konjugate's model assistant converts a natural-language request into a structured proposal for changing the active model. A proposal can add, update or remove nodes, state variables, source terms, edges, parameters and equations.
+Konjugate's model assistant converts a natural-language request into a structured proposal for changing the active model. A proposal can add, update or remove nodes, state variables, source terms, edges, parameters and equations, make a state a Rate (integrated over time) or an Update (set to a new value each step, such as a counter or an average), and add shared parameters that several equations follow.
 
 The assistant does not edit the model immediately. Konjugate validates the proposal, shows its assumptions and proposed changes, then waits for the user to apply or discard it. Applying a proposal creates one undoable model transaction.
 

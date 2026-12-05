@@ -112,7 +112,9 @@ ${evalFamilies.map((family) => `- \`${family}\`: ${{
     units: 'the value is given in a different unit from the one the model uses (°C, °F, cm, kW, bar, per year, thousands, millions) so the answer needs a conversion',
     reference: 'the model has several similar things (three supplies, three zones, two warehouses) and the request must pick the right one by name',
     clarification: 'the request is genuinely ambiguous, underspecified, or about something that is not in the model, so the right response is a question, not an edit',
-    history: 'a short reply or revision that only makes sense after an earlier turn ("the elbow one", "actually 305 instead", "yes, 20")'
+    history: 'a short reply or revision that only makes sense after an earlier turn ("the elbow one", "actually 305 instead", "yes, 20")',
+    updates: 'a quantity set to a new value each step rather than changed at a rate: a counter, a value kept from the step before, an average or total of other states, a discrete-time balance',
+    sharedParameter: 'one value that several equations use and that should move together (one outside temperature for several rooms, one interest rate for several accounts), or a named coefficient on a node\'s own equation'
 }[family]}`).join('\n')}
 
 ## Styles: how the request is worded

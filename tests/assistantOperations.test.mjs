@@ -425,6 +425,67 @@ test('updateState changes a state\'s kind, and kinds and settling refuse values 
     }
 });
 
+test('a source term declares parameters of its own, which its equation reads, and one shared value can drive several equations', () => {
+    const { document, changes } = applyAssistantProposal(emptyProject(), {
+        proposalVersion: 1,
+        operations: [
+            { kind: 'addSharedParameter', ref: 'ambient', name: 'Ambient temperature', symbol: 'ambient', value: 293, unit: 'K', mode: 'live' },
+            { kind: 'addNode', ref: 'room', name: 'Room' },
+            { kind: 'addState', ref: 'temperature', nodeRef: 'room', name: 'Temperature', symbol: 'temperature', initialValue: 300, unit: 'K' },
+            { kind: 'addSourceTerm', ref: 'loss', nodeRef: 'room', outputStateRef: 'temperature', latex: '-\\mathrm{k} \\cdot (\\mathrm{temperature} - \\mathrm{outside})',
+                parameters: [{ name: 'Loss rate', symbol: 'k', value: 0.01, unit: '1/s' }, { ref: 'outside', name: 'Outside', symbol: 'outside', value: 0, sharedParameterRef: 'ambient' }] },
+            { kind: 'addNode', ref: 'wall', name: 'Wall' },
+            { kind: 'addState', ref: 'wallTemperature', nodeRef: 'wall', name: 'Temperature', symbol: 'temperature', initialValue: 295, unit: 'K' },
+            { kind: 'addEdge', ref: 'contact', name: 'Contact', sourceNodeRef: 'room', targetNodeRef: 'wall' },
+            { kind: 'addParameter', ref: 'edgeAmbient', edgeRef: 'contact', name: 'Ambient', symbol: 'ambient', value: 1, sharedParameterRef: 'ambient' },
+            { kind: 'setEdgeEquation', edgeRef: 'contact', outputStateRef: 'wallTemperature', latex: '\\mathrm{ambient} - \\mathrm{targetTemperature}' }
+        ]
+    }, { idFactory: idFactory() });
+    const [shared] = document.sharedParameters;
+    assert.equal(shared.mode, 'live');
+    const term = document.nodes[0].sourceTerms[0];
+    assert.deepEqual(term.parameters.map((parameter) => parameter.symbol), ['k', 'outside']);
+    assert.ok(term.expressionModel.bindings.some((binding) => binding.kind === 'parameter' && binding.symbol === 'k'));
+    // A linked parameter takes the shared value and mode, and says which it follows.
+    assert.equal(term.parameters[1].sharedParameterId, shared.id);
+    assert.equal(term.parameters[1].value, 293);
+    assert.equal(term.parameters[1].mode, 'live');
+    assert.equal(document.edges[0].parameters[0].sharedParameterId, shared.id);
+    assert.equal(changes[0].kind, 'addSharedParameter');
+    // The summary says which parameter follows which shared one, so a change goes to the shared one.
+    assert.equal(summarizeDocumentForAssistant(document).nodes[0].sourceTerms[0].parameters[1].sharedParameterId, shared.id);
+
+    // Changing a linked parameter's value is refused; changing the shared one is the way.
+    assert.throws(() => applyAssistantProposal(document, { proposalVersion: 1, operations: [{ kind: 'updateParameter', parameterRef: term.parameters[1].id, value: 280 }] }),
+        (error) => error instanceof AssistantProposalError && /shared parameter/.test(error.message));
+    assert.equal(applyAssistantProposal(document, { proposalVersion: 1, operations: [{ kind: 'updateParameter', parameterRef: shared.id, value: 280 }] }).document.sharedParameters[0].value, 280);
+
+    // Removing the shared parameter leaves each linked parameter with the value it had, as its own.
+    const removed = applyAssistantProposal(document, { proposalVersion: 1, operations: [{ kind: 'removeEntity', entityRef: shared.id }] }).document;
+    assert.deepEqual(removed.sharedParameters, []);
+    const kept = removed.nodes[0].sourceTerms[0].parameters[1];
+    assert.equal(kept.sharedParameterId, undefined);
+    assert.equal(kept.value, 293);
+    assert.equal(removed.edges[0].parameters[0].sharedParameterId, undefined);
+
+    // sharedParameterRef must name a shared parameter.
+    assert.throws(() => applyAssistantProposal(document, { proposalVersion: 1, operations: [{ kind: 'addParameter', ref: 'x', edgeRef: document.edges[0].id, name: 'X', symbol: 'x', value: 1, sharedParameterRef: term.parameters[0].id }] }, { idFactory: () => 500 }),
+        (error) => error instanceof AssistantProposalError && /not a shared parameter/.test(error.message));
+});
+
+test('removing a state removes every term that writes it, a program\'s too', () => {
+    const project = {
+        ...emptyProject(),
+        nodes: [{ id: 1, name: 'A', states: [{ id: 2, name: 'x', symbol: 'x', initialValue: 0, unit: '' }, { id: 3, name: 'y', symbol: 'y', initialValue: 0, unit: '' }],
+            sourceTerms: [
+                { id: 4, state: 'x', expression: '', implementation: { kind: 'python', source: 'pass', bindings: [], output: { key: 'output', stateId: 2 } } },
+                { id: 5, state: 'x', expression: '1', expressionModel: { latex: '1', bindings: [], output: { stateId: 2 }, mathJson: 1 } },
+                { id: 6, state: 'y', expression: '2', expressionModel: { latex: '2', bindings: [], output: { stateId: 3 }, mathJson: 2 } }] }]
+    };
+    const { document } = applyAssistantProposal(project, { proposalVersion: 1, operations: [{ kind: 'removeEntity', entityRef: 2 }] });
+    assert.deepEqual(document.nodes[0].sourceTerms.map((term) => term.id), [6]);
+});
+
 test('setEdgeEquation will not replace a relationship\'s several equations with one', () => {
     const project = {
         format: 'konjugate', version: 1, metadata: { units: 'SI' }, runConfigurations: [],

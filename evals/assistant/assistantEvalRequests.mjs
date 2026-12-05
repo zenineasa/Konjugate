@@ -7,7 +7,7 @@
 
 export const evalFamilies = Object.freeze([
     'addNode', 'addState', 'addParameter', 'multiStep', 'setEquation', 'updateValue', 'updateParameter', 'updateNode',
-    'updateEdge', 'enableDisable', 'remove', 'units', 'reference', 'clarification', 'history'
+    'updateEdge', 'enableDisable', 'remove', 'units', 'reference', 'clarification', 'history', 'updates', 'sharedParameter'
 ]);
 export const evalStyles = Object.freeze(['terse', 'plain', 'conversational', 'indirect', 'verbose', 'loose', 'typos', 'multiPart']);
 export const evalDomainModels = Object.freeze({

@@ -1,4 +1,6 @@
 {
+    "assistant.change.addSharedParameter": "5f879f9bc7689166cf81971046aee9bc",
+    "assistant.change.removeSharedParameter": "eed95e683dbd73ff21d0353c3ebe2510",
     "assistant.change.sayKinds": "79670c5577c78ae7d22a5f42ce19b951",
     "assistant.change.writeProgram": "7497a342fadfdbac9345049fe3f44f38",
     "assistant.diff.added": "17c6d9736cf9bcb9be490c60c6433bd4",
@@ -9,9 +11,11 @@
     "assistant.history.forkTitle": "736154551b00c21b5c271269ab5bdf83",
     "assistant.history.untitled": "573ffea6fec9bfdbf9bf4f85e8562d78",
     "assistant.proposal.edgeHasSeveralEquations": "e7dff56ee3dda20d90aed6ce4a78d493",
+    "assistant.proposal.notSharedParameter": "1ffa404889d27a74842493d6ce272048",
     "assistant.proposal.notStateKind": "59b517cb2ed2d52af32429b5bfe2f7b9",
     "assistant.proposal.notTheProgram": "66848a663d57f3dc3fadd5f4238a7e58",
     "assistant.proposal.notUpdates": "ece96e78e7b6caa2dad2c7c7b5657606",
+    "assistant.proposal.parameterIsShared": "483708a0d0cebb4f9947d7afcce8dfe9",
     "assistant.proposal.programAlone": "99fc8717127fefcadb0507b7e577ae13",
     "assistant.proposal.programNotAsked": "204330e27f476f304a889460cc3854ca",
     "assistant.proposal.programNotCpp": "455747ee093a180f15f0ddb979528634",

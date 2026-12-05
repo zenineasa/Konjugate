@@ -3,13 +3,13 @@
 import { reconcileEquationBindings, timeBinding, validateEquationLatex } from './equationModel.mjs';
 import { LocalizedError, messagePart, t } from './i18n.mjs';
 import { programSourceVersion } from './providerTemplate.mjs';
-import { nodeUpdates, sayKinds, saysKinds, stateKinds } from './ratesAndUpdates.mjs';
+import { nodeUpdates, sayKinds, saysKinds, sourceTermStateId, stateKinds } from './ratesAndUpdates.mjs';
 
 export const assistantProposalVersion = 1;
 const symbolPattern = /^[a-z][A-Za-z0-9]*$/;
 const referencePattern = /^[a-z][A-Za-z0-9]*$/;
 const operationKinds = new Set([
-    'addNode', 'addState', 'addSourceTerm', 'addEdge', 'addParameter', 'setEdgeEquation',
+    'addNode', 'addState', 'addSourceTerm', 'addEdge', 'addParameter', 'addSharedParameter', 'setEdgeEquation',
     'updateNode', 'updateState', 'updateEdge', 'updateParameter', 'removeEntity', 'setProgram'
 ]);
 
@@ -65,7 +65,7 @@ function projectEntities(document) {
     // Shared parameters are addressable like any other parameter (a fitted value is applied to one
     // by id); their "owner" for labelling purposes is the project's shared list.
     for (const shared of document.sharedParameters ?? []) {
-        entities.set(shared.id, { kind: 'parameter', value: shared, parent: { id: shared.id, name: 'shared parameters' } });
+        entities.set(shared.id, { kind: 'parameter', value: shared, parent: { id: shared.id, name: 'shared parameters' }, shared: true });
     }
     for (const edge of document.edges) {
         entities.set(edge.id, { kind: 'edge', value: edge });
@@ -87,16 +87,24 @@ const equationText = (latex) => {
     const text = typeof latex === 'string' ? latex : '';
     return text.length > maximumEquationCharacters ? `${text.slice(0, maximumEquationCharacters)}… (cut)` : text;
 };
-const parameterSummary = (parameter) => ({
-    id: parameter.id, name: parameter.name, symbol: parameter.symbol, value: parameter.value, unit: parameter.unit ?? '',
-    ...(parameter.mode && parameter.mode !== 'constant' ? { mode: parameter.mode } : {})
-});
+// A parameter linked to a shared one is described with the shared value and mode, which are what it runs with (its own are
+// ignored), and says which it follows, so a change goes to that one.
+const parameterSummary = (parameter, sharedById = new Map()) => {
+    const shared = parameter.sharedParameterId !== undefined ? sharedById.get(parameter.sharedParameterId) : undefined;
+    const mode = shared ? shared.mode : parameter.mode;
+    return {
+        id: parameter.id, name: parameter.name, symbol: parameter.symbol, value: shared ? shared.value : parameter.value, unit: parameter.unit ?? '',
+        ...(mode && mode !== 'constant' ? { mode } : {}),
+        ...(parameter.sharedParameterId !== undefined ? { sharedParameterId: parameter.sharedParameterId } : {})
+    };
+};
 // Rates and Updates (docs/projectSchema.md): a state the engine reads as an Update says `kind: "update"` (a Rate says nothing,
 // to keep the description short), as the engine reads the file, so a model that says no kinds is described as it runs. A node
 // holding an Update says how its Updates are worked out (`updates`, and `updatesLimit` when it is not the default). A
 // relationship with several equations lists them (`equations`, and its `definitions`) in place of one equation.
 export function summarizeDocumentForAssistant(document) {
-    const shared = (document.sharedParameters ?? []).map(parameterSummary);
+    const sharedById = new Map((document.sharedParameters ?? []).map((parameter) => [parameter.id, parameter]));
+    const shared = (document.sharedParameters ?? []).map((parameter) => parameterSummary(parameter));
     const kinds = stateKinds(document.nodes, document.edges);
     const explicit = saysKinds(document.nodes);
     const isUpdate = (state) => kinds.get(Number(state.id))?.kind === 'update';
@@ -109,7 +117,7 @@ export function summarizeDocumentForAssistant(document) {
                 id: term.id, state: term.state,
                 ...(term.implementation ? { program: term.implementation.kind } : { equation: equationText(term.expression ?? term.expressionModel?.latex) }),
                 ...(term.setsValue ? { setsValue: true } : {}),
-                ...((term.parameters ?? []).length ? { parameters: term.parameters.map(parameterSummary) } : {})
+                ...((term.parameters ?? []).length ? { parameters: term.parameters.map((parameter) => parameterSummary(parameter, sharedById)) } : {})
             }));
             const holdsUpdate = (node.states ?? []).some(isUpdate);
             const updates = holdsUpdate ? nodeUpdates(node, explicit, document.subsystems ?? []) : null;
@@ -137,7 +145,7 @@ export function summarizeDocumentForAssistant(document) {
                     ...(definitions.length ? { definitions: definitions.map((definition) => ({ symbol: definition.symbol, equation: equationText(definition.latex) })) } : {}),
                     equations: outputs.map((output) => ({ outputStateId: output.stateId, equation: equationText(output.latex) }))
                 } : outputStateId !== null ? { outputStateId } : {}),
-                ...((edge.parameters ?? []).length ? { parameters: edge.parameters.map(parameterSummary) } : {})
+                ...((edge.parameters ?? []).length ? { parameters: edge.parameters.map((parameter) => parameterSummary(parameter, sharedById)) } : {})
             };
         }),
         ...(shared.length ? { sharedParameters: shared } : {})
@@ -332,6 +340,28 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
             throw new AssistantProposalError('assistant.proposal.symbolTaken', { name: entityName, symbol }, operationIndex);
         }
     };
+    // A parameter of a relationship, a source term or the project, from what the model wrote. One linked to a shared parameter
+    // (sharedParameterRef) keeps its own name and symbol, which its equation reads, and takes the shared one's value and mode,
+    // which are what the engine uses.
+    const buildParameter = (spec, operationIndex, { linkable = true } = {}) => {
+        const mode = spec.mode ?? 'constant';
+        if (!['constant', 'live'].includes(mode)) throw new AssistantProposalError('assistant.proposal.notMode', { field: 'mode' }, operationIndex);
+        const parameter = {
+            name: requireText(spec.name, 'name', operationIndex),
+            symbol: requireSymbol(spec.symbol, 'symbol', operationIndex),
+            value: requireNumber(spec.value, 'value', operationIndex),
+            unit: typeof spec.unit === 'string' ? spec.unit.trim() : '',
+            mode
+        };
+        if (linkable && spec.sharedParameterRef !== undefined) {
+            const shared = resolve(spec.sharedParameterRef, 'parameter', operationIndex);
+            if (!shared.shared) throw new AssistantProposalError('assistant.proposal.notSharedParameter', { reference: String(spec.sharedParameterRef) }, operationIndex);
+            parameter.sharedParameterId = shared.value.id;
+            parameter.value = shared.value.value;
+            parameter.mode = shared.value.mode ?? 'constant';
+        }
+        return parameter;
+    };
     const clearEdgeEquation = (edge) => {
         edge.equation = '';
         edge.equationModel = { latex: '', output: { role: 'target', stateId: edge.target.stateId ?? null }, bindings: [], mathJson: null };
@@ -428,22 +458,30 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
                 };
             } else {
                 const latex = requireText(operation.latex, 'latex', operationIndex);
+                term = { state: output.value.symbol, expression: latex, parameters: [] };
+                // Its own parameters, made with it: its equation reads them by symbol, beside its node's states.
+                for (const spec of operation.parameters ?? []) {
+                    const parameter = buildParameter(spec, operationIndex);
+                    ensureUniqueSymbol([...node.states, ...term.parameters], parameter.symbol, `Node “${node.name}”`, operationIndex);
+                    allocate({ ref: spec.ref }, 'parameter', parameter, term, operationIndex);
+                    entities.get(parameter.id).owner = node;
+                    term.parameters.push(parameter);
+                }
                 const stateBindings = node.states.map((state) => ({
                     kind: 'state', nodeId: node.id, stateId: state.id, symbol: state.symbol, label: state.symbol
                 }));
-                const bindings = [...stateBindings, timeBinding(new Set(stateBindings.map((binding) => binding.symbol)))];
+                const parameterBindings = term.parameters.map((parameter) => ({ kind: 'parameter', parameterId: parameter.id, symbol: parameter.symbol, label: parameter.symbol }));
+                const named = [...stateBindings, ...parameterBindings];
+                const bindings = [...named, timeBinding(new Set(named.map((binding) => binding.symbol)))];
                 const validation = validateEquationLatex(latex, bindings);
                 if (!validation.valid) throw new AssistantProposalError('assistant.proposal.equationInvalid', { problems: validation.errors.join(' ') }, operationIndex);
-                term = {
-                    state: output.value.symbol,
-                    expression: latex,
-                    expressionModel: {
-                        latex,
-                        bindings,
-                        output: { stateId: output.value.id },
-                        mathJson: validation.mathJson
-                    }
+                term.expressionModel = {
+                    latex,
+                    bindings,
+                    output: { stateId: output.value.id },
+                    mathJson: validation.mathJson
                 };
+                if (!term.parameters.length) delete term.parameters;
             }
             // Orthogonal to the equation/implementation choice above -- see docs/projectSchema.md's
             // `setsValue` paragraph. Used by the causal-inference input-replay feature so a marked
@@ -480,20 +518,22 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
         }
         case 'addParameter': {
             const edge = resolve(operation.edgeRef, 'edge', operationIndex).value;
-            const symbol = requireSymbol(operation.symbol, 'symbol', operationIndex);
+            const parameter = buildParameter(operation, operationIndex);
+            const { symbol } = parameter;
             ensureUniqueSymbol(edge.parameters, symbol, `Relationship “${edge.name}”`, operationIndex);
-            const mode = operation.mode ?? 'constant';
-            if (!['constant', 'live'].includes(mode)) throw new AssistantProposalError('assistant.proposal.notMode', { field: 'mode' }, operationIndex);
-            const parameter = {
-                name: requireText(operation.name, 'name', operationIndex),
-                symbol,
-                value: requireNumber(operation.value, 'value', operationIndex),
-                unit: typeof operation.unit === 'string' ? operation.unit.trim() : '',
-                mode
-            };
             allocate(operation, 'parameter', parameter, edge, operationIndex);
             edge.parameters.push(parameter);
             changes.push({ kind: operation.kind, action: 'add', entityId: parameter.id, focusEntityId: edge.id, label: t('assistant.change.addParameter', { symbol, owner: edge.name }) });
+            break;
+        }
+        case 'addSharedParameter': {
+            const parameter = buildParameter(operation, operationIndex, { linkable: false });
+            document.sharedParameters ??= [];
+            ensureUniqueSymbol(document.sharedParameters, parameter.symbol, 'The shared parameters', operationIndex);
+            allocate(operation, 'parameter', parameter, { name: 'shared parameters' }, operationIndex);
+            entities.get(parameter.id).shared = true;
+            document.sharedParameters.push(parameter);
+            changes.push({ kind: operation.kind, action: 'add', entityId: parameter.id, label: t('assistant.change.addSharedParameter', { symbol: parameter.symbol }) });
             break;
         }
         case 'updateNode': {
@@ -578,6 +618,10 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
         case 'updateParameter': {
             const entity = resolve(operation.parameterRef, 'parameter', operationIndex);
             const parameter = entity.value;
+            // A linked parameter's value and mode are its shared parameter's; changing its own would change nothing that runs.
+            if (parameter.sharedParameterId !== undefined && (operation.value !== undefined || operation.mode !== undefined)) {
+                throw new AssistantProposalError('assistant.proposal.parameterIsShared', { reference: String(parameter.sharedParameterId) }, operationIndex);
+            }
             const before = structuredClone(parameter);
             if (operation.name !== undefined) parameter.name = requireText(operation.name, 'name', operationIndex);
             if (operation.value !== undefined) parameter.value = requireNumber(operation.value, 'value', operationIndex);
@@ -617,7 +661,8 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
                 focusEntityId = entity.parent.id;
                 label = t('assistant.change.removeState', { symbol: entity.value.symbol, owner: entity.parent.name });
                 entity.parent.states = entity.parent.states.filter((state) => state.id !== key);
-                const removedTerms = entity.parent.sourceTerms.filter((term) => term.expressionModel?.output?.stateId === key);
+                // Every term that writes it, an equation's or a program's.
+                const removedTerms = entity.parent.sourceTerms.filter((term) => sourceTermStateId(entity.parent, term) === key);
                 removedTerms.forEach((term) => entities.delete(term.id));
                 entity.parent.sourceTerms = entity.parent.sourceTerms.filter((term) => !removedTerms.includes(term));
                 document.edges.forEach((edge) => {
@@ -626,6 +671,16 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
                     if (edge.target.stateId === key) edge.target.stateId = null;
                     if (usesState) clearEdgeEquation(edge);
                 });
+            } else if (entity.kind === 'parameter' && entity.shared) {
+                // A shared parameter: each parameter linked to it keeps its value, as its own.
+                label = t('assistant.change.removeSharedParameter', { symbol: entity.value.symbol });
+                document.sharedParameters = (document.sharedParameters ?? []).filter((parameter) => parameter.id !== key);
+                const linked = [...document.edges.flatMap((edge) => edge.parameters ?? []), ...document.nodes.flatMap((node) => (node.sourceTerms ?? []).flatMap((term) => term.parameters ?? []))];
+                for (const parameter of linked.filter((candidate) => candidate.sharedParameterId === key)) {
+                    delete parameter.sharedParameterId;
+                    parameter.value = entity.value.value;
+                    parameter.mode = entity.value.mode ?? 'constant';
+                }
             } else if (entity.kind === 'parameter') {
                 const owner = entity.owner ?? entity.parent;
                 focusEntityId = owner.id;

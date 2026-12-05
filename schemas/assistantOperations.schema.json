@@ -26,7 +26,7 @@
                             { "$ref": "#/$defs/addState" },
                             { "$ref": "#/$defs/addSourceTerm" },
                             { "$ref": "#/$defs/addEdge" },
-                            { "$ref": "#/$defs/addParameter" },
+                            { "$ref": "#/$defs/addParameter" }, { "$ref": "#/$defs/addSharedParameter" },
                             { "$ref": "#/$defs/setEdgeEquation" },
                             { "$ref": "#/$defs/updateNode" },
                             { "$ref": "#/$defs/updateState" },
@@ -81,7 +81,8 @@
             "required": ["kind", "ref", "nodeRef", "outputStateRef", "latex"],
             "properties": {
                 "kind": { "const": "addSourceTerm" }, "ref": { "$ref": "#/$defs/ref" }, "nodeRef": { "$ref": "#/$defs/entityRef" },
-                "outputStateRef": { "$ref": "#/$defs/entityRef" }, "latex": { "type": "string", "minLength": 1 }, "setsValue": { "type": "boolean" }
+                "outputStateRef": { "$ref": "#/$defs/entityRef" }, "latex": { "type": "string", "minLength": 1 }, "setsValue": { "type": "boolean" },
+                "parameters": { "type": "array", "items": { "$ref": "#/$defs/termParameter" } }
             }
         },
         "addEdge": {
@@ -99,7 +100,24 @@
             "properties": {
                 "kind": { "const": "addParameter" }, "ref": { "$ref": "#/$defs/ref" }, "edgeRef": { "$ref": "#/$defs/entityRef" },
                 "name": { "type": "string", "minLength": 1 }, "symbol": { "$ref": "#/$defs/symbol" }, "value": { "type": "number" },
+                "unit": { "type": "string" }, "mode": { "enum": ["constant", "live"] }, "sharedParameterRef": { "$ref": "#/$defs/entityRef" }
+            }
+        },
+        "addSharedParameter": {
+            "type": "object", "additionalProperties": false,
+            "required": ["kind", "ref", "name", "symbol", "value"],
+            "properties": {
+                "kind": { "const": "addSharedParameter" }, "ref": { "$ref": "#/$defs/ref" },
+                "name": { "type": "string", "minLength": 1 }, "symbol": { "$ref": "#/$defs/symbol" }, "value": { "type": "number" },
                 "unit": { "type": "string" }, "mode": { "enum": ["constant", "live"] }
+            }
+        },
+        "termParameter": {
+            "type": "object", "additionalProperties": false,
+            "required": ["name", "symbol", "value"],
+            "properties": {
+                "ref": { "$ref": "#/$defs/ref" }, "name": { "type": "string", "minLength": 1 }, "symbol": { "$ref": "#/$defs/symbol" }, "value": { "type": "number" },
+                "unit": { "type": "string" }, "mode": { "enum": ["constant", "live"] }, "sharedParameterRef": { "$ref": "#/$defs/entityRef" }
             }
         },
         "setEdgeEquation": {

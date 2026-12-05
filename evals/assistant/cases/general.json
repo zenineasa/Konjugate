@@ -1405,6 +1405,166 @@
           }
         ]
       }
+    },
+    {
+      "id": "updatesCounter",
+      "family": "updates",
+      "domain": "general",
+      "style": "plain",
+      "split": "test",
+      "model": "blank",
+      "request": "Add a node called Counter with a count that starts at 0 and goes up by one every step.",
+      "expect": {
+        "touches": [],
+        "assertions": [
+          {
+            "op": "nodesAdded",
+            "count": 1
+          },
+          {
+            "op": "hasNode",
+            "name": "Counter"
+          },
+          {
+            "op": "stateKind",
+            "node": "Counter",
+            "kind": "update"
+          },
+          {
+            "op": "termEquation",
+            "node": "Counter",
+            "uses": [
+              "+ 1"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "updatesAverage",
+      "family": "updates",
+      "domain": "general",
+      "style": "conversational",
+      "split": "test",
+      "model": "blank",
+      "request": "Could you add a node Sensor Pair with readings a = 2 and b = 4, plus a mean that is recomputed every step as their average?",
+      "expect": {
+        "touches": [],
+        "assertions": [
+          {
+            "op": "nodesAdded",
+            "count": 1
+          },
+          {
+            "op": "hasNode",
+            "name": "Sensor Pair"
+          },
+          {
+            "op": "stateKind",
+            "node": "Sensor Pair",
+            "state": "mean",
+            "kind": "update"
+          },
+          {
+            "op": "stateKind",
+            "node": "Sensor Pair",
+            "state": "a",
+            "kind": "rate"
+          }
+        ]
+      }
+    },
+    {
+      "id": "updatesInterest",
+      "family": "updates",
+      "domain": "general",
+      "style": "terse",
+      "split": "test",
+      "model": "blank",
+      "request": "New node Ledger: balance 100, set each step to the balance times 1.01.",
+      "expect": {
+        "touches": [],
+        "assertions": [
+          {
+            "op": "nodesAdded",
+            "count": 1
+          },
+          {
+            "op": "hasNode",
+            "name": "Ledger"
+          },
+          {
+            "op": "stateKind",
+            "node": "Ledger",
+            "kind": "update"
+          },
+          {
+            "op": "termEquation",
+            "node": "Ledger",
+            "uses": [
+              "1.01"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "sharedOutsideTemperature",
+      "family": "sharedParameter",
+      "domain": "general",
+      "style": "verbose",
+      "split": "test",
+      "model": "blank",
+      "request": "I am modelling two rooms that lose heat to the same outdoors. Add Room A and Room B, each with a temperature of 300 K that cools toward the outside temperature at 0.01 per second, and make the outside temperature, 280 K, one shared value for both.",
+      "expect": {
+        "touches": [],
+        "assertions": [
+          {
+            "op": "nodesAdded",
+            "count": 2
+          },
+          {
+            "op": "hasNode",
+            "name": "Room A"
+          },
+          {
+            "op": "hasNode",
+            "name": "Room B"
+          },
+          {
+            "op": "sharedParameter",
+            "value": 280,
+            "linked": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "termParameterDrain",
+      "family": "sharedParameter",
+      "domain": "general",
+      "style": "plain",
+      "split": "test",
+      "model": "blank",
+      "request": "Add a node Tank with a level of 2 m that drains at 0.1 per second, with the drain rate as a parameter.",
+      "expect": {
+        "touches": [],
+        "assertions": [
+          {
+            "op": "nodesAdded",
+            "count": 1
+          },
+          {
+            "op": "hasNode",
+            "name": "Tank"
+          },
+          {
+            "op": "termParameter",
+            "node": "Tank",
+            "value": 0.1
+          }
+        ]
+      }
     }
   ]
 }

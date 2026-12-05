@@ -59,6 +59,26 @@ bool resetAtEvent(Events& events, double time, std::vector<double>& states) {
 
 namespace konjugate::integrators {
 
+// What BDF does to its table, for an events object that follows it (the engine's forward sensitivities, docs/proposals/tuningGradients.md:
+// a table of their own, moved as this one is): the table started at `time` from `states` with `step` (rows 0 and 1, the states and the
+// step times their derivative), rescaled for an `order` and a `factor`, and a step accepted at `end` (its Newton iteration evaluated at
+// `evaluation`), of `step` at `order`, to `states`, by its prediction alone when `predicted`. Called only when the events object has the
+// hook; none of them changes anything the method does.
+template <typename Events>
+void bdfTableStarted(Events& events, double time, const std::vector<double>& states, double step) {
+    if constexpr (requires { events.bdfTableStarted(time, states, step); }) events.bdfTableStarted(time, states, step);
+}
+template <typename Events>
+void bdfTableRescaled(Events& events, std::size_t order, double factor) {
+    if constexpr (requires { events.bdfTableRescaled(order, factor); }) events.bdfTableRescaled(order, factor);
+}
+template <typename Events>
+void bdfStepAccepted(Events& events, double evaluation, double end, double step, std::size_t order, const std::vector<double>& states, bool predicted) {
+    if constexpr (requires { events.bdfStepAccepted(evaluation, end, step, order, states, predicted); }) {
+        events.bdfStepAccepted(evaluation, end, step, order, states, predicted);
+    }
+}
+
 // The formulas' coefficients: kappa, each order's departure from BDF (NDF's, ode15s's; 0 at order 5, which is BDF's), gamma[k] the sum
 // of 1/j for j = 1..k, alpha = (1 - kappa) gamma, and the error constants kappa gamma + 1 / (k + 1).
 struct BdfCoefficients {
@@ -266,6 +286,7 @@ void bdfGlobalStepWithEvents(double startTime, double endTime, std::vector<doubl
         history.step = step;
         history.equalSteps = 0;
         factored = false;
+        bdfTableStarted(events, time, states, step);
     };
     const double firstTarget = breakpoints.empty() ? endTime : breakpoints.front();
     if (fresh) {
@@ -288,6 +309,10 @@ void bdfGlobalStepWithEvents(double startTime, double endTime, std::vector<doubl
         startTable(std::min(history.step, globalStep));
     }
     auto& D = history.differences;
+    const auto rescaleTable = [&](std::size_t order, double factor) {
+        rescale(D, order, factor);
+        bdfTableRescaled(events, order, factor);
+    };
 
     std::size_t breakpoint = 0;
     std::size_t nextSample = 0;
@@ -334,7 +359,7 @@ void bdfGlobalStepWithEvents(double startTime, double endTime, std::vector<doubl
         }
         // The step is at most the global step.
         if (history.step > globalStep) {
-            rescale(D, history.order, globalStep / history.step);
+            rescaleTable(history.order, globalStep / history.step);
             history.step = globalStep;
             history.equalSteps = 0;
         }
@@ -355,7 +380,7 @@ void bdfGlobalStepWithEvents(double startTime, double endTime, std::vector<doubl
                 const double planned = left / pieces;
                 if (planned != history.step) {
                     const double factor = planned / history.step;
-                    rescale(D, order, factor);
+                    rescaleTable(order, factor);
                     history.step = planned;
                     if (std::abs(factor - 1.0) > 1.0e-9) history.equalSteps = 0;
                 }
@@ -373,7 +398,7 @@ void bdfGlobalStepWithEvents(double startTime, double endTime, std::vector<doubl
             // A landing within rounding of the step (the last of the planned equal steps) is rescaled to it exactly, but is the same step:
             // its count of equal steps carries on.
             if (landing != step) {
-                rescale(D, order, landing / step);
+                rescaleTable(order, landing / step);
                 if (std::abs(landing - step) > 1.0e-9 * step) history.equalSteps = 0;
             }
             step = landing;
@@ -474,6 +499,8 @@ void bdfGlobalStepWithEvents(double startTime, double endTime, std::vector<doubl
             currentJacobian = true;
         }
         for (std::size_t row = 0; row < n; ++row) stage[integratedStates[row]] = states[integratedStates[row]];
+        // Taken by its prediction alone (a sliver of a step, below).
+        bool predictedOnly = false;
         if (!converged && step <= 1.0e4 * epsilon * std::abs(end)) {
             // A sliver of a step, a few thousand units in the last place of the time, cannot be corrected (a rate that switches with a
             // state right there sends Newton back and forth) and cannot change a state measurably: its prediction is taken as it is.
@@ -482,11 +509,12 @@ void bdfGlobalStepWithEvents(double startTime, double endTime, std::vector<doubl
                 correction[row] = 0.0;
             }
             converged = true;
+            predictedOnly = true;
             iterations = newtonIterations;
         }
         if (!converged) {
             // Half the step from the same start.
-            rescale(D, order, 0.5);
+            rescaleTable(order, 0.5);
             history.step = 0.5 * step;
             history.equalSteps = 0;
             ++statistics.rejectedSteps;
@@ -499,7 +527,7 @@ void bdfGlobalStepWithEvents(double startTime, double endTime, std::vector<doubl
         const double error = norm(groups, n, [&](std::size_t row) { return coefficients.errorConstant[order] * correction[row] / scale[row]; });
         if (!(error <= 1.0)) {
             const double factor = std::isfinite(error) ? std::max(shrinkLimit, safety * std::pow(error, -1.0 / static_cast<double>(order + 1))) : shrinkLimit;
-            rescale(D, order, factor);
+            rescaleTable(order, factor);
             history.step = step * factor;
             history.equalSteps = 0;
             ++statistics.rejectedSteps;
@@ -577,6 +605,7 @@ void bdfGlobalStepWithEvents(double startTime, double endTime, std::vector<doubl
         for (std::size_t index = 0; index < count; ++index) point[index] = states[index];
         for (std::size_t row = 0; row < n; ++row) states[integratedStates[row]] = corrected[row];
         time = end;
+        bdfStepAccepted(events, endEvaluation, end, step, order, states, predictedOnly);
 
         // The order and the next step: after order + 1 steps at this order, the order among order - 1, order and order + 1 that allows
         // the longest step.
@@ -597,7 +626,7 @@ void bdfGlobalStepWithEvents(double startTime, double endTime, std::vector<doubl
             const std::size_t newOrder = order + choice - 1;
             const double factor = std::min(growLimit, safety * best);
             history.order = newOrder;
-            rescale(D, newOrder, factor);
+            rescaleTable(newOrder, factor);
             history.step = step * factor;
             history.equalSteps = 0;
         }

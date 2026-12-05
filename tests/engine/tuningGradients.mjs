@@ -91,8 +91,8 @@ for (const [count, bobyqaLoss] of [[4, 4.495711202538875], [6, 0.943343292776447
 }
 
 // The same under the whole-model methods: SLSQP on four parameters ran 124 to 147 simulations under Runge–Kutta 4, Dormand–Prince 5(4) and
-// Tsit5, and 125 and 138 under Rodas4 and Rodas5P, where BOBYQA ran about 88.
-for (const method of ['rungeKutta4', 'dormandPrince54', 'tsit5', 'rodas4', 'rodas5p']) {
+// Tsit5, 125 and 138 under Rodas4 and Rodas5P, and 103 under BDF, where BOBYQA ran about 88.
+for (const method of ['rungeKutta4', 'dormandPrince54', 'tsit5', 'rodas4', 'rodas5p', 'bdf']) {
     const { report, events, label } = await fit(4, 'nlopt-slsqp', 300, method);
     assert.equal(events.length, report.iterations.length + 1, `${label}: ${events.length} simulations for ${report.iterations.length} steps.`);
     assert.ok(events.length < 40, `${label}: ${events.length} simulations.`);

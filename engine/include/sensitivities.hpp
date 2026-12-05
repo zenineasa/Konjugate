@@ -8,7 +8,7 @@
 // step control, event location or the result file, so a run that works it out gives the same result, to the bit, as one that does not.
 //
 // Built so far: Euler node by node, the default, the explicit whole-model methods (Runge–Kutta 4, Dormand–Prince 5(4) and Tsit5,
-// with their error control on or off: the accepted steps differentiated with their sizes held) and Rodas4 and Rodas5P, with the
+// with their error control on or off: the accepted steps differentiated with their sizes held), Rodas4, Rodas5P and BDF, with the
 // derivatives of each equation from differentiateExpression (jacobianAssembly.hpp). A model with programs or FMUs has them for every
 // parameter whose influence never reaches one (parametersReachingPrograms); the others are marked differenced. A run whose model or
 // method is not covered yet works out none, and says why in words (SensitivityRequest::unavailable); the fit then differences those
@@ -142,6 +142,17 @@ public:
     // sum_j (C_ij / h) dk_j + (dJ) k_i, J at the step's start and dJ its derivative along dx/dp (second derivatives of the equations).
     void rosenbrockAccepted(bool rodas5p, double time, double step, double endStage, const StateValues& states,
                             const std::vector<const std::vector<double>*>& k, const std::vector<std::size_t>& integratedStates);
+    // BDF (bdf.hpp's table hooks): the sensitivities keep a table of backward differences of their own, one column per integrated state
+    // and parameter, moved as the method moves its own, its step sizes and orders held. Started at `time` from `states` with `step` (rows
+    // 0 and 1: dx/dp, and the step times its derivative, J dx/dp + df/dp); rescaled as the method's is (the same linear map); and at each
+    // accepted step the staggered direct method: the corrector's equation f(y) - (psi + y - y_pred) / c = 0 differentiated at the
+    // converged point, (I / c - J(y)) dy = df/dp(y) + (dy_pred - dpsi) / c, solved for every parameter with one factorisation, its
+    // correction then entered as the method enters its own (by the prediction alone, dy = dy_pred, for a step taken so). Exact for the
+    // discrete BDF step whose corrector has converged, which the method's Newton tolerance holds it to.
+    void bdfTableStarted(double time, const StateValues& states, double step, const std::vector<std::size_t>& integratedStates);
+    void bdfTableRescaled(std::size_t order, double factor);
+    void bdfStepAccepted(double evaluation, double end, double step, std::size_t order, const StateValues& states, bool predicted,
+                         const std::vector<std::size_t>& integratedStates);
 
 private:
     struct DerivativeTerm;
@@ -159,6 +170,14 @@ private:
         std::size_t second = 0;
         double value = 0.0;
     };
+    // The stage terms' -J at (time, states) by the positions `position` gives the integrated states (none for one not integrated), as
+    // (row, column, value), every entry a term gives, in a fixed order.
+    struct MatrixEntry {
+        std::size_t row = 0;
+        std::size_t column = 0;
+        double value = 0.0;
+    };
+    void negatedJacobian(double time, const StateValues& states, const std::vector<std::size_t>& position, std::vector<MatrixEntry>& entries);
     // Every second derivative of the stage terms at (time, states), compiled the first time it is asked for.
     void secondDerivativesAt(double time, const StateValues& states, std::vector<SecondValue>& out);
     // One explicit Runge–Kutta step of size `step` from its first `stages` stages (`times`, `stageStates`), with `a` (row-major, `stride`
@@ -228,6 +247,8 @@ private:
     std::vector<double> stageTimes_;
     std::vector<StateValues> stageStates_;
     std::vector<std::vector<double>> stageLatches_;
+    // BDF: the sensitivities' table of backward differences (rows as the method's, each [position * parameters + parameter]).
+    std::vector<std::vector<double>> bdfTable_;
 };
 
 }

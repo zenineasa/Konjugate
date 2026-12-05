@@ -697,9 +697,56 @@ void exampleGradientsAgreeWithDifferences() {
     std::vector<Case> cases;
     cases.push_back({"Tank", tankProblem(), {}});
     cases.push_back({"Motor", motorProblem(4), {}});
-    for (const auto* method : {"rungeKutta4", "dormandPrince54", "tsit5", "rodas4", "rodas5p"}) {
-        cases.push_back({std::string("Tank, ") + method, withMethod(tankProblem(), method), {}});
-        cases.push_back({std::string("Motor, ") + method, withMethod(motorProblem(4), method), {}});
+    for (const auto* method : {"rungeKutta4", "dormandPrince54", "tsit5", "rodas4", "rodas5p", "bdf"}) {
+        // BDF's steps and order move with the parameters, so its whole-run differences converge only at a tight tolerance.
+        const auto tight = [&](konjugate::FittingProblem problem) {
+            if (std::string(method) != "bdf") return problem;
+            for (auto& run : problem.baseDocument.get_child("runConfigurations")) run.second.put("tolerance.relative", 1e-11), run.second.put("tolerance.absolute", 1e-12);
+            return problem;
+        };
+        cases.push_back({std::string("Tank, ") + method, tight(withMethod(tankProblem(), method)), {}});
+        cases.push_back({std::string("Motor, ") + method, tight(withMethod(motorProblem(4), method)), {}});
+    }
+    // Stiff models under BDF (its staggered solve at each converged step): Robertson's reactions, two of its rate constants tuned, and
+    // Van der Pol at mu = 10, its damping and its starting displacement tuned, at a tolerance its corrector converges to.
+    {
+        konjugate::FittingProblem problem;
+        problem.baseDocument = readExample("benchmarks/chemistry/robertson/oneNode.kjt");
+        for (auto& term : problem.baseDocument.get_child("nodes").begin()->second.get_child("sourceTerms")) {
+            for (auto& parameter : term.second.get_child("parameters")) {
+                const auto id = parameter.second.get<std::uint64_t>("id");
+                if (id == 5) { parameter.second.put("tuning.minimum", 0.02); parameter.second.put("tuning.maximum", 0.08); }
+                if (id == 6) { parameter.second.put("tuning.minimum", 5000.0); parameter.second.put("tuning.maximum", 20000.0); }
+            }
+        }
+        problem.tunableParameters = konjugate::findTunableParameters(problem.baseDocument);
+        problem.objective = "integral(a) + 10000*final(b)";
+        problem.objectiveVariables = {{"a", konjugate::ObjectiveVariable::Kind::state, 2, "", 0.0}, {"b", konjugate::ObjectiveVariable::Kind::state, 3, "", 0.0}};
+        problem.targetTime = 40.0;
+        problem.timeStep = 4.0;
+        auto stiff = withMethod(problem, "bdf");
+        for (auto& run : stiff.baseDocument.get_child("runConfigurations")) run.second.put("tolerance.relative", 1e-9), run.second.put("tolerance.absolute", 1e-14);
+        cases.push_back({"Robertson, bdf", stiff, {}});
+    }
+    {
+        konjugate::FittingProblem problem;
+        problem.baseDocument = readExample("benchmarks/oscillators/vanDerPol/mu10.kjt");
+        auto& node = problem.baseDocument.get_child("nodes").begin()->second;
+        node.get_child("states").begin()->second.put("tuning.minimum", 1.0);
+        node.get_child("states").begin()->second.put("tuning.maximum", 3.0);
+        for (auto& term : node.get_child("sourceTerms")) {
+            if (const auto parameters = term.second.get_child_optional("parameters")) for (auto& parameter : *parameters) {
+                if (parameter.second.get<std::uint64_t>("id") == 5) { parameter.second.put("tuning.minimum", 5.0); parameter.second.put("tuning.maximum", 20.0); }
+            }
+        }
+        problem.tunableParameters = konjugate::findTunableParameters(problem.baseDocument);
+        problem.objective = "integral(x^2) + final(y)";
+        problem.objectiveVariables = {{"x", konjugate::ObjectiveVariable::Kind::state, 2, "", 0.0}, {"y", konjugate::ObjectiveVariable::Kind::state, 3, "", 0.0}};
+        problem.targetTime = 2.0;
+        problem.timeStep = 0.0625;
+        auto stiff = withMethod(problem, "bdf");
+        for (auto& run : stiff.baseDocument.get_child("runConfigurations")) run.second.put("tolerance.relative", 1e-9), run.second.put("tolerance.absolute", 1e-12);
+        cases.push_back({"Van der Pol, bdf", stiff, {}});
     }
     for (auto& example : cases) {
         std::vector<double> start;
@@ -792,7 +839,7 @@ void examplesRunTheSameWithSensitivities() {
         configuration.put("outputInterval", step);
         if (programs) configuration.put("providers.python.sdkPath", (sourceRoot() / "engine" / "sdk" / "python").string());
         // The model's own method, and the stiff ones (whose steps are differentiated their own way), shorter.
-        for (const auto* method : {"", "rodas4", "rodas5p"}) {
+        for (const auto* method : {"", "rodas4", "rodas5p", "bdf"}) {
         if (*method) {
             configuration.put("method", method);
             configuration.put("targetTime", 50 * step);
@@ -838,8 +885,8 @@ void examplesRunTheSameWithSensitivities() {
         ++compared;
         }
     }
-    require(compared >= 150 && computed >= 80, "Expected the models to be compared (" + std::to_string(compared) + ", " + std::to_string(computed) + " with sensitivities).");
-    std::cout << "Bit identity with sensitivities on: " << compared << " runs of the example and benchmark models (their own method, Rodas4, Rodas5P), "
+    require(compared >= 200 && computed >= 110, "Expected the models to be compared (" + std::to_string(compared) + ", " + std::to_string(computed) + " with sensitivities).");
+    std::cout << "Bit identity with sensitivities on: " << compared << " runs of the example and benchmark models (their own method, Rodas4, Rodas5P, BDF), "
               << computed << " of them with sensitivities worked out.\n";
 }
 
@@ -855,7 +902,7 @@ void examplesRunTheSameWithSensitivities() {
 void eventGradientsAgreeWithDifferences() {
     std::size_t compared = 0;
     std::size_t skipped = 0;
-    for (const auto* method : {"rungeKutta4", "dormandPrince54", "rodas4", "rodas5p", "tsit5"}) {
+    for (const auto* method : {"rungeKutta4", "dormandPrince54", "rodas4", "rodas5p", "tsit5", "bdf"}) {
         for (const auto* expression : {"final(velocity)", "integral(height^2) + final(height)"}) {
             konjugate::FittingProblem problem;
             problem.baseDocument = readExample("benchmarks/mechanical/bouncingBall/bouncingBall.kjt");
@@ -979,7 +1026,7 @@ void eventGradientsAgreeWithDifferences() {
         require(!konjugate::exactGradientUnavailable(problem, measures), "Euler node by node gives the bouncing ball an exact gradient.");
         require(konjugate::exactGradientNote(problem, measures).find("not located") != std::string::npos, "Under Euler the gradient says the switches are not located.");
     }
-    require(compared >= 70, "Too few components compared: " + std::to_string(compared) + " (" + std::to_string(skipped) + " whose differences had not converged).");
+    require(compared >= 85, "Too few components compared: " + std::to_string(compared) + " (" + std::to_string(skipped) + " whose differences had not converged).");
     std::cout << "Event gradients: " << compared << " components within 1e-4 of differences (of the gradient's largest), " << skipped
               << " not compared (differences not converged).\n";
 }

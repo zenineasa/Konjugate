@@ -2,6 +2,7 @@
 
 #include "sensitivities.hpp"
 #include "jacobianAssembly.hpp"
+#include "konjugate/integrators/bdf.hpp"
 #include "konjugate/integrators/rodas4.hpp"
 #include "konjugate/integrators/rodas5p.hpp"
 
@@ -66,7 +67,8 @@ std::size_t boundState(const NodeExecutionPlan& node, const CompiledBinding& bou
 }
 
 ProgramTermRule programTermRule(const IntegrationSettings& integration, const ProviderEvaluator* providers) {
-    const bool rosenbrock = isRosenbrock(integration.method);
+    // BDF too: its staggered solve needs the program's Jacobian as a matrix, at the converged point.
+    const bool rosenbrock = isRosenbrock(integration.method) || integration.method == IntegrationMethod::bdf;
     const bool wholeModel = integration.method != IntegrationMethod::nodeByNode;
     // The owners of version 2 programs with memory, as (owner, kind): asked once.
     std::vector<std::pair<EntityId, std::uint8_t>> remembering;
@@ -229,7 +231,8 @@ std::optional<GradientLimitation> sensitivitiesUnsupported(const ExecutionPlan& 
     const bool nodeByNode = integration.method == IntegrationMethod::nodeByNode;
     const bool explicitMethod = integration.method == IntegrationMethod::rungeKutta4 || isExplicitPair(integration.method);
     const bool rosenbrock = isRosenbrock(integration.method);
-    if (!nodeByNode && !explicitMethod && !rosenbrock) {
+    const bool bdf = integration.method == IntegrationMethod::bdf;
+    if (!nodeByNode && !explicitMethod && !rosenbrock && !bdf) {
         return GradientLimitation{"methodNotDifferentiated", "the model runs " + std::string(integrationMethodName(integration.method)) +
             ", whose steps are not differentiated yet", std::string(integrationMethodName(integration.method))};
     }
@@ -256,7 +259,7 @@ std::optional<GradientLimitation> sensitivitiesUnsupported(const ExecutionPlan& 
         if (integration.jacobian == JacobianMethod::finiteDifference) return GradientLimitation{"jacobianByDifferences", "the stiff method's Jacobian is by finite differences, whose steps are not differentiated", {}};
         if (whole && equationStagesReadTime(plan, *whole)) return GradientLimitation{"readsTime", "the model reads the time, whose derivative in the stiff method's steps is not differentiated yet", {}};
     }
-    if ((explicitMethod || rosenbrock) && !whole) return GradientLimitation{"other", "the run's whole-model plan is not known", {}};
+    if ((explicitMethod || rosenbrock || bdf) && !whole) return GradientLimitation{"other", "the run's whole-model plan is not known", {}};
     static_cast<void>(switching);
     return std::nullopt;
 }
@@ -625,6 +628,151 @@ void SensitivityTracker::secondDerivativesAt(double time, const StateValues& sta
     }
 }
 
+namespace {
+
+// shift I - J (J given as its negated entries) factorised: dense for a small system, where a sparse factorisation's analysis costs more
+// than the arithmetic; sparse otherwise.
+struct ShiftedSystem {
+    bool dense = true;
+    Eigen::PartialPivLU<Eigen::MatrixXd> denseFactorisation;
+    Eigen::SparseLU<Eigen::SparseMatrix<double>> sparseFactorisation;
+    template <typename Entries>
+    void factor(std::size_t n, double shift, const Entries& entries) {
+        dense = n <= 64;
+        const auto size = static_cast<Eigen::Index>(n);
+        if (dense) {
+            Eigen::MatrixXd matrix = Eigen::MatrixXd::Zero(size, size);
+            for (std::size_t row = 0; row < n; ++row) matrix(static_cast<Eigen::Index>(row), static_cast<Eigen::Index>(row)) += shift;
+            for (const auto& entry : entries) matrix(static_cast<Eigen::Index>(entry.row), static_cast<Eigen::Index>(entry.column)) += entry.value;
+            denseFactorisation.compute(matrix);
+            return;
+        }
+        std::vector<Eigen::Triplet<double>> triplets;
+        triplets.reserve(entries.size() + n);
+        for (std::size_t row = 0; row < n; ++row) triplets.emplace_back(static_cast<Eigen::Index>(row), static_cast<Eigen::Index>(row), shift);
+        for (const auto& entry : entries) triplets.emplace_back(static_cast<Eigen::Index>(entry.row), static_cast<Eigen::Index>(entry.column), entry.value);
+        Eigen::SparseMatrix<double> matrix(size, size);
+        matrix.setFromTriplets(triplets.begin(), triplets.end());
+        sparseFactorisation.compute(matrix);
+        if (sparseFactorisation.info() != Eigen::Success) throw std::runtime_error("A stiff step's matrix could not be factorised for its sensitivities.");
+    }
+    Eigen::VectorXd solve(const Eigen::VectorXd& right) {
+        return dense ? Eigen::VectorXd(denseFactorisation.solve(right)) : Eigen::VectorXd(sparseFactorisation.solve(right));
+    }
+};
+
+}
+
+void SensitivityTracker::negatedJacobian(double time, const StateValues& states, const std::vector<std::size_t>& position, std::vector<MatrixEntry>& entries) {
+    entries.clear();
+    std::vector<double> symbols;
+    for (std::size_t nodeIndex = 0; nodeIndex < plan_.nodes.size(); ++nodeIndex) {
+        const auto& wholeNode = whole_->nodes[nodeIndex];
+        if (wholeNode.stepped) continue;
+        const auto& node = plan_.nodes[nodeIndex];
+        const auto& contributions = wholeNode.stageNode.contributions;
+        const auto parameterValues = resolveParameterValues(contributions, *liveParameterValues_, *activeSchedules_, time);
+        for (std::size_t taskIndex = 0; taskIndex < contributions.size(); ++taskIndex) {
+            const auto& task = contributions[taskIndex];
+            const auto& compiled = stageTerms_[nodeIndex][taskIndex];
+            const auto output = position[node.stateIndexes.at(task.outputStateIndex)];
+            if (output == none) continue;
+            stageSymbols(nodeIndex, taskIndex, time, states, parameterValues, symbols);
+            for (const auto& term : compiled.terms) {
+                if (term.source == BindingSource::parameter) continue;
+                const auto state = term.source == BindingSource::localState ? node.stateIndexes.at(term.index) : term.index;
+                if (position[state] == none) continue;
+                entries.push_back({output, position[state], -compiled.sign * evaluateExpressionProgram(term.expression, term.program, symbols)});
+            }
+        }
+    }
+}
+
+void SensitivityTracker::bdfTableStarted(double time, const StateValues& states, double step, const std::vector<std::size_t>& integratedStates) {
+    const auto count = parameters_.size();
+    const auto n = integratedStates.size();
+    constexpr std::size_t rows = integrators::BdfCoefficients::maximumOrder + 3;
+    bdfTable_.assign(rows, std::vector<double>(n * count, 0.0));
+    // Row 0 the states, row 1 the step times their derivative: dx/dp, and h (J dx/dp + df/dp) where the table starts.
+    std::vector<double> rates;
+    stageTangent(time, states, sensitivities_, rates);
+    for (std::size_t row = 0; row < n; ++row) {
+        const auto state = integratedStates[row];
+        for (std::size_t parameter = 0; parameter < count; ++parameter) {
+            bdfTable_[0][row * count + parameter] = sensitivities_[state * count + parameter];
+            bdfTable_[1][row * count + parameter] = step * rates[state * count + parameter];
+        }
+    }
+}
+
+void SensitivityTracker::bdfTableRescaled(std::size_t order, double factor) {
+    if (bdfTable_.empty()) throw std::runtime_error("BDF's table was rescaled before the sensitivities saw it start.");
+    integrators::bdfDetail::rescale(bdfTable_, order, factor);
+}
+
+void SensitivityTracker::bdfStepAccepted(double evaluation, double end, double step, std::size_t order, const StateValues& states, bool predicted,
+                                         const std::vector<std::size_t>& integratedStates) {
+    static const integrators::BdfCoefficients coefficients;
+    if (bdfTable_.empty()) throw std::runtime_error("A BDF step was accepted before the sensitivities saw its table start.");
+    const auto count = parameters_.size();
+    const auto n = integratedStates.size();
+    auto& D = bdfTable_;
+    const auto columns = n * count;
+    // The prediction's and the history's derivatives, as the method forms its own.
+    std::vector<double> movedPrediction(columns, 0.0), movedPsi(columns, 0.0), moved(columns, 0.0);
+    for (std::size_t column = 0; column < columns; ++column) {
+        double sum = 0.0;
+        for (std::size_t k = 0; k <= order; ++k) sum += D[k][column];
+        movedPrediction[column] = sum;
+        double past = 0.0;
+        for (std::size_t k = 1; k <= order; ++k) past += D[k][column] * coefficients.gamma[k];
+        movedPsi[column] = past / coefficients.alpha[order];
+    }
+    if (predicted) {
+        moved = movedPrediction;
+    } else {
+        // (I / c - J(y)) dy = df/dp(y) + (dy_pred - dpsi) / c at the converged point, as the method's Newton iteration evaluates it.
+        const double c = step / coefficients.alpha[order];
+        std::vector<std::size_t> position(states.size(), none);
+        for (std::size_t row = 0; row < n; ++row) position[integratedStates[row]] = row;
+        std::vector<MatrixEntry> entries;
+        negatedJacobian(evaluation, states, position, entries);
+        ShiftedSystem system;
+        system.factor(n, 1.0 / c, entries);
+        std::vector<double> rates;
+        const std::vector<double> still(sensitivities_.size(), 0.0);
+        stageTangent(evaluation, states, still, rates);
+        Eigen::VectorXd right(static_cast<Eigen::Index>(n));
+        for (std::size_t parameter = 0; parameter < count; ++parameter) {
+            for (std::size_t row = 0; row < n; ++row) {
+                const auto column = row * count + parameter;
+                right[static_cast<Eigen::Index>(row)] = rates[integratedStates[row] * count + parameter] + (movedPrediction[column] - movedPsi[column]) / c;
+            }
+            const Eigen::VectorXd solved = system.solve(right);
+            for (std::size_t row = 0; row < n; ++row) {
+                const double value = solved[static_cast<Eigen::Index>(row)];
+                if (!std::isfinite(value)) throw std::runtime_error("A BDF step's sensitivity is not a finite number.");
+                moved[row * count + parameter] = value;
+            }
+        }
+    }
+    // The table moves on as the method's: the correction, then the differences summed down.
+    for (std::size_t column = 0; column < columns; ++column) {
+        const double correction = moved[column] - movedPrediction[column];
+        D[order + 2][column] = correction - D[order + 1][column];
+        D[order + 1][column] = correction;
+    }
+    for (std::size_t k = order + 1; k-- > 0;) {
+        for (std::size_t column = 0; column < columns; ++column) D[k][column] += D[k + 1][column];
+    }
+    for (std::size_t row = 0; row < n; ++row) {
+        for (std::size_t parameter = 0; parameter < count; ++parameter) sensitivities_[integratedStates[row] * count + parameter] = moved[row * count + parameter];
+    }
+    // Where the sensitivities now are: the step's end.
+    stepStartTime_ = end;
+    stepStartStates_ = states;
+}
+
 void SensitivityTracker::rosenbrockAccepted(bool rodas5p, double time, double step, double endStage, const StateValues& states,
                                             const std::vector<const std::vector<double>*>& k, const std::vector<std::size_t>& integratedStates) {
     const auto count = parameters_.size();
@@ -686,45 +834,10 @@ void SensitivityTracker::rosenbrockAccepted(bool rodas5p, double time, double st
     std::vector<double> unit(states.size(), 0.0);
     std::vector<std::size_t> position(states.size(), none);
     for (std::size_t row = 0; row < n; ++row) position[integratedStates[row]] = row;
-    std::vector<Eigen::Triplet<double>> entries;
-    for (std::size_t row = 0; row < n; ++row) entries.emplace_back(row, row, 1.0 / (step * gamma));
-    {
-        std::vector<double> symbols;
-        for (std::size_t nodeIndex = 0; nodeIndex < plan_.nodes.size(); ++nodeIndex) {
-            const auto& wholeNode = whole_->nodes[nodeIndex];
-            if (wholeNode.stepped) continue;
-            const auto& node = plan_.nodes[nodeIndex];
-            const auto& contributions = wholeNode.stageNode.contributions;
-            const auto parameterValues = resolveParameterValues(contributions, *liveParameterValues_, *activeSchedules_, time);
-            for (std::size_t taskIndex = 0; taskIndex < contributions.size(); ++taskIndex) {
-                const auto& task = contributions[taskIndex];
-                const auto& compiled = stageTerms_[nodeIndex][taskIndex];
-                const auto output = position[node.stateIndexes.at(task.outputStateIndex)];
-                if (output == none) continue;
-                stageSymbols(nodeIndex, taskIndex, time, states, parameterValues, symbols);
-                for (const auto& term : compiled.terms) {
-                    if (term.source == BindingSource::parameter) continue;
-                    const auto state = term.source == BindingSource::localState ? node.stateIndexes.at(term.index) : term.index;
-                    if (position[state] == none) continue;
-                    entries.emplace_back(output, position[state], -compiled.sign * evaluateExpressionProgram(term.expression, term.program, symbols));
-                }
-            }
-        }
-    }
-    // Dense for a small system, where a sparse factorisation's analysis costs more than the arithmetic; sparse otherwise.
-    const bool dense = n <= 64;
-    Eigen::PartialPivLU<Eigen::MatrixXd> denseFactorisation;
-    Eigen::SparseLU<Eigen::SparseMatrix<double>> sparseFactorisation;
-    if (dense) {
-        Eigen::MatrixXd matrix = Eigen::MatrixXd::Zero(static_cast<Eigen::Index>(n), static_cast<Eigen::Index>(n));
-        for (const auto& entry : entries) matrix(entry.row(), entry.col()) += entry.value();
-        denseFactorisation.compute(matrix);
-    } else {
-        Eigen::SparseMatrix<double> matrix(static_cast<Eigen::Index>(n), static_cast<Eigen::Index>(n));
-        matrix.setFromTriplets(entries.begin(), entries.end());
-        sparseFactorisation.compute(matrix);
-        if (sparseFactorisation.info() != Eigen::Success) throw std::runtime_error("A stiff step's matrix could not be factorised for its sensitivities.");
-    }
+    ShiftedSystem system;
+    std::vector<MatrixEntry> entries;
+    negatedJacobian(time, states, position, entries);
+    system.factor(n, 1.0 / (step * gamma), entries);
     // The stages' dk/dp, by position and parameter.
     const auto start = sensitivities_;
     std::vector<std::vector<double>> movedK(stages, std::vector<double>(n * count, 0.0));
@@ -761,7 +874,7 @@ void SensitivityTracker::rosenbrockAccepted(bool rodas5p, double time, double st
                 for (std::size_t column = 0; column < index; ++column) value += C[index * stages + column] / step * movedK[column][row * count + parameter];
                 right[static_cast<Eigen::Index>(row)] = value;
             }
-            const Eigen::VectorXd solved = dense ? Eigen::VectorXd(denseFactorisation.solve(right)) : Eigen::VectorXd(sparseFactorisation.solve(right));
+            const Eigen::VectorXd solved = system.solve(right);
             for (std::size_t row = 0; row < n; ++row) movedK[index][row * count + parameter] = solved[static_cast<Eigen::Index>(row)];
         }
         if (index + 1 == stages) {

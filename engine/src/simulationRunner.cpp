@@ -152,6 +152,35 @@ struct SensitivityStepEvents {
     }
 };
 
+// BDF's: the inner events forwarded, as SensitivityStepEvents does, and what BDF does to its table, for the sensitivities' own
+// (bdf.hpp's table hooks).
+template <typename Inner, typename Fired, typename Table>
+struct BdfSensitivityEvents {
+    Inner& inner;
+    Fired onFired;
+    Table table;
+    const std::vector<double>& latches = ProgramStepEvents<Inner, Fired>::latchesFor(inner);
+    bool active() const { return inner.active(); }
+    void beginStep(double time, const std::vector<double>& states) { inner.beginStep(time, states); }
+    template <typename At>
+    bool locate(double from, double to, At&& at, double& when) { return inner.locate(from, to, std::forward<At>(at), when); }
+    void fire(double time) {
+        if constexpr (requires { inner.flipping; inner.latches; }) {
+            const auto flipping = inner.flipping;
+            const auto before = inner.latches;
+            inner.fire(time);
+            onFired(time, flipping, before);
+        } else {
+            inner.fire(time);
+        }
+    }
+    void bdfTableStarted(double time, const std::vector<double>& states, double step) { table.started(time, states, step); }
+    void bdfTableRescaled(std::size_t order, double factor) { table.rescaled(order, factor); }
+    void bdfStepAccepted(double evaluation, double end, double step, std::size_t order, const std::vector<double>& states, bool predicted) {
+        table.accepted(evaluation, end, step, order, states, predicted);
+    }
+};
+
 // A version 2 program's memory in a result's checkpoint (protocol ProgramMemory), and back: reals as doubles, integers and flags as
 // integers, a random stream's seed and counter as words.
 void encodeProgramMemory(const ProgramMemoryState& memory, protocol::ProgramMemory& encoded) {
@@ -2275,6 +2304,12 @@ void Simulation::startSensitivities(SensitivityRequest& request) {
         request.unavailable = "the run continues another";
         return;
     }
+    // Under a whole-model method a program advanced after every accepted step changes what the stages read within the global step, along
+    // a path the sensitivities' steps do not see.
+    if (wholeModelMethod && programsAdvanceAtSteps) {
+        request.unavailable = "a program keeps memory, which its derivatives do not follow";
+        return;
+    }
     try {
         sensitivityTracker = std::make_unique<SensitivityTracker>(executionPlan, request.parameters, wholeModelMethod ? &wholeModel : nullptr,
             providerRuntime.get(), &integration);
@@ -3332,6 +3367,36 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
                 });
             } else {
                 ProgramStepEvents<integrators::BdfNoEvents, decltype(advance)> events{none, advance};
+                integrators::bdfGlobalStepWithEvents(currentTime, elapsed, reached, *stiffSystem, tolerance, breakpoints, {}, restart, bdfHistory,
+                    bdfStatistics, events, evaluateBdf, [](double, const Values&) {});
+            }
+        } else if (sensitivityTracker) {
+            // Every operation on the table followed by the sensitivities' own, and each event's jump (sensitivities.hpp).
+            const auto fired = [&](double time, const std::vector<std::size_t>& flipping, const std::vector<double>& before) {
+                trackSensitivities([&](SensitivityTracker& tracker) { tracker.eventFired(time, flipping, before); });
+            };
+            struct Table {
+                Simulation& simulation;
+                void started(double time, const Values& states, double step) {
+                    simulation.trackSensitivities([&](SensitivityTracker& tracker) { tracker.bdfTableStarted(time, states, step, simulation.stiffSystem->integratedStates); });
+                }
+                void rescaled(std::size_t order, double factor) {
+                    simulation.trackSensitivities([&](SensitivityTracker& tracker) { tracker.bdfTableRescaled(order, factor); });
+                }
+                void accepted(double evaluation, double end, double step, std::size_t order, const Values& states, bool predicted) {
+                    simulation.trackSensitivities([&](SensitivityTracker& tracker) {
+                        tracker.bdfStepAccepted(evaluation, end, step, order, states, predicted, simulation.stiffSystem->integratedStates);
+                    });
+                }
+            };
+            Table table{*this};
+            if (switching) {
+                BdfSensitivityEvents<std::remove_reference_t<decltype(*switching)>, decltype(fired), Table> events{*switching, fired, table};
+                integrators::bdfGlobalStepWithEvents(currentTime, elapsed, reached, *stiffSystem, tolerance, breakpoints, {}, restart, bdfHistory,
+                    bdfStatistics, events, evaluateBdf, [](double, const Values&) {});
+            } else {
+                integrators::BdfNoEvents none;
+                BdfSensitivityEvents<integrators::BdfNoEvents, decltype(fired), Table> events{none, fired, table};
                 integrators::bdfGlobalStepWithEvents(currentTime, elapsed, reached, *stiffSystem, tolerance, breakpoints, {}, restart, bdfHistory,
                     bdfStatistics, events, evaluateBdf, [](double, const Values&) {});
             }

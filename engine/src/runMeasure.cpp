@@ -4,6 +4,7 @@
 #include "cppToolchain.hpp"
 #include "engineProtocol.pb.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -73,6 +74,31 @@ double SquaredErrorMeasure::evaluate(const TrialRun& run) const {
     return totalLoss;
 }
 
+bool SquaredErrorMeasure::gradient(const TrialRun& run, std::vector<double>& gradient) const {
+    if (!run.hasSensitivities()) return false;
+    const auto& samples = run.samples;
+    const auto count = run.sensitivities->parameters.size();
+    const auto stateCount = samples.stateIds.size();
+    gradient.assign(count, 0.0);
+    const auto pairedRowCount = std::min(problem_.measured.rows.size(), samples.valuesByTime.size());
+    for (const auto& mapping : problem_.mapping) {
+        const auto stateIt = std::find(samples.stateIds.begin(), samples.stateIds.end(), mapping.stateId);
+        const auto columnIt = std::find(problem_.measured.columnNames.begin(), problem_.measured.columnNames.end(), mapping.csvColumnName);
+        if (stateIt == samples.stateIds.end() || columnIt == problem_.measured.columnNames.end()) return false;
+        const auto state = static_cast<std::size_t>(std::distance(samples.stateIds.begin(), stateIt));
+        const auto column = static_cast<std::size_t>(std::distance(problem_.measured.columnNames.begin(), columnIt));
+        for (std::size_t row = 0; row < pairedRowCount; ++row) {
+            const auto& moved = run.sensitivities->samples[row];
+            if (moved.size() != stateCount * count) return false;
+            const double residual = samples.valuesByTime[row][state] - problem_.measured.rows[row][column];
+            for (std::size_t parameter = 0; parameter < count; ++parameter) {
+                gradient[parameter] += 2.0 * mapping.weight * residual * moved[state * count + parameter];
+            }
+        }
+    }
+    return true;
+}
+
 RunLength ExpressionMeasure::runLength() const {
     if (!(problem_.targetTime > 0.0) || !(problem_.timeStep > 0.0)) throw std::runtime_error("An objective needs a run length and a time step above zero.");
     return {problem_.targetTime, problem_.timeStep};
@@ -80,6 +106,25 @@ RunLength ExpressionMeasure::runLength() const {
 
 double ExpressionMeasure::evaluate(const TrialRun& run) const {
     return expression_.evaluate(run.objectiveData());
+}
+
+bool ExpressionMeasure::gradient(const TrialRun& run, std::vector<double>& gradient) const {
+    if (!run.hasSensitivities()) return false;
+    const auto& samples = run.samples;
+    const auto count = run.sensitivities->parameters.size();
+    ObjectiveSensitivities sensitivities;
+    sensitivities.parameters = count;
+    for (std::size_t index = 0; index < problem_.tunableParameters.size(); ++index) sensitivities.tuned[problem_.tunableParameters[index].parameterId] = index;
+    for (std::size_t column = 0; column < samples.stateIds.size(); ++column) {
+        auto& series = sensitivities.states[samples.stateIds[column]];
+        series.reserve(samples.times.size());
+        for (const auto& moved : run.sensitivities->samples) {
+            if (moved.size() != samples.stateIds.size() * count) return false;
+            series.emplace_back(moved.begin() + static_cast<std::ptrdiff_t>(column * count), moved.begin() + static_cast<std::ptrdiff_t>((column + 1) * count));
+        }
+    }
+    expression_.evaluateWithGradient(run.objectiveData(), sensitivities, gradient);
+    return std::all_of(gradient.begin(), gradient.end(), [](double value) { return std::isfinite(value); });
 }
 
 namespace {

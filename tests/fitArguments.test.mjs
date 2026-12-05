@@ -21,3 +21,8 @@ test('an objective is always passed as a file, in either edition, and cannot be 
     assert.deepEqual(args.slice(-2), ['--objective-file', 'o.json']);
     assert.throws(() => fitArguments(paths, { objective: { expression: 'final(a)' } }), /somewhere to write the objective/);
 });
+
+test('a fit can be asked to difference every gradient, and is not by default', () => {
+    assert.deepEqual(fitArguments(paths, { gradient: 'differences' }).slice(-2), ['--gradient', 'differences']);
+    assert.ok(!fitArguments(paths, { gradient: 'exact' }).includes('--gradient'));
+});

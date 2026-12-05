@@ -10,6 +10,8 @@
 #include "childProcess.hpp"
 #include "fittingObjective.hpp"
 #include "parameterFitting.hpp"
+#include "sensitivities.hpp"
+#include <boost/property_tree/ptree.hpp>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -21,12 +23,16 @@ namespace konjugate {
 // The run as an objective sees it (each state's series, each measured column, each parameter) is put together once, when first asked.
 class TrialRun {
 public:
-    TrialRun(const SimulationSamples& samples, const FittingProblem& problem, const std::vector<double>& parameterValues)
-        : samples(samples), problem(problem), parameterValues(parameterValues) {}
+    TrialRun(const SimulationSamples& samples, const FittingProblem& problem, const std::vector<double>& parameterValues,
+             const SensitivityRequest* sensitivities = nullptr)
+        : samples(samples), problem(problem), parameterValues(parameterValues), sensitivities(sensitivities) {}
 
     const SimulationSamples& samples;
     const FittingProblem& problem;
     const std::vector<double>& parameterValues;
+    // The run's forward sensitivities, when it worked them out: dx/dp at each sample, one column per tuned parameter in the problem's order.
+    const SensitivityRequest* sensitivities;
+    bool hasSensitivities() const { return sensitivities && sensitivities->computed && sensitivities->samples.size() == samples.times.size(); }
 
     const ObjectiveData& objectiveData() const;
 
@@ -46,6 +52,15 @@ public:
     // Throws when the problem cannot give a run (too few measured rows, no length or step), as a trial that cannot be run.
     virtual RunLength runLength() const = 0;
     virtual double evaluate(const TrialRun& run) const = 0;
+    // The value's gradient with respect to the tuned parameters (docs/proposals/tuningGradients.md, recommendation 6), from the run's
+    // sensitivities, into `gradient`; false when this measure cannot give one (or the run has no sensitivities), and the fit differences.
+    virtual bool gradient(const TrialRun& run, std::vector<double>& gradient) const {
+        static_cast<void>(run);
+        static_cast<void>(gradient);
+        return false;
+    }
+    // Whether gradient() can give one at all, known before any trial; why not, in words, when it cannot.
+    virtual const char* noGradient() const { return "the objective is a program, which gives no derivatives"; }
 };
 
 // Fitting measured data: the weighted squared difference between each mapped column and its state, the rows paired with the samples
@@ -55,6 +70,9 @@ public:
     explicit SquaredErrorMeasure(const FittingProblem& problem) : problem_(problem) {}
     RunLength runLength() const override;
     double evaluate(const TrialRun& run) const override;
+    // Sum of 2 w (simulated - measured) dx/dp over the paired rows.
+    bool gradient(const TrialRun& run, std::vector<double>& gradient) const override;
+    const char* noGradient() const override { return nullptr; }
 
 private:
     const FittingProblem& problem_;
@@ -67,6 +85,9 @@ public:
         : problem_(problem), expression_(expression, problem.objectiveVariables) {}
     RunLength runLength() const override;
     double evaluate(const TrialRun& run) const override;
+    // FittingObjective::evaluateWithGradient on the run and its sensitivities.
+    bool gradient(const TrialRun& run, std::vector<double>& gradient) const override;
+    const char* noGradient() const override { return nullptr; }
 
 private:
     const FittingProblem& problem_;
@@ -119,8 +140,18 @@ struct FittingMeasures {
 
 FittingMeasures makeFittingMeasures(const FittingProblem& problem);
 
-// One trial with measures already made (evaluateFittingTrial makes them each time it is called on its own).
+// One trial with measures already made (evaluateFittingTrial makes them each time it is called on its own). With `sensitivities`, the run
+// works out its forward sensitivities and the score carries the gradients the measures give from them (FittingTrialScore::hasGradient).
 FittingTrialScore scoreFittingTrial(const FittingProblem& problem, const FittingMeasures& measures, const std::vector<double>& parameterValues,
-    const std::filesystem::path& scratchOutputPath);
+    const std::filesystem::path& scratchOutputPath, SensitivityRequest* sensitivities = nullptr);
+
+// The run configuration a trial of `problem` runs with, over `length`: the model's own method, steps and tolerances (integrators decision 8).
+boost::property_tree::ptree fittingRunConfiguration(const boost::property_tree::ptree& document, const RunLength& length);
+
+// What the trials of `problem` ask of their runs' sensitivities: each tuned parameter, a state's initial value or a parameter (shared or not).
+std::vector<SensitivityParameter> sensitivityParameters(const FittingProblem& problem);
+
+// Why the trials of `problem`, scored by `measures`, cannot have exact gradients, in words; none when they can.
+std::optional<std::string> exactGradientUnavailable(const FittingProblem& problem, const FittingMeasures& measures);
 
 }

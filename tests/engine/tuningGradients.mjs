@@ -5,7 +5,9 @@
 //   - no simulation runs outside a parameter's bounds and no value outside them is reported (SLSQP on four parameters reported a torque
 //     constant of 2.0002 with a maximum of 2, because the best trial was a difference probe);
 //   - the trial limit counts every simulation, the gradient's probes included (MMA on six parameters with a limit of 300 ran 3,901), so the
-//     limit, the estimate and the progress, which count the engine's simulations, are true.
+//     limit, the estimate and the progress, which count the engine's simulations, are true;
+//   - with the runs' forward sensitivities a gradient search takes one simulation a step: SLSQP fitted four of the motor's parameters in 131
+//     simulations and six in 298 (stopped at the limit), where BOBYQA took 123 and 293.
 //
 // Run manually (after `npm run build:engine`):
 //   node tests/engine/tuningGradients.mjs [path/to/konjugateEngine]
@@ -78,20 +80,30 @@ const fit = async (count, backend, maxIterations) => {
     console.log(`${label}, limit 300: ${events.length} simulations (was 3,901), stopped at the limit.`);
 }
 
-// 3. A limit smaller than one gradient: the starting values and one step still run, and nothing more.
+// 3. Exact gradients: one simulation a step, no probes, and the loss BOBYQA reaches.
+for (const [count, bobyqaLoss] of [[4, 4.495711202538875], [6, 0.9433432927764477]]) {
+    const { report, events, label } = await fit(count, 'nlopt-slsqp', 300);
+    assert.equal(events.length, report.iterations.length + 1, `${label}: ${events.length} simulations for ${report.iterations.length} steps.`);
+    assert.ok(events.length < 60, `${label}: ${events.length} simulations.`);
+    assert.ok(report.finalLoss <= bobyqaLoss * (1 + 1e-6), `${label}: loss ${report.finalLoss}, BOBYQA reaches ${bobyqaLoss}.`);
+    console.log(`${label}: ${events.length} simulations with exact gradients (was ${count === 4 ? 131 : 298}), loss ${report.finalLoss.toPrecision(7)}.`);
+}
+
+// 4. A limit smaller than one gradient: the starting values and one step still run, and nothing more.
 {
     const { events, label } = await fit(6, 'nlopt-slsqp', 10);
     assert.ok(events.length <= 11, `${label}, limit 10: ${events.length} simulations.`);
     console.log(`${label}, limit 10: ${events.length} simulations.`);
 }
 
-// 4. Probes side by side on a model of several nodes (whose runs partition it, and so redirect stdout around METIS): every simulation's
-// progress event still arrives, within the bounds, and the fit is the one the Tank Calibration guide describes.
+// 5. Probes side by side on a model of several nodes (whose runs partition it, and so redirect stdout around METIS), differences asked
+// for: every simulation's progress event still arrives, within the bounds, and the fit is the one the Tank Calibration guide describes.
 {
     const project = await decodeProjectFile(await readFile(join(root, 'examples', 'tankCalibration.kjt')));
     const csv = await readFile(join(root, 'examples', 'tankCalibrationMeasured.csv'), 'utf8');
     const events = [];
-    const { report } = await fitWithEngine(project, csv, { backend: 'nlopt-slsqp', maxIterations: 300 }, { ...engineOptions, onProgress: (event) => events.push(event) });
+    const { report } = await fitWithEngine(project, csv, { backend: 'nlopt-slsqp', maxIterations: 300, gradient: 'differences' }, { ...engineOptions, onProgress: (event) => events.push(event) });
+    assert.ok(events.length > 2 * report.iterations.length, `Tank, SLSQP by differences: ${events.length} simulations for ${report.iterations.length} steps, so probes ran.`);
     assert.equal(events.length, report.evaluations, `Tank, SLSQP: ${events.length} progress events for ${report.evaluations} simulations.`);
     assert.ok(events.length <= 301, `Tank, SLSQP: ${events.length} simulations with a limit of 300.`);
     const capacitance = report.finalParameters.find((entry) => Number(entry.parameterId) === 20).value;

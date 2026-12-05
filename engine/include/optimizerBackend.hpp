@@ -32,6 +32,20 @@ using LossFunction = std::function<double(const std::vector<double>&)>;
 // recommendations 1 and 2): each is scored and counted like any trial, but is never a candidate for the best values, and they may be
 // simulated side by side, their scores combined by index, so the gradient is the same on any number of cores.
 using ProbeFunction = std::function<std::vector<double>(const std::vector<std::vector<double>>&)>;
+// The loss and its gradient from one simulation, the gradient from the run's forward sensitivities (docs/proposals/tuningGradients.md,
+// recommendation 3): returns the loss and writes one entry per coordinate into `gradient`; an entry this trial could not give is NaN,
+// and is differenced.
+using GradientFunction = std::function<double(const std::vector<double>&, std::vector<double>& gradient)>;
+
+// What a search minimises, and the ways it may learn its slope.
+struct OptimizationObjective {
+    LossFunction loss;
+    // A gradient's difference probes; without one, the probes are calls of `loss`, one after another.
+    ProbeFunction probe;
+    // The loss with an exact gradient in one simulation, for the coordinates `exact` marks; the others are differenced.
+    GradientFunction valueAndGradient;
+    std::vector<unsigned char> exact;
+};
 using FittingProgressCallback = std::function<void(const FittingProgressUpdate&)>;
 
 struct FittingOptions {
@@ -44,6 +58,9 @@ struct FittingOptions {
     // How many of a gradient's probes may be simulated at once (0 for one per core); 1 runs them one after another. The numbers are the
     // same either way.
     std::size_t probeThreads = 0;
+    // Whether a gradient search may take its gradient from the runs' forward sensitivities where they are exact; false differences every
+    // gradient, as before them (for comparing the two).
+    bool exactGradients = true;
 };
 
 struct OptimizationResult {
@@ -61,9 +78,17 @@ class OptimizerBackend {
 public:
     virtual ~OptimizerBackend() = default;
     virtual std::string id() const = 0;
-    virtual OptimizationResult optimize(const LossFunction& loss, const std::vector<double>& initialValues,
+    // Whether the search asks for a gradient at all.
+    virtual bool usesGradient() const { return false; }
+    virtual OptimizationResult optimize(const OptimizationObjective& objective, const std::vector<double>& initialValues,
         const std::vector<ParameterBounds>& bounds, const FittingOptions& options,
-        const FittingProgressCallback& onProgress, const ProbeFunction& probe = {}) const = 0;
+        const FittingProgressCallback& onProgress) const = 0;
+    // The loss alone, and optionally the probes: gradients, where asked for, by differences.
+    OptimizationResult optimize(const LossFunction& loss, const std::vector<double>& initialValues,
+        const std::vector<ParameterBounds>& bounds, const FittingOptions& options,
+        const FittingProgressCallback& onProgress, const ProbeFunction& probe = {}) const {
+        return optimize(OptimizationObjective{loss, probe, {}, {}}, initialValues, bounds, options, onProgress);
+    }
 };
 
 }

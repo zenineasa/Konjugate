@@ -11,6 +11,7 @@
 #include "partitionRuntime.hpp"
 #include "providerRuntime.hpp"
 #include "resultWriter.hpp"
+#include "sensitivities.hpp"
 #include "taskExecutor.hpp"
 #include "wholeModelIntegration.hpp"
 #include "eventLocation.hpp"
@@ -1147,6 +1148,9 @@ private:
     // the run goes. `samples` and `checkpoints` then hold the newest alone, which may still be revised (settleIfParametersChanged): it
     // is written when the next one comes, and at the end.
     std::optional<ResultWriter> growing;
+    // A fit's forward sensitivities (sensitivities.hpp), stepped beside the run when it asks for them; they only read the run.
+    SensitivityRequest* sensitivityRequest = nullptr;
+    std::unique_ptr<SensitivityTracker> sensitivityTracker;
     bool growingNoted = false;
     std::vector<std::size_t> stateOrder;
     void startGrowing();
@@ -1340,6 +1344,10 @@ private:
 
 public:
     std::chrono::steady_clock::time_point lastPublishedAt;
+    // Starts a fit's sensitivities from the run's first sample, or says why it cannot.
+    void startSensitivities(SensitivityRequest& request);
+    // Gives up the sensitivities for the rest of the run, saying why; the run goes on.
+    void dropSensitivities(const std::string& reason);
 };
 
 Simulation::Simulation(const boost::property_tree::ptree& document, const boost::property_tree::ptree& configuration,
@@ -1732,6 +1740,10 @@ void Simulation::recordSample(double time) {
     } else {
         samples.push_back({time, states, partsAt(time)});
     }
+    if (sensitivityTracker) {
+        if (growing) sensitivityRequest->samples.back() = sensitivityTracker->sample();
+        else sensitivityRequest->samples.push_back(sensitivityTracker->sample());
+    }
     appendStreamRecord("sample", time, states);
     // A checkpoint is captured at every output boundary (not only the final step) so any
     // displayed sample is forkable, matching the documented design intent (see "Result
@@ -1965,6 +1977,38 @@ void Simulation::appendStreamRecord(const std::string& type, double time, const 
         pendingEventSamples.push_back({time, recordStates, {}});
     }
     static_cast<void>(uuid);
+}
+
+void Simulation::startSensitivities(SensitivityRequest& request) {
+    request.computed = false;
+    request.unavailable.clear();
+    request.samples.clear();
+    if (const auto reason = sensitivitiesUnsupported(executionPlan, integration)) {
+        request.unavailable = *reason;
+        return;
+    }
+    if (samples.size() != 1 || sessionMode) {
+        request.unavailable = "the run continues another";
+        return;
+    }
+    try {
+        sensitivityTracker = std::make_unique<SensitivityTracker>(executionPlan, request.parameters);
+    } catch (const std::exception& error) {
+        request.unavailable = error.what();
+        return;
+    }
+    sensitivityRequest = &request;
+    request.computed = true;
+    request.samples.push_back(sensitivityTracker->sample());
+}
+
+void Simulation::dropSensitivities(const std::string& reason) {
+    sensitivityTracker.reset();
+    if (!sensitivityRequest) return;
+    sensitivityRequest->computed = false;
+    sensitivityRequest->unavailable = reason;
+    sensitivityRequest->samples.clear();
+    sensitivityRequest = nullptr;
 }
 
 void Simulation::captureBoundary() {
@@ -2499,6 +2543,13 @@ void Simulation::integrateStep(std::size_t step, double synchronizationStep, dou
         std::chrono::steady_clock::now() - synchronizationStartedAt).count();
     synchronizationComputeNanoseconds += static_cast<std::uint64_t>(std::max<std::int64_t>(0, synchronizationElapsed));
     states = std::move(synchronizedStates);
+    if (sensitivityTracker) {
+        try {
+            sensitivityTracker->afterNodeByNodeStep(snapshot, currentTime, synchronizationStep, runControl.parameterValues, runControl.activeSchedules);
+        } catch (const std::exception& error) {
+            dropSensitivities(error.what());
+        }
+    }
     currentTime = elapsed;
     // The states algebraic relationships set, from the states the step reached, at its end: every
     // node reads them from the next step's synchronization snapshot.
@@ -3327,8 +3378,10 @@ void runSimulation(const boost::property_tree::ptree& document,
                    const std::filesystem::path& outputPath,
                    std::istream* controlStream,
                    std::ostream* eventStream,
-                   std::shared_ptr<const ExecutionPlan> plan) {
+                   std::shared_ptr<const ExecutionPlan> plan,
+                   SensitivityRequest* sensitivities) {
     Simulation simulation(document, configuration, outputPath, controlStream, eventStream, std::move(plan));
+    if (sensitivities) simulation.startSensitivities(*sensitivities);
     try {
         runToEnd(simulation);
     } catch (...) {

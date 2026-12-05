@@ -151,6 +151,16 @@ struct FittingReport {
     // how far those values broke one (relative, as finalViolation).
     double startObjective = std::numeric_limits<double>::quiet_NaN();
     double startViolation = 0.0;
+    // Which gradient the search was given (docs/proposals/tuningGradients.md, "Where a person meets it"): "none" for a search that uses
+    // none, "exact" when every tuned parameter's came from the run's sensitivities, "differences" when none did, "mixed" otherwise; the
+    // parameters each way, and why the differenced ones were, in words.
+    struct GradientUse {
+        std::string kind = "none";
+        std::vector<std::uint64_t> exactParameters;
+        std::vector<std::uint64_t> differencedParameters;
+        std::string reason;
+    };
+    GradientUse gradient;
 };
 
 // One simulation of a fit, as it finishes: what the app shows while a fit runs (see FittingProgressEvent in the protocol).
@@ -203,6 +213,11 @@ struct FittingTrialScore {
     double violationSquares = 0.0;
     double worstViolation = 0.0;
     std::vector<double> reached; // what each limit's expression came to in this trial, in the limits' order
+    // From the run's forward sensitivities, when the trial asked for them and every measure could give one (docs/proposals/
+    // tuningGradients.md): the objective's gradient as the search sees it (negated when maximising, as `objective` is), and each limit's.
+    bool hasGradient = false;
+    std::vector<double> objectiveGradient;
+    std::vector<std::vector<double>> reachedGradients;
 };
 FittingTrialScore evaluateFittingTrial(const FittingProblem& problem, const std::vector<double>& parameterValues,
     const std::filesystem::path& scratchOutputPath);

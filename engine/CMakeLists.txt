@@ -166,6 +166,7 @@ add_executable(konjugateEngine
     src/runFailureCodes.cpp
     src/duringRunStabilityMonitor.cpp
     src/resultWriter.cpp
+    src/sensitivities.cpp
     src/simulationRunner.cpp
     src/stabilityAnalysis.cpp
     src/taskExecutor.cpp
@@ -545,12 +546,14 @@ if(BUILD_TESTING)
         src/parameterFittingReport.cpp
         src/partitionPlan.cpp
         src/partitionRuntime.cpp
+        src/projectContainer.cpp
         src/cppToolchain.cpp
         src/programUnits.cpp
         src/providerRuntime.cpp
         src/runFailureCodes.cpp
         src/duringRunStabilityMonitor.cpp
         src/resultWriter.cpp
+        src/sensitivities.cpp
         src/simulationRunner.cpp
         src/stabilityAnalysis.cpp
         src/taskExecutor.cpp
@@ -567,8 +570,9 @@ if(BUILD_TESTING)
     )
     target_include_directories(parameterFittingTests PRIVATE include ${BOOST_INCLUDE_DIR} "${CMAKE_CURRENT_BINARY_DIR}")
     target_link_libraries(parameterFittingTests PRIVATE
-        Eigen3::Eigen NLopt::nlopt protobuf::libprotobuf OpenSSL::Crypto Threads::Threads ${CMAKE_DL_LIBS})
-    target_compile_definitions(parameterFittingTests PRIVATE KONJUGATE_HAS_METIS=${KONJUGATE_HAS_METIS})
+        Eigen3::Eigen NLopt::nlopt protobuf::libprotobuf ZLIB::ZLIB OpenSSL::Crypto Threads::Threads ${CMAKE_DL_LIBS})
+    target_compile_definitions(parameterFittingTests PRIVATE KONJUGATE_HAS_METIS=${KONJUGATE_HAS_METIS}
+        KONJUGATE_SOURCE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/..")
     if(KONJUGATE_HAS_METIS)
         target_include_directories(parameterFittingTests PRIVATE ${METIS_INCLUDE_DIR})
         target_link_libraries(parameterFittingTests PRIVATE ${KONJUGATE_METIS_LINK_LIBRARY})

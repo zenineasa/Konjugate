@@ -3,6 +3,8 @@
 #include "nloptBackend.hpp"
 #include "finiteDifferenceGradient.hpp"
 #include <nlopt.hpp>
+#include <algorithm>
+#include <cmath>
 #include <limits>
 #include <stdexcept>
 
@@ -70,16 +72,19 @@ std::string describeNloptResult(nlopt::result outcome) {
 // backend is safe to use from multiple fit runs (even concurrently, though the fitting CLI never
 // does that today).
 struct NloptContext {
-    const LossFunction* loss = nullptr;
+    const OptimizationObjective* objective = nullptr;
     const ProbeFunction* probe = nullptr;
     const FittingProgressCallback* onProgress = nullptr;
     const std::vector<ParameterBounds>* bounds = nullptr;
     std::size_t iteration = 0;
     // Every simulation counts against the limit, a gradient's probes included: NLopt's own maxeval counts only its calls, each of
-    // which costs 1 + 2n simulations when it asks for a gradient.
+    // which costs 1 + 2n simulations when it asks for a gradient by differences, and 1 when the gradient is exact.
     std::size_t budget = 0;
     std::size_t simulations = 0;
     bool budgetSpent = false;
+    // Per coordinate: whether its gradient is differenced (the objective gives no exact one for it).
+    std::vector<unsigned char> differenced;
+    bool anyExact = false;
     // The best point the search itself evaluated (never a probe), for when the search is stopped before NLopt can say.
     double bestLoss = std::numeric_limits<double>::infinity();
     std::vector<double> bestPoint;
@@ -87,16 +92,19 @@ struct NloptContext {
 
 double nloptObjective(const std::vector<double>& point, std::vector<double>& gradient, void* data) {
     auto* context = static_cast<NloptContext*>(data);
+    const auto& objective = *context->objective;
     // A gradient search stops when the point and its probes would pass the limit, after the point alone when there is room for it. A
     // derivative-free search is left to NLopt's maxeval, one simulation per call, exactly as before (PRAXIS may take one call past it).
-    const std::size_t probes = gradient.empty() ? 0 : finiteDifferenceProbeCount(point, *context->bounds);
+    const bool exactly = !gradient.empty() && context->anyExact;
+    const std::size_t probes = gradient.empty() ? 0 : finiteDifferenceProbeCount(point, *context->bounds, exactly ? &context->differenced : nullptr);
     if (context->simulations + 1 > context->budget) {
         context->budgetSpent = true;
         throw nlopt::forced_stop();
     }
     const bool affordGradient = context->simulations + 1 + probes <= context->budget;
     context->simulations += 1;
-    const double loss = (*context->loss)(point);
+    std::vector<double> exact;
+    const double loss = exactly && affordGradient ? objective.valueAndGradient(point, exact) : objective.loss(point);
     if (loss < context->bestLoss || context->bestPoint.empty()) {
         context->bestLoss = loss;
         context->bestPoint = point;
@@ -108,11 +116,26 @@ double nloptObjective(const std::vector<double>& point, std::vector<double>& gra
             context->budgetSpent = true;
             throw nlopt::forced_stop();
         }
-        const ProbeFunction counted = [context](const std::vector<std::vector<double>>& probePoints) {
-            context->simulations += probePoints.size();
-            return (*context->probe)(probePoints);
-        };
-        gradient = finiteDifferenceGradient(counted, point, loss, *context->bounds);
+        // What is differenced: the coordinates never exact, and any this trial could not give.
+        std::vector<unsigned char> differenced(point.size(), 1);
+        if (exactly) {
+            exact.resize(point.size(), std::numeric_limits<double>::quiet_NaN());
+            for (std::size_t index = 0; index < point.size(); ++index) differenced[index] = context->differenced[index] || !std::isfinite(exact[index]);
+        }
+        const bool anyDifferenced = std::any_of(differenced.begin(), differenced.end(), [](unsigned char flag) { return flag != 0; });
+        std::vector<double> computed(point.size(), 0.0);
+        if (anyDifferenced) {
+            if (context->simulations + finiteDifferenceProbeCount(point, *context->bounds, &differenced) > context->budget) {
+                context->budgetSpent = true;
+                throw nlopt::forced_stop();
+            }
+            const ProbeFunction counted = [context](const std::vector<std::vector<double>>& probePoints) {
+                context->simulations += probePoints.size();
+                return (*context->probe)(probePoints);
+            };
+            computed = finiteDifferenceGradient(counted, point, loss, *context->bounds, 1e-4, &differenced);
+        }
+        for (std::size_t index = 0; index < point.size(); ++index) gradient[index] = differenced[index] ? computed[index] : exact[index];
     }
     return loss;
 }
@@ -122,10 +145,12 @@ public:
     explicit NloptOptimizerBackend(std::string algorithmId) : algorithmId_(std::move(algorithmId)) {}
 
     std::string id() const override { return algorithmId_; }
+    bool usesGradient() const override { return findAlgorithm(algorithmId_)->gradientBased; }
 
-    OptimizationResult optimize(const LossFunction& loss, const std::vector<double>& initialValues,
+    using OptimizerBackend::optimize;
+    OptimizationResult optimize(const OptimizationObjective& objective, const std::vector<double>& initialValues,
         const std::vector<ParameterBounds>& bounds, const FittingOptions& options,
-        const FittingProgressCallback& onProgress, const ProbeFunction& probe) const override {
+        const FittingProgressCallback& onProgress) const override {
         const auto* info = findAlgorithm(algorithmId_);
         if (!info) throw std::invalid_argument("Unrecognized NLopt algorithm id: " + algorithmId_);
         const auto dimension = initialValues.size();
@@ -142,15 +167,23 @@ public:
 
         static const FittingProgressCallback noProgress = [](const FittingProgressUpdate&) {};
         NloptContext context;
-        context.loss = &loss;
+        context.objective = &objective;
         // Without a probe function of the caller's, the probes are calls of the loss, one after another.
-        const ProbeFunction probeByLoss = [&loss](const std::vector<std::vector<double>>& points) {
+        const ProbeFunction probeByLoss = [&objective](const std::vector<std::vector<double>>& points) {
             std::vector<double> scores;
             scores.reserve(points.size());
-            for (const auto& point : points) scores.push_back(loss(point));
+            for (const auto& point : points) scores.push_back(objective.loss(point));
             return scores;
         };
-        context.probe = probe ? &probe : &probeByLoss;
+        context.probe = objective.probe ? &objective.probe : &probeByLoss;
+        context.differenced.assign(dimension, 1);
+        if (objective.valueAndGradient) {
+            for (std::size_t index = 0; index < dimension && index < objective.exact.size(); ++index) {
+                if (!objective.exact[index]) continue;
+                context.differenced[index] = 0;
+                context.anyExact = true;
+            }
+        }
         context.onProgress = onProgress ? &onProgress : &noProgress;
         context.bounds = &bounds;
         context.budget = info->gradientBased ? options.maxIterations : std::numeric_limits<std::size_t>::max();

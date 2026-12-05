@@ -29,6 +29,14 @@ struct ObjectiveData {
     std::map<std::uint64_t, double> parameters;              // by parameter id
 };
 
+// How the run moves with the tuned parameters, for an objective's gradient (docs/proposals/tuningGradients.md, recommendation 6): each
+// state's derivative at each sample time with respect to each tuned parameter, and which tuned parameter each parameter id is.
+struct ObjectiveSensitivities {
+    std::size_t parameters = 0;
+    std::map<std::uint64_t, std::vector<std::vector<double>>> states;   // by state id: per sample, per tuned parameter
+    std::map<std::uint64_t, std::size_t> tuned;                          // by parameter id: its place among the tuned
+};
+
 struct ObjectiveNode;
 
 // A number computed from a run, written as text: `integral((block - 320)^2) + 0.1 * k^2`. Numbers, the names of the variables it was
@@ -44,6 +52,10 @@ public:
     FittingObjective& operator=(FittingObjective&&) noexcept;
 
     double evaluate(const ObjectiveData& data) const;
+    // The same value, and its gradient with respect to the tuned parameters into `gradient` (one per tuned parameter): every operation
+    // differentiated by the chain rule on the same values, and the summaries by their rules: final at the last sample, integral by the
+    // same trapezoid, mean likewise, max and min at the sample that attains them (the first, as evaluate() picks it: a subgradient).
+    double evaluateWithGradient(const ObjectiveData& data, const ObjectiveSensitivities& sensitivities, std::vector<double>& gradient) const;
 
 private:
     std::unique_ptr<ObjectiveNode> root_;

@@ -31,22 +31,25 @@ Probe probeFor(double value, const ParameterBounds& bound, double relativeStep) 
 
 }
 
-std::size_t finiteDifferenceProbeCount(const std::vector<double>& point, const std::vector<ParameterBounds>& bounds) {
+std::size_t finiteDifferenceProbeCount(const std::vector<double>& point, const std::vector<ParameterBounds>& bounds,
+    const std::vector<unsigned char>* only) {
     std::size_t count = 0;
     for (std::size_t index = 0; index < point.size(); ++index) {
+        if (only && (index >= only->size() || !(*only)[index])) continue;
         if (index >= bounds.size() || probeFor(point[index], bounds[index], 1e-4).difference != Difference::none) count += 2;
     }
     return count;
 }
 
 std::vector<double> finiteDifferenceGradient(const ProbeFunction& probe, const std::vector<double>& point, double valueAtPoint,
-    const std::vector<ParameterBounds>& bounds, double relativeStep) {
+    const std::vector<ParameterBounds>& bounds, double relativeStep, const std::vector<unsigned char>* only) {
     // Where each dimension's two probes go, and the probes themselves, in order.
     std::vector<Probe> plan(point.size());
     std::vector<std::vector<double>> probes;
     probes.reserve(2 * point.size());
     for (std::size_t index = 0; index < point.size(); ++index) {
         // A dimension without bounds (only direct callers of this function) is differenced centrally, as it always was.
+        if (only && (index >= only->size() || !(*only)[index])) continue;
         plan[index] = index < bounds.size() ? probeFor(point[index], bounds[index], relativeStep)
             : Probe{Difference::central, std::max(1e-8, std::abs(point[index]) * relativeStep)};
         const double step = plan[index].step;

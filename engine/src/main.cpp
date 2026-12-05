@@ -543,6 +543,12 @@ int main(int argc, char** argv) {
             if (!maxIterationsOption.empty()) problem.options.maxIterations = static_cast<std::size_t>(std::stoul(maxIterationsOption));
             const auto maxSecondsOption = optionPath(argc, argv, "--max-seconds").string();
             if (!maxSecondsOption.empty()) problem.options.maxSeconds = std::stod(maxSecondsOption);
+            // "exact" (the default): a gradient search takes exact gradients where the model allows them; "differences" everywhere.
+            const auto gradientOption = optionPath(argc, argv, "--gradient").string();
+            if (!gradientOption.empty() && gradientOption != "exact" && gradientOption != "differences") {
+                throw std::runtime_error("--gradient is exact or differences.");
+            }
+            problem.options.exactGradients = gradientOption != "differences";
             // The app asks a running fit to stop by creating this file (a file, not a signal or a message, so it works the same on
             // every platform and from any language); the best values found so far are then reported as usual.
             const auto stopFile = optionPath(argc, argv, "--stop-file");

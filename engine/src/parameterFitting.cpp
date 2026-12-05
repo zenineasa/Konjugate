@@ -2,6 +2,8 @@
 
 #include "parameterFitting.hpp"
 #include "runMeasure.hpp"
+#include "sensitivities.hpp"
+#include "wholeModelIntegration.hpp"
 #include "nloptBackend.hpp"
 #include "simulationRunner.hpp"
 #include "taskExecutor.hpp"
@@ -312,8 +314,49 @@ double evaluateFittingLoss(const FittingProblem& problem, const std::vector<doub
     return evaluateFittingTrial(problem, parameterValues, scratchOutputPath).objective;
 }
 
+boost::property_tree::ptree fittingRunConfiguration(const boost::property_tree::ptree& document, const RunLength& length) {
+    boost::property_tree::ptree configuration;
+    configuration.put("targetTime", length.targetTime);
+    configuration.put("globalTimeStep", length.timeStep);
+    configuration.put("outputInterval", length.timeStep);
+    // Tuning runs with the model's own method (docs/proposals/integrators.md, decision 8): the active run configuration's method,
+    // steps per global step and tolerances, when it names them. A model that names none runs Euler node by node, as it always has.
+    if (const auto configurations = document.get_child_optional("runConfigurations")) {
+        const auto activeId = document.get<std::string>("activeRunConfigurationId", "");
+        for (const auto& entry : *configurations) {
+            if (entry.second.get<std::string>("id", "") != activeId) continue;
+            for (const auto* key : {"method", "stepsPerGlobalStep"}) {
+                if (const auto value = entry.second.get_optional<std::string>(key)) configuration.put(key, *value);
+            }
+            // Adaptive's tolerances too; a state's own absolute tolerance travels with the document.
+            if (const auto tolerance = entry.second.get_child_optional("tolerance")) configuration.put_child("tolerance", *tolerance);
+        }
+    }
+    return configuration;
+}
+
+std::vector<SensitivityParameter> sensitivityParameters(const FittingProblem& problem) {
+    std::vector<SensitivityParameter> parameters;
+    parameters.reserve(problem.tunableParameters.size());
+    for (const auto& tunable : problem.tunableParameters) parameters.push_back({tunable.parameterId, tunable.state, tunable.shared});
+    return parameters;
+}
+
+std::optional<std::string> exactGradientUnavailable(const FittingProblem& problem, const FittingMeasures& measures) {
+    if (const auto* reason = measures.objective->noGradient()) return std::string(reason);
+    for (const auto& [constraint, measure] : measures.limits) {
+        if (const auto* reason = measure->noGradient()) return std::string(reason);
+    }
+    try {
+        const auto configuration = fittingRunConfiguration(problem.baseDocument, measures.objective->runLength());
+        return sensitivitiesUnsupported(compileExecutionPlan(problem.baseDocument), integrationSettingsFromTree(configuration));
+    } catch (const std::exception& error) {
+        return std::string(error.what());
+    }
+}
+
 FittingTrialScore scoreFittingTrial(const FittingProblem& problem, const FittingMeasures& measures, const std::vector<double>& parameterValues,
-    const std::filesystem::path& scratchOutputPath) {
+    const std::filesystem::path& scratchOutputPath, SensitivityRequest* sensitivities) {
     // ptree assignment is a deep copy -- each trial gets its own document, the base is untouched.
     boost::property_tree::ptree document = problem.baseDocument;
     auto& edges = document.get_child("edges");
@@ -335,27 +378,10 @@ FittingTrialScore scoreFittingTrial(const FittingProblem& problem, const Fitting
     }
 
     // The run the objective needs; every limit is measured on the same run.
-    const auto length = measures.objective->runLength();
-    boost::property_tree::ptree configuration;
-    configuration.put("targetTime", length.targetTime);
-    configuration.put("globalTimeStep", length.timeStep);
-    configuration.put("outputInterval", length.timeStep);
-    // Tuning runs with the model's own method (docs/proposals/integrators.md, decision 8): the active run configuration's method,
-    // steps per global step and tolerances, when it names them. A model that names none runs Euler node by node, as it always has.
-    if (const auto configurations = document.get_child_optional("runConfigurations")) {
-        const auto activeId = document.get<std::string>("activeRunConfigurationId", "");
-        for (const auto& entry : *configurations) {
-            if (entry.second.get<std::string>("id", "") != activeId) continue;
-            for (const auto* key : {"method", "stepsPerGlobalStep"}) {
-                if (const auto value = entry.second.get_optional<std::string>(key)) configuration.put(key, *value);
-            }
-            // Adaptive's tolerances too; a state's own absolute tolerance travels with the document.
-            if (const auto tolerance = entry.second.get_child_optional("tolerance")) configuration.put_child("tolerance", *tolerance);
-        }
-    }
-    runSimulation(document, configuration, scratchOutputPath);
+    const auto configuration = fittingRunConfiguration(document, measures.objective->runLength());
+    runSimulation(document, configuration, scratchOutputPath, nullptr, nullptr, nullptr, sensitivities);
     const auto samples = readSimulationSamples(scratchOutputPath);
-    const TrialRun run(samples, problem, parameterValues);
+    const TrialRun run(samples, problem, parameterValues, sensitivities);
 
     FittingTrialScore score;
     const double value = measures.objective->evaluate(run);
@@ -369,6 +395,20 @@ FittingTrialScore scoreFittingTrial(const FittingProblem& problem, const Fitting
         const double relative = std::isnan(excess) ? std::numeric_limits<double>::infinity() : std::max(0.0, excess) / scale;
         score.violationSquares += relative * relative;
         score.worstViolation = std::max(score.worstViolation, relative);
+    }
+    // The gradients, from the same run's sensitivities, when every measure gives one.
+    if (run.hasSensitivities()) {
+        score.hasGradient = measures.objective->gradient(run, score.objectiveGradient);
+        if (score.hasGradient && problem.maximize) for (auto& entry : score.objectiveGradient) entry = -entry;
+        for (const auto& [constraint, measure] : measures.limits) {
+            if (!score.hasGradient) break;
+            score.reachedGradients.emplace_back();
+            score.hasGradient = measure->gradient(run, score.reachedGradients.back());
+        }
+        if (!score.hasGradient) {
+            score.objectiveGradient.clear();
+            score.reachedGradients.clear();
+        }
     }
     return score;
 }
@@ -592,7 +632,67 @@ FittingReport runParameterFit(const FittingProblem& problem, const FittingProgre
         if (onProgress) onProgress(update);
     };
 
-    auto outcome = backend->optimize(loss, initialValues, bounds, problem.options, captureProgress, probe);
+    // Exact gradients (docs/proposals/tuningGradients.md, recommendations 3 and 6) for a search that asks for one, when the model, its
+    // method and every measure allow them: the loss and its gradient from one simulation and its forward sensitivities. Otherwise, and
+    // for any trial whose run could not give them, the gradient is differences, as it always was.
+    OptimizationObjective objective{loss, probe, {}, {}};
+    FittingReport::GradientUse gradientUse;
+    std::size_t differencedTrials = 0;
+    std::string differencedTrialReason;
+    const auto sensitivityList = sensitivityParameters(problem);
+    if (backend->usesGradient()) {
+        const auto unavailable = problem.options.exactGradients ? exactGradientUnavailable(problem, measures)
+            : std::optional<std::string>("the fit was asked to difference every gradient");
+        for (const auto& tunable : problem.tunableParameters) {
+            (unavailable ? gradientUse.differencedParameters : gradientUse.exactParameters).push_back(tunable.parameterId);
+        }
+        gradientUse.kind = unavailable ? "differences" : "exact";
+        if (unavailable) gradientUse.reason = *unavailable;
+        if (!unavailable) {
+            objective.exact.assign(problem.tunableParameters.size(), 1);
+            objective.valueAndGradient = [&](const std::vector<double>& values, std::vector<double>& gradient) {
+                checkGoOn();
+                SensitivityRequest request;
+                request.parameters = sensitivityList;
+                TrialOutcome outcome;
+                try {
+                    outcome.trial = scoreFittingTrial(problem, measures, values, scratchPath, &request);
+                    outcome.ran = true;
+                } catch (const std::exception&) {
+                }
+                const double value = record(values, outcome, false, false);
+                gradient.assign(values.size(), std::numeric_limits<double>::quiet_NaN());
+                if (!outcome.ran || !outcome.trial.hasGradient || !std::isfinite(value)) {
+                    ++differencedTrials;
+                    differencedTrialReason = !outcome.ran ? "its simulation failed" : request.computed ? "a measure gave no gradient" : request.unavailable;
+                    return value;
+                }
+                // The loss is the objective and the penalty for breaking each limit: penaltyScale times the square of how far past it,
+                // relative to it, as scoreFittingTrial measures it against the limits as they stand (drawn in, in the later rounds).
+                const auto& trial = outcome.trial;
+                gradient = trial.objectiveGradient;
+                for (std::size_t index = 0; index < measures.limits.size() && index < trial.reached.size(); ++index) {
+                    const auto& constraint = measures.limits[index].first;
+                    const double reached = trial.reached[index];
+                    const double excess = constraint.atMost ? reached - constraint.limit : constraint.limit - reached;
+                    if (!(excess > 0.0)) continue;
+                    const bool selfScaled = constraint.limit == 0.0 && std::abs(reached) > 1.0;
+                    const double scale = constraint.limit != 0.0 ? std::abs(constraint.limit) : std::max(1.0, std::abs(reached));
+                    const double relative = excess / scale;
+                    for (std::size_t parameter = 0; parameter < gradient.size(); ++parameter) {
+                        const double moved = trial.reachedGradients[index][parameter];
+                        const double excessMoved = constraint.atMost ? moved : -moved;
+                        const double scaleMoved = selfScaled ? (reached > 0.0 ? moved : -moved) : 0.0;
+                        const double relativeMoved = (excessMoved * scale - excess * scaleMoved) / (scale * scale);
+                        gradient[parameter] += penaltyScale * 2.0 * relative * relativeMoved;
+                    }
+                }
+                return value;
+            };
+        }
+    }
+
+    auto outcome = backend->optimize(objective, initialValues, bounds, problem.options, captureProgress);
 
     // A limit the best values still pass: the penalty grows with the square of how far, so it settles a little past a limit when the
     // objective pulls that way (a tank held to 340 K ending at 340.16 K). Each round draws the limits that are passed in by half as much
@@ -609,7 +709,7 @@ FittingReport runParameterFit(const FittingProblem& problem, const FittingProgre
         // The penalty is measured from the drawn-in limits now: the best so far is scored again against them.
         bestLoss = std::numeric_limits<double>::infinity();
         try {
-            outcome = backend->optimize(loss, bestValues.empty() ? initialValues : bestValues, bounds, problem.options, captureProgress, probe);
+            outcome = backend->optimize(objective, bestValues.empty() ? initialValues : bestValues, bounds, problem.options, captureProgress);
         } catch (const FittingStopped&) {
             break;
         }
@@ -645,6 +745,11 @@ FittingReport runParameterFit(const FittingProblem& problem, const FittingProgre
     }
     report.startObjective = startObjective;
     report.startViolation = startViolation;
+    // A trial whose run could not give its sensitivities was differenced: said beside the reason the rest were exact.
+    if (gradientUse.kind == "exact" && differencedTrials) {
+        gradientUse.reason = std::to_string(differencedTrials) + (differencedTrials == 1 ? " trial was" : " trials were") + " differenced: " + differencedTrialReason;
+    }
+    report.gradient = std::move(gradientUse);
     report.finalParameters.reserve(problem.tunableParameters.size());
     for (std::size_t index = 0; index < problem.tunableParameters.size(); ++index) {
         report.finalParameters.emplace_back(problem.tunableParameters[index].parameterId, finalValues[index]);

@@ -6,6 +6,9 @@
 #include "nloptBackend.hpp"
 #include "parameterFitting.hpp"
 #include "parameterFittingReport.hpp"
+#include "projectContainer.hpp"
+#include "runMeasure.hpp"
+#include "sensitivities.hpp"
 #include "simulationRunner.hpp"
 #include <algorithm>
 #include <boost/property_tree/json_parser.hpp>
@@ -502,10 +505,12 @@ void gradientSearchesCountProbesAndNeverReturnOne() {
 }
 
 // The same with a whole fit: the true rate (0.5) lies past the upper bound (0.45), so the best value is the bound itself, and the probe
-// a step past it, which scores better, used to be reported as the answer.
+// a step past it, which scores better, used to be reported as the answer. With differences and with exact gradients (which need no probes,
+// so a fit takes one simulation a step).
 void aFitPinnedAtItsBoundNeverReportsAProbe() {
     const auto measured = generateMeasuredSeries(0.5, 0.05, 40);
-    for (const auto* backendId : {"nlopt-slsqp", "nlopt-mma"}) {
+    for (const bool exact : {false, true}) for (const auto* backendId : {"nlopt-slsqp", "nlopt-mma"}) {
+        const std::string label = std::string(backendId) + (exact ? " with exact gradients" : " with differences");
         konjugate::FittingProblem problem;
         problem.baseDocument = buildDocument(0.2, 0.01, 0.45);
         problem.measured = measured;
@@ -513,21 +518,25 @@ void aFitPinnedAtItsBoundNeverReportsAProbe() {
         problem.tunableParameters = konjugate::findTunableParameters(problem.baseDocument);
         problem.optimizerBackendId = backendId;
         problem.options.maxIterations = 60;
+        problem.options.exactGradients = exact;
         std::size_t simulations = 0;
         konjugate::FittingMonitor monitor;
         monitor.onTrial = [&](const konjugate::FittingTrialEvent& event) {
             simulations += 1;
             require(event.parameterValues.front() <= 0.45 && event.parameterValues.front() >= 0.01,
-                std::string(backendId) + ": a simulation ran outside the bounds, at " + std::to_string(event.parameterValues.front()) + ".");
-            require(event.bestParameterValues.front() <= 0.45, std::string(backendId) + ": a probe became the best so far.");
+                label + ": a simulation ran outside the bounds, at " + std::to_string(event.parameterValues.front()) + ".");
+            require(event.bestParameterValues.front() <= 0.45, label + ": a probe became the best so far.");
         };
         const auto report = konjugate::runParameterFit(problem, nullptr, monitor);
         const auto fitted = report.finalParameters.front().second;
-        require(fitted <= 0.45, std::string(backendId) + ": reported " + std::to_string(fitted) + ", past the bound of 0.45.");
-        require(approxEqual(fitted, 0.45, 1e-6), std::string(backendId) + ": expected the bound, 0.45, got " + std::to_string(fitted) + ".");
+        require(fitted <= 0.45, label + ": reported " + std::to_string(fitted) + ", past the bound of 0.45.");
+        require(approxEqual(fitted, 0.45, 1e-6), label + ": expected the bound, 0.45, got " + std::to_string(fitted) + ".");
         // The starting values, then at most the limit.
         require(simulations <= 61 && report.evaluations == simulations,
-            std::string(backendId) + ": ran " + std::to_string(simulations) + " simulations with a limit of 60.");
+            label + ": ran " + std::to_string(simulations) + " simulations with a limit of 60.");
+        require(report.gradient.kind == (exact ? "exact" : "differences"), label + ": the report says the gradient was " + report.gradient.kind + ".");
+        if (exact) require(report.evaluations == report.iterations.size() + 1, label + ": an exact gradient costs no probes, but " +
+            std::to_string(report.evaluations) + " simulations ran for " + std::to_string(report.iterations.size()) + " steps.");
     }
 }
 
@@ -545,6 +554,7 @@ void probesSideBySideChangeNoNumber() {
             problem.optimizerBackendId = backendId;
             problem.options.maxIterations = 120;
             problem.options.probeThreads = threads;
+            problem.options.exactGradients = false;
             std::vector<std::vector<double>> trials;
             konjugate::FittingMonitor monitor;
             monitor.onTrial = [&](const konjugate::FittingTrialEvent& event) {
@@ -573,6 +583,237 @@ void probesSideBySideChangeNoNumber() {
                 && oneReport.iterations[index].parameterValues == eightReport.iterations[index].parameterValues, label + ": a step differs.");
         }
     }
+}
+
+// Recommendation 3: the gradient from the run's forward sensitivities agrees with central differences of the same runs, at three points,
+// within a relative 1e-5 (the differences' own step halved to show they have converged that far), for the squared error against data.
+void exactGradientsAgreeWithDifferences() {
+    const auto measured = generateTwoParameterMeasuredSeries(0.5, 0.3, 0.05, 40);
+    konjugate::FittingProblem problem;
+    problem.baseDocument = buildTwoParameterDocument(0.2, 0.3);
+    problem.measured = measured;
+    problem.mapping = {{"sourceTemperature", 11, 1.0}, {"middleTemperature", 14, 1.0}, {"targetTemperature", 12, 1.0}};
+    problem.tunableParameters = konjugate::findTunableParameters(problem.baseDocument);
+    const auto measures = konjugate::makeFittingMeasures(problem);
+    require(!konjugate::exactGradientUnavailable(problem, measures), "Exact gradients should be available for equations under Euler.");
+    const auto scratch = std::filesystem::temp_directory_path() / "konjugateExactGradientTest.bin";
+    const auto loss = [&](const std::vector<double>& values) { return konjugate::scoreFittingTrial(problem, measures, values, scratch).objective; };
+    for (const auto& point : std::vector<std::vector<double>>{{0.2, 0.3}, {0.9, 0.1}, {0.45, 1.6}}) {
+        konjugate::SensitivityRequest request;
+        request.parameters = konjugate::sensitivityParameters(problem);
+        const auto score = konjugate::scoreFittingTrial(problem, measures, point, scratch, &request);
+        require(request.computed, "The run should work out its sensitivities: " + request.unavailable);
+        require(score.hasGradient, "The squared error should give a gradient.");
+        require(score.objective == loss(point), "Asking for sensitivities changed the trial's score.");
+        for (std::size_t index = 0; index < point.size(); ++index) {
+            const auto central = [&](double step) {
+                auto forward = point;
+                auto backward = point;
+                forward[index] += step;
+                backward[index] -= step;
+                return (loss(forward) - loss(backward)) / (2.0 * step);
+            };
+            const double step = 1e-4 * point[index];
+            const double coarse = central(step);
+            const double fine = central(step / 2.0);
+            const double exact = score.objectiveGradient[index];
+            const double scale = std::max(std::abs(fine), 1e-12);
+            require(std::abs(coarse - fine) / scale < 1e-6, "The differences have not converged at parameter " + std::to_string(index) + ".");
+            require(std::abs(exact - fine) / scale < 1e-5, "Parameter " + std::to_string(index) + " at (" + std::to_string(point[0]) + ", " +
+                std::to_string(point[1]) + "): exact " + std::to_string(exact) + ", differences " + std::to_string(fine) + ".");
+        }
+    }
+    std::error_code removeError;
+    std::filesystem::remove(scratch, removeError);
+}
+
+// The examples the proposal measured (docs/proposals/tuningGradients.md): Tank Calibration fitted to its CSV, and the DC motor with its
+// voltage held at 12 V and four of its parameters tuned so that its speed holds 20 rad/s with little current, an expression objective.
+std::filesystem::path sourceRoot() { return std::filesystem::path(KONJUGATE_SOURCE_ROOT); }
+
+boost::property_tree::ptree readExample(const std::filesystem::path& relative) {
+    const auto payload = konjugate::readProject(sourceRoot() / relative);
+    boost::property_tree::ptree document;
+    std::istringstream input(payload.json);
+    boost::property_tree::read_json(input, document);
+    return document;
+}
+
+konjugate::FittingProblem tankProblem() {
+    konjugate::FittingProblem problem;
+    problem.baseDocument = readExample("examples/tankCalibration.kjt");
+    std::ifstream csv(sourceRoot() / "examples" / "tankCalibrationMeasured.csv");
+    std::stringstream text;
+    text << csv.rdbuf();
+    problem.measured = konjugate::parseInferenceCsv(text.str());
+    problem.mapping = konjugate::autoMapColumnsToStates(problem.measured.columnNames, problem.baseDocument);
+    problem.tunableParameters = konjugate::findTunableParameters(problem.baseDocument);
+    return problem;
+}
+
+konjugate::FittingProblem motorProblem(std::size_t tuned) {
+    konjugate::FittingProblem problem;
+    problem.baseDocument = readExample("examples/dataSources/dcMotor.kjt");
+    auto& voltage = problem.baseDocument.get_child("sharedParameters").begin()->second;
+    voltage.put("mode", "constant");
+    voltage.put("value", 12.0);
+    const std::vector<std::pair<std::uint64_t, std::pair<double, double>>> bounds = {
+        {201, {0.5, 8}}, {202, {0.001, 0.1}}, {203, {0.05, 2}}, {204, {0.05, 2}}, {205, {0.001, 0.5}}, {206, {0.005, 0.5}}};
+    for (auto& term : problem.baseDocument.get_child("nodes").begin()->second.get_child("sourceTerms")) {
+        for (auto& parameter : term.second.get_child("parameters")) {
+            parameter.second.erase("tuning");
+            const auto id = parameter.second.get<std::uint64_t>("id");
+            for (std::size_t index = 0; index < tuned; ++index) {
+                if (bounds[index].first != id) continue;
+                parameter.second.put("tuning.minimum", bounds[index].second.first);
+                parameter.second.put("tuning.maximum", bounds[index].second.second);
+            }
+        }
+    }
+    problem.tunableParameters = konjugate::findTunableParameters(problem.baseDocument);
+    problem.objective = "integral((speed - 20)^2) + integral(current^2)*0.001";
+    problem.objectiveVariables = {{"speed", konjugate::ObjectiveVariable::Kind::state, 3, "", 0.0},
+                                  {"current", konjugate::ObjectiveVariable::Kind::state, 2, "", 0.0}};
+    problem.targetTime = 2.0;
+    problem.timeStep = 0.001;
+    return problem;
+}
+
+// Recommendation 3's proof on the proposal's cases: the exact gradient within a relative 1e-5 of central differences at three points each.
+void exampleGradientsAgreeWithDifferences() {
+    struct Case {
+        std::string name;
+        konjugate::FittingProblem problem;
+        std::vector<std::vector<double>> points;
+    };
+    std::vector<Case> cases;
+    cases.push_back({"Tank", tankProblem(), {}});
+    cases.push_back({"Motor", motorProblem(4), {}});
+    for (auto& example : cases) {
+        std::vector<double> start;
+        for (const auto& tunable : example.problem.tunableParameters) start.push_back(tunable.initialValue);
+        example.points.push_back(start);
+        for (const double fraction : {0.3, 0.7}) {
+            std::vector<double> point;
+            for (const auto& tunable : example.problem.tunableParameters) {
+                point.push_back(tunable.bounds.minimum + fraction * (tunable.bounds.maximum - tunable.bounds.minimum));
+            }
+            example.points.push_back(point);
+        }
+    }
+    const auto scratch = std::filesystem::temp_directory_path() / "konjugateExampleGradientTest.bin";
+    for (auto& example : cases) {
+        const auto measures = konjugate::makeFittingMeasures(example.problem);
+        const auto unavailable = konjugate::exactGradientUnavailable(example.problem, measures);
+        require(!unavailable, example.name + ": exact gradients should be available, but " + unavailable.value_or(""));
+        const auto loss = [&](const std::vector<double>& values) { return konjugate::scoreFittingTrial(example.problem, measures, values, scratch).objective; };
+        for (const auto& point : example.points) {
+            konjugate::SensitivityRequest request;
+            request.parameters = konjugate::sensitivityParameters(example.problem);
+            const auto score = konjugate::scoreFittingTrial(example.problem, measures, point, scratch, &request);
+            require(score.hasGradient, example.name + ": no gradient: " + request.unavailable);
+            require(score.objective == loss(point), example.name + ": asking for sensitivities changed the trial's score.");
+            for (std::size_t index = 0; index < point.size(); ++index) {
+                const auto central = [&](double step) {
+                    auto forward = point;
+                    auto backward = point;
+                    forward[index] += step;
+                    backward[index] -= step;
+                    return (loss(forward) - loss(backward)) / (2.0 * step);
+                };
+                const double coarse = central(1e-4 * point[index]);
+                const double fine = central(0.5e-4 * point[index]);
+                const double exact = score.objectiveGradient[index];
+                const double scale = std::max(std::abs(fine), 1e-9 * std::max(1.0, std::abs(score.objective)));
+                const std::string where = example.name + ", parameter " + std::to_string(example.problem.tunableParameters[index].parameterId) +
+                    " at point " + std::to_string(&point - example.points.data());
+                require(std::abs(coarse - fine) / scale < 1e-5, where + ": the differences have not converged (" + std::to_string(coarse) + ", " + std::to_string(fine) + ").");
+                require(std::abs(exact - fine) / scale < 1e-5, where + ": exact " + std::to_string(exact) + ", differences " + std::to_string(fine) + ".");
+            }
+        }
+    }
+    std::error_code removeError;
+    std::filesystem::remove(scratch, removeError);
+}
+
+// Decision 2: a run that works out its sensitivities gives the same samples, to the bit, as one that does not. Every example and benchmark
+// model without a program or an FMU, its first 200 steps, with sensitivities asked for its parameters and initial values (at most eight).
+void examplesRunTheSameWithSensitivities() {
+    std::size_t compared = 0;
+    std::size_t computed = 0;
+    std::vector<std::filesystem::path> models;
+    for (const auto* folder : {"examples", "benchmarks"}) {
+        for (const auto& entry : std::filesystem::recursive_directory_iterator(sourceRoot() / folder)) {
+            if (entry.path().extension() == ".kjt") models.push_back(entry.path());
+        }
+    }
+    std::sort(models.begin(), models.end());
+    for (const auto& path : models) {
+        const std::filesystem::directory_entry entry(path);
+        boost::property_tree::ptree document;
+        try {
+            document = readExample(std::filesystem::relative(entry.path(), sourceRoot()));
+        } catch (const std::exception&) {
+            continue;
+        }
+        std::ostringstream text;
+        boost::property_tree::write_json(text, document, false);
+        if (text.str().find("\"implementation\"") != std::string::npos || !konjugate::validateModel(document).valid) continue;
+        const auto plan = konjugate::compileExecutionPlan(document);
+        boost::property_tree::ptree configuration;
+        double step = 0.01;
+        if (const auto configurations = document.get_child_optional("runConfigurations")) {
+            for (const auto& run : *configurations) {
+                if (run.second.get<std::string>("id", "") != document.get<std::string>("activeRunConfigurationId", "")) continue;
+                step = run.second.get<double>("globalTimeStep", step);
+                for (const auto* key : {"method", "stepsPerGlobalStep"}) {
+                    if (const auto value = run.second.get_optional<std::string>(key)) configuration.put(key, *value);
+                }
+                if (const auto tolerance = run.second.get_child_optional("tolerance")) configuration.put_child("tolerance", *tolerance);
+            }
+        }
+        configuration.put("targetTime", 200 * step);
+        configuration.put("globalTimeStep", step);
+        configuration.put("outputInterval", step);
+        konjugate::SensitivityRequest request;
+        for (const auto& node : plan.nodes) {
+            for (const auto& task : node.contributions) for (const auto& parameter : task.parameters) {
+                if (request.parameters.size() < 6) request.parameters.push_back({parameter.controlId, false, parameter.controlId != parameter.id});
+            }
+        }
+        for (std::size_t index = 0; index < plan.stateIds.size() && request.parameters.size() < 8; ++index) request.parameters.push_back({plan.stateIds[index], true, false});
+        const auto plain = std::filesystem::temp_directory_path() / "konjugateSensitivityIdentityPlain.bin";
+        const auto withSensitivities = std::filesystem::temp_directory_path() / "konjugateSensitivityIdentityWith.bin";
+        // A model whose run fails at this step fails the same way with sensitivities on.
+        std::string plainFailure;
+        std::string failure;
+        try {
+            konjugate::runSimulation(document, configuration, plain);
+        } catch (const std::exception& error) {
+            plainFailure = error.what();
+        }
+        try {
+            konjugate::runSimulation(document, configuration, withSensitivities, nullptr, nullptr, nullptr, &request);
+        } catch (const std::exception& error) {
+            failure = error.what();
+        }
+        require(plainFailure == failure, entry.path().filename().string() + ": failed differently with sensitivities on (" + plainFailure + " / " + failure + ").");
+        if (!failure.empty()) {
+            ++compared;
+            continue;
+        }
+        const auto expected = konjugate::readSimulationSamples(plain);
+        const auto actual = konjugate::readSimulationSamples(withSensitivities);
+        require(expected.times == actual.times && expected.valuesByTime == actual.valuesByTime,
+            entry.path().filename().string() + ": the samples differ with sensitivities on.");
+        if (request.computed) {
+            ++computed;
+            require(request.samples.size() == actual.times.size(), entry.path().filename().string() + ": a sensitivity for every sample.");
+        }
+        ++compared;
+    }
+    require(compared >= 50 && computed >= 20, "Expected the models to be compared (" + std::to_string(compared) + ", " + std::to_string(computed) + " with sensitivities).");
+    std::cout << "Bit identity with sensitivities on: " << compared << " example and benchmark models, " << computed << " of them with sensitivities worked out.\n";
 }
 
 void createNloptBackendRejectsAnUnrecognizedAlgorithmId() {
@@ -776,6 +1017,9 @@ void fittingObjectiveSummarisesARunAndRejectsWhatIsNotANumber() {
 
 int main() {
     try {
+        exactGradientsAgreeWithDifferences();
+        exampleGradientsAgreeWithDifferences();
+        examplesRunTheSameWithSensitivities();
         findTunableParametersIgnoresParametersWithoutTuning();
         autoMapColumnsToStatesMatchesBySymbolCaseInsensitively();
         writeFittingReportPreservesNonFiniteValues();

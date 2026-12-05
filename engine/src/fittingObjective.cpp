@@ -298,4 +298,149 @@ double FittingObjective::evaluate(const ObjectiveData& data) const {
     return evaluateNode(*root_, data, variables_).front();
 }
 
+namespace {
+
+// Values with their gradients: one value (and one gradient) for a quantity of the whole run, or one per sample time.
+struct Duals {
+    Values values;
+    std::vector<std::vector<double>> gradients;
+};
+
+const std::vector<double>& gradientAt(const Duals& duals, std::size_t index) { return duals.gradients.size() == 1 ? duals.gradients[0] : duals.gradients[index]; }
+
+Duals evaluateDual(const ObjectiveNode& node, const ObjectiveData& data, const std::vector<ObjectiveVariable>& variables,
+                   const ObjectiveSensitivities& sensitivities) {
+    const auto count = sensitivities.parameters;
+    const std::vector<double> zero(count, 0.0);
+    switch (node.type) {
+    case ObjectiveNode::Type::number:
+        return {{node.number}, {zero}};
+    case ObjectiveNode::Type::variable: {
+        const auto& variable = variables[node.variableIndex];
+        Duals result;
+        result.values = evaluateNode(node, data, variables);
+        if (variable.kind == ObjectiveVariable::Kind::parameter) {
+            auto gradient = zero;
+            const auto tuned = sensitivities.tuned.find(variable.id);
+            if (tuned != sensitivities.tuned.end() && data.parameters.count(variable.id)) gradient.at(tuned->second) = 1.0;
+            result.gradients = {std::move(gradient)};
+        } else if (variable.kind == ObjectiveVariable::Kind::state) {
+            const auto found = sensitivities.states.find(variable.id);
+            if (found == sensitivities.states.end() || found->second.size() != result.values.size()) {
+                throw std::runtime_error("The state '" + variable.name + "' has no sensitivities.");
+            }
+            result.gradients = found->second;
+        } else {
+            result.gradients.assign(result.values.size(), zero);
+        }
+        return result;
+    }
+    case ObjectiveNode::Type::negate: {
+        auto result = evaluateDual(*node.arguments[0], data, variables, sensitivities);
+        for (auto& value : result.values) value = -value;
+        for (auto& gradient : result.gradients) for (auto& entry : gradient) entry = -entry;
+        return result;
+    }
+    case ObjectiveNode::Type::binary: {
+        const auto left = evaluateDual(*node.arguments[0], data, variables, sensitivities);
+        const auto right = evaluateDual(*node.arguments[1], data, variables, sensitivities);
+        const auto length = std::max(left.values.size(), right.values.size());
+        if (left.values.size() > 1 && right.values.size() > 1 && left.values.size() != right.values.size()) {
+            throw std::runtime_error("The measured data and the simulation have a different number of samples.");
+        }
+        Duals result;
+        result.values.resize(length);
+        result.gradients.assign(length, zero);
+        for (std::size_t index = 0; index < length; ++index) {
+            const double a = at(left.values, index);
+            const double b = at(right.values, index);
+            const auto& da = gradientAt(left, index);
+            const auto& db = gradientAt(right, index);
+            auto& d = result.gradients[index];
+            switch (node.operation) {
+            case '+':
+                result.values[index] = a + b;
+                for (std::size_t k = 0; k < count; ++k) d[k] = da[k] + db[k];
+                break;
+            case '-':
+                result.values[index] = a - b;
+                for (std::size_t k = 0; k < count; ++k) d[k] = da[k] - db[k];
+                break;
+            case '*':
+                result.values[index] = a * b;
+                for (std::size_t k = 0; k < count; ++k) d[k] = da[k] * b + a * db[k];
+                break;
+            case '/':
+                result.values[index] = a / b;
+                for (std::size_t k = 0; k < count; ++k) d[k] = (da[k] * b - a * db[k]) / (b * b);
+                break;
+            default: {
+                const double value = std::pow(a, b);
+                result.values[index] = value;
+                // d(a^b) = b a^(b-1) da + a^b ln(a) db; the second only where the exponent moves, so a negative base to a fixed power works.
+                const double byBase = b * std::pow(a, b - 1.0);
+                for (std::size_t k = 0; k < count; ++k) d[k] = byBase * da[k] + (db[k] != 0.0 ? value * std::log(a) * db[k] : 0.0);
+                break;
+            }
+            }
+        }
+        return result;
+    }
+    case ObjectiveNode::Type::call: {
+        auto result = evaluateDual(*node.arguments[0], data, variables, sensitivities);
+        for (std::size_t index = 0; index < result.values.size(); ++index) {
+            const double value = result.values[index];
+            double slope = 0.0;
+            if (node.function == "abs") { result.values[index] = std::fabs(value); slope = value > 0 ? 1.0 : value < 0 ? -1.0 : 0.0; }
+            else if (node.function == "sqrt") { result.values[index] = std::sqrt(value); slope = 0.5 / result.values[index]; }
+            else if (node.function == "exp") { result.values[index] = std::exp(value); slope = result.values[index]; }
+            else if (node.function == "ln") { result.values[index] = std::log(value); slope = 1.0 / value; }
+            else if (node.function == "sin") { result.values[index] = std::sin(value); slope = std::cos(value); }
+            else if (node.function == "cos") { result.values[index] = std::cos(value); slope = -std::sin(value); }
+            else { result.values[index] = std::tan(value); const double c = std::cos(value); slope = 1.0 / (c * c); }
+            for (auto& entry : result.gradients[result.gradients.size() == 1 ? 0 : index]) entry *= slope;
+        }
+        return result;
+    }
+    case ObjectiveNode::Type::summary: {
+        auto inner = evaluateDual(*node.arguments[0], data, variables, sensitivities);
+        if (inner.values.size() == 1 && data.times.size() > 1) {
+            inner.values.assign(data.times.size(), inner.values[0]);
+            inner.gradients.assign(data.times.size(), inner.gradients[0]);
+        }
+        Duals result;
+        result.values = {summarize(node.function, inner.values, data.times)};
+        result.gradients = {zero};
+        auto& d = result.gradients[0];
+        const auto& name = node.function;
+        if (inner.values.empty()) return result;
+        if (name == "final") {
+            d = inner.gradients.back();
+        } else if (name == "max" || name == "min") {
+            const auto chosen = name == "max" ? std::max_element(inner.values.begin(), inner.values.end())
+                                              : std::min_element(inner.values.begin(), inner.values.end());
+            d = inner.gradients[static_cast<std::size_t>(chosen - inner.values.begin())];
+        } else if (name == "mean") {
+            for (const auto& gradient : inner.gradients) for (std::size_t k = 0; k < count; ++k) d[k] += gradient[k];
+            for (auto& entry : d) entry /= static_cast<double>(inner.values.size());
+        } else {
+            for (std::size_t index = 1; index < inner.values.size() && index < data.times.size(); ++index) {
+                const double width = data.times[index] - data.times[index - 1];
+                for (std::size_t k = 0; k < count; ++k) d[k] += 0.5 * (inner.gradients[index][k] + inner.gradients[index - 1][k]) * width;
+            }
+        }
+        return result;
+    }
+    }
+    return {{std::numeric_limits<double>::quiet_NaN()}, {zero}};
+}
+
+}
+
+double FittingObjective::evaluateWithGradient(const ObjectiveData& data, const ObjectiveSensitivities& sensitivities, std::vector<double>& gradient) const {
+    const auto result = evaluateDual(*root_, data, variables_, sensitivities);
+    gradient = result.gradients.front();
+    return result.values.front();
+}
+
 }

@@ -71,6 +71,25 @@ private:
         bool episodeAlreadyFlagged = false;
     };
 
+    // Verlet nodes coupled both ways (docs/proposals/extrapolatedCoupling.md, Verlet nodes), under Euler, node by node: each set the
+    // analysis at the run's first step says grows (assessVerletCoupling) is watched, its states' swing (largest less smallest) taken
+    // over windows of about two swings. Once the swing has grown so that the energy has at least doubled since the first window (the
+    // geometric mean over the states, so energy passed from one node to another does not count), the analysis is made again at the
+    // states then, and if it still says the coupling grows the finding is raised, once.
+    struct VerletCouplingWatch {
+        std::vector<std::size_t> component;
+        EntityId verletNodeId = 0;
+        std::vector<std::size_t> stateIndexes;
+        std::size_t windowSteps = 8;
+        std::size_t stepsInWindow = 0;
+        std::vector<double> lowest;
+        std::vector<double> highest;
+        std::vector<double> firstSwing;
+        bool reported = false;
+    };
+    void startVerletCouplingWatches(const StateValues& synchronizedStates, double globalTime);
+    void observeVerletCoupling(const StateValues& synchronizedStates, double globalTime, std::vector<DuringRunStabilityFinding>& findings);
+
     const ExecutionPlan& plan_;
     std::unordered_set<EntityId> monitoredNodeIds_;
     double globalTimeStep_;
@@ -79,6 +98,8 @@ private:
     // Keyed by (nodeId, local state index within that node).
     std::unordered_map<EntityId, std::unordered_map<std::size_t, StateTrend>> trendsByNode_;
     std::vector<EntityId> pendingTier2Queue_;
+    bool verletWatchesStarted_ = false;
+    std::vector<VerletCouplingWatch> verletWatches_;
 };
 
 }

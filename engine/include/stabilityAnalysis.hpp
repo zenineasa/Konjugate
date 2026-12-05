@@ -180,4 +180,36 @@ std::optional<NodeStabilityAssessment> assessNodeStability(
     double globalTimeStep,
     const std::vector<std::size_t>& relationshipSet = {});
 
+// Verlet nodes coupled both ways (docs/proposals/extrapolatedCoupling.md, Verlet nodes): Verlet keeps the energy of a node on its own,
+// but node by node each node reads the others as they were at the start of the global step, and across nodes coupled both ways that
+// one-step-late read adds energy at every step, whatever the substeps (graphSplit without its dampers: x4.6 in 100 s and x8.7e8 in
+// 1,000 s at H = 2^-5). Semi-implicit Euler nodes grow it faster; Runge–Kutta 4 on the whole model keeps it.
+//
+// verletCoupledComponents: the sets of nodes (indexes into plan.nodes) that read each other's Rate states in a ring (a strongly
+// connected set of two or more nodes), at least one of them Verlet, every one equations only and with no Updates of its own or read
+// from another (what this analysis models is the nodes' own stepping, not the update phase). A node read by others but reading none of
+// them back (an input, a driver) is never in one: a one-way coupling cannot feed energy back.
+std::vector<std::vector<std::size_t>> verletCoupledComponents(const ExecutionPlan& plan);
+
+struct VerletCouplingAssessment {
+    // The component's nodes, and the Verlet ones among them, in plan order.
+    std::vector<EntityId> nodeIds;
+    std::vector<EntityId> verletNodeIds;
+    // The spectral radius of the map one global step of node by node applies to the component's Rate states, linearised at the states
+    // given (worked out by central differences through integrateNode itself, so it is the engine's stepping exactly).
+    double spectralRadius = 0;
+    // The period of the mode that grows, and how many times its energy grows over 100 of its swings (amplitude squared).
+    double swingSeconds = 0;
+    double energyGrowthPer100Swings = 1;
+    // The energy at least doubles over 100 swings: worth a warning. Below that the coupling is weak enough to leave.
+    bool grows = false;
+};
+
+// Returns std::nullopt when there is nothing to say: more than `denseLimit` Rate states; a node of the component unstable on its own
+// at this step (assessNodeStability says so); the model itself growing (its Jacobian has a mode that grows, which no method holds);
+// or no oscillation to swing.
+std::optional<VerletCouplingAssessment> assessVerletCoupling(
+    const ExecutionPlan& plan, const std::vector<std::size_t>& component, const StateValues& states, double globalTimeStep,
+    double simulationTime = 0, std::size_t denseLimit = 400);
+
 }

@@ -8,6 +8,7 @@
 #include <cctype>
 #include <cmath>
 #include <functional>
+#include <iomanip>
 #include <regex>
 #include <cstdlib>
 #include <optional>
@@ -53,6 +54,18 @@ void listArguments(MessageArguments& arguments, const std::string& name, const s
     const std::size_t shown = std::min<std::size_t>(parts.size(), 3);
     for (std::size_t index = 0; index < shown; ++index) arguments.entity(name, parts[index].kind, parts[index].id, parts[index].label);
     arguments.number(name + "Count", static_cast<double>(parts.size()));
+}
+
+// A number to two significant digits, as the app writes it for these messages (engineMessages.mjs): 180, 4.6, 0.25.
+std::string twoSignificantDigits(double number) {
+    std::ostringstream text;
+    if (std::abs(number) >= 10) {
+        const auto scale = std::pow(10.0, std::floor(std::log10(std::abs(number))) - 1);
+        text << std::fixed << std::setprecision(0) << std::round(number / scale) * scale;
+    } else {
+        text << std::setprecision(2) << number;
+    }
+    return text.str();
 }
 
 // A part named once in a list.
@@ -1666,6 +1679,31 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                             << "step than the slower dynamics alone would need.";
                     add(result, "numericsStiffModel", "warning", message.str(), "node", nodeId, "numerics").arguments.variant("node").number("ratio", *assessment->stiffnessRatio);
                 }
+            }
+            // Verlet nodes coupled both ways (docs/proposals/extrapolatedCoupling.md, Verlet nodes): each node on its own keeps its
+            // energy, but read one step late across nodes the energy grows at every step. Said once per set of such nodes, on its first
+            // Verlet node; the fix is the whole run's method (Runge–Kutta 4), since semi-implicit nodes grow it faster.
+            if (activeIntegration.method == IntegrationMethod::nodeByNode) for (const auto& component : verletCoupledComponents(plan)) {
+                const auto coupling = assessVerletCoupling(plan, component, plan.initialStates, *activeGlobalTimeStep);
+                if (!coupling || !coupling->grows) continue;
+                const auto nodeName = [&](EntityId id) {
+                    const auto found = nodesById.find(std::to_string(id));
+                    const auto name = found == nodesById.end() ? std::string{} : value(*found->second, "name");
+                    return NamedPart{"node", std::to_string(id), name.empty() ? std::string("Untitled") : name};
+                };
+                const auto verletId = coupling->verletNodeIds.front();
+                std::vector<NamedPart> others;
+                for (const auto id : coupling->nodeIds) if (id != verletId) others.push_back(nodeName(id));
+                const bool huge = coupling->energyGrowthPer100Swings >= 1e6;
+                std::ostringstream message;
+                message << "This node is coupled both ways to " << listText(others) << ". Verlet keeps the energy of a node on its own, but "
+                        << "each node reads the others as they were at the start of the step, and across the nodes that adds energy at every "
+                        << "step, whatever the substeps: " << (huge ? "more than a million times" : "about " + twoSignificantDigits(coupling->energyGrowthPer100Swings) + " times")
+                        << " over 100 swings (" << twoSignificantDigits(100 * coupling->swingSeconds) << " s). Runge–Kutta 4 takes the nodes "
+                        << "together and keeps the energy: use Runge–Kutta 4 for the run. Semi-implicit Euler grows it faster.";
+                auto& issue = add(result, "numericsVerletCoupling", "warning", message.str(), "node", std::to_string(verletId), "numerics");
+                listArguments(issue.arguments, "nodes", others);
+                issue.arguments.flag("huge", huge).number("growth", coupling->energyGrowthPer100Swings).number("seconds", 100 * coupling->swingSeconds);
             }
         } catch (const std::exception&) {
             // Some other, already-reported structural problem (or a genuinely uncompilable

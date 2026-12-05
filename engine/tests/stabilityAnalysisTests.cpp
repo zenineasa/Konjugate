@@ -17,6 +17,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -998,6 +999,96 @@ void assessNodeStabilityJudgesASemiImplicitNodeByItsOwnAmplification() {
     }
 }
 
+
+// Oscillators of 1 kg on ground springs of 4 N/m, one a node, each listing its speed v before its position x (velocity Verlet): node i
+// is `integrations[i]` ("verlet" or "semiImplicit") with a damper to the ground of `dampings[i]` N s/m (0: none). Each coupling
+// {from, to, k} is a relationship adding k (x_from - x_to) to v_to, read from `from` through the snapshot.
+struct Coupling { int from; int to; double stiffness; };
+boost::property_tree::ptree oscillatorsProject(const std::vector<std::string>& integrations, const std::vector<double>& dampings,
+                                               const std::vector<Coupling>& couplings, std::size_t substeps = 1) {
+    std::ostringstream json;
+    json << R"json({"format": "konjugate", "version": 1, "nodes": [)json";
+    for (std::size_t index = 0; index < integrations.size(); ++index) {
+        const auto id = 100 * (index + 1);
+        const auto damping = dampings.at(index);
+        json << (index ? "," : "") << R"json({"id": )json" << id << R"json(, "name": "Oscillator )json" << index + 1 << R"json(",
+            "states": [{"id": )json" << id + 1 << R"json(, "name": "V", "symbol": "v", "initialValue": 0},
+                       {"id": )json" << id + 2 << R"json(, "name": "X", "symbol": "x", "initialValue": )json" << (index ? 0.2 : 1.0) << R"json(}],
+            "sourceTerms": [
+                {"id": )json" << id + 3 << R"json(, "state": "x", "expression": "v", "expressionModel": {"latex": "v", "output": {"stateId": )json" << id + 2
+             << R"json(}, "bindings": [{"kind": "state", "stateId": )json" << id + 1 << R"json(, "symbol": "v"}], "mathJson": "v"}},
+                {"id": )json" << id + 4 << R"json(, "state": "v", "expression": "-4x", "expressionModel": {"latex": "-4x", "output": {"stateId": )json" << id + 1
+             << R"json(}, "bindings": [{"kind": "state", "stateId": )json" << id + 2 << R"json(, "symbol": "x"})json";
+        // A speed's rate reads the speed only with a damper: Verlet refuses one that reads it at all.
+        if (damping) {
+            json << R"json(, {"kind": "state", "stateId": )json" << id + 1 << R"json(, "symbol": "v"}], "mathJson": ["Add", ["Multiply", -4, "x"], ["Multiply", )json"
+                 << -damping << R"json(, "v"]]}}],)json";
+        } else {
+            json << R"json(], "mathJson": ["Multiply", -4, "x"]}}],)json";
+        }
+        json << R"json(
+            "numerics": {"substepsPerGlobalStep": )json" << substeps << R"json(, "integration": ")json" << integrations[index] << R"json("}})json";
+    }
+    json << R"json(], "edges": [)json";
+    for (std::size_t index = 0; index < couplings.size(); ++index) {
+        const auto& coupling = couplings[index];
+        const auto from = 100 * (coupling.from + 1);
+        const auto to = 100 * (coupling.to + 1);
+        json << (index ? "," : "") << R"json({"id": )json" << 1000 + index << R"json(, "name": "Spring", "source": {"nodeId": )json" << from
+             << R"json(, "stateId": )json" << from + 2 << R"json(}, "target": {"nodeId": )json" << to << R"json(, "stateId": )json" << to + 1
+             << R"json(}, "directionality": "directed", "parameters": [], "equationModel": {"latex": "k(o - s)", "output": {"role": "target", "stateId": )json" << to + 1
+             << R"json(}, "bindings": [{"kind": "state", "nodeId": )json" << from << R"json(, "stateId": )json" << from + 2 << R"json(, "symbol": "o"},
+                 {"kind": "state", "nodeId": )json" << to << R"json(, "stateId": )json" << to + 2 << R"json(, "symbol": "s"}],
+             "mathJson": ["Multiply", )json" << coupling.stiffness << R"json(, ["Add", "o", ["Negate", "s"]]]}})json";
+    }
+    json << "]}";
+    return parseProject(json.str());
+}
+
+// Verlet nodes coupled both ways (docs/proposals/extrapolatedCoupling.md, Verlet nodes): only a ring of nodes reading each other's Rate
+// states, with a Verlet node in it, is a component; a one-way coupling, a node on its own, or a ring with no Verlet node is not.
+void verletCoupledComponentsAreTheRingsWithAVerletNode() {
+    using Components = std::vector<std::vector<std::size_t>>;
+    const auto components = [](const boost::property_tree::ptree& project) { return konjugate::verletCoupledComponents(konjugate::compileExecutionPlan(project)); };
+    require(components(oscillatorsProject({"verlet", "verlet"}, {0, 0}, {{0, 1, 2}, {1, 0, 2}})) == Components{{0, 1}}, "Two Verlet nodes coupled both ways are one component.");
+    require(components(oscillatorsProject({"verlet", "verlet"}, {0, 0}, {{0, 1, 2}})).empty(), "A one-way coupling feeds nothing back.");
+    require(components(oscillatorsProject({"verlet"}, {0}, {})).empty(), "A Verlet node on its own is not coupled.");
+    require(components(oscillatorsProject({"verlet", "semiImplicit"}, {0, 1}, {{0, 1, 2}, {1, 0, 2}})) == Components{{0, 1}}, "A Verlet node and a semi-implicit one coupled both ways are one.");
+    require(components(oscillatorsProject({"semiImplicit", "semiImplicit"}, {0, 0}, {{0, 1, 2}, {1, 0, 2}})).empty(), "A ring with no Verlet node is not this check's.");
+    require(components(oscillatorsProject({"verlet", "verlet", "verlet"}, {0, 0, 0}, {{0, 1, 2}, {1, 0, 2}, {1, 2, 2}})).empty() == false,
+        "A third node driven one way is left out of the ring, which stays.");
+    require(components(oscillatorsProject({"verlet", "verlet", "verlet"}, {0, 0, 0}, {{0, 1, 2}, {1, 0, 2}, {1, 2, 2}})) == Components{{0, 1}},
+        "Only the two nodes reading each other are the component.");
+}
+
+// The map one global step applies: two Verlet nodes coupled both ways grow, at any substeps, by its spectral radius (the energy over 100
+// swings is that radius to the power of twice their steps); a damped partner or a weak spring keeps it under the warning's line.
+void assessVerletCouplingMeasuresTheStepsGrowth() {
+    const double step = 1.0 / 32;
+    const auto assess = [&](const boost::property_tree::ptree& project) {
+        const auto plan = konjugate::compileExecutionPlan(project);
+        const auto components = konjugate::verletCoupledComponents(plan);
+        require(components.size() == 1, "One component expected.");
+        return konjugate::assessVerletCoupling(plan, components.front(), plan.initialStates, step);
+    };
+    const auto strong = assess(oscillatorsProject({"verlet", "verlet"}, {0, 0}, {{0, 1, 2}, {1, 0, 2}}));
+    require(strong && strong->grows && strong->spectralRadius > 1 + 1e-6, "Two Verlet nodes coupled both ways must grow.");
+    require(strong->nodeIds == std::vector<konjugate::EntityId>{100, 200} && strong->verletNodeIds == strong->nodeIds, "Both nodes, both Verlet.");
+    const auto swings = 100 * strong->swingSeconds / step;
+    require(std::abs(std::log(strong->energyGrowthPer100Swings) - 2 * swings * std::log(strong->spectralRadius)) < 1e-9 * swings,
+        "The energy over 100 swings is the radius to twice their steps.");
+    // The faster of the pair's two modes, sqrt(4 + 2 * 2) = 2.83 rad/s, swings in 2.2 s.
+    require(std::abs(strong->swingSeconds - 2 * std::numbers::pi / std::sqrt(8.0)) < 0.05, "The swing is the growing mode's period.");
+    const auto substepped = assess(oscillatorsProject({"verlet", "verlet"}, {0, 0}, {{0, 1, 2}, {1, 0, 2}}, 16));
+    require(substepped && substepped->grows, "Substeps do not stop the growth.");
+    const auto damped = assess(oscillatorsProject({"verlet", "semiImplicit"}, {0, 2}, {{0, 1, 2}, {1, 0, 2}}));
+    require(damped && !damped->grows && damped->spectralRadius < 1, "A damped partner takes out more than the coupling adds.");
+    const auto weak = assess(oscillatorsProject({"verlet", "verlet"}, {0, 0}, {{0, 1, 0.1}, {1, 0, 0.1}}));
+    require(weak && !weak->grows && weak->spectralRadius > 1 && weak->energyGrowthPer100Swings < 2, "A weak spring grows too slowly to warn.");
+    const auto mixed = assess(oscillatorsProject({"verlet", "semiImplicit"}, {0, 0}, {{0, 1, 2}, {1, 0, 2}}));
+    require(mixed && mixed->grows && mixed->verletNodeIds == std::vector<konjugate::EntityId>{100}, "An undamped semi-implicit partner grows it too.");
+}
+
 int main() {
     try {
         assessNodeStabilityJudgesASemiImplicitNodeByItsOwnAmplification();
@@ -1031,6 +1122,8 @@ int main() {
         rodas5pFollowsAStiffModelWithinItsTolerance();
         bdfKeepsItsFactorisationAndItsTable();
         bdfLandsWithoutSlivers();
+        verletCoupledComponentsAreTheRingsWithAVerletNode();
+        assessVerletCouplingMeasuresTheStepsGrowth();
     } catch (const std::exception& error) {
         std::fprintf(stderr, "stabilityAnalysisTests failed: %s\n", error.what());
         return 1;

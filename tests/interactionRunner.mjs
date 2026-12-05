@@ -15736,6 +15736,66 @@ class Heater(Node):
         await waitFor(window, `!window.__debugTour.active()`, 'Finishing did not end the tutorial.');
     });
 
+    // Verlet nodes coupled both ways (docs/proposals/extrapolatedCoupling.md, Verlet nodes): the Spring–Mass–Damper example with its support
+    // made a second mass and the damper taken out, both masses Verlet and a spring each way. Node by node each reads the other a step late
+    // and their energy grows: the check before the run warns, the run finds it, and both offer Runge–Kutta 4 alone (semi-implicit Euler
+    // grows it faster), which one click sets for the run.
+    await run('Verlet nodes coupled both ways: the check and the run each offer Runge–Kutta 4 alone, and one click sets it', async () => {
+        await putAwayLeftovers();
+        const example = JSON.parse(await decodeProjectFile(await readFile(join(process.cwd(), 'examples', 'springMassDamper.kjt'))));
+        const coupled = structuredClone(example);
+        const [left, right] = coupled.nodes;
+        Object.assign(left, { name: 'Left mass', numerics: { substepsPerGlobalStep: 1, integration: 'verlet' } });
+        Object.assign(right, { name: 'Right mass', type: 'Spring-mass', numerics: { substepsPerGlobalStep: 1, integration: 'verlet' } });
+        right.states[0].initialValue = -0.1;
+        right.sourceTerms = [{ ...structuredClone(left.sourceTerms[0]), id: 20, expressionModel: { ...structuredClone(left.sourceTerms[0].expressionModel), bindings: [{ kind: 'state', nodeId: 5, stateId: 7, symbol: 'velocity' }], output: { stateId: 6 } } }];
+        const spring = coupled.edges.find((edge) => edge.id === 8);
+        spring.equationModel.bindings = spring.equationModel.bindings.filter((binding) => !binding.symbol.endsWith('Velocity'));
+        const back = { ...structuredClone(spring), id: 21, name: 'Spring force back', source: { nodeId: 1, stateId: 2 }, target: { nodeId: 5, stateId: 7 } };
+        back.equationModel.output = { role: 'target', stateId: 7 };
+        back.equationModel.bindings = [
+            { kind: 'state', role: 'source', nodeId: 1, stateId: 2, symbol: 'sourceDisplacement' },
+            { kind: 'state', role: 'target', nodeId: 5, stateId: 6, symbol: 'targetDisplacement' },
+            { kind: 'parameter', parameterId: 22, symbol: 'stiffness' }, { kind: 'parameter', parameterId: 23, symbol: 'mass' }
+        ];
+        back.parameters = back.parameters.map((parameter) => ({ ...parameter, id: parameter.symbol === 'stiffness' ? 22 : 23 }));
+        coupled.edges = [spring, back];
+        coupled.runConfigurations = [{ id: 30, name: 'Default', globalTimeStep: 0.03125, outputInterval: 0.03125 }];
+        coupled.activeRunConfigurationId = 30;
+        await evaluate(window, `window.__debugProject.load(${JSON.stringify(coupled)}, 'coupledVerlet.kjt')`);
+        await waitFor(window, `document.querySelectorAll('.node-label-container').length === 2 && document.querySelector('.documentTitle')?.textContent === 'coupledVerlet'`, 'The two masses did not load.');
+
+        // Before the run: one warning, on the left mass, naming the right one, with Runge–Kutta 4 beside it and nothing else.
+        await settle(window, 'validation');
+        const warning = `document.querySelector('#validationIssues .validationIssue[data-code="numericsVerletCoupling"]')`;
+        await waitFor(window, `Boolean(${warning})`, 'The check did not warn about the coupled Verlet nodes.', 15000);
+        assert.match(await evaluate(window, `${warning}.textContent`), /Right mass/, 'The warning names the node it is coupled to.');
+        assert.deepEqual(await evaluate(window, `[...${warning}.closest('.issueWithAction').querySelectorAll(':scope > .issueAction')].map((button) => button.dataset.action)`), ['useRungeKutta4'],
+            'Runge–Kutta 4 alone is offered: semi-implicit Euler grows it faster.');
+
+        // The run finds the energy growing, and offers the same, in the Stability card.
+        await openRunDialog(window);
+        assert.equal(await evaluate(window, `document.querySelector('#runMethod').value`), 'nodeByNode');
+        await evaluate(window, `(() => { const input = document.querySelector('#runTargetTime'); input.value = '30'; input.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#startRun').click(); })()`);
+        await waitFor(window, `window.__debugSteering.result()?.lifecycle === 'completed'`, 'The run did not finish.', 60000);
+        assert.ok((await evaluate(window, `window.__debugResults.summary()`)).findings.includes('duringRunVerletCouplingGrowth'), 'The run found the energy growing.');
+        await waitFor(window, `!document.querySelector('#stabilitySummaryButton').hidden`, 'The run\'s findings were not shown.');
+        await evaluate(window, `document.querySelector('#stabilitySummaryButton').click()`);
+        await waitFor(window, `!document.querySelector('#stabilityFindingsCard').classList.contains('hidden')`, 'The Stability card did not open.');
+        const row = `[...document.querySelectorAll('#stabilityFindingsList .issueWithAction')].find((candidate) => candidate.querySelector('[data-action="useRungeKutta4"]'))`;
+        assert.ok(await evaluate(window, `Boolean(${row})`), 'The finding offers Runge–Kutta 4.');
+        assert.equal(await evaluate(window, `${row}.querySelectorAll(':scope > .issueAction').length`), 1, 'And nothing else.');
+        assert.match(await evaluate(window, `${row}.querySelector('.stabilityFinding').textContent`), /Left mass/, 'On the left mass, which the warning is on.');
+
+        // One click: the result is put away, the run takes Runge–Kutta 4, and the warning goes.
+        await evaluate(window, `${row}.querySelector('[data-action="useRungeKutta4"]').click()`);
+        await waitFor(window, `(() => { const document_ = window.__debugProject.serialize(); return document_.runConfigurations.find((entry) => entry.id === document_.activeRunConfigurationId)?.method === 'rungeKutta4'; })()`,
+            'The run did not take Runge–Kutta 4.', 15000);
+        assert.equal(await evaluate(window, `document.querySelector('#statusText').textContent`), tr('run.useRungeKutta4.done'));
+        await settle(window, 'validation');
+        await waitFor(window, `!${warning}`, 'The warning stayed under Runge–Kutta 4.', 15000);
+    });
+
     await run('the components tutorial builds a motor and its load from library parts and relationships, and runs it', async () => {
         const { press, waitForStep, clickLabel, clean, readAndGoOn } = tutorialHelpers();
         await clean();

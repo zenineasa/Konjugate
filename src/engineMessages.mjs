@@ -37,7 +37,10 @@ const special = {
     'engine.issue.valueIntoRateState': { shapes: { setters: partShapes } },
     'engine.issue.rateIntoUpdateState': { shapes: { setters: partShapes, adders: partShapes } },
     'engine.finding.ringDidNotSettle': { shapes: { states: stateSymbolShapes, changedState: stateSymbolShapes }, lists: { states: 'more' } },
-    'engine.failure.programFailed': { defaults: { inputs: '', inputsCount: '0' } }
+    'engine.failure.programFailed': { defaults: { inputs: '', inputsCount: '0' } },
+    // How much the energy of Verlet nodes coupled both ways grows, and over how long, to two significant digits as the engine writes them.
+    'engine.issue.numericsVerletCoupling': { digits: 2 },
+    'engine.finding.duringRunVerletCouplingGrowth': { digits: 2 }
 };
 // For every run failure: a program's owner taken apart, its inputs listed as they are, numbers to ten significant digits, as the
 // engine writes a run's.

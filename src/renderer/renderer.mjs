@@ -7416,6 +7416,7 @@ function renderValidationStatus() {
         button.innerHTML = `<i></i><span><strong>${escapeHtml(issueMessage(item))}</strong><small>${escapeHtml(item.location.kind)}${item.location.field ? ` · ${escapeHtml(item.location.field)}` : ''}</small></span>`;
         button.addEventListener('click', () => navigateToValidationIssue(item));
         container.appendChild(item.code === 'updatesRing' ? withRingCutAction(button, item)
+            : item.code === 'numericsVerletCoupling' ? withRungeKutta4Action(button)
             : withSemiImplicitAction(button, item.code === 'numericsUndampedOscillation' ? Number(item.location.entityId) : null));
         if (item.code === 'numericsStiffModel' && dialogMethodOf(methodOf(activeRunConfiguration())) !== stiffIntegrationMethod) container.appendChild(useStiffButton());
     });
@@ -7458,6 +7459,11 @@ function withSemiImplicitAction(item, nodeId) {
     action.dataset.action = 'useSemiImplicit';
     labelSemiImplicitAction(action);
     action.addEventListener('click', () => useSemiImplicit(nodeId));
+    row.append(item, action, useRungeKutta4Button());
+    return row;
+}
+
+function useRungeKutta4Button() {
     const rungeKutta = document.createElement('button');
     rungeKutta.type = 'button';
     rungeKutta.className = 'issueAction';
@@ -7465,7 +7471,15 @@ function withSemiImplicitAction(item, nodeId) {
     rungeKutta.textContent = t('run.useRungeKutta4.button');
     rungeKutta.title = t('run.methods.rungeKutta4.description');
     rungeKutta.addEventListener('click', () => useRungeKutta4Method());
-    row.append(item, action, rungeKutta);
+    return rungeKutta;
+}
+
+// Verlet nodes coupled both ways gain energy node by node (docs/proposals/extrapolatedCoupling.md, Verlet nodes): the warning, and the
+// finding a run raises for it, offer Runge–Kutta 4 for the run alone, since semi-implicit nodes gain it faster still.
+function withRungeKutta4Action(item) {
+    const row = document.createElement('div');
+    row.className = 'issueWithAction';
+    row.append(item, useRungeKutta4Button());
     return row;
 }
 
@@ -8233,7 +8247,8 @@ function renderStabilityFindings() {
         button.dataset.nodeId = String(finding.nodeId);
         button.innerHTML = `<i></i><span><strong>${escapeHtml(subject)}</strong><small>${escapeHtml(findingMessage(finding))} · ${escapeHtml(when)}</small></span>`;
         button.addEventListener('click', () => navigateToStabilityFinding(finding));
-        list.appendChild(withSemiImplicitAction(button, finding.code === 'duringRunUndampedOscillation' ? finding.nodeId : null));
+        list.appendChild(finding.code === 'duringRunVerletCouplingGrowth' ? withRungeKutta4Action(button)
+            : withSemiImplicitAction(button, finding.code === 'duringRunUndampedOscillation' ? finding.nodeId : null));
         if (finding.code === 'ringDidNotSettle') list.appendChild(showRingButton((document_) => updateRings(document_).find((ring) => ring.states.includes(Number(finding.stateId))) ?? null));
         if (finding.code === 'adaptiveStepsLimitedByStiffness') list.appendChild(useStiffButton());
     });

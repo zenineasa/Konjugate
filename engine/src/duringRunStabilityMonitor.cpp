@@ -4,6 +4,8 @@
 #include "stabilityAnalysis.hpp"
 #include <algorithm>
 #include <cmath>
+#include <iomanip>
+#include <limits>
 #include <sstream>
 
 namespace konjugate {
@@ -75,6 +77,8 @@ std::vector<DuringRunStabilityFinding> DuringRunStabilityMonitor::observeGlobalS
         }
     }
 
+    observeVerletCoupling(synchronizedStates, globalTime, findings);
+
     // Tier 2: spend at most tier2PerStepBudget_ re-checks this call, FIFO, leaving the rest queued
     // for a later observeGlobalStep() call -- see this class's own header comment on cost bounding.
     std::size_t spent = 0;
@@ -103,6 +107,77 @@ std::vector<DuringRunStabilityFinding> DuringRunStabilityMonitor::observeGlobalS
     }
 
     return findings;
+}
+
+
+void DuringRunStabilityMonitor::startVerletCouplingWatches(const StateValues& synchronizedStates, double globalTime) {
+    verletWatchesStarted_ = true;
+    // Only under Euler, node by node: a whole-model method steps these nodes together (rechecked_ is set only under one).
+    if (rechecked_) return;
+    for (const auto& component : verletCoupledComponents(plan_)) {
+        const auto assessment = assessVerletCoupling(plan_, component, synchronizedStates, globalTimeStep_, globalTime);
+        if (!assessment || !assessment->grows) continue;
+        const auto verletId = assessment->verletNodeIds.front();
+        if (!monitoredNodeIds_.contains(verletId)) continue;
+        VerletCouplingWatch watch;
+        watch.component = component;
+        watch.verletNodeId = verletId;
+        for (const auto node : component) for (const auto index : plan_.nodes[node].stateIndexes) watch.stateIndexes.push_back(index);
+        const auto swingSteps = assessment->swingSeconds / globalTimeStep_;
+        watch.windowSteps = static_cast<std::size_t>(std::clamp(std::ceil(2 * swingSteps), 8.0, 1e6));
+        verletWatches_.push_back(std::move(watch));
+    }
+}
+
+void DuringRunStabilityMonitor::observeVerletCoupling(
+    const StateValues& synchronizedStates, double globalTime, std::vector<DuringRunStabilityFinding>& findings) {
+    if (!verletWatchesStarted_) startVerletCouplingWatches(synchronizedStates, globalTime);
+    for (auto& watch : verletWatches_) {
+        if (watch.reported) continue;
+        const auto count = watch.stateIndexes.size();
+        if (!watch.stepsInWindow) {
+            watch.lowest.assign(count, std::numeric_limits<double>::infinity());
+            watch.highest.assign(count, -std::numeric_limits<double>::infinity());
+        }
+        for (std::size_t state = 0; state < count; ++state) {
+            const auto value = synchronizedStates.at(watch.stateIndexes[state]);
+            watch.lowest[state] = std::min(watch.lowest[state], value);
+            watch.highest[state] = std::max(watch.highest[state], value);
+        }
+        if (++watch.stepsInWindow < watch.windowSteps) continue;
+        watch.stepsInWindow = 0;
+        std::vector<double> swing(count);
+        for (std::size_t state = 0; state < count; ++state) swing[state] = watch.highest[state] - watch.lowest[state];
+        if (watch.firstSwing.empty()) { watch.firstSwing = swing; continue; }
+        const auto largestFirst = *std::max_element(watch.firstSwing.begin(), watch.firstSwing.end());
+        double logSum = 0;
+        std::size_t compared = 0;
+        for (std::size_t state = 0; state < count; ++state) {
+            // A state that hardly swung at first (a constant, or one at rest) says nothing about growth.
+            if (!(watch.firstSwing[state] > 1e-9 * largestFirst) || !std::isfinite(swing[state])) continue;
+            logSum += std::log(std::max(swing[state], 1e-300) / watch.firstSwing[state]);
+            ++compared;
+        }
+        if (!compared) continue;
+        const auto energyGrowth = std::exp(2 * logSum / static_cast<double>(compared));
+        if (energyGrowth < 2) continue;
+        const auto recheck = assessVerletCoupling(plan_, watch.component, synchronizedStates, globalTimeStep_, globalTime);
+        if (!recheck || !recheck->grows) continue;
+        watch.reported = true;
+        std::ostringstream message;
+        std::ostringstream growth;
+        if (energyGrowth >= 10) {
+            const auto scale = std::pow(10.0, std::floor(std::log10(energyGrowth)) - 1);
+            growth << std::fixed << std::setprecision(0) << std::round(energyGrowth / scale) * scale;
+        } else {
+            growth << std::setprecision(2) << energyGrowth;
+        }
+        message << "Verlet keeps the energy of a node on its own, but this node and the nodes it is coupled to read each other one step "
+                << "late, and their energy has grown about " << growth.str() << " times since the run began. "
+                << "Runge–Kutta 4 takes the nodes together and keeps the energy: use Runge–Kutta 4 for the run.";
+        findings.push_back({watch.verletNodeId, 0, "duringRunVerletCouplingGrowth", message.str(), globalTime, {}});
+        findings.back().arguments.number("growth", energyGrowth);
+    }
 }
 
 }

@@ -1736,6 +1736,74 @@
    "code": "relativeToleranceTooTight",
    "message": "The relative tolerance is tighter than 1e-14, which asks for more digits than 64-bit numbers hold: the run takes more steps for no better answer, or may stop because its step becomes too small. Use 1e-14 or looser.",
    "arguments": []
+  },
+  {
+   "code": "numericsVerletCoupling",
+   "message": "This node is coupled both ways to Mass 2 and Mass 3. Verlet keeps the energy of a node on its own, but each node reads the others as they were at the start of the step, and across the nodes that adds energy at every step, whatever the substeps: about 180 times over 100 swings (240 s). Runge–Kutta 4 takes the nodes together and keeps the energy: use Runge–Kutta 4 for the run. Semi-implicit Euler grows it faster.",
+   "arguments": [
+    {
+     "name": "nodes",
+     "text": "Mass 2",
+     "entityKind": "node",
+     "entityId": "8"
+    },
+    {
+     "name": "nodes",
+     "text": "Mass 3",
+     "entityKind": "node",
+     "entityId": "15"
+    },
+    {
+     "name": "nodesCount",
+     "number": 2
+    },
+    {
+     "name": "huge",
+     "text": "false"
+    },
+    {
+     "name": "growth",
+     "number": 177.57421621506467
+    },
+    {
+     "name": "seconds",
+     "number": 241.6159867676186
+    }
+   ]
+  },
+  {
+   "code": "numericsVerletCoupling",
+   "message": "This node is coupled both ways to Mass 2 and Mass 3. Verlet keeps the energy of a node on its own, but each node reads the others as they were at the start of the step, and across the nodes that adds energy at every step, whatever the substeps: more than a million times over 100 swings (240 s). Runge–Kutta 4 takes the nodes together and keeps the energy: use Runge–Kutta 4 for the run. Semi-implicit Euler grows it faster.",
+   "arguments": [
+    {
+     "name": "nodes",
+     "text": "Mass 2",
+     "entityKind": "node",
+     "entityId": "8"
+    },
+    {
+     "name": "nodes",
+     "text": "Mass 3",
+     "entityKind": "node",
+     "entityId": "15"
+    },
+    {
+     "name": "nodesCount",
+     "number": 2
+    },
+    {
+     "name": "huge",
+     "text": "true"
+    },
+    {
+     "name": "growth",
+     "number": 706689162.685384
+    },
+    {
+     "name": "seconds",
+     "number": 241.41088854587485
+    }
+   ]
   }
  ],
  "findings": [
@@ -1861,6 +1929,16 @@
     {
      "name": "time",
      "number": 0.5
+    }
+   ]
+  },
+  {
+   "code": "duringRunVerletCouplingGrowth",
+   "message": "Verlet keeps the energy of a node on its own, but this node and the nodes it is coupled to read each other one step late, and their energy has grown about 2 times since the run began. Runge–Kutta 4 takes the nodes together and keeps the energy: use Runge–Kutta 4 for the run.",
+   "arguments": [
+    {
+     "name": "growth",
+     "number": 2.046089749870128
     }
    ]
   }

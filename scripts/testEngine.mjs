@@ -39,6 +39,7 @@ await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'continuousT
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'causalInferenceCommitAndRun.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'postRunStabilityDiagnostics.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'duringRunStabilityMonitoring.mjs'), executable]);
+await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'verletCouplingStability.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'pidTemplates.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'parameterWaveforms.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'thermalLinks.mjs'), executable]);

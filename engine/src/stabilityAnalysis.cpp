@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <functional>
 #include <limits>
 #include <set>
 #include <unordered_map>
@@ -599,6 +600,198 @@ std::optional<WholeModelStabilityAssessment> assessWholeModelStability(
         assessment.largestStableStep = largestStable;
         assessment.requiredStepsPerGlobalStep = static_cast<std::size_t>(std::ceil(globalTimeStep / largestStable));
     }
+    return assessment;
+}
+
+
+namespace {
+
+// A node whose stepping integrateNode alone describes: equations only, no Updates of its own and no version 2 program (advanced after
+// its substeps).
+bool steppedByItself(const NodeExecutionPlan& node) {
+    return isEquationOnly(node) && node.algebraicTasks.empty() && node.valueTerms.empty() && !node.hasVersion2Programs;
+}
+
+// The Rate states of a node: those its contributions add to, as local indexes, in order.
+std::vector<std::size_t> rateLocalIndexes(const NodeExecutionPlan& node) {
+    std::set<std::size_t> written;
+    for (const auto& task : node.contributions) written.insert(task.outputStateIndex);
+    return {written.begin(), written.end()};
+}
+
+double spectralRadiusOf(const Eigen::MatrixXd& matrix) {
+    if (!matrix.size()) return 0;
+    return matrix.eigenvalues().cwiseAbs().maxCoeff();
+}
+
+}
+
+std::vector<std::vector<std::size_t>> verletCoupledComponents(const ExecutionPlan& plan) {
+    const auto nodeCount = plan.nodes.size();
+    if (std::none_of(plan.nodes.begin(), plan.nodes.end(), [](const auto& node) { return node.verlet; })) return {};
+    // Which node each Rate state belongs to, and the states something other than a node's Rate terms sets.
+    std::unordered_map<std::size_t, std::size_t> rateOwner;
+    for (std::size_t node = 0; node < nodeCount; ++node) {
+        for (const auto local : rateLocalIndexes(plan.nodes[node])) rateOwner.emplace(plan.nodes[node].stateIndexes.at(local), node);
+    }
+    std::set<std::size_t> setByUpdates(plan.algebraicStateIndexes.begin(), plan.algebraicStateIndexes.end());
+    for (const auto& step : plan.updateSteps) setByUpdates.insert(step.writes);
+    std::vector<std::set<std::size_t>> reads(nodeCount);
+    std::vector<bool> eligible(nodeCount);
+    for (std::size_t node = 0; node < nodeCount; ++node) {
+        const auto& compiled = plan.nodes[node];
+        eligible[node] = steppedByItself(compiled);
+        for (const auto& task : compiled.contributions) for (const auto& binding : task.bindings) {
+            if (binding.source != BindingSource::synchronizationSnapshot) continue;
+            if (setByUpdates.contains(binding.valueIndex)) { eligible[node] = false; continue; }
+            const auto owner = rateOwner.find(binding.valueIndex);
+            if (owner != rateOwner.end() && owner->second != node) reads[node].insert(owner->second);
+        }
+    }
+    // Tarjan's strongly connected components over "reads".
+    std::vector<std::vector<std::size_t>> components;
+    std::vector<std::size_t> indexOf(nodeCount, std::numeric_limits<std::size_t>::max());
+    std::vector<std::size_t> lowLink(nodeCount, 0);
+    std::vector<bool> onStack(nodeCount, false);
+    std::vector<std::size_t> stack;
+    std::size_t counter = 0;
+    std::function<void(std::size_t)> visit = [&](std::size_t node) {
+        indexOf[node] = lowLink[node] = counter++;
+        stack.push_back(node);
+        onStack[node] = true;
+        for (const auto next : reads[node]) {
+            if (indexOf[next] == std::numeric_limits<std::size_t>::max()) {
+                visit(next);
+                lowLink[node] = std::min(lowLink[node], lowLink[next]);
+            } else if (onStack[next]) {
+                lowLink[node] = std::min(lowLink[node], indexOf[next]);
+            }
+        }
+        if (lowLink[node] != indexOf[node]) return;
+        std::vector<std::size_t> component;
+        std::size_t member = 0;
+        do {
+            member = stack.back();
+            stack.pop_back();
+            onStack[member] = false;
+            component.push_back(member);
+        } while (member != node);
+        std::sort(component.begin(), component.end());
+        const bool hasVerlet = std::any_of(component.begin(), component.end(), [&](auto index) { return plan.nodes[index].verlet; });
+        const bool allEligible = std::all_of(component.begin(), component.end(), [&](auto index) { return eligible[index]; });
+        if (component.size() >= 2 && hasVerlet && allEligible) components.push_back(std::move(component));
+    };
+    for (std::size_t node = 0; node < nodeCount; ++node) if (indexOf[node] == std::numeric_limits<std::size_t>::max()) visit(node);
+    std::sort(components.begin(), components.end());
+    return components;
+}
+
+std::optional<VerletCouplingAssessment> assessVerletCoupling(
+    const ExecutionPlan& plan, const std::vector<std::size_t>& component, const StateValues& states, double globalTimeStep,
+    double simulationTime, std::size_t denseLimit) {
+    if (component.size() < 2 || !(globalTimeStep > 0)) return std::nullopt;
+    // The component's Rate states (indexes into the whole state vector), node by node, and each one's place among them.
+    std::vector<std::size_t> columns;
+    std::vector<std::pair<std::size_t, std::size_t>> nodeRange;
+    std::unordered_map<std::size_t, Eigen::Index> positionOf;
+    for (const auto node : component) {
+        const auto first = columns.size();
+        for (const auto local : rateLocalIndexes(plan.nodes.at(node))) {
+            positionOf.emplace(plan.nodes[node].stateIndexes.at(local), static_cast<Eigen::Index>(columns.size()));
+            columns.push_back(plan.nodes[node].stateIndexes[local]);
+        }
+        nodeRange.emplace_back(first, columns.size());
+    }
+    if (columns.empty() || columns.size() > denseLimit) return std::nullopt;
+    const auto size = static_cast<Eigen::Index>(columns.size());
+
+    // One global step of node by node, linearised: column j is how every Rate state of the component moves at the step's end when
+    // state j moves at its start, by central differences through integrateNode. Each node reads the others from the snapshot, held.
+    Eigen::MatrixXd step = Eigen::MatrixXd::Zero(size, size);
+    const EntityValues noLiveValues;
+    const auto advance = [&](const StateValues& snapshot, Eigen::VectorXd& into) {
+        for (const auto node : component) {
+            const auto& compiled = plan.nodes[node];
+            const auto result = integrateNode(compiled, snapshot, noLiveValues, simulationTime, globalTimeStep, nullptr, {},
+                std::numeric_limits<double>::quiet_NaN(), false);
+            for (std::size_t local = 0; local < compiled.stateIndexes.size(); ++local) {
+                const auto found = positionOf.find(compiled.stateIndexes[local]);
+                if (found != positionOf.end()) into(found->second) = result.states.at(local);
+            }
+        }
+    };
+    Eigen::VectorXd up(size);
+    Eigen::VectorXd down(size);
+    for (Eigen::Index column = 0; column < size; ++column) {
+        const auto index = columns[static_cast<std::size_t>(column)];
+        const auto epsilon = std::max(1e-6, std::abs(states.at(index)) * 1e-6);
+        auto perturbed = states;
+        perturbed[index] = states[index] + epsilon;
+        advance(perturbed, up);
+        perturbed[index] = states[index] - epsilon;
+        advance(perturbed, down);
+        step.col(column) = (up - down) / (2 * epsilon);
+    }
+    if (!step.allFinite()) return std::nullopt;
+    // A node unstable on its own at this step is said by its own warning (assessNodeStability), not this one.
+    for (const auto& [first, last] : nodeRange) {
+        const auto count = static_cast<Eigen::Index>(last - first);
+        if (count && spectralRadiusOf(step.block(static_cast<Eigen::Index>(first), static_cast<Eigen::Index>(first), count, count)) > 1.0 + 1e-6) {
+            return std::nullopt;
+        }
+    }
+
+    // The model's own modes, from the Jacobian of the component's Rate states (exactly, from the equations' derivatives): a mode that
+    // grows is the model's, not the coupling's; the fastest oscillation stands in for the swing of a growing mode that does not turn.
+    Eigen::MatrixXd jacobian = Eigen::MatrixXd::Zero(size, size);
+    for (const auto node : component) {
+        const auto& compiled = plan.nodes[node];
+        addExactDerivatives(compiled.contributions, resolveParameterValues(compiled.contributions, {}), simulationTime,
+            [&](const CompiledBinding& binding) {
+                return binding.source == BindingSource::localState ? states.at(compiled.stateIndexes.at(binding.valueIndex)) : states.at(binding.valueIndex);
+            },
+            [&](const CompiledBinding& binding) {
+                const auto index = binding.source == BindingSource::localState ? compiled.stateIndexes.at(binding.valueIndex)
+                    : binding.source == BindingSource::synchronizationSnapshot ? binding.valueIndex : std::numeric_limits<std::size_t>::max();
+                const auto found = positionOf.find(index);
+                return found == positionOf.end() ? std::numeric_limits<std::size_t>::max() : static_cast<std::size_t>(found->second);
+            },
+            [&](std::size_t output, std::size_t column, double value) {
+                const auto row = positionOf.find(compiled.stateIndexes.at(output));
+                if (row != positionOf.end()) jacobian(row->second, static_cast<Eigen::Index>(column)) += value;
+            });
+    }
+    const Eigen::VectorXcd modes = jacobian.eigenvalues();
+    double fastestMode = 0;
+    for (Eigen::Index index = 0; index < modes.size(); ++index) fastestMode = std::max(fastestMode, std::abs(modes(index)));
+    const auto neutral = 1e-6 * fastestMode;
+    double fastestOscillation = 0;
+    for (Eigen::Index index = 0; index < modes.size(); ++index) {
+        if (modes(index).real() > neutral) return std::nullopt;
+        fastestOscillation = std::max(fastestOscillation, std::abs(modes(index).imag()));
+    }
+
+    const Eigen::VectorXcd multipliers = step.eigenvalues();
+    Eigen::Index dominant = 0;
+    for (Eigen::Index index = 1; index < multipliers.size(); ++index) if (std::abs(multipliers(index)) > std::abs(multipliers(dominant))) dominant = index;
+    auto turn = std::abs(std::arg(multipliers(dominant)));
+    if (turn < 1e-9) turn = fastestOscillation * globalTimeStep;
+    if (!(turn > 0)) return std::nullopt;
+
+    VerletCouplingAssessment assessment;
+    for (const auto node : component) {
+        assessment.nodeIds.push_back(plan.nodes[node].nodeId);
+        if (plan.nodes[node].verlet) assessment.verletNodeIds.push_back(plan.nodes[node].nodeId);
+    }
+    assessment.spectralRadius = std::abs(multipliers(dominant));
+    const auto swingSteps = 2 * 3.14159265358979323846 / turn;
+    assessment.swingSeconds = swingSteps * globalTimeStep;
+    const auto growthPerStep = std::log(assessment.spectralRadius);
+    // Energy goes as the amplitude squared; capped where a double would overflow.
+    assessment.energyGrowthPer100Swings = std::exp(std::min(700.0, 2 * 100 * swingSteps * growthPerStep));
+    // The differences' round-off moves the multipliers by about 1e-10 a step, far below this. A coupling weak enough that the energy
+    // grows less than twofold over 100 swings is left alone (Verlet nodes coupled weakly are what "Which method?" calls fine).
+    assessment.grows = growthPerStep > 1e-9 && assessment.energyGrowthPer100Swings >= 2;
     return assessment;
 }
 

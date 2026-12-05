@@ -3,6 +3,7 @@
 #include "executionPlan.hpp"
 #include "wholeModelIntegration.hpp"
 #include "messageArguments.hpp"
+#include "konjugate/integrators/resets.hpp"
 #include <algorithm>
 #include <cerrno>
 #include <cstdlib>
@@ -13,6 +14,7 @@
 #include <numbers>
 #include <numeric>
 #include <span>
+#include <sstream>
 #include <stdexcept>
 #include <unordered_map>
 #include <unordered_set>
@@ -1609,6 +1611,63 @@ ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) 
             compiledNode.algebraicTasks.reserve(algebraicOrder.size());
             for (const auto index : algebraicOrder) compiledNode.algebraicTasks.push_back(std::move(algebraicCandidates[index]));
         }
+        // The node's resets (docs/proposals/resetAtEvent.md): each on one of its own Rate states, its condition and its value reading the
+        // node's own states, its parameters and the time. Only a model with a reset has any, and its file says `requires: ["resets"]`.
+        if (const auto resets = node.get_child_optional("resets"); resets && !resets->empty()) {
+            if (node.get_child_optional("implementation")) {
+                throw CodedError("resetStateInvalid", "A node whose program or FMU owns its states cannot have resets.",
+                    MessageArguments().variant("program").entity("node", "node", std::to_string(compiledNode.nodeId), value(node, "name")));
+            }
+            auto compiled = std::make_shared<NodeResets>();
+            std::unordered_map<std::string, EntityId> stateIdsBySymbol;
+            std::unordered_map<EntityId, std::string> stateNames;
+            for (const auto& stateItem : node.get_child("states")) {
+                stateIdsBySymbol[value(stateItem.second, "symbol")] = idValue(stateItem.second, "id");
+                stateNames[idValue(stateItem.second, "id")] = value(stateItem.second, "name");
+            }
+            for (const auto& resetItem : *resets) {
+                const auto& reset = resetItem.second;
+                CompiledReset entry;
+                entry.resetId = idValue(reset, "id");
+                if (reset.get_child_optional("stateId")) entry.stateId = idValue(reset, "stateId");
+                else if (const auto found = stateIdsBySymbol.find(value(reset, "state")); found != stateIdsBySymbol.end()) entry.stateId = found->second;
+                const auto local = localStateIndexes.find(entry.stateId);
+                if (local == localStateIndexes.end()) {
+                    throw CodedError("resetStateInvalid", "A reset of node " + value(node, "name") + " sets a state the node does not have.",
+                        MessageArguments().variant("missing").entity("node", "node", std::to_string(compiledNode.nodeId), value(node, "name")));
+                }
+                if (stateKinds.explicitUpdates.contains(entry.stateId)) {
+                    throw CodedError("resetIntoUpdateState", stateNames[entry.stateId] + " is an Update: it is worked out again at every global "
+                        "step, so a value set at an event would last only until then.",
+                        MessageArguments().entity("state", "state", std::to_string(entry.stateId), stateNames[entry.stateId]));
+                }
+                entry.localState = local->second;
+                entry.crosses = value(reset, "fires") == "crosses";
+                entry.nodeName = value(node, "name");
+                entry.stateName = stateNames[entry.stateId];
+                ContributionTask condition;
+                condition.sourceId = entry.resetId;
+                condition.outputStateId = entry.stateId;
+                condition.outputStateIndex = entry.localState;
+                if (const auto bindings = reset.get_child_optional("bindings")) {
+                    condition.bindings = compileBindings(*bindings, compiledNode.nodeId, true, plan.stateIndexes, localStateIndexes, "symbol");
+                }
+                if (const auto parameters = reset.get_child_optional("parameters")) for (const auto& parameterItem : *parameters) {
+                    condition.parameters.push_back(compileParameter(parameterItem.second, sharedParameters, storedSchedules));
+                }
+                ContributionTask newValue = condition;
+                condition.expression = compileExpression(reset.get_child("when.mathJson"));
+                newValue.expression = compileExpression(reset.get_child("value.mathJson"));
+                for (auto* task : {&condition, &newValue}) {
+                    bindTask(*task);
+                    task->program = compileExpressionProgram(task->expression);
+                }
+                compiled->resets.push_back(std::move(entry));
+                compiled->conditions.push_back(std::move(condition));
+                compiled->values.push_back(std::move(newValue));
+            }
+            compiledNode.resets = std::move(compiled);
+        }
         if (const auto implementation = node.get_child_optional("implementation")) {
             const auto kind = value(*implementation, "kind");
             if (kind != "python" && kind != "cpp") {
@@ -2436,7 +2495,7 @@ namespace {
 StateValues integrateVerletNode(const NodeExecutionPlan& node, StateValues localStates, const StateValues& synchronizationSnapshot,
                                 const EntityValues& liveParameterValues, double simulationTime, double nodeTimeStep,
                                 ProviderEvaluator* providerEvaluator, const std::vector<ParameterSchedule>& activeSchedules,
-                                bool hasSchedules) {
+                                bool hasSchedules, const std::function<bool(double, StateValues&)>& afterSubstep = {}) {
     NodeExecutionPlan kickTasks;
     NodeExecutionPlan driftTasks;
     NodeExecutionPlan heldTasks;
@@ -2478,6 +2537,8 @@ StateValues integrateVerletNode(const NodeExecutionPlan& node, StateValues local
         kick = rates(kickTasks, kickParameters, end);
         for (const auto index : kicked) localStates[index] += half * (kick[index] + held[index]);
         advanceNodePrograms(node, localStates, synchronizationSnapshot, liveParameterValues, activeSchedules, end, nodeTimeStep, providerEvaluator);
+        // The node's resets at the substep's end: the first part's rates are read again from the states they set.
+        if (afterSubstep && afterSubstep(end, localStates)) kick = rates(kickTasks, kickParameters, end);
     }
     return localStates;
 }
@@ -2512,6 +2573,87 @@ void shareMeasuredTime(const std::vector<std::uint64_t>& weights, const std::vec
     shares[last] += total - assigned;
 }
 
+void evaluateResetTasks(const std::vector<ContributionTask>& tasks, const StateValues& localStates, const EntityValues& liveParameterValues,
+                        const std::vector<ParameterSchedule>& activeSchedules, double time, const std::vector<unsigned char>* only,
+                        std::vector<double>& out) {
+    out.resize(tasks.size(), 0.0);
+    const auto parameters = resolveParameterValues(tasks, liveParameterValues, activeSchedules, time);
+    std::vector<double> symbols;
+    for (std::size_t taskIndex = 0; taskIndex < tasks.size(); ++taskIndex) {
+        if (only && !(*only)[taskIndex]) continue;
+        const auto& task = tasks[taskIndex];
+        symbols.resize(task.bindings.size());
+        for (std::size_t index = 0; index < task.bindings.size(); ++index) {
+            const auto& binding = task.bindings[index];
+            if (binding.source == BindingSource::parameter) symbols[index] = parameters.at(taskIndex).at(binding.parameterIndex);
+            else if (binding.source == BindingSource::simulationTime) symbols[index] = time;
+            else symbols[index] = localStates.at(binding.valueIndex);
+        }
+        out[taskIndex] = evaluateTask(task, symbols);
+    }
+}
+
+void readNodeResetConditions(const NodeResets& resets, const StateValues& localStates, const EntityValues& liveParameterValues,
+                             const std::vector<ParameterSchedule>& activeSchedules, double time, std::vector<unsigned char>& held) {
+    std::vector<double> values;
+    evaluateResetTasks(resets.conditions, localStates, liveParameterValues, activeSchedules, time, nullptr, values);
+    held.resize(values.size());
+    for (std::size_t index = 0; index < values.size(); ++index) held[index] = values[index] != 0.0 ? 1 : 0;
+}
+
+namespace {
+
+std::string resetTimeText(double time) {
+    std::ostringstream text;
+    text.precision(10);
+    text << time;
+    return text.str();
+}
+
+}
+
+void throwResetsCascade(const CompiledReset& reset, double time, std::size_t rounds) {
+    throw CodedError("resetsCascade", "Resets set each other without end at " + resetTimeText(time) + " s: " + reset.nodeName + "'s reset of " +
+        reset.stateName + " fired " + std::to_string(rounds) + " times without time passing. A reset's new value must not make its own "
+        "condition become true again.",
+        MessageArguments().entity("node", "node", "", reset.nodeName).entity("state", "state", std::to_string(reset.stateId), reset.stateName)
+            .number("time", time).number("rounds", static_cast<double>(rounds)).text("resetId", std::to_string(reset.resetId)));
+}
+
+void throwResetValueNotFinite(const CompiledReset& reset, double time) {
+    throw CodedError("resetValueNotFinite", reset.nodeName + "'s reset of " + reset.stateName + " gave a value that is not a finite number at " +
+        resetTimeText(time) + " s, so the run stopped there.",
+        MessageArguments().entity("node", "node", "", reset.nodeName).entity("state", "state", std::to_string(reset.stateId), reset.stateName)
+            .number("time", time).text("resetId", std::to_string(reset.resetId)));
+}
+
+bool applyNodeResets(const NodeResets& resets, StateValues& localStates, const EntityValues& liveParameterValues,
+                     const std::vector<ParameterSchedule>& activeSchedules, double time, std::vector<unsigned char>& held,
+                     std::vector<ResetFiringRecord>& firings) {
+    std::vector<std::size_t> states;
+    std::vector<unsigned char> crosses;
+    for (const auto& reset : resets.resets) {
+        states.push_back(reset.localState);
+        crosses.push_back(reset.crosses ? 1 : 0);
+    }
+    std::vector<double> scratch;
+    integrators::Resets apply(
+        [&](double when, const std::vector<double>& values, std::vector<unsigned char>& out) {
+            readNodeResetConditions(resets, values, liveParameterValues, activeSchedules, when, out);
+        },
+        [&](double when, const std::vector<double>& values, const std::vector<unsigned char>& firing, std::vector<double>& out) {
+            evaluateResetTasks(resets.values, values, liveParameterValues, activeSchedules, when, &firing, out);
+        },
+        std::move(states), std::move(crosses));
+    apply.held = held;
+    const bool changed = apply.apply(time, localStates, [](double, std::vector<double>&) {});
+    held = apply.held;
+    for (const auto& firing : apply.fired) firings.push_back({firing.time, firing.reset, firing.round, firing.before, firing.after});
+    if (apply.endless) throwResetsCascade(resets.resets.at(apply.culprit), time, apply.roundLimit);
+    if (apply.notFinite) throwResetValueNotFinite(resets.resets.at(apply.culprit), time);
+    return changed;
+}
+
 NodeIntegrationResult integrateNode(const NodeExecutionPlan& node,
                                     const StateValues& synchronizationSnapshot,
                                     const EntityValues& liveParameterValues,
@@ -2541,10 +2683,19 @@ NodeIntegrationResult integrateNode(const NodeExecutionPlan& node,
     // intervention pays zero extra allocation cost even at node.substeps in the hundreds/thousands
     // (multi-rate models like HFT order routing per docs/proposals/fintechToolbox.md).
     const auto hasSchedules = !activeSchedules.empty() || node.hasParameterSchedules;
+    // The node's resets (docs/proposals/resetAtEvent.md, Methods): checked at the end of each substep and applied there, every condition
+    // read at the step's start without firing (an edge at the global step's instant is the run's, before this).
+    std::vector<unsigned char> resetHeld;
+    std::vector<ResetFiringRecord> resetFirings;
+    if (node.resets) readNodeResetConditions(*node.resets, localStates, liveParameterValues, activeSchedules, simulationTime, resetHeld);
+    const auto resetAfter = [&](double end, StateValues& values) {
+        return applyNodeResets(*node.resets, values, liveParameterValues, activeSchedules, end, resetHeld, resetFirings);
+    };
     if (node.verlet) {
         auto result = integrateVerletNode(node, std::move(localStates), synchronizationSnapshot, liveParameterValues, simulationTime,
-            nodeTimeStep, providerEvaluator, activeSchedules, hasSchedules);
-        return {std::move(result), elapsedSince()};
+            nodeTimeStep, providerEvaluator, activeSchedules, hasSchedules,
+            node.resets ? std::function<bool(double, StateValues&)>(resetAfter) : std::function<bool(double, StateValues&)>());
+        return {std::move(result), elapsedSince(), std::move(resetFirings)};
     }
     // What the substeps work in, kept per thread from one call to the next (a node is often integrated one substep a call), so a
     // substep allocates nothing once each has grown: the same values in the same order as when each made its own.
@@ -2593,6 +2744,7 @@ NodeIntegrationResult integrateNode(const NodeExecutionPlan& node,
             }
             advanceNodePrograms(node, localStates, synchronizationSnapshot, liveParameterValues, activeSchedules,
                 simulationTime + static_cast<double>(substep + 1) * nodeTimeStep, nodeTimeStep, providerEvaluator);
+            if (node.resets) resetAfter(simulationTime + static_cast<double>(substep + 1) * nodeTimeStep, localStates);
             continue;
         }
         evaluateContributionTasksInto(
@@ -2610,8 +2762,9 @@ NodeIntegrationResult integrateNode(const NodeExecutionPlan& node,
         // advance() for the node's version 2 programs with memory, once per substep, with its end and size.
         advanceNodePrograms(node, localStates, synchronizationSnapshot, liveParameterValues, activeSchedules,
             simulationTime + static_cast<double>(substep + 1) * nodeTimeStep, nodeTimeStep, providerEvaluator);
+        if (node.resets) resetAfter(simulationTime + static_cast<double>(substep + 1) * nodeTimeStep, localStates);
     }
-    return {std::move(localStates), elapsedSince()};
+    return {std::move(localStates), elapsedSince(), std::move(resetFirings)};
 }
 
 namespace {

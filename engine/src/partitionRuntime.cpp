@@ -22,7 +22,7 @@ PartitionNodeResult integrateNode(const NodeExecutionPlan& node,
                                   double synchronizationEndTime) {
     auto result = konjugate::integrateNode(node, synchronizationSnapshot, liveParameterValues,
                                             simulationTime, synchronizationStep, providerEvaluator, activeSchedules, synchronizationEndTime);
-    return {nodeIndex, std::move(result.states), result.computeNanoseconds};
+    return {nodeIndex, std::move(result.states), result.computeNanoseconds, std::move(result.resets)};
 }
 
 // The states a node reads, from a boundary message into the partition's copy of the snapshot: its own, and the other nodes'

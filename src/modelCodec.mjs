@@ -25,7 +25,7 @@ import { t } from './i18n.mjs';
 // anyone has taught the canvas about it.
 const nodeDocumentKeys = new Set([
     'id', 'name', 'shortName', 'type', 'description', 'subsystemId', 'enabled', 'numerics', 'position', 'rotation', 'scale',
-    'states', 'sourceTerms', 'implementation', 'appearance', 'updates', 'updatesLimit'
+    'states', 'sourceTerms', 'resets', 'implementation', 'appearance', 'updates', 'updatesLimit'
 ]);
 const stateDocumentKeys = new Set(['id', 'name', 'symbol', 'initialValue', 'unit', 'tuning', 'kind', 'numerics']);
 const relationshipDocumentKeys = new Set([
@@ -70,6 +70,8 @@ export function nodeFromDocument(node, context, { subsystemId } = {}) {
         ...(node.updates !== undefined ? { updates: node.updates } : {}),
         ...(node.updatesLimit !== undefined ? { updatesLimit: node.updatesLimit } : {}),
         sourceTerms: (node.sourceTerms ?? []).map((term) => ({ ...term, parameters: term.parameters ?? [] })),
+        // Its resets (docs/proposals/resetAtEvent.md), kept as the file has them; absent from a node with none.
+        ...(Array.isArray(node.resets) && node.resets.length ? { resets: structuredClone(node.resets) } : {}),
         // The node's own program: a computational-node provider, or an installed FMU's reference (edited under
         // Program in the node editor).
         implementation: node.implementation ? structuredClone(node.implementation) : null,
@@ -138,6 +140,8 @@ export function nodeToDocument(definition, context) {
             parameters: term.parameters ?? [],
             ...(!term.implementation ? { expressionModel: context.sourceTermExpressionModel(definition, term) } : {})
         })),
+        // Written only when the node has a reset, so every other node saves exactly as before.
+        ...(definition.resets?.length ? { resets: structuredClone(definition.resets) } : {}),
         ...(definition.implementation ? { implementation: structuredClone(implementationForFile(withProgramVersion(definition.implementation))) } : {}),
         appearance: {
             ...(definition.importedGeometry

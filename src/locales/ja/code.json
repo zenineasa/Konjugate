@@ -276,6 +276,7 @@
     "codeExport.pythonProgram": "{entity} は Python プログラムで、C++ エクスポートは C++ だけを書き出します。モデルを C++ でエクスポートするには C++ で書き直すか、Python プログラムとしてエクスポートしてください。",
     "codeExport.readsItself": "状態「{state}」は、ステップ内で更新を収束させるノードの中で自分自身を読み取っています。コードのエクスポートではまだ書き出せません。{then}",
     "codeExport.relationshipSeveralOutputs": "関係「{name}」は複数の出力を持つプログラムで、コードのエクスポートではまだ書き出せません。エクスポートは中止されました。",
+    "codeExport.resets": "ノード「{node}」にはリセット（条件が真になった瞬間に状態へ新しい値を与えるもの）があり、コードのエクスポートはまだこれを書き出せません。",
     "codeExport.scheduleEmpty": "パラメーター「{parameter}」の時系列にデータ点がありません。",
     "codeExport.scheduleInterpolation": "パラメーター「{parameter}」の時系列の補間が linear でも hold でもありません。",
     "codeExport.scheduleSamples": "パラメーター「{parameter}」の時系列のデータ点が、時刻の昇順の有限な [time, value] の組になっていません。",

@@ -1,0 +1,25 @@
+{
+    "title": "Counters and relays written with resets",
+    "summary": "An integrate-and-fire neuron counting its spikes with two resets on one condition, nine spikes to a global step, every one counted at its instant and the count exactly ⌊t / T⌋ at every sample; and a thermostat relay with hysteresis, two resets on one state, switching every τ ln(11/9), on and off in turn; under Runge–Kutta 4, Adaptive and Stiff.",
+    "neuron": { "targetTime": 1, "globalTimeStep": 0.1, "outputInterval": 0.1 },
+    "relay": { "targetTime": 500, "globalTimeStep": 1, "outputInterval": 1 },
+    "methods": [
+        { "method": "rungeKutta4", "stepsPerGlobalStep": 100 },
+        { "method": "dormandPrince54", "tolerance": { "relative": 1e-10, "absolute": 1e-12 } },
+        { "method": "rodas4", "tolerance": { "relative": 1e-10, "absolute": 1e-12 } }
+    ],
+    "thresholds": {
+        "miscountedRungeKutta4": { "max": 0 },
+        "miscountedDormandPrince54": { "max": 0 },
+        "miscountedRodas4": { "max": 0 },
+        "spikeTimeErrorRungeKutta4": { "max": 1e-6 },
+        "spikeTimeErrorDormandPrince54": { "max": 1e-8 },
+        "spikeTimeErrorRodas4": { "max": 1e-8 },
+        "relaySwitchErrorRungeKutta4": { "max": 1e-8 },
+        "relaySwitchErrorDormandPrince54": { "max": 1e-8 },
+        "relaySwitchErrorRodas4": { "max": 1e-8 },
+        "relayAlternatesRungeKutta4": { "min": 1, "max": 1 },
+        "relayAlternatesDormandPrince54": { "min": 1, "max": 1 },
+        "relayAlternatesRodas4": { "min": 1, "max": 1 }
+    }
+}

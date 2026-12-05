@@ -947,6 +947,8 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .disabledBadge { display: none; padding: 2px 5px; color: #e0a458; background: rgb(224 164 88 / 12%); border-radius: 3px; font-size: 7px; text-transform: uppercase; letter-spacing: .04em; }
 .node-label-container.disabled .objectLabel { border-style: dashed; opacity: .72; }
 .node-label-container.disabled .disabledBadge { display: inline-block; }
+.resetBadge { display: inline-block; padding: 0 3px; color: #e0c15a; background: rgb(224 193 90 / 12%); border-radius: 3px; font-size: 8px; cursor: help; }
+.resetBadge small { margin-left: 1px; font-size: 7px; }
 .stabilityBadge { display: none; width: 15px; height: 15px; padding: 0; color: var(--orange); background: rgb(237 159 82 / 14%); border: 0; border-radius: 3px; font-size: 8px; line-height: 15px; text-align: center; cursor: pointer; }
 .stabilityBadge:hover { background: rgb(237 159 82 / 26%); }
 .node-label-container.earlyStabilityOnly .stabilityBadge { color: var(--early-finding); background: rgb(127 163 173 / 14%); }
@@ -2890,6 +2892,25 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .stateFoldStates[hidden] { display: none; }
 .ownPluginPart { padding: 1px 7px; color: #7d939c; background: none; border: 1px dashed #36515c; border-radius: 10px; font-size: 8px; cursor: pointer; }
 .ownPluginPart:hover { color: #b8c7ce; border-color: #3c6670; }
+/* Resets (docs/proposals/resetAtEvent.md): a state's resets under its equation, each "↯ when … : v⁺ = …" with its line in words beneath. */
+.stateResets { margin: 2px 0 4px 14px; }
+.resetLine { margin: 3px 0; padding: 2px 0 2px 6px; border-left: 2px solid #3b5f69; }
+.resetLine.invalid { border-left-color: var(--orange); }
+.resetMath { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.resetMark { color: #e0c15a; font-size: 11px; }
+.resetWhen, .resetColon { color: #9fb2ba; font-size: 9px; }
+.resetLine math-field { min-width: 72px; }
+.resetFires { padding: 0 2px; font-size: 8px; }
+.resetOrder button, .resetRemove { padding: 0 4px; color: #7d939c; background: none; border: 0; font-size: 9px; cursor: pointer; }
+.resetOrder button:disabled { opacity: .35; cursor: default; }
+.resetOrder button:not(:disabled):hover, .resetRemove:hover { color: #d8e3e7; }
+.resetWords { margin: 1px 0 0 16px; color: #9fb2ba; font-size: 8.5px; }
+.resetIssue { margin: 1px 0 0 16px; color: var(--orange); font-size: 8.5px; }
+.resetIssue:empty, .resetWords:empty { display: none; }
+.resetFirstTaken { margin: 2px 0 2px 8px; color: #7d939c; font-size: 8px; }
+.addReset { margin: 2px 0 0 6px; padding: 1px 7px; color: #7d939c; background: none; border: 1px dashed #36515c; border-radius: 10px; font-size: 8px; cursor: pointer; }
+.addReset:hover { color: #b8c7ce; border-color: #3c6670; }
+.stateOnlyResets { color: #9fb2ba; }
 
 /* A relationship's Equations tab, drawn from its side: each state it lands on as a row of that state's equation. */
 #edgeLanding .equationLine { flex-wrap: wrap; align-items: center; gap: 4px; }

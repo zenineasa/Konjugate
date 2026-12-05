@@ -446,6 +446,8 @@ struct VerletStructureError : CodedError {
     EntityId nodeId;
 };
 
+struct NodeResets;
+
 struct NodeExecutionPlan {
     EntityId nodeId = 0;
     std::size_t substeps = 1;
@@ -491,7 +493,60 @@ struct NodeExecutionPlan {
     // True when any parameter of this node's tasks follows a stored schedule, so its values are
     // re-resolved every substep (as they are while an intervention is recorded).
     bool hasParameterSchedules = false;
+    // The node's resets (docs/proposals/resetAtEvent.md), when it has any: shared, as the plan is, by every copy of the node's plan.
+    std::shared_ptr<const NodeResets> resets;
 };
+
+// One reset (docs/proposals/resetAtEvent.md): it sets a Rate state of its own node at the instant its condition becomes true (or, with
+// `crosses`, changes either way), to its value worked out from the values just before.
+struct CompiledReset {
+    EntityId resetId = 0;
+    EntityId stateId = 0;
+    // The state's place among its node's states.
+    std::size_t localState = 0;
+    bool crosses = false;
+    // For messages: the node's name and the state's.
+    std::string nodeName;
+    std::string stateName;
+};
+
+// A node's resets, in the order the node lists them (a state's in the order they are written under it), with one task each for its
+// condition (1 while it holds, 0 otherwise; its comparisons, and And, Or and Not) and for its new value, both reading the node's own states,
+// the reset's parameters and the time.
+struct NodeResets {
+    std::vector<CompiledReset> resets;
+    std::vector<ContributionTask> conditions;
+    std::vector<ContributionTask> values;
+};
+
+// Each of `tasks` (a node's reset conditions or values) at `time`, reading the node's own states `localStates` and its parameters as they
+// stand then, into `out`; only those `only` marks when it is given (the rest are left as they are). A value is not checked here: a reset
+// whose new value is not finite is said by the caller, naming it.
+void evaluateResetTasks(const std::vector<ContributionTask>& tasks, const StateValues& localStates, const EntityValues& liveParameterValues,
+                        const std::vector<ParameterSchedule>& activeSchedules, double time, const std::vector<unsigned char>* only,
+                        std::vector<double>& out);
+
+// A node's resets at the end of one of its substeps under Euler, node by node (docs/proposals/resetAtEvent.md, Methods): `held` says
+// whether each condition held when last read and is brought up to date; those that have become true fire, read `localStates` as they
+// are, and set them, in rounds at the same instant. The firings are appended to `firings` (the reset's place in the node's list).
+// Throws, naming the reset, after 100 rounds (resetsCascade) or at a value that is not finite (resetValueNotFinite).
+struct ResetFiringRecord {
+    double time = 0;
+    std::size_t reset = 0;
+    std::size_t round = 0;
+    double before = 0;
+    double after = 0;
+};
+bool applyNodeResets(const NodeResets& resets, StateValues& localStates, const EntityValues& liveParameterValues,
+                     const std::vector<ParameterSchedule>& activeSchedules, double time, std::vector<unsigned char>& held,
+                     std::vector<ResetFiringRecord>& firings);
+// Whether each of a node's reset conditions holds at `time` for `localStates`, into `held` (1 or 0).
+void readNodeResetConditions(const NodeResets& resets, const StateValues& localStates, const EntityValues& liveParameterValues,
+                             const std::vector<ParameterSchedule>& activeSchedules, double time, std::vector<unsigned char>& held);
+// The run stopped because resets set each other without end at one instant, or a reset's new value was not a finite number: the message,
+// in words, naming the reset.
+[[noreturn]] void throwResetsCascade(const CompiledReset& reset, double time, std::size_t rounds);
+[[noreturn]] void throwResetValueNotFinite(const CompiledReset& reset, double time);
 
 // An algebraic relationship: an edge whose equations set states of its two endpoints (rather than
 // adding a rate to one), with named intermediate quantities (definitions) its equations may share.
@@ -735,6 +790,8 @@ void applyAlgebraicTasks(const std::vector<ContributionTask>& algebraicTasks, St
 struct NodeIntegrationResult {
     StateValues states;
     std::uint64_t computeNanoseconds = 0;
+    // The node's resets applied at its substeps' ends (docs/proposals/resetAtEvent.md), in order; empty for a node with none.
+    std::vector<ResetFiringRecord> resets;
 };
 
 // Owns one node's full substep loop for one global step: seeds localStates from the frozen

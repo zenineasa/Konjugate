@@ -276,6 +276,7 @@
     "codeExport.pythonProgram": "The {entity} is a Python program, and C++ export writes C++ only. Write it in C++ to export the model as C++, or export it as a Python program.",
     "codeExport.readsItself": "State \"{state}\" reads itself in a node that settles its Updates within the step, which code export cannot write yet. {then}",
     "codeExport.relationshipSeveralOutputs": "The relationship \"{name}\" is a program with several outputs, which code export cannot write yet -- export blocked.",
+    "codeExport.resets": "Node \"{node}\" has resets, which give a state a new value at the instant a condition becomes true; code export cannot write them yet.",
     "codeExport.scheduleEmpty": "Parameter \"{parameter}\" has a schedule with no samples.",
     "codeExport.scheduleInterpolation": "Parameter \"{parameter}\" has a schedule whose interpolation is neither linear nor hold.",
     "codeExport.scheduleSamples": "Parameter \"{parameter}\" has a schedule whose samples are not finite [time, value] pairs in increasing time.",

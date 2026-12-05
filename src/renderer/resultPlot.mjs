@@ -23,6 +23,47 @@ export function nodeResultSeries(result, node, branchLabel) {
     })).filter((series) => series.samples.length);
 }
 
+// A result's resets (docs/proposals/resetAtEvent.md): each { time, resetId, stateId, round, before, after }, from its event list (the first
+// thousand events of a whole-model run, or the first thousand resets under Euler, node by node); and whether more fired than it lists.
+export function resetEvents(result) {
+    return [...(result?.integration?.eventList ?? []), ...(result?.resetsAtSubsteps?.eventList ?? [])].filter((event) => event.resetId !== undefined);
+}
+
+export function resetsBeyondList(result) {
+    const fired = Number(result?.integration?.resets ?? result?.resetsAtSubsteps?.fired ?? 0);
+    return fired > resetEvents(result).length;
+}
+
+// A state set by resets drawn with its jumps: at each reset's instant its value just before and just after, so the line goes straight up or
+// down there instead of across the jump from one sample to the next. Each series also carries its reset instants (`resetTimes`), drawn as
+// faint ticks on the time axis, and whether the list ran out (`resetsBeyondList`): past it the plot shows the samples alone.
+export function withResetJumps(series, result) {
+    const events = resetEvents(result);
+    if (!events.length) return series;
+    const byState = new Map();
+    for (const event of events) {
+        const key = Number(event.stateId);
+        if (!byState.has(key)) byState.set(key, []);
+        byState.get(key).push(event);
+    }
+    for (const list of byState.values()) list.sort((left, right) => left.time - right.time || (left.round ?? 0) - (right.round ?? 0));
+    const beyond = resetsBeyondList(result);
+    return series.map((item) => {
+        const jumps = byState.get(Number(item.stateId));
+        if (!jumps) return item;
+        const samples = [];
+        let next = 0;
+        for (const sample of item.samples) {
+            while (next < jumps.length && jumps[next].time <= sample.time) {
+                samples.push({ time: jumps[next].time, value: Number(jumps[next].before) }, { time: jumps[next].time, value: Number(jumps[next].after) });
+                next += 1;
+            }
+            samples.push(sample);
+        }
+        return { ...item, samples, resetTimes: [...new Set(jumps.map((jump) => jump.time))], ...(beyond ? { resetsBeyondList: true } : {}) };
+    });
+}
+
 // Same field-reading convention as nodeResultSeries() above, but keyed directly by an explicit
 // list of state ids rather than one node's states -- useful when the states of interest span
 // multiple nodes, as a digital-twin tuning CSV's mapped columns generally do.
@@ -196,6 +237,18 @@ export class ResultPlot {
             ...axes.layout,
             shapes: [this.cursorShape(currentTime)]
         };
+        // Each reset's instant, a faint tick on the time axis (withResetJumps); and, past the event list's first thousand, a word that the
+        // rest are drawn from the samples.
+        const resetTimes = [...new Set(series.flatMap((item) => item.resetTimes ?? []))];
+        this.tickShapes = resetTimes.map((time) => ({
+            type: 'line', x0: time, x1: time, y0: 0, y1: 0.04, yref: 'paper', layer: 'below',
+            line: { color: plotColors.zeroLine, width: 1 }
+        }));
+        layout.shapes.push(...this.tickShapes);
+        if (series.some((item) => item.resetsBeyondList)) {
+            layout.annotations = [{ text: t('results.plot.resetsBeyondList'), xref: 'paper', yref: 'paper', x: 1, y: 0, xanchor: 'right', yanchor: 'bottom',
+                showarrow: false, font: { size: 9, color: plotColors.label } }];
+        }
         const config = { responsive: true, displaylogo: false, scrollZoom: true, modeBarButtonsToRemove: ['lasso2d', 'select2d'] };
         if (isNarrowPlot()) {
             // With the axes' labels gone, the unit is what says which axis a curve is read against.
@@ -221,7 +274,7 @@ export class ResultPlot {
 
     setCursor(time) {
         if (!this.rendered) return;
-        globalThis.Plotly.relayout(this.element, { shapes: [this.cursorShape(time)] });
+        globalThis.Plotly.relayout(this.element, { shapes: [this.cursorShape(time), ...(this.tickShapes ?? [])] });
     }
 
     clear() {

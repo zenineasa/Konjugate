@@ -1,4 +1,6 @@
 {
+    "results.execution.resets": "In the run's summary, beside the method. A reset gives a state a new value at the instant a condition becomes true.",
+    "results.execution.resetsAtSubsteps": "In the run's summary under Euler, node by node. {late} is a time with its unit, 10 ms.",
     "results.extent": "Each value is a simulation time with its unit, such as 2 s.",
     "results.branches.fromLibrary": "{component} is a component's name and the start of its fingerprint.",
     "results.branches.baseline": "The first run, which forks branch off from.",
@@ -9,6 +11,7 @@
     "results.execution.unlocated": "{names} is a list of relationship or node names.",
     "results.execution.cutValue": "Round robin: the partitions dealt out in turn, the plan this one is compared with.",
     "results.parameters.scheduleTitle": "{interpolation} is how values between samples are found, such as \"Linearly interpolated\".",
+    "results.plot.resetsBeyondList": "Under a plot of a state set by resets, when the run had more than a thousand of them.",
     "results.resultExtent": "A placeholder, replaced at once by the times of the run.",
     "results.plot.value": "A plot axis for values that have no unit.",
     "results.semiImplicitAction.closeAndUse": "The action that switches a node to semi-implicit Euler integration, offered when its oscillation grew in a run.",

@@ -28,7 +28,7 @@
             ]
         },
         {
-            "recordedWith": "the engine built from d03e1a95 (its engine last changed in bdc65a9a), not a release: the v1.4.15 engine has no Adaptive method (Dormand\u2013Prince, added in 66afcf5c)",
+            "recordedWith": "the engine built from d03e1a95 (its engine last changed in bdc65a9a), not a release: the v1.4.15 engine has no Adaptive method (Dormand–Prince, added in 66afcf5c)",
             "examples": [
                 "papers/quadrupleTank.kjt",
                 "papers/lorenz96Ring.kjt"
@@ -45,6 +45,12 @@
             "examples": [
                 "papers/quarterCarCoSimulation.kjt"
             ]
+        },
+        {
+            "recordedWith": "the engine of resets at events (docs/proposals/resetAtEvent.md), not a release: no released engine knows resets, and each refuses the file by name (requires: [\"resets\"])",
+            "examples": [
+                "bouncingBall.kjt"
+            ]
         }
     ],
     "configuration": {
@@ -55,6 +61,7 @@
     "digests": {
         "articulatedRoboticArm.kjt": "f8942c863a15989b426f8c599164c281d59de3a7a639ee80afa02e6f13aacddc",
         "batteryPoweredJoint.kjt": "50506529b8cfc04f79c3bc83320c2e8540a79e5fb4455ecd210a32000ddb8092",
+        "bouncingBall.kjt": "f913c4aa341023190800199dd5ec9317c84ff525cb7442c1f98e325f1da31f6c",
         "dataSources/dcMotor.kjt": "f874fd453f9081c6310b4870ac19285c00c258ae1e3e8eba978ca47ba95b6e4b",
         "dataSources/labVessel.kjt": "35603e988c124af7085695d5fb715791316f686fc32ebdad9f123f72a4b92410",
         "dataSources/simulatedTankRig.kjt": "1ecb227f9d5bbe66109510ca999a27ce45e96a80d3028b48afe36825cdca68d9",

@@ -38,6 +38,15 @@ bool acceptedStep(Events& events, double time, double step, const std::vector<do
     else return false;
 }
 
+// After an event the step landed on (or one found at a step's very start), once the step is accepted: `events.reset(time, states)` when the
+// events object has one, applying the resets that fire there to `states` (docs/proposals/resetAtEvent.md); whether a state changed, so the
+// derivative where the step ended is worked out again from the new values.
+template <typename Events>
+bool resetAtEvent(Events& events, double time, std::vector<double>& states) {
+    if constexpr (requires { { events.reset(time, states) } -> std::convertible_to<bool>; }) return events.reset(time, states);
+    else return false;
+}
+
 }
 #endif
 
@@ -326,6 +335,7 @@ void dormandPrince54GlobalStepWithEvents(double startTime, double endTime, std::
                 if (!(eventTime > time)) {
                     // At the step's very start: the condition flips there, and the derivative is evaluated again in the new mode.
                     events.fire(time);
+                    resetAtEvent(events, time, states);
                     call(time, states, k1);
                 } else {
                     eventTarget = eventTime;
@@ -385,6 +395,8 @@ void dormandPrince54GlobalStepWithEvents(double startTime, double endTime, std::
         }
         // What the next step reads may have changed with the step accepted (programs' memory): then its first stage is not the last.
         const bool changed = acceptedStep(events, time, step, states);
+        // The resets that fire at the event, after the programs advanced from the values just before it; the derivative is worked out again below.
+        if (landsOnEvent) resetAtEvent(events, time, states);
         while (breakpoint < breakpoints.size() && breakpoints[breakpoint] <= time) ++breakpoint;
         if (landsOnEnd || (landsOnEvent && !(time < endTime))) break;
         if (lands || changed) {

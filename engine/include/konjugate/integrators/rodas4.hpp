@@ -43,6 +43,15 @@ bool acceptedStep(Events& events, double time, double step, const std::vector<do
     else return false;
 }
 
+// After an event the step landed on (or one found at a step's very start), once the step is accepted: `events.reset(time, states)` when the
+// events object has one, applying the resets that fire there to `states` (docs/proposals/resetAtEvent.md); whether a state changed, so the
+// derivative where the step ended is worked out again from the new values.
+template <typename Events>
+bool resetAtEvent(Events& events, double time, std::vector<double>& states) {
+    if constexpr (requires { { events.reset(time, states) } -> std::convertible_to<bool>; }) return events.reset(time, states);
+    else return false;
+}
+
 }
 #endif
 
@@ -376,6 +385,8 @@ void rodas4GlobalStepWithEvents(double startTime, double endTime, std::vector<do
                     // At the step's very start: the condition flips there, and the derivative and Jacobian are worked out again in the
                     // new mode.
                     events.fire(time);
+                    // A reset may set a state no stage integrates (a counter): every stage starts from the values it left.
+                    if (resetAtEvent(events, time, states)) for (std::size_t index = 0; index < count; ++index) stage[index] = states[index];
                     call(time, states, f0);
                     haveJacobian = false;
                 } else {
@@ -432,6 +443,9 @@ void rodas4GlobalStepWithEvents(double startTime, double endTime, std::vector<do
         }
         // The programs' memory advanced with the step accepted, before the derivative where it ended is worked out.
         acceptedStep(events, time, step, states);
+        // The resets that fire at the event, after the programs advanced from the values just before it; every stage starts from the values
+        // they left, the derivative and Jacobian worked out again below.
+        if (landsOnEvent && resetAtEvent(events, time, states)) for (std::size_t index = 0; index < count; ++index) stage[index] = states[index];
         refused.clear();
         while (breakpoint < breakpoints.size() && breakpoints[breakpoint] <= time) ++breakpoint;
         if (landsOnEnd || (landsOnEvent && !(time < endTime))) break;

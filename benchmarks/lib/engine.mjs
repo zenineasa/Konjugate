@@ -152,7 +152,9 @@ export function createEngine(executable, workDirectory, { beforeTimedRun = null 
                 },
                 engineVersion: result.engineVersion,
                 // The method's own account, when it is a whole-model one: its settings, work and the switches it located.
-                integration: result.integration ?? null
+                integration: result.integration ?? null,
+                // Under Euler, node by node, the resets it applied at substep ends (docs/proposals/resetAtEvent.md).
+                resetsAtSubsteps: result.resetsAtSubsteps ?? null
             };
         }
     };

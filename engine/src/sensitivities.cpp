@@ -46,6 +46,8 @@ std::optional<std::string> sensitivitiesUnsupported(const ExecutionPlan& plan, c
         if (node.nodeProvider) return "a node is a program or an FMU, which gives no derivatives";
         if (nodeByNode && node.semiImplicit) return "a node integrates semi-implicitly, which is not differentiated yet";
         if (nodeByNode && node.verlet) return "a node integrates by Verlet, which is not differentiated yet";
+        // A reset sets a state at an instant (docs/proposals/resetAtEvent.md): the jump is not differentiated yet.
+        if (node.resets) return "a node has resets, whose jumps are not differentiated yet";
         for (const auto& task : node.contributions) {
             if (task.implementation != ContributionImplementation::equation) return "a term is a program, which gives no derivatives";
             if (!task.latchSlots.empty()) return "a condition is latched, which is not differentiated yet";

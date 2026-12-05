@@ -276,6 +276,7 @@
     "codeExport.pythonProgram": "Il {entity} è un programma Python, e l’esportazione C++ scrive solo C++. Scrivilo in C++ per esportare il modello come C++, oppure esportalo come programma Python.",
     "codeExport.readsItself": "Lo stato «{state}» legge sé stesso in un nodo che stabilizza i suoi aggiornamenti all’interno del passo, cosa che l’esportazione del codice non sa ancora scrivere. {then}",
     "codeExport.relationshipSeveralOutputs": "La relazione «{name}» è un programma con più uscite, cosa che l’esportazione del codice non sa ancora scrivere -- esportazione bloccata.",
+    "codeExport.resets": "Il nodo «{node}» ha dei reset, che danno a uno stato un nuovo valore nell’istante in cui una condizione diventa vera; l’esportazione del codice non li sa ancora scrivere.",
     "codeExport.scheduleEmpty": "Il parametro «{parameter}» ha un profilo temporale senza punti.",
     "codeExport.scheduleInterpolation": "Il parametro «{parameter}» ha un profilo temporale la cui interpolazione non è né linear né hold.",
     "codeExport.scheduleSamples": "Il parametro «{parameter}» ha un profilo temporale i cui punti non sono coppie [tempo, valore] finite in tempo crescente.",

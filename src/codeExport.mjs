@@ -419,6 +419,9 @@ export function buildModel(sourceDocument, options = {}) {
         if (!options.wholeModel && node.numerics?.integration === 'semiImplicit') {
             throw new LocalizedError('codeExport.semiImplicit', { node: node.name });
         }
+        // Resets at events (docs/proposals/resetAtEvent.md) are not written by code export or FMU export yet: refused by name rather than
+        // left out, which would run the model without them.
+        if (node.resets?.length) throw new LocalizedError('codeExport.resets', { node: node.name });
     }
     for (const edge of document.edges ?? []) {
         if (edge.enabled === false) continue;

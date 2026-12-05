@@ -24,14 +24,33 @@ struct SwitchingFunction {
     // The comparison's two sides as tasks of their own, with the term's bindings and parameters.
     ContributionTask left;
     ContributionTask right;
+    // A comparison of a reset's condition (docs/proposals/resetAtEvent.md): sourceId is then the reset's id and stateId the state it sets.
+    bool reset = false;
+};
+
+// A reset's condition under event location: its comparisons read their functions' latches, so whether it holds follows the latches.
+struct ResetCondition {
+    // The plan's index of the node, the reset's place among the node's resets, and the plan's index of the state it sets.
+    std::size_t node = 0;
+    std::size_t reset = 0;
+    std::size_t stateIndex = 0;
+    CompiledExpression latched;
+    std::size_t bindingCount = 0;
+    std::vector<std::size_t> latchSlots;
 };
 
 struct EventPlan {
     std::vector<SwitchingFunction> functions;
+    // Every reset of every node that takes part in stages, in plan order, node by node.
+    std::vector<ResetCondition> resets;
 };
 
+// Whether a reset's condition holds, read from the switching conditions' latches.
+bool resetConditionHolds(const ResetCondition& condition, const std::vector<double>& latches);
+
 // The switching conditions of every node that takes part in stages, its stage terms (whole.nodes[].stageNode.contributions) rewritten so
-// each comparison of a condition reads its latch. A model without conditions comes back with no functions and its plan untouched.
+// each comparison of a condition reads its latch, and then the comparisons of every reset's condition, each a function of its own. A model
+// without conditions comes back with no functions and its plan untouched.
 EventPlan compileEventPlan(const ExecutionPlan& plan, WholeModelPlan& whole);
 
 // The Rate terms written as equations whose conditions a node-by-node run does not locate, as (sourceId, stateId), each once, in plan

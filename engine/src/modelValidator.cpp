@@ -441,6 +441,23 @@ bool hasMathJson(const Optional& expression, const std::set<std::string>& symbol
     return expression && !(expression->empty() && expression->data() == "null" && !symbols.contains("null"));
 }
 
+// Whether a reset's condition compares by order somewhere (less, at most, greater, at least), and whether it uses = or ≠, which are never
+// crossed over an interval (docs/proposals/resetAtEvent.md).
+void resetConditionComparisons(const boost::property_tree::ptree& expression, bool& ordering, bool& equality) {
+    if (expression.empty()) return;
+    bool first = true;
+    for (const auto& item : expression) {
+        if (first) {
+            const auto operation = item.second.data();
+            if (operation == "Less" || operation == "LessEqual" || operation == "Greater" || operation == "GreaterEqual") ordering = true;
+            if (operation == "Equal" || operation == "NotEqual") equality = true;
+            first = false;
+            continue;
+        }
+        resetConditionComparisons(item.second, ordering, equality);
+    }
+}
+
 void validateMathJson(const boost::property_tree::ptree& expression,
                       const std::set<std::string>& symbols,
                       std::vector<ExpressionProblem>& errors) {
@@ -880,6 +897,8 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
     // Update) and how many of those are a program's. Each state's "Node · State" name and node, for the messages.
     std::unordered_map<std::string, std::string> declaredKinds;
     std::set<std::string> termValueStateIds;
+    // Every reset's state, with its node, for the check that it is not an Update once every setter of a value is known.
+    std::vector<std::pair<std::string, std::string>> resetStates;
     std::set<std::string> programValueStateIds;
     std::unordered_map<std::string, int> plainRateCounts;
     std::unordered_map<std::string, int> programRateCounts;
@@ -1146,6 +1165,100 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
             }
             if (!stateIds[id].contains(value(term, "expressionModel.output.stateId"))) {
                 add(result, "sourceOutputMissing", "error", "A node's own part needs a state to land on.", "node", id, "sourceTerms");
+            }
+        }
+        // The node's resets (docs/proposals/resetAtEvent.md): each sets a Rate state of its own node at the instant its condition becomes
+        // true, reading the node's own states, its parameters and the time.
+        if (const auto resets = node.get_child_optional("resets")) for (const auto& resetEntry : *resets) {
+            const auto& reset = resetEntry.second;
+            registerId(value(reset, "id"), "node", id, "Reset", "reset", "");
+            std::set<std::string> resetParameterIds;
+            std::set<std::string> resetParameterSymbols;
+            if (const auto parameters = reset.get_child_optional("parameters")) for (const auto& parameterEntry : *parameters) {
+                const auto& parameter = parameterEntry.second;
+                registerId(value(parameter, "id"), "node", id, "Reset parameter \"" + value(parameter, "name") + "\"", "sourceTermParameter", value(parameter, "name"));
+                resetParameterIds.insert(value(parameter, "id"));
+                validateSharedLink(parameter, "node", id, "resets");
+                if (!nodeEnabled) continue;
+                const auto symbol = value(parameter, "symbol");
+                if (!isLowerCamelSymbol(symbol)) {
+                    add(result, "parameterSymbolInvalid", "error", "Parameter symbol must be lower camel case.", "node", id, "resets").arguments.variant("parameter");
+                } else if (!resetParameterSymbols.insert(symbol).second) {
+                    add(result, "parameterSymbolDuplicate", "error", "Source-term parameter symbols must be unique.", "node", id, "resets")
+                        .arguments.variant("sourceTerm").text("symbol", symbol);
+                }
+                const auto mode = value(parameter, "mode");
+                if (mode != "constant" && mode != "live") add(result, "parameterModeInvalid", "error", "Parameter mode must be constant or live.", "node", id, "resets");
+            }
+            if (!nodeEnabled) continue;
+            auto stateId = value(reset, "stateId");
+            if (stateId.empty()) {
+                if (const auto nodeStates = node.get_child_optional("states")) {
+                    for (const auto& stateEntry : *nodeStates) if (value(stateEntry.second, "symbol") == value(reset, "state")) stateId = value(stateEntry.second, "id");
+                }
+            }
+            if (node.get_child_optional("implementation")) {
+                add(result, "resetStateInvalid", "error", "A node whose program or FMU owns its states cannot have resets: they set its states themselves.", "node", id, "resets")
+                    .arguments.variant("program");
+                continue;
+            }
+            if (stateId.empty() || !stateIds[id].contains(stateId)) {
+                add(result, "resetStateInvalid", "error", "A reset sets a state the node does not have.", "node", id, "resets").arguments.variant("missing");
+                continue;
+            }
+            resetStates.emplace_back(id, stateId);
+            std::set<std::string> resetSymbols;
+            bool readsOtherNode = false;
+            if (const auto bindings = reset.get_child_optional("bindings")) for (const auto& bindingEntry : *bindings) {
+                const auto& binding = bindingEntry.second;
+                resetSymbols.insert(value(binding, "symbol"));
+                if (value(binding, "kind") == "parameter") {
+                    if (!resetParameterIds.contains(value(binding, "parameterId"))) {
+                        add(result, "sourceBindingMissing", "error", "A node's own part reads a parameter that no longer exists.", "node", id, "resets").arguments.variant("parameter");
+                    }
+                } else if (value(binding, "kind") != "time" && !stateIds[id].contains(value(binding, "stateId"))) {
+                    readsOtherNode = true;
+                }
+            }
+            if (readsOtherNode) {
+                add(result, "resetConditionInvalid", "error", "A reset reads only its own node's states, its parameters and the time.", "node", id, "resets")
+                    .arguments.variant("otherNode").entity("state", "state", stateId, stateLabels.contains(stateId) ? stateLabels.at(stateId) : stateId);
+            }
+            const auto fires = value(reset, "fires");
+            if (!fires.empty() && fires != "crosses") {
+                add(result, "resetConditionInvalid", "error", "A reset fires when its condition becomes true, or, said with fires: \"crosses\", when it changes either way.",
+                    "node", id, "resets").arguments.variant("fires");
+            }
+            const auto condition = reset.get_child_optional("when.mathJson");
+            if (!hasMathJson(condition, resetSymbols)) {
+                add(result, "resetConditionInvalid", "error", "A reset needs a condition that can be worked out, such as h < 0.", "node", id, "resets").arguments.variant("unreadable");
+            } else {
+                std::vector<ExpressionProblem> errors;
+                validateTypedMathJson(*condition, resetSymbols, errors, true);
+                bool ordering = false;
+                bool equality = false;
+                resetConditionComparisons(*condition, ordering, equality);
+                if (!errors.empty()) {
+                    auto& issue = add(result, "resetConditionInvalid", "error", errors.front().message, "node", id, "resets");
+                    issue.arguments.variant("problem");
+                    problemArguments(issue.arguments, {errors.front()});
+                } else if (!ordering || equality) {
+                    add(result, "resetConditionInvalid", "error", "A reset fires when a comparison becomes true; = and ≠ are never crossed over an interval: write < or >.",
+                        "node", id, "resets").arguments.variant("ordering");
+                }
+            }
+            const auto newValue = reset.get_child_optional("value.mathJson");
+            if (!hasMathJson(newValue, resetSymbols)) {
+                add(result, "resetValueInvalid", "error", "A reset needs the value its state becomes, a number or an equation that can be worked out.", "node", id, "resets")
+                    .arguments.variant("unreadable");
+            } else {
+                std::vector<ExpressionProblem> errors;
+                validateMathJson(*newValue, resetSymbols, errors);
+                if (!errors.empty()) {
+                    auto& issue = add(result, "resetValueInvalid", "error", errors.front().message, "node", id, "resets");
+                    issue.arguments.variant("problem");
+                    problemArguments(issue.arguments, {errors.front()});
+                }
             }
         }
         // A value set at the same instant (a setsValue term into a state that does not say its kind) may not read itself; an
@@ -1545,6 +1658,14 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
     std::set<std::string> updates(termValueStateIds.begin(), termValueStateIds.end());
     updates.insert(relationshipStateIds.begin(), relationshipStateIds.end());
     for (const auto& [stateId, kind] : declaredKinds) if (kind == "update") updates.insert(stateId);
+    // A reset sets a Rate state only: an Update is worked out again at every global step, which would undo it.
+    for (const auto& [nodeId, stateId] : resetStates) {
+        if (!updates.contains(stateId) && !programValueStateIds.contains(stateId)) continue;
+        auto& issue = add(result, "resetIntoUpdateState", "error", labelText(stateId) + " is an Update: it is worked out again at every global step, so a "
+            "value set at an event would last only until then. Make " + labelText(stateId) + " a Rate with no terms; it then changes only at its resets.",
+            "node", nodeId, "resets");
+        issue.arguments.entity("state", "state", stateId, labelText(stateId));
+    }
     for (const auto& stateId : updates) {
         if (declaredKind(stateId) == "rate") continue;
         // Into a state that says it is an Update only a program's rate is a rate; into one that is an Update only because

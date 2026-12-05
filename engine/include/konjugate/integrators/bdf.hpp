@@ -45,6 +45,15 @@ bool acceptedStep(Events& events, double time, double step, const std::vector<do
     else return false;
 }
 
+// After an event the step landed on (or one found at a step's very start), once the step is accepted: `events.reset(time, states)` when the
+// events object has one, applying the resets that fire there to `states` (docs/proposals/resetAtEvent.md); whether a state changed, so the
+// derivative where the step ended is worked out again from the new values.
+template <typename Events>
+bool resetAtEvent(Events& events, double time, std::vector<double>& states) {
+    if constexpr (requires { { events.reset(time, states) } -> std::convertible_to<bool>; }) return events.reset(time, states);
+    else return false;
+}
+
 }
 #endif
 
@@ -525,6 +534,7 @@ void bdfGlobalStepWithEvents(double startTime, double endTime, std::vector<doubl
                 if (!(eventTime > time)) {
                     // At the step's very start: the condition flips there, and the method starts again in the new mode.
                     events.fire(time);
+                    resetAtEvent(events, time, states);
                     startAgain(history.step);
                     if (latches) builtUnder = *latches;
                 } else {
@@ -600,6 +610,9 @@ void bdfGlobalStepWithEvents(double startTime, double endTime, std::vector<doubl
         // new memory, and a jump it makes shows in the error estimate, which shortens the step, as at any corner not located. (Started
         // again after every step whose memory changed, as an accumulator's does every step, the table would never leave order 1.)
         acceptedStep(events, time, step, states);
+        // The resets that fire at the event, after the programs advanced from the values just before it: the table starts again below from
+        // the states they left.
+        if (landsOnEvent) resetAtEvent(events, time, states);
         refused.clear();
         const std::size_t breakpointBefore = breakpoint;
         while (breakpoint < breakpoints.size() && breakpoints[breakpoint] <= time) ++breakpoint;

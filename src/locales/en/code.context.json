@@ -12,6 +12,7 @@
     "codeEditor.check.ports": "A check Test runs on a program.",
     "codeEditor.snippet.memory": "Beside a code snippet in the editor's completions.",
     "codeEditor.writingAProgram": "A link to the guide docs/programs.md, which is in English.",
+    "codeExport.resets": "Why Export simulation code (or Export FMU) cannot write this model, shown in its dialog. Names in quotation marks are the model's own.",
     "programConversion.checkpoint": "A note under the code editor after Convert turns a program from the older format into the current one. checkpoint() is code; keep it.",
     "programConversion.cppMembers": "A note under the code editor after Convert turns a program from the older format into the current one. k::Memory and initialize() are code; keep them.",
     "programConversion.asFarAsPorts": "A note under the code editor after Convert turns a program from the older format into the current one.",

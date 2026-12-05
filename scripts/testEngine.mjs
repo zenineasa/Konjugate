@@ -20,6 +20,7 @@ await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'timeBinding
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'wholeModelIntegration.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'toleranceBeyondPrecision.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'eventLocation.mjs'), executable]);
+await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'resets.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'exactJacobian.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'outputSampling.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'growingResults.mjs'), executable]);

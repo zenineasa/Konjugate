@@ -139,7 +139,34 @@ EventPlan compileEventPlan(const ExecutionPlan& plan, WholeModelPlan& whole) {
             if (!task.latchSlots.empty()) task.program = compileExpressionProgram(task.expression);
         }
     }
+    // The resets' conditions after every term's (docs/proposals/resetAtEvent.md): a model without resets numbers its functions as before.
+    for (std::size_t node = 0; node < whole.nodes.size() && node < plan.nodes.size(); ++node) {
+        const auto& compiled = plan.nodes[node];
+        if (whole.nodes[node].stepped || !compiled.resets) continue;
+        for (std::size_t reset = 0; reset < compiled.resets->resets.size(); ++reset) {
+            auto task = compiled.resets->conditions[reset];
+            task.latchSlots.clear();
+            const auto first = events.functions.size();
+            Latcher latcher{task, node, events.functions};
+            latcher.condition(task.expression);
+            for (auto index = first; index < events.functions.size(); ++index) events.functions[index].reset = true;
+            ResetCondition condition;
+            condition.node = node;
+            condition.reset = reset;
+            condition.stateIndex = compiled.stateIndexes.at(compiled.resets->resets[reset].localState);
+            condition.latched = std::move(task.expression);
+            condition.bindingCount = task.bindings.size();
+            condition.latchSlots = std::move(task.latchSlots);
+            events.resets.push_back(std::move(condition));
+        }
+    }
     return events;
+}
+
+bool resetConditionHolds(const ResetCondition& condition, const std::vector<double>& latches) {
+    std::vector<double> symbols(condition.bindingCount, 0.0);
+    for (const auto slot : condition.latchSlots) symbols.push_back(latches.at(slot));
+    return condition.latched.evaluate(symbols) != 0.0;
 }
 
 std::vector<std::pair<EntityId, EntityId>> unlocatedConditions(const ExecutionPlan& plan) {

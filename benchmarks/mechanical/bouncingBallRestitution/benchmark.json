@@ -1,0 +1,35 @@
+{
+    "title": "Bouncing ball with restitution",
+    "summary": "A ball dropped from 1 m whose bounce is a reset, v⁺ = −e·v when h < 0, one node: each impact's instant against the exact one under Runge–Kutta 4, Adaptive and Stiff, each bounce leaving at exactly e times its speed, the first rebound's peak at e² h0; the plain ball stopping at its Zeno point t∞ = t1 (1 + e)/(1 − e) by name; with a rest speed, at rest on the floor; and Euler, node by node, applying the reset at substep ends, up to a substep late.",
+    "run": { "targetTime": 3.5, "globalTimeStep": 0.0078125, "outputInterval": 0.0078125 },
+    "methods": [
+        { "method": "rungeKutta4" },
+        { "method": "dormandPrince54", "tolerance": { "relative": 1e-8, "absolute": 1e-11 } },
+        { "method": "tsit5", "tolerance": { "relative": 1e-8, "absolute": 1e-11 } },
+        { "method": "rodas4", "tolerance": { "relative": 1e-8, "absolute": 1e-11 } }
+    ],
+    "zeno": { "targetTime": 6, "methods": [{ "method": "rungeKutta4" }, { "method": "dormandPrince54" }] },
+    "rest": { "targetTime": 10 },
+    "euler": { "targetTime": 2, "globalTimeSteps": [0.0009765625, 0.00048828125] },
+    "thresholds": {
+        "impactTimeErrorRungeKutta4": { "max": 1e-12 },
+        "impactTimeErrorDormandPrince54": { "max": 1e-12 },
+        "impactTimeErrorTsit5": { "max": 1e-12 },
+        "impactTimeErrorRodas4": { "max": 1e-12 },
+        "bounceRatioErrorRungeKutta4": { "max": 1e-12 },
+        "bounceRatioErrorDormandPrince54": { "max": 1e-12 },
+        "bounceRatioErrorTsit5": { "max": 1e-12 },
+        "bounceRatioErrorRodas4": { "max": 1e-12 },
+        "bouncesRungeKutta4": { "min": 9, "max": 9 },
+        "bouncesDormandPrince54": { "min": 9, "max": 9 },
+        "bouncesTsit5": { "min": 9, "max": 9 },
+        "bouncesRodas4": { "min": 9, "max": 9 },
+        "firstPeakError": { "max": 1e-4 },
+        "zenoInstantErrorRungeKutta4": { "max": 1e-3 },
+        "zenoInstantErrorDormandPrince54": { "max": 1e-3 },
+        "restHeight": { "max": 1e-9 },
+        "restVelocity": { "max": 0 },
+        "eulerFirstImpactInSteps": { "min": 0, "max": 2 },
+        "eulerOrder": { "min": 0.8, "max": 1.2 }
+    }
+}

@@ -114,6 +114,18 @@ export function createModel(title) {
                 ...(parameters.length ? { parameters } : {})
             });
         },
+        // A reset (docs/proposals/resetAtEvent.md): at the instant `condition` becomes true (or, with fires "crosses", changes either way),
+        // `state` of the node becomes `value`, which reads the values just before the instant.
+        reset(node, state, condition, value, uses, { fires } = {}) {
+            const { bindings, parameters } = compileBindings(uses);
+            (node.document.resets ??= []).push({
+                id: allocate(), state, stateId: node.stateIds[state],
+                when: { latex: latexOf(condition), mathJson: condition },
+                ...(fires ? { fires } : {}),
+                value: { latex: latexOf(value), mathJson: value },
+                bindings, parameters
+            });
+        },
         // A relationship from one node to another: d(target state)/dt += expression. It reads the source node through the snapshot taken
         // at the start of each global step, and its own target node as that node's substeps advance.
         edge(name, source, target, targetState, mathJson, uses, { color = '#70cfc7' } = {}) {
@@ -135,7 +147,10 @@ export function createModel(title) {
         document({ runConfiguration }) {
             const id = allocate();
             return {
-                format: 'konjugate', version: 1, ownership: exampleOwnership(title), metadata: { units: 'SI' },
+                format: 'konjugate', version: 1,
+                // A model with a reset says so, as the canvas writes it; every other is written as before.
+                ...(nodes.some((node) => node.resets?.length) ? { requires: ['resets'] } : {}),
+                ownership: exampleOwnership(title), metadata: { units: 'SI' },
                 runConfigurations: [{ id, name: runConfiguration.name, globalTimeStep: runConfiguration.globalTimeStep, outputInterval: runConfiguration.outputInterval }],
                 activeRunConfigurationId: id,
                 nodes, edges

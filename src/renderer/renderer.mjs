@@ -113,7 +113,7 @@ import { captureProgramWarnings, programWarningIssues } from '../programWarnings
 import { canvasFog, draggedNodePositions, eligibleEndpointIds, farPlaneFor, fogDensityFor, labelElementOf, virtualKeyboardInset } from './viewportLayout.mjs';
 import { groupRelationshipBundles } from '../relationshipBundles.mjs';
 import { clearLabelSpot, labelSpotPreferences } from '../labelPlacement.mjs';
-import { nearestSampleIndex, nodeResultSeries, renderBeforeAfterComparison, renderMeasuredVsSimulatedComparison, resultSeriesForStateIds, ResultPlot } from './resultPlot.mjs';
+import { nearestSampleIndex, nodeResultSeries, renderBeforeAfterComparison, renderMeasuredVsSimulatedComparison, resultSeriesForStateIds, ResultPlot, withResetJumps } from './resultPlot.mjs';
 import { partKey, relationshipPartSeries, samplePartValues, suggestedPlaybackRate } from '../resultSession.mjs';
 import { seriesToCsv, withInstancePaths } from '../resultExport.mjs';
 import { generateStandaloneProgram } from '../codeExport.mjs';
@@ -121,6 +121,7 @@ import { remapIds, createGraphFragment, remapGraphFragment, validateGraphFragmen
 import { parseSectionPath, sectionPaths, sectionPathText, sectionTree } from '../librarySections.mjs';
 import { buildUserComponentTemplate, buildUserTemplate, UnstorableSelectionError } from '../userLibrary.mjs';
 import { nodeFromDocument, nodeToDocument, relationshipFromDocument, relationshipToDocument, subsystemToDocument } from '../modelCodec.mjs';
+import { movedReset, newReset, readResetCondition, resetBindingCandidates, resetFromFields, resetIssue, resetWords, stateResets } from '../resets.mjs';
 import { cutRingWithPreviousStep, lateReads, nodeProgramUpdates, nodeUpdates, ringCuts, updateRings, updatesDecidedBy, sayKinds, sayKindsAlike, saysKinds, stateKinds, termsReachingStates } from '../ratesAndUpdates.mjs';
 import { displaySymbols, displaySymbolsToStored, foldedName, foldStates, mergeOwnParts, parameterForSymbol, readerLatexToStored, relationshipLatexInReaderNames, renameSymbols, shortNames, signedPart, stateInReaderNames, symbolsToAddAsParameters } from '../stateEquations.mjs';
 import { nodeSnapshotExcludedKeys, relationshipSnapshotExcludedKeys, snapshotDefinition, snapshotFields } from '../modelDefinition.mjs';
@@ -1398,6 +1399,19 @@ function nodeLabelOffset(geometry) {
     ];
 }
 
+// A node with resets (docs/proposals/resetAtEvent.md) carries ↯ beside its name, with how many when there are several; hovering lists them
+// in words ("Velocity: when Height falls below 0, becomes −e times what it was").
+function resetBadge(definition) {
+    const resets = definition.resets ?? [];
+    if (!resets.length) return '';
+    const lines = resets.map((reset) => {
+        const state = definition.states.find((candidate) => candidate.id === reset.stateId);
+        return t('canvas.label.resetLine', { state: state?.label || state?.symbol || '', words: resetWords(definition, reset) ?? t('canvas.label.resetIncomplete') });
+    });
+    const label = t('canvas.label.resets', { count: resets.length });
+    return `<span class="resetBadge" role="img" aria-label="${escapeHtml(label)}" title="${escapeHtml([label, ...lines].join('\n'))}">↯${resets.length > 1 ? `<small>${escapeHtml(formatNumber(resets.length))}</small>` : ''}</span>`;
+}
+
 function createNodeLabel(definition, geometry) {
     const wrapper = document.createElement('div');
     wrapper.className = 'node-label-container';
@@ -1417,6 +1431,7 @@ function createNodeLabel(definition, geometry) {
                 <strong>${escapeHtml(definition.title)}</strong>
                 <span class="typeBadge ${escapeHtml(definition.badgeClass ?? '')}">${escapeHtml(definition.type)}</span>
                 <span class="disabledBadge">${escapeHtml(t('canvas.label.disabled'))}</span>
+                ${resetBadge(definition)}
                 <button class="stabilityBadge" type="button" aria-label="${escapeHtml(t('canvas.label.stabilityFindings'))}" title="${escapeHtml(t('canvas.label.stabilityFindings'))}">⚠</button>
             </div>
             <dl>${stateRows}</dl>
@@ -3289,6 +3304,7 @@ function applyNodeModel(node, snapshot) {
     if (snapshot.updates === undefined) delete definition.updates;
     if (!snapshot.shortName) delete definition.shortName;
     if (snapshot.updatesLimit === undefined) delete definition.updatesLimit;
+    if (!snapshot.resets?.length) delete definition.resets;
     definition.appearanceParts = snapshot.appearanceParts?.length ? definition.appearanceParts : null;
     snapshot.bindings.forEach((binding) => {
         const edge = model.relationships.find((candidate) => candidate.id === binding.id);
@@ -3744,7 +3760,18 @@ function renderNodeParameters(node) {
         renderSourceTermParameters(node, term, $('.termParameters', group), error);
         container.appendChild(group);
     }
-    showParameterCount($('#nodeParameterCount'), definition.sourceTerms.flatMap((term) => term.parameters ?? []));
+    // Each reset's parameters, under the state it sets (docs/proposals/resetAtEvent.md): tuned and steered as any parameter is.
+    for (const reset of (definition.resets ?? []).filter((candidate) => (candidate.parameters ?? []).length)) {
+        const state = definition.states.find((candidate) => candidate.id === reset.stateId);
+        const group = document.createElement('div');
+        group.className = 'ownParameterGroup resetParameterGroup';
+        group.dataset.resetId = String(reset.id);
+        group.innerHTML = `<h3><span>${escapeHtml(t('cards.reset.parameters', { state: state?.label || state?.symbol || '' }))}</span></h3><div class="termParameters"></div>`;
+        renderSourceTermParameters(node, reset, $('.termParameters', group), error);
+        container.appendChild(group);
+    }
+    if (container.querySelector('.resetParameterGroup')) container.querySelector(':scope > .emptyEditorState')?.remove();
+    showParameterCount($('#nodeParameterCount'), [...definition.sourceTerms, ...(definition.resets ?? [])].flatMap((term) => term.parameters ?? []));
 }
 
 // Whether an installed plugin offers a provider a node's own part can be written with (decision 3: the one kind of program a
@@ -3796,6 +3823,13 @@ function renderStateLine(node, state, index, equations, names) {
         mark.title = behind.ring ? t('cards.node.behind.ringTitle') : t('cards.node.behind.stepsTitle');
         summary.appendChild(mark);
     }
+    // A state with no rate and only resets (a counter, a relay) says so on its line.
+    if (stateResets(definition, state.id).length && !(equations.reaching.get(Number(state.id)) ?? []).length) {
+        const only = document.createElement('span');
+        only.className = 'stateOnlyResets';
+        only.textContent = ` · ${t('cards.reset.onlyResets')}`;
+        summary.appendChild(only);
+    }
     const fields = stateFieldsRow(node, state, index);
     fields.hidden = !openStateFields.has(key);
     summary.addEventListener('click', () => {
@@ -3843,11 +3877,133 @@ function renderStateLine(node, state, index, equations, names) {
             plugin.addEventListener('click', () => createOwnPluginPart(node, state));
             equation.appendChild(plugin);
         }
-        card.append(equation, ...(lateLine ? [lateLine] : []), help);
+        card.append(equation, resetLines(node, state, equations), ...(lateLine ? [lateLine] : []), help);
         return card;
     }
-    card.append(equation, ...(lateLine ? [lateLine] : []));
+    card.append(equation, ...(stateResets(definition, state.id).length ? [resetLines(node, state, equations)] : []), ...(lateLine ? [lateLine] : []));
     return card;
+}
+
+// ---- Resets (docs/proposals/resetAtEvent.md) ------------------------------------------------------------------------------
+// Under a state's equation: its resets, one line each, "↯ when h < 0 : v⁺ = −e·v" with its line in words beneath, and "+ Add a reset" on
+// every Rate state. The ⁺ stays on a reset's line, which sits under an ordinary Rate's equation: it says the value just after the instant.
+function resetLines(node, state, equations) {
+    const definition = node.userData.definition;
+    const kind = equations.kinds.get(Number(state.id))?.kind ?? 'rate';
+    const resets = stateResets(definition, state.id);
+    const container = document.createElement('div');
+    container.className = 'stateResets';
+    container.dataset.stateId = String(state.id);
+    resets.forEach((reset, position) => container.appendChild(resetLine(node, state, reset, position, resets.length, kind)));
+    if (resets.length > 1) {
+        const note = document.createElement('p');
+        note.className = 'resetFirstTaken';
+        note.textContent = t('cards.reset.firstTaken');
+        container.appendChild(note);
+    }
+    if (kind !== 'update' && !definition.implementation) {
+        const add = document.createElement('button');
+        add.type = 'button';
+        add.className = 'addReset';
+        add.textContent = t('cards.reset.add');
+        add.title = t('cards.reset.addTitle', { state: state.label || state.symbol });
+        add.addEventListener('click', () => addReset(node, state));
+        container.appendChild(add);
+    }
+    return container;
+}
+
+function resetLine(node, state, reset, position, count, kind) {
+    const definition = node.userData.definition;
+    const stateName = state.label || state.symbol;
+    const line = document.createElement('div');
+    line.className = 'resetLine';
+    line.dataset.resetId = String(reset.id);
+    const candidates = resetBindingCandidates(definition, reset);
+    const condition = readResetCondition(reset.when?.latex ?? '', candidates);
+    line.innerHTML = /* i18n-ignore: every word in it is from t() */ `
+        <div class="resetMath">
+            <span class="resetMark" title="${escapeHtml(t('cards.reset.markTitle', { state: stateName }))}">↯</span>
+            <span class="resetWhen">${escapeHtml(t('cards.reset.when'))}</span>
+            <math-field class="resetCondition equationMathField" aria-label="${escapeHtml(t('cards.reset.conditionLabel', { state: stateName }))}"></math-field>
+            <select class="resetFires" aria-label="${escapeHtml(t('cards.reset.firesLabel', { state: stateName }))}" ${condition.single ? '' : 'hidden'}>
+                <option value="">${escapeHtml(t('cards.reset.fires.becomesTrue'))}</option>
+                <option value="crosses">${escapeHtml(t('cards.reset.fires.crosses'))}</option>
+            </select>
+            <span class="resetColon">:</span>
+            <span class="resetTarget">${latexMarkup(`${symbolLatex(state.symbol)}^{+}=`)}</span>
+            <math-field class="resetValue equationMathField" aria-label="${escapeHtml(t('cards.reset.valueLabel', { state: stateName }))}"></math-field>
+            <span class="resetOrder">
+                <button type="button" class="resetUp" title="${escapeHtml(t('cards.reset.moveUp', { state: stateName }))}" ${position ? '' : 'disabled'}>↑</button>
+                <button type="button" class="resetDown" title="${escapeHtml(t('cards.reset.moveDown'))}" ${position + 1 < count ? '' : 'disabled'}>↓</button>
+            </span>
+            <button type="button" class="resetRemove" title="${escapeHtml(t('cards.reset.remove'))}">×</button>
+        </div>
+        <div class="resetWords"></div>
+        <div class="resetIssue" role="status"></div>`;
+    const conditionField = $('.resetCondition', line);
+    const valueField = $('.resetValue', line);
+    conditionField.setAttribute('placeholder', `\\text{${t('cards.reset.conditionPlaceholder')}}`); // i18n-ignore: LaTeX around a message from t()
+    valueField.setAttribute('placeholder', `\\text{${t('cards.reset.valuePlaceholder')}}`); // i18n-ignore: LaTeX around a message from t()
+    conditionField.value = reset.when?.latex ?? '';
+    valueField.value = reset.value?.latex ?? '';
+    $('.resetFires', line).value = reset.fires === 'crosses' ? 'crosses' : '';
+    $('.resetWords', line).textContent = resetWords(definition, reset) ?? '';
+    const value = reset.value?.latex ? null : t('cards.reset.issue.noValue');
+    const issue = resetIssue(definition, reset, () => kind)
+        ?? (condition.valid ? null : condition.problems[0]?.message)
+        ?? (reset.value?.mathJson === null || reset.value?.mathJson === undefined ? value ?? t('cards.reset.issue.noValue') : null);
+    $('.resetIssue', line).textContent = issue ?? '';
+    line.classList.toggle('invalid', Boolean(issue));
+    const readOnly = () => Boolean(activeResult);
+    if (readOnly()) {
+        conditionField.setAttribute('read-only', '');
+        valueField.setAttribute('read-only', '');
+    }
+    // Only while this line is the one the open card shows: a field left behind by an undo, which closes the card, commits nothing.
+    const current = () => line.isConnected && selectedNode === node && !$('#nodeEditor').classList.contains('hidden');
+    conditionField.addEventListener('change', () => { if (current()) commitReset(node, state, reset.id, { condition: conditionField.value }); });
+    valueField.addEventListener('change', () => { if (current()) commitReset(node, state, reset.id, { value: valueField.value }); });
+    $('.resetFires', line).addEventListener('change', (event) => changeNodeModel(node, (snapshot) => {
+        const target = (snapshot.resets ?? []).find((candidate) => candidate.id === reset.id);
+        if (!target) return;
+        if (event.target.value === 'crosses') target.fires = 'crosses';
+        else delete target.fires;
+    }, t('cards.reset.undo.changed', { state: stateName })));
+    $('.resetUp', line).addEventListener('click', () => changeNodeModel(node, (snapshot) => {
+        snapshot.resets = movedReset(snapshot.resets, reset.id, -1);
+    }, t('cards.reset.undo.moved', { state: stateName })));
+    $('.resetDown', line).addEventListener('click', () => changeNodeModel(node, (snapshot) => {
+        snapshot.resets = movedReset(snapshot.resets, reset.id, 1);
+    }, t('cards.reset.undo.moved', { state: stateName })));
+    $('.resetRemove', line).addEventListener('click', () => changeNodeModel(node, (snapshot) => {
+        snapshot.resets = (snapshot.resets ?? []).filter((candidate) => candidate.id !== reset.id);
+        if (!snapshot.resets.length) delete snapshot.resets;
+    }, t('cards.reset.undo.removed', { state: stateName })));
+    return line;
+}
+
+// What was typed into a reset's condition or value, read and kept (a new name becoming a parameter of the reset) as one undoable step.
+function commitReset(node, state, resetId, fields) {
+    if (activeResult) return;
+    changeNodeModel(node, (snapshot) => {
+        const index = (snapshot.resets ?? []).findIndex((candidate) => candidate.id === resetId);
+        if (index < 0) return;
+        snapshot.resets[index] = resetFromFields(snapshot, snapshot.resets[index], { ...fields, newId: allocateModelEntityId });
+    }, t('cards.reset.undo.changed', { state: state.label || state.symbol }));
+}
+
+// "+ Add a reset": a new line under the state, its condition the node's first reset's when it has one, so a condition is typed once; the
+// field still to be filled in is focused.
+function addReset(node, state) {
+    if (activeResult) return;
+    const id = allocateModelEntityId();
+    changeNodeModel(node, (snapshot) => {
+        snapshot.resets = [...(snapshot.resets ?? []), newReset(snapshot, state, id)];
+    }, (after) => t('cards.reset.undo.added', { state: state.label || state.symbol, node: after.title }));
+    const line = $(`.resetLine[data-reset-id="${id}"]`);
+    const field = line && ($('.resetCondition', line).value ? $('.resetValue', line) : $('.resetCondition', line));
+    field?.focus();
 }
 
 // Under a state's equation, each value it reads a step late, and why (docs/proposals/updateTiming.md, change 4): a once-per-step
@@ -4167,7 +4323,7 @@ function renderNodeEditorModel(node) {
     equations.late = cachedLateReads(equations);
     renderNodeUpdatesSetting(definition, equations);
     const names = shortNames(equations.nodes);
-    const unchanged = (state) => !(equations.reaching.get(Number(state.id)) ?? []).length;
+    const unchanged = (state) => !(equations.reaching.get(Number(state.id)) ?? []).length && !stateResets(definition, state.id).length;
     let index = 0;
     for (const line of foldStates(definition.states, unchanged)) {
         // A fold of one state, once opened, is that state's own line: its name said once, not on the fold and again on the line.
@@ -4751,7 +4907,8 @@ function normalizeSourceTermExpressionModel(definition, term, expressionModel = 
 
 function changeSourceTermModel(node, termId, mutate, describe = null) {
     changeNodeModel(node, (snapshot) => {
-        const term = snapshot.sourceTerms.find((candidate) => candidate.id === termId);
+        // A reset's parameters are edited as an own part's are (docs/proposals/resetAtEvent.md).
+        const term = snapshot.sourceTerms.find((candidate) => candidate.id === termId) ?? (snapshot.resets ?? []).find((candidate) => candidate.id === termId);
         if (term) mutate(term, snapshot);
     }, describe);
 }
@@ -4759,7 +4916,8 @@ function changeSourceTermModel(node, termId, mutate, describe = null) {
 // What an edit of one of a node's own parameters changed, from the node's copies before and after (cardEditStatus.mjs).
 function termParameterChange(termId, parameterId) {
     return (after, before) => {
-        const find = (snapshot) => snapshot.sourceTerms.find((term) => term.id === termId)?.parameters?.find((parameter) => parameter.id === parameterId);
+        const find = (snapshot) => (snapshot.sourceTerms.find((term) => term.id === termId) ?? (snapshot.resets ?? []).find((reset) => reset.id === termId))
+            ?.parameters?.find((parameter) => parameter.id === parameterId);
         return cardEdit.parameterChange(find(before), find(after), before.sharedParameters, after.sharedParameters);
     };
 }
@@ -5024,6 +5182,11 @@ function recordLiveSamples(jobId, result) {
 // Shared by the active branch and every branch selected for comparison (comparisonBranchUuids) --
 // branchLabel is only actually attached to the returned series when the caller passes one.
 async function branchNodeSeries(branch, node, branchLabel) {
+    // A state set by resets is drawn with its jumps (docs/proposals/resetAtEvent.md).
+    return withResetJumps(await branchSamplesSeries(branch, node, branchLabel), branch.result);
+}
+
+async function branchSamplesSeries(branch, node, branchLabel) {
     const history = branch.result?.snapshotMode === 'live' ? liveSampleHistory.get(branch.jobId) : null;
     if (history?.length) return nodeResultSeries({ ...branch.result, samples: history }, node.userData.definition, branchLabel);
     let series = nodeResultSeries(branch.result, node.userData.definition, branchLabel);
@@ -8130,6 +8293,13 @@ function renderExecutionSummary() {
     if (unlocated.length) {
         methodLines.push(t('results.execution.unlocated', { count: unlocated.length, names: shownNames([...new Set(unlocated.map(conditionName))]) }));
     }
+    // Resets (docs/proposals/resetAtEvent.md): how many fired, each at its located instant; or, under Euler, at substep ends, up to one late.
+    if (integration?.resets !== undefined) methodLines.push(t('results.execution.resets', { count: integration.resets }));
+    const atSubsteps = activeResult.resetsAtSubsteps;
+    if (atSubsteps) {
+        const late = Math.max(0, ...(atSubsteps.resets ?? []).map((reset) => Number(reset.substep) || 0));
+        methodLines.push(t('results.execution.resetsAtSubsteps', { count: atSubsteps.fired ?? 0, late: formatResultTime(late) }));
+    }
     $('#executionSummaryMethod').textContent = methodLines.join(' ');
     const communication = execution.partitionCommunication ?? {};
     const selected = partitionPlan.selected ?? partitionPlan.greedy ?? {};
@@ -10647,6 +10817,21 @@ function updateRunMethodFields() {
         link.addEventListener('click', () => openProgramConversion(program.target));
         return link;
     });
+    // Resets under Euler, node by node, are applied at substep ends, up to a substep late (docs/proposals/resetAtEvent.md, Methods): said
+    // here, with Runge–Kutta 4, which locates them exactly, one click away.
+    const resetCount = method.id === 'nodeByNode' ? model.nodes.filter((node) => !node.deleted).reduce((total, node) => total + (node.resets?.length ?? 0), 0) : 0;
+    if (resetCount) {
+        lines.push(t('run.participation.resetsAtSubsteps', { count: resetCount }));
+        const use = document.createElement('button');
+        use.type = 'button';
+        use.className = 'linkButton runUseRungeKutta4';
+        use.textContent = t('run.participation.useRungeKutta4');
+        use.addEventListener('click', () => {
+            $('#runMethod').value = 'rungeKutta4';
+            $('#runMethod').dispatchEvent(new Event('change'));
+        });
+        links.push(use);
+    }
     $('#runMethodParticipation').replaceChildren(document.createTextNode(lines.join(' ')), ...(links.length ? [document.createElement('br'), ...links] : []));
     $('#runMethodParticipation').hidden = !lines.length;
 }

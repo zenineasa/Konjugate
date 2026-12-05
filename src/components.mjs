@@ -22,6 +22,7 @@ import { programSettlesUpdates, sayKindsAlike, stateKinds, termsReachingStates }
 import { scheduleError } from './parameterSchedule.mjs';
 import { distinctPartName } from './boxPorts.mjs';
 import { settlingNodeProgramsRequirement } from './nodeProgram.mjs';
+import { requiresWithResets } from './resets.mjs';
 import { LocalizedError, t } from './i18n.mjs';
 
 const endpointNodeId = (endpoint) => Number(endpoint !== null && typeof endpoint === 'object' ? endpoint.nodeId : endpoint);
@@ -943,7 +944,9 @@ export function componentDocumentOf(document, subsystemId) {
     // The file says what it needs of the Konjugate that opens it, as a project does when saved: one from before node programs settled
     // would run it with other numbers.
     const others = (result.requires ?? []).filter((entry) => entry !== settlingNodeProgramsRequirement);
-    const requires = (result.nodes ?? []).some((node) => programSettlesUpdates(node)) ? [...others, settlingNodeProgramsRequirement] : others;
+    const settled = (result.nodes ?? []).some((node) => programSettlesUpdates(node)) ? [...others, settlingNodeProgramsRequirement] : others;
+    // A component holding a reset says so too (docs/proposals/resetAtEvent.md).
+    const requires = requiresWithResets(settled, result.nodes);
     if (requires.length) result.requires = requires;
     else delete result.requires;
     return result;

@@ -13914,6 +13914,65 @@ class Heater(Node):
         await evaluate(window, `document.querySelector('#nodeEditor [data-close-card]').click()`);
     });
 
+    await run('a reset under a state: the ball\'s bounce is said in words and marked ↯, + Add a reset adds one and undo takes it back, and a run draws each bounce as a jump', async () => {
+        await freshExample('bouncingBall');
+        // The canvas marks the node, and its hover lists the reset in words.
+        const words = tr('cards.reset.words.line', {
+            when: tr('cards.reset.words.fallsBelow', { quantity: 'Height', value: '0' }),
+            then: tr('cards.reset.words.becomes', { state: 'Velocity', value: `−e·Velocity ${tr('cards.reset.words.if')} −e·Velocity > restSpeed${tr('cards.reset.words.otherwise')}0` })
+        });
+        await waitFor(window, `Boolean(document.querySelector('.node-label-container .resetBadge'))`, 'The node with a reset was not marked ↯.');
+        assert.ok((await evaluate(window, `document.querySelector('.node-label-container .resetBadge').title`)).includes(tr('canvas.label.resetLine', { state: 'Velocity', words })),
+            'The mark\'s hover says the reset in words.');
+        await openNode('Ball');
+        await evaluate(window, `document.querySelector('#nodeEditor [data-editor-tab="equations"]').click()`);
+        const line = (symbol) => `document.querySelector('#nodeEditorStates .stateCard[data-symbol="${symbol}"] .resetLine')`;
+        await waitFor(window, `Boolean(${line('velocity')})`, 'Velocity\'s reset has no line under its equation.');
+        assert.equal(await evaluate(window, `${line('velocity')}.querySelector('.resetWords').textContent`), words, 'The reset\'s line says it in words.');
+        assert.equal(await evaluate(window, `${line('velocity')}.querySelector('.resetTarget').textContent.includes('+')`), true, 'The line keeps the ⁺ of v⁺ =.');
+        // + Add a reset under Height: its condition the node's first reset's, so only the value is typed.
+        await evaluate(window, `document.querySelector('#nodeEditorStates .stateCard[data-symbol="height"] .addReset').click()`);
+        await waitFor(window, `Boolean(${line('height')})`, 'The new reset was not added under Height.');
+        assert.equal(await evaluate(window, `${line('height')}.querySelector('.resetCondition').value`), '\\mathrm{height} < 0', 'The new reset starts with the node\'s first condition.');
+        await evaluate(window, `(() => { const field = ${line('height')}.querySelector('.resetValue'); field.setValue('0'); field.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        const heightWords = tr('cards.reset.words.line', { when: tr('cards.reset.words.fallsBelow', { quantity: 'Height', value: '0' }), then: tr('cards.reset.words.becomes', { state: 'Height', value: '0' }) });
+        await waitFor(window, `${line('height')}?.querySelector('.resetWords').textContent === ${JSON.stringify(heightWords)}`, 'The new reset was not said in words.');
+        const saved = await evaluate(window, `window.__debugProject.serialize()`);
+        assert.deepEqual(saved.nodes[0].resets.map((reset) => [reset.state, reset.when.mathJson, reset.value.mathJson]), [['velocity', ['Less', 'height', 0], saved.nodes[0].resets[0].value.mathJson], ['height', ['Less', 'height', 0], 0]]);
+        assert.ok(saved.requires.includes('resets'), 'The file says it requires resets.');
+        // Typing its value and adding it are two undoable steps: the first undo empties its value, the second takes it away.
+        await evaluate(window, `document.activeElement?.blur()`);
+        await evaluate(window, `document.querySelector('#undoButton').click()`);
+        await waitFor(window, `window.__debugProject.serialize().nodes[0].resets.length === 2 && window.__debugProject.serialize().nodes[0].resets[1].value.latex === ''`, 'Undo did not take the typed value back.');
+        await evaluate(window, `document.querySelector('#undoButton').click()`);
+        await waitFor(window, `window.__debugProject.serialize().nodes[0].resets?.length === 1`, 'Undo did not take the new reset back.');
+        // The run: Runge–Kutta 4, as the example says; the velocity drawn with a vertical jump at each bounce, a tick at each on the time axis.
+        // (Undo closed the node's card, as it closes every card.)
+        await waitFor(window, `!document.querySelector('#runButton').disabled`, 'Run was not available.', 15000);
+        await openRunDialog(window);
+        await evaluate(window, `(() => {
+            const online = document.querySelector('#runOnlineMode');
+            if (online.checked) { online.checked = false; online.dispatchEvent(new Event('change', { bubbles: true })); }
+            document.querySelector('#startRun').click();
+        })()`);
+        await waitFor(window, `window.__debugResults.completedTo() === 5`, 'The run did not complete.', 60000);
+        await openNode('Ball');
+        await evaluate(window, `document.querySelector('#nodeEditor [data-editor-tab="results"]').click()`);
+        await waitFor(window, `document.querySelector('#nodeResultPlot')._fullData?.length === 2`, 'The ball\'s two states were not plotted.', 10000);
+        const plot = JSON.parse(await evaluate(window, `(() => {
+            const plot = document.querySelector('#nodeResultPlot');
+            const velocity = plot._fullData[1];
+            const jumps = [];
+            for (let index = 1; index < velocity.x.length; index += 1) if (velocity.x[index] === velocity.x[index - 1]) jumps.push([velocity.y[index - 1], velocity.y[index]]);
+            return JSON.stringify({ jumps, ticks: plot._fullLayout.shapes.length - 1 });
+        })()`));
+        assert.equal(plot.jumps.length, 17, `Each of the 17 bounces is a vertical jump in the velocity (${plot.jumps.length}).`);
+        assert.ok(plot.jumps.every(([before, after]) => before < 0 && after >= 0), 'Each jump goes from falling to rising (or rest).');
+        assert.equal(plot.ticks, 17, 'Each bounce has its tick on the time axis.');
+        assert.ok((await evaluate(window, `document.querySelector('#executionSummaryMethod').textContent`)).includes(tr('results.execution.resets', { count: 17 })), 'The run\'s summary counts its resets.');
+        await evaluate(window, `document.querySelector('#nodeEditor [data-close-card]').click()`);
+    });
+
     await run('a run records each part: a relationship\'s Results tab plots what it adds, and chips give each part\'s value at the timeline\'s point', async () => {
         await freshExample();
         await waitFor(window, `!document.querySelector('#runButton').disabled`, 'Run was not available.', 15000);

@@ -19,15 +19,18 @@
 #include "konjugate/integrators/dormandPrince54.hpp"
 #include "konjugate/integrators/tsit5.hpp"
 #include "konjugate/integrators/events.hpp"
+#include "konjugate/integrators/resets.hpp"
 #include "konjugate/integrators/rodas4.hpp"
 #include "konjugate/integrators/rodas5p.hpp"
 #include "konjugate/integrators/rungeKutta4.hpp"
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <cmath>
 #include <fstream>
 #include <iomanip>
@@ -95,6 +98,23 @@ struct ProgramStepEvents {
     bool locate(double from, double to, At&& at, double& when) { return inner.locate(from, to, std::forward<At>(at), when); }
     void fire(double time) { inner.fire(time); }
     bool accepted(double time, double step, const std::vector<double>& states) { return onAccepted(time, step, states); }
+    bool reset(double time, std::vector<double>& states) { return integrators::resetAtEvent(inner, time, states); }
+};
+
+// The events a whole-model step is given when the model has resets (docs/proposals/resetAtEvent.md): the switching conditions', which
+// include every comparison of every reset's condition, and after a step that landed on an event is accepted, the resets that fire there,
+// applied to the states (`onReset`, whether one changed them).
+template <typename Inner, typename Reset>
+struct ResettingEvents {
+    Inner& inner;
+    Reset onReset;
+    const std::vector<double>& latches = inner.latches;
+    bool active() const { return inner.active(); }
+    void beginStep(double time, const std::vector<double>& states) { inner.beginStep(time, states); }
+    template <typename At>
+    bool locate(double from, double to, At&& at, double& when) { return inner.locate(from, to, std::forward<At>(at), when); }
+    void fire(double time) { inner.fire(time); }
+    bool reset(double time, std::vector<double>& states) { return onReset(time, states); }
 };
 
 // The events a step is given when the run works out its sensitivities (sensitivities.hpp): the switching conditions' (or none), forwarded
@@ -966,7 +986,7 @@ public:
             }
             communication_.boundaryWaitNanoseconds += result.boundaryWaitNanoseconds;
             for (const auto& nodeResult : result.nodes) {
-                nodeResults[nodeResult.nodeIndex] = {nodeResult.states, nodeResult.computeNanoseconds};
+                nodeResults[nodeResult.nodeIndex] = {nodeResult.states, nodeResult.computeNanoseconds, nodeResult.resets};
             }
         }
         return nodeResults;
@@ -1259,6 +1279,53 @@ private:
     std::vector<std::pair<double, std::size_t>> eventList;
     bool chatteringReported = false;
     std::vector<std::pair<EntityId, EntityId>> unlocated;
+    // Resets (docs/proposals/resetAtEvent.md), for a model with any. Every reset of the plan, node by node in plan order, as (node, its place
+    // among the node's resets). Under a whole-model method, `wholeResets` applies them at located events and at global steps' instants, each
+    // condition holding as its switching functions' latches say. Under Euler, node by node, each node applies its own at its substeps' ends,
+    // and the run keeps whether each held at the last global step's end (`eulerResetHeld`, by node), so an Update, a control or a schedule
+    // that makes one true at the global step's instant fires it there; that is the method's hidden state in a checkpoint.
+    struct ResetPlace {
+        std::size_t node = 0;
+        std::size_t reset = 0;
+    };
+    std::vector<ResetPlace> resetPlaces;
+    using ResetHeldFunction = std::function<void(double, const Values&, std::vector<unsigned char>&)>;
+    using ResetValuesFunction = std::function<void(double, const Values&, const std::vector<unsigned char>&, std::vector<double>&)>;
+    std::optional<integrators::Resets<ResetHeldFunction, ResetValuesFunction>> wholeResets;
+    std::vector<std::vector<unsigned char>> eulerResetHeld;
+    bool eulerResetsEstablished = false;
+    // The resets applied: how many, and the first thousand, each with its place in resetPlaces, round and values before and after.
+    struct ResetEvent {
+        double time = 0;
+        std::size_t reset = 0;
+        std::size_t round = 0;
+        double before = 0;
+        double after = 0;
+    };
+    std::size_t resetsFired = 0;
+    std::vector<ResetEvent> resetEventList;
+    // The Zeno guard: each reset's firings in this global step, the first of their times, and its last four.
+    std::vector<std::size_t> resetFiringsThisStep;
+    std::vector<double> resetFirstThisStep;
+    std::vector<std::array<double, 4>> resetLastTimes;
+    std::size_t resetsThisGlobalStep = 0;
+    bool resetConflictReported = false;
+    // Records the resets `fired` (Resets' indexes are places in resetPlaces under a whole-model method) and checks the Zeno guard.
+    void recordResets(const std::vector<integrators::ResetFiring>& fired);
+    void recordResetEvent(std::size_t place, double time, std::size_t round, double before, double after);
+    // Under a whole-model method: the resets firing at `time` applied to `values`, the latches read again after each round.
+    bool applyWholeResets(double time, Values& values);
+    // Under Euler, node by node: the resets whose conditions changed at the global step's instant, before its nodes are integrated; and
+    // whether each held at its end, after.
+    void applyEulerBoundaryResets(double time, Values& values);
+    void readEulerResetHeld(double time, const Values& values);
+    void reportResetConflict(double time, std::size_t taken, std::size_t dropped);
+    [[noreturn]] void throwZeno(std::size_t place, double time) const;
+    void writeResetEvent(std::ostream& json, const ResetEvent& event, std::size_t index) const {
+        const auto& reset = executionPlan.nodes[resetPlaces[event.reset].node].resets->resets[resetPlaces[event.reset].reset];
+        json << (index ? "," : "") << "{\"time\":" << event.time << ",\"resetId\":" << reset.resetId << ",\"stateId\":" << reset.stateId
+             << ",\"round\":" << event.round << ",\"before\":" << event.before << ",\"after\":" << event.after << '}';
+    }
     // BDF: its table of differences, order and step (kept in checkpoints), the work done, and the controls as they were at the last
     // global step's end: a live parameter set or a new intervention starts its table again at order 1.
     integrators::BdfHistory bdfHistory;
@@ -1269,7 +1336,48 @@ private:
     std::vector<double> bdfLatches;
     // The hidden state a checkpoint taken now keeps: the controller's memory under Adaptive and Stiff, BDF's table under BDF, and the
     // conditions' latches when events are located; nothing under every other method.
+    // With resets under a whole-model method, the record continues with what re-arms their conditions (docs/proposals/resetAtEvent.md,
+    // Checkpoints and restart): each switching function's overshoot at its last event, and the instant and point a change was put at a
+    // step's start from, little-endian doubles. Written only for a model with resets, so every other record keeps its layout.
+    std::size_t resetArmingSize() const { return wholeResets ? 8 * (eventPlan.functions.size() + 2) : 0; }
+    std::string resetArmingRecord() const {
+        std::string tail;
+        const auto append = [&](double value) {
+            std::uint64_t bits = 0;
+            std::memcpy(&bits, &value, sizeof bits);
+            for (int byte = 0; byte < 8; ++byte) tail.push_back(static_cast<char>((bits >> (8 * byte)) & 0xffU));
+        };
+        for (const auto overshoot : switching->overshoots) append(overshoot);
+        append(switching->floorStart);
+        append(switching->floorTime);
+        return tail;
+    }
+    void readResetArming(const std::string& tail) {
+        const auto read = [&](std::size_t offset) {
+            std::uint64_t bits = 0;
+            for (int byte = 7; byte >= 0; --byte) bits = (bits << 8) | static_cast<unsigned char>(tail[offset + static_cast<std::size_t>(byte)]);
+            double value = 0;
+            std::memcpy(&value, &bits, sizeof value);
+            return value;
+        };
+        for (std::size_t index = 0; index < switching->overshoots.size(); ++index) switching->overshoots[index] = read(8 * index);
+        switching->floorStart = read(8 * switching->overshoots.size());
+        switching->floorTime = read(8 * switching->overshoots.size() + 8);
+    }
     std::string solverState() const {
+        auto record = methodSolverState();
+        if (wholeResets && !record.empty()) record += resetArmingRecord();
+        return record;
+    }
+    std::string methodSolverState() const {
+        // Euler, node by node, with resets: whether each reset's condition held at the global step's end (docs/proposals/resetAtEvent.md,
+        // Checkpoints and restart), version byte 1 then a byte per reset in plan order. Every other Euler checkpoint stays empty.
+        if (integration.method == IntegrationMethod::nodeByNode) {
+            if (resetPlaces.empty()) return {};
+            std::string record(1, '\x01');
+            for (const auto& place : resetPlaces) record.push_back(eulerResetHeld[place.node].size() > place.reset && eulerResetHeld[place.node][place.reset] ? 1 : 0);
+            return record;
+        }
         if (integration.method == IntegrationMethod::bdf) {
             return switching ? encodeBdfSolverState(bdfHistory, &switching->latches, &switching->armed) : encodeBdfSolverState(bdfHistory);
         }
@@ -1283,7 +1391,18 @@ private:
         return isAdaptive(integration) ? encodeAdaptiveSolverState(adaptiveController.proposedStep, adaptiveController.previousError) : std::string();
     }
     // The controller started afresh: its first step chosen again by the initial step algorithm; every condition read afresh.
-    void resetSolverState(const std::string& record = {}) {
+    void resetSolverState(const std::string& whole = {}) {
+        // A model with resets: the conditions' re-arming after the method's own record.
+        std::string record = whole;
+        std::string arming;
+        if (wholeResets && record.size() > resetArmingSize()) {
+            arming = record.substr(record.size() - resetArmingSize());
+            record.resize(record.size() - resetArmingSize());
+        }
+        if (wholeResets) {
+            std::fill(switching->overshoots.begin(), switching->overshoots.end(), 0.0);
+            switching->floorStart = switching->floorTime = std::numeric_limits<double>::quiet_NaN();
+        }
         adaptiveController = {};
         stiffController = {};
         // BDF: its table (and, when events are located, the conditions' latches) from its own record.
@@ -1295,6 +1414,11 @@ private:
             if (stiffSystem && decodeBdfSolverState(record, stiffSystem->integratedStates.size(), executionPlan.initialStates.size(), bdfHistory,
                     switching ? &switching->latches : nullptr, switching ? &switching->armed : nullptr) && switching) {
                 switching->established = true;
+                // Each reset's condition holds as its latches say, as it did when the checkpoint was taken.
+                if (wholeResets) {
+                    wholeResets->establish(currentTime, states);
+                    if (!arming.empty()) readResetArming(arming);
+                }
             }
             bdfLatches = switching ? switching->latches : std::vector<double>{};
             return;
@@ -1306,6 +1430,10 @@ private:
             double previousStep = 0;
             if (decodeEventSolverState(record, proposed, previousError, previousStep, switching->latches, switching->armed)) {
                 switching->established = true;
+                if (wholeResets) {
+                    wholeResets->establish(currentTime, states);
+                    if (!arming.empty()) readResetArming(arming);
+                }
                 if (proposed > 0 && isStiff(integration)) {
                     stiffController.proposedStep = proposed;
                     stiffController.previousError = previousError;
@@ -1319,6 +1447,18 @@ private:
         }
         if (isAdaptive(integration)) decodeAdaptiveSolverState(record, adaptiveController.proposedStep, adaptiveController.previousError);
         if (isStiff(integration)) decodeStiffSolverState(record, stiffController.proposedStep, stiffController.previousError, stiffController.previousStep);
+        // Euler, node by node, with resets: each condition's state at the checkpoint's global step, or read afresh at the next step's start.
+        if (integration.method == IntegrationMethod::nodeByNode && !resetPlaces.empty()) {
+            eulerResetsEstablished = false;
+            if (record.size() == 1 + resetPlaces.size() && record[0] == 1) {
+                for (std::size_t index = 0; index < resetPlaces.size(); ++index) {
+                    auto& held = eulerResetHeld[resetPlaces[index].node];
+                    held.resize(executionPlan.nodes[resetPlaces[index].node].resets->resets.size(), 0);
+                    held[resetPlaces[index].reset] = record[1 + index] ? 1 : 0;
+                }
+                eulerResetsEstablished = true;
+            }
+        }
     }
     std::chrono::steady_clock::time_point planningStartedAt;
     std::shared_ptr<const ExecutionPlan> plan;
@@ -1532,6 +1672,63 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
         }
     } else {
         unlocated = unlocatedConditions(executionPlan);
+    }
+    // Resets (docs/proposals/resetAtEvent.md): every one of the plan, node by node; under a whole-model method each comparison of its
+    // condition is a switching function, armed again once clear of what it overshot, and the resets fire at the events located.
+    for (std::size_t node = 0; node < executionPlan.nodes.size(); ++node) {
+        if (const auto& resets = executionPlan.nodes[node].resets) {
+            for (std::size_t reset = 0; reset < resets->resets.size(); ++reset) resetPlaces.push_back({node, reset});
+        }
+    }
+    if (!resetPlaces.empty()) {
+        resetFiringsThisStep.assign(resetPlaces.size(), 0);
+        resetFirstThisStep.assign(resetPlaces.size(), 0.0);
+        resetLastTimes.assign(resetPlaces.size(), {0.0, 0.0, 0.0, 0.0});
+        if (integration.method == IntegrationMethod::nodeByNode) {
+            eulerResetHeld.resize(executionPlan.nodes.size());
+        } else {
+            if (!switching || eventPlan.resets.size() != resetPlaces.size()) {
+                throw CodedError("resetsUnlocated", "Resets need the instants their conditions become true: run this model with Euler, Runge–Kutta 4, "
+                    "or Adaptive or Stiff with their error control on.");
+            }
+            switching->resetArming.assign(eventPlan.functions.size(), 0);
+            switching->overshoots.assign(eventPlan.functions.size(), 0.0);
+            for (std::size_t index = 0; index < eventPlan.functions.size(); ++index) if (eventPlan.functions[index].reset) switching->resetArming[index] = 1;
+            std::vector<std::size_t> resetStates;
+            std::vector<unsigned char> resetCrosses;
+            for (const auto& condition : eventPlan.resets) {
+                resetStates.push_back(condition.stateIndex);
+                resetCrosses.push_back(executionPlan.nodes[condition.node].resets->resets[condition.reset].crosses ? 1 : 0);
+            }
+            wholeResets.emplace(
+                ResetHeldFunction([this](double, const Values&, std::vector<unsigned char>& out) {
+                    out.resize(eventPlan.resets.size());
+                    for (std::size_t index = 0; index < eventPlan.resets.size(); ++index) out[index] = resetConditionHolds(eventPlan.resets[index], switching->latches) ? 1 : 0;
+                }),
+                ResetValuesFunction([this](double time, const Values& values, const std::vector<unsigned char>& firing, std::vector<double>& out) {
+                    // Node by node, in plan order, each node's from its own states just before the instant: the same on every backend.
+                    out.resize(eventPlan.resets.size());
+                    std::size_t first = 0;
+                    while (first < eventPlan.resets.size()) {
+                        const auto node = eventPlan.resets[first].node;
+                        std::size_t last = first;
+                        bool any = false;
+                        for (; last < eventPlan.resets.size() && eventPlan.resets[last].node == node; ++last) if (firing[last]) any = true;
+                        if (any) {
+                            const auto& compiled = executionPlan.nodes[node];
+                            Values local(compiled.stateIndexes.size());
+                            for (std::size_t index = 0; index < local.size(); ++index) local[index] = values[compiled.stateIndexes[index]];
+                            std::vector<unsigned char> only(compiled.resets->resets.size(), 0);
+                            for (auto index = first; index < last; ++index) only[eventPlan.resets[index].reset] = firing[index];
+                            std::vector<double> nodeValues;
+                            evaluateResetTasks(compiled.resets->values, local, runControl.parameterValues, runControl.activeSchedules, time, &only, nodeValues);
+                            for (auto index = first; index < last; ++index) out[index] = nodeValues[eventPlan.resets[index].reset];
+                        }
+                        first = last;
+                    }
+                }),
+                std::move(resetStates), std::move(resetCrosses));
+        }
     }
     const auto requestedPartitions = configuration.get<std::size_t>("execution.partitionCount", executionSettings.workerThreads);
     if (!requestedPartitions || requestedPartitions > 256) {
@@ -2175,12 +2372,21 @@ protocol::ResultFile Simulation::resultHeader(const std::string& lifecycle, doub
         // Event location: how many switching conditions were watched, how many instants located, and the first thousand events, each
         // the term whose condition changed and whether the condition holds after it. Only for a model with switching conditions.
         if (switching) {
-            json << ",\"switchingConditions\":" << eventPlan.functions.size() << ",\"events\":" << eventInstants << ",\"eventList\":[";
+            json << ",\"switchingConditions\":" << eventPlan.functions.size() << ",\"events\":" << eventInstants;
+            // With resets: how many fired, and each in the list, in time order among the conditions' changes (a change before the resets it
+            // fires at the same instant), as its reset, its state, its round and the state's value before and after.
+            if (wholeResets) json << ",\"resets\":" << resetsFired;
+            json << ",\"eventList\":[";
+            std::size_t written = 0;
+            std::size_t next = 0;
             for (std::size_t index = 0; index < eventList.size(); ++index) {
                 const auto& [time, condition] = eventList[index];
+                while (next < resetEventList.size() && resetEventList[next].time < time && written < 1000) writeResetEvent(json, resetEventList[next++], written++);
+                if (written >= 1000) break;
                 const auto& function = eventPlan.functions[condition];
-                json << (index ? "," : "") << "{\"time\":" << time << ",\"sourceId\":" << function.sourceId << ",\"stateId\":" << function.stateId << '}';
+                json << (written++ ? "," : "") << "{\"time\":" << time << ",\"sourceId\":" << function.sourceId << ",\"stateId\":" << function.stateId << '}';
             }
+            while (next < resetEventList.size() && written < 1000) writeResetEvent(json, resetEventList[next++], written++);
             json << ']';
         }
         json << '}';
@@ -2191,6 +2397,19 @@ protocol::ResultFile Simulation::resultHeader(const std::string& lifecycle, doub
             json << (index ? "," : "") << "{\"sourceId\":" << unlocated[index].first << ",\"stateId\":" << unlocated[index].second << '}';
         }
         json << ']';
+    }
+    // Euler, node by node, applies resets at its nodes' substeps' ends (docs/proposals/resetAtEvent.md, Methods): which, how many fired, and
+    // the first thousand, for the summary's line and the plots. Only for a model with resets.
+    if (integration.method == IntegrationMethod::nodeByNode && !resetPlaces.empty()) {
+        json << ",\"resetsAtSubsteps\":{\"resets\":[";
+        for (std::size_t index = 0; index < resetPlaces.size(); ++index) {
+            const auto& reset = executionPlan.nodes[resetPlaces[index].node].resets->resets[resetPlaces[index].reset];
+            json << (index ? "," : "") << "{\"resetId\":" << reset.resetId << ",\"stateId\":" << reset.stateId << ",\"substep\":"
+                 << globalTimeStep / static_cast<double>(executionPlan.nodes[resetPlaces[index].node].substeps) << '}';
+        }
+        json << "],\"fired\":" << resetsFired << ",\"eventList\":[";
+        for (std::size_t index = 0; index < resetEventList.size(); ++index) writeResetEvent(json, resetEventList[index], index);
+        json << "]}";
     }
     // The older program format's hazards that change no number (docs/proposals/programSdkV2.md, decision 8): written only
     // when there are some, so a result without them says what it always said. Ids only; the app names them.
@@ -2562,15 +2781,142 @@ void Simulation::findSettledFromIndexes() {
     }
 }
 
+void Simulation::recordResetEvent(std::size_t place, double time, std::size_t round, double before, double after) {
+    ++resetsFired;
+    ++resetsThisGlobalStep;
+    if (resetEventList.size() < 1000) resetEventList.push_back({time, place, round, before, after});
+    if (!resetFiringsThisStep[place]++) resetFirstThisStep[place] = time;
+    auto& last = resetLastTimes[place];
+    last = {last[1], last[2], last[3], time};
+}
+
+void Simulation::recordResets(const std::vector<integrators::ResetFiring>& fired) {
+    for (const auto& firing : fired) recordResetEvent(firing.reset, firing.time, firing.round, firing.before, firing.after);
+}
+
+void Simulation::reportResetConflict(double time, std::size_t taken, std::size_t dropped) {
+    if (resetConflictReported) return;
+    resetConflictReported = true;
+    const auto& takenReset = executionPlan.nodes[resetPlaces[taken].node].resets->resets[resetPlaces[taken].reset];
+    DuringRunStabilityFinding finding;
+    finding.code = "resetsConflict";
+    finding.globalTime = time;
+    std::ostringstream message;
+    message << std::setprecision(10) << takenReset.stateName << " had two resets at " << time << " s; the first listed under it was taken.";
+    finding.message = message.str();
+    finding.arguments.entity("state", "state", std::to_string(takenReset.stateId), takenReset.stateName).number("time", time)
+        .text("takenResetId", std::to_string(takenReset.resetId))
+        .text("droppedResetId", std::to_string(executionPlan.nodes[resetPlaces[dropped].node].resets->resets[resetPlaces[dropped].reset].resetId));
+    stabilityFindings.push_back(std::move(finding));
+}
+
+void Simulation::throwZeno(std::size_t place, double time) const {
+    const auto& reset = executionPlan.nodes[resetPlaces[place].node].resets->resets[resetPlaces[place].reset];
+    const auto count = resetFiringsThisStep[place];
+    const auto& last = resetLastTimes[place];
+    const double from = resetFirstThisStep[place];
+    const double to = last[3];
+    // The accumulation instant from the last three intervals taken as a geometric series: t_n + Δ_n r / (1 - r).
+    const double before = last[2] - last[1];
+    const double latest = last[3] - last[2];
+    const double ratio = count >= 4 && before > 0 ? latest / before : std::numeric_limits<double>::quiet_NaN();
+    const bool accumulates = ratio > 0 && ratio < 1;
+    const double pileUp = accumulates ? to + latest * ratio / (1 - ratio) : to;
+    std::ostringstream message;
+    message << std::setprecision(5) << reset.nodeName << "'s reset of " << reset.stateName << " fired " << count << " times between " << from
+            << " s and " << to << " s";
+    if (accumulates) {
+        message << ", each interval about " << std::setprecision(2) << ratio << std::setprecision(5) << " of the one before, so they would pile up at about "
+                << pileUp << " s: the model asks for infinitely many resets in a finite time.";
+    } else {
+        message << ", faster than their instants can be located: the model asks for more resets than a run can take.";
+    }
+    message << " Give it a way to come to rest, for example a rest speed below which " << reset.stateName << " becomes 0, and a rate that stays 0 "
+            << "while it rests (see the Bouncing ball example). The run stopped at " << time << " s.";
+    MessageArguments arguments;
+    arguments.variant(accumulates ? "accumulates" : "tooFast").entity("node", "node", "", reset.nodeName)
+        .entity("state", "state", std::to_string(reset.stateId), reset.stateName).number("count", static_cast<double>(count)).number("from", from)
+        .number("to", to).number("time", time).text("resetId", std::to_string(reset.resetId));
+    if (accumulates) arguments.number("ratio", ratio).number("pileUp", pileUp);
+    throw CodedError("resetsZeno", message.str(), std::move(arguments));
+}
+
+bool Simulation::applyWholeResets(double time, Values& values) {
+    auto& resets = *wholeResets;
+    const bool changed = resets.apply(time, values, [this](double when, Values& reached) { switching->relatch(when, reached, true); });
+    if (resets.conflict) {
+        reportResetConflict(resets.conflictTime, resets.conflictTaken, resets.conflictDropped);
+        resets.conflict = false;
+    }
+    recordResets(resets.fired);
+    resets.fired.clear();
+    const auto culprit = [&] { return executionPlan.nodes[resetPlaces[resets.culprit].node].resets->resets[resetPlaces[resets.culprit].reset]; };
+    if (resets.endless) throwResetsCascade(culprit(), time, resets.roundLimit);
+    if (resets.notFinite) throwResetValueNotFinite(culprit(), time);
+    // The Zeno guard (docs/proposals/resetAtEvent.md, Zeno behaviour): a global step that has used up its events while resets fire in it
+    // stops the run, rather than carrying on unlocated and skipping them.
+    if (switching->chattering && resetsThisGlobalStep) {
+        const auto most = static_cast<std::size_t>(std::distance(resetFiringsThisStep.begin(),
+            std::max_element(resetFiringsThisStep.begin(), resetFiringsThisStep.end())));
+        throwZeno(most, time);
+    }
+    return changed;
+}
+
+void Simulation::applyEulerBoundaryResets(double time, Values& values) {
+    std::size_t offset = 0;
+    for (std::size_t node = 0; node < executionPlan.nodes.size(); ++node) {
+        const auto& compiled = executionPlan.nodes[node];
+        if (!compiled.resets) continue;
+        Values local(compiled.stateIndexes.size());
+        for (std::size_t index = 0; index < local.size(); ++index) local[index] = values[compiled.stateIndexes[index]];
+        if (!eulerResetsEstablished) {
+            readNodeResetConditions(*compiled.resets, local, runControl.parameterValues, runControl.activeSchedules, time, eulerResetHeld[node]);
+        } else {
+            std::vector<ResetFiringRecord> firings;
+            applyNodeResets(*compiled.resets, local, runControl.parameterValues, runControl.activeSchedules, time, eulerResetHeld[node], firings);
+            for (std::size_t index = 0; index < local.size(); ++index) values[compiled.stateIndexes[index]] = local[index];
+            for (const auto& firing : firings) recordResetEvent(offset + firing.reset, firing.time, firing.round, firing.before, firing.after);
+        }
+        offset += compiled.resets->resets.size();
+    }
+    eulerResetsEstablished = true;
+}
+
+void Simulation::readEulerResetHeld(double time, const Values& values) {
+    for (std::size_t node = 0; node < executionPlan.nodes.size(); ++node) {
+        const auto& compiled = executionPlan.nodes[node];
+        if (!compiled.resets) continue;
+        Values local(compiled.stateIndexes.size());
+        for (std::size_t index = 0; index < local.size(); ++index) local[index] = values[compiled.stateIndexes[index]];
+        readNodeResetConditions(*compiled.resets, local, runControl.parameterValues, runControl.activeSchedules, time, eulerResetHeld[node]);
+    }
+}
+
 void Simulation::integrateStep(std::size_t step, double synchronizationStep, double elapsed) {
     if (integration.method != IntegrationMethod::nodeByNode) {
         integrateWholeModelStep(synchronizationStep, elapsed);
         return;
     }
     const auto synchronizationStartedAt = std::chrono::steady_clock::now();
+    // Resets whose conditions an Update, a control or a schedule changed at this instant fire here, before the nodes step.
+    if (!resetPlaces.empty()) {
+        std::fill(resetFiringsThisStep.begin(), resetFiringsThisStep.end(), 0);
+        resetsThisGlobalStep = 0;
+        applyEulerBoundaryResets(currentTime, states);
+    }
     const auto snapshot = states;
     auto synchronizedStates = snapshot;
     const auto nodeResults = stepExecutor->integrate(snapshot, runControl, currentTime, synchronizationStep, elapsed, step, providerRuntime.get());
+    // The resets the nodes applied at their substeps' ends, node by node in plan order.
+    if (!resetPlaces.empty()) {
+        std::size_t offset = 0;
+        for (std::size_t index = 0; index < executionPlan.nodes.size(); ++index) {
+            if (!executionPlan.nodes[index].resets) continue;
+            for (const auto& firing : nodeResults[index].resets) recordResetEvent(offset + firing.reset, firing.time, firing.round, firing.before, firing.after);
+            offset += executionPlan.nodes[index].resets->resets.size();
+        }
+    }
     for (std::size_t index = 0; index < executionPlan.nodes.size(); ++index) {
         const auto& node = executionPlan.nodes[index];
         const auto& result = nodeResults[index];
@@ -2594,6 +2940,8 @@ void Simulation::integrateStep(std::size_t step, double synchronizationStep, dou
         tracker.afterNodeByNodeStep(snapshot, currentTime, synchronizationStep, runControl.parameterValues, runControl.activeSchedules);
     });
     currentTime = elapsed;
+    // Whether each reset's condition held as the step ended, before its Updates: the next step fires those an Update makes true.
+    if (!resetPlaces.empty()) readEulerResetHeld(currentTime, states);
     // The states algebraic relationships set, from the states the step reached, at its end: every
     // node reads them from the next step's synchronization snapshot.
     afterGlobalStep(currentTime, synchronizationStep);
@@ -2653,8 +3001,28 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
     // Switching conditions latched as they hold at the global step's start (Updates, controls and schedules may have moved them since).
     if (switching) {
         request.latches = &switching->latches;
+        const bool first = !switching->established;
         switching->beginGlobalStep(currentTime, reached);
+        // Resets: read without firing at a run's start (or once its states were replaced); otherwise those whose conditions an Update, a
+        // control or a schedule changed at this instant fire here.
+        if (wholeResets) {
+            std::fill(resetFiringsThisStep.begin(), resetFiringsThisStep.end(), 0);
+            resetsThisGlobalStep = 0;
+            if (first) wholeResets->establish(currentTime, reached);
+            else applyWholeResets(currentTime, reached);
+        }
     }
+    const auto resetHook = [this](double time, Values& values) { return applyWholeResets(time, values); };
+    // The switching conditions as the method is given them: with the resets applied at the events located when the model has any, and as
+    // they are otherwise, so a model without resets steps exactly as it did.
+    const auto withSwitching = [&](auto&& body) {
+        if (wholeResets) {
+            ResettingEvents<std::remove_reference_t<decltype(*switching)>, decltype(resetHook)> resetting{*switching, resetHook};
+            body(resetting);
+        } else {
+            body(*switching);
+        }
+    };
     if (isExplicitPair(integration.method)) {
         // Every step lands on the global step's end and on every corner of a schedule within it; the controller's memory carries
         // from one global step to the next (and into checkpoints). The held programs are evaluated at the first evaluation, the
@@ -2685,8 +3053,10 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
         if (programsAdvanceAtSteps) {
             const auto advance = [&](double time, double step, const Values& accepted) { return advanceProgramsAfter(time, step, accepted); };
             if (switching) {
-                ProgramStepEvents<std::remove_reference_t<decltype(*switching)>, decltype(advance)> events{*switching, advance};
-                globalStepWith(events);
+                withSwitching([&](auto& inner) {
+                    ProgramStepEvents<std::remove_reference_t<decltype(inner)>, decltype(advance)> events{inner, advance};
+                    globalStepWith(events);
+                });
             } else {
                 ProgramStepEvents<integrators::DormandPrince54NoEvents, decltype(advance)> events{none, advance};
                 globalStepWith(events);
@@ -2717,7 +3087,7 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
                 globalStepWith(events);
             }
         } else if (switching) {
-            globalStepWith(*switching);
+            withSwitching([&](auto& events) { globalStepWith(events); });
         } else {
             globalStepWith(none);
         }
@@ -2759,8 +3129,10 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
         if (programsAdvanceAtSteps) {
             const auto advance = [&](double time, double step, const Values& accepted) { return advanceProgramsAfter(time, step, accepted); };
             if (switching) {
-                ProgramStepEvents<std::remove_reference_t<decltype(*switching)>, decltype(advance)> events{*switching, advance};
-                globalStepWith(events);
+                withSwitching([&](auto& inner) {
+                    ProgramStepEvents<std::remove_reference_t<decltype(inner)>, decltype(advance)> events{inner, advance};
+                    globalStepWith(events);
+                });
             } else {
                 ProgramStepEvents<integrators::Rodas4NoEvents, decltype(advance)> events{none, advance};
                 globalStepWith(events);
@@ -2788,7 +3160,7 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
                 globalStepWith(events);
             }
         } else if (switching) {
-            globalStepWith(*switching);
+            withSwitching([&](auto& events) { globalStepWith(events); });
         } else {
             globalStepWith(none);
         }
@@ -2814,17 +3186,21 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
             integrators::BdfNoEvents none;
             const auto advance = [&](double time, double step, const Values& accepted) { return advanceProgramsAfter(time, step, accepted); };
             if (switching) {
-                ProgramStepEvents<std::remove_reference_t<decltype(*switching)>, decltype(advance)> events{*switching, advance};
-                integrators::bdfGlobalStepWithEvents(currentTime, elapsed, reached, *stiffSystem, tolerance, breakpoints, {}, restart, bdfHistory,
-                    bdfStatistics, events, evaluateBdf, [](double, const Values&) {});
+                withSwitching([&](auto& inner) {
+                    ProgramStepEvents<std::remove_reference_t<decltype(inner)>, decltype(advance)> events{inner, advance};
+                    integrators::bdfGlobalStepWithEvents(currentTime, elapsed, reached, *stiffSystem, tolerance, breakpoints, {}, restart, bdfHistory,
+                        bdfStatistics, events, evaluateBdf, [](double, const Values&) {});
+                });
             } else {
                 ProgramStepEvents<integrators::BdfNoEvents, decltype(advance)> events{none, advance};
                 integrators::bdfGlobalStepWithEvents(currentTime, elapsed, reached, *stiffSystem, tolerance, breakpoints, {}, restart, bdfHistory,
                     bdfStatistics, events, evaluateBdf, [](double, const Values&) {});
             }
         } else if (switching) {
-            integrators::bdfGlobalStepWithEvents(currentTime, elapsed, reached, *stiffSystem, tolerance, breakpoints, {}, restart, bdfHistory, bdfStatistics,
-                *switching, evaluateBdf, [](double, const Values&) {});
+            withSwitching([&](auto& events) {
+                integrators::bdfGlobalStepWithEvents(currentTime, elapsed, reached, *stiffSystem, tolerance, breakpoints, {}, restart, bdfHistory, bdfStatistics,
+                    events, evaluateBdf, [](double, const Values&) {});
+            });
         } else {
             integrators::bdfGlobalStep(currentTime, elapsed, reached, *stiffSystem, tolerance, breakpoints, {}, restart, bdfHistory, bdfStatistics,
                 evaluateBdf, [](double, const Values&) {});
@@ -2852,8 +3228,10 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
                 integrators::rungeKutta4GlobalStepWithEvents(currentTime, synchronizationStep, steps, reached, wholeModel.integrated, events,
                     evaluateRungeKutta);
             } else if (switching) {
-                integrators::rungeKutta4GlobalStepWithEvents(currentTime, synchronizationStep, steps, reached, wholeModel.integrated, *switching,
-                    evaluateRungeKutta);
+                withSwitching([&](auto& events) {
+                    integrators::rungeKutta4GlobalStepWithEvents(currentTime, synchronizationStep, steps, reached, wholeModel.integrated, events,
+                        evaluateRungeKutta);
+                });
             } else {
                 integrators::rungeKutta4GlobalStep(currentTime, synchronizationStep, steps, reached, wholeModel.integrated, evaluateRungeKutta);
             }
@@ -2867,7 +3245,11 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
                 const auto evaluateStep = [&](std::size_t, std::size_t stage, double time, const Values& stageStates, Values& derivatives) {
                     evaluateRungeKutta(step, stage, time, stageStates, derivatives);
                 };
-                if (switching) integrators::rungeKutta4GlobalStepWithEvents(start, internal, 1, reached, wholeModel.integrated, *switching, evaluateStep);
+                if (switching) {
+                    withSwitching([&](auto& events) {
+                        integrators::rungeKutta4GlobalStepWithEvents(start, internal, 1, reached, wholeModel.integrated, events, evaluateStep);
+                    });
+                }
                 else integrators::rungeKutta4GlobalStep(start, internal, 1, reached, wholeModel.integrated, evaluateStep);
                 const double end = step + 1 == std::max<std::size_t>(1, steps) ? elapsed : currentTime + static_cast<double>(step + 1) * internal;
                 advancePlanPrograms(executionPlan, reached, runControl.parameterValues, runControl.activeSchedules, end, internal, false,
@@ -2887,6 +3269,11 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
             if (eventList.size() < 1000) eventList.emplace_back(time, condition);
         }
         switching->fired.clear();
+        if (wholeResets && switching->chattering && resetsThisGlobalStep) {
+            const auto most = static_cast<std::size_t>(std::distance(resetFiringsThisStep.begin(),
+                std::max_element(resetFiringsThisStep.begin(), resetFiringsThisStep.end())));
+            throwZeno(most, elapsed);
+        }
         if (switching->chattering && !chatteringReported) {
             chatteringReported = true;
             DuringRunStabilityFinding finding;

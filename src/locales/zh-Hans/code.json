@@ -276,6 +276,7 @@
     "codeExport.pythonProgram": "{entity} 是 Python 程序，而 C++ 导出只写 C++。请用 C++ 编写它以将模型导出为 C++，或将其导出为 Python 程序。",
     "codeExport.readsItself": "状态“{state}”在一个于步内收敛其更新的节点中读取自身，代码导出尚无法写出这种情况。{then}",
     "codeExport.relationshipSeveralOutputs": "关系“{name}”是一个有多个输出的程序，代码导出尚无法写出——导出被阻止。",
+    "codeExport.resets": "节点“{node}”有重置（在条件变为真的瞬间给状态一个新值）；代码导出目前还无法写出它们。",
     "codeExport.scheduleEmpty": "参数“{parameter}”的时间序列没有数据点。",
     "codeExport.scheduleInterpolation": "参数“{parameter}”的时间序列插值方式既不是 linear 也不是 hold。",
     "codeExport.scheduleSamples": "参数“{parameter}”的时间序列中，数据点不是按时间递增的有限 [time, value] 对。",

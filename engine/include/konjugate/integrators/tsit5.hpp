@@ -240,6 +240,7 @@ void tsit5GlobalStepWithEvents(double startTime, double endTime, std::vector<dou
                 if (!(eventTime > time)) {
                     // At the step's very start: the condition flips there, and the derivative is evaluated again in the new mode.
                     events.fire(time);
+                    resetAtEvent(events, time, states);
                     call(time, states, k1);
                 } else {
                     eventTarget = eventTime;
@@ -289,6 +290,8 @@ void tsit5GlobalStepWithEvents(double startTime, double endTime, std::vector<dou
         }
         // What the next step reads may have changed with the step accepted (programs' memory): then its first stage is not the last.
         const bool changed = acceptedStep(events, time, step, states);
+        // The resets that fire at the event, after the programs advanced from the values just before it; the derivative is worked out again below.
+        if (landsOnEvent) resetAtEvent(events, time, states);
         while (breakpoint < breakpoints.size() && breakpoints[breakpoint] <= time) ++breakpoint;
         if (landsOnEnd || (landsOnEvent && !(time < endTime))) break;
         if (lands || changed) {

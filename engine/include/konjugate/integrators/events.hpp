@@ -10,10 +10,44 @@
 
 #include <algorithm>
 #include <cmath>
+#include <concepts>
 #include <cstddef>
 #include <limits>
+#include <stdexcept>
 #include <utility>
 #include <vector>
+
+#ifndef KONJUGATE_INTEGRATORS_STAGE_REJECTED
+#define KONJUGATE_INTEGRATORS_STAGE_REJECTED
+namespace konjugate::integrators {
+
+// Thrown by an evaluation at a stage to say its states are outside what it can compute (a program's OutOfDomain, or a value that is not a
+// finite number): an adaptive or stiff method rejects the step and tries a smaller one, as it does for too large an error
+// (docs/proposals/programSdkV2.md, Exceptions and non-finite values). At the step's start, or with the error control off, it stops the run.
+struct StageRejected : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+
+// After each step the method accepts, `events.accepted(time, step, states)` when the events object has one (the engine's: programs'
+// memory advanced, docs/proposals/programSdkV2.md); whether the derivative at the step's end must be worked out again because what it
+// reads changed. Never called for a step rejected or taken again to land on an event.
+template <typename Events>
+bool acceptedStep(Events& events, double time, double step, const std::vector<double>& states) {
+    if constexpr (requires { { events.accepted(time, step, states) } -> std::convertible_to<bool>; }) return events.accepted(time, step, states);
+    else return false;
+}
+
+// After an event the step landed on (or one found at a step's very start), once the step is accepted: `events.reset(time, states)` when the
+// events object has one, applying the resets that fire there to `states` (docs/proposals/resetAtEvent.md); whether a state changed, so the
+// derivative where the step ended is worked out again from the new values.
+template <typename Events>
+bool resetAtEvent(Events& events, double time, std::vector<double>& states) {
+    if constexpr (requires { { events.reset(time, states) } -> std::convertible_to<bool>; }) return events.reset(time, states);
+    else return false;
+}
+
+}
+#endif
 
 namespace konjugate::integrators {
 
@@ -42,6 +76,11 @@ struct Switching {
     std::vector<unsigned char> armed;
     // Each function's largest magnitude seen, for how far from zero counts as away.
     std::vector<double> scales;
+    // Per function, 1 for a comparison in a reset's condition (docs/proposals/resetAtEvent.md): once flipped, it is armed again as soon as it
+    // is clear of zero by twice what it was past zero at its event, not by a part of its largest magnitude, so a ball's bounce lower than
+    // that part of its first height is still seen. Empty when the model has no resets: every function is armed by its magnitude.
+    std::vector<unsigned char> resetArming;
+    std::vector<double> overshoots;
     std::size_t limit = 100;
     std::size_t eventsThisGlobalStep = 0;
     bool chattering = false;
@@ -55,6 +94,11 @@ struct Switching {
     std::vector<double> point;
     std::vector<std::size_t> candidates;
     std::vector<std::size_t> flipping;
+    std::vector<double> flippingOvershoots;
+    std::vector<std::size_t> probing;
+    // A change put at a step's start `floorStart` that was found at `floorTime`, just after it (models with resets only).
+    double floorStart = std::numeric_limits<double>::quiet_NaN();
+    double floorTime = std::numeric_limits<double>::quiet_NaN();
 
     Switching(Evaluate evaluateFunctions, std::vector<unsigned char> functionComparisons)
         : evaluate(std::move(evaluateFunctions)), comparisons(std::move(functionComparisons)), latches(comparisons.size(), 0.0),
@@ -100,7 +144,12 @@ struct Switching {
     // A condition that flipped is located again once its function is clear of zero, on either side: on the latched side it has moved on,
     // on the other it has turned back (a motion sliding along the switch), which is a change of its own.
     void rearm(std::size_t index, double g) {
-        if (!armed[index] && std::abs(g) > 1e-10 * scales[index]) armed[index] = 1;
+        if (armed[index]) return;
+        if (!resetArming.empty() && resetArming[index]) {
+            if (std::abs(g) > 2.0 * overshoots[index]) armed[index] = 1;
+        } else if (std::abs(g) > 1e-10 * scales[index]) {
+            armed[index] = 1;
+        }
     }
 
     // After a step from t0 to t1 (`at(time, states)` writing the states at any time within it, the step's own interpolant): whether an
@@ -114,10 +163,35 @@ struct Switching {
         at(t1, point);
         evaluate(t1, point, values);
         candidates.clear();
+        // The reset conditions still waiting, from their last event, to move away from zero.
+        probing.clear();
+        for (std::size_t index = 0; index < resetArming.size(); ++index) if (resetArming[index] && !armed[index]) probing.push_back(index);
         for (std::size_t index = 0; index < comparisons.size(); ++index) {
             scales[index] = std::max(scales[index], std::abs(values[index]));
             rearm(index, values[index]);
             if (armed[index] && disagrees(index, values[index])) candidates.push_back(index);
+        }
+        // A reset's condition that flipped at the event this step starts from, and agrees at its end, may have left and come back within
+        // the step (a ball hopping off the floor and back): looked for close to the start and further out, the earliest found taken as a
+        // change, so the step is cut where the condition stopped holding and the return is located after it.
+        double upper = t1;
+        if (!resetArming.empty()) {
+            probing.erase(std::remove_if(probing.begin(), probing.end(), [&](std::size_t index) { return disagrees(index, values[index]); }), probing.end());
+            if (!probing.empty()) {
+                for (double fraction = 0x1p-44; fraction < 0.8 && upper == t1; fraction = fraction < 0.25 ? fraction * 4.0 : fraction + 0.25) {
+                    const double time = t0 + fraction * (t1 - t0);
+                    if (!(time > t0 && time < t1)) continue;
+                    at(time, point);
+                    evaluate(time, point, values);
+                    for (const auto index : probing) {
+                        if (!disagrees(index, values[index]) || !(std::abs(values[index]) > 2.0 * overshoots[index])) continue;
+                        armed[index] = 1;
+                        candidates.push_back(index);
+                        upper = time;
+                    }
+                }
+            }
+            if (candidates.empty()) return false;
         }
         if (candidates.empty()) return false;
         const auto anyChanged = [&](double time) {
@@ -126,11 +200,14 @@ struct Switching {
             for (const auto index : candidates) if (disagrees(index, values[index])) return true;
             return false;
         };
+        // After a change put at this step's start, the step is looked through from where that change was found: just past it, a reset's
+        // condition is still a rounding on the side it left (the floor a ball has just left), which is no change of its own.
         double low = t0;
-        double high = t1;
+        if (!resetArming.empty() && t0 == floorStart && floorTime > t0 && floorTime < upper) low = floorTime;
+        double high = upper;
         const double tolerance = 1e-12 * (t1 - t0) + 4.0 * std::numeric_limits<double>::epsilon() * std::max(std::abs(t0), std::abs(t1));
-        if (anyChanged(t0)) {
-            high = t0;
+        if (anyChanged(low)) {
+            high = low;
         } else {
             while (high - low > tolerance) {
                 const double middle = low + 0.5 * (high - low);
@@ -143,9 +220,31 @@ struct Switching {
         at(high, point);
         evaluate(high, point, values);
         flipping.clear();
-        for (const auto index : candidates) if (disagrees(index, values[index])) flipping.push_back(index);
-        if (high - t0 <= tolerance) high = t0;
-        else if (t1 - high <= tolerance) high = t1;
+        flippingOvershoots.clear();
+        for (const auto index : candidates) {
+            if (!disagrees(index, values[index])) continue;
+            flipping.push_back(index);
+            flippingOvershoots.push_back(std::abs(values[index]));
+        }
+        // With resets, a crossing can follow an event within a few roundings (a ball leaving the floor it reached): put at an end too is a
+        // change closer to it than the shortest step a method can take, so none is left a step it would refuse.
+        const double snap = resetArming.empty() ? tolerance
+            : std::max(tolerance, 16.0 * std::numeric_limits<double>::epsilon() * std::max(std::abs(t0), std::abs(t1)));
+        const double located = high;
+        if (high - t0 <= snap) high = t0;
+        else if (t1 - high <= snap) high = t1;
+        if (!resetArming.empty() && high == t0 && located > t0) {
+            floorStart = t0;
+            floorTime = located;
+        }
+        // A change put at an end is as far past zero there as it is: a reset's condition waits until it is clear of that too.
+        if (!resetArming.empty() && high != located) {
+            at(high, point);
+            evaluate(high, point, values);
+            for (std::size_t position = 0; position < flipping.size(); ++position) {
+                flippingOvershoots[position] = std::max(flippingOvershoots[position], std::abs(values[flipping[position]]));
+            }
+        }
         eventTime = high;
         return !flipping.empty();
     }
@@ -153,9 +252,11 @@ struct Switching {
     // The step has landed on the event: the conditions found changing there flip and wait to move away from zero before they are
     // located again. Past `limit` events in a global step, the rest of it reads its conditions as they are at each step's start.
     void fire(double time) {
-        for (const auto index : flipping) {
+        for (std::size_t position = 0; position < flipping.size(); ++position) {
+            const auto index = flipping[position];
             latches[index] = latches[index] != 0.0 ? 0.0 : 1.0;
             armed[index] = 0;
+            if (!resetArming.empty() && resetArming[index]) overshoots[index] = flippingOvershoots[position];
             fired.emplace_back(time, index);
         }
         flipping.clear();
@@ -236,6 +337,9 @@ void rungeKutta4GlobalStepWithEvents(double startTime, double globalStep, std::s
                 for (std::size_t index = 0; index < count; ++index) if (integrated[index]) states[index] = next[index];
             }
             switching.fire(eventTime);
+            // The resets that fire at the event; a reset may set a state no stage integrates (a counter), so every stage starts from the
+            // values they left.
+            if (resetAtEvent(switching, eventTime, states)) stage = states;
             time = eventTime;
             firstOfStep = false;
             if (!(time < gridStart + h)) break;

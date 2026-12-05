@@ -13,6 +13,7 @@
         { "id": "heatedWaterTank", "domains": ["thermal"], "topics": ["firstSteps"] },
         { "id": "tankCalibration", "domains": ["thermal"], "topics": ["dataCalibration", "programs"] },
         { "id": "springMassDamper", "domains": ["mechanical"], "topics": ["firstSteps"] },
+        { "id": "bouncingBall", "domains": ["mechanical"], "topics": ["firstSteps"] },
         { "id": "twoRoomBuilding", "domains": ["thermal"], "topics": [] },
         { "id": "thermalEquilibrium", "domains": ["thermal"], "topics": ["firstSteps"] },
         { "id": "excavator", "domains": ["mechanical", "robotics", "control"], "topics": ["driveItLive"] },

@@ -1,0 +1,132 @@
+/* Copyright © 2026 Zenin Easa Panthakkalakath */
+
+#pragma once
+
+// Resets at events (docs/proposals/resetAtEvent.md): a rule, kept under the Rate state it sets, giving that state a new value at the
+// instant a condition becomes true ("when h < 0: v⁺ = −e·v"). This is the part every method shares: whether each condition held when it
+// was last read, the resets that fire on its edge, every one reading the values just before the instant, applied together, and the
+// conditions read again for the next round at the same instant, up to a limit. Where the instant comes from is the caller's: located by
+// event location under the whole-model methods (the conditions then read their switching functions' latches), or a substep's end under
+// Euler, node by node. Plain C++ with no dependency beyond the standard library: the engine includes it, and code export pastes it into the
+// program it writes, so the exported program applies the same resets.
+
+#include <cmath>
+#include <cstddef>
+#include <vector>
+
+namespace konjugate::integrators {
+
+// One reset applied: when, which (its place in the resets), in which round at that instant (0 the first), and its state's value before and
+// after.
+struct ResetFiring {
+    double time = 0.0;
+    std::size_t reset = 0;
+    std::size_t round = 0;
+    double before = 0.0;
+    double after = 0.0;
+};
+
+// `held(time, states, out)` writes into `out` whether each reset's condition holds now, 1 or 0; `values(time, states, firing, out)` writes
+// into `out[r]` the new value of each reset r that `firing` marks, from `states` as they are (the values just before). `states[r]` is the
+// place of reset r's state in the states, `crosses[r]` 1 when it fires on any change of its condition rather than on its becoming true.
+// Resets of one state are listed in the order they are written under it: when two fire in one round, the first is taken.
+template <typename Held, typename Values>
+struct Resets {
+    Held heldOf;
+    Values valuesOf;
+    std::vector<std::size_t> states;
+    std::vector<unsigned char> crosses;
+    std::size_t roundLimit = 100;
+    // Whether each condition held when it was last read.
+    std::vector<unsigned char> held;
+    // The resets applied, appended as they happen; the caller takes them.
+    std::vector<ResetFiring> fired;
+    // A conflict, the first one met: two resets of one state firing in one round; the second was not taken. `conflictTaken` is the one taken.
+    bool conflict = false;
+    double conflictTime = 0.0;
+    std::size_t conflictTaken = 0;
+    std::size_t conflictDropped = 0;
+    // Why apply() stopped short, when it did: a reset that kept firing for roundLimit rounds at one instant (`endless`, the reset), or a
+    // new value that is not a finite number (`notFinite`, the reset). Both stop the run; the caller says so.
+    bool endless = false;
+    bool notFinite = false;
+    std::size_t culprit = 0;
+    double stoppedAt = 0.0;
+    // Scratch.
+    std::vector<unsigned char> now;
+    std::vector<unsigned char> firing;
+    std::vector<double> newValues;
+    std::vector<unsigned char> taken;
+    std::vector<std::size_t> rounds;
+
+    Resets(Held heldFunction, Values valuesFunction, std::vector<std::size_t> resetStates, std::vector<unsigned char> resetCrosses)
+        : heldOf(static_cast<Held&&>(heldFunction)), valuesOf(static_cast<Values&&>(valuesFunction)), states(static_cast<std::vector<std::size_t>&&>(resetStates)),
+          crosses(static_cast<std::vector<unsigned char>&&>(resetCrosses)), held(states.size(), 0), now(states.size(), 0), firing(states.size(), 0),
+          newValues(states.size(), 0.0), taken(states.size(), 0), rounds(states.size(), 0) {}
+
+    bool active() const { return !states.empty(); }
+
+    // Every condition read as it is, with nothing fired: a run's start, or states replaced.
+    void establish(double time, const std::vector<double>& values) { heldOf(time, values, held); }
+
+    // The instant `time`: every reset whose condition has become true since it was last read (or changed, for one that crosses) fires, each
+    // reading `values` as they are, and all are applied together; `reread(time, values)` then reads again what depends on the states (the
+    // switching conditions' latches), and the conditions are read once more for the next round. Rounds go on until none fires. Whether any
+    // state was set. Stops at `roundLimit` rounds, or at a value that is not finite, with `endless` or `notFinite` set and nothing more set.
+    template <typename Reread>
+    bool apply(double time, std::vector<double>& values, Reread&& reread) {
+        bool changed = false;
+        heldOf(time, values, now);
+        for (std::size_t round = 0;; ++round) {
+            bool any = false;
+            for (std::size_t index = 0; index < states.size(); ++index) {
+                const bool edge = crosses[index] ? now[index] != held[index] : (now[index] && !held[index]);
+                firing[index] = edge ? 1 : 0;
+                any = any || edge;
+                held[index] = now[index];
+            }
+            if (!any) return changed;
+            if (round >= roundLimit) {
+                endless = true;
+                stoppedAt = time;
+                for (std::size_t index = 0; index < states.size(); ++index) if (firing[index]) { culprit = index; break; }
+                return changed;
+            }
+            valuesOf(time, static_cast<const std::vector<double>&>(values), static_cast<const std::vector<unsigned char>&>(firing), newValues);
+            // The first listed of a state's resets that fire is taken; the rest are a conflict, said once.
+            for (std::size_t index = 0; index < states.size(); ++index) {
+                taken[index] = 0;
+                if (!firing[index]) continue;
+                if (!std::isfinite(newValues[index])) {
+                    notFinite = true;
+                    culprit = index;
+                    stoppedAt = time;
+                    return changed;
+                }
+                bool first = true;
+                for (std::size_t other = 0; other < index; ++other) {
+                    if (!taken[other] || states[other] != states[index]) continue;
+                    first = false;
+                    if (!conflict) {
+                        conflict = true;
+                        conflictTime = time;
+                        conflictTaken = other;
+                        conflictDropped = index;
+                    }
+                    break;
+                }
+                taken[index] = first ? 1 : 0;
+            }
+            for (std::size_t index = 0; index < states.size(); ++index) {
+                if (!taken[index]) continue;
+                fired.push_back({time, index, round, values[states[index]], newValues[index]});
+            }
+            for (std::size_t index = 0; index < states.size(); ++index) if (taken[index]) values[states[index]] = newValues[index];
+            changed = true;
+            reread(time, values);
+            heldOf(time, static_cast<const std::vector<double>&>(values), now);
+        }
+    }
+};
+
+}

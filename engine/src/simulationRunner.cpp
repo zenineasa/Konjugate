@@ -1348,6 +1348,16 @@ public:
     void startSensitivities(SensitivityRequest& request);
     // Gives up the sensitivities for the rest of the run, saying why; the run goes on.
     void dropSensitivities(const std::string& reason);
+    // Work on the sensitivities, when the run has them: anything it throws gives them up, and never reaches the run.
+    template <typename Work>
+    void trackSensitivities(Work&& work) {
+        if (!sensitivityTracker) return;
+        try {
+            work(*sensitivityTracker);
+        } catch (const std::exception& error) {
+            dropSensitivities(error.what());
+        }
+    }
 };
 
 Simulation::Simulation(const boost::property_tree::ptree& document, const boost::property_tree::ptree& configuration,
@@ -1983,7 +1993,8 @@ void Simulation::startSensitivities(SensitivityRequest& request) {
     request.computed = false;
     request.unavailable.clear();
     request.samples.clear();
-    if (const auto reason = sensitivitiesUnsupported(executionPlan, integration)) {
+    const bool wholeModelMethod = integration.method != IntegrationMethod::nodeByNode;
+    if (const auto reason = sensitivitiesUnsupported(executionPlan, integration, wholeModelMethod ? &wholeModel : nullptr, switching.has_value())) {
         request.unavailable = *reason;
         return;
     }
@@ -1992,7 +2003,7 @@ void Simulation::startSensitivities(SensitivityRequest& request) {
         return;
     }
     try {
-        sensitivityTracker = std::make_unique<SensitivityTracker>(executionPlan, request.parameters);
+        sensitivityTracker = std::make_unique<SensitivityTracker>(executionPlan, request.parameters, wholeModelMethod ? &wholeModel : nullptr);
     } catch (const std::exception& error) {
         request.unavailable = error.what();
         return;
@@ -2543,13 +2554,9 @@ void Simulation::integrateStep(std::size_t step, double synchronizationStep, dou
         std::chrono::steady_clock::now() - synchronizationStartedAt).count();
     synchronizationComputeNanoseconds += static_cast<std::uint64_t>(std::max<std::int64_t>(0, synchronizationElapsed));
     states = std::move(synchronizedStates);
-    if (sensitivityTracker) {
-        try {
-            sensitivityTracker->afterNodeByNodeStep(snapshot, currentTime, synchronizationStep, runControl.parameterValues, runControl.activeSchedules);
-        } catch (const std::exception& error) {
-            dropSensitivities(error.what());
-        }
-    }
+    trackSensitivities([&](SensitivityTracker& tracker) {
+        tracker.afterNodeByNodeStep(snapshot, currentTime, synchronizationStep, runControl.parameterValues, runControl.activeSchedules);
+    });
     currentTime = elapsed;
     // The states algebraic relationships set, from the states the step reached, at its end: every
     // node reads them from the next step's synchronization snapshot.
@@ -2575,6 +2582,9 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
             providerRuntime.get(), runControl.activeSchedules, elapsed));
     }
     auto reached = snapshot;
+    trackSensitivities([&](SensitivityTracker& tracker) {
+        tracker.beginWholeModelStep(currentTime, reached, runControl.parameterValues, runControl.activeSchedules);
+    });
     const auto steps = integration.stepsPerGlobalStep;
     const auto internalStep = synchronizationStep / static_cast<double>(std::max<std::size_t>(1, steps));
     // Programs evaluated at stages are given the method's step: Runge–Kutta 4's, or under Dormand–Prince the global step, its largest.
@@ -2621,6 +2631,7 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
         // location), so no sample shows a Rate state between global steps beside an Update still at its value from the step's start.
         const auto evaluateDormandPrince = [&](std::size_t evaluation, double time, const Values& stageStates, Values& derivatives) {
             evaluateAt(evaluation == 0, time, stageStates, derivatives);
+            trackSensitivities([&](SensitivityTracker& tracker) { tracker.explicitPairStage(time, stageStates); });
         };
         // Dormand–Prince 5(4) or Tsit5: the same arguments, the same controller and memory, another tableau.
         const auto globalStepWith = [&](auto& events) {
@@ -2646,6 +2657,22 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
             }
         } else if (switching) {
             globalStepWith(*switching);
+        } else if (sensitivityTracker) {
+            // Each accepted step differentiated from the stages it used (sensitivities.hpp); accepted() says nothing changed, as having no
+            // such hook does, so the run takes the same steps.
+            const auto differentiate = [&](double time, double step, const Values& accepted) {
+                trackSensitivities([&](SensitivityTracker& tracker) {
+                    if (integration.method == IntegrationMethod::tsit5) {
+                        tracker.explicitPairAccepted(time, step, accepted, &integrators::Tsit5Tableau::a[0][0], integrators::Tsit5Tableau::b, 7);
+                    } else {
+                        tracker.explicitPairAccepted(time, step, accepted, &integrators::DormandPrince54Tableau::a[0][0],
+                            integrators::DormandPrince54Tableau::b, 7);
+                    }
+                });
+                return false;
+            };
+            ProgramStepEvents<integrators::DormandPrince54NoEvents, decltype(differentiate)> events{none, differentiate};
+            globalStepWith(events);
         } else {
             globalStepWith(none);
         }
@@ -2743,6 +2770,7 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
         const auto evaluateRungeKutta = [&](std::size_t step, std::size_t stage, double time, const Values& stageStates, Values& derivatives) {
             callContext.stage = stage + 1;
             evaluateAt(step == 0 && stage == 0, time, stageStates, derivatives);
+            trackSensitivities([&](SensitivityTracker& tracker) { tracker.rungeKutta4Stage(stage, time, stageStates, internalStep); });
         };
         if (!programsAdvanceAtSteps) {
             if (switching) {

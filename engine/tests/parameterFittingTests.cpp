@@ -686,9 +686,21 @@ void exampleGradientsAgreeWithDifferences() {
         konjugate::FittingProblem problem;
         std::vector<std::vector<double>> points;
     };
+    // The model's own method, as its active run configuration names it.
+    const auto withMethod = [](konjugate::FittingProblem problem, const std::string& method) {
+        const auto active = problem.baseDocument.get<std::string>("activeRunConfigurationId", "");
+        for (auto& run : problem.baseDocument.get_child("runConfigurations")) {
+            if (run.second.get<std::string>("id", "") == active) run.second.put("method", method);
+        }
+        return problem;
+    };
     std::vector<Case> cases;
     cases.push_back({"Tank", tankProblem(), {}});
     cases.push_back({"Motor", motorProblem(4), {}});
+    for (const auto* method : {"rungeKutta4", "dormandPrince54", "tsit5"}) {
+        cases.push_back({std::string("Tank, ") + method, withMethod(tankProblem(), method), {}});
+        cases.push_back({std::string("Motor, ") + method, withMethod(motorProblem(4), method), {}});
+    }
     for (auto& example : cases) {
         std::vector<double> start;
         for (const auto& tunable : example.problem.tunableParameters) start.push_back(tunable.initialValue);

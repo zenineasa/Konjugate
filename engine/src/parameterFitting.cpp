@@ -4,6 +4,7 @@
 #include "runMeasure.hpp"
 #include "sensitivities.hpp"
 #include "wholeModelIntegration.hpp"
+#include "eventLocation.hpp"
 #include "nloptBackend.hpp"
 #include "simulationRunner.hpp"
 #include "taskExecutor.hpp"
@@ -349,7 +350,15 @@ std::optional<std::string> exactGradientUnavailable(const FittingProblem& proble
     }
     try {
         const auto configuration = fittingRunConfiguration(problem.baseDocument, measures.objective->runLength());
-        return sensitivitiesUnsupported(compileExecutionPlan(problem.baseDocument), integrationSettingsFromTree(configuration));
+        const auto plan = compileExecutionPlan(problem.baseDocument);
+        const auto integration = integrationSettingsFromTree(configuration);
+        if (integration.method == IntegrationMethod::nodeByNode) return sensitivitiesUnsupported(plan, integration);
+        // As the run decides: the whole-model plan, and whether its switching conditions are located (simulationRunner.cpp).
+        auto whole = buildWholeModelPlan(plan, nullptr);
+        const bool locates = integration.method == IntegrationMethod::rungeKutta4 || isAdaptive(integration) || isStiff(integration) ||
+            integration.method == IntegrationMethod::bdf;
+        const bool switching = locates && !compileEventPlan(plan, whole).functions.empty();
+        return sensitivitiesUnsupported(plan, integration, &whole, switching);
     } catch (const std::exception& error) {
         return std::string(error.what());
     }

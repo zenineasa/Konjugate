@@ -7,9 +7,10 @@
 // differentiate), so the gradient is the gradient of the loss the engine computes. S is extra arrays: it never enters the error norm, the
 // step control, event location or the result file, so a run that works it out gives the same result, to the bit, as one that does not.
 //
-// Built so far: Euler node by node, the default, with the derivatives of each equation from differentiateExpression (jacobianAssembly.hpp).
-// A run whose model or method is not covered yet works out none, and says why in words (SensitivityRequest::unavailable); the fit then
-// differences those parameters, as before.
+// Built so far: Euler node by node, the default, and the explicit whole-model methods (Runge–Kutta 4, Dormand–Prince 5(4) and Tsit5,
+// with their error control on or off: the accepted steps differentiated with their sizes held), with the derivatives of each equation
+// from differentiateExpression (jacobianAssembly.hpp). A run whose model or method is not covered yet works out none, and says why in
+// words (SensitivityRequest::unavailable); the fit then differences those parameters, as before.
 
 #include "executionPlan.hpp"
 #include "wholeModelIntegration.hpp"
@@ -41,13 +42,16 @@ struct SensitivityRequest {
     std::vector<std::vector<double>> samples;
 };
 
-// Why a model under a method cannot have its sensitivities worked out yet, in words; none when it can.
-std::optional<std::string> sensitivitiesUnsupported(const ExecutionPlan& plan, const IntegrationSettings& integration);
+// Why a model under a method cannot have its sensitivities worked out yet, in words; none when it can. `whole` is the run's whole-model
+// plan under a whole-model method (which terms take part in stages, which nodes are stepped); `switching` whether it locates events.
+std::optional<std::string> sensitivitiesUnsupported(const ExecutionPlan& plan, const IntegrationSettings& integration,
+                                                    const WholeModelPlan* whole = nullptr, bool switching = false);
 
 // The sensitivities of one run, stepped beside it. Reads the run's states; changes nothing the run reads.
 class SensitivityTracker {
 public:
-    SensitivityTracker(const ExecutionPlan& plan, std::vector<SensitivityParameter> parameters);
+    // `whole`, under a whole-model method: its plan, which the stage tangents read.
+    SensitivityTracker(const ExecutionPlan& plan, std::vector<SensitivityParameter> parameters, const WholeModelPlan* whole = nullptr);
     ~SensitivityTracker();
     SensitivityTracker(const SensitivityTracker&) = delete;
     SensitivityTracker& operator=(const SensitivityTracker&) = delete;
@@ -64,9 +68,28 @@ public:
     void afterNodeByNodeStep(const StateValues& snapshot, double time, double step, const EntityValues& liveParameterValues,
                              const std::vector<ParameterSchedule>& activeSchedules);
 
+    // A whole-model global step begins at `time` from `states`; the parameters as the stages resolve them, for the steps that follow.
+    void beginWholeModelStep(double time, const StateValues& states, const EntityValues& liveParameterValues,
+                             const std::vector<ParameterSchedule>& activeSchedules);
+    // Runge–Kutta 4: stage `stage` (0 .. 3) of an internal step of size `step` evaluated at `time` from `stageStates`; after the fourth,
+    // the step differentiated as rungeKutta4GlobalStep takes it.
+    void rungeKutta4Stage(std::size_t stage, double time, const StateValues& stageStates, double step);
+    // Dormand–Prince 5(4) or Tsit5: an evaluation at `time` from `stageStates`, kept until the step it belongs to is accepted or not.
+    void explicitPairStage(double time, const StateValues& stageStates);
+    // The step that ended at `time` after `step` was accepted with `states`: differentiated with its tableau (a, b, the stages it
+    // used) from its stages, the last evaluations kept, its size held.
+    void explicitPairAccepted(double time, double step, const StateValues& states, const double* a, const double* b, std::size_t stages);
+
 private:
     struct DerivativeTerm;
     struct TaskTerms;
+    // dK/dp at a stage: the derivatives of the integrated states at (time, stageStates), moved by `stageSensitivities` (the stage's dx/dp),
+    // into `rates` (states x parameters, rows of integrated states only).
+    void stageTangent(double time, const StateValues& stageStates, const std::vector<double>& stageSensitivities, std::vector<double>& rates);
+    // One explicit Runge–Kutta step of size `step` from its first `stages` stages (`times`, `stageStates`), with `a` (row-major, `stride`
+    // entries a row) and `b`.
+    void explicitStep(const std::vector<double>& times, const std::vector<StateValues>& stageStates, double step, const double* a,
+                      const double* b, std::size_t stages, std::size_t stride);
     const ExecutionPlan& plan_;
     std::vector<SensitivityParameter> parameters_;
     std::vector<double> sensitivities_;
@@ -74,6 +97,15 @@ private:
     std::vector<std::size_t> resultOrder_;
     // Per node, per contribution task: its derivatives by binding.
     std::vector<std::vector<TaskTerms>> nodeTerms_;
+    // Under a whole-model method: its plan, each node's stage terms' derivatives, and the stages kept for the step being taken.
+    const WholeModelPlan* whole_ = nullptr;
+    std::vector<std::vector<TaskTerms>> stageTerms_;
+    const EntityValues* liveParameterValues_ = nullptr;
+    const std::vector<ParameterSchedule>* activeSchedules_ = nullptr;
+    double stepStartTime_ = 0.0;
+    StateValues stepStartStates_;
+    std::vector<double> stageTimes_;
+    std::vector<StateValues> stageStates_;
 };
 
 }

@@ -30,8 +30,9 @@ const engineOptions = basename(engineParentDirectory) === 'out'
 const motorBounds = { 201: [0.5, 8], 202: [0.001, 0.1], 203: [0.05, 2], 204: [0.05, 2], 205: [0.001, 0.5], 206: [0.005, 0.5] };
 const motorOrder = [201, 202, 203, 204, 205, 206];
 const motor = JSON.parse(await decodeProjectFile(await readFile(join(root, 'examples', 'dataSources', 'dcMotor.kjt'))));
-const motorProject = (count) => {
+const motorProject = (count, method = null) => {
     const project = structuredClone(motor);
+    if (method) project.runConfigurations.find((run) => run.id === project.activeRunConfigurationId).method = method;
     project.sharedParameters[0].mode = 'constant';
     project.sharedParameters[0].value = 12;
     const tuned = motorOrder.slice(0, count);
@@ -46,11 +47,11 @@ const objective = {
     variables: [{ name: 'speed', kind: 'state', id: 3 }, { name: 'current', kind: 'state', id: 2 }]
 };
 
-const fit = async (count, backend, maxIterations) => {
+const fit = async (count, backend, maxIterations, method = null) => {
     const events = [];
-    const { report } = await fitWithEngine(motorProject(count), '', { backend, maxIterations, objective }, { ...engineOptions, onProgress: (event) => events.push(event) });
+    const { report } = await fitWithEngine(motorProject(count, method), '', { backend, maxIterations, objective }, { ...engineOptions, onProgress: (event) => events.push(event) });
     const ids = events[0].parameterIds.map(Number);
-    const label = `Motor, ${count} parameters, ${backend}`;
+    const label = `Motor, ${count} parameters, ${backend}${method ? `, ${method}` : ''}`;
     for (const event of events) event.parameterValues.forEach((value, index) => {
         const [minimum, maximum] = motorBounds[ids[index]];
         assert.ok(value >= minimum && value <= maximum, `${label}: simulation ${event.iteration} ran parameter ${ids[index]} at ${value}, outside ${minimum} to ${maximum}.`);
@@ -87,6 +88,15 @@ for (const [count, bobyqaLoss] of [[4, 4.495711202538875], [6, 0.943343292776447
     assert.ok(events.length < 60, `${label}: ${events.length} simulations.`);
     assert.ok(report.finalLoss <= bobyqaLoss * (1 + 1e-6), `${label}: loss ${report.finalLoss}, BOBYQA reaches ${bobyqaLoss}.`);
     console.log(`${label}: ${events.length} simulations with exact gradients (was ${count === 4 ? 131 : 298}), loss ${report.finalLoss.toPrecision(7)}.`);
+}
+
+// The same under the whole-model methods: SLSQP on four parameters ran 124 to 147 simulations under Runge–Kutta 4, Dormand–Prince 5(4) and
+// Tsit5, where BOBYQA ran about 88.
+for (const method of ['rungeKutta4', 'dormandPrince54', 'tsit5']) {
+    const { report, events, label } = await fit(4, 'nlopt-slsqp', 300, method);
+    assert.equal(events.length, report.iterations.length + 1, `${label}: ${events.length} simulations for ${report.iterations.length} steps.`);
+    assert.ok(events.length < 40, `${label}: ${events.length} simulations.`);
+    console.log(`${label}: ${events.length} simulations with exact gradients, loss ${report.finalLoss.toPrecision(7)}.`);
 }
 
 // 4. A limit smaller than one gradient: the starting values and one step still run, and nothing more.

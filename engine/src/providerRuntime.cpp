@@ -624,9 +624,12 @@ private:
         std::string requestSemaphoreName;
         std::string responseSemaphoreName;
         int shmFd = -1;
+        std::size_t mappedSize = 0;
         provider::sharedmem::Channel* channel = nullptr;
         sem_t* requestSemaphore = SEM_FAILED;
         sem_t* responseSemaphore = SEM_FAILED;
+        // Linux: the two semaphores are unnamed, in the segment (providerSharedMemoryChannel.hpp, kSemaphoresInSegment).
+        bool semaphoresInSegment = false;
 
         explicit SharedResources(const std::string& processKey) { create(processKey); }
         ~SharedResources() { destroy(); }
@@ -654,14 +657,18 @@ private:
             requestSemaphoreName = prefix + "kjq" + token;
             responseSemaphoreName = prefix + "kjr" + token;
 
+#if defined(__linux__)
+            mappedSize = provider::sharedmem::kSemaphoreRegionOffset + 2 * sizeof(sem_t);
+#else
+            mappedSize = sizeof(provider::sharedmem::Channel);
+#endif
             shmFd = ::shm_open(shmName.c_str(), O_CREAT | O_EXCL | O_RDWR, 0600);
             if (shmFd < 0) throw std::runtime_error("Failed to create a shared-memory provider channel.");
-            if (::ftruncate(shmFd, sizeof(provider::sharedmem::Channel)) != 0) {
+            if (::ftruncate(shmFd, static_cast<off_t>(mappedSize)) != 0) {
                 destroy();
                 throw std::runtime_error("Failed to size a shared-memory provider channel.");
             }
-            void* mapped = ::mmap(nullptr, sizeof(provider::sharedmem::Channel),
-                                  PROT_READ | PROT_WRITE, MAP_SHARED, shmFd, 0);
+            void* mapped = ::mmap(nullptr, mappedSize, PROT_READ | PROT_WRITE, MAP_SHARED, shmFd, 0);
             if (mapped == MAP_FAILED) {
                 destroy();
                 throw std::runtime_error("Failed to map a shared-memory provider channel.");
@@ -673,6 +680,21 @@ private:
             // treating the mapping as plain, semaphore-guarded POD bytes sidesteps that.)
             channel = reinterpret_cast<provider::sharedmem::Channel*>(mapped);
 
+#if defined(__linux__)
+            semaphoresInSegment = true;
+            requestSemaphoreName = responseSemaphoreName = provider::sharedmem::kSemaphoresInSegment;
+            auto* semaphores = reinterpret_cast<sem_t*>(static_cast<char*>(mapped) + provider::sharedmem::kSemaphoreRegionOffset);
+            if (::sem_init(&semaphores[0], 1, 0) != 0) {
+                destroy();
+                throw std::runtime_error("Failed to create a shared-memory provider request semaphore.");
+            }
+            requestSemaphore = &semaphores[0];
+            if (::sem_init(&semaphores[1], 1, 0) != 0) {
+                destroy();
+                throw std::runtime_error("Failed to create a shared-memory provider response semaphore.");
+            }
+            responseSemaphore = &semaphores[1];
+#else
             requestSemaphore = ::sem_open(requestSemaphoreName.c_str(), O_CREAT | O_EXCL, 0600, 0);
             if (requestSemaphore == SEM_FAILED) {
                 destroy();
@@ -683,21 +705,30 @@ private:
                 destroy();
                 throw std::runtime_error("Failed to create a shared-memory provider response semaphore.");
             }
+#endif
         }
 
         void destroy() noexcept {
             if (requestSemaphore != SEM_FAILED) {
-                ::sem_close(requestSemaphore);
-                ::sem_unlink(requestSemaphoreName.c_str());
+                if (semaphoresInSegment) {
+                    ::sem_destroy(requestSemaphore);
+                } else {
+                    ::sem_close(requestSemaphore);
+                    ::sem_unlink(requestSemaphoreName.c_str());
+                }
                 requestSemaphore = SEM_FAILED;
             }
             if (responseSemaphore != SEM_FAILED) {
-                ::sem_close(responseSemaphore);
-                ::sem_unlink(responseSemaphoreName.c_str());
+                if (semaphoresInSegment) {
+                    ::sem_destroy(responseSemaphore);
+                } else {
+                    ::sem_close(responseSemaphore);
+                    ::sem_unlink(responseSemaphoreName.c_str());
+                }
                 responseSemaphore = SEM_FAILED;
             }
             if (channel) {
-                ::munmap(channel, sizeof(provider::sharedmem::Channel));
+                ::munmap(channel, mappedSize);
                 channel = nullptr;
             }
             if (shmFd >= 0) {

@@ -31,7 +31,7 @@ import { strFromU8, unzipSync, zipSync } from 'fflate';
 import { snapLayout } from '../../src/snapEnvironment.mjs';
 import { encodeProjectFile } from '../../src/projectFile.mjs';
 import { decodeResultFile } from '../../src/engineProtocol.mjs';
-import { everyPlatformPlan, generateFmuPackage } from '../../src/fmiExport.mjs';
+import { everyPlatformPlan, generateFmuPackage, platformDirectory } from '../../src/fmiExport.mjs';
 import { executionProjectDocument } from '../../src/subsystems.mjs';
 import { stripEdgeGroups } from '../../src/edgeGroups.mjs';
 import { buildInstalledFmu } from '../../src/fmuBuilds.mjs';
@@ -53,6 +53,10 @@ const sdkPath = join(resources, 'engine');
 const zig = join(layout.zig, 'zig');
 const launcher = join(process.env.SNAP, 'usr', 'bin', 'konjugate');
 process.env.ZIG_GLOBAL_CACHE_DIR ||= layout.zigCache;
+// As the snap's launcher (distribution/snap/launch.sh) does, which `snap run --shell` does not run: the gnome extension's desktop-launch
+// points PYTHONPATH at its runtime's Python 3.12, whose standard library Konjugate's Python 3.14 would then load ("SRE module mismatch",
+// v2.3.4's run). The engine adds an inherited PYTHONPATH to the one it gives a Python program.
+delete process.env.PYTHONPATH;
 process.env.ZIG_LOCAL_CACHE_DIR ||= process.env.ZIG_GLOBAL_CACHE_DIR;
 // The app started as itself, not as the Node this script runs in.
 const appEnvironment = Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== 'ELECTRON_RUN_AS_NODE'));
@@ -166,7 +170,8 @@ std::unique_ptr<konjugate::sdk::v1::RelationshipProvider> createRelationshipProv
             engineOptions: { applicationPath: root, resourcesPath: resources, packaged: true }
         });
         const entries = unzipSync(new Uint8Array(archive));
-        const binary = Object.keys(entries).find((name) => name.startsWith('binaries/linux64/') && name.endsWith(extension));
+        // This computer's folder: linux64 on x86-64, aarch64-linux on arm64.
+        const binary = Object.keys(entries).find((name) => name.startsWith(`binaries/${platformDirectory('2.0')}/`) && name.endsWith(extension));
         assert.ok(binary, `No Linux binary in the FMU: ${Object.keys(entries).join(', ')}`);
         const guid = /guid="([^"]+)"/.exec(strFromU8(entries['modelDescription.xml']))[1];
         const library = join(work, `shipped${extension}`);

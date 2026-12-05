@@ -56,4 +56,13 @@ struct Channel {
     char errorMessage[kMaxErrorMessageLength] = {};
 };
 
+// On Linux the request and response semaphores live in the segment itself, at kSemaphoreRegionOffset after the Channel, made with
+// sem_init(pshared = 1), and the two semaphore variables carry kSemaphoresInSegment instead of names. glibc's sem_open(O_CREAT) first
+// creates /dev/shm/sem.XXXXXX under a random name and links it into place, which a strict snap's AppArmor profile refuses (it allows
+// only sem.snap.<instance>.*: the release's strictSnap check saw `mknod /dev/shm/sem.lDLsNS` denied); unnamed semaphores in a segment
+// that is already named with the snap's prefix need no file at all. macOS has no process-shared unnamed semaphores (sem_init is not
+// supported there), so it keeps named ones.
+inline constexpr const char* kSemaphoresInSegment = "@segment";
+inline constexpr std::size_t kSemaphoreRegionOffset = (sizeof(Channel) + 63) / 64 * 64;
+
 } // namespace konjugate::provider::sharedmem

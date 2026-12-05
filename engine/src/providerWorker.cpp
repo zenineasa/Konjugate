@@ -394,11 +394,26 @@ std::optional<SharedMemoryWorkerChannel> openSharedMemoryWorkerChannel() {
     result.shmFd = ::shm_open(shmName, O_RDWR, 0600);
     if (result.shmFd < 0) throw std::runtime_error("Failed to open the shared-memory provider channel.");
 
-    void* mapped = ::mmap(nullptr, sizeof(konjugate::provider::sharedmem::Channel),
-                          PROT_READ | PROT_WRITE, MAP_SHARED, result.shmFd, 0);
+    // On Linux the engine puts the two semaphores in the segment, after the Channel, and says so instead of naming them
+    // (providerSharedMemoryChannel.hpp, kSemaphoresInSegment): no semaphore file, which a strict snap's AppArmor profile would refuse.
+    const bool semaphoresInSegment = std::string(requestSemaphoreName) == konjugate::provider::sharedmem::kSemaphoresInSegment;
+#if defined(__linux__)
+    const std::size_t mappedSize = semaphoresInSegment
+        ? konjugate::provider::sharedmem::kSemaphoreRegionOffset + 2 * sizeof(sem_t) : sizeof(konjugate::provider::sharedmem::Channel);
+#else
+    if (semaphoresInSegment) throw std::runtime_error("Semaphores in the shared-memory segment are supported on Linux only.");
+    const std::size_t mappedSize = sizeof(konjugate::provider::sharedmem::Channel);
+#endif
+    void* mapped = ::mmap(nullptr, mappedSize, PROT_READ | PROT_WRITE, MAP_SHARED, result.shmFd, 0);
     if (mapped == MAP_FAILED) throw std::runtime_error("Failed to map the shared-memory provider channel.");
     result.channel = reinterpret_cast<konjugate::provider::sharedmem::Channel*>(mapped);
 
+    if (semaphoresInSegment) {
+        auto* semaphores = reinterpret_cast<sem_t*>(static_cast<char*>(mapped) + konjugate::provider::sharedmem::kSemaphoreRegionOffset);
+        result.requestSemaphore = &semaphores[0];
+        result.responseSemaphore = &semaphores[1];
+        return result;
+    }
     result.requestSemaphore = ::sem_open(requestSemaphoreName, 0);
     if (result.requestSemaphore == SEM_FAILED) {
         throw std::runtime_error("Failed to open the shared-memory provider request semaphore.");

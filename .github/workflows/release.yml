@@ -957,6 +957,10 @@ jobs:
                 arch: [X64, ARM64]
         # snapcraft upload sends the file as it is, so one runner kind serves both architectures.
         runs-on: ubuntu-24.04
+        # Reads this run's artifacts (the tested snap, and whether there is one).
+        permissions:
+            actions: read
+            contents: read
         env:
             SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
         steps:
@@ -965,21 +969,28 @@ jobs:
               run: |
                   echo "::notice::SNAPCRAFT_STORE_CREDENTIALS is not set; skipping the Snap Store (see docs/packageManagerDistribution.md)."
                   echo "**Snap Store (${{ matrix.arch }}):** skipped, SNAPCRAFT_STORE_CREDENTIALS is not set." >> "$GITHUB_STEP_SUMMARY"
-            - uses: actions/download-artifact@v4
+            # Missing when strictSnap's checks did not all pass on this architecture (or it did not run): looked up first, so that skip
+            # is a warning below rather than a failed download's error annotation.
+            - name: Find the snap strictSnap tested on this architecture
               id: tested
               if: env.SNAPCRAFT_STORE_CREDENTIALS != ''
-              # Missing when strictSnap's checks did not all pass on this architecture (or it did not run): said below, not a failure.
-              continue-on-error: true
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  count="$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts?name=snap-tested-Linux-${{ matrix.arch }}" --jq '.total_count')"
+                  echo "found=$([ "${count:-0}" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+            - uses: actions/download-artifact@v4
+              if: env.SNAPCRAFT_STORE_CREDENTIALS != '' && steps.tested.outputs.found == 'true'
               with:
                   name: snap-tested-Linux-${{ matrix.arch }}
                   path: tested
             - name: Skip when strictSnap did not pass on this architecture
-              if: env.SNAPCRAFT_STORE_CREDENTIALS != '' && steps.tested.outcome != 'success'
+              if: env.SNAPCRAFT_STORE_CREDENTIALS != '' && steps.tested.outputs.found != 'true'
               run: |
                   echo "::warning title=Snap Store (${{ matrix.arch }}) skipped::strictSnap did not pass inside its confinement on this architecture, so nothing was uploaded. See the strictSnap job."
                   echo "**Snap Store (${{ matrix.arch }}):** skipped, strictSnap did not pass inside its confinement on this architecture (strictSnap: ${{ needs.strictSnap.result }})." >> "$GITHUB_STEP_SUMMARY"
             - name: Upload the tested snap to edge
-              if: env.SNAPCRAFT_STORE_CREDENTIALS != '' && steps.tested.outcome == 'success'
+              if: env.SNAPCRAFT_STORE_CREDENTIALS != '' && steps.tested.outputs.found == 'true'
               run: |
                   set -o pipefail
                   sudo snap install snapcraft --classic

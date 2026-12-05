@@ -236,6 +236,7 @@
     "assistant.proposal.changesNothing": "{operation} doit modifier au moins un champ.",
     "assistant.proposal.clarificationNoQuestion": "Une demande de précision nécessite une question.",
     "assistant.proposal.clarificationNotObject": "Une demande de précision doit être un objet.",
+    "assistant.proposal.edgeHasSeveralEquations": "Cette relation fixe plusieurs états avec ses propres équations : on ne peut donc pas lui donner une seule équation. Laissez ses équations telles quelles, ou supprimez-la et ajoutez une nouvelle relation.",
     "assistant.proposal.edgeSameNode": "Une arête doit relier deux nœuds différents.",
     "assistant.proposal.equationInvalid": "{problems}",
     "assistant.proposal.equationOutputNotEndpoint": "L’état de sortie de l’équation doit appartenir à une extrémité de l’arête.",

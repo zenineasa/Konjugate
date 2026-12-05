@@ -236,6 +236,7 @@
     "assistant.proposal.changesNothing": "{operation} 必须至少更改一个字段。",
     "assistant.proposal.clarificationNoQuestion": "澄清必须包含一个问题。",
     "assistant.proposal.clarificationNotObject": "澄清必须是一个对象。",
+    "assistant.proposal.edgeHasSeveralEquations": "此关系用自身的方程设定多个状态，因此不能改为单个方程。请保留其方程，或删除它并添加新的关系。",
     "assistant.proposal.edgeSameNode": "一条边必须连接两个不同的节点。",
     "assistant.proposal.equationInvalid": "{problems}",
     "assistant.proposal.equationOutputNotEndpoint": "方程的输出状态必须属于某条边的端点。",

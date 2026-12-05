@@ -236,6 +236,7 @@
     "assistant.proposal.changesNothing": "{operation} muss mindestens ein Feld ändern.",
     "assistant.proposal.clarificationNoQuestion": "Eine Rückfrage braucht eine Frage.",
     "assistant.proposal.clarificationNotObject": "Eine Rückfrage muss ein Objekt sein.",
+    "assistant.proposal.edgeHasSeveralEquations": "Diese Beziehung setzt mit eigenen Gleichungen mehrere Zustände und kann daher keine einzelne Gleichung erhalten. Lassen Sie ihre Gleichungen, wie sie sind, oder entfernen Sie sie und fügen Sie eine neue Beziehung hinzu.",
     "assistant.proposal.edgeSameNode": "Eine Beziehung muss zwei verschiedene Knoten verbinden.",
     "assistant.proposal.equationInvalid": "{problems}",
     "assistant.proposal.equationOutputNotEndpoint": "Der Ausgangszustand der Gleichung muss zu einem der beiden Knoten der Beziehung gehören.",

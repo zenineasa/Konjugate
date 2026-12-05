@@ -231,6 +231,7 @@
     "assistant.proposal.clarificationNoQuestion": "A clarification requires a question.",
     "assistant.proposal.clarificationNotObject": "A clarification must be an object.",
     "assistant.proposal.edgeSameNode": "An edge must connect two different nodes.",
+    "assistant.proposal.edgeHasSeveralEquations": "This relationship sets several states with equations of its own, so it cannot be given a single equation. Leave its equations as they are, or remove it and add a new relationship.",
     "assistant.proposal.equationInvalid": "{problems}",
     "assistant.proposal.equationOutputNotEndpoint": "The equation output state must belong to an edge endpoint.",
     "assistant.proposal.idDuplicate": "The id factory produced a duplicate identifier.",

@@ -236,6 +236,7 @@
     "assistant.proposal.changesNothing": "{operation} は少なくとも 1 つのフィールドを変更する必要があります。",
     "assistant.proposal.clarificationNoQuestion": "確認には質問が必要です。",
     "assistant.proposal.clarificationNotObject": "確認はオブジェクトでなければなりません。",
+    "assistant.proposal.edgeHasSeveralEquations": "この関係は独自の式で複数の状態を設定しているため、1 つの式にすることはできません。式はそのままにするか、関係を削除して新しい関係を追加してください。",
     "assistant.proposal.edgeSameNode": "エッジは異なる 2 つのノードを接続する必要があります。",
     "assistant.proposal.equationInvalid": "{problems}",
     "assistant.proposal.equationOutputNotEndpoint": "式の出力状態はエッジの端点に属していなければなりません。",

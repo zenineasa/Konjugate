@@ -239,6 +239,7 @@
     "assistant.proposal.changesNothing": "49d3ac0af4676ee87f464797fce24772",
     "assistant.proposal.clarificationNoQuestion": "689d980a225d27ad61c513ce1b795d22",
     "assistant.proposal.clarificationNotObject": "f117b41a9562877dc673a151386189a3",
+    "assistant.proposal.edgeHasSeveralEquations": "e7dff56ee3dda20d90aed6ce4a78d493",
     "assistant.proposal.edgeSameNode": "f9e9b9b3307c93095354f8cc340b5d60",
     "assistant.proposal.equationInvalid": "03757f639263703fda9fd5f75fa2f113",
     "assistant.proposal.equationOutputNotEndpoint": "f8f021e6d5599c7f49f3a869cd35f9da",

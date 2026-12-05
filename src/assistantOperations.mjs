@@ -3,6 +3,7 @@
 import { reconcileEquationBindings, timeBinding, validateEquationLatex } from './equationModel.mjs';
 import { LocalizedError, messagePart, t } from './i18n.mjs';
 import { programSourceVersion } from './providerTemplate.mjs';
+import { nodeUpdates, saysKinds, stateKinds } from './ratesAndUpdates.mjs';
 
 export const assistantProposalVersion = 1;
 const symbolPattern = /^[a-z][A-Za-z0-9]*$/;
@@ -90,8 +91,15 @@ const parameterSummary = (parameter) => ({
     id: parameter.id, name: parameter.name, symbol: parameter.symbol, value: parameter.value, unit: parameter.unit ?? '',
     ...(parameter.mode && parameter.mode !== 'constant' ? { mode: parameter.mode } : {})
 });
+// Rates and Updates (docs/projectSchema.md): a state the engine reads as an Update says `kind: "update"` (a Rate says nothing,
+// to keep the description short), as the engine reads the file, so a model that says no kinds is described as it runs. A node
+// holding an Update says how its Updates are worked out (`updates`, and `updatesLimit` when it is not the default). A
+// relationship with several equations lists them (`equations`, and its `definitions`) in place of one equation.
 export function summarizeDocumentForAssistant(document) {
     const shared = (document.sharedParameters ?? []).map(parameterSummary);
+    const kinds = stateKinds(document.nodes, document.edges);
+    const explicit = saysKinds(document.nodes);
+    const isUpdate = (state) => kinds.get(Number(state.id))?.kind === 'update';
     return {
         format: document.format,
         version: document.version,
@@ -103,20 +111,32 @@ export function summarizeDocumentForAssistant(document) {
                 ...(term.setsValue ? { setsValue: true } : {}),
                 ...((term.parameters ?? []).length ? { parameters: term.parameters.map(parameterSummary) } : {})
             }));
+            const holdsUpdate = (node.states ?? []).some(isUpdate);
+            const updates = holdsUpdate ? nodeUpdates(node, explicit, document.subsystems ?? []) : null;
             return {
                 id: node.id, name: node.name, type: node.type, enabled: node.enabled !== false,
-                states: node.states.map((state) => ({ id: state.id, name: state.name, symbol: state.symbol, initialValue: state.initialValue, unit: state.unit })),
+                states: node.states.map((state) => ({
+                    id: state.id, name: state.name, symbol: state.symbol, initialValue: state.initialValue, unit: state.unit,
+                    ...(isUpdate(state) ? { kind: 'update' } : {})
+                })),
+                ...(updates ? { updates: updates.updates, ...(updates.updates === 'settle' && updates.limit !== 1000 ? { updatesLimit: updates.limit } : {}) } : {}),
                 ...(terms.length ? { sourceTerms: terms } : {})
             };
         }),
         edges: document.edges.map((edge) => {
             const outputStateId = edge.equationModel?.output?.stateId ?? null;
             const program = edge.implementation?.kind ?? edge.equationModel?.implementation?.kind ?? null;
+            const outputs = edge.equationModel?.outputs ?? [];
+            const definitions = edge.equationModel?.definitions ?? [];
+            const several = !program && outputs.length > 0;
             return {
                 id: edge.id, name: edge.name, sourceNodeId: edge.source.nodeId,
                 targetNodeId: edge.target.nodeId, directionality: edge.directionality, enabled: edge.enabled !== false,
-                ...(program ? { program } : edge.equation ? { equation: equationText(edge.equation) } : {}),
-                ...(outputStateId !== null ? { outputStateId } : {}),
+                ...(program ? { program } : several ? {} : edge.equation ? { equation: equationText(edge.equation) } : {}),
+                ...(several ? {
+                    ...(definitions.length ? { definitions: definitions.map((definition) => ({ symbol: definition.symbol, equation: equationText(definition.latex) })) } : {}),
+                    equations: outputs.map((output) => ({ outputStateId: output.stateId, equation: equationText(output.latex) }))
+                } : outputStateId !== null ? { outputStateId } : {}),
                 ...((edge.parameters ?? []).length ? { parameters: edge.parameters.map(parameterSummary) } : {})
             };
         }),
@@ -600,6 +620,8 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
         }
         case 'setEdgeEquation': {
             const edge = resolve(operation.edgeRef, 'edge', operationIndex).value;
+            // One equation in place of several would drop the others without a word (and still be a valid model).
+            if (edge.equationModel?.outputs?.length) throw new AssistantProposalError('assistant.proposal.edgeHasSeveralEquations', {}, operationIndex);
             const sourceNode = resolve(edge.source.nodeId, 'node', operationIndex).value;
             const targetNode = resolve(edge.target.nodeId, 'node', operationIndex).value;
             const output = resolve(operation.outputStateRef, 'state', operationIndex);

@@ -236,6 +236,7 @@
     "assistant.proposal.changesNothing": "{operation} deve modificare almeno un campo.",
     "assistant.proposal.clarificationNoQuestion": "Una richiesta di chiarimento richiede una domanda.",
     "assistant.proposal.clarificationNotObject": "Una richiesta di chiarimento deve essere un oggetto.",
+    "assistant.proposal.edgeHasSeveralEquations": "Questa relazione imposta più stati con equazioni proprie, quindi non le si può dare un'unica equazione. Lascia le sue equazioni come sono, oppure rimuovila e aggiungi una nuova relazione.",
     "assistant.proposal.edgeSameNode": "Un arco deve collegare due nodi diversi.",
     "assistant.proposal.equationInvalid": "{problems}",
     "assistant.proposal.equationOutputNotEndpoint": "Lo stato di uscita dell’equazione deve appartenere a un estremo dell’arco.",

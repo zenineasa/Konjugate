@@ -328,6 +328,52 @@ test('a request about much of a large model falls back to listing it briefly, wi
     assert.ok(focused.abridged.relationshipsLeftOut > 0);
 });
 
+test('the model is described with its Updates, as the engine reads them: each Update state, its node\'s settling, and a relationship\'s several equations', () => {
+    const nodes = (kinds) => [
+        { id: 1, name: 'Counter', states: [{ id: 2, name: 'Count', symbol: 'n', initialValue: 0, unit: '', ...(kinds ? { kind: 'update' } : {}) }, { id: 3, name: 'Level', symbol: 'level', initialValue: 1, unit: 'm', ...(kinds ? { kind: 'rate' } : {}) }],
+            ...(kinds ? { updates: 'settle', updatesLimit: 50 } : {}),
+            sourceTerms: [{ id: 4, state: 'n', expression: '\\mathrm{n} + 1', setsValue: true }] },
+        { id: 5, name: 'Junction', states: [{ id: 6, name: 'Voltage', symbol: 'v', initialValue: 0, unit: 'V' }, { id: 7, name: 'Current', symbol: 'i', initialValue: 0, unit: 'A' }] }
+    ];
+    const edges = [{ id: 8, name: 'Split', source: { nodeId: 1 }, target: { nodeId: 5 }, directionality: 'directed', equation: '',
+        equationModel: { bindings: [], definitions: [{ symbol: 'g', latex: '2' }], outputs: [
+            { role: 'target', stateId: 6, latex: '\\mathrm{g} \\cdot \\mathrm{sourceN}', setsValue: true },
+            { role: 'target', stateId: 7, latex: '\\mathrm{sourceN}', setsValue: true }] } }];
+    const project = (kinds) => ({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, nodes: nodes(kinds), edges });
+
+    // A file that says no kinds: the setsValue term and the relationship's equations make Updates, and every node settles.
+    const legacy = summarizeDocumentForAssistant(project(false));
+    assert.deepEqual(legacy.nodes[0].states.map((state) => state.kind), ['update', undefined]);
+    assert.equal(legacy.nodes[0].updates, 'settle');
+    assert.deepEqual(legacy.nodes[1].states.map((state) => state.kind), ['update', 'update']);
+    assert.deepEqual(legacy.edges[0].equations, [{ outputStateId: 6, equation: '\\mathrm{g} \\cdot \\mathrm{sourceN}' }, { outputStateId: 7, equation: '\\mathrm{sourceN}' }]);
+    assert.deepEqual(legacy.edges[0].definitions, [{ symbol: 'g', equation: '2' }]);
+    assert.equal(legacy.edges[0].equation, undefined);
+    assert.equal(legacy.edges[0].outputStateId, undefined);
+
+    // A file that says kinds: the node's own setting, its limit, and once per step where a node says nothing.
+    const explicit = summarizeDocumentForAssistant(project(true));
+    assert.equal(explicit.nodes[0].updates, 'settle');
+    assert.equal(explicit.nodes[0].updatesLimit, 50);
+    assert.equal(explicit.nodes[1].updates, 'oncePerStep');
+    // A node with no Update says nothing about them.
+    const plain = summarizeDocumentForAssistant({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, nodes: [{ id: 1, name: 'Tank', states: [{ id: 2, name: 'Level', symbol: 'level', initialValue: 1, unit: 'm' }] }], edges: [] });
+    assert.deepEqual(Object.keys(plain.nodes[0]).sort(), ['enabled', 'id', 'name', 'states', 'type']);
+    assert.equal(plain.nodes[0].states[0].kind, undefined);
+});
+
+test('setEdgeEquation will not replace a relationship\'s several equations with one', () => {
+    const project = {
+        format: 'konjugate', version: 1, metadata: { units: 'SI' }, runConfigurations: [],
+        nodes: [{ id: 1, name: 'A', states: [{ id: 2, name: 'x', symbol: 'x', initialValue: 0, unit: '' }], sourceTerms: [] },
+            { id: 3, name: 'B', states: [{ id: 4, name: 'y', symbol: 'y', initialValue: 0, unit: '' }, { id: 5, name: 'z', symbol: 'z', initialValue: 0, unit: '' }], sourceTerms: [] }],
+        edges: [{ id: 6, name: 'Both', source: { nodeId: 1, stateId: 2 }, target: { nodeId: 3, stateId: 4 }, directionality: 'directed', equation: '', parameters: [],
+            equationModel: { bindings: [], outputs: [{ role: 'target', stateId: 4, latex: '\\mathrm{sourceX}', setsValue: true }, { role: 'target', stateId: 5, latex: '2', setsValue: true }] } }]
+    };
+    assert.throws(() => applyAssistantProposal(project, { proposalVersion: 1, operations: [{ kind: 'setEdgeEquation', edgeRef: 6, outputStateRef: 4, latex: '\\mathrm{sourceX}' }] }),
+        (error) => error instanceof AssistantProposalError && /several states/.test(error.message));
+});
+
 test('the model is described with each relationship\'s equation, output and parameters, each node\'s source terms, and the shared parameters; a program is named, not sent', () => {
     const summary = summarizeDocumentForAssistant({
         format: 'konjugate', version: 1, metadata: { units: 'SI' },

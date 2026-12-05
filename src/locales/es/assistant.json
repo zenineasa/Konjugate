@@ -236,6 +236,7 @@
     "assistant.proposal.changesNothing": "{operation} debe cambiar al menos un campo.",
     "assistant.proposal.clarificationNoQuestion": "Una aclaración necesita una pregunta.",
     "assistant.proposal.clarificationNotObject": "Una aclaración debe ser un objeto.",
+    "assistant.proposal.edgeHasSeveralEquations": "Esta relación fija varios estados con ecuaciones propias, así que no se le puede dar una sola ecuación. Deje sus ecuaciones como están, o elimínela y añada una relación nueva.",
     "assistant.proposal.edgeSameNode": "Una arista debe conectar dos nodos distintos.",
     "assistant.proposal.equationInvalid": "{problems}",
     "assistant.proposal.equationOutputNotEndpoint": "El estado de salida de la ecuación debe pertenecer a un extremo de la arista.",

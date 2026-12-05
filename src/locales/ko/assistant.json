@@ -236,6 +236,7 @@
     "assistant.proposal.changesNothing": "{operation}은(는) 필드를 하나 이상 바꿔야 합니다.",
     "assistant.proposal.clarificationNoQuestion": "확인 질문에는 질문이 필요합니다.",
     "assistant.proposal.clarificationNotObject": "확인 질문은 객체여야 합니다.",
+    "assistant.proposal.edgeHasSeveralEquations": "이 관계는 자체 방정식으로 여러 상태를 설정하므로 방정식 하나로 바꿀 수 없습니다. 방정식을 그대로 두거나, 관계를 제거하고 새 관계를 추가하세요.",
     "assistant.proposal.edgeSameNode": "에지는 서로 다른 두 노드를 연결해야 합니다.",
     "assistant.proposal.equationInvalid": "{problems}",
     "assistant.proposal.equationOutputNotEndpoint": "방정식 출력 상태는 에지 끝점에 속해야 합니다.",

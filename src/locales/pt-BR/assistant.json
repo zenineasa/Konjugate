@@ -236,6 +236,7 @@
     "assistant.proposal.changesNothing": "{operation} deve alterar pelo menos um campo.",
     "assistant.proposal.clarificationNoQuestion": "Um esclarecimento requer uma pergunta.",
     "assistant.proposal.clarificationNotObject": "Um esclarecimento deve ser um objeto.",
+    "assistant.proposal.edgeHasSeveralEquations": "Esta relação define vários estados com equações próprias, então não pode receber uma única equação. Deixe as equações dela como estão, ou remova-a e adicione uma nova relação.",
     "assistant.proposal.edgeSameNode": "Uma aresta deve ligar dois nós diferentes.",
     "assistant.proposal.equationInvalid": "{problems}",
     "assistant.proposal.equationOutputNotEndpoint": "O estado de saída da equação deve pertencer a uma extremidade da aresta.",

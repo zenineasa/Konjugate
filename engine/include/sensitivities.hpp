@@ -142,11 +142,19 @@ public:
     // sum_j (C_ij / h) dk_j + (dJ) k_i, J at the step's start and dJ its derivative along dx/dp (second derivatives of the equations).
     void rosenbrockAccepted(bool rodas5p, double time, double step, double endStage, const StateValues& states,
                             const std::vector<const std::vector<double>*>& k, const std::vector<std::size_t>& integratedStates);
+    // The update phase (applyUpdates) at `time` has set the Update states, from `before` to `after`: their sensitivities set as it set
+    // them, each term's derivative along what it read. A term worked out once a step (`afterStep`) reads the Rate states at the step's end
+    // and the Update states at its start, so the sensitivities as they stood; a settling one, in dependency order, the latest. A
+    // relationship's term through its definitions, each moved by what it reads (forward, in their order). A ring of Updates is not
+    // differentiated (sensitivitiesUnsupported), nor an Update set by a program (no parameter followed reaches one: checkReach).
+    void afterUpdates(const StateValues& before, const StateValues& after, double time, bool afterStep, const EntityValues& liveParameterValues,
+                      const std::vector<ParameterSchedule>& activeSchedules);
     // BDF (bdf.hpp's table hooks): the sensitivities keep a table of backward differences of their own, one column per integrated state
     // and parameter, moved as the method moves its own, its step sizes and orders held. Started at `time` from `states` with `step` (rows
     // 0 and 1: dx/dp, and the step times its derivative, J dx/dp + df/dp); rescaled as the method's is (the same linear map); and at each
     // accepted step the staggered direct method: the corrector's equation f(y) - (psi + y - y_pred) / c = 0 differentiated at the
-    // converged point, (I / c - J(y)) dy = df/dp(y) + (dy_pred - dpsi) / c, solved for every parameter with one factorisation, its
+    // converged point, (I / c - J(y)) dy = df/dp(y) + J_held dx_held/dp + (dy_pred - dpsi) / c (a state the method holds through the
+    // step, such as an Update, moving it too), solved for every parameter with one factorisation, its
     // correction then entered as the method enters its own (by the prediction alone, dy = dy_pred, for a step taken so). Exact for the
     // discrete BDF step whose corrector has converged, which the method's Newton tolerance holds it to.
     void bdfTableStarted(double time, const StateValues& states, double step, const std::vector<std::size_t>& integratedStates);
@@ -247,6 +255,15 @@ private:
     std::vector<double> stageTimes_;
     std::vector<StateValues> stageStates_;
     std::vector<std::vector<double>> stageLatches_;
+    // The update phase's terms, compiled the first time it runs: per update step, each symbol's derivative (a binding's, or a
+    // relationship's definition's), and per definition of each relationship, the same.
+    struct UpdateTerms;
+    std::vector<UpdateTerms> updateTerms_;
+    void compileUpdateTerms();
+    // One update step's derivative along `moved` (dx/dp by plan index), its symbols read from `read` at `time`, added into `out` (one
+    // entry per parameter).
+    void updateStepTangent(std::size_t stepIndex, const StateValues& read, const std::vector<double>& moved, double time, const EntityValues& liveParameterValues,
+                           const std::vector<ParameterSchedule>& activeSchedules, double* out);
     // BDF: the sensitivities' table of backward differences (rows as the method's, each [position * parameters + parameter]).
     std::vector<std::vector<double>> bdfTable_;
 };

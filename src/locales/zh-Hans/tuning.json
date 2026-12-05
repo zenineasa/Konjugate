@@ -137,6 +137,7 @@
     "tuning.gradientReason.semiImplicit": "某个节点以半隐式积分，尚未求导",
     "tuning.gradientReason.stepped": "某个节点或项作为程序单独推进，不给出导数",
     "tuning.gradientReason.termProgram": "某个项是程序，不给出导数",
+    "tuning.gradientReason.updateRing": "更新在环中稳定，尚未求导",
     "tuning.gradientReason.updates": "模型有更新，尚未求导",
     "tuning.gradientReason.verlet": "某个节点以 Verlet 积分，尚未求导",
     "tuning.higherBy": "高出",

@@ -2318,6 +2318,14 @@ void Simulation::startSensitivities(SensitivityRequest& request) {
         return;
     }
     if (switching) sensitivityTracker->setEvents(&eventPlan, &switching->latches);
+    // The Updates as the run settled them before its first step.
+    try {
+        sensitivityTracker->afterUpdates(states, states, currentTime, false, runControl.parameterValues, runControl.activeSchedules);
+    } catch (const std::exception& error) {
+        sensitivityTracker.reset();
+        request.unavailable = error.what();
+        return;
+    }
     // Parameters the run found it cannot follow (a program with memory): left to differences, said with why.
     request.differencedInRun = sensitivityTracker->differencedInRun();
     if (const auto& reason = sensitivityTracker->differencedInRunReason()) {
@@ -3582,7 +3590,12 @@ void Simulation::updateStates(double time, bool afterStep, double stepSize) {
             else settledFrom[index] = state;
         }
     }
+    const auto before = sensitivityTracker ? states : Values{};
     const auto outcome = applyUpdates(executionPlan, states, runControl.parameterValues, runControl.activeSchedules, time, afterStep, stepSize, providerRuntime.get());
+    // The Updates' sensitivities, set as the phase set them (sensitivities.hpp).
+    trackSensitivities([&](SensitivityTracker& tracker) {
+        tracker.afterUpdates(before, states, time, afterStep, runControl.parameterValues, runControl.activeSchedules);
+    });
     // A program's values a step after what it reads are not the settling's to set: they stay as they were.
     if (again) {
         for (std::size_t index = 0; index < settledFromIndexes.size(); ++index) {

@@ -137,6 +137,7 @@
     "tuning.gradientReason.semiImplicit": "un nodo si integra in modo semi-implicito, cosa non ancora derivata",
     "tuning.gradientReason.stepped": "un nodo o un termine avanza da solo come programma, che non fornisce derivate",
     "tuning.gradientReason.termProgram": "un termine è un programma, che non fornisce derivate",
+    "tuning.gradientReason.updateRing": "gli aggiornamenti si assestano in un anello, che non è ancora derivato",
     "tuning.gradientReason.updates": "il modello ha aggiornamenti, che non sono ancora derivati",
     "tuning.gradientReason.verlet": "un nodo si integra con Verlet, cosa non ancora derivata",
     "tuning.higherBy": "Più alto di",

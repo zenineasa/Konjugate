@@ -176,12 +176,38 @@ void relationshipToANodeWithoutStatesNamesIt() {
     require(find("edgeTargetStateless", "6") == result.issues.end(), "A node that is gone was reported as having no states.");
 }
 
+// A state whose initial value is tuned is still a state its node's own part lands on, and its symbol still counts for duplicates.
+void tunedInitialValueKeepsItsState() {
+    std::istringstream input(R"json({
+        "format": "konjugate", "version": 1,
+        "nodes": [
+            {"id": 1, "name": "Tank", "states": [
+                {"id": 11, "name": "Level", "symbol": "level", "initialValue": 1, "tuning": {"minimum": 0.5, "maximum": 2}},
+                {"id": 12, "name": "Copy", "symbol": "level", "initialValue": 1}
+            ],
+             "sourceTerms": [{"id": 13, "state": "level", "expression": "-level",
+                 "expressionModel": {"latex": "-\\mathrm{level}", "output": {"stateId": 11}, "mathJson": ["Negate", "level"],
+                     "bindings": [{"kind": "state", "nodeId": 1, "stateId": 11, "symbol": "level"}]}}]}
+        ],
+        "edges": []
+    })json");
+    boost::property_tree::ptree document;
+    boost::property_tree::read_json(input, document);
+    const auto result = konjugate::validateModel(document);
+    const auto has = [&](const std::string& code) {
+        return std::any_of(result.issues.begin(), result.issues.end(), [&](const auto& issue) { return issue.code == code; });
+    };
+    require(!has("sourceStateMissing"), "A source term on a state whose initial value is tuned was reported as landing on no state.");
+    require(has("stateSymbolDuplicate"), "A tuned state's symbol did not count for duplicates.");
+}
+
 int main() {
     try {
         latexScanMatchesTheRegularExpressions();
         everyFunctionSpellingPasses();
         nameChecksMatchTheRegularExpressions();
         relationshipToANodeWithoutStatesNamesIt();
+        tunedInitialValueKeepsItsState();
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;

@@ -137,6 +137,7 @@
     "tuning.gradientReason.semiImplicit": "ein Knoten halbimplizit integriert, was noch nicht abgeleitet wird",
     "tuning.gradientReason.stepped": "ein Knoten oder Term als Programm eigenständig gerechnet wird, das keine Ableitungen liefert",
     "tuning.gradientReason.termProgram": "ein Term ein Programm ist, das keine Ableitungen liefert",
+    "tuning.gradientReason.updateRing": "Aktualisierungen sich in einem Ring einschwingen, der noch nicht abgeleitet wird",
     "tuning.gradientReason.updates": "das Modell Aktualisierungen hat, die noch nicht abgeleitet werden",
     "tuning.gradientReason.verlet": "ein Knoten mit Verlet integriert, was noch nicht abgeleitet wird",
     "tuning.higherBy": "Erhöht um",

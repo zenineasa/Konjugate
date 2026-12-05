@@ -137,6 +137,7 @@
     "tuning.gradientReason.semiImplicit": "un nœud s’intègre de façon semi-implicite, ce qui n’est pas encore dérivé",
     "tuning.gradientReason.stepped": "un nœud ou un terme avance seul comme programme, qui ne donne pas de dérivées",
     "tuning.gradientReason.termProgram": "un terme est un programme, qui ne donne pas de dérivées",
+    "tuning.gradientReason.updateRing": "des mises à jour s’établissent en anneau, ce qui n’est pas encore dérivé",
     "tuning.gradientReason.updates": "le modèle a des mises à jour, qui ne sont pas encore dérivées",
     "tuning.gradientReason.verlet": "un nœud s’intègre par Verlet, ce qui n’est pas encore dérivé",
     "tuning.higherBy": "Plus élevé de",

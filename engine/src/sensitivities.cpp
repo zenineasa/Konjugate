@@ -167,6 +167,49 @@ std::vector<std::optional<GradientLimitation>> parametersReachingPrograms(const 
         // A node stepped on its own under a whole-model method: its states are not the stages'.
         if (whole && nodeIndex < whole->nodes.size() && whole->nodes[nodeIndex].stepped) nodeOwnedByProgram(node, byStepped);
     }
+    // The update phase: a term worked out as an equation moves the Update it sets from what it reads, as an equation does; one worked out
+    // by a program reads as a program, and the Update it sets is the program's.
+    for (const auto& step : plan.updateSteps) {
+        if (step.kind == UpdateStepKind::relationshipOutput) {
+            const auto& output = plan.algebraicOutputs[step.index];
+            const auto& relationship = plan.algebraicRelationships[output.relationship];
+            for (std::size_t binding = 0; binding < relationship.bindings.size(); ++binding) {
+                const auto& bound = relationship.bindings[binding];
+                if (bound.source == BindingSource::parameter) {
+                    const auto tuned = bound.parameterIndex < relationship.parameters.size() ? tunedIndexOf(relationship.parameters[bound.parameterIndex], parameters) : none;
+                    if (tuned != none) fromParameter[tuned].push_back(step.writes);
+                } else if (bound.source != BindingSource::simulationTime && relationship.stateReads[binding] != none) {
+                    fromState[relationship.stateReads[binding]].push_back(step.writes);
+                }
+            }
+            continue;
+        }
+        const auto& node = plan.nodes[step.node];
+        if (step.kind == UpdateStepKind::programOutput) {
+            markRead(step.writes, byNode);
+            moved[step.writes] = 1;
+            continue;
+        }
+        const auto& task = step.kind == UpdateStepKind::ownTerm ? node.algebraicTasks[step.index] : node.valueTerms[step.index];
+        const bool program = task.implementation != ContributionImplementation::equation;
+        if (program) {
+            markRead(step.writes, byTerm);
+            moved[step.writes] = 1;
+        }
+        for (const auto& bound : task.bindings) {
+            if (bound.source == BindingSource::parameter) {
+                const auto tuned = tunedOf(task, bound);
+                if (tuned == none) continue;
+                if (program) { if (!readDirectly[tuned]) readDirectly[tuned] = &byTerm; }
+                else fromParameter[tuned].push_back(step.writes);
+                continue;
+            }
+            const auto state = boundState(node, bound);
+            if (state == none) continue;
+            if (program) markRead(state, byTerm);
+            else fromState[state].push_back(step.writes);
+        }
+    }
     // A located switch's instant moves with what its condition reads, at the rate the states move, a program's part of it included: a
     // condition reading a state a program moves is a program's to answer for.
     if (events) {
@@ -236,7 +279,20 @@ std::optional<GradientLimitation> sensitivitiesUnsupported(const ExecutionPlan& 
         return GradientLimitation{"methodNotDifferentiated", "the model runs " + std::string(integrationMethodName(integration.method)) +
             ", whose steps are not differentiated yet", std::string(integrationMethodName(integration.method))};
     }
-    if (!plan.updateSteps.empty()) return GradientLimitation{"updates", "the model has Updates, which are not differentiated yet", {}};
+    // Updates are differentiated as the update phase works them out, but for a ring, swept to its fixed point.
+    for (const auto& group : plan.settleGroups) {
+        if (group.ring) return GradientLimitation{"updateRing", "Updates settle in a ring, which is not differentiated yet", {}};
+    }
+    // A version 2 node program's Updates beside settling ones are set from the values the settling started from again at the instant
+    // (Simulation::updateStates), which the sensitivities do not follow.
+    if (!plan.settleGroups.empty()) {
+        for (const auto& node : plan.nodes) {
+            if (!node.nodeProvider || node.nodeProvider->programVersion != 2 || node.nodeProvider->settles) continue;
+            for (const auto& output : node.nodeProvider->outputs) {
+                if (output.setsValue) return GradientLimitation{"nodeProgram", "a node is a program or an FMU, which gives no derivatives", {}};
+            }
+        }
+    }
     // Programs and FMUs are answered for parameter by parameter (parametersReachingPrograms): the equations are what is checked here.
     for (const auto& node : plan.nodes) {
         if (nodeByNode && node.semiImplicit) return GradientLimitation{"semiImplicit", "a node integrates semi-implicitly, which is not differentiated yet", {}};
@@ -292,6 +348,22 @@ struct SensitivityTracker::SecondTerm {
     ExpressionProgram program;
 };
 
+
+// One symbol's derivative in an update step's term: the symbol (a binding, or bindings.size() + k for a relationship's definition k).
+struct UpdateSymbolTerm {
+    std::size_t symbol = 0;
+    CompiledExpression expression;
+    ExpressionProgram program;
+};
+
+struct SensitivityTracker::UpdateTerms {
+    // Set by a program, or with no derivatives: nothing to add.
+    bool skipped = false;
+    double sign = 1.0;
+    std::vector<UpdateSymbolTerm> output;
+    // A relationship's definitions, each by the symbols before it.
+    std::vector<std::vector<UpdateSymbolTerm>> definitions;
+};
 
 SensitivityTracker::SensitivityTracker(const ExecutionPlan& plan, std::vector<SensitivityParameter> parameters, const WholeModelPlan* whole,
                                        ProviderEvaluator* providers, const IntegrationSettings* integration)
@@ -688,6 +760,158 @@ void SensitivityTracker::negatedJacobian(double time, const StateValues& states,
     }
 }
 
+void SensitivityTracker::compileUpdateTerms() {
+    const auto compileTerms = [](const CompiledExpression& expression, std::size_t symbols) {
+        std::vector<UpdateSymbolTerm> terms;
+        for (std::size_t symbol = 0; symbol < symbols; ++symbol) {
+            auto derivative = differentiateExpression(expression, symbol);
+            if (!derivative) continue;
+            UpdateSymbolTerm term;
+            term.symbol = symbol;
+            term.program = compileExpressionProgram(*derivative);
+            term.expression = std::move(*derivative);
+            terms.push_back(std::move(term));
+        }
+        return terms;
+    };
+    updateTerms_.clear();
+    updateTerms_.resize(plan_.updateSteps.size());
+    for (std::size_t index = 0; index < plan_.updateSteps.size(); ++index) {
+        const auto& step = plan_.updateSteps[index];
+        auto& terms = updateTerms_[index];
+        if (step.kind == UpdateStepKind::programOutput) {
+            terms.skipped = true;
+            continue;
+        }
+        if (step.kind == UpdateStepKind::relationshipOutput) {
+            const auto& output = plan_.algebraicOutputs[step.index];
+            const auto& relationship = plan_.algebraicRelationships[output.relationship];
+            const auto bindings = relationship.bindings.size();
+            for (std::size_t definition = 0; definition < relationship.definitions.size(); ++definition) {
+                terms.definitions.push_back(compileTerms(relationship.definitions[definition], bindings + definition));
+            }
+            terms.output = compileTerms(output.expression, bindings + relationship.definitions.size());
+            continue;
+        }
+        const auto& node = plan_.nodes[step.node];
+        const auto& task = step.kind == UpdateStepKind::ownTerm ? node.algebraicTasks[step.index] : node.valueTerms[step.index];
+        if (task.implementation != ContributionImplementation::equation) {
+            terms.skipped = true;
+            continue;
+        }
+        terms.sign = step.kind == UpdateStepKind::valueTerm && task.negateOutput ? -1.0 : 1.0;
+        terms.output = compileTerms(task.expression, task.bindings.size());
+    }
+}
+
+void SensitivityTracker::updateStepTangent(std::size_t stepIndex, const StateValues& read, const std::vector<double>& moved, double time,
+                                           const EntityValues& liveParameterValues, const std::vector<ParameterSchedule>& activeSchedules, double* out) {
+    const auto count = parameters_.size();
+    const auto& step = plan_.updateSteps[stepIndex];
+    const auto& terms = updateTerms_[stepIndex];
+    if (terms.skipped) return;
+    // Each symbol's value and how the parameters move it (a state's dx/dp, a tuned parameter's unit column, or nothing).
+    std::vector<double> symbols;
+    std::vector<std::vector<double>> movedSymbols;
+    const auto movedOfState = [&](std::size_t state) { return std::vector<double>(moved.begin() + static_cast<std::ptrdiff_t>(state * count), moved.begin() + static_cast<std::ptrdiff_t>((state + 1) * count)); };
+    const auto unitOf = [&](std::size_t tuned) {
+        std::vector<double> unit(count, 0.0);
+        if (tuned != none) unit[tuned] = 1.0;
+        return unit;
+    };
+    const auto along = [&](const std::vector<UpdateSymbolTerm>& derivatives, std::vector<double>& into) {
+        into.assign(count, 0.0);
+        for (const auto& term : derivatives) {
+            const double partial = evaluateExpressionProgram(term.expression, term.program, symbols);
+            // A partial that is zero (a branch not taken) moves nothing, whatever the symbol's own derivative.
+            if (partial == 0.0) continue;
+            if (!std::isfinite(partial)) throw std::runtime_error("An Update's derivative is not a finite number.");
+            for (std::size_t parameter = 0; parameter < count; ++parameter) into[parameter] += partial * movedSymbols[term.symbol][parameter];
+        }
+    };
+    if (step.kind == UpdateStepKind::relationshipOutput) {
+        const auto& output = plan_.algebraicOutputs[step.index];
+        const auto& relationship = plan_.algebraicRelationships[output.relationship];
+        const auto bindings = relationship.bindings.size();
+        symbols.assign(bindings + relationship.definitions.size(), 0.0);
+        movedSymbols.assign(bindings + relationship.definitions.size(), std::vector<double>(count, 0.0));
+        for (std::size_t binding = 0; binding < bindings; ++binding) {
+            const auto& bound = relationship.bindings[binding];
+            if (bound.source == BindingSource::parameter) {
+                const auto& parameter = relationship.parameters.at(bound.parameterIndex);
+                symbols[binding] = resolveTaskParameterValues({parameter}, liveParameterValues, activeSchedules, time).front();
+                movedSymbols[binding] = unitOf(tunedIndexOf(parameter, parameters_));
+            } else if (bound.source == BindingSource::simulationTime) {
+                symbols[binding] = time;
+            } else {
+                const auto state = relationship.stateReads[binding];
+                symbols[binding] = read.at(state);
+                movedSymbols[binding] = movedOfState(state);
+            }
+        }
+        // The definitions in order, each from the symbols before it: its value, and how the parameters move it.
+        for (std::size_t definition = 0; definition < relationship.definitions.size(); ++definition) {
+            symbols[bindings + definition] = relationship.definitions[definition].evaluate(symbols);
+            along(terms.definitions[definition], movedSymbols[bindings + definition]);
+        }
+    } else {
+        const auto& node = plan_.nodes[step.node];
+        const auto& task = step.kind == UpdateStepKind::ownTerm ? node.algebraicTasks[step.index] : node.valueTerms[step.index];
+        symbols.assign(task.bindings.size(), 0.0);
+        movedSymbols.assign(task.bindings.size(), std::vector<double>(count, 0.0));
+        for (std::size_t binding = 0; binding < task.bindings.size(); ++binding) {
+            const auto& bound = task.bindings[binding];
+            if (bound.source == BindingSource::parameter) {
+                const auto& parameter = task.parameters.at(bound.parameterIndex);
+                symbols[binding] = resolveTaskParameterValues({parameter}, liveParameterValues, activeSchedules, time).front();
+                movedSymbols[binding] = unitOf(tunedIndexOf(parameter, parameters_));
+            } else if (bound.source == BindingSource::simulationTime) {
+                symbols[binding] = time;
+            } else {
+                const auto state = bound.source == BindingSource::localState ? node.stateIndexes.at(bound.valueIndex) : bound.valueIndex;
+                symbols[binding] = read.at(state);
+                movedSymbols[binding] = movedOfState(state);
+            }
+        }
+    }
+    std::vector<double> result;
+    along(terms.output, result);
+    for (std::size_t parameter = 0; parameter < count; ++parameter) out[parameter] += terms.sign * result[parameter];
+}
+
+void SensitivityTracker::afterUpdates(const StateValues& before, const StateValues& after, double time, bool afterStep,
+                                      const EntityValues& liveParameterValues, const std::vector<ParameterSchedule>& activeSchedules) {
+    if (plan_.updateSteps.empty() || parameters_.empty()) return;
+    if (updateTerms_.empty()) compileUpdateTerms();
+    const auto count = parameters_.size();
+    std::vector<double> added(count);
+    // Once a step: every Update reads the values as they stood (Rate states at the step's end, Update states at its start), all set at once.
+    if (afterStep && !plan_.oncePerStepSteps.empty()) {
+        const auto read = sensitivities_;
+        for (const auto index : plan_.oncePerStepSteps) {
+            std::fill_n(sensitivities_.begin() + static_cast<std::ptrdiff_t>(plan_.updateSteps[index].writes * count), count, 0.0);
+        }
+        for (const auto index : plan_.oncePerStepSteps) {
+            std::fill(added.begin(), added.end(), 0.0);
+            updateStepTangent(index, before, read, time, liveParameterValues, activeSchedules, added.data());
+            auto* row = &sensitivities_[plan_.updateSteps[index].writes * count];
+            for (std::size_t parameter = 0; parameter < count; ++parameter) row[parameter] += added[parameter];
+        }
+    }
+    if (plan_.settleGroups.empty()) return;
+    // Settling, group by group in dependency order, each from the latest: no group is a ring (sensitivitiesUnsupported), so every value a
+    // step reads is already settled, as it stands after the phase.
+    for (const auto index : plan_.settleStateIndexes) std::fill_n(sensitivities_.begin() + static_cast<std::ptrdiff_t>(index * count), count, 0.0);
+    for (const auto& group : plan_.settleGroups) {
+        if (group.ring) throw std::runtime_error("A ring of Updates is not differentiated.");
+        const auto index = group.steps.front();
+        std::fill(added.begin(), added.end(), 0.0);
+        updateStepTangent(index, after, sensitivities_, time, liveParameterValues, activeSchedules, added.data());
+        auto* row = &sensitivities_[plan_.updateSteps[index].writes * count];
+        for (std::size_t parameter = 0; parameter < count; ++parameter) row[parameter] += added[parameter];
+    }
+}
+
 void SensitivityTracker::bdfTableStarted(double time, const StateValues& states, double step, const std::vector<std::size_t>& integratedStates) {
     const auto count = parameters_.size();
     const auto n = integratedStates.size();
@@ -739,9 +963,12 @@ void SensitivityTracker::bdfStepAccepted(double evaluation, double end, double s
         negatedJacobian(evaluation, states, position, entries);
         ShiftedSystem system;
         system.factor(n, 1.0 / c, entries);
+        // df/dp at the converged point, and what the states the method holds through the step (Updates, other nodes' held values) move it
+        // by: their sensitivities as they are, the integrated states' left out (they are the unknowns).
         std::vector<double> rates;
-        const std::vector<double> still(sensitivities_.size(), 0.0);
-        stageTangent(evaluation, states, still, rates);
+        auto held = sensitivities_;
+        for (const auto state : integratedStates) std::fill_n(held.begin() + static_cast<std::ptrdiff_t>(state * count), count, 0.0);
+        stageTangent(evaluation, states, held, rates);
         Eigen::VectorXd right(static_cast<Eigen::Index>(n));
         for (std::size_t parameter = 0; parameter < count; ++parameter) {
             for (std::size_t row = 0; row < n; ++row) {

@@ -137,6 +137,7 @@
     "tuning.gradientReason.semiImplicit": "ノードが半陰的に積分され、まだ微分されていない",
     "tuning.gradientReason.stepped": "ノードまたは項がプログラムとして単独で進み、微分を返さない",
     "tuning.gradientReason.termProgram": "項がプログラムで、微分を返さない",
+    "tuning.gradientReason.updateRing": "更新が環状に整定し、それはまだ微分されていない",
     "tuning.gradientReason.updates": "モデルに更新があり、まだ微分されていない",
     "tuning.gradientReason.verlet": "ノードが Verlet で積分され、まだ微分されていない",
     "tuning.higherBy": "上回る量",

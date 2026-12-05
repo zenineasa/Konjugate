@@ -137,6 +137,7 @@
     "tuning.gradientReason.semiImplicit": "노드가 반암시적으로 적분되며, 아직 미분되지 않음",
     "tuning.gradientReason.stepped": "노드나 항이 프로그램으로 따로 진행되어 도함수를 주지 않음",
     "tuning.gradientReason.termProgram": "항이 프로그램이어서 도함수를 주지 않음",
+    "tuning.gradientReason.updateRing": "갱신이 고리 안에서 정착하며, 아직 미분되지 않음",
     "tuning.gradientReason.updates": "모델에 갱신이 있으며, 아직 미분되지 않음",
     "tuning.gradientReason.verlet": "노드가 Verlet로 적분되며, 아직 미분되지 않음",
     "tuning.higherBy": "더 높은 정도",

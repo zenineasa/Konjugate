@@ -140,6 +140,7 @@ test('the result says what searched and with which gradient: the automatic choic
     assert.equal(gradientText({ backend: 'nlopt-mma', gradient: 'mixed', gradientReason: 'termProgram', gradientExactParameters: 3, gradientParameters: 4 }, name),
         'Gradients: exact for 3 of 4 parameters; the rest by differences, because a term is a program, which gives no derivatives.');
     assert.equal(gradientReasonText('programMemory'), 'a program keeps memory, which its derivatives do not follow');
+    assert.equal(gradientReasonText('updateRing'), 'Updates settle in a ring, which is not differentiated yet');
     assert.equal(gradientReasonText('programUnderStiff'), "a program's part in the stiff method's steps is not differentiated yet");
     // A search that takes no gradient, chosen by the person, says nothing more; an unknown reason is said generally.
     assert.equal(gradientText({ backend: 'nlopt-bobyqa', gradient: 'none' }, name), '');

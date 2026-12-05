@@ -1037,7 +1037,8 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                     add(result, "stateTuningInvalid", "error", "A tunable initial value needs minimum < maximum and the initial value within them.", "node", id, "states");
                 }
             }
-            else if (!stateSymbols[id].insert(symbol).second) {
+            // Every state's symbol, a tunable one's too: a source term landing on it finds it.
+            if (!stateSymbols[id].insert(symbol).second) {
                 add(result, "stateSymbolDuplicate", "error", "State symbol \"" + symbol + "\" is duplicated in this node.", "node", id, "states").arguments.text("symbol", symbol);
             }
         }

@@ -1,0 +1,69 @@
+<!-- Copyright © 2026 Zenin Easa Panthakkalakath -->
+
+# Firefly Synchrony
+
+## Overview
+
+Ten fireflies, each flashing on a rhythm of its own, and nothing to lead them: whenever one flashes, every other one is pulled a step closer to flashing, and one pulled all the way to its threshold joins the one that flashed and flashes with it from then on. Renato Mirollo and Steven Strogatz (1990) proved that such oscillators, identical and each coupled to all the others, end up flashing in unison from almost every way they could start, as the fireflies of southeast Asia do and the pacemaker cells of the heart. The run starts the ten at scattered points of their cycles; groups form, merge, and from 6.24 s on, nine periods later, all ten flash together.
+
+## Model structure
+
+- **Ten fireflies, one node each:** each has one state, its excitation $x$, rising towards a threshold of 1 with the paper's equation 1.1, Peskin's model of a pacemaker cell. Their starting values were drawn at random between 0 and 1 and put in order, from 0.114032 for Firefly 1 to 0.875288 for Firefly 10, as the paper's simulation did.
+- **Its flash, a reset of its own:** when $x$ passes 1, $x^{+} = 0$. The ↯ beside each name on the canvas lists it.
+- **Pulses, a relationship between every pair:** 45 relationships, each with two resets, one for each end. When either firefly flashes, the other one's $x$ jumps up by $\varepsilon$, or, if that would take it to 1 or past, it is absorbed: it goes to 0 with the one that flashed. Each reads the values just before the instant. On the canvas the relationships draw the complete graph, each label marked ↯.
+- **Shared parameters:** **Drive** $S_0$ = 2 and **Leak** $\gamma$ = 1, the paper's figure 5 values, used by every firefly, and **Pulse strength** $\varepsilon$ = 0.1, used by every relationship. The pulse strength is **Live**: in the desktop app it can be changed while the run goes, between 0 and 1.
+- **Run configuration "Fifteen periods":** Adaptive at a relative tolerance of 1e-10, a global step of 0.01 s and a sample at each, for 10.4 s, fifteen of a firefly's own periods. Every flash is located within its step and its resets are applied at that instant.
+
+## Equations
+
+### Between flashes
+
+Each firefly's excitation rises as a capacitor charges through a leak:
+
+$$\frac{dx}{dt} = S_0 - \gamma\,x$$
+
+From 0 it follows $x(t) = \frac{S_0}{\gamma}\left(1 - e^{-\gamma t}\right)$, rising quickly at first and then more slowly: increasing and concave down, the one thing the paper's proof needs of it. It reaches 1 after $T = \frac{1}{\gamma}\ln\frac{S_0}{S_0 - \gamma}$, which is $\ln 2$ = 0.6931 s here, the period of a firefly on its own. The paper writes the same curve against the phase $\phi = t/T$ as $x = f(\phi)$.
+
+### A flash
+
+$$\text{when } x > 1: \qquad x^{+} = 0$$
+
+$$\text{when } x_A > 1: \qquad x_B^{+} = \begin{cases} x_B + \varepsilon & x_B + \varepsilon < 1 \\ 0 & \text{otherwise} \end{cases}$$
+
+the first a firefly's own reset, the second each relationship's, written once for each direction. They are the paper's rule 1.2, $x_j^{+} = \min(1, x_j + \varepsilon)$, with its absorption: a firefly brought to threshold "was not allowed to fire until the next time it reached threshold" (p. 1654), and from then on the two "act as one" (p. 1653). Konjugate sets it to 0 at the same instant as the one that flashed, so the two have the same state, to the bit, and flash together at every instant after. Every right-hand side reads the values just before the instant, as Konjugate's resets do.
+
+**State**: $x$ (`x`), excitation, from 0 to 1.
+
+**Parameters**: $S_0$ (`drive`), $\gamma$ (`leak`) and $\varepsilon$ (`epsilon`), all three shared.
+
+## Expected behaviour
+
+Each firefly's excitation, on its card's Results tab, is a sawtooth, and the fireflies merge into groups: ten groups become nine at 0.118 s, eight at 0.143 s, seven at 0.210 s and five at 0.256 s, where one flash absorbs two at once. Five become four at 0.554 s and three at 1.204 s: Firefly 1 on its own, Fireflies 2 to 6 and Fireflies 7 to 10, at first about a third of a period apart. They keep their distance for six periods, but the spacing grows less even from one cycle to the next, Firefly 1 closing on the group ahead of it, until a flash of Fireflies 2 to 6 absorbs it at 5.603 s. At 6.2354 s, 8.996 periods into the run and after 103 flashes, a flash of Fireflies 7 to 10 absorbs the other six, and all ten flash together for the rest of the run.
+
+Groups evenly spread around the cycle are the paper's repelling state: for weak pulses its fixed point has the oscillators evenly spaced in phase (p. 1658), and a start near it is pushed away from it, slowly at first, as the three groups are here.
+
+Konjugate notes once that "Excitation had two resets at 0.554436311 s; the first listed under it was taken". From that instant on, a group of fireflies flashes together, and the pulses of all its members reach each other firefly at one instant. Konjugate takes one of them, so a group's flash raises the others by $\varepsilon$, whatever its size. The paper's own simulations added them up (p. 1654), and it proves synchrony either way: "it seems improbable that 10 fireflies flashing simultaneously would have 10 times the effect that one would have" (p. 1655).
+
+Two fireflies, the paper's section 2, from Konjugate runs of the same model with two nodes:
+
+- Strobe the pair just after A flashes and read B's phase $\phi$: the next strobe gives the return map $R(\phi)$. Konjugate's strobes agree with the paper's formula, $R = h(h(\phi))$ with $h(\phi) = g(\varepsilon + f(1 - \phi))$, to 4e-14 at every phase.
+- With $\varepsilon$ = 0.1, $R$ has one fixed point, $\phi^*$ = 0.550996, and its slope there is 1.151876: more than 1, so it repels, as the paper's Proposition 2.2 says. Started a millionth from $\phi^*$, the pair synchronises after 83 of A's flashes.
+- With the paper's family of curves 2.15, $x' = \frac{e^b - 1}{b}\,e^{-b x}$ in place of the equation above, $R$ is a straight line of slope $\lambda^2 = e^{2 b \varepsilon}$ (equation 2.13), and its fixed point is equation 2.17. For b = 1, 3 and 10 with $\varepsilon$ from 0.02 to 0.9, Konjugate's runs give the fixed point to 4e-13, the paper's figure 4, and the slope to 2e-11 wherever it is below 1000; at b = 10 and the strongest pulses the slope reaches 7e7, and measured from two nearby starts it keeps only three digits.
+- The number of flashes to synchronise from 0.001 off the fixed point, times $\varepsilon b$, stays between 3.0 and 3.3 across these runs: the time to synchronise is inversely proportional to $\varepsilon b$, the paper's equation 2.16.
+
+Many fireflies: from 20 random starts for each of 2, 5, 10, 20 and 30 fireflies and pulse strengths of 0.1, 0.2 and 0.3, every one of the 300 Konjugate runs synchronises. Doubling the pulse strength roughly halves the time it takes, and more fireflies take only a little longer: at 0.1 the median is 10.4 periods for ten fireflies and 11.5 for thirty.
+
+The paper's figure 5 is one run of 100 oscillators with $S_0$ = 2, $\gamma$ = 1 and $\varepsilon$ = 0.3, synchronised by 9 periods. Konjugate runs of that set-up, 100 fireflies and 4950 relationships, synchronise after between 1.28 and 10.39 periods from ten random starts, median 5.17. They get there differently: with each flash raising the others by 0.3, any firefly within 0.3 of its threshold is absorbed by it, so every run is down to two large groups by the end of the first period, 58 and 42 fireflies from the first start. Since a group's flash counts once, two groups are the two fireflies above, with $\varepsilon$ = 0.3, until one absorbs the other. The figure's gradual build-up does not follow from its caption either: with 0.3 for each oscillator and pulses adding up, the very first flash would absorb the thirty or so oscillators within 0.3 of the threshold, and any group of four flashing together sends a pulse of 1.2, enough to absorb every other oscillator, so the hundred would flash together within the first period. Its slow build-up looks like pulses of 0.003 for each oscillator, 0.3 shared among the hundred, that add up. Konjugate cannot add pulses that arrive at one instant, so the figure itself is not reproduced here.
+
+## Simplifications
+
+- The fireflies are identical and each sees all the others, as in the paper. With different rhythms or only some neighbours to see, synchrony is not guaranteed.
+- A pulse is instant: no delay between one firefly's flash and the others' response, and no time after a flash when a firefly ignores the others.
+- A group's flash counts once: the pulses of fireflies flashing at one instant do not add up (see Expected behaviour).
+- A firefly absorbed by a pulse does not flash at that instant, the paper's convention. Written as the plain jump $x_B^{+} = x_B + \varepsilon$ instead, an absorbed firefly would pass 1 and flash in the next round of the same instant, and its pulses would also reach the firefly that has just flashed and gone back to 0, so the two would leave that instant $\varepsilon$ apart. The ten fireflies then never synchronise: after 30 periods they are still three groups.
+- $x$ has no unit, and time is in seconds with a period of $\ln 2$ s, as in the paper's figure 5.
+
+## Sources
+
+- R. E. Mirollo, S. H. Strogatz (1990), [Synchronization of pulse-coupled biological oscillators](https://doi.org/10.1137/0150098), SIAM Journal on Applied Mathematics 50(6), 1645–1662: the model and its pulse coupling, absorption, the two-oscillator return map and its fixed point, the solvable family of curves, and the proof that almost every start ends in synchrony.
+- C. S. Peskin (1975), Mathematical Aspects of Heart Physiology, Courant Institute of Mathematical Sciences, New York University, pp. 268–278: the integrate-and-fire model of the heart's pacemaker the paper builds on, equation 1.1.

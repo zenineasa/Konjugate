@@ -26,11 +26,14 @@ struct FittingProgressUpdate {
 // Runs a full simulation trial and scores it against measured data -- see
 // engine/src/parameterFitting.cpp. A black box to every backend: no analytic gradient exists,
 // so gradient-based backends must finite-difference this themselves (see
-// finiteDifferenceGradient.hpp).
+// finiteDifferenceGradient.hpp). A backend's difference probes go through the separate `probe`
+// function optimize() is given, when it is given one: a probe is scored and counted like any
+// trial, but is never a candidate for the best values (docs/proposals/tuningGradients.md).
 using LossFunction = std::function<double(const std::vector<double>&)>;
 using FittingProgressCallback = std::function<void(const FittingProgressUpdate&)>;
 
 struct FittingOptions {
+    // The most simulations one search may run: every call of the loss, a gradient's difference probes included.
     std::size_t maxIterations = 200;
     double tolerance = 1e-8;
     // Stop the search after this many seconds (0 for no limit), keeping the best found. Checked between simulations, so a
@@ -55,7 +58,7 @@ public:
     virtual std::string id() const = 0;
     virtual OptimizationResult optimize(const LossFunction& loss, const std::vector<double>& initialValues,
         const std::vector<ParameterBounds>& bounds, const FittingOptions& options,
-        const FittingProgressCallback& onProgress) const = 0;
+        const FittingProgressCallback& onProgress, const LossFunction& probe = {}) const = 0;
 };
 
 }

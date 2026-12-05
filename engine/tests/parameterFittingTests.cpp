@@ -1,6 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 #include "engineProtocol.pb.h"
+#include "finiteDifferenceGradient.hpp"
 #include "modelValidator.hpp"
 #include "nloptBackend.hpp"
 #include "parameterFitting.hpp"
@@ -352,7 +353,7 @@ void everyLocalNloptAlgorithmStaysTrappedWhileIsresEscapes() {
     //     repeated runs -- it's population-based/stochastic, so this only asserts "close", not
     //     "exact" or "identical every run").
     //   - CCSAQ: also reliably reaches the true global minimum, essentially exactly, even in only
-    //     20 evaluations -- a genuine, reproducible property of this particular gradient-based
+    //     20 steps -- a genuine, reproducible property of this particular gradient-based
     //     method on this landscape (not a bug in the test), so it's grouped with ISRES rather than
     //     forced into the "trapped" bucket it doesn't belong in.
     //   - MMA: lands at an intermediate value (observed ~0.99) that isn't a clean fit for either
@@ -368,7 +369,10 @@ void everyLocalNloptAlgorithmStaysTrappedWhileIsresEscapes() {
     for (const auto& backendId : konjugate::nloptAlgorithmIds()) {
         const auto backend = konjugate::createNloptBackend(backendId);
         konjugate::FittingOptions options;
-        options.maxIterations = backendId == "nlopt-isres" ? 20000 : 20;
+        // The limit counts simulations, a gradient's probes included (two per parameter at each step), so the gradient searches' 20
+        // steps are 100 simulations.
+        const bool gradientBased = backendId == "nlopt-slsqp" || backendId == "nlopt-mma" || backendId == "nlopt-ccsaq";
+        options.maxIterations = backendId == "nlopt-isres" ? 20000 : gradientBased ? 100 : 20;
 
         std::vector<konjugate::FittingProgressUpdate> progress;
         const auto result = backend->optimize(loss, startingPoint, bounds, options,
@@ -393,6 +397,128 @@ void everyLocalNloptAlgorithmStaysTrappedWhileIsresEscapes() {
                 backendId + ": expected this local search, budgeted for a quick pass, to settle at *a* local "
                 "minimum rather than the true global one, got loss " + std::to_string(result.loss));
         }
+    }
+}
+
+// docs/proposals/tuningGradients.md, recommendation 1: a difference probe never leaves a parameter's bounds (one-sided at a bound, with
+// the same two probes and order of accuracy), and a parameter fixed by equal bounds gets none.
+void finiteDifferenceProbesStayInsideTheBounds() {
+    const auto quadratic = [](const std::vector<double>& point) {
+        return (point[0] - 3.0) * (point[0] - 3.0) + 2.0 * (point[1] + 1.0) * (point[1] + 1.0) + point[2];
+    };
+    const std::vector<konjugate::ParameterBounds> bounds = {{0.0, 2.0}, {-1.0, 5.0}, {4.0, 4.0}};
+    std::vector<std::vector<double>> probes;
+    const konjugate::LossFunction recorded = [&](const std::vector<double>& point) {
+        probes.push_back(point);
+        return quadratic(point);
+    };
+    // At the upper bound of the first, the lower bound of the second, the third fixed.
+    const std::vector<double> atBounds = {2.0, -1.0, 4.0};
+    require(konjugate::finiteDifferenceProbeCount(atBounds, bounds) == 4, "Two probes for each free parameter, none for a fixed one.");
+    const auto gradient = konjugate::finiteDifferenceGradient(recorded, atBounds, quadratic(atBounds), bounds);
+    require(probes.size() == 4, "Expected four probes, got " + std::to_string(probes.size()) + ".");
+    for (const auto& probe : probes) for (std::size_t index = 0; index < probe.size(); ++index) {
+        require(probe[index] >= bounds[index].minimum && probe[index] <= bounds[index].maximum,
+            "A probe left the bounds: parameter " + std::to_string(index) + " at " + std::to_string(probe[index]) + ".");
+    }
+    // A quadratic is differenced exactly by a second-order formula, to rounding.
+    require(approxEqual(gradient[0], -2.0, 1e-6), "One-sided at the upper bound: expected -2, got " + std::to_string(gradient[0]) + ".");
+    require(approxEqual(gradient[1], 0.0, 1e-6), "One-sided at the lower bound: expected 0, got " + std::to_string(gradient[1]) + ".");
+    require(gradient[2] == 0.0, "A fixed parameter's gradient is zero.");
+
+    // Inside the bounds, central differences exactly as before: the same probes, the same formula, the same bits.
+    probes.clear();
+    const std::vector<double> inside = {1.0, 2.0, 4.0};
+    const auto central = konjugate::finiteDifferenceGradient(recorded, inside, quadratic(inside), bounds);
+    for (std::size_t index = 0; index < 2; ++index) {
+        const double step = std::max(1e-8, std::abs(inside[index]) * 1e-4);
+        auto forward = inside;
+        forward[index] += step;
+        auto backward = inside;
+        backward[index] -= step;
+        require(central[index] == (quadratic(forward) - quadratic(backward)) / (2.0 * step), "Central differences inside the bounds changed.");
+    }
+
+    // Bounds narrower than two steps: the step shrinks so both probes still fit.
+    probes.clear();
+    const std::vector<konjugate::ParameterBounds> narrow = {{1.0, 1.0 + 1e-6}};
+    const auto line = [](const std::vector<double>& point) { return 5.0 * point[0]; };
+    const konjugate::LossFunction recordedLine = [&](const std::vector<double>& point) { probes.push_back(point); return line(point); };
+    const auto slope = konjugate::finiteDifferenceGradient(recordedLine, {1.0}, line({1.0}), narrow);
+    for (const auto& probe : probes) require(probe[0] >= 1.0 && probe[0] <= 1.0 + 1e-6, "A probe left narrow bounds.");
+    require(approxEqual(slope[0], 5.0, 1e-6), "A narrow interval's slope: expected 5, got " + std::to_string(slope[0]) + ".");
+}
+
+// Every simulation counts against the limit, probes included, and a probe is never the best point: a gradient search is given a loss
+// whose minimum lies past an upper bound, so the best point is on the bound and its probes are the only way past it.
+void gradientSearchesCountProbesAndNeverReturnOne() {
+    const auto pastTheBound = [](const std::vector<double>& point) {
+        return (point[0] - 5.0) * (point[0] - 5.0) + (point[1] - 1.0) * (point[1] - 1.0);
+    };
+    const std::vector<konjugate::ParameterBounds> bounds = {{0.0, 2.0}, {-3.0, 3.0}};
+    for (const auto* backendId : {"nlopt-slsqp", "nlopt-mma", "nlopt-ccsaq"}) {
+        for (const std::size_t limit : {std::size_t{7}, std::size_t{23}, std::size_t{200}}) {
+            std::size_t searched = 0;
+            std::size_t probed = 0;
+            bool outside = false;
+            const konjugate::LossFunction loss = [&](const std::vector<double>& point) {
+                searched += 1;
+                return pastTheBound(point);
+            };
+            const konjugate::LossFunction probe = [&](const std::vector<double>& point) {
+                probed += 1;
+                for (std::size_t index = 0; index < point.size(); ++index) {
+                    outside = outside || point[index] < bounds[index].minimum || point[index] > bounds[index].maximum;
+                }
+                // A probe past the bound would score better than anything inside; inside, it scores as the loss does.
+                return pastTheBound(point);
+            };
+            konjugate::FittingOptions options;
+            options.maxIterations = limit;
+            const auto backend = konjugate::createNloptBackend(backendId);
+            const auto result = backend->optimize(loss, {0.5, 0.0}, bounds, options, nullptr, probe);
+            const std::string label = std::string(backendId) + " with a limit of " + std::to_string(limit);
+            require(searched + probed <= limit, label + ": ran " + std::to_string(searched + probed) + " simulations.");
+            require(probed > 0, label + ": expected difference probes.");
+            require(!outside, label + ": a probe left the bounds.");
+            require(result.parameterValues[0] <= 2.0, label + ": reported " + std::to_string(result.parameterValues[0]) + ", past the bound of 2.");
+            if (limit == 200) {
+                require(approxEqual(result.parameterValues[0], 2.0, 1e-6) && approxEqual(result.parameterValues[1], 1.0, 1e-4),
+                    label + ": expected the bound (2, 1), got (" + std::to_string(result.parameterValues[0]) + ", " + std::to_string(result.parameterValues[1]) + ").");
+            } else {
+                require(result.terminationReason == "maxIterationsReached", label + ": stopped with " + result.terminationReason + ".");
+            }
+        }
+    }
+}
+
+// The same with a whole fit: the true rate (0.5) lies past the upper bound (0.45), so the best value is the bound itself, and the probe
+// a step past it, which scores better, used to be reported as the answer.
+void aFitPinnedAtItsBoundNeverReportsAProbe() {
+    const auto measured = generateMeasuredSeries(0.5, 0.05, 40);
+    for (const auto* backendId : {"nlopt-slsqp", "nlopt-mma"}) {
+        konjugate::FittingProblem problem;
+        problem.baseDocument = buildDocument(0.2, 0.01, 0.45);
+        problem.measured = measured;
+        problem.mapping = {{"sourceTemperature", 11, 1.0}, {"targetTemperature", 12, 1.0}};
+        problem.tunableParameters = konjugate::findTunableParameters(problem.baseDocument);
+        problem.optimizerBackendId = backendId;
+        problem.options.maxIterations = 60;
+        std::size_t simulations = 0;
+        konjugate::FittingMonitor monitor;
+        monitor.onTrial = [&](const konjugate::FittingTrialEvent& event) {
+            simulations += 1;
+            require(event.parameterValues.front() <= 0.45 && event.parameterValues.front() >= 0.01,
+                std::string(backendId) + ": a simulation ran outside the bounds, at " + std::to_string(event.parameterValues.front()) + ".");
+            require(event.bestParameterValues.front() <= 0.45, std::string(backendId) + ": a probe became the best so far.");
+        };
+        const auto report = konjugate::runParameterFit(problem, nullptr, monitor);
+        const auto fitted = report.finalParameters.front().second;
+        require(fitted <= 0.45, std::string(backendId) + ": reported " + std::to_string(fitted) + ", past the bound of 0.45.");
+        require(approxEqual(fitted, 0.45, 1e-6), std::string(backendId) + ": expected the bound, 0.45, got " + std::to_string(fitted) + ".");
+        // The starting values, then at most the limit.
+        require(simulations <= 61 && report.evaluations == simulations,
+            std::string(backendId) + ": ran " + std::to_string(simulations) + " simulations with a limit of 60.");
     }
 }
 
@@ -610,6 +736,9 @@ int main() {
         modelValidatorRejectsATuningInitialValueOutsideItsOwnBounds();
         runParameterFitRecoversAKnownRateAtItsOwnTuningBoundary();
         fittingObjectiveSummarisesARunAndRejectsWhatIsNotANumber();
+        finiteDifferenceProbesStayInsideTheBounds();
+        gradientSearchesCountProbesAndNeverReturnOne();
+        aFitPinnedAtItsBoundNeverReportsAProbe();
         std::cout << "Parameter fitting tests passed.\n";
         return 0;
     } catch (const std::exception& error) {

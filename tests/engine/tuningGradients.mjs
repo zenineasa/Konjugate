@@ -1,0 +1,86 @@
+/* Copyright © 2026 Zenin Easa Panthakkalakath */
+
+// Tuning's gradients (docs/proposals/tuningGradients.md), on the cases the proposal measured: the DC motor example with its voltage held
+// at 12 V, tuned so that its speed holds 20 rad/s with little current.
+//   - no simulation runs outside a parameter's bounds and no value outside them is reported (SLSQP on four parameters reported a torque
+//     constant of 2.0002 with a maximum of 2, because the best trial was a difference probe);
+//   - the trial limit counts every simulation, the gradient's probes included (MMA on six parameters with a limit of 300 ran 3,901), so the
+//     limit, the estimate and the progress, which count the engine's simulations, are true.
+//
+// Run manually (after `npm run build:engine`):
+//   node tests/engine/tuningGradients.mjs [path/to/konjugateEngine]
+
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
+import { fitWithEngine } from '../../src/engineAdapter.mjs';
+import { decodeProjectFile } from '../../src/projectFile.mjs';
+
+const root = join(import.meta.dirname, '..', '..');
+const executable = process.argv[2] ?? join(root, 'out', 'engine', process.platform === 'win32' ? 'konjugateEngine.exe' : 'konjugateEngine');
+const engineParentDirectory = dirname(dirname(executable));
+const engineOptions = basename(engineParentDirectory) === 'out'
+    ? { applicationPath: dirname(engineParentDirectory), resourcesPath: '', packaged: false }
+    : { applicationPath: '', resourcesPath: engineParentDirectory, packaged: true };
+
+// The motor's parameters in the order the proposal tunes them, with the bounds it gave: winding resistance, winding inductance, the torque
+// constant as the motor term and as the generator term read it (each bounded at 2), bearing friction, rotor inertia.
+const motorBounds = { 201: [0.5, 8], 202: [0.001, 0.1], 203: [0.05, 2], 204: [0.05, 2], 205: [0.001, 0.5], 206: [0.005, 0.5] };
+const motorOrder = [201, 202, 203, 204, 205, 206];
+const motor = JSON.parse(await decodeProjectFile(await readFile(join(root, 'examples', 'dataSources', 'dcMotor.kjt'))));
+const motorProject = (count) => {
+    const project = structuredClone(motor);
+    project.sharedParameters[0].mode = 'constant';
+    project.sharedParameters[0].value = 12;
+    const tuned = motorOrder.slice(0, count);
+    for (const term of project.nodes[0].sourceTerms) for (const parameter of term.parameters) {
+        delete parameter.tuning;
+        if (tuned.includes(parameter.id)) parameter.tuning = { minimum: motorBounds[parameter.id][0], maximum: motorBounds[parameter.id][1] };
+    }
+    return JSON.stringify(project);
+};
+const objective = {
+    expression: 'integral((speed - 20)^2) + integral(current^2)*0.001', direction: 'minimise', targetTime: 2, timeStep: 0.001,
+    variables: [{ name: 'speed', kind: 'state', id: 3 }, { name: 'current', kind: 'state', id: 2 }]
+};
+
+const fit = async (count, backend, maxIterations) => {
+    const events = [];
+    const { report } = await fitWithEngine(motorProject(count), '', { backend, maxIterations, objective }, { ...engineOptions, onProgress: (event) => events.push(event) });
+    const ids = events[0].parameterIds.map(Number);
+    const label = `Motor, ${count} parameters, ${backend}`;
+    for (const event of events) event.parameterValues.forEach((value, index) => {
+        const [minimum, maximum] = motorBounds[ids[index]];
+        assert.ok(value >= minimum && value <= maximum, `${label}: simulation ${event.iteration} ran parameter ${ids[index]} at ${value}, outside ${minimum} to ${maximum}.`);
+    });
+    for (const { parameterId, value } of report.finalParameters) {
+        const [minimum, maximum] = motorBounds[Number(parameterId)];
+        assert.ok(value >= minimum && value <= maximum, `${label}: reported parameter ${parameterId} as ${value}, outside ${minimum} to ${maximum}.`);
+    }
+    // The starting values, then at most the limit; every simulation is one progress event and one evaluation in the report.
+    assert.ok(events.length <= maxIterations + 1, `${label}: ran ${events.length} simulations with a limit of ${maxIterations}.`);
+    assert.equal(report.evaluations, events.length, `${label}: the report counts ${report.evaluations} simulations, the progress ${events.length}.`);
+    return { report, events, label };
+};
+
+// 1. The generator term's torque constant at its bound of 2: SLSQP reported 2.0002, a difference probe a step past it.
+{
+    const { report, events, label } = await fit(4, 'nlopt-slsqp', 300);
+    const torque = report.finalParameters.find((entry) => Number(entry.parameterId) === 204).value;
+    assert.equal(torque, 2, `${label}: the torque constant should sit on its bound of 2, got ${torque}.`);
+    console.log(`${label}: torque constant ${torque} (was 2.0002), ${events.length} simulations, loss ${report.finalLoss.toPrecision(7)}.`);
+}
+
+// 2. The limit counts probes: MMA on six parameters with a limit of 300 ran 3,901 simulations.
+{
+    const { report, events, label } = await fit(6, 'nlopt-mma', 300);
+    assert.equal(report.terminationReason, 'maxIterationsReached', `${label}: ${report.terminationReason}.`);
+    console.log(`${label}, limit 300: ${events.length} simulations (was 3,901), stopped at the limit.`);
+}
+
+// 3. A limit smaller than one gradient: the starting values and one step still run, and nothing more.
+{
+    const { events, label } = await fit(6, 'nlopt-slsqp', 10);
+    assert.ok(events.length <= 11, `${label}, limit 10: ${events.length} simulations.`);
+    console.log(`${label}, limit 10: ${events.length} simulations.`);
+}

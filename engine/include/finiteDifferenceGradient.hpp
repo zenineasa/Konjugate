@@ -7,13 +7,16 @@
 
 namespace konjugate {
 
-// Central-difference gradient of `loss` at `point`: for each dimension, two extra evaluations
-// of `loss` (one full simulation trial each -- see parameterFitting.cpp). This is the only
-// gradient available anywhere in the engine -- there is no analytic/adjoint sensitivity, since
-// the loss is a black-box "run a whole simulation and score it" function. Shared by every
-// gradient-requiring backend so the finite-difference behavior (step size, clamping) is
-// consistent regardless of which solver is driving it.
-std::vector<double> finiteDifferenceGradient(const LossFunction& loss, const std::vector<double>& point,
-    double relativeStep = 1e-4);
+// The gradient of `probe` at `point` by differences, every probe inside `bounds` (docs/proposals/tuningGradients.md, recommendation 1):
+// central differences where a step either way stays inside, and a second-order one-sided difference toward the inside where it would
+// not, so a parameter at its bound costs the same two probes and keeps the same order of accuracy. A parameter whose bounds are equal
+// gets no probes and a zero gradient. `valueAtPoint` is the loss already computed at `point`, which the one-sided formula uses.
+// Each probe is one full simulation trial (see parameterFitting.cpp), which the caller scores as a probe: counted, never the best values.
+// Shared by every gradient-requiring backend so the step size and the bounds are the same whichever solver is driving it.
+std::vector<double> finiteDifferenceGradient(const LossFunction& probe, const std::vector<double>& point, double valueAtPoint,
+    const std::vector<ParameterBounds>& bounds, double relativeStep = 1e-4);
+
+// How many probes finiteDifferenceGradient() runs at `point`: what a gradient costs, in simulations, before it is asked for.
+std::size_t finiteDifferenceProbeCount(const std::vector<double>& point, const std::vector<ParameterBounds>& bounds);
 
 }

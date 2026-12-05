@@ -1,17 +1,17 @@
 ---
 type: Proposal
 title: Analytic gradients for tuning
-description: "Proposed, design only. Parameter tuning's gradients are central differences today: every gradient costs two full simulations per tuned parameter, they are not counted against the trial limit, and their probes step outside a parameter's bounds and can be reported as the answer (measured). This proposal fixes the differences first (inside the bounds, counted, run in parallel), then adds forward sensitivities built on the analytic Jacobians integrators.md stage 4 already compiles (∂f/∂x from differentiateExpression, ∂f/∂p the same way), differentiating each method's own steps so the gradient is the computed loss's own; with events as jumps at located instants, programs and FMUs by local differences of their columns or whole-run differences when they cannot be called twice, and the objective's measures differentiated, so fitting gets a residual Jacobian and Levenberg–Marquardt. Adjoints and automatic differentiation are deferred with reasons; complex step is rejected. Every forward run stays bit for bit; the card says which gradient was used. Nine recommendations, four stages."
+description: "Accepted 5 December 2026 and being built; recommendation 1 (honest differences) is built. Parameter tuning's gradients are central differences today: every gradient costs two full simulations per tuned parameter, they are not counted against the trial limit, and their probes step outside a parameter's bounds and can be reported as the answer (measured). This proposal fixes the differences first (inside the bounds, counted, run in parallel), then adds forward sensitivities built on the analytic Jacobians integrators.md stage 4 already compiles (∂f/∂x from differentiateExpression, ∂f/∂p the same way), differentiating each method's own steps so the gradient is the computed loss's own; with events as jumps at located instants, programs and FMUs by local differences of their columns or whole-run differences when they cannot be called twice, and the objective's measures differentiated, so fitting gets a residual Jacobian and Levenberg–Marquardt. Adjoints and automatic differentiation are deferred with reasons; complex step is rejected. Every forward run stays bit for bit; the card says which gradient was used. Nine recommendations, four stages."
 tags: [proposals, tuning, optimisation, gradients, sensitivities, jacobians, integrators, programs, fmi]
 status: draft
-implementation: none
+implementation: partial
 ---
 
 <!-- Copyright © 2026 Zenin Easa Panthakkalakath -->
 
 # Analytic gradients for tuning
 
-**Status: proposed, design only.** Nothing here is built. The measurements below were taken on 5 December 2026 on an Apple M1 (8 cores, macOS 26.7.3) with the engine binary of the main checkout, built from master that morning; no fitting, integrator or Jacobian code has changed since. The [Recommendations](#recommendations) are numbered so each can be accepted or rejected on its own.
+**Status: accepted, being built.** All nine recommendations were accepted on 5 December 2026 (8 is for later, by need; 9 is not taken up). Built so far: recommendation 1, the differences made honest: every probe stays inside its parameter's bounds (a second-order one-sided difference at a bound, still two probes per parameter), a probe is never reported as the best values, and the trial limit counts every simulation, probes included, so the limit, the estimate and the progress are true (`tests/engine/tuningGradients.mjs`: Motor-4 under SLSQP now reports the torque constant as 2, and MMA on Motor-6 with a limit of 300 runs 301 simulations, the starting values and 300, where it ran 3,901). The measurements below were taken on 5 December 2026 on an Apple M1 (8 cores, macOS 26.7.3) with the engine binary of the main checkout, built from master that morning; no fitting, integrator or Jacobian code has changed since. The [Recommendations](#recommendations) are numbered so each can be accepted or rejected on its own.
 
 ## In short
 

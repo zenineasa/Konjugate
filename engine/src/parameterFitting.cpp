@@ -439,8 +439,11 @@ FittingReport runParameterFit(const FittingProblem& problem, const FittingProgre
     double startObjective = std::numeric_limits<double>::quiet_NaN();
     double startViolation = 0.0;
 
-    // Every simulation goes through here: it asks whether to go on, runs it, keeps the best, and tells the monitor.
-    const auto score = [&](const std::vector<double>& values, bool baseline) {
+    // Every simulation goes through here: it asks whether to go on, runs it, keeps the best, and tells the monitor. A gradient's
+    // difference probe is a simulation like any other (counted, and a failed one is a failed trial), but never a candidate for the best
+    // values: a probe a step past the best point is not an answer the search chose, and was reported as one (a torque constant bounded
+    // at 2 given as 2.0002, docs/proposals/tuningGradients.md).
+    const auto score = [&](const std::vector<double>& values, bool baseline, bool probe) {
         if (!baseline) {
             if (monitor.stopRequested && monitor.stopRequested()) {
                 stopReason = "stoppedByUser";
@@ -467,7 +470,7 @@ FittingReport runParameterFit(const FittingProblem& problem, const FittingProgre
                 startObjective = shown(trial.objective);
                 startViolation = violation;
             }
-            if (!failed && !writtenLimits.empty() && violation == 0.0 && trial.objective < bestFeasibleObjective) {
+            if (!failed && !probe && !writtenLimits.empty() && violation == 0.0 && trial.objective < bestFeasibleObjective) {
                 bestFeasibleObjective = trial.objective;
                 bestFeasibleValues = values;
                 bestFeasibleReached = reached;
@@ -481,7 +484,7 @@ FittingReport runParameterFit(const FittingProblem& problem, const FittingProgre
         } else {
             haveFinite = true;
             worstLoss = std::max(worstLoss, loss);
-            if (loss < bestLoss) {
+            if (!probe && loss < bestLoss) {
                 bestLoss = loss;
                 bestValues = values;
                 bestViolation = violation;
@@ -509,16 +512,17 @@ FittingReport runParameterFit(const FittingProblem& problem, const FittingProgre
 
     // The starting values first, on their own: it is what every later value is compared with, and how long it took is the cost of
     // one simulation, which is what lets the app say how long the rest should take.
-    score(initialValues, true);
+    score(initialValues, true, false);
 
     std::vector<FittingProgressUpdate> iterationLog;
-    const LossFunction loss = [&](const std::vector<double>& values) { return score(values, false); };
+    const LossFunction loss = [&](const std::vector<double>& values) { return score(values, false, false); };
+    const LossFunction probe = [&](const std::vector<double>& values) { return score(values, false, true); };
     const FittingProgressCallback captureProgress = [&](const FittingProgressUpdate& update) {
         iterationLog.push_back(update);
         if (onProgress) onProgress(update);
     };
 
-    auto outcome = backend->optimize(loss, initialValues, bounds, problem.options, captureProgress);
+    auto outcome = backend->optimize(loss, initialValues, bounds, problem.options, captureProgress, probe);
 
     // A limit the best values still pass: the penalty grows with the square of how far, so it settles a little past a limit when the
     // objective pulls that way (a tank held to 340 K ending at 340.16 K). Each round draws the limits that are passed in by half as much
@@ -535,7 +539,7 @@ FittingReport runParameterFit(const FittingProblem& problem, const FittingProgre
         // The penalty is measured from the drawn-in limits now: the best so far is scored again against them.
         bestLoss = std::numeric_limits<double>::infinity();
         try {
-            outcome = backend->optimize(loss, bestValues.empty() ? initialValues : bestValues, bounds, problem.options, captureProgress);
+            outcome = backend->optimize(loss, bestValues.empty() ? initialValues : bestValues, bounds, problem.options, captureProgress, probe);
         } catch (const FittingStopped&) {
             break;
         }

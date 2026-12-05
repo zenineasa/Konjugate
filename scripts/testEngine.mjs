@@ -47,6 +47,7 @@ await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'heldPause.m
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'fitProgress.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'tankCalibrationExample.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'objectiveFit.mjs'), executable]);
+await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'tuningGradients.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'objectiveProgram.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'dataLogReplay.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'engineSession.mjs'), executable]);

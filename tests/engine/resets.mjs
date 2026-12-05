@@ -9,7 +9,9 @@
 //   - Euler, node by node, applies them at substep ends, up to a substep late, and says so in the result, conflicts included;
 //   - a counter counts every crossing, nine to a global step; resets that set each other without end stop the run by name; two resets of
 //     one state at one instant take the first listed and say so; a condition true at the start does not fire; one an Update makes true
-//     fires at the global step; resets at one instant read the values just before it.
+//     fires at the global step; resets at one instant read the values just before it;
+//   - a reset at a step's start leaves the method nothing of a state from before it, and the step retaken to land on an event is not read,
+//     a rounding past it, as a change of its own: a passive walker takes the same strides under every located method.
 
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -229,6 +231,58 @@ try {
         assert.equal(value(at(0.5), 4), 0, 'The gate opens at the step ending at 0.5 s; the count fires at that instant, after the Updates, so the sample there still reads 0.');
         assert.equal(value(at(0.75), 4), 1, 'Fired once, at the global step its Update made the condition true.');
         assert.equal(value(at(1), 5), 0, 'A condition true at the start never fires.');
+    }
+
+    // A state no stage integrates, set only by resets, read by another reset's condition (konjugate-114's walker, a passive walker on a slope
+    // of 0.0096 rad): at a heel strike the stance and swing legs swap (θ⁺ = −θ, φ⁺ = −2θ, ω and ν mapped) and Foot clear c⁺ = 0, when
+    // φ − 2θ > 0 ∧ ν − 2ω > 0 ∧ c > 0.5; c⁺ = 1 when φ − 2θ < 0 ∧ θ < 0, once the swing foot has passed the stance foot. A reset at a step's
+    // start once left the method's own copy of c from before it, so the next search for a change read c = 1 at the step's end and the strike
+    // fired again at the global step, its condition false; and the step retaken to land on Foot clear's instant ends a rounding on the other
+    // side of θ = 0, which was read as a change of its own and fired the reset twice. Under every method that locates them, the walker now
+    // takes the same strides: Foot clear and a strike in turn, each once, never at a global step's instant with its condition false.
+    const walkerBindings = [stateBinding(2, 'theta'), stateBinding(3, 'omega'), stateBinding(4, 'phi'), stateBinding(5, 'nu'), stateBinding(16, 'c')];
+    const strikes = ['And', ['Greater', ['Add', 'phi', ['Negate', ['Multiply', 2, 'theta']]], 0], ['Greater', ['Add', 'nu', ['Negate', ['Multiply', 2, 'omega']]], 0], ['Greater', 'c', 0.5]];
+    const slope = (id) => parameter(id, 'gamma', 0.0096);
+    const walker = await modelPath('walker', document({
+        states: [
+            { id: 2, name: 'Stance angle', symbol: 'theta', initialValue: 0.2031794407889326, unit: 'rad', kind: 'rate' },
+            { id: 3, name: 'Stance rate', symbol: 'omega', initialValue: -0.2024095470965396, unit: 'rad/s', kind: 'rate' },
+            { id: 4, name: 'Leg angle', symbol: 'phi', initialValue: 0.4063588815778652, unit: 'rad', kind: 'rate' },
+            { id: 5, name: 'Leg rate', symbol: 'nu', initialValue: -0.016482993978215003, unit: 'rad/s', kind: 'rate' },
+            { id: 16, name: 'Foot clear', symbol: 'c', initialValue: 0, unit: '', kind: 'rate' }
+        ],
+        sourceTerms: [
+            term(6, 2, 'theta', 'omega', [stateBinding(3, 'omega')]),
+            term(7, 3, 'omega', ['Sin', ['Add', 'theta', ['Negate', 'gamma']]], [stateBinding(2, 'theta'), parameterBinding(8, 'gamma')], [slope(8)]),
+            term(9, 4, 'phi', 'nu', [stateBinding(5, 'nu')]),
+            term(10, 5, 'nu', ['Add', ['Sin', ['Add', 'theta', ['Negate', 'gamma']]], ['Multiply', ['Sin', 'phi'], ['Add', ['Power', 'omega', 2], ['Negate', ['Cos', ['Add', 'theta', ['Negate', 'gamma']]]]]]],
+                [stateBinding(2, 'theta'), stateBinding(3, 'omega'), stateBinding(4, 'phi'), parameterBinding(15, 'gamma')], [slope(15)])
+        ],
+        resets: [
+            reset(11, 2, 'theta', strikes, ['Negate', 'theta'], walkerBindings),
+            reset(12, 3, 'omega', strikes, ['Multiply', ['Cos', ['Multiply', 2, 'theta']], 'omega'], walkerBindings),
+            reset(13, 4, 'phi', strikes, ['Negate', ['Multiply', 2, 'theta']], walkerBindings),
+            reset(14, 5, 'nu', strikes, ['Multiply', ['Cos', ['Multiply', 2, 'theta']], ['Add', 1, ['Negate', ['Cos', ['Multiply', 2, 'theta']]]], 'omega'], walkerBindings),
+            reset(17, 16, 'c', strikes, 0, walkerBindings),
+            reset(18, 16, 'c', ['And', ['Less', ['Add', 'phi', ['Negate', ['Multiply', 2, 'theta']]], 0], ['Less', 'theta', 0]], 1, [stateBinding(2, 'theta'), stateBinding(4, 'phi')])
+        ]
+    }));
+    const strideTimes = {};
+    for (const method of [{ method: 'rungeKutta4' }, { method: 'dormandPrince54' }, { method: 'tsit5' }, { method: 'rodas4' }, { method: 'rodas5p' }, { method: 'bdf' }]) {
+        const walked = await run(walker, { targetTime: 20, globalTimeStep: 0.01, outputInterval: 0.01, ...method, ...(method.method === 'rungeKutta4' ? {} : { tolerance: { relative: 1e-12, absolute: 1e-14 } }) });
+        const fired = walked.integration.eventList.filter((event) => event.resetId !== undefined);
+        const instants = [...new Set(fired.map((event) => event.time))];
+        const groups = instants.map((time) => fired.filter((event) => event.time === time).map((event) => event.resetId).join(','));
+        assert.deepEqual(groups, Array.from({ length: 10 }, (_, index) => (index % 2 ? '11,12,13,14,17' : '18')), `${method.method}: Foot clear and a strike in turn, each once: ${groups.join(' | ')}`);
+        for (const event of fired) {
+            assert.equal(event.round, 0);
+            if (event.resetId === 17) assert.equal(event.before, 1, `${method.method}: a strike only with the foot clear (${event.time} s).`);
+            if (event.resetId === 18) assert.equal(event.before, 0, `${method.method}: Foot clear only once a strike has set it down (${event.time} s).`);
+        }
+        strideTimes[method.method] = instants;
+    }
+    for (const [method, instants] of Object.entries(strideTimes)) {
+        instants.forEach((time, index) => assert.ok(Math.abs(time - strideTimes.dormandPrince54[index]) < 1e-8, `${method}: stride event ${index} at ${strideTimes.dormandPrince54[index]} s, not ${time} s.`));
     }
 
     console.log('✓ resets: the ball bounces at its exact instants under every located method and within tolerance under BDF, rests with a rest speed and stops at its '

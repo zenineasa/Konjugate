@@ -351,7 +351,12 @@ function cppWholeResetLines(model, functions) {
         '        if (switching.chattering && resetsThisGlobalStep) throw std::runtime_error("Resets fired without end within one global step, ending at " + std::to_string(resetTime) + " s: the model asks for infinitely many resets in a finite time. Give it a way to come to rest.");',
         '        return changed;',
         '    };',
-        '    ResettingEvents<decltype(switching), decltype(applyWholeResets)> resetting{switching, applyWholeResets};'
+        '    // At an event a step landed on: what the landed state reads of the conditions that flipped there is part of the event, then the resets.',
+        '    const auto applyEventResets = [&](double resetTime, std::vector<double>& values) {',
+        '        switching.landed(resetTime, values);',
+        '        return applyWholeResets(resetTime, values);',
+        '    };',
+        '    ResettingEvents<decltype(switching), decltype(applyEventResets)> resetting{switching, applyEventResets};'
     ];
 }
 
@@ -2308,7 +2313,7 @@ function cppWholeModelLoopLines(model, providers, providerInfo, meta) {
     const programEventLines = programs && (adaptive || stiff) ? [
         located ? null : `        konjugate::integrators::${noEvents} noEvents;`,
         `        ProgramStepEvents<std::remove_reference_t<decltype(${located ? 'switching' : 'noEvents'})>, decltype(advancePrograms)> programEvents{${located ? 'switching' : 'noEvents'}, advancePrograms};`,
-        withResets ? '        ResettingEvents<decltype(programEvents), decltype(applyWholeResets)> programResetting{programEvents, applyWholeResets};' : null
+        withResets ? '        ResettingEvents<decltype(programEvents), decltype(applyEventResets)> programResetting{programEvents, applyEventResets};' : null
     ].filter(Boolean) : [];
     const rungeKutta4Call = (start, size, steps, evaluate) => (located
         ? `konjugate::integrators::rungeKutta4GlobalStepWithEvents(${start}, ${size}, ${steps}, globalState, integrated, ${switchingEvents}, ${evaluate});`
@@ -3014,7 +3019,12 @@ function pythonWholeResetLines(model, functions) {
         '            raise RuntimeError(f"Resets fired without end within one global step, ending at {reset_time} s: the model asks for infinitely many resets in a finite time. Give it a way to come to rest.")',
         '        return changed',
         '',
-        '    resetting = ResettingEvents(switching, apply_whole_resets)'
+        '    # At an event a step landed on: what the landed state reads of the conditions that flipped there is part of the event, then the resets.',
+        '    def apply_event_resets(reset_time, values):',
+        '        switching.landed(reset_time, values)',
+        '        return apply_whole_resets(reset_time, values)',
+        '',
+        '    resetting = ResettingEvents(switching, apply_event_resets)'
     ];
 }
 
@@ -3154,7 +3164,7 @@ function pythonWholeModelLoopLines(model, providers, providerInfo, meta, isMpi) 
         ] : []),
         ...(programs ? pythonAdvanceProgramsLines(model, providerInfo) : []),
         programs ? `    program_events = ProgramStepEvents(${located ? 'switching' : 'None'}, advance_programs)` : '',
-        ...(programs && withResets ? ['    program_resetting = ResettingEvents(program_events, apply_whole_resets)'] : []),
+        ...(programs && withResets ? ['    program_resetting = ResettingEvents(program_events, apply_event_resets)'] : []),
         programs && bdf ? '    program_memory_ticked = False' : '',
         '    steps = math.ceil(target_time / global_time_step - 1e-9)',
         '    for step in range(steps):',

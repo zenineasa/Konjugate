@@ -240,7 +240,15 @@ void tsit5GlobalStepWithEvents(double startTime, double endTime, std::vector<dou
                 if (!(eventTime > time)) {
                     // At the step's very start: the condition flips there, and the derivative is evaluated again in the new mode.
                     events.fire(time);
-                    resetAtEvent(events, time, states);
+                    // A reset may set a state no stage integrates (a counter, a flag): every stage, and the step's end the next search for a
+                    // change reads, start from the values it left, not from those just before it.
+                    if (resetAtEvent(events, time, states)) {
+                        for (std::size_t index = 0; index < count; ++index) {
+                            stage[index] = states[index];
+                            next[index] = states[index];
+                            sixth[index] = states[index];
+                        }
+                    }
                     call(time, states, k1);
                 } else {
                     eventTarget = eventTime;

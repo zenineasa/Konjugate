@@ -280,8 +280,9 @@ void rodas5pGlobalStepWithEvents(double startTime, double endTime, std::vector<d
                     // At the step's very start: the condition flips there, and the derivative and Jacobian are worked out again in the
                     // new mode.
                     events.fire(time);
-                    // A reset may set a state no stage integrates (a counter): every stage starts from the values it left.
-                    if (resetAtEvent(events, time, states)) for (std::size_t index = 0; index < count; ++index) stage[index] = states[index];
+                    // A reset may set a state no stage integrates (a counter): every stage, and the step's end the next search for a change
+                    // reads, start from the values it left.
+                    if (resetAtEvent(events, time, states)) for (std::size_t index = 0; index < count; ++index) stage[index] = next[index] = states[index];
                     call(time, states, f0);
                     haveJacobian = false;
                 } else {
@@ -335,7 +336,7 @@ void rodas5pGlobalStepWithEvents(double startTime, double endTime, std::vector<d
         acceptedStep(events, time, step, states);
         // The resets that fire at the event, after the programs advanced from the values just before it; every stage starts from the values
         // they left, the derivative and Jacobian worked out again below.
-        if (landsOnEvent && resetAtEvent(events, time, states)) for (std::size_t index = 0; index < count; ++index) stage[index] = states[index];
+        if (landsOnEvent && resetAtEvent(events, time, states)) for (std::size_t index = 0; index < count; ++index) stage[index] = next[index] = states[index];
         refused.clear();
         while (breakpoint < breakpoints.size() && breakpoints[breakpoint] <= time) ++breakpoint;
         if (landsOnEnd || (landsOnEvent && !(time < endTime))) break;

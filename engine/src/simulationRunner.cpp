@@ -3030,7 +3030,11 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
             else applyWholeResets(currentTime, reached);
         }
     }
-    const auto resetHook = [this](double time, Values& values) { return applyWholeResets(time, values); };
+    // At an event a step landed on: what the landed state reads of the conditions that flipped there is part of the event, then the resets.
+    const auto resetHook = [this](double time, Values& values) {
+        switching->landed(time, values);
+        return applyWholeResets(time, values);
+    };
     // The switching conditions as the method is given them: with the resets applied at the events located when the model has any, and as
     // they are otherwise, so a model without resets steps exactly as it did.
     const auto withSwitching = [&](auto&& body) {

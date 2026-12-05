@@ -99,6 +99,9 @@ struct Switching {
     // A change put at a step's start `floorStart` that was found at `floorTime`, just after it (models with resets only).
     double floorStart = std::numeric_limits<double>::quiet_NaN();
     double floorTime = std::numeric_limits<double>::quiet_NaN();
+    // The reset conditions' functions that flipped at the last event, and its instant (models with resets only), for landed().
+    std::vector<std::size_t> lastFlipped;
+    double lastFired = std::numeric_limits<double>::quiet_NaN();
 
     Switching(Evaluate evaluateFunctions, std::vector<unsigned char> functionComparisons)
         : evaluate(std::move(evaluateFunctions)), comparisons(std::move(functionComparisons)), latches(comparisons.size(), 0.0),
@@ -259,8 +262,23 @@ struct Switching {
             if (!resetArming.empty() && resetArming[index]) overshoots[index] = flippingOvershoots[position];
             fired.emplace_back(time, index);
         }
+        if (!resetArming.empty()) {
+            lastFlipped = flipping;
+            lastFired = time;
+        }
         flipping.clear();
         if (++eventsThisGlobalStep >= limit) chattering = true;
+    }
+
+    // At an event the step landed on, before its resets (docs/proposals/resetAtEvent.md): the state the step retaken to land there reached
+    // can end a rounding on the other side of a slow crossing. A reset's condition that flipped at the event counts that reading in what it
+    // was past zero there, so the reading is not taken, right after the event, as a change of its own.
+    void landed(double time, const std::vector<double>& states) {
+        if (resetArming.empty() || !(time == lastFired)) return;
+        evaluate(time, states, values);
+        for (const auto index : lastFlipped) {
+            if (resetArming[index] && !armed[index]) overshoots[index] = std::max(overshoots[index], std::abs(values[index]));
+        }
     }
 };
 

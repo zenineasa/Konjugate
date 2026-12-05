@@ -130,6 +130,15 @@ test('the result says what searched and with which gradient: the automatic choic
         'Gradients: differences, because the objective is a program, which gives no derivatives.');
     assert.equal(gradientText({ backend: 'nlopt-mma', gradient: 'exact', gradientNote: 'switchesNotLocated' }, name),
         'Gradients: exact. Switches are not located under Euler, node by node, so the gradient does not see them; Runge–Kutta 4 gives a gradient that sees them.');
+    // Some parameters exact and the rest differenced, because their influence reaches a program or an FMU: how many of how many.
+    assert.equal(gradientText({ backend: 'nlopt-slsqp', backendChoice: 'mixedGradient', gradient: 'mixed', gradientReason: 'nodeProgram',
+        gradientExactParameters: 1, gradientParameters: 2 }, name),
+        'Searching by SLSQP with exact gradients for 1 of 2 parameters and differences for the rest, because a node is a program or an FMU, which gives no derivatives.');
+    assert.equal(gradientText({ backend: 'konjugate-levenberg-marquardt', backendChoice: 'leastSquaresMixed', gradient: 'mixed', gradientReason: 'termProgram',
+        gradientExactParameters: 2, gradientParameters: 3 }, name),
+        'Fitting by Levenberg–Marquardt with exact gradients for 2 of 3 parameters and differences for the rest, because a term is a program, which gives no derivatives.');
+    assert.equal(gradientText({ backend: 'nlopt-mma', gradient: 'mixed', gradientReason: 'termProgram', gradientExactParameters: 3, gradientParameters: 4 }, name),
+        'Gradients: exact for 3 of 4 parameters; the rest by differences, because a term is a program, which gives no derivatives.');
     // A search that takes no gradient, chosen by the person, says nothing more; an unknown reason is said generally.
     assert.equal(gradientText({ backend: 'nlopt-bobyqa', gradient: 'none' }, name), '');
     assert.equal(gradientReasonText('somethingNew'), 'the model does not allow exact ones');

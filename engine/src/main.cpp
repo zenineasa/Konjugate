@@ -19,6 +19,7 @@
 #include "engineProtocol.pb.h"
 #include <boost/property_tree/json_parser.hpp>
 #include <filesystem>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -540,18 +541,75 @@ int main(int argc, char** argv) {
             } else {
                 konjugate::loadFittingObjective(objectiveFile, problem);
             }
+            // A run configuration (as `run` takes one) gives the toolchains the trials' programs and FMUs run with: its `providers`.
+            if (!configurationPath.empty()) {
+                boost::property_tree::ptree runConfiguration;
+                boost::property_tree::read_json(configurationPath.string(), runConfiguration);
+                if (const auto providers = runConfiguration.get_child_optional("providers")) problem.providers = *providers;
+            }
             const auto backendOption = optionPath(argc, argv, "--backend").string();
             if (!backendOption.empty()) problem.optimizerBackendId = backendOption;
             const auto maxIterationsOption = optionPath(argc, argv, "--max-iterations").string();
             if (!maxIterationsOption.empty()) problem.options.maxIterations = static_cast<std::size_t>(std::stoul(maxIterationsOption));
             const auto maxSecondsOption = optionPath(argc, argv, "--max-seconds").string();
             if (!maxSecondsOption.empty()) problem.options.maxSeconds = std::stod(maxSecondsOption);
-            // "exact" (the default): a gradient search takes exact gradients where the model allows them; "differences" everywhere.
+            // "exact" (the default): a gradient search takes exact gradients where the model allows them; "differences" everywhere; "check"
+            // fits nothing, and writes as JSON the gradient a fit would take at the starting values and each of --check-points (a JSON
+            // array of arrays of values), beside central differences (checkFittingGradient).
             const auto gradientOption = optionPath(argc, argv, "--gradient").string();
-            if (!gradientOption.empty() && gradientOption != "exact" && gradientOption != "differences") {
-                throw std::runtime_error("--gradient is exact or differences.");
+            if (!gradientOption.empty() && gradientOption != "exact" && gradientOption != "differences" && gradientOption != "check") {
+                throw std::runtime_error("--gradient is exact, differences or check.");
             }
             problem.options.exactGradients = gradientOption != "differences";
+            if (gradientOption == "check") {
+                std::vector<std::vector<double>> points{{}};
+                for (const auto& tunable : problem.tunableParameters) points.front().push_back(tunable.initialValue);
+                const auto pointsFile = optionPath(argc, argv, "--check-points");
+                if (!pointsFile.empty()) {
+                    boost::property_tree::ptree given;
+                    boost::property_tree::read_json(pointsFile.string(), given);
+                    for (const auto& [key, point] : given) {
+                        points.emplace_back();
+                        for (const auto& [index, value] : point) points.back().push_back(value.get_value<double>());
+                    }
+                }
+                const auto check = konjugate::checkFittingGradient(problem, points);
+                const auto numbers = [](const std::vector<double>& values) {
+                    std::ostringstream text;
+                    text.precision(17);
+                    text << '[';
+                    for (std::size_t index = 0; index < values.size(); ++index) {
+                        if (index) text << ',';
+                        if (std::isfinite(values[index])) text << values[index];
+                        else text << "null";
+                    }
+                    text << ']';
+                    return text.str();
+                };
+                const auto quoted = [](const std::string& text) {
+                    boost::property_tree::ptree holder;
+                    holder.put("text", text);
+                    std::ostringstream written;
+                    boost::property_tree::write_json(written, holder, false);
+                    const auto json = written.str();
+                    return json.substr(json.find(':') + 1, json.rfind('}') - json.find(':') - 1);
+                };
+                std::ofstream out(report, std::ios::trunc);
+                out << "{\"kind\":" << quoted(check.kind) << ",\"reason\":" << quoted(check.reasonCode) << ",\"parameterIds\":[";
+                for (std::size_t index = 0; index < check.parameterIds.size(); ++index) out << (index ? "," : "") << check.parameterIds[index];
+                out << "],\"exact\":[";
+                for (std::size_t index = 0; index < check.exact.size(); ++index) out << (index ? "," : "") << (check.exact[index] ? "true" : "false");
+                out << "],\"points\":[";
+                for (std::size_t index = 0; index < check.points.size(); ++index) {
+                    const auto& point = check.points[index];
+                    out << (index ? "," : "") << "{\"values\":" << numbers(point.values) << ",\"objective\":" << numbers({point.objective}).substr(1, numbers({point.objective}).size() - 2)
+                        << ",\"gradient\":" << numbers(point.gradient) << ",\"differences\":" << numbers(point.differences)
+                        << ",\"finerDifferences\":" << numbers(point.finerDifferences) << ",\"unavailable\":" << quoted(point.unavailable) << "}";
+                }
+                out << "]}\n";
+                out.close();
+                std::_Exit(out ? 0 : 1);
+            }
             // The app asks a running fit to stop by creating this file (a file, not a signal or a message, so it works the same on
             // every platform and from any language); the best values found so far are then reported as usual.
             const auto stopFile = optionPath(argc, argv, "--stop-file");
@@ -577,6 +635,8 @@ int main(int argc, char** argv) {
                         event.set_backend_choice(trial.backendChoice);
                         event.set_gradient(trial.gradient);
                         event.set_gradient_reason(trial.gradientReason);
+                        event.set_gradient_exact_parameters(trial.gradientExactParameters);
+                        event.set_gradient_parameters(trial.gradientParameters);
                     }
                     writeFramedMessage(std::cout, event);
                 };

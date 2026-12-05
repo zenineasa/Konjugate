@@ -40,6 +40,9 @@ using GradientFunction = std::function<double(const std::vector<double>&, std::v
 // A sum of squares from one simulation: returns the loss (the residuals' squares summed) and writes the residuals and their Jacobian (one
 // row per residual, a column per coordinate); an empty Jacobian when this trial could not give one.
 using ResidualFunction = std::function<double(const std::vector<double>&, std::vector<double>& residuals, std::vector<double>& jacobian)>;
+// The residuals at each of a Jacobian's difference probes, all at once, in the order given (an empty list for one whose run failed): each
+// is scored and counted like any trial, and is never a candidate for the best values (ProbeFunction's rules).
+using ResidualProbeFunction = std::function<std::vector<std::vector<double>>(const std::vector<std::vector<double>>&)>;
 
 // What a search minimises, and the ways it may learn its slope.
 struct OptimizationObjective {
@@ -49,8 +52,10 @@ struct OptimizationObjective {
     // The loss with an exact gradient in one simulation, for the coordinates `exact` marks; the others are differenced.
     GradientFunction valueAndGradient;
     std::vector<unsigned char> exact;
-    // For a fit to measured data with exact gradients: its residuals and their Jacobian (Levenberg–Marquardt's).
+    // For a fit to measured data with exact gradients: its residuals and their Jacobian (Levenberg–Marquardt's). A column of NaN is a
+    // parameter left to differences, whose column `residualProbes` gives by differences of the residuals.
     ResidualFunction residuals;
+    ResidualProbeFunction residualProbes;
     // Limits as real constraints, for a search that takes them (SLSQP) when their gradients are exact (docs/proposals/tuningGradients.md,
     // recommendation 7): from one simulation, the objective (with no penalty) and its gradient, and each limit's value, at most 0 when it
     // holds, with its gradient (row-major, a row per limit). Empty when the limits are penalties instead.
@@ -99,7 +104,7 @@ public:
     OptimizationResult optimize(const LossFunction& loss, const std::vector<double>& initialValues,
         const std::vector<ParameterBounds>& bounds, const FittingOptions& options,
         const FittingProgressCallback& onProgress, const ProbeFunction& probe = {}) const {
-        return optimize(OptimizationObjective{loss, probe, {}, {}, {}, 0, {}}, initialValues, bounds, options, onProgress);
+        return optimize(OptimizationObjective{loss, probe, {}, {}, {}, {}, 0, {}}, initialValues, bounds, options, onProgress);
     }
 };
 

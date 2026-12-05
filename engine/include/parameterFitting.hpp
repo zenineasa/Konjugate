@@ -100,6 +100,10 @@ struct ObjectiveProgram {
 
 struct FittingProblem {
     boost::property_tree::ptree baseDocument;
+    // Where every trial's programs find their toolchains, as a run configuration gives them (`providers`: the C++ compiler and SDK, the
+    // Python interpreter and SDK, how programs run): put into each trial's run configuration. Empty, a program runs with the defaults
+    // (python3 with no SDK on its path, the system's compiler), which a model with no program or FMU never needs.
+    boost::property_tree::ptree providers;
     InferenceSeries measured; // parseInferenceCsv()'s output -- reused as-is for the measured data
     std::vector<FittingSignalMapping> mapping;
     std::vector<TunableParameter> tunableParameters;
@@ -159,7 +163,7 @@ struct FittingReport {
     double startViolation = 0.0;
     // Which gradient the search was given (docs/proposals/tuningGradients.md, "Where a person meets it"): "none" for a search that uses
     // none, "exact" when every tuned parameter's came from the run's sensitivities, "differences" when none did, "mixed" otherwise; the
-    // parameters each way, and why the differenced ones were, in words.
+    // parameters each way, and why the differenced ones were, in words (for "mixed", the first differenced parameter's reason).
     struct GradientUse {
         std::string kind = "none";
         std::vector<std::uint64_t> exactParameters;
@@ -195,6 +199,9 @@ struct FittingTrialEvent {
     std::string backendChoice;
     std::string gradient;
     std::string gradientReason;
+    // For a search that takes a gradient: how many of the tuned parameters' components are exact, of how many ("mixed" between).
+    std::size_t gradientExactParameters = 0;
+    std::size_t gradientParameters = 0;
     double violation = 0.0;
     double bestViolation = 0.0;
 };
@@ -256,6 +263,29 @@ double evaluateFittingLoss(const FittingProblem& problem, const std::vector<doub
 // A simulation that fails (it throws, or scores a value that is not a number) does not end the search: it scores as ten times the
 // worst finite loss seen so far (1e12 before there is one), so the optimizer steers away from it, and it is counted in the report.
 // The report always carries the best values actually simulated, which is what an optimizer's own answer is expected to be anyway.
+// The gradient a fit of `problem` would take at each of `points`, beside central differences of whole runs, for checking it
+// (docs/proposals/tuningGradients.md, Accuracy): per point, the objective as the fit minimises it (negated when maximised; no penalty for
+// a limit), its gradient as the fit takes it from the run's sensitivities (NaN for a parameter left to differences, and for all of them
+// when the run gave none), and central differences with the fit's own step and with half of it, so a reader sees they have converged.
+struct GradientCheck {
+    // "exact", "mixed" or "differences", as the fit would say, and why the differenced ones are (GradientLimitation::code).
+    std::string kind;
+    std::string reasonCode;
+    std::vector<std::uint64_t> parameterIds;
+    std::vector<unsigned char> exact;
+    struct Point {
+        std::vector<double> values;
+        double objective = 0.0;
+        std::vector<double> gradient;
+        std::vector<double> differences;
+        std::vector<double> finerDifferences;
+        // Why the run gave no sensitivities, when it gave none.
+        std::string unavailable;
+    };
+    std::vector<Point> points;
+};
+GradientCheck checkFittingGradient(const FittingProblem& problem, const std::vector<std::vector<double>>& points);
+
 FittingReport runParameterFit(const FittingProblem& problem, const FittingProgressCallback& onProgress = nullptr,
     const FittingMonitor& monitor = {});
 

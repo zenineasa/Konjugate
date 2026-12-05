@@ -770,7 +770,10 @@ void examplesRunTheSameWithSensitivities() {
         }
         std::ostringstream text;
         boost::property_tree::write_json(text, document, false);
-        if (text.str().find("\"implementation\"") != std::string::npos || !konjugate::validateModel(document).valid) continue;
+        // A model with a Python program runs with the repository's SDK on its path (a C++ program or an FMU needs the app's toolchains).
+        const bool programs = text.str().find("\"implementation\"") != std::string::npos;
+        if ((programs && (text.str().find("\"kind\":\"python\"") == std::string::npos || text.str().find("\"kind\":\"cpp\"") != std::string::npos ||
+            text.str().find("\"kind\":\"fmi\"") != std::string::npos)) || !konjugate::validateModel(document).valid) continue;
         const auto plan = konjugate::compileExecutionPlan(document);
         boost::property_tree::ptree configuration;
         double step = 0.01;
@@ -787,6 +790,7 @@ void examplesRunTheSameWithSensitivities() {
         configuration.put("targetTime", 200 * step);
         configuration.put("globalTimeStep", step);
         configuration.put("outputInterval", step);
+        if (programs) configuration.put("providers.python.sdkPath", (sourceRoot() / "engine" / "sdk" / "python").string());
         // The model's own method, and the stiff ones (whose steps are differentiated their own way), shorter.
         for (const auto* method : {"", "rodas4", "rodas5p"}) {
         if (*method) {
@@ -800,6 +804,9 @@ void examplesRunTheSameWithSensitivities() {
             }
         }
         for (std::size_t index = 0; index < plan.stateIds.size() && request.parameters.size() < 8; ++index) request.parameters.push_back({plan.stateIds[index], true, false});
+        // Those whose influence reaches a program are left to differences, as a fit leaves them.
+        const auto reasons = konjugate::parametersReachingPrograms(plan, request.parameters);
+        for (std::size_t index = 0; index < reasons.size(); ++index) request.parameters[index].differenced = reasons[index].has_value();
         const auto plain = std::filesystem::temp_directory_path() / "konjugateSensitivityIdentityPlain.bin";
         const auto withSensitivities = std::filesystem::temp_directory_path() / "konjugateSensitivityIdentityWith.bin";
         // A model whose run fails at this step fails the same way with sensitivities on.

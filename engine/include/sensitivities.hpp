@@ -7,10 +7,12 @@
 // differentiate), so the gradient is the gradient of the loss the engine computes. S is extra arrays: it never enters the error norm, the
 // step control, event location or the result file, so a run that works it out gives the same result, to the bit, as one that does not.
 //
-// Built so far: Euler node by node, the default, and the explicit whole-model methods (Runge–Kutta 4, Dormand–Prince 5(4) and Tsit5,
-// with their error control on or off: the accepted steps differentiated with their sizes held), with the derivatives of each equation
-// from differentiateExpression (jacobianAssembly.hpp). A run whose model or method is not covered yet works out none, and says why in
-// words (SensitivityRequest::unavailable); the fit then differences those parameters, as before.
+// Built so far: Euler node by node, the default, the explicit whole-model methods (Runge–Kutta 4, Dormand–Prince 5(4) and Tsit5,
+// with their error control on or off: the accepted steps differentiated with their sizes held) and Rodas4 and Rodas5P, with the
+// derivatives of each equation from differentiateExpression (jacobianAssembly.hpp). A model with programs or FMUs has them for every
+// parameter whose influence never reaches one (parametersReachingPrograms); the others are marked differenced. A run whose model or
+// method is not covered yet works out none, and says why in words (SensitivityRequest::unavailable); the fit then differences those
+// parameters, as before.
 
 #include "executionPlan.hpp"
 #include "eventLocation.hpp"
@@ -30,6 +32,9 @@ struct SensitivityParameter {
     bool initialValue = false;
     // A shared parameter: every parameter linked to it reads its value.
     bool shared = false;
+    // Left to whole-run differences (its influence reaches what a program or an FMU reads, parametersReachingPrograms): the run works out
+    // no sensitivity for it, its column stays zero, and no measure gives a gradient for it.
+    bool differenced = false;
 };
 
 // What a fit asks of a run, and what the run gives back.
@@ -55,6 +60,15 @@ struct GradientLimitation {
 // plan under a whole-model method (which terms take part in stages, which nodes are stepped); `switching` whether it locates events.
 std::optional<GradientLimitation> sensitivitiesUnsupported(const ExecutionPlan& plan, const IntegrationSettings& integration,
                                                           const WholeModelPlan* whole = nullptr, bool switching = false);
+
+// Per tuned parameter, in order: why its sensitivity cannot be followed through the run, or none when it can. A parameter's influence
+// is followed from the equations that read it (or the state whose initial value it is) through every equation reading a state it moves;
+// once it reaches anything a program or an FMU reads (a term's or a node's program, a node an FMU owns, a node stepped on its own, a
+// node whose substeps take a program, or, with `events`, a switching condition reading a state a program moves), the program gives no
+// derivative of what it does with it, so the parameter is left to whole-run differences. A parameter whose influence never reaches one
+// is exact however many programs the model has: nothing a program computes moves with it.
+std::vector<std::optional<GradientLimitation>> parametersReachingPrograms(const ExecutionPlan& plan, const std::vector<SensitivityParameter>& parameters,
+                                                                          const WholeModelPlan* whole = nullptr, const EventPlan* events = nullptr);
 
 // The sensitivities of one run, stepped beside it. Reads the run's states; changes nothing the run reads.
 class SensitivityTracker {
@@ -132,6 +146,8 @@ private:
                       std::vector<double>& symbols, const std::vector<double>* latches = nullptr) const;
     // The integrated states' derivatives at (time, states) with `latches`, by plan index.
     void rates(double time, const StateValues& states, const std::vector<double>& latches, std::vector<double>& out) const;
+    // Throws when a parameter not marked differenced reaches a program (parametersReachingPrograms), with `events` when they are located.
+    void checkReach(const EventPlan* events) const;
     // The Runge–Kutta 4 try waiting, differentiated.
     void keepRungeKutta4Try();
     void applyJumps(const StateValues& states);
@@ -147,6 +163,8 @@ private:
     std::vector<std::size_t> resultOrder_;
     // Per node, per contribution task: its derivatives by binding.
     std::vector<std::vector<TaskTerms>> nodeTerms_;
+    // Per node: owned by a program, or with a program in substeps of its own, so Euler node by node leaves its sensitivities as they are.
+    std::vector<unsigned char> skippedNodes_;
     // Under a whole-model method: its plan, each node's stage terms' derivatives, and the stages kept for the step being taken.
     const WholeModelPlan* whole_ = nullptr;
     std::vector<std::vector<TaskTerms>> stageTerms_;

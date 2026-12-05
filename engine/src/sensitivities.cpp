@@ -9,6 +9,7 @@
 #include <Eigen/SparseCore>
 #include <Eigen/SparseLU>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -25,12 +26,169 @@ std::size_t tunedIndexOf(const CompiledParameter& parameter, const std::vector<S
     if (parameter.schedule) return none;
     for (std::size_t index = 0; index < parameters.size(); ++index) {
         const auto& tuned = parameters[index];
-        if (tuned.initialValue) continue;
+        if (tuned.initialValue || tuned.differenced) continue;
         if (tuned.shared ? parameter.controlId == tuned.id : parameter.id == tuned.id && parameter.controlId == tuned.id) return index;
     }
     return none;
 }
 
+}
+
+namespace {
+
+// Whether anything evaluated at stages that a sensitivity follows may depend on the time within a step: an equation using the time or a
+// parameter that follows a stored schedule. A program's derivative in the time is not followed, nor needed: no parameter whose
+// sensitivity is worked out reaches a program (parametersReachingPrograms), so what a program does with the time moves with none of them.
+bool equationStagesReadTime(const ExecutionPlan& plan, const WholeModelPlan& whole) {
+    for (std::size_t index = 0; index < plan.nodes.size(); ++index) {
+        const auto& wholeNode = whole.nodes[index];
+        if (wholeNode.stepped) continue;
+        for (const auto& task : wholeNode.stageNode.contributions) {
+            if (task.implementation != ContributionImplementation::equation) continue;
+            for (const auto& compiled : task.bindings) {
+                if (compiled.source == BindingSource::simulationTime) return true;
+                if (compiled.source == BindingSource::parameter && compiled.parameterIndex < task.parameters.size() &&
+                    task.parameters[compiled.parameterIndex].schedule) return true;
+            }
+        }
+    }
+    return false;
+}
+
+// The plan's index of a state a binding of `node`'s task reads, or none for a parameter or the time.
+std::size_t boundState(const NodeExecutionPlan& node, const CompiledBinding& bound) {
+    if (bound.source == BindingSource::localState) return node.stateIndexes.at(bound.valueIndex);
+    if (bound.source == BindingSource::synchronizationSnapshot) return bound.valueIndex;
+    return none;
+}
+
+}
+
+std::vector<std::optional<GradientLimitation>> parametersReachingPrograms(const ExecutionPlan& plan, const std::vector<SensitivityParameter>& parameters,
+                                                                          const WholeModelPlan* whole, const EventPlan* events) {
+    const auto stateCount = plan.initialStates.size();
+    const GradientLimitation byTerm{"termProgram", "a term is a program, which gives no derivatives", {}};
+    const GradientLimitation byNode{"nodeProgram", "a node is a program or an FMU, which gives no derivatives", {}};
+    const GradientLimitation byStepped{"stepped", "a node or a term is stepped on its own (a program), which gives no derivatives", {}};
+    // What a program reads (a state it binds, or one whose value it sets, so an equation adding to it is overwritten), with why; and what a
+    // program moves (a state it adds to or sets), for the switching conditions.
+    std::vector<const GradientLimitation*> read(stateCount, nullptr);
+    std::vector<unsigned char> moved(stateCount, 0);
+    // Per tuned parameter: read directly by a program, and why.
+    std::vector<const GradientLimitation*> readDirectly(parameters.size(), nullptr);
+    // The equations' graph: each state an equation reads (or each tuned parameter it carries) moves the state it adds to.
+    std::vector<std::vector<std::size_t>> fromState(stateCount);
+    std::vector<std::vector<std::size_t>> fromParameter(parameters.size());
+    const auto markRead = [&](std::size_t state, const GradientLimitation& why) {
+        if (state < stateCount && !read[state]) read[state] = &why;
+    };
+    const auto tunedOf = [&](const ContributionTask& task, const CompiledBinding& bound) {
+        return bound.parameterIndex < task.parameters.size() ? tunedIndexOf(task.parameters[bound.parameterIndex], parameters) : none;
+    };
+    const auto nodeOwnedByProgram = [&](const NodeExecutionPlan& node, const GradientLimitation& why) {
+        for (const auto state : node.stateIndexes) {
+            markRead(state, why);
+            moved[state] = 1;
+        }
+    };
+    for (std::size_t nodeIndex = 0; nodeIndex < plan.nodes.size(); ++nodeIndex) {
+        const auto& node = plan.nodes[nodeIndex];
+        bool hasProgram = false;
+        for (const auto& task : node.contributions) {
+            const auto output = node.stateIndexes.at(task.outputStateIndex);
+            const bool program = task.implementation != ContributionImplementation::equation;
+            hasProgram = hasProgram || program;
+            if (program) moved[output] = 1;
+            for (const auto& bound : task.bindings) {
+                if (bound.source == BindingSource::parameter) {
+                    const auto tuned = tunedOf(task, bound);
+                    if (tuned == none) continue;
+                    if (program) { if (!readDirectly[tuned]) readDirectly[tuned] = &byTerm; }
+                    else fromParameter[tuned].push_back(output);
+                    continue;
+                }
+                const auto state = boundState(node, bound);
+                if (state == none) continue;
+                if (program) markRead(state, byTerm);
+                else fromState[state].push_back(output);
+            }
+        }
+        if (node.nodeProvider) {
+            // A node's own program, or an FMU: whatever it binds, and every state of its node, which it moves.
+            for (const auto& bound : node.nodeProvider->bindings) {
+                if (bound.source == BindingSource::parameter) {
+                    const auto tuned = bound.parameterIndex < node.nodeProvider->parameters.size()
+                        ? tunedIndexOf(node.nodeProvider->parameters[bound.parameterIndex], parameters) : none;
+                    if (tuned != none && !readDirectly[tuned]) readDirectly[tuned] = &byNode;
+                    continue;
+                }
+                markRead(boundState(node, bound), byNode);
+            }
+            nodeOwnedByProgram(node, byNode);
+        }
+        // Under Euler node by node a program inside a node of several substeps moves the substeps' states, which the sensitivities would
+        // have to work out again without it.
+        if (!whole && hasProgram && node.substeps > 1) nodeOwnedByProgram(node, byTerm);
+        // A node stepped on its own under a whole-model method: its states are not the stages'.
+        if (whole && nodeIndex < whole->nodes.size() && whole->nodes[nodeIndex].stepped) nodeOwnedByProgram(node, byStepped);
+    }
+    // A located switch's instant moves with what its condition reads, at the rate the states move, a program's part of it included: a
+    // condition reading a state a program moves is a program's to answer for.
+    if (events) {
+        for (const auto& function : events->functions) {
+            const auto& node = plan.nodes.at(function.node);
+            bool readsMoved = false;
+            for (const auto* side : {&function.left, &function.right}) {
+                for (const auto& bound : side->bindings) {
+                    const auto state = boundState(node, bound);
+                    if (state != none && moved[state]) readsMoved = true;
+                }
+            }
+            if (!readsMoved) continue;
+            for (const auto* side : {&function.left, &function.right}) {
+                for (const auto& bound : side->bindings) {
+                    if (bound.source == BindingSource::parameter) {
+                        const auto tuned = tunedOf(*side, bound);
+                        if (tuned != none && !readDirectly[tuned]) readDirectly[tuned] = &byTerm;
+                        continue;
+                    }
+                    markRead(boundState(node, bound), byTerm);
+                }
+            }
+        }
+    }
+    std::vector<std::optional<GradientLimitation>> reasons(parameters.size());
+    std::vector<unsigned char> reached(stateCount);
+    std::vector<std::size_t> pending;
+    for (std::size_t index = 0; index < parameters.size(); ++index) {
+        if (readDirectly[index]) {
+            reasons[index] = *readDirectly[index];
+            continue;
+        }
+        std::fill(reached.begin(), reached.end(), 0);
+        pending.clear();
+        const auto reach = [&](std::size_t state) {
+            if (state < stateCount && !reached[state]) {
+                reached[state] = 1;
+                pending.push_back(state);
+            }
+        };
+        if (parameters[index].initialValue) {
+            const auto found = plan.stateIndexes.find(parameters[index].id);
+            if (found != plan.stateIndexes.end()) reach(found->second);
+        }
+        for (const auto state : fromParameter[index]) reach(state);
+        while (!pending.empty()) {
+            const auto state = pending.back();
+            pending.pop_back();
+            if (read[state]) {
+                reasons[index] = *read[state];
+                break;
+            }
+            for (const auto next : fromState[state]) reach(next);
+        }
+    }
+    return reasons;
 }
 
 std::optional<GradientLimitation> sensitivitiesUnsupported(const ExecutionPlan& plan, const IntegrationSettings& integration,
@@ -43,14 +201,14 @@ std::optional<GradientLimitation> sensitivitiesUnsupported(const ExecutionPlan& 
             ", whose steps are not differentiated yet", std::string(integrationMethodName(integration.method))};
     }
     if (!plan.updateSteps.empty()) return GradientLimitation{"updates", "the model has Updates, which are not differentiated yet", {}};
+    // Programs and FMUs are answered for parameter by parameter (parametersReachingPrograms): the equations are what is checked here.
     for (const auto& node : plan.nodes) {
-        if (node.nodeProvider) return GradientLimitation{"nodeProgram", "a node is a program or an FMU, which gives no derivatives", {}};
         if (nodeByNode && node.semiImplicit) return GradientLimitation{"semiImplicit", "a node integrates semi-implicitly, which is not differentiated yet", {}};
         if (nodeByNode && node.verlet) return GradientLimitation{"verlet", "a node integrates by Verlet, which is not differentiated yet", {}};
         // A reset sets a state at an instant (docs/proposals/resetAtEvent.md): the jump is not differentiated yet.
         if (node.resets) return GradientLimitation{"resets", "a node has resets, whose jumps are not differentiated yet", {}};
         for (const auto& task : node.contributions) {
-            if (task.implementation != ContributionImplementation::equation) return GradientLimitation{"termProgram", "a term is a program, which gives no derivatives", {}};
+            if (task.implementation != ContributionImplementation::equation) continue;
             if (!task.latchSlots.empty()) return GradientLimitation{"latched", "a condition is latched, which is not differentiated yet", {}};
             for (std::size_t binding = 0; binding < task.bindings.size(); ++binding) {
                 try {
@@ -63,13 +221,10 @@ std::optional<GradientLimitation> sensitivitiesUnsupported(const ExecutionPlan& 
     }
     if (rosenbrock) {
         if (integration.jacobian == JacobianMethod::finiteDifference) return GradientLimitation{"jacobianByDifferences", "the stiff method's Jacobian is by finite differences, whose steps are not differentiated", {}};
-        if (whole && stagesReadTime(plan, *whole)) return GradientLimitation{"readsTime", "the model reads the time, whose derivative in the stiff method's steps is not differentiated yet", {}};
+        if (whole && equationStagesReadTime(plan, *whole)) return GradientLimitation{"readsTime", "the model reads the time, whose derivative in the stiff method's steps is not differentiated yet", {}};
     }
-    if (explicitMethod || rosenbrock) {
-        if (!whole) return GradientLimitation{"other", "the run's whole-model plan is not known", {}};
-        static_cast<void>(switching);
-        if (!whole->steppedNodes.empty() || !whole->heldTerms.empty()) return GradientLimitation{"stepped", "a node or a term is stepped on its own (a program), which gives no derivatives", {}};
-    }
+    if ((explicitMethod || rosenbrock) && !whole) return GradientLimitation{"other", "the run's whole-model plan is not known", {}};
+    static_cast<void>(switching);
     return std::nullopt;
 }
 
@@ -106,7 +261,7 @@ SensitivityTracker::SensitivityTracker(const ExecutionPlan& plan, std::vector<Se
     sensitivities_.assign(plan.initialStates.size() * count, 0.0);
     // A tuned initial value moves its own state one for one at the start.
     for (std::size_t index = 0; index < count; ++index) {
-        if (!parameters_[index].initialValue) continue;
+        if (!parameters_[index].initialValue || parameters_[index].differenced) continue;
         const auto found = plan.stateIndexes.find(parameters_[index].id);
         if (found != plan.stateIndexes.end()) sensitivities_[found->second * count + index] = 1.0;
     }
@@ -119,6 +274,8 @@ SensitivityTracker::SensitivityTracker(const ExecutionPlan& plan, std::vector<Se
             const auto& task = contributions[taskIndex];
             auto& compiled = tasks[taskIndex];
             compiled.sign = task.negateOutput ? -1.0 : 1.0;
+            // A program's term moves with no parameter whose sensitivity is worked out (checked below): it has no terms here.
+            if (task.implementation != ContributionImplementation::equation) continue;
             for (std::size_t binding = 0; binding < task.bindings.size(); ++binding) {
                 const auto& bound = task.bindings[binding];
                 if (bound.source == BindingSource::simulationTime) continue;
@@ -142,6 +299,17 @@ SensitivityTracker::SensitivityTracker(const ExecutionPlan& plan, std::vector<Se
     };
     nodeTerms_.reserve(plan.nodes.size());
     for (const auto& node : plan.nodes) nodeTerms_.push_back(compile(node.contributions));
+    // A parameter the fit did not mark differenced must not reach a program: what the program does with it is not followed.
+    checkReach(nullptr);
+    // A node a program owns, or whose substeps take one, moves with none of the parameters (so checked): its sensitivities stay as they
+    // are, and its substeps are not worked out again, which would run its program again.
+    skippedNodes_.assign(plan.nodes.size(), 0);
+    for (std::size_t nodeIndex = 0; nodeIndex < plan.nodes.size(); ++nodeIndex) {
+        const auto& node = plan.nodes[nodeIndex];
+        const bool program = std::any_of(node.contributions.begin(), node.contributions.end(),
+            [](const ContributionTask& task) { return task.implementation != ContributionImplementation::equation; });
+        skippedNodes_[nodeIndex] = node.nodeProvider || (program && node.substeps > 1) ? 1 : 0;
+    }
     if (whole_) {
         stageTerms_.reserve(whole_->nodes.size());
         for (const auto& node : whole_->nodes) stageTerms_.push_back(compile(node.stageNode.contributions));
@@ -149,6 +317,13 @@ SensitivityTracker::SensitivityTracker(const ExecutionPlan& plan, std::vector<Se
 }
 
 SensitivityTracker::~SensitivityTracker() = default;
+
+void SensitivityTracker::checkReach(const EventPlan* events) const {
+    const auto reasons = parametersReachingPrograms(plan_, parameters_, whole_, events);
+    for (std::size_t index = 0; index < parameters_.size(); ++index) {
+        if (reasons[index] && !parameters_[index].differenced) throw std::runtime_error(reasons[index]->message);
+    }
+}
 
 std::vector<double> SensitivityTracker::sample() const {
     const auto count = parameters_.size();
@@ -244,6 +419,7 @@ void SensitivityTracker::secondDerivativesAt(double time, const StateValues& sta
             nodeSeconds.resize(contributions.size());
             for (std::size_t taskIndex = 0; taskIndex < contributions.size(); ++taskIndex) {
                 const auto& task = contributions[taskIndex];
+                if (task.implementation != ContributionImplementation::equation) continue;
                 for (std::size_t first = 0; first < task.bindings.size(); ++first) {
                     const auto& firstBound = task.bindings[first];
                     if (firstBound.source != BindingSource::localState && firstBound.source != BindingSource::synchronizationSnapshot) continue;
@@ -529,6 +705,7 @@ void SensitivityTracker::setEvents(const EventPlan* events, const std::vector<do
     switchingTerms_.clear();
     switchingTimeTerms_.clear();
     if (!events_) return;
+    checkReach(events_);
     // g = left - right: each side's derivatives by binding, as a term's, and with respect to the time.
     const auto compileSide = [&](const ContributionTask& side) {
         TaskTerms terms;
@@ -573,6 +750,9 @@ void SensitivityTracker::rates(double time, const StateValues& states, const std
         const auto parameterValues = resolveParameterValues(contributions, *liveParameterValues_, *activeSchedules_, time);
         for (std::size_t taskIndex = 0; taskIndex < contributions.size(); ++taskIndex) {
             const auto& task = contributions[taskIndex];
+            // A program's part of a rate does not read the latches, so it is the same either side of a switch and drops out of the jump;
+            // the conditions it could otherwise matter to (one reading a state a program moves) move with no parameter followed here.
+            if (task.implementation != ContributionImplementation::equation) continue;
             stageSymbols(nodeIndex, taskIndex, time, states, parameterValues, symbols);
             // The latches asked for, not the current ones.
             for (std::size_t index = 0; index < task.latchSlots.size(); ++index) symbols[task.bindings.size() + index] = latches.at(task.latchSlots[index]);
@@ -639,6 +819,8 @@ void SensitivityTracker::applyJumps(const StateValues& states) {
         };
         side(function.left, switchingTerms_.at(conditionIndex).first, switchingTimeTerms_.at(conditionIndex).first, 1.0);
         side(function.right, switchingTerms_.at(conditionIndex).second, switchingTimeTerms_.at(conditionIndex).second, -1.0);
+        // No parameter followed moves the condition: the instant stays where it is for all of them, and nothing jumps.
+        if (std::all_of(movedG.begin(), movedG.end(), [](double value) { return value == 0.0; })) continue;
         // A grazing contact: the switching function does not cross zero, and the instant has no derivative.
         double scale = 0.0;
         for (std::size_t state = 0; state < before.size(); ++state) scale = std::max(scale, std::abs(before[state]));
@@ -704,7 +886,7 @@ void SensitivityTracker::afterNodeByNodeStep(const StateValues& snapshot, double
         const auto& node = plan_.nodes[nodeIndex];
         const auto& tasks = nodeTerms_[nodeIndex];
         const auto stateCount = node.stateIndexes.size();
-        if (node.contributions.empty()) continue;
+        if (node.contributions.empty() || skippedNodes_[nodeIndex]) continue;
         // The node's own states and their sensitivities, as its substeps move them.
         StateValues local(stateCount);
         std::vector<double> localSensitivities(stateCount * count);

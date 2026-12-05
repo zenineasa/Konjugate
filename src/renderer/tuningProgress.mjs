@@ -165,12 +165,18 @@ export function gradientText(info, nameOf = (id) => id) {
     const { backend = '', backendChoice = '', gradient = '', gradientReason = '', gradientReasonMethod = '', gradientNote = '' } = info;
     const name = nameOf(backend);
     const reason = gradientReasonText(gradientReason, gradientReasonMethod);
+    // Some parameters exact, the rest differenced: how many of how many (a uint64 in the report, so read as a number).
+    const exact = Number(info.gradientExactParameters ?? 0);
+    const count = Number(info.gradientParameters ?? 0);
     const sentences = [];
     if (backendChoice === 'leastSquares') sentences.push(t('tuning.choice.leastSquares', { name }));
+    else if (backendChoice === 'leastSquaresMixed') sentences.push(t('tuning.choice.leastSquaresMixed', { name, exact, count, reason }));
     else if (backendChoice === 'exactGradient') sentences.push(t('tuning.choice.exactGradient', { name }));
+    else if (backendChoice === 'mixedGradient') sentences.push(t('tuning.choice.mixedGradient', { name, exact, count, reason }));
     else if (backendChoice === 'noExactGradient') sentences.push(t('tuning.choice.noExactGradient', { name, reason }));
     else if (gradient === 'exact') sentences.push(t('tuning.gradient.exact'));
+    else if (gradient === 'mixed') sentences.push(t('tuning.gradient.mixed', { exact, count, reason }));
     else if (gradient === 'differences') sentences.push(t('tuning.gradient.differences', { reason }));
-    if (gradientNote === 'switchesNotLocated' && gradient === 'exact') sentences.push(t('tuning.gradient.switchesNotLocated'));
+    if (gradientNote === 'switchesNotLocated' && (gradient === 'exact' || gradient === 'mixed')) sentences.push(t('tuning.gradient.switchesNotLocated'));
     return sentences.join(' ');
 }

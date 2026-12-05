@@ -26,3 +26,11 @@ test('a fit can be asked to difference every gradient, and is not by default', (
     assert.deepEqual(fitArguments(paths, { gradient: 'differences' }).slice(-2), ['--gradient', 'differences']);
     assert.ok(!fitArguments(paths, { gradient: 'exact' }).includes('--gradient'));
 });
+
+test('the toolchains a model\'s programs and FMUs run with are passed as a run configuration, when given', () => {
+    assert.deepEqual(fitArguments({ ...paths, configurationPath: 'run.json' }), ['fit', 'in.kjt', 'm.csv', '--report', 'r.bin', '--configuration', 'run.json']);
+});
+
+test('a gradient check fits nothing and is given its points', () => {
+    assert.deepEqual(fitArguments({ ...paths, checkPointsPath: 'p.json' }, { gradient: 'check' }).slice(-4), ['--gradient', 'check', '--check-points', 'p.json']);
+});

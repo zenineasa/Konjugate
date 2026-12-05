@@ -165,7 +165,13 @@ boost::property_tree::ptree fittingRunConfiguration(const boost::property_tree::
 // What the trials of `problem` ask of their runs' sensitivities: each tuned parameter, a state's initial value or a parameter (shared or not).
 std::vector<SensitivityParameter> sensitivityParameters(const FittingProblem& problem);
 
-// Why the trials of `problem`, scored by `measures`, cannot have exact gradients, in words; none when they can.
+// Why each tuned parameter of `problem`, scored by `measures`, cannot have an exact gradient, in order; none for one that can. What holds
+// for the whole model (its method, its Updates, a program as the objective) holds for every parameter; a program or an FMU only for
+// the parameters whose influence reaches it (parametersReachingPrograms, sensitivities.hpp).
+std::vector<std::optional<GradientLimitation>> gradientLimitations(const FittingProblem& problem, const FittingMeasures& measures);
+
+// Why the trials of `problem`, scored by `measures`, cannot have exact gradients for any parameter, in words (the first parameter's
+// reason); none when at least one can.
 std::optional<GradientLimitation> exactGradientUnavailable(const FittingProblem& problem, const FittingMeasures& measures);
 
 // What to say beside an exact gradient for `problem`, in words; empty when nothing (FittingReport::GradientUse::note).

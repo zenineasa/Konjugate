@@ -1,6 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 #include "levenbergMarquardt.hpp"
+#include "finiteDifferenceGradient.hpp"
 
 #include <Eigen/Dense>
 
@@ -53,7 +54,38 @@ public:
         const auto usable = [&](double value, const std::vector<double>& rows, const std::vector<double>& slopes) {
             return std::isfinite(value) && !rows.empty() && slopes.size() == rows.size() * count;
         };
-        if (!usable(loss, residuals, jacobian)) {
+        // The columns of parameters left to differences (NaN from the run), filled where the Jacobian is used: at the start and at each
+        // accepted point, never at a trial that may be refused. Each residual's row by finiteDifferenceGradient's probes (inside the
+        // bounds, one-sided at a bound), all the residuals from the same probes. Says why not when the limit leaves no room for them or a
+        // probe failed.
+        enum class Filled { yes, noRoom, failed };
+        const auto fillDifferenced = [&](const std::vector<double>& at, const std::vector<double>& rows, std::vector<double>& slopes) {
+            std::vector<unsigned char> differenced(count, 0);
+            bool any = false;
+            for (std::size_t row = 0; row < rows.size(); ++row) for (std::size_t column = 0; column < count; ++column) {
+                if (!std::isfinite(slopes[row * count + column])) differenced[column] = 1, any = true;
+            }
+            if (!any) return Filled::yes;
+            if (!objective.residualProbes) return Filled::failed;
+            if (simulations + finiteDifferenceProbeCount(at, bounds, &differenced) > options.maxIterations) return Filled::noRoom;
+            // Where the probes go, in finiteDifferenceGradient's order; then each residual's row from the same probes.
+            std::vector<std::vector<double>> probePoints;
+            finiteDifferenceGradient([&](const std::vector<std::vector<double>>& points) {
+                probePoints = points;
+                return std::vector<double>(points.size(), 0.0);
+            }, at, 0.0, bounds, 1e-4, &differenced);
+            simulations += probePoints.size();
+            const auto probed = objective.residualProbes(probePoints);
+            for (const auto& values : probed) if (values.size() != rows.size()) return Filled::failed;
+            std::vector<double> rowValues(probePoints.size());
+            for (std::size_t row = 0; row < rows.size(); ++row) {
+                for (std::size_t index = 0; index < probePoints.size(); ++index) rowValues[index] = probed[index][row];
+                const auto slope = finiteDifferenceGradient([&](const std::vector<std::vector<double>>&) { return rowValues; }, at, rows[row], bounds, 1e-4, &differenced);
+                for (std::size_t column = 0; column < count; ++column) if (differenced[column]) slopes[row * count + column] = slope[column];
+            }
+            return Filled::yes;
+        };
+        if (!usable(loss, residuals, jacobian) || fillDifferenced(point, residuals, jacobian) != Filled::yes) {
             result.terminationReason = "failed (no exact gradient)";
             return result;
         }
@@ -116,6 +148,8 @@ public:
             const double ratio = predicted > 0.0 ? (loss - trialLoss) / predicted : -1.0;
             if (std::isfinite(trialLoss) && trialLoss < loss && usable(trialLoss, trialResiduals, trialJacobian)) {
                 const double reduction = (loss - trialLoss) / std::max(loss, 1e-300);
+                // Accepted, and its point kept even if its differenced columns cannot be had: the search then ends there.
+                const auto filled = fillDifferenced(trial, trialResiduals, trialJacobian);
                 point = trial;
                 loss = trialLoss;
                 residuals.swap(trialResiduals);
@@ -124,6 +158,11 @@ public:
                 result.loss = loss;
                 damping *= std::max(1.0 / 3.0, 1.0 - std::pow(2.0 * std::min(ratio, 1.0) - 1.0, 3.0));
                 growth = 2.0;
+                if (filled != Filled::yes) {
+                    result.converged = filled == Filled::noRoom;
+                    result.terminationReason = filled == Filled::noRoom ? "maxIterationsReached" : "failed (a difference probe failed)";
+                    break;
+                }
                 if (reduction <= 1e-15) {
                     result.converged = true;
                     result.terminationReason = "functionToleranceReached";

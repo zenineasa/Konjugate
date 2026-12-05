@@ -262,6 +262,38 @@ export async function inferWithEngine(csvContent, config, options) {
 // `config.objective` ({ expression, direction: 'minimise' | 'maximise', targetTime, timeStep, variables, constraints: [{ expression, relation: '<=' | '>=', limit }] }) replaces the squared error
 // against the CSV with an expression of the run (engine/include/fittingObjective.hpp); `csvContent` may then be empty, and only supplies
 // columns the expression names. The values in events and in the report are the objective as written, rising when it is maximised.
+// The gradient a fit would take, checked (docs/proposals/tuningGradients.md, Accuracy): with the fit's own setup (`config` as fitWithEngine
+// takes it, and `config.points`, more points as arrays of values in the tuned parameters' order), at the starting values and each point,
+// the engine's { kind, reason, parameterIds, exact, points: [{ values, objective, gradient, differences, finerDifferences, unavailable }] },
+// a gradient component null where it is left to differences. Nothing is fitted.
+export async function checkGradientWithEngine(content, csvContent, config, options) {
+    const executable = await resolveEnginePath(options);
+    if (!executable) return { available: false };
+    const directory = await mkdtemp(join(tmpdir(), 'konjugateGradientCheck-'));
+    const inputPath = join(directory, 'input.kjt');
+    const csvPath = join(directory, 'measured.csv');
+    const reportPath = join(directory, 'check.json');
+    const checkPointsPath = join(directory, 'points.json');
+    try {
+        const resolvedContent = await resolveInstalledFmus(await resolveInstalledPlugins(content, options), options);
+        await preparePython(options, resolvedContent, config?.objective);
+        options = await withCompilerReady(options, documentCompilesCpp(JSON.parse(resolvedContent)) || config?.objective?.program?.language === 'cpp');
+        await writeFile(inputPath, await encodeProjectFile(resolvedContent));
+        await writeFile(csvPath, csvContent ?? '', 'utf8');
+        await writeFile(checkPointsPath, JSON.stringify(config?.points ?? []), 'utf8');
+        const objectivePath = join(directory, 'objective.json');
+        if (config?.objective) await writeFile(objectivePath, JSON.stringify(withProgramToolchains(config.objective, options)), 'utf8');
+        const configurationPath = join(directory, 'runConfiguration.json');
+        await writeFile(configurationPath, JSON.stringify({ providers: buildProvidersConfiguration({}, options, JSON.parse(resolvedContent)) }), 'utf8');
+        const args = fitArguments({ inputPath, csvPath, reportPath, objectivePath, checkPointsPath, configurationPath }, { ...config, gradient: 'check' });
+        const execution = await runEngineWithFramedOutput(executable, args, options.signal, () => {});
+        if (execution.code !== 0) throw new Error(execution.diagnostics || `The engine stopped with code ${execution.code}.`); // i18n-ignore: a check for tests and scripts, not shown to a person
+        return { available: true, ...JSON.parse(await readFile(reportPath, 'utf8')) };
+    } finally {
+        await rm(directory, { recursive: true, force: true });
+    }
+}
+
 export async function fitWithEngine(content, csvContent, config, options) {
     const executable = await resolveEnginePath(options);
     if (!executable) return { available: false };
@@ -278,7 +310,10 @@ export async function fitWithEngine(content, csvContent, config, options) {
         await writeFile(csvPath, csvContent ?? '', 'utf8');
         const objectivePath = join(directory, 'objective.json');
         if (config?.objective) await writeFile(objectivePath, JSON.stringify(withProgramToolchains(config.objective, options)), 'utf8');
-        const args = fitArguments({ inputPath, csvPath, reportPath, objectivePath, stopPath, progress: true }, config);
+        // The toolchains the model's programs and FMUs run with, as a run of the model is given them.
+        const configurationPath = join(directory, 'runConfiguration.json');
+        await writeFile(configurationPath, JSON.stringify({ providers: buildProvidersConfiguration({}, options, JSON.parse(resolvedContent)) }), 'utf8');
+        const args = fitArguments({ inputPath, csvPath, reportPath, objectivePath, stopPath, progress: true, configurationPath }, config);
         options.onStart?.({ requestStop: () => writeFile(stopPath, '') });
         const execution = await runEngineWithFramedOutput(executable, args, options.signal, (message) => options.onProgress?.(decodeFittingProgressEvent(message)));
         if (execution.code !== 0 && execution.code !== 1) {

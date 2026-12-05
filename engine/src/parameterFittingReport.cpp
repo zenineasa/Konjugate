@@ -44,6 +44,10 @@ void writeFittingReport(const std::filesystem::path& path, const FittingReport& 
     message.set_gradient_reason_method(report.gradient.reasonMethod);
     message.set_gradient_note(report.gradient.noteCode);
     message.set_backend_choice(report.backendChoice);
+    if (report.gradient.kind != "none") {
+        message.set_gradient_exact_parameters(report.gradient.exactParameters.size());
+        message.set_gradient_parameters(report.gradient.exactParameters.size() + report.gradient.differencedParameters.size());
+    }
     for (const auto& outcome : report.finalLimits) {
         auto* entry = message.add_final_limits();
         entry->set_limit(outcome.limit);

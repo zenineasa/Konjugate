@@ -610,14 +610,18 @@ message FittingReport {
     double start_objective = 15;
     double start_violation = 16;
     // Which gradient the search took (docs/proposals/tuningGradients.md, "Where a person meets it"): "none" (a search that takes none),
-    // "exact" (from the runs' forward sensitivities) or "differences"; for differences, why, as a code the app says in words
+    // "exact" (from the runs' forward sensitivities), "differences" or "mixed"; for differences, why, as a code the app says in words
     // (tuning.gradientReason.<code>), with the method it names; a note beside an exact gradient as a code ("switchesNotLocated"); and for
-    // the automatic backend, why it chose the one in `backend` ("leastSquares", "exactGradient" or "noExactGradient").
+    // the automatic backend, why it chose the one in `backend` ("leastSquares", "leastSquaresMixed", "exactGradient", "mixedGradient" or "noExactGradient").
     string gradient = 17;
     string gradient_reason = 18;
     string gradient_reason_method = 19;
     string gradient_note = 20;
     string backend_choice = 21;
+    // For a search that takes a gradient: how many tuned parameters' components were exact, of how many; "mixed" when some but not all
+    // were (their influence never reaches a program or an FMU), and gradient_reason then says why the rest were differenced.
+    uint64 gradient_exact_parameters = 22;
+    uint64 gradient_parameters = 23;
 }
 
 message FittingLimitReport {
@@ -650,6 +654,8 @@ message FittingProgressEvent {
     string backend_choice = 14;
     string gradient = 15;
     string gradient_reason = 16;
+    uint64 gradient_exact_parameters = 17;
+    uint64 gradient_parameters = 18;
 }
 
 // An objective written as a program (docs/proposals/tuningEditorsAndPrograms.md, "An objective that is a program"): the engine

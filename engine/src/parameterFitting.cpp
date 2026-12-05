@@ -345,25 +345,40 @@ std::vector<SensitivityParameter> sensitivityParameters(const FittingProblem& pr
     return parameters;
 }
 
-std::optional<GradientLimitation> exactGradientUnavailable(const FittingProblem& problem, const FittingMeasures& measures) {
-    if (const auto* reason = measures.objective->noGradient()) return GradientLimitation{"programObjective", reason, {}};
+std::vector<std::optional<GradientLimitation>> gradientLimitations(const FittingProblem& problem, const FittingMeasures& measures) {
+    const auto count = problem.tunableParameters.size();
+    const auto all = [&](GradientLimitation limitation) { return std::vector<std::optional<GradientLimitation>>(count, limitation); };
+    if (const auto* reason = measures.objective->noGradient()) return all(GradientLimitation{"programObjective", reason, {}});
     for (const auto& [constraint, measure] : measures.limits) {
-        if (const auto* reason = measure->noGradient()) return GradientLimitation{"programObjective", reason, {}};
+        if (const auto* reason = measure->noGradient()) return all(GradientLimitation{"programObjective", reason, {}});
     }
     try {
         const auto configuration = fittingRunConfiguration(problem.baseDocument, measures.objective->runLength());
         const auto plan = compileExecutionPlan(problem.baseDocument);
         const auto integration = integrationSettingsFromTree(configuration);
-        if (integration.method == IntegrationMethod::nodeByNode) return sensitivitiesUnsupported(plan, integration);
-        // As the run decides: the whole-model plan, and whether its switching conditions are located (simulationRunner.cpp).
+        const auto parameters = sensitivityParameters(problem);
+        if (integration.method == IntegrationMethod::nodeByNode) {
+            if (const auto unsupported = sensitivitiesUnsupported(plan, integration)) return all(*unsupported);
+            return parametersReachingPrograms(plan, parameters);
+        }
+        // As the run decides: the whole-model plan, and whether its switching conditions are located (simulationRunner.cpp). With no
+        // programs known to be pure here, every program is held or stepped, which reaches at least as far as the run's own plan does.
         auto whole = buildWholeModelPlan(plan, nullptr);
         const bool locates = integration.method == IntegrationMethod::rungeKutta4 || isAdaptive(integration) || isStiff(integration) ||
             integration.method == IntegrationMethod::bdf;
-        const bool switching = locates && !compileEventPlan(plan, whole).functions.empty();
-        return sensitivitiesUnsupported(plan, integration, &whole, switching);
+        const auto events = locates ? compileEventPlan(plan, whole) : EventPlan{};
+        const bool switching = !events.functions.empty();
+        if (const auto unsupported = sensitivitiesUnsupported(plan, integration, &whole, switching)) return all(*unsupported);
+        return parametersReachingPrograms(plan, parameters, &whole, switching ? &events : nullptr);
     } catch (const std::exception& error) {
-        return GradientLimitation{"other", error.what(), {}};
+        return all(GradientLimitation{"other", error.what(), {}});
     }
+}
+
+std::optional<GradientLimitation> exactGradientUnavailable(const FittingProblem& problem, const FittingMeasures& measures) {
+    const auto limitations = gradientLimitations(problem, measures);
+    if (limitations.empty() || std::any_of(limitations.begin(), limitations.end(), [](const auto& limitation) { return !limitation; })) return std::nullopt;
+    return limitations.front();
 }
 
 std::string exactGradientNote(const FittingProblem& problem, const FittingMeasures& measures) {
@@ -400,7 +415,8 @@ FittingTrialScore scoreFittingTrial(const FittingProblem& problem, const Fitting
     }
 
     // The run the objective needs; every limit is measured on the same run.
-    const auto configuration = fittingRunConfiguration(document, measures.objective->runLength());
+    auto configuration = fittingRunConfiguration(document, measures.objective->runLength());
+    if (!problem.providers.empty()) configuration.put_child("providers", problem.providers);
     runSimulation(document, configuration, scratchOutputPath, nullptr, nullptr, nullptr, sensitivities);
     const auto samples = readSimulationSamples(scratchOutputPath);
     const TrialRun run(samples, problem, parameterValues, sensitivities);
@@ -431,10 +447,21 @@ FittingTrialScore scoreFittingTrial(const FittingProblem& problem, const Fitting
             score.objectiveGradient.clear();
             score.reachedGradients.clear();
         }
-        // A fit to measured data, as written (never maximised, and with no limits): its residuals too.
+        // A parameter left to whole-run differences has no exact component, whatever its zero sensitivities gave.
+        for (std::size_t index = 0; score.hasGradient && index < sensitivities->parameters.size(); ++index) {
+            if (!sensitivities->parameters[index].differenced) continue;
+            if (index < score.objectiveGradient.size()) score.objectiveGradient[index] = std::numeric_limits<double>::quiet_NaN();
+            for (auto& gradient : score.reachedGradients) if (index < gradient.size()) gradient[index] = std::numeric_limits<double>::quiet_NaN();
+        }
+        // A fit to measured data, as written (never maximised, and with no limits): its residuals too, with a differenced parameter's
+        // column NaN.
         if (score.hasGradient && !problem.maximize && measures.limits.empty() && !measures.objective->residuals(run, score.residuals, score.residualJacobian)) {
             score.residuals.clear();
             score.residualJacobian.clear();
+        }
+        const auto columns = sensitivities->parameters.size();
+        for (std::size_t index = 0; columns && index < score.residualJacobian.size(); ++index) {
+            if (sensitivities->parameters[index % columns].differenced) score.residualJacobian[index] = std::numeric_limits<double>::quiet_NaN();
         }
     }
     return score;
@@ -462,6 +489,55 @@ struct FittingStopped : std::runtime_error {
 };
 }
 
+GradientCheck checkFittingGradient(const FittingProblem& problem, const std::vector<std::vector<double>>& points) {
+    checkFittingObjective(problem);
+    const auto measures = makeFittingMeasures(problem);
+    const auto limitations = problem.options.exactGradients ? gradientLimitations(problem, measures)
+        : std::vector<std::optional<GradientLimitation>>(problem.tunableParameters.size(), GradientLimitation{"requested", "differences were asked for", {}});
+    GradientCheck check;
+    auto parameters = sensitivityParameters(problem);
+    std::size_t exactCount = 0;
+    for (std::size_t index = 0; index < problem.tunableParameters.size(); ++index) {
+        check.parameterIds.push_back(problem.tunableParameters[index].parameterId);
+        check.exact.push_back(limitations[index] ? 0 : 1);
+        parameters[index].differenced = limitations[index].has_value();
+        exactCount += limitations[index] ? 0 : 1;
+        if (limitations[index] && check.reasonCode.empty()) check.reasonCode = limitations[index]->code;
+    }
+    check.kind = exactCount == 0 ? "differences" : exactCount == parameters.size() ? "exact" : "mixed";
+    const auto scratch = std::filesystem::temp_directory_path() / ("konjugateGradientCheck-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".bin");
+    const auto loss = [&](const std::vector<double>& values) { return scoreFittingTrial(problem, measures, values, scratch).objective; };
+    for (const auto& values : points) {
+        if (values.size() != parameters.size()) throw std::runtime_error("A point to check has " + std::to_string(values.size()) + " values for " +
+            std::to_string(parameters.size()) + " tuned parameters.");
+        GradientCheck::Point point;
+        point.values = values;
+        SensitivityRequest request;
+        request.parameters = parameters;
+        const auto score = scoreFittingTrial(problem, measures, values, scratch, exactCount ? &request : nullptr);
+        point.objective = score.objective;
+        point.gradient.assign(values.size(), std::numeric_limits<double>::quiet_NaN());
+        if (score.hasGradient) point.gradient = score.objectiveGradient;
+        else point.unavailable = exactCount ? (request.computed ? "a measure gave no gradient" : request.unavailable) : "no parameter is exact";
+        for (std::size_t index = 0; index < values.size(); ++index) {
+            const auto central = [&](double step) {
+                auto forward = values;
+                auto backward = values;
+                forward[index] += step;
+                backward[index] -= step;
+                return (loss(forward) - loss(backward)) / (2.0 * step);
+            };
+            const double step = std::max(1e-8, 1e-4 * std::abs(values[index]));
+            point.differences.push_back(central(step));
+            point.finerDifferences.push_back(central(step / 2.0));
+        }
+        check.points.push_back(std::move(point));
+    }
+    std::error_code removeError;
+    std::filesystem::remove(scratch, removeError);
+    return check;
+}
+
 FittingReport runParameterFit(const FittingProblem& problem, const FittingProgressCallback& onProgress, const FittingMonitor& monitor) {
     // "automatic" is chosen below, once it is known whether the gradient is exact; any other id is checked now, before anything runs.
     const bool automatic = problem.optimizerBackendId == automaticBackendId;
@@ -471,19 +547,41 @@ FittingReport runParameterFit(const FittingProblem& problem, const FittingProgre
     // What scores a trial, made once for the whole fit rather than read again for every simulation. Its limits may be drawn in a little
     // in the rounds that bring the best values back inside them (below); what a limit is judged against is always the one written.
     auto measures = makeFittingMeasures(problem);
-    std::optional<std::optional<GradientLimitation>> knownUnavailable;
-    const auto unavailableNow = [&] {
-        if (!knownUnavailable) knownUnavailable = problem.options.exactGradients ? exactGradientUnavailable(problem, measures)
-            : std::optional<GradientLimitation>(GradientLimitation{"requested", "the fit was asked to difference every gradient", {}});
-        return *knownUnavailable;
+    // Per tuned parameter, why its gradient is differenced (none for an exact one), worked out once; "unavailable" when none is exact, with
+    // the first parameter's reason, and "mixed" when some are (docs/proposals/tuningGradients.md, "Where a person meets it").
+    std::optional<std::vector<std::optional<GradientLimitation>>> knownLimitations;
+    const auto limitationsNow = [&]() -> const std::vector<std::optional<GradientLimitation>>& {
+        if (!knownLimitations) knownLimitations = problem.options.exactGradients ? gradientLimitations(problem, measures)
+            : std::vector<std::optional<GradientLimitation>>(problem.tunableParameters.size(),
+                GradientLimitation{"requested", "the fit was asked to difference every gradient", {}});
+        return *knownLimitations;
     };
+    const auto exactCount = [&] {
+        const auto& limitations = limitationsNow();
+        return static_cast<std::size_t>(std::count_if(limitations.begin(), limitations.end(), [](const auto& limitation) { return !limitation; }));
+    };
+    // The first differenced parameter's reason: for the whole gradient when none is exact, for the rest when some are.
+    const auto firstLimitation = [&]() -> std::optional<GradientLimitation> {
+        for (const auto& limitation : limitationsNow()) if (limitation) return limitation;
+        return std::nullopt;
+    };
+    const auto unavailableNow = [&]() -> std::optional<GradientLimitation> {
+        if (exactCount() > 0 || problem.tunableParameters.empty()) return std::nullopt;
+        return firstLimitation();
+    };
+    const auto mixedNow = [&] { return exactCount() > 0 && exactCount() < problem.tunableParameters.size(); };
     // The automatic choice (docs/proposals/tuningGradients.md, "Where a person meets it"): Levenberg–Marquardt for measured data when the
     // gradient is exact, SLSQP for any other objective whose gradient is exact, BOBYQA, which needs none, when it is not.
     std::string backendId = problem.optimizerBackendId;
     std::string backendChoice;
     if (automatic) {
         const bool measuredData = problem.objective.empty() && !problem.program && measures.limits.empty() && !problem.maximize;
-        if (!unavailableNow() && measuredData) {
+        // With some parameters differenced: Levenberg–Marquardt for measured data, their columns of the residuals' Jacobian by differences
+        // at the points it accepts; SLSQP otherwise, the exact components and the rest differenced.
+        if (!unavailableNow() && mixedNow()) {
+            backendId = measuredData ? levenbergMarquardtBackendId : "nlopt-slsqp";
+            backendChoice = measuredData ? "leastSquaresMixed" : "mixedGradient";
+        } else if (!unavailableNow() && measuredData) {
             backendId = levenbergMarquardtBackendId;
             backendChoice = "leastSquares";
         } else if (!unavailableNow()) {
@@ -633,8 +731,12 @@ FittingReport runParameterFit(const FittingProblem& problem, const FittingProgre
                 // What the search is and the gradient it takes, said from the start.
                 event.backend = backendId;
                 event.backendChoice = backendChoice;
-                event.gradient = !backend->usesGradient() ? "none" : unavailableNow() ? "differences" : "exact";
-                if (backend->usesGradient() && unavailableNow()) event.gradientReason = unavailableNow()->code;
+                event.gradient = !backend->usesGradient() ? "none" : unavailableNow() ? "differences" : mixedNow() ? "mixed" : "exact";
+                if (backend->usesGradient() && (unavailableNow() || mixedNow())) event.gradientReason = firstLimitation()->code;
+                if (backend->usesGradient()) {
+                    event.gradientExactParameters = exactCount();
+                    event.gradientParameters = problem.tunableParameters.size();
+                }
             }
             monitor.onTrial(event);
         }
@@ -700,28 +802,50 @@ FittingReport runParameterFit(const FittingProblem& problem, const FittingProgre
     // Exact gradients (docs/proposals/tuningGradients.md, recommendations 3 and 6) for a search that asks for one, when the model, its
     // method and every measure allow them: the loss and its gradient from one simulation and its forward sensitivities. Otherwise, and
     // for any trial whose run could not give them, the gradient is differences, as it always was.
-    OptimizationObjective objective{loss, probe, {}, {}, {}, 0, {}};
+    OptimizationObjective objective{loss, probe, {}, {}, {}, {}, 0, {}};
     bool limitsAsConstraints = false;
     FittingReport::GradientUse gradientUse;
     std::size_t differencedTrials = 0;
     std::string differencedTrialReason;
-    const auto sensitivityList = sensitivityParameters(problem);
+    auto sensitivityList = sensitivityParameters(problem);
+    const bool mixed = backend->usesGradient() && mixedNow();
     if (backend->usesGradient()) {
         const auto unavailable = unavailableNow();
-        for (const auto& tunable : problem.tunableParameters) {
-            (unavailable ? gradientUse.differencedParameters : gradientUse.exactParameters).push_back(tunable.parameterId);
+        const auto& limitations = limitationsNow();
+        for (std::size_t index = 0; index < problem.tunableParameters.size(); ++index) {
+            (limitations[index] ? gradientUse.differencedParameters : gradientUse.exactParameters).push_back(problem.tunableParameters[index].parameterId);
+            sensitivityList[index].differenced = limitations[index].has_value();
         }
-        gradientUse.kind = unavailable ? "differences" : "exact";
-        if (unavailable) {
-            gradientUse.reason = unavailable->message;
-            gradientUse.reasonCode = unavailable->code;
-            gradientUse.reasonMethod = unavailable->method;
+        gradientUse.kind = unavailable ? "differences" : mixed ? "mixed" : "exact";
+        if (const auto limitation = firstLimitation()) {
+            gradientUse.reason = limitation->message;
+            gradientUse.reasonCode = limitation->code;
+            gradientUse.reasonMethod = limitation->method;
         }
-        else gradientUse.note = exactGradientNote(problem, measures);
+        if (!unavailable) gradientUse.note = exactGradientNote(problem, measures);
         if (!gradientUse.note.empty()) gradientUse.noteCode = "switchesNotLocated";
         if (!unavailable) {
             objective.exact.assign(problem.tunableParameters.size(), 1);
-            // A fit to measured data: its residuals and their Jacobian from one simulation (Levenberg–Marquardt's).
+            for (std::size_t index = 0; index < problem.tunableParameters.size(); ++index) if (limitations[index]) objective.exact[index] = 0;
+            // A fit to measured data: its residuals and their Jacobian from one simulation (Levenberg–Marquardt's), a differenced
+            // parameter's column NaN, which the search fills from the residuals at difference probes.
+            objective.residualProbes = [&](const std::vector<std::vector<double>>& points) {
+                std::vector<std::vector<double>> probed;
+                for (const auto& values : points) {
+                    checkGoOn();
+                    SensitivityRequest request;
+                    request.parameters = sensitivityList;
+                    TrialOutcome outcome;
+                    try {
+                        outcome.trial = scoreFittingTrial(problem, measures, values, scratchPath, &request);
+                        outcome.ran = true;
+                    } catch (const std::exception&) {
+                    }
+                    record(values, outcome, false, true);
+                    probed.push_back(outcome.ran ? outcome.trial.residuals : std::vector<double>{});
+                }
+                return probed;
+            };
             objective.residuals = [&](const std::vector<double>& values, std::vector<double>& residuals, std::vector<double>& jacobian) {
                 checkGoOn();
                 SensitivityRequest request;
@@ -746,7 +870,7 @@ FittingReport runParameterFit(const FittingProblem& problem, const FittingProgre
             };
             // Limits as constraints for SLSQP (recommendation 7): the objective without the penalty, and each limit's relative excess,
             // at most 0 when it holds, as scoreFittingTrial measures it, with their gradients from the same simulation.
-            if (backendId == "nlopt-slsqp" && !measures.limits.empty()) {
+            if (backendId == "nlopt-slsqp" && !measures.limits.empty() && !mixed) {
                 limitsAsConstraints = true;
                 keepsWithin = 1e-6;
                 objective.constraintCount = measures.limits.size();
@@ -890,8 +1014,9 @@ FittingReport runParameterFit(const FittingProblem& problem, const FittingProgre
     report.startObjective = startObjective;
     report.startViolation = startViolation;
     // A trial whose run could not give its sensitivities was differenced: said beside the reason the rest were exact.
-    if (gradientUse.kind == "exact" && differencedTrials) {
-        gradientUse.reason = std::to_string(differencedTrials) + (differencedTrials == 1 ? " trial was" : " trials were") + " differenced: " + differencedTrialReason;
+    if ((gradientUse.kind == "exact" || gradientUse.kind == "mixed") && differencedTrials) {
+        const auto trials = std::to_string(differencedTrials) + (differencedTrials == 1 ? " trial was" : " trials were") + " differenced: " + differencedTrialReason;
+        gradientUse.reason = gradientUse.kind == "mixed" ? gradientUse.reason + "; " + trials : trials;
     }
     report.gradient = std::move(gradientUse);
     report.finalParameters.reserve(problem.tunableParameters.size());

@@ -5,6 +5,7 @@
 #include "engineProtocol.pb.h"
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -135,6 +136,11 @@ bool ProgramMeasure::gradient(const TrialRun& run, std::vector<double>& gradient
     gradient.assign(count, 0.0);
     bool fine = true;
     for (std::size_t parameter = 0; parameter < count && fine; ++parameter) {
+        // A parameter left to whole-run differences has no sensitivity to move the run along.
+        if (run.sensitivities->parameters[parameter].differenced) {
+            gradient[parameter] = std::numeric_limits<double>::quiet_NaN();
+            continue;
+        }
         const double value = parameter < run.parameterValues.size() ? run.parameterValues[parameter] : 0.0;
         const double step = std::max(1e-8, std::abs(value) * 1e-4);
         double sides[2] = {0.0, 0.0};

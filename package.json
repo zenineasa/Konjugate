@@ -92,6 +92,7 @@
         "benchmark:performance": "node benchmarks/performance.mjs",
         "benchmark:openmodelica": "node benchmarks/openModelica.mjs",
         "benchmark:combine": "node benchmarks/combine.mjs",
+        "benchmark:extrapolatedCoupling": "node benchmarks/coupling/graphSplit/extrapolatedCoupling.mjs",
         "package:examples": "node scripts/packageExamples.mjs",
         "test:node-provider": "node scripts/checkNodeProviderExample.mjs",
         "start": "npm run build:engine && electron .",

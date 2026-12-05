@@ -47,51 +47,76 @@ export const constants = Object.freeze({
     ],
     couplingStiffness: 2
 });
-const neighbours = (index) => [index - 1, index + 1].filter((other) => other >= 0 && other < constants.masses.length);
+export const neighbours = (index) => [index - 1, index + 1].filter((other) => other >= 0 && other < constants.masses.length);
 
-function addOwnDynamics(model, node, [x, v], { mass, groundStiffness, damping }) {
+function addOwnDynamics(model, node, [x, v], { mass, groundStiffness, damping }, groundDamping = true) {
     model.sourceTerm(node, x, v, { [v]: state(node, v) });
+    if (!groundDamping) {
+        model.sourceTerm(node, v, quotient(negate(product('groundStiffness', x)), 'mass'), {
+            groundStiffness: parameter('Ground spring stiffness', groundStiffness, 'N/m'), [x]: state(node, x), mass: parameter('Mass', mass, 'kg')
+        });
+        return;
+    }
     model.sourceTerm(node, v, quotient(negate(['Add', product('groundStiffness', x), product('damping', v)]), 'mass'), {
         groundStiffness: parameter('Ground spring stiffness', groundStiffness, 'N/m'), [x]: state(node, x), damping: parameter('Damping', damping, 'N s/m'), [v]: state(node, v), mass: parameter('Mass', mass, 'kg')
     });
 }
 
 const couplingForce = (own, other) => quotient(product('couplingStiffness', difference(other, own)), 'mass');
+const dampingForce = (own, other) => quotient(product('couplingDamping', difference(other, own)), 'mass');
 
-export function buildMonolithic() {
-    const model = createModel('Benchmark: three coupled masses, one node');
+// coupling: the coupling springs' stiffness and, beside each, a damper's coefficient (none by default), and whether each mass has its
+// damper to the ground (groundDamping, true by default; without it every rate reads only the other part of a node's states, so its nodes
+// can be integrated with Verlet). The committed models are the defaults; extrapolatedCoupling.mjs builds its variants from the same code.
+export const stiffCoupling = Object.freeze({ stiffness: 200, damping: 20 });
+
+export function buildMonolithic({ stiffness = constants.couplingStiffness, damping = 0, groundDamping = true } = {}) {
+    const model = createModel(damping ? 'Benchmark: three stiffly coupled masses, one node' : 'Benchmark: three coupled masses, one node');
     const symbols = constants.masses.map((_mass, index) => [`x${index + 1}`, `v${index + 1}`]);
     const body = model.node('Three masses', { type: 'Coupled oscillators', color: '#5d7885', states: constants.masses.flatMap((properties, index) => [
         [symbols[index][0], `Mass ${index + 1} displacement`, properties.initialDisplacement, 'm'], [symbols[index][1], `Mass ${index + 1} velocity`, 0, 'm/s']
     ]) });
-    constants.masses.forEach((properties, index) => addOwnDynamics(model, body, symbols[index], properties));
+    constants.masses.forEach((properties, index) => addOwnDynamics(model, body, symbols[index], properties, groundDamping));
     constants.masses.forEach((properties, index) => {
         for (const other of neighbours(index)) {
             const [own] = symbols[index];
             const [otherX] = symbols[other];
             model.sourceTerm(body, symbols[index][1], couplingForce(own, otherX), {
-                couplingStiffness: parameter('Coupling stiffness', constants.couplingStiffness, 'N/m'), [own]: state(body, own), [otherX]: state(body, otherX), mass: parameter('Mass', properties.mass, 'kg')
+                couplingStiffness: parameter('Coupling stiffness', stiffness, 'N/m'), [own]: state(body, own), [otherX]: state(body, otherX), mass: parameter('Mass', properties.mass, 'kg')
             });
+            if (damping) {
+                const [, ownV] = symbols[index];
+                const [, otherV] = symbols[other];
+                model.sourceTerm(body, ownV, dampingForce(ownV, otherV), {
+                    couplingDamping: parameter('Coupling damping', damping, 'N s/m'), [ownV]: state(body, ownV), [otherV]: state(body, otherV), mass: parameter('Mass', properties.mass, 'kg')
+                });
+            }
         }
     });
     return { document: model.document({ runConfiguration: { name: 'Benchmark', globalTimeStep: 2 ** -6, outputInterval: 0.125 } }), ids: symbols.flat().map((symbol) => body.stateIds[symbol]) };
 }
 
-export function buildSplit() {
-    const model = createModel('Benchmark: three coupled masses, three nodes');
+export function buildSplit({ stiffness = constants.couplingStiffness, damping = 0, groundDamping = true } = {}) {
+    const model = createModel(damping ? 'Benchmark: three stiffly coupled masses, three nodes' : 'Benchmark: three coupled masses, three nodes');
     const nodes = constants.masses.map((properties, index) => {
         const node = model.node(`Mass ${index + 1}`, { type: 'Spring-mass', position: [index * 3, 0, 0], color: '#5d7885', states: [
             ['displacement', 'Displacement', properties.initialDisplacement, 'm'], ['velocity', 'Velocity', 0, 'm/s']
         ] });
-        addOwnDynamics(model, node, ['displacement', 'velocity'], properties);
+        addOwnDynamics(model, node, ['displacement', 'velocity'], properties, groundDamping);
         return node;
     });
     constants.masses.forEach((properties, index) => {
         for (const other of neighbours(index)) {
             model.edge(`Coupling spring from mass ${other + 1} on mass ${index + 1}`, nodes[other], nodes[index], 'velocity', couplingForce('ownDisplacement', 'otherDisplacement'), {
-                couplingStiffness: parameter('Coupling stiffness', constants.couplingStiffness, 'N/m'),
+                couplingStiffness: parameter('Coupling stiffness', stiffness, 'N/m'),
                 ownDisplacement: state(nodes[index], 'displacement'), otherDisplacement: state(nodes[other], 'displacement'), mass: parameter('Mass', properties.mass, 'kg')
             });
+            if (damping) {
+                model.edge(`Coupling damper from mass ${other + 1} on mass ${index + 1}`, nodes[other], nodes[index], 'velocity', dampingForce('ownVelocity', 'otherVelocity'), {
+                    couplingDamping: parameter('Coupling damping', damping, 'N s/m'),
+                    ownVelocity: state(nodes[index], 'velocity'), otherVelocity: state(nodes[other], 'velocity'), mass: parameter('Mass', properties.mass, 'kg')
+                });
+            }
         }
     });
     return { document: model.document({ runConfiguration: { name: 'Benchmark', globalTimeStep: 2 ** -6, outputInterval: 0.125 } }), ids: nodes.flatMap((node) => [node.stateIds.displacement, node.stateIds.velocity]) };
@@ -99,20 +124,29 @@ export function buildSplit() {
 
 export const models = { monolithic: () => buildMonolithic().document, split: () => buildSplit().document };
 
-export function reference(times) {
+export function systemMatrix({ stiffness = constants.couplingStiffness, damping: couplingDamping = 0, groundDamping = true } = {}) {
     const size = constants.masses.length * 2;
     const matrix = Array.from({ length: size }, () => new Array(size).fill(0));
     constants.masses.forEach(({ mass, groundStiffness, damping }, index) => {
         const x = 2 * index;
         matrix[x][x + 1] = 1;
         matrix[x + 1][x] = -groundStiffness / mass;
-        matrix[x + 1][x + 1] = -damping / mass;
+        matrix[x + 1][x + 1] = groundDamping ? -damping / mass : 0;
         for (const other of neighbours(index)) {
-            matrix[x + 1][x] -= constants.couplingStiffness / mass;
-            matrix[x + 1][2 * other] += constants.couplingStiffness / mass;
+            matrix[x + 1][x] -= stiffness / mass;
+            matrix[x + 1][2 * other] += stiffness / mass;
+            matrix[x + 1][x + 1] -= couplingDamping / mass;
+            matrix[x + 1][2 * other + 1] += couplingDamping / mass;
         }
     });
-    return affineSolution(matrix, new Array(size).fill(0), constants.masses.flatMap((properties) => [properties.initialDisplacement, 0]), times);
+    return matrix;
+}
+
+export const initialState = () => constants.masses.flatMap((properties) => [properties.initialDisplacement, 0]);
+
+export function reference(times, coupling = {}) {
+    const matrix = systemMatrix(coupling);
+    return affineSolution(matrix, new Array(matrix.length).fill(0), initialState(), times);
 }
 
 export async function evaluate({ engine, config }) {

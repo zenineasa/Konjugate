@@ -17,7 +17,7 @@
 //    this computer run by the engine.
 // 5. Konjugate's Python environment made in $SNAP_USER_DATA, NumPy installed into it from PyPI, and a program importing it run.
 // 6. The app itself through the snap's launcher: --cli validate and --cli run of a model with a C++ program (the app choosing its own
-//    compiler, the host having none), then, with a display, the window opened for twenty seconds, started with --no-sandbox (the snap
+//    compiler, the host having none), and --cli mcp saving an agent's model in the person's home; then, with a display, the window opened for twenty seconds, started with --no-sandbox (the snap
 //    asks for no allow-sandbox, its confinement being the boundary), and closed, leaving no process and no shared memory behind.
 // Exits 1 naming what failed.
 
@@ -262,6 +262,48 @@ std::unique_ptr<konjugate::sdk::v1::RelationshipProvider> createRelationshipProv
         assert.equal(ran.code, 0, `--cli run:\n${ran.stdout.slice(-2000)}\n${ran.stderr.slice(-4000)}`);
         assert.ok((await readFile(csv, 'utf8')).trim().split('\n').length > 2, 'The run wrote no rows.');
         return {};
+    });
+
+    // Konjugate's MCP server (docs/proposals/mcpServer.md) as an agent's client starts it from Settings › AI agents: the launcher with
+    // --cli mcp and no --workspace, so its folder is the default one, in the person's home (SNAP_REAL_HOME), not the snap's folder for
+    // this revision; the protocol alone on standard output; a model built from an example, run with the snap's engine, saved there.
+    await check('--cli mcp through the snap\'s launcher: an agent\'s model run and saved in the person\'s home', async () => {
+        const folder = join(process.env.SNAP_REAL_HOME, 'Konjugate agent');
+        const file = `strictSnapCheck-${process.pid}.kjt`;
+        const child = spawn(launcher, ['--cli', 'mcp'], { env: appEnvironment, stdio: ['pipe', 'pipe', 'pipe'] });
+        let stdout = '';
+        let stderr = '';
+        child.stdout.setEncoding('utf8');
+        child.stdout.on('data', (chunk) => { stdout += chunk; });
+        child.stderr.on('data', (chunk) => { stderr += chunk; });
+        const exited = new Promise((done) => child.once('close', done));
+        const answers = () => stdout.split('\n').filter(Boolean).map((line) => JSON.parse(line));
+        const request = async (id, method, params) => {
+            child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+            for (const started = Date.now(); Date.now() - started < 120000; await new Promise((done) => setTimeout(done, 50))) {
+                const answer = answers().find((message) => message.id === id);
+                if (answer) return answer;
+            }
+            throw new Error(`No answer to ${method}.\n${stdout.slice(-2000)}\n${stderr.slice(-4000)}`);
+        };
+        try {
+            const started = await request(1, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'insideStrictSnap', version: '0' } });
+            assert.equal(started.result?.serverInfo?.name, 'konjugate', JSON.stringify(started));
+            const created = await request(2, 'tools/call', { name: 'new_model', arguments: { example: 'thermalEquilibrium' } });
+            const { model } = created.result.structuredContent;
+            const ran = await request(3, 'tools/call', { name: 'run_model', arguments: { model, duration: 10 } });
+            assert.equal(ran.result.isError, undefined, ran.result.content[0].text);
+            const saved = await request(4, 'tools/call', { name: 'save_model', arguments: { model, file } });
+            assert.equal(saved.result.isError, undefined, saved.result.content[0].text);
+            assert.equal(saved.result.structuredContent.path, join(folder, file), 'The model is not saved in the person\'s home.');
+            assert.ok(existsSync(join(folder, file)), 'The saved model is not there.');
+        } finally {
+            child.stdin.end();
+            await rm(join(folder, file), { force: true });
+        }
+        assert.equal(await exited, 0, stderr.slice(-4000));
+        assert.ok(stdout.split('\n').filter(Boolean).every((line) => JSON.parse(line).jsonrpc === '2.0'), 'Something but the protocol was written to standard output.');
+        return { note: folder };
     });
 
     await check('the window opened under a display for twenty seconds with --no-sandbox, then closed with nothing left behind', async () => {

@@ -310,9 +310,13 @@ Checked by hand on macOS (6 December 2026):
 - **Claude Code**, given the configuration Settings shows (with `--strict-mcp-config`, so nothing of the person's was changed) and asked in plain words for the tank of [A first question](#a-first-question): it read both resources, built the model valid at the first `change_model`, ran it, read the values and saved `tank.kjt`, in six calls to the server and 19 seconds, and explained the 500-litre level and the 100-second time constant correctly.
 - **The packaged app** (`scripts/packageElectron.mjs`): `Konjugate.app/Contents/MacOS/Konjugate --cli mcp` reads the schema and the examples from its `app.asar`, runs with the engine in its resources, and is listed by macOS as a `UIElement`, with no Dock icon; the SDK is not in the package.
 
+Checked by CI, once it runs:
+- **Windows, macOS and Linux:** the cross-platform workflow (`.github/workflows/crossPlatform.yml`, started by hand) runs `tests/cliMode.e2e.mjs`, `--cli mcp` among it; on Windows this shows whether a client's pipes reach the app's executable, which is built for windows, not the console.
+- **The strict snap:** the release's `strictSnap` job runs `tests/snap/insideStrictSnap.mjs` inside the snap's confinement, which now starts `--cli mcp` through the snap's launcher with the default folder, and builds, runs and saves a model in the person's home. A Mac cannot check this: Docker Desktop has no snapd or AppArmor.
+
 Still to come in stage 1:
-- `--cli mcp` on Windows, where a client's pipes must reach the app's executable, which is built for windows, not the console;
-- inside the snap and the Flatpak (the Flatpak manifest is not yet built at all);
+- the results of those two runs;
+- the Flatpak, whose manifest is not yet built at all;
 - Claude Desktop;
 - recommendation 9's measurements on the whole set, which decide when the server is announced. The harness is built (`scripts/evalAgent.mjs`, [Model assistant evaluation harness](../assistantEvaluation.md#agents-through-the-mcp-server)): Claude Code through the server on the assistant's cases, scored as proposals are, with calls, refusals, tokens, time and cost. A first sample of four cases passed, in a median of 4 calls and $0.27 a case; the whole set (1,037 cases, about $250–300 at that rate) or a chosen sample, and the level to reach, are the maintainer's to choose.
 

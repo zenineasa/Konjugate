@@ -18244,8 +18244,13 @@ const agentHandlers = {
         const proposal = { responseKind: 'proposal', proposalVersion: 1, summary: summary ? String(summary) : '', assumptions: Array.isArray(assumptions) ? assumptions.map(String) : [], operations };
         pendingAssistantTurnRecord = null;
         assistantProposalNote = t('assistant.agent.proposalFrom', { agent: agent.name });
-        const checked = await previewAssistantProposal(proposal, { recordOutcome: false });
-        assistantProposalNote = '';
+        let checked;
+        try {
+            checked = await previewAssistantProposal(proposal, { recordOutcome: false });
+        } finally {
+            // Never left for the next proposal, the person's own assistant's included.
+            assistantProposalNote = '';
+        }
         if (!checked.valid) {
             if (!checked.superseded) discardAssistantProposal();
             const problems = checked.problems?.length ? `\n- ${checked.problems.join('\n- ')}` : '';
@@ -18353,7 +18358,8 @@ const agentHandlers = {
 
 const agentRequests = new Map();
 window.agentConnection?.onRequest?.(async ({ requestId, method, params, agent }) => {
-    const handler = agentHandlers[method];
+    // Only the requests above: never a name every object has, such as toString.
+    const handler = Object.hasOwn(agentHandlers, method) ? agentHandlers[method] : null;
     const controller = new AbortController();
     agentRequests.set(requestId, controller);
     try {

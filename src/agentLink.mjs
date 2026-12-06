@@ -3,17 +3,24 @@
 // The link between Konjugate's MCP server and the app while it is open (docs/proposals/mcpServer.md, "Two places for the same tools",
 // stage 2). The agent's client starts `konjugate --cli mcp` as in stage 1; that process looks for a running app of the same profile and,
 // when it finds one, offers the agent the projects open in its windows. No network: a Unix socket (a named pipe on Windows) whose name
-// comes from the profile folder, and a token the app writes in that folder, readable by the person's account only, which the server must
-// give first. Any other process of the person's could read the token, as it could start `konjugate --cli mcp` itself: the link gives it
-// nothing more. No Electron here, for the tests.
+// comes from the profile folder, and a token the app writes in that folder, readable by the person's account only. Any other process of
+// the person's could read the token, as it could start `konjugate --cli mcp` itself: the link gives it nothing more. No Electron here,
+// for the tests.
+//
+// The token never crosses the socket. Each side proves it holds it by an HMAC of a random value the other sent, the app first: on a
+// computer shared by several accounts, another account could take the socket's name before the app does (Linux's /tmp and Windows'
+// pipes are shared), and a server that sent the token, or a request, to whatever listened there would give it away. Against an impostor
+// the link only fails, and the agent works on files.
 //
 // One message a line, JSON:
-//   server → app   { type: 'hello', token, agent: { name, version } }
+//   server → app   { type: 'hello', nonce, agent: { name, version } }
+//   app → server   { type: 'challenge', proof: HMAC(token, 'app:' + nonce), nonce: appNonce }
+//   server → app   { type: 'answer', proof: HMAC(token, 'server:' + appNonce) }, sent only when the app's proof was right
 //   app → server   { type: 'welcome', version } or { type: 'refused', reason }, then closes
 //   server → app   { type: 'request', id, method, params }       { type: 'cancel', id }
 //   app → server   { type: 'response', id, result } or { type: 'response', id, error: { message } }       { type: 'progress', id, message }
 
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createConnection, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -21,15 +28,29 @@ import { join } from 'node:path';
 
 const tokenFileName = 'agentLink.token';
 const settingsFileName = 'agentLink.json';
+// The longest line either side reads: a request carries a change's operations, a response a whole project. A line longer than this,
+// or one that never ends, closes the connection rather than growing in memory.
+const maximumLineCharacters = 64 * 1024 * 1024;
+
+// What proves a side holds the token, for a random value the other side sent; the role keeps one side's proof from serving as the other's.
+const proofOf = (token, role, nonce) => createHmac('sha256', token).update(`${role}:${nonce}`).digest('hex');
+const sameProof = (given, expected) => {
+    const a = Buffer.from(typeof given === 'string' ? given : '');
+    const b = Buffer.from(expected);
+    return a.length === b.length && timingSafeEqual(a, b);
+};
+const newNonce = () => randomBytes(32).toString('hex');
 
 // Where the app listens for a profile folder, and where its token is. A socket's path is limited to about a hundred bytes (104 on
-// macOS), which a profile folder can pass alone, so the socket is in the temporary folder, named by a hash of the profile's path: one
-// app per profile (its single-instance lock), and a test's profile has a socket of its own. In a strict snap the temporary folder is
-// the snap's own, which both the app and its --cli mcp share.
-export function agentLinkPaths(userData, { platform = process.platform, temporary = tmpdir() } = {}) {
+// macOS), which a profile folder can pass alone, so the socket is in a temporary folder, named by a hash of the profile's path: one
+// app per profile (its single-instance lock), and a test's profile has a socket of its own. On Linux it is the person's own runtime
+// folder (XDG_RUNTIME_DIR, which only their account can enter) when there is one, rather than /tmp, which every account shares; macOS's
+// temporary folder is already the person's own. In a strict snap both are the snap's own, which the app and its --cli mcp share.
+export function agentLinkPaths(userData, { platform = process.platform, temporary, env = process.env } = {}) {
     const name = `konjugate-agent-${createHash('sha256').update(userData).digest('hex').slice(0, 16)}`;
+    const folder = temporary ?? (platform === 'linux' && env.XDG_RUNTIME_DIR ? env.XDG_RUNTIME_DIR : tmpdir());
     return {
-        socket: platform === 'win32' ? `\\\\.\\pipe\\${name}` : join(temporary, `${name}.sock`),
+        socket: platform === 'win32' ? `\\\\.\\pipe\\${name}` : join(folder, `${name}.sock`),
         tokenFile: join(userData, tokenFileName)
     };
 }
@@ -56,6 +77,10 @@ function readMessages(socket, onMessage) {
     socket.setEncoding('utf8');
     socket.on('data', (chunk) => {
         pending += chunk;
+        if (pending.length > maximumLineCharacters && !pending.slice(0, maximumLineCharacters + 1).includes('\n')) {
+            socket.destroy();
+            return;
+        }
         let newline;
         while ((newline = pending.indexOf('\n')) >= 0) {
             const line = pending.slice(0, newline);
@@ -79,7 +104,7 @@ const write = (socket, message) => {
 // agent); `onClientsChange(agents)` hears who is connected. Resolves once listening, with { clients(), close() }.
 export async function startAgentLinkServer({ userData, version = '', handle, onClientsChange = () => {}, platform = process.platform, temporary } = {}) {
     const { socket: path, tokenFile } = agentLinkPaths(userData, { platform, ...(temporary ? { temporary } : {}) });
-    const token = randomBytes(32).toString('hex');
+    const token = newNonce();
     await mkdir(userData, { recursive: true });
     await writeFile(tokenFile, token, { mode: 0o600 });
     // The mode is only given to a file made new: one left by an earlier start keeps its own, so it is set again.
@@ -88,21 +113,28 @@ export async function startAgentLinkServer({ userData, version = '', handle, onC
     if (platform !== 'win32') await rm(path, { force: true });
     const connections = new Set();
     const agents = () => [...connections].filter((connection) => connection.agent).map((connection) => connection.agent);
-    const expected = Buffer.from(token);
 
     const server = createServer((socket) => {
-        const connection = { socket, agent: null, active: new Map() };
+        const connection = { socket, agent: null, hello: null, nonce: null, active: new Map() };
         connections.add(connection);
+        const refuse = () => {
+            write(socket, { type: 'refused', reason: 'The token does not match this Konjugate.' }); // i18n-ignore: for the server, never shown
+            socket.end();
+        };
         readMessages(socket, (message) => {
             if (!connection.agent) {
-                const given = Buffer.from(typeof message?.token === 'string' ? message.token : '');
-                if (message?.type !== 'hello' || given.length !== expected.length || !timingSafeEqual(given, expected)) {
-                    write(socket, { type: 'refused', reason: 'The token does not match this Konjugate.' }); // i18n-ignore: for the server, never shown
-                    socket.end();
+                // The server's hello: the app proves it holds the token, and asks the server to prove it too.
+                if (!connection.hello) {
+                    if (message?.type !== 'hello' || typeof message.nonce !== 'string' || message.nonce.length < 32 || message.nonce.length > 256) return refuse();
+                    connection.hello = message;
+                    connection.nonce = newNonce();
+                    write(socket, { type: 'challenge', proof: proofOf(token, 'app', message.nonce), nonce: connection.nonce });
                     return;
                 }
-                const name = typeof message.agent?.name === 'string' && message.agent.name.trim() ? message.agent.name.trim().slice(0, 80) : 'An agent';
-                connection.agent = { name, version: typeof message.agent?.version === 'string' ? message.agent.version.slice(0, 40) : '' };
+                if (message?.type !== 'answer' || !sameProof(message.proof, proofOf(token, 'server', connection.nonce))) return refuse();
+                const { agent } = connection.hello;
+                const name = typeof agent?.name === 'string' && agent.name.trim() ? agent.name.trim().slice(0, 80) : 'An agent';
+                connection.agent = { name, version: typeof agent?.version === 'string' ? agent.version.slice(0, 40) : '' };
                 write(socket, { type: 'welcome', version });
                 onClientsChange(agents());
                 return;
@@ -174,8 +206,21 @@ export async function connectToAgentLink({ userData, agent = {}, platform = proc
     const welcome = new Promise((resolve) => { welcomed = resolve; });
     let markClosed;
     const closed = new Promise((resolve) => { markClosed = resolve; });
+    const nonce = newNonce();
+    let proven = false;
     readMessages(socket, (message) => {
-        if (message?.type === 'welcome') return welcomed({ version: message.version ?? '' });
+        // Nothing is sent but the hello until the listener has proved it is this profile's app.
+        if (message?.type === 'challenge' && !proven) {
+            if (!sameProof(message.proof, proofOf(token, 'app', nonce)) || typeof message.nonce !== 'string') {
+                welcomed(null);
+                socket.destroy();
+                return;
+            }
+            proven = true;
+            write(socket, { type: 'answer', proof: proofOf(token, 'server', message.nonce) });
+            return;
+        }
+        if (message?.type === 'welcome') return welcomed(proven ? { version: message.version ?? '' } : null);
         if (message?.type === 'refused') return welcomed(null);
         const waiting = pending.get(message?.id);
         if (!waiting) return;
@@ -193,7 +238,7 @@ export async function connectToAgentLink({ userData, agent = {}, platform = proc
     };
     socket.on('close', end);
     socket.on('error', end);
-    write(socket, { type: 'hello', token, agent: { name: agent.name ?? '', version: agent.version ?? '' } });
+    write(socket, { type: 'hello', nonce, agent: { name: agent.name ?? '', version: agent.version ?? '' } });
     let timer;
     const accepted = await Promise.race([welcome, new Promise((resolve) => { timer = setTimeout(() => resolve(null), timeoutMs); })]);
     clearTimeout(timer);

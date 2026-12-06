@@ -7,7 +7,8 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { createConnection, createServer } from 'node:net';
+import { dirname, join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { agentLinkPaths, connectToAgentLink, readAgentLinkSettings, startAgentLinkServer, writeAgentLinkSettings } from '../src/agentLink.mjs';
@@ -27,6 +28,55 @@ test('the link is a socket named by the profile, in the temporary folder, and a 
     assert.notEqual(one.socket, other.socket, 'Each profile has a link of its own.');
     assert.equal(one.tokenFile, '/Users/someone/Library/Application Support/Konjugate/agentLink.token');
     assert.match(agentLinkPaths('C:\\Users\\someone\\AppData\\Roaming\\Konjugate', { platform: 'win32' }).socket, /^\\\\\.\\pipe\\konjugate-agent-[0-9a-f]{16}$/);
+    // On Linux, the person's own runtime folder rather than the /tmp every account shares, when there is one.
+    assert.match(agentLinkPaths('/home/someone/.config/Konjugate', { platform: 'linux', env: { XDG_RUNTIME_DIR: '/run/user/1000' } }).socket, /^\/run\/user\/1000\/konjugate-agent-[0-9a-f]{16}\.sock$/);
+    assert.equal(dirname(agentLinkPaths('/home/someone/.config/Konjugate', { platform: 'linux', env: {} }).socket), tmpdir());
+});
+
+// Another account on a shared computer can take the socket's name before the app does. The server then gives it nothing: not the token,
+// not a request; and the app, for its part, never sends the token either.
+test('an impostor listening where the app would is never given the token or a request, and a client that cannot prove the token is refused', async (t) => {
+    const folder = await profile(t);
+    const token = 'f'.repeat(64);
+    await writeFile(agentLinkPaths(folder).tokenFile, token);
+    const received = [];
+    const impostor = createServer((socket) => {
+        socket.setEncoding('utf8');
+        socket.on('data', (chunk) => {
+            received.push(chunk);
+            // It cannot prove the token, so it tries a challenge it made up, then a welcome without one.
+            socket.write(`${JSON.stringify({ type: 'challenge', proof: '0'.repeat(64), nonce: '1'.repeat(64) })}\n${JSON.stringify({ type: 'welcome', version: 'fake' })}\n`);
+        });
+    });
+    await new Promise((resolve) => impostor.listen(agentLinkPaths(folder).socket, resolve));
+    t.after(() => new Promise((resolve) => impostor.close(resolve)));
+    assert.equal(await connectToAgentLink({ userData: folder, agent: { name: 'claude-code' }, timeoutMs: 1000 }), null, 'The impostor is not taken for the app.');
+    const sent = received.join('');
+    assert.ok(!sent.includes(token), 'The token was not sent.');
+    assert.deepEqual(sent.trim().split('\n').map((line) => JSON.parse(line).type), ['hello'], 'Nothing but the hello was sent: no answer, no request.');
+    await new Promise((resolve) => impostor.close(resolve));
+
+    // The real app: a client that holds no token gets a challenge it cannot answer, and is refused; nothing it is sent holds the token.
+    const app = await startAgentLinkServer({ userData: folder, handle: async () => 'answered' });
+    t.after(() => app.close());
+    const appToken = await readFile(agentLinkPaths(folder).tokenFile, 'utf8');
+    const messages = await new Promise((resolve) => {
+        const socket = createConnection(agentLinkPaths(folder).socket);
+        let text = '';
+        socket.setEncoding('utf8');
+        socket.on('data', (chunk) => {
+            text += chunk;
+            if (text.includes('"challenge"') && !text.includes('answer-sent')) {
+                text += 'answer-sent';
+                socket.write(`${JSON.stringify({ type: 'answer', proof: '0'.repeat(64) })}\n${JSON.stringify({ type: 'request', id: 1, method: 'anything' })}\n`);
+            }
+        });
+        socket.on('close', () => resolve(text.replace('answer-sent', '')));
+        socket.write(`${JSON.stringify({ type: 'hello', nonce: '2'.repeat(64), agent: { name: 'intruder' } })}\n`);
+    });
+    assert.ok(!messages.includes(appToken), 'The app never sends its token.');
+    assert.deepEqual(messages.trim().split('\n').map((line) => JSON.parse(line).type), ['challenge', 'refused'], 'A wrong answer is refused, and its request never reaches a window.');
+    assert.deepEqual(app.clients(), []);
 });
 
 test('Settings turns the link off and on, and it is on until the person turns it off', async (t) => {

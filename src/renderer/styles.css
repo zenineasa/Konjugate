@@ -117,6 +117,13 @@ input, select, textarea { user-select: text; }
 .webPackageVerified { color: #72d5cc; }
 .webPackageUnverified { color: #e0b46c; }
 .webPackageReviewList { margin: 0 0 12px; padding-left: 18px; color: #9db0b9; font-size: 10px; line-height: 1.6; }
+/* Before an AI agent runs a project's programs and FMUs (src/renderer/agentRunReview.mjs): each one to read, its code scrolling within. */
+.agentRunDialog { width: min(560px, calc(100% - 16px)); }
+.agentRunParts { display: grid; gap: 6px; max-height: min(52vh, 420px); margin: 0 0 12px; overflow: auto; }
+.agentRunPart { background: #09141b; border: 1px solid #2c404b; border-radius: 4px; }
+.agentRunPart summary { padding: 7px 8px; color: #b8c7ce; font-size: 9px; cursor: pointer; }
+.agentRunPart p { margin: 0; padding: 0 8px 8px; color: #9db0b9; font-size: 9px; overflow-wrap: anywhere; }
+.agentRunPart pre { max-height: 260px; margin: 0; padding: 8px; overflow: auto; color: #d8e4e9; font-size: 9px; line-height: 1.45; white-space: pre; border-top: 1px solid #2c404b; user-select: text; }
 .passwordDialog .saveContentOption { grid-template-columns: auto 1fr; align-items: start; padding: 8px; background: #09141b; border: 1px solid #2c404b; border-radius: 4px; cursor: pointer; }
 .passwordDialog .saveContentOption[hidden] { display: none; }
 .passwordDialog .saveContentOption input { width: 14px; height: 14px; margin: 1px 0 0; padding: 0; accent-color: var(--accent); }

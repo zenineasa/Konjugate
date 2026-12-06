@@ -139,7 +139,7 @@ test('a server finds the app only with its token; requests are answered, report 
 });
 
 // An app with one window holding a tank, played on the link: what the server sends it, and what the person "does".
-async function playedApp(folder, { confidential = false, decide = () => ({ applied: true }) } = {}) {
+async function playedApp(folder, { confidential = false, decide = () => ({ applied: true }), program = null, run = null } = {}) {
     const document = applyAssistantProposal({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, runConfigurations: [], nodes: [], edges: [] }, {
         responseKind: 'proposal', proposalVersion: 1, operations: [
             { kind: 'addNode', ref: 'tank', name: 'Tank', position: [0, 0, 0] },
@@ -149,6 +149,8 @@ async function playedApp(folder, { confidential = false, decide = () => ({ appli
     }).document;
     // The drain rate is live, so a fork can change it; the inflow is a constant.
     document.nodes[0].sourceTerms[0].parameters[0].mode = 'live';
+    // A project with a program in it (stage 3): the source term written in C++.
+    if (program) document.nodes[0].sourceTerms[0].implementation = { kind: 'cpp', providerApiVersion: 2, source: program };
     const received = [];
     const app = await startAgentLinkServer({
         userData: folder, version: '9.9.9',
@@ -160,6 +162,7 @@ async function playedApp(folder, { confidential = false, decide = () => ({ appli
             if (method === 'propose') return { ...decide(params), changes: params.operations.map((operation) => operation.kind) };
             if (method === 'show') return { shown: { nodes: params.entities.length, relationships: 0 }, result: { time: params.time ?? 40, end: 100 } };
             if (method === 'selection') return { nodes: [{ id: document.nodes[0].id, name: 'Tank' }], relationship: null, result: { time: 40, end: 100, branch: 'Baseline' }, values: [{ stateId: 2, node: 'Tank', state: 'Volume', unit: 'L', value: 164.8 }] };
+            if (method === 'run' && run) return run(params, { document });
             if (method === 'fork') return { forkTime: params.time ?? 40, branch: 'Fork at 40 s', end: 100, lifecycle: 'completed', final: [{ stateId: 2, node: 'Tank', state: 'Volume', unit: 'L', value: 277.6 }] };
             throw new Error(`Unknown ${method}`);
         }
@@ -289,4 +292,58 @@ test('show points at nodes and a time, get_selection reads what the person picke
     assert.equal(constant.isError, true);
     assert.match(constant.content[0].text, /Tank › Inflow is a constant, and only live parameters change in a fork\. Propose making it live first: change_model with \{ "kind": "updateParameter", "parameterRef": \d+, "mode": "live" \}/);
     assert.equal(received.filter((entry) => entry.method === 'fork').length, forks, 'A constant is refused before the app is asked.');
+});
+
+test('run_model runs a project holding a program in its window, once the person agrees, and keeps the run for read_results', async (t) => {
+    const folder = await profile(t);
+    // The window's answer: the person agreed, and the run's samples came back as columns, every second one of them.
+    const { app, received, document } = await playedApp(folder, {
+        program: 'double rate(double volume) { return 5 - 0.01 * volume; }',
+        run: (params, { document: project }) => {
+            const volume = project.nodes[0].states[0].id;
+            const times = [0, 50, 100, 150, 200];
+            return {
+                lifecycle: 'completed', end: 200, configuration: { method: 'dormandPrince54', globalTimeStep: 0.5, outputInterval: 25, targetTime: params.duration ?? 200 },
+                findings: [], stateIds: [volume], times, values: times.map((time) => [500 * (1 - Math.exp(-0.01 * time))]), kept: 9, thinned: 2
+            };
+        }
+    });
+    t.after(() => app.close());
+    const agent = await agentServer(folder, join(folder, 'workspace'));
+    t.after(() => agent.close());
+
+    const ran = await agent.call('run_model', { model: 'w7', duration: 200, step: 0.1 });
+    assert.equal(ran.isError, undefined, ran.content[0].text);
+    assert.deepEqual(received.find((entry) => entry.method === 'run').params, { window: 'w7', duration: 200 }, 'Only the duration reaches the window; the rest are the project\'s run settings.');
+    assert.match(ran.content[0].text, /in Konjugate after the person agreed: 200 s with dormandPrince54, step 0\.5 s, 5 samples\. The run is shown in its window\./);
+    assert.match(ran.content[0].text, /5 of the run's 9 samples came back here, evenly spaced, the last always/);
+    assert.match(ran.content[0].text, /so "step" was not used; the person changes them in the Run dialog/);
+    assert.match(ran.content[0].text, /Tank › Volume \(volume\): final 432\.33\d* L/);
+    assert.equal(ran.structuredContent.inApp, true);
+
+    const read = await agent.call('read_results', { run: ran.structuredContent.run, states: ['volume'], points: 10 });
+    assert.equal(read.isError, undefined, read.content[0].text);
+    assert.equal(read.structuredContent.series[0].stateId, document.nodes[0].states[0].id);
+
+    // Fitting a project with a program is the person's to do in Konjugate; nothing reaches the window.
+    const asked = received.length;
+    const fit = await agent.call('fit_model', { model: 'w7', csv: 'time,volume\n0,0\n100,300\n' });
+    assert.equal(fit.isError, true);
+    assert.match(fit.content[0].text, /holds a C\+\+ program, which runs as code\. run_model runs it in Konjugate, once the person has seen its code and agreed; the person fits it there\./);
+    assert.deepEqual(received.slice(asked).map((entry) => entry.method), ['describe'], 'The window is only read.');
+});
+
+test('a person who does not agree, or a window that cannot run, comes back to the agent as said', async (t) => {
+    const folder = await profile(t);
+    const { app } = await playedApp(folder, {
+        program: 'double rate() { return 1; }',
+        run: () => { throw new Error('The person did not agree to run this project\'s programs and FMUs, so nothing ran. Ask them what they want before you ask again.'); }
+    });
+    t.after(() => app.close());
+    const agent = await agentServer(folder, join(folder, 'workspace'));
+    t.after(() => agent.close());
+    const refused = await agent.call('run_model', { model: 'w7' });
+    assert.equal(refused.isError, true);
+    assert.match(refused.content[0].text, /did not agree to run this project's programs and FMUs, so nothing ran/);
+    assert.match((await agent.call('run_model', { model: 'w7', duration: -1 })).content[0].text, /"duration" must be a positive number/);
 });

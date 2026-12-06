@@ -2977,50 +2977,66 @@ export async function runInteractionTests(driver) {
         }
     }, { skip: !driver.capabilities.osFileOpen && 'an agent starts the desktop app\'s own server; the web edition has none' });
 
+    // Konjugate's MCP server as an agent's client starts it, from the configuration Settings › AI agents shows, with this app's own
+    // profile (KONJUGATE_INTERACTION_USER_DATA, as the driven app has it) so it finds this app: `call` a tool, then `close` it. Settings
+    // is left open; `onSettings` looks at it before the server starts.
+    async function startAgentServer(folder, { onSettings = async () => {} } = {}) {
+        await evaluate(window, `document.querySelector('#settingsButton').click()`);
+        await waitFor(window, `document.querySelector('#settingsDialog').open`, 'Settings did not open.');
+        await evaluate(window, `document.querySelector('[data-settings-target="agents"]').click()`);
+        await waitFor(window, `!document.querySelector('[data-settings-page="agents"]').hidden && document.querySelector('#agentsConfiguration').textContent !== ''`, 'Settings › AI agents did not open.');
+        await onSettings();
+        const { mcpServers: { konjugate: server } } = JSON.parse(await evaluate(window, `document.querySelector('#agentsConfiguration').textContent`));
+        const { spawn } = await import('node:child_process');
+        const environment = { ...process.env };
+        delete environment.ELECTRON_RUN_AS_NODE;
+        const child = spawn(server.command, [...server.args, '--workspace', folder], { env: environment, stdio: ['pipe', 'pipe', 'pipe'] });
+        let stderr = '';
+        child.stderr.on('data', (chunk) => { stderr += chunk; });
+        const waiting = new Map();
+        let buffer = '';
+        child.stdout.setEncoding('utf8');
+        child.stdout.on('data', (chunk) => {
+            buffer += chunk;
+            for (let newline = buffer.indexOf('\n'); newline >= 0; newline = buffer.indexOf('\n')) {
+                const message = JSON.parse(buffer.slice(0, newline));
+                buffer = buffer.slice(newline + 1);
+                waiting.get(message.id)?.(message);
+            }
+        });
+        let id = 0;
+        const request = (method, params, timeout = 30000) => new Promise((resolve, reject) => {
+            const next = ++id;
+            const timer = setTimeout(() => reject(new Error(`The server did not answer ${method}.\n${stderr.slice(-2000)}`)), timeout);
+            waiting.set(next, (message) => { clearTimeout(timer); resolve(message); });
+            child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: next, method, params })}\n`);
+        });
+        const call = async (name, args, timeout) => (await request('tools/call', { name, arguments: args }, timeout)).result;
+        const close = async () => {
+            child.stdin.end();
+            await new Promise((resolve) => { child.once('exit', resolve); setTimeout(resolve, 5000); });
+        };
+        try {
+            await request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'interaction-agent', version: '0' } });
+        } catch (error) {
+            await close();
+            throw error;
+        }
+        return { call, close };
+    }
+
     // Stage 2 (docs/proposals/mcpServer.md, "With the app open"): the same `konjugate --cli mcp`, started with this app's profile, reaches
     // the project open in this window. A change is a proposal in the assistant's panel, answered when the person applies or discards it;
     // show points at a node, get_selection reads it, fork_run branches the shown run; a confidential project is shown only once the person
     // agrees, once for each agent.
     await run('An agent reaches the project open in a window: its change is a proposal the person applies or discards, it points at a node, reads the selection and forks the run', async () => {
         await freshExample('thermalEquilibrium');
-        await evaluate(window, `document.querySelector('#settingsButton').click()`);
-        await waitFor(window, `document.querySelector('#settingsDialog').open`, 'Settings did not open.');
-        await evaluate(window, `document.querySelector('[data-settings-target="agents"]').click()`);
-        await waitFor(window, `!document.querySelector('[data-settings-page="agents"]').hidden && document.querySelector('#agentsConfiguration').textContent !== ''`, 'Settings › AI agents did not open.');
-        assert.equal(await evaluate(window, `document.querySelector('#agentsLinkEnabled').checked`), true, 'Agents reach open projects unless the person turns it off.');
-        assert.equal(await evaluate(window, `document.querySelector('#agentsLinkStatus').textContent`), tr('settings.agents.noneConnected'));
-        const { mcpServers: { konjugate: server } } = JSON.parse(await evaluate(window, `document.querySelector('#agentsConfiguration').textContent`));
-
-        const { spawn } = await import('node:child_process');
         const folder = await mkdtemp(join(tmpdir(), 'konjugate-agent-'));
-        // This app's own profile (KONJUGATE_INTERACTION_USER_DATA, as the driven app has it), so the server finds this app.
-        const environment = { ...process.env };
-        delete environment.ELECTRON_RUN_AS_NODE;
-        const child = spawn(server.command, [...server.args, '--workspace', folder], { env: environment, stdio: ['pipe', 'pipe', 'pipe'] });
-        let stderr = '';
-        child.stderr.on('data', (chunk) => { stderr += chunk; });
+        const { call, close } = await startAgentServer(folder, { onSettings: async () => {
+            assert.equal(await evaluate(window, `document.querySelector('#agentsLinkEnabled').checked`), true, 'Agents reach open projects unless the person turns it off.');
+            assert.equal(await evaluate(window, `document.querySelector('#agentsLinkStatus').textContent`), tr('settings.agents.noneConnected'));
+        } });
         try {
-            const waiting = new Map();
-            let buffer = '';
-            child.stdout.setEncoding('utf8');
-            child.stdout.on('data', (chunk) => {
-                buffer += chunk;
-                for (let newline = buffer.indexOf('\n'); newline >= 0; newline = buffer.indexOf('\n')) {
-                    const message = JSON.parse(buffer.slice(0, newline));
-                    buffer = buffer.slice(newline + 1);
-                    waiting.get(message.id)?.(message);
-                }
-            });
-            let id = 0;
-            const request = (method, params, timeout = 30000) => new Promise((resolve, reject) => {
-                const next = ++id;
-                const timer = setTimeout(() => reject(new Error(`The server did not answer ${method}.\n${stderr.slice(-2000)}`)), timeout);
-                waiting.set(next, (message) => { clearTimeout(timer); resolve(message); });
-                child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: next, method, params })}\n`);
-            });
-            const call = async (name, args, timeout) => (await request('tools/call', { name, arguments: args }, timeout)).result;
-            await request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'interaction-agent', version: '0' } });
-
             const listed = await call('list_app_projects', {});
             assert.equal(listed.structuredContent.open, true, listed.content[0].text);
             const project = listed.structuredContent.projects.find((item) => item.title === 'thermalEquilibrium');
@@ -3095,8 +3111,7 @@ export async function runInteractionTests(driver) {
             await call('describe_model', { model });
             assert.equal(await evaluate(window, `window.__asked`), 1, 'Not asked again for the same agent and project.');
         } finally {
-            child.stdin.end();
-            await new Promise((resolve) => { child.once('exit', resolve); setTimeout(resolve, 5000); });
+            await close();
             await rm(folder, { recursive: true, force: true });
             await evaluate(window, `delete window.confirm`).catch(() => {});
         }
@@ -4599,6 +4614,65 @@ export async function runInteractionTests(driver) {
             subsystems: [], edgeGroups: [], sharedParameters: []
         } };
     };
+
+    // Stage 3 (docs/proposals/mcpServer.md): a project open in a window that holds a program runs there when an agent asks, but only once
+    // the person has read the program and agreed; refused, nothing runs, and agreed, the same program is not asked about again.
+    await run('An agent runs a project holding a Python program in its window only after the person reads the program and agrees', async () => {
+        await putAwayLeftovers();
+        const { python, document: conduction } = await pythonConductionDocument();
+        await evaluate(window, `window.__debugProject.load(${JSON.stringify(conduction)}, 'Python conduction.kjt')`);
+        await waitFor(window, `document.querySelector('.documentTitle')?.textContent === 'Python conduction' && document.querySelector('#validationSummary').dataset.validationSource === 'engine'`, 'The model did not load.', 30000);
+        const folder = await mkdtemp(join(tmpdir(), 'konjugate-agent-'));
+        const { call, close } = await startAgentServer(folder);
+        try {
+            await evaluate(window, `document.querySelector('#settingsClose').click()`);
+            await waitFor(window, `!document.querySelector('#settingsDialog').open`, 'Settings did not close.');
+            const model = (await call('list_app_projects', {})).structuredContent.projects.find((item) => item.title === 'Python conduction')?.window;
+            assert.ok(model, 'The window\'s project is listed.');
+            const asked = async () => {
+                await waitFor(window, `document.querySelector('.agentRunDialog')?.open === true`, 'The person was not shown the program before it ran.', 20000);
+                return evaluate(window, `(() => { const dialog = document.querySelector('.agentRunDialog'); return { title: dialog.querySelector('strong').textContent, parts: [...dialog.querySelectorAll('.agentRunPart')].map((part) => ({ summary: part.querySelector('summary').textContent, open: part.open, code: part.querySelector('pre')?.textContent ?? '' })) }; })()`);
+            };
+
+            // Don't run: the agent hears so, and nothing ran.
+            const refusing = call('run_model', { model }, 60000);
+            const shown = await asked();
+            assert.equal(shown.title, tr('assistant.agent.run.title', { agent: 'interaction-agent', project: 'Python conduction' }));
+            assert.deepEqual(shown.parts, [{ summary: `${tr('assistant.agent.run.kind.python')} · ${tr('assistant.agent.run.place.edge', { name: 'Conduction' })}`, open: true, code: python }], 'The program is shown whole, where it is used.');
+            assert.equal(await evaluate(window, `document.activeElement?.textContent`), tr('assistant.agent.run.refuse'), 'Run it is not the default.');
+            await evaluate(window, `[...document.querySelectorAll('.agentRunDialog footer button')].find((button) => button.type === 'button').click()`);
+            const refused = await refusing;
+            assert.equal(refused.isError, true);
+            assert.match(refused.content[0].text, /did not agree to run this project's programs and FMUs, so nothing ran/);
+            assert.equal(await evaluate(window, `window.__debugTour.blockers().hasResult`), false, 'Nothing ran.');
+
+            // Run it: the run is the window's own, shown there, and its values are the agent's to read.
+            const running = call('run_model', { model }, 120000);
+            await asked();
+            await evaluate(window, `document.querySelector('.agentRunDialog .doneButton').click()`);
+            const ran = await running;
+            assert.equal(ran.isError, undefined, ran.content[0].text);
+            assert.match(ran.content[0].text, /in Konjugate after the person agreed/);
+            assert.ok(ran.structuredContent.states.some((state) => state.node === 'Room' && state.final > 295), ran.content[0].text);
+            await waitFor(window, `window.__debugTour.blockers().hasResult`, 'The run is not shown in the window.');
+            const read = await call('read_results', { run: ran.structuredContent.run, states: ['Room › Temperature'], points: 5 });
+            assert.equal(read.isError, undefined, read.content[0].text);
+
+            // With the results shown, a run waits for the person to close them; once closed, the same program runs without asking.
+            assert.match((await call('run_model', { model })).content[0].text, /ask them to close the results/);
+            await putAwayLeftovers();
+            await waitFor(window, `!window.__debugTour.blockers().hasResult`, 'The results did not close.', 15000);
+            const again = await call('run_model', { model }, 120000);
+            assert.equal(again.isError, undefined, again.content[0].text);
+            assert.equal(await evaluate(window, `document.querySelector('.agentRunDialog')`), null, 'The same program is not asked about twice.');
+        } finally {
+            await evaluate(window, `document.querySelector('.agentRunDialog')?.close()`).catch(() => {});
+            if (await evaluate(window, `document.querySelector('#settingsDialog').open`).catch(() => false)) await evaluate(window, `document.querySelector('#settingsClose').click()`);
+            await close();
+            await rm(folder, { recursive: true, force: true });
+            await putAwayLeftovers();
+        }
+    }, { skip: !driver.capabilities.osFileOpen && 'an agent reaches the desktop app\'s windows; the web edition has none' });
 
     await run('an FMU export refuses a Python program by name; Write it in C++ opens its C++ version beside it, Test says they agree, and Use the C++ program swaps it in, keeping the Python one', async () => {
         await putAwayLeftovers();

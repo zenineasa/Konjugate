@@ -22,6 +22,7 @@ import { exampleIdFromFileName, listExampleFiles } from '../exampleCatalog.mjs';
 import { exampleAppLinkUrl, exampleLinkUrl } from '../exampleLink.mjs';
 import { exampleNeeds } from '../exampleNeeds.mjs';
 import { integrationMethods } from '../integrationMethods.mjs';
+import { nativePartsOf } from '../nativeParts.mjs';
 import { settlingNodeProgramsRequirement } from '../nodeProgram.mjs';
 import { describeModelDiff, diffIsEmpty, diffModels } from '../modelDiff.mjs';
 import { decodeProjectBundle, encodeProjectFile } from '../projectFile.mjs';
@@ -58,11 +59,13 @@ const emptyModel = () => ({
 // a model requiring another was written by a newer Konjugate, and its numbers would not be what it means.
 export const knownRequirements = Object.freeze([settlingNodeProgramsRequirement, resetsRequirement, resetCrossingsRequirement]);
 
-export function unsupportedReason(document) {
+// `native: false` leaves native code to the caller: a project open in the app runs its programs and FMUs there, once the person agrees
+// (stage 3).
+export function unsupportedReason(document, { native = true } = {}) {
     const unknown = (Array.isArray(document.requires) ? document.requires : []).filter((name) => !knownRequirements.includes(name));
     if (unknown.length) return `it requires ${unknown.map((name) => `"${name}"`).join(' and ')}, which this version of Konjugate does not know; it needs a newer Konjugate`;
     const needs = exampleNeeds(document);
-    if (needs.includes('fmu')) return 'it holds an FMU, which runs native code';
+    if (native && needs.includes('fmu')) return 'it holds an FMU, which runs native code';
     let program = null;
     const seen = new Set();
     const walk = (value) => {
@@ -72,7 +75,7 @@ export function unsupportedReason(document) {
         if (value.implementation && typeof value.implementation === 'object') program = value.implementation.kind ?? 'program';
         Object.values(value).forEach(walk);
     };
-    walk([document.nodes, document.edges, document.subsystemDefinitions]);
+    if (native) walk([document.nodes, document.edges, document.subsystemDefinitions]);
     if (program) return `it holds a ${program === 'cpp' ? 'C++' : program === 'python' ? 'Python' : program} program, which runs as code`;
     if (needs.includes('liveTwin')) return 'it is a live twin, whose connection only the app makes';
     return null;
@@ -289,7 +292,7 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
     // Native code in a project the person opened runs only when they run it, in the app (stage 3 asks before an agent may).
     const refuseAppNativeCode = (entry, doing) => {
         const refused = unsupportedReason(entry.document);
-        if (refused) throw new ToolInputError(`The server cannot ${doing} "${entry.title}", because ${refused}. The person runs it in Konjugate; fork_run then branches their run with changed values.`);
+        if (refused) throw new ToolInputError(`The server cannot ${doing} "${entry.title}", because ${refused}. run_model runs it in Konjugate, once the person has seen its code and agreed; the person fits it there.`);
     };
     // A change to a project open in the app: a proposal in its assistant panel, answered once the person applies or discards it.
     async function proposeToApp(id, { operations, summary }, { signal, progress }) {
@@ -301,6 +304,55 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
         } finally {
             clearInterval(ticker);
         }
+    }
+    // A run kept for read_results and save_model, the oldest let go past keptRuns; returns its id.
+    const keepRun = (entry, fields) => {
+        const runId = `r${nextRun++}`;
+        runs.set(runId, { id: runId, model: entry.id, document: structuredClone(entry.document), ...fields });
+        for (const old of [...runs.values()].slice(0, Math.max(0, runs.size - keptRuns))) {
+            runs.delete(old.id);
+            void old.cleanup?.().catch(() => {});
+        }
+        entry.lastRun = runId;
+        return runId;
+    };
+    // A project open in the app that holds programs or FMUs (stage 3): run in its window, as the person's own run, once the person has
+    // seen each program and FMU and agreed. The window asks, and answers with the run's samples when it ends; they are kept as any run is.
+    async function runInApp(entry, { duration, step, outputInterval, method }, { signal, progress }) {
+        if (duration !== undefined && !(duration > 0 && Number.isFinite(duration))) throw new ToolInputError('"duration" must be a positive number of seconds.');
+        const asking = 'Waiting for the person to agree in Konjugate to run the project\'s programs and FMUs';
+        progress(0, undefined, asking);
+        const started = Date.now();
+        let said = asking;
+        const ticker = setInterval(() => progress(Math.round((Date.now() - started) / 1000), undefined, said), proposalTickMs);
+        let ran;
+        try {
+            ran = await appRequest('run', { window: entry.id, ...(duration !== undefined ? { duration } : {}) }, {
+                signal, onProgress: (message) => { said = message; progress(Math.round((Date.now() - started) / 1000), undefined, message); }
+            });
+        } finally {
+            clearInterval(ticker);
+        }
+        const samples = (ran.times ?? []).map((time, index) => ({ time, states: ran.stateIds.map((stateId, column) => ({ stateId, value: ran.values[index][column] })) }));
+        const { states, names } = entityIndex(executionDocument(entry.document));
+        const summary = summarizeSamples(samples, states);
+        const findings = (ran.findings ?? []).map((finding) => {
+            const about = names.get(String(finding.stateId)) ?? names.get(String(finding.nodeId));
+            return `${about ? `${about}: ` : ''}${findingMessage(finding)}${Number.isFinite(finding.globalTime) ? ` (at t = ${round(finding.globalTime)} s)` : ''}`;
+        });
+        const configuration = { name: 'The person\'s run settings', ...ran.configuration };
+        const runId = keepRun(entry, { samples, states, configuration });
+        const lines = summary.map((item) => `${item.node} › ${item.state} (${item.symbol}): final ${withUnit(item.final, item.unit)}; lowest ${withUnit(item.min, item.unit)} at ${item.minTime} s; highest ${withUnit(item.max, item.unit)} at ${item.maxTime} s; mean ${withUnit(item.mean, item.unit)}${item.nonFinite ? '; reached a value that is not a finite number' : ''}`);
+        const notTaken = [['step', step], ['output_interval', outputInterval], ['method', method]].filter(([, value]) => value !== undefined).map(([name]) => `"${name}"`);
+        const notes = [
+            ran.lifecycle && ran.lifecycle !== 'completed' ? `It stopped at ${round(ran.end)} s (${ran.lifecycle}).` : '',
+            ran.thinned ? `${samples.length} of the run's ${ran.kept} samples came back here, evenly spaced, the last always; the person sees them all in Konjugate.` : '',
+            notTaken.length ? `In Konjugate a run takes the project's own run settings, so ${notTaken.join(' and ')} ${notTaken.length === 1 ? 'was' : 'were'} not used; the person changes them in the Run dialog.` : ''
+        ].filter(Boolean).join(' ');
+        return {
+            text: `Run ${runId} of "${entry.title}", in Konjugate after the person agreed: ${round(ran.end)} s with ${configuration.method ?? 'the project\'s method'}, step ${configuration.globalTimeStep ?? '?'} s, ${samples.length} samples. The run is shown in its window.${notes ? ` ${notes}` : ''}\n- ${lines.join('\n- ')}${findings.length ? `\nStability findings:\n- ${findings.join('\n- ')}` : '\nNo stability findings.'}`,
+            structured: { run: runId, model: entry.id, configuration, inApp: true, lifecycle: ran.lifecycle ?? null, states: summary, findings }
+        };
     }
     const run = (id) => {
         const found = runs.get(id);
@@ -503,7 +555,7 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
     tools.push({
         name: 'run_model',
         title: 'Run a model',
-        description: `Simulate the model and return a summary of each state: final, lowest, highest and mean value with its unit, when the extremes came, and the engine's stability findings. Read values over time with read_results. Leave a setting out to use the model's own run settings. A run stops after ${runLimits.wallSeconds} seconds.`,
+        description: `Simulate the model and return a summary of each state: final, lowest, highest and mean value with its unit, when the extremes came, and the engine's stability findings. Read values over time with read_results. Leave a setting out to use the model's own run settings. A run stops after ${runLimits.wallSeconds} seconds. A project open in Konjugate that holds programs (C++, Python) or FMUs runs in its window instead, with its own run settings and only after the person has seen each program and FMU and agreed; the call waits for them.`,
         inputSchema: {
             type: 'object', additionalProperties: false, required: ['model'],
             properties: {
@@ -517,7 +569,11 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
         annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
         async handler({ model: id, duration, step, output_interval: outputInterval, method }, { signal, progress }) {
             const entry = await anyModel(id, { signal });
-            if (entry.app) refuseAppNativeCode(entry, 'run');
+            if (entry.app) {
+                const refused = unsupportedReason(entry.document, { native: false });
+                if (refused) throw new ToolInputError(`The server cannot run "${entry.title}", because ${refused}.`);
+                if (nativePartsOf(entry.document).length) return runInApp(entry, { duration, step, outputInterval, method }, { signal, progress });
+            }
             if (!entry.document.nodes.length) throw new ToolInputError('The model is empty: add nodes and states with change_model first.');
             const saved = entry.document.runConfigurations?.find((configuration) => configuration.id === entry.document.activeRunConfigurationId)
                 ?? entry.document.runConfigurations?.[0] ?? {};
@@ -567,13 +623,7 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
                 const about = names.get(String(finding.stateId)) ?? names.get(String(finding.nodeId));
                 return `${about ? `${about}: ` : ''}${findingMessage(finding)} (at t = ${round(finding.globalTime)} s)`;
             });
-            const runId = `r${nextRun++}`;
-            runs.set(runId, { id: runId, model: id, samples: result.samples ?? [], states, resultPath: execution.resultPath, cleanup: execution.cleanup, document: structuredClone(entry.document), configuration });
-            for (const old of [...runs.values()].slice(0, Math.max(0, runs.size - keptRuns))) {
-                runs.delete(old.id);
-                void old.cleanup?.().catch(() => {});
-            }
-            entry.lastRun = runId;
+            const runId = keepRun(entry, { samples: result.samples ?? [], states, resultPath: execution.resultPath, cleanup: execution.cleanup, configuration });
             const lines = summary.map((item) => `${item.node} › ${item.state} (${item.symbol}): final ${withUnit(item.final, item.unit)}; lowest ${withUnit(item.min, item.unit)} at ${item.minTime} s; highest ${withUnit(item.max, item.unit)} at ${item.maxTime} s; mean ${withUnit(item.mean, item.unit)}${item.nonFinite ? '; reached a value that is not a finite number' : ''}`);
             const stopped = result.lifecycle && result.lifecycle !== 'completed' ? ` It stopped at ${round(result.simulationTime)} s (${result.lifecycle}).` : '';
             return {

@@ -172,6 +172,8 @@ import { currentLanguage, formatDate, formatDateTime, formatExactNumber, formatL
 import { isTooLongForText, maximumTextLength, megabytes } from '../projectSize.mjs';
 import { isUntitledFilename, shownFilename, UNTITLED_FILENAME } from '../untitledProject.mjs';
 import { exampleNeeds } from '../exampleNeeds.mjs';
+import { nativePartsKey, nativePartsOf } from '../nativeParts.mjs';
+import { reviewAgentRun } from './agentRunReview.mjs';
 import { APP_LINKS_AVAILABLE, downloadPageUrl, exampleAppLinkUrl, exampleLinkFromSearch, exampleLinkUrl, linkValueForExample, OPEN_LINKS_IN_KEY, resolveLinkedExample } from '../exampleLink.mjs';
 
 // A comma typed in a number field is a decimal point, in every language (numberFields.mjs).
@@ -9954,6 +9956,8 @@ function applyLiveResult(jobId, result) {
 // there, or the run is over. However slow the machine, the run stops at that step and waits, so a test can act on a running
 // model without racing it.
 let runWaiters = [];
+// The last run that failed, and why, for an agent waiting on it.
+let lastRunError = null;
 function releaseRunWaiters() {
     const time = activeResult?.simulationTime ?? activeResult?.samples.at(-1)?.time ?? -Infinity;
     runWaiters = runWaiters.filter((waiter) => {
@@ -11411,6 +11415,7 @@ $('#runFailureOpenResult').addEventListener('click', (event) => {
 });
 
 window.engine.onError(({ jobId, message, partial, runFailure }) => {
+    lastRunError = { jobId, message: localizedMessage(message) };
     if (jobId !== activeEngineJobId) {
         if (partial) window.engine.releaseResult(jobId).catch(() => {});
         return;
@@ -12802,6 +12807,7 @@ async function loadProjectDocument(document, {
     savedCopyOwnership = null;
     confidentialHostedAssistantConfirmed = false;
     agentConsent.clear();
+    agentRunConsent.clear();
     addonDataUnsaved = false;
     clearRenderedModel();
     // Every card at the canvas belongs to the project before: a node's, a relationship's or a subsystem's card left open would edit
@@ -18182,6 +18188,8 @@ $('#applyAssistantProposal').addEventListener('click', commitAssistantProposal);
 // only once the person agrees, once for each project opened and each agent, as for a hosted model (confirmConfidentialHostedAssistant).
 // What is sent back is English, for the agent.
 const agentConsent = new Map();
+// The programs and FMUs each agent was let run in this project, by nativePartsKey: asked again when any of them changes.
+const agentRunConsent = new Map();
 // The agent's proposal under review in the panel: { requestId, agent, resolve, references }.
 let agentProposal = null;
 
@@ -18353,8 +18361,86 @@ const agentHandlers = {
         signal.removeEventListener('abort', onAbort);
         const result = agentResultInfo();
         return { forkTime: checkpoint.time, branch: result?.branch ?? null, end: result?.end ?? null, lifecycle: activeResult?.lifecycle ?? null, final: agentStateValues(activeResult?.samples.at(-1)) };
+    },
+    // A run of a project that holds programs or FMUs (docs/proposals/mcpServer.md, stage 3): each shown to the person, who agrees or
+    // not, then run as their own run would be (the project's run settings, to `duration` or the time the Run dialog offers), and
+    // answered with its samples when it ends. Once agreed, the same code is not asked about again while the project is open.
+    async run({ duration }, agent, { signal, progress }) {
+        requireAgentConsent(agent);
+        const ready = () => {
+            if (simulationRunning) throw new Error('A run is going in this window; run once it has ended.');
+            if (activeResult) throw new Error('The person is looking at a run\'s results in this window, and a run starts from the model: ask them to close the results (Close), then run again. fork_run branches the shown run instead.');
+            if ($('#validationSummary').dataset.validationSource === 'needsBuild') throw new Error('An FMU in this project is built from its source before it runs, which the person does: ask them to press Run in Konjugate, which builds it, then run again.');
+            if (!currentValidation.valid || $('#validationSummary').dataset.validationSource !== 'engine') throw new Error('The model is not valid now (or is still being checked), so it cannot run: describe_model lists its problems.');
+        };
+        ready();
+        const parts = nativePartsOf(serializeProjectDocument());
+        const key = nativePartsKey(parts);
+        if (parts.length && !agentRunConsent.get(agent.name)?.has(key)) {
+            const agreed = await reviewAgentRun({ agent: agent.name, project: agentProjectTitle(), parts, signal });
+            if (signal.aborted) throw new Error('Withdrawn.');
+            if (!agreed) throw new Error('The person did not agree to run this project\'s programs and FMUs, so nothing ran. Ask them what they want before you ask again.');
+            if (!agentRunConsent.has(agent.name)) agentRunConsent.set(agent.name, new Set());
+            agentRunConsent.get(agent.name).add(key);
+            // What was agreed to is what runs: nothing changed while they read it.
+            if (nativePartsKey(nativePartsOf(serializeProjectDocument())) !== key) throw new Error('The project\'s programs or FMUs changed while the person was reading them, so nothing ran. Run again to ask about them as they are now.');
+            ready();
+        }
+        const configuration = activeRunConfiguration();
+        const targetTime = duration === undefined ? runUntil() : Number(duration);
+        if (!targetTimeIsReachable(targetTime, 0, Number(configuration.globalTimeStep))) throw new Error(`A run of ${targetTime} s is shorter than one step of the project's run settings (${configuration.globalTimeStep} s). Ask for a longer one.`);
+        pendingRestart = null;
+        pendingFork = null;
+        // The person's own run settings, but started at once and as fast as it goes: the agent is answered when it ends.
+        const settings = runLaunchSettings;
+        runLaunchSettings = { ...settings, startPaused: false, targetTime, online: false, pacing: { mode: 'fastest', simulationSecondsPerWallSecond: 1 }, configurationOverride: null };
+        const before = activeEngineJobId;
+        try {
+            await startSimulation();
+        } finally {
+            runLaunchSettings = settings;
+        }
+        const job = activeEngineJobId;
+        if (!simulationRunning && (job === before || !activeResult)) {
+            const why = lastRunError?.jobId === job && job !== before ? lastRunError.message : $('#runButton').title || $('#statusText').textContent; // i18n-ignore: for the agent
+            throw new Error(`The run could not start: ${why}.`);
+        }
+        progress(`Running in Konjugate (${agentProjectTitle()})`);
+        const onAbort = () => { if (simulationRunning && activeEngineJobId === job) void window.engine.setExecutionState(job, 'stopped').catch(() => {}); };
+        signal.addEventListener('abort', onAbort, { once: true });
+        // Until it has ended and its result is shown (a short run can end before its first samples are drawn).
+        for (let waited = 0; simulationRunning || (!activeResult && waited < 10000); waited += 250) {
+            if (waited && waited % 5000 === 0) progress(`Running in Konjugate, at ${agentResultInfo()?.end ?? 0} s of ${targetTime} s`);
+            await new Promise((resolve) => setTimeout(resolve, 250));
+        }
+        signal.removeEventListener('abort', onAbort);
+        if (signal.aborted) throw new Error('Cancelled.');
+        if (activeEngineJobId !== job || !activeResult) throw new Error(`The run failed: ${lastRunError?.jobId === job ? lastRunError.message : $('#statusText').textContent}.`);
+        // Its samples, as columns: at most agentRunValues values come back, every nth sample (and the last) where there are more.
+        const samples = activeResult.samples;
+        const stateIds = samples[0]?.states.map((state) => state.stateId) ?? [];
+        const stride = Math.max(1, Math.ceil((samples.length * Math.max(1, stateIds.length)) / agentRunValues));
+        const kept = samples.filter((_sample, index) => index % stride === 0 || index === samples.length - 1);
+        const column = new Map(stateIds.map((stateId, index) => [stateId, index]));
+        return {
+            lifecycle: activeResult.lifecycle ?? null,
+            end: Number(samples.at(-1)?.time ?? 0),
+            configuration: { method: methodOf(configuration), globalTimeStep: configuration.globalTimeStep, outputInterval: configuration.outputInterval, targetTime },
+            findings: structuredClone(activeResult.stabilityFindings ?? []),
+            stateIds,
+            times: kept.map((sample) => sample.time),
+            values: kept.map((sample) => {
+                const row = new Array(stateIds.length).fill(null);
+                for (const { stateId, value } of sample.states) if (column.has(stateId)) row[column.get(stateId)] = value;
+                return row;
+            }),
+            kept: samples.length,
+            thinned: stride > 1 ? stride : null
+        };
     }
 };
+// The most values an agent's run sends back over the link (src/agentLink.mjs takes lines up to 64 MB).
+const agentRunValues = 1_000_000;
 
 const agentRequests = new Map();
 window.agentConnection?.onRequest?.(async ({ requestId, method, params, agent }) => {

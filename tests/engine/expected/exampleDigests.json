@@ -60,7 +60,7 @@
             ]
         },
         {
-            "recordedWith": "the engine of a relationship's resets (docs/proposals/resetAtEvent.md, stage 3, built at 2d5a38a4), not a release: no released engine knows resets, and each refuses the file by name (requires: [\"resets\"])",
+            "recordedWith": "the engine of crossings in reset conditions (docs/proposals/resetAtEvent.md, Addendum: crossing operators, built at 48d5c409), not a release: no released engine knows crossings, and each refuses the file by name (requires: [\"resets\", \"resetCrossings\"])",
             "examples": [
                 "papers/fireflySynchrony.kjt"
             ]
@@ -84,7 +84,7 @@
         "heatedWaterTank.kjt": "06ede4a50042916dcf8cdf0573f9ba33d6c21c8cd0a80b67e394c5c9f9c283a5",
         "papers/braessPowerGrid.kjt": "79a3c881016fb6db653b9d666253f456b9950d57ba0eb604cf5ba98e784dae68",
         "papers/climateTippingCascade.kjt": "4e3ace5320a620452ebf29e5abf50260a9aacc474af885f2abb17789af75c7d7",
-        "papers/fireflySynchrony.kjt": "0b921c097fde8de680307f2f9758ae1afe3003090e9e743fe08cd0a32147d999",
+        "papers/fireflySynchrony.kjt": "17cbd98e0bdde1e51c7cfc29d757c145736b7c1cc15a4f60d5fcf5d4a51c84a7",
         "papers/lorenz96Ring.kjt": "a986b0e43be89e23cace19c1d9c85033d87865cd700b2c5f4bc1ea266ebfa9ae",
         "papers/phantomTrafficJam.kjt": "38a281b7888902465bee9b97147eda77e1093fbafcd3be7faa1ce9138ecef6aa",
         "papers/quadrupleTank.kjt": "81106e4c7aeaf35a587c87b593015650c392e24d1cf951aca3664acabbf27038",

@@ -3,12 +3,13 @@
 // Writes examples/papers/fireflySynchrony.kjt: the pulse-coupled oscillators of Mirollo and Strogatz (1990), "Synchronization of
 // pulse-coupled biological oscillators", SIAM Journal on Applied Mathematics 50(6), 1645–1662, with Peskin's dynamics, their equation (1.1):
 //   dx/dt = S0 − γ x,   0 ≤ x ≤ 1,
-// each oscillator one node, firing when x reaches 1 and going back to 0, a node's own reset. The pulse coupling, their rule (1.2), is a
-// relationship between every pair, written as resets at events (docs/proposals/resetAtEvent.md, stage 3): when one end fires, the other's x
-// jumps up by ε, or, if that would take it to 1 or past, it is absorbed: it goes to 0 with the one that fired, and does not fire itself at
-// that instant, the paper's own convention (p. 1656: "the oscillators that get absorbed do not fire"). Every reset reads the values just
-// before the instant, so a group that fires together kicks each other oscillator by ε once (Konjugate takes the first of a state's resets
-// at one instant): the non-additive pulse the paper's theorem also covers (p. 1655). Run it with:
+// each oscillator one node, firing when x reaches 1 and going back to 0, a node's own reset, x ≥ 1. The pulse coupling, their rule (1.2), is
+// a relationship between every pair, written as resets at events (docs/proposals/resetAtEvent.md, stage 3 and its addendum on crossing
+// operators): when one end's x rises through 1 along the flow (x_A ↗ 1), the other's jumps up by ε, a kick, so the kicks of a group firing
+// together add up, as the paper's simulations added them (p. 1654); unless the other is firing at that instant too (x_B < 1, read just before
+// it), so a group that fires together goes to 0 together. One kicked to 1 or past is absorbed: its own x ≥ 1 takes it to 0 in the next round
+// of that instant, with the group, and its pulses do not fire, since it was jumped to 1 and did not rise through it: the paper's convention
+// (p. 1656: "the oscillators that get absorbed do not fire"). Run it with:
 //   node scripts/generateFireflySynchronyExample.mjs
 
 import { writeFile } from 'node:fs/promises';
@@ -70,8 +71,8 @@ function nodeReset(definition, resetId, stateId, condition, value) {
     return made;
 }
 
-// One firefly: x rising towards S0/γ, reset to 0 when it passes 1. With `record`, a second state, Last flash, set to the time at each of its
-// own firings (not at an absorption), so a run's samples give every firing time exactly: the reproduction's raster.
+// One firefly: x rising towards S0/γ, reset to 0 when it reaches 1. With `record`, a second state, Last flash, set to the time at each of its
+// own firings, as x rises through 1 (not at an absorption, a jump), so a run's samples give every firing time exactly: the reproduction's raster.
 function fireflyNode(index, count, start, record) {
     const id = 100 + 10 * index;
     const stateId = id + 1;
@@ -82,8 +83,8 @@ function fireflyNode(index, count, start, record) {
         { id: id + 4, name: 'Leak', symbol: 'leak', displaySymbol: '\\gamma', value: leak, unit: '', mode: 'constant', sharedParameterId: sharedIds.leak }
     ];
     const definition = { id, states: states.map((entry) => ({ ...entry, label: entry.name })) };
-    const resets = [nodeReset(definition, id + 5, stateId, 'x > 1', '0')];
-    if (record) resets.push(nodeReset(definition, id + 6, id + 2, 'x > 1', 't'));
+    const resets = [nodeReset(definition, id + 5, stateId, 'x \\ge 1', '0')];
+    if (record) resets.push(nodeReset(definition, id + 6, id + 2, 'x \\nearrow 1', 't'));
     // On a circle, the first at the top, going clockwise, so the canvas draws the complete graph the coupling is.
     const angle = Math.PI / 2 - (2 * Math.PI * index) / count;
     const radius = count <= 12 ? 30 : count * 2.5;
@@ -95,9 +96,10 @@ function fireflyNode(index, count, start, record) {
     };
 }
 
-// The pulses between two fireflies, both ways: when either fires, the other jumps up by ε, or is absorbed (goes to 0) when the jump would
-// take it to 1 or past. `chain` instead writes the plain jump, x + ε, leaving a firefly taken past 1 to fire its own reset in the next round
-// of the instant, a chain reaction (used only to show how that convention differs; the example does not use it).
+// The pulses between two fireflies, both ways: when either rises through 1, the other jumps up by ε, a kick, unless it fires at that instant
+// too. `chain` instead writes each pulse on a level, x_A > 1, with no guard, so a firefly a kick takes past 1 pulses too, in the next round of
+// the instant, kicking the group that has just gone to 0, a chain reaction (used only to show how that convention differs; the example does
+// not use it).
 function pulses(edgeId, source, target, chain) {
     const sourceState = source.states[0];
     const targetState = target.states[0];
@@ -109,15 +111,16 @@ function pulses(edgeId, source, target, chain) {
         equationModel: { latex: '', output: { role: 'target', stateId: targetState.id }, bindings: [], mathJson: null },
         parameters: [epsilon], resets: [], appearance: { color: '#d9b43c', offset: 0 }
     };
-    const kick = (other) => (chain
-        ? `\\mathrm{${other}} + \\mathrm{epsilon}`
-        : `\\begin{cases} \\mathrm{${other}} + \\mathrm{epsilon} & \\mathrm{${other}} + \\mathrm{epsilon} < 1 \\\\ 0 & \\text{otherwise} \\end{cases}`);
+    const kick = (other) => `\\mathrm{${other}} + \\mathrm{epsilon}`;
     const nodes = [source, target];
     for (const [resetId, role, stateId, firing, other] of [
         [edgeId + 2, 'target', targetState.id, 'sourceX', 'targetX'],
         [edgeId + 3, 'source', sourceState.id, 'targetX', 'sourceX']
     ]) {
-        const { reset } = relationshipResetFromFields(edge, nodes, { id: resetId, role, stateId }, { condition: `\\mathrm{${firing}} > 1`, value: kick(other) });
+        // A firefly flashing at the same instant is not kicked: the guard, x_B < 1, is read just before the instant, where one flashing holds 1
+        // or more; so a group that flashes together goes to 0 together, as the paper's oscillators that fire together do.
+        const condition = chain ? `\\mathrm{${firing}} > 1` : `\\mathrm{${firing}} \\nearrow 1 \\land \\mathrm{${other}} < 1`;
+        const { reset } = relationshipResetFromFields(edge, nodes, { id: resetId, role, stateId }, { condition, value: kick(other) });
         if (!reset.when.mathJson || reset.value.mathJson === null) throw new Error(`The pulse ${reset.when.latex}: ${reset.value.latex} could not be read.`);
         reset.bindings = reset.bindings.filter((binding) => binding.kind !== 'time');
         edge.resets.push(reset);
@@ -138,7 +141,7 @@ export function fireflySynchronyProject({
         }
     }
     return {
-        format: 'konjugate', version: 1, requires: ['resets'], ownership: exampleOwnership('Firefly Synchrony'), metadata: { units: 'SI' },
+        format: 'konjugate', version: 1, requires: chain ? ['resets'] : ['resets', 'resetCrossings'], ownership: exampleOwnership('Firefly Synchrony'), metadata: { units: 'SI' },
         sharedParameters: [
             { id: sharedIds.drive, name: 'Drive', symbol: 'drive', displaySymbol: 'S_0', value: drive, unit: '', mode: 'constant' },
             { id: sharedIds.leak, name: 'Leak', symbol: 'leak', displaySymbol: '\\gamma', value: leak, unit: '', mode: 'constant' },

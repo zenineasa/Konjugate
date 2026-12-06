@@ -118,7 +118,7 @@ test('hydrates edge groups and rejects a group referencing a missing node', () =
     assert.throws(() => hydrateEdgeGroups(badGroupReferenceDocument, () => {}), /missing relationship group/);
 });
 
-test('strips edge groups and member tags without mutating the input document', () => {
+test('strips edge groups without mutating the input document, members keeping their group\'s id for the engine', () => {
     const document = {
         format: 'konjugate', version: 1,
         nodes: [{ id: 1 }, { id: 2 }],
@@ -128,9 +128,9 @@ test('strips edge groups and member tags without mutating the input document', (
     assert.deepEqual(stripEdgeGroups(document), {
         format: 'konjugate', version: 1,
         nodes: [{ id: 1 }, { id: 2 }],
-        edges: [{ id: 3, source: { nodeId: 1 }, target: { nodeId: 2 } }]
+        edges: [{ id: 3, source: { nodeId: 1 }, target: { nodeId: 2 }, groupId: 100 }]
     });
-    assert.equal(document.edges[0].groupId, 100);
+    assert.equal(document.edgeGroups.length, 1);
 });
 
 test('a group whose provider an installed plugin contributes gives every member edge that reference, pinned to its version', () => {

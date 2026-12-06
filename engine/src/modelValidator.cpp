@@ -1448,6 +1448,10 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
 
     // Each relationship, the model's own and then every relationship array's members, each made for the call (docs/relationshipArrays.md),
     // so the tree never holds an array's members all at once.
+    // A relationship group's parameters, by id, and the group whose they are (docs/edgeGroups.md): every member of a group holds the
+    // group's own parameters, under the group's ids, so that one value and one live control reach them all. Repeated in another member
+    // of the same group, such an id is the same parameter, not a duplicate.
+    std::unordered_map<std::string, std::string> groupParameters;
     const auto validateRelationship = [&](const boost::property_tree::ptree& edge) {
         const auto id = value(edge, "id");
         registerId(id, "edge", id, "Relationship \"" + value(edge, "name") + "\"", "relationship", value(edge, "name"));
@@ -1507,7 +1511,12 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
         std::set<std::string> parameterIds;
         if (const auto parameterList = edge.get_child_optional("parameters")) for (const auto& parameterEntry : *parameterList) {
             const auto& parameter = parameterEntry.second;
-            registerId(value(parameter, "id"), "edge", id, "Parameter \"" + value(parameter, "name") + "\"", "parameter", value(parameter, "name"));
+            const auto groupId = value(edge, "groupId");
+            const auto group = groupId.empty() ? groupParameters.end() : groupParameters.find(value(parameter, "id"));
+            if (group == groupParameters.end() || group->second != groupId) {
+                registerId(value(parameter, "id"), "edge", id, "Parameter \"" + value(parameter, "name") + "\"", "parameter", value(parameter, "name"));
+                if (!groupId.empty()) groupParameters.emplace(value(parameter, "id"), groupId);
+            }
             parameterIds.insert(value(parameter, "id"));
             validateSharedLink(parameter, "edge", id, "parameters");
             if (!edgeEnabled) continue;

@@ -153,20 +153,20 @@ export function hydrateEdgeGroups(document, registerId) {
     return groups;
 }
 
-// The flat graph code and FMU export are given: no group metadata, and every relationship array (src/relationshipArrays.mjs) expanded
-// into its members as ordinary relationships.
+// The flat graph code and FMU export are given: no group records, and every relationship array (src/relationshipArrays.mjs) expanded
+// into its members as ordinary relationships. A member keeps its groupId: it holds its group's parameters under the group's ids (see
+// hydrateEdgeGroups), and the engine's validation reads groupId to know them for one group's, not duplicates.
 export function stripEdgeGroups(document) {
     const flattened = structuredClone(expandRelationshipArrays(document));
     delete flattened.edgeGroups;
-    flattened.edges.forEach((edge) => delete edge.groupId);
     return flattened;
 }
 
-// What the engine is given: no group metadata, and every relationship array packed as a file holds it, which the engine expands itself
-// (docs/relationshipArrays.md). A model without arrays is the flat graph stripEdgeGroups gives.
+// What the engine is given: no group records (members keep their groupId, as stripEdgeGroups says), and every relationship array packed
+// as a file holds it, which the engine expands itself (docs/relationshipArrays.md). A model without arrays is the flat graph
+// stripEdgeGroups gives.
 export function engineDocument(document) {
     const flattened = structuredClone(document);
     delete flattened.edgeGroups;
-    flattened.edges.forEach((edge) => delete edge.groupId);
     return relationshipArraysForEngine(flattened);
 }

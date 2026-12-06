@@ -280,12 +280,12 @@ test('the engine is given arrays packed, as the file holds them, and export ever
     assert.equal(isPackedDocument(given), true);
     assert.deepEqual(given.relationshipArrays, JSON.parse(text).relationshipArrays);
     assert.deepEqual(expandRelationshipArrays(given), JSON.parse(JSON.stringify(flat)));
-    // The engine's document from the canvas: no group metadata, the array packed (its definition without the group's id).
+    // The engine's document from the canvas: no group records, the array packed (its members still their group's).
     const group = conductionGroup();
     const forEngine = engineDocument(group.arrayed);
     assert.equal(forEngine.edgeGroups, undefined);
     assert.equal(forEngine.edges.length, 1);
-    assert.equal(forEngine.relationshipArrays[0].definition.groupId, undefined);
+    assert.equal(forEngine.relationshipArrays[0].definition.groupId, group.flat.edgeGroups[0].id);
     assert.equal(forEngine.relationshipArrays[0].detached, undefined);
     assert.equal(engineDocument(JSON.parse(text)).relationshipArrays.length, 1, 'A packed document is given packed.');
     // Code and FMU export: every array expanded, no group metadata.

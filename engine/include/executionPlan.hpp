@@ -508,6 +508,10 @@ struct CompiledReset {
     // A kick (docs/proposals/resetAtEvent.md, Additive kicks): its value is the state plus or minus a term, x⁺ = x + Δ, and its task works
     // out Δ alone, so every kick of the state at one instant is added to the same value.
     bool adds = false;
+    // A crossing (docs/proposals/resetAtEvent.md, Addendum: crossing operators): 0 for a condition of levels only; +1 when it fires as its
+    // event function rises through zero along the flow (x ↗ 1), -1 as it falls through (h ↘ 0), 2 either way (θ ↕ 0). Its condition task
+    // is then the guard, the levels joined to the crossing by and (1 when there are none).
+    int crossing = 0;
     // For messages: the node's name and the state's.
     std::string nodeName;
     std::string stateName;
@@ -527,7 +531,31 @@ struct NodeResets {
     std::vector<CompiledReset> resets;
     std::vector<ContributionTask> conditions;
     std::vector<ContributionTask> values;
+    // Each reset's crossing's event function g = a - b (0 for a reset without one), and whether any reset has a crossing.
+    std::vector<ContributionTask> crossings;
+    bool hasCrossings = false;
 };
+
+// A reset's condition split into its crossing and its guard (docs/proposals/resetAtEvent.md, Addendum: crossing operators): `crossing` the
+// RisesThrough, FallsThrough or Crosses comparison (null when there is none), `direction` +1, -1 or 2, `guard` the levels joined to it by
+// And (True when none), or the whole condition when it has no crossing. `problem` names what is refused: "crossingPlacement" (a crossing under
+// Or or Not, or deeper than the top level's And), "twoCrossings", "crossingChain" (a crossing of more than two sides); empty when none.
+struct ResetCrossingSplit {
+    const boost::property_tree::ptree* crossing = nullptr;
+    int direction = 0;
+    boost::property_tree::ptree guard;
+    std::string problem;
+};
+ResetCrossingSplit splitResetCrossing(const boost::property_tree::ptree& condition);
+
+// A crossing's side of zero, as Euler, node by node, reads it at each substep's end: 0 below, 1 above, 2 exactly on it, 3 not a number.
+unsigned char crossingSide(double g);
+// Whether a move from side `before` to side `after` is the crossing `direction` asks for: from below to at or above (+1), from above to at or
+// below (-1), either (2); from exactly zero is never one (a value put on it by a jump, or at the start, has not crossed).
+bool crossingFires(int direction, unsigned char before, unsigned char after);
+// Each crossing's side for `localStates` (the node's own states, or the whole vector for a relationship's) at `time`, into `sides`.
+void readResetCrossingSides(const NodeResets& resets, const StateValues& localStates, const EntityValues& liveParameterValues,
+                            const std::vector<ParameterSchedule>& activeSchedules, double time, std::vector<unsigned char>& sides);
 
 // Whether a relationship only resets (docs/proposals/resetAtEvent.md, stage 3): it has resets and no equation, program or several
 // equations, as a collision between two bodies has; it adds no term.
@@ -558,9 +586,12 @@ struct ResetFiringRecord {
     std::size_t kicks = 0;
     std::size_t kickInstants = 0;
 };
+// `sides`, when given, are each crossing's side of zero at the last substep's end after its resets: a crossing in the stated direction since
+// then fires (along the flow), and `sides` is brought up to date after this instant's resets. Without it no crossing fires (a jump, the
+// global step's instant).
 bool applyNodeResets(const NodeResets& resets, StateValues& localStates, const EntityValues& liveParameterValues,
                      const std::vector<ParameterSchedule>& activeSchedules, double time, std::vector<unsigned char>& held,
-                     std::vector<ResetFiringRecord>& firings);
+                     std::vector<ResetFiringRecord>& firings, std::vector<unsigned char>* sides = nullptr);
 // Whether each of a node's reset conditions holds at `time` for `localStates`, into `held` (1 or 0).
 void readNodeResetConditions(const NodeResets& resets, const StateValues& localStates, const EntityValues& liveParameterValues,
                              const std::vector<ParameterSchedule>& activeSchedules, double time, std::vector<unsigned char>& held);
@@ -816,6 +847,9 @@ struct NodeIntegrationResult {
     std::uint64_t computeNanoseconds = 0;
     // The node's resets applied at its substeps' ends (docs/proposals/resetAtEvent.md), in order; empty for a node with none.
     std::vector<ResetFiringRecord> resets;
+    // The node's states just before its last substep's resets, when they fired there (empty otherwise): a relationship's crossing reads
+    // its sign at the global step's end before that instant's resets (docs/proposals/resetAtEvent.md, Addendum: crossing operators).
+    StateValues beforeResets;
 };
 
 // Owns one node's full substep loop for one global step: seeds localStates from the frozen

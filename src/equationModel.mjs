@@ -99,6 +99,6 @@ export function mathJsonToLatex(expression) {
 // An equation's LaTeX read against `bindings` (each { symbol }): { valid, mathJson, symbols, unknownSymbols, problems, errors }, from
 // Konjugate's own reader (src/latexReader.mjs). `extraSymbols` are further names that are known without being a reference (the end of the
 // run, `T`, in an objective's integral); `objective` reads a tuning objective's summaries over the run.
-export function validateEquationLatex(latex, bindings = [], { extraSymbols = [], objective = false } = {}) {
-    return readLatex(latex, bindings, { extraSymbols, objective });
+export function validateEquationLatex(latex, bindings = [], { extraSymbols = [], objective = false, crossings = false } = {}) {
+    return readLatex(latex, bindings, { extraSymbols, objective, crossings });
 }

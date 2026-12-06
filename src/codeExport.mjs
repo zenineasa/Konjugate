@@ -28,7 +28,7 @@ import { programSettlesUpdates, saysKinds, sourceTermStateId, stateKinds, termsR
 import { integrationMethod, methodOf, stepsPerGlobalStepOf, toleranceOf } from './integrationMethods.mjs';
 import { differentiateNode } from './expressionDerivative.mjs';
 import { resetsCpp, resetsPython } from './integratorSources.mjs';
-import { relationshipResetsOnly, resetKickTerm } from './resets.mjs';
+import { relationshipResetsOnly, resetKickTerm, splitResetCrossing } from './resets.mjs';
 import { bdfCpp, bdfPython, dormandPrince54Cpp, dormandPrince54Python, tsit5Cpp, tsit5Python, eventsCpp, eventsPython, linearSolveCpp, rodas4Cpp, rodas4Python, rodas5pCpp, rodas5pPython, rungeKutta4Cpp,
     rungeKutta4Python, stiffSystemCpp, stiffSystemPython } from './integratorSources.mjs';
 import { programSourceVersion } from './providerTemplate.mjs';
@@ -306,7 +306,8 @@ function latchConditions(model) {
                 return expression;
             };
             const latched = condition(reset.condition);
-            functions.resets.push({ nodeIndex, plan, reset, latched, latches, globalIndex: model.stateRecord.get(plan.node.states[reset.stateLocalIndex].id).globalIndex });
+            const crossingFunction = crossingFunctionOf(functions, nodeIndex, plan, reset);
+            functions.resets.push({ nodeIndex, plan, reset, latched, latches, crossingFunction, globalIndex: model.stateRecord.get(plan.node.states[reset.stateLocalIndex].id).globalIndex });
         }
     });
     // The relationships' resets after the nodes' (stage 3): their comparisons read the whole vector, each a function of the node whose state
@@ -331,10 +332,28 @@ function latchConditions(model) {
             if (Array.isArray(expression) && ['And', 'Or', 'Not'].includes(expression[0])) return [expression[0], ...expression.slice(1).map(condition)];
             return expression;
         };
-        functions.resets.push({ nodeIndex, plan, reset, latched: condition(reset.condition), latches, globalIndex: reset.globalIndex, relationship: true });
+        const latched = condition(reset.condition);
+        const crossingFunction = crossingFunctionOf(functions, nodeIndex, plan, reset);
+        functions.resets.push({ nodeIndex, plan, reset, latched, latches, crossingFunction, globalIndex: reset.globalIndex, relationship: true });
     }
     return functions;
 }
+
+// A reset's crossing as a switching function of its own, g = a - b >= 0, after its guard's comparisons (its flips are the crossings, read by
+// no latch): its index, or null for a reset without one.
+function crossingFunctionOf(functions, nodeIndex, plan, reset) {
+    if (!reset.crossing) return null;
+    functions.push({ nodeIndex, plan, comparison: orderings.GreaterEqual, left: reset.crossing.left, right: reset.crossing.right, symbols: reset.symbols, reset: true });
+    return functions.length - 1;
+}
+
+// Whether a model's resets hold a crossing: anywhere, and in a relationship's.
+const hasResetCrossings = (model) => model.nodePlans.some((plan) => (plan.resets ?? []).some((reset) => reset.crossing)) || hasRelationshipCrossings(model);
+const hasRelationshipCrossings = (model) => (model.relationshipResets ?? []).some((reset) => reset.crossing);
+const planHasCrossings = (plan) => (plan.resets ?? []).some((reset) => reset.crossing);
+// The crossing flags, as the Resets constructor's last argument (written only where one is a crossing, so a model without reads as before).
+const cppCrossingArgument = (resets) => (resets.some((reset) => reset.crossing) ? `, std::vector<unsigned char>{ ${resets.map((reset) => (reset.crossing ? 1 : 0)).join(', ')} }` : '');
+const pythonCrossingArgument = (resets) => (resets.some((reset) => reset.crossing) ? `, [${resets.map((reset) => (reset.crossing ? 1 : 0)).join(', ')}]` : '');
 
 // Under a whole-model method (docs/proposals/resetAtEvent.md): each reset's condition read from its comparisons' latches, its new value
 // from its node's states in the whole vector just before the instant, and `resets`, which applies them (resets.hpp) with the latches read
@@ -343,6 +362,7 @@ function latchConditions(model) {
 function cppWholeResetLines(model, functions) {
     const resets = functions.resets ?? [];
     if (!resets.length) return [];
+    const crossings = wholeCrossings(functions);
     const latchTexts = (entry) => new Map([...entry.latches].map(([key, value]) => [key, value.text]));
     return [
         '    // Resets (docs/proposals/resetAtEvent.md): each reset\'s condition read from its comparisons\' latches, and its new value from its node\'s',
@@ -365,11 +385,25 @@ function cppWholeResetLines(model, functions) {
         }),
         '    };',
         `    konjugate::integrators::Resets resets(resetHeldOf, resetValuesOf, std::vector<std::size_t>{ ${resets.map((entry) => entry.globalIndex).join(', ')} },`,
-        `        std::vector<unsigned char>{ ${resets.map((entry) => (entry.reset.crosses ? 1 : 0)).join(', ')} }, std::vector<unsigned char>{ ${resets.map((entry) => (entry.reset.adds ? 1 : 0)).join(', ')} });`,
+        `        std::vector<unsigned char>{ ${resets.map((entry) => (entry.reset.crosses ? 1 : 0)).join(', ')} }, std::vector<unsigned char>{ ${resets.map((entry) => (entry.reset.adds ? 1 : 0)).join(', ')} }${cppCrossingArgument(resets.map((entry) => entry.reset))});`,
         '    std::size_t resetsThisGlobalStep = 0;',
-        '    const auto applyWholeResets = [&](double resetTime, std::vector<double>& values) {',
+        ...cppWholeCrossingLines(functions, crossings),
+        `    const auto applyWholeResets = [&](double resetTime, std::vector<double>& values${crossings.length ? ', bool atEvent = false' : ''}) {`,
+        ...(crossings.length ? [
+            '        // The crossings that happened along the flow at this event: a crossing function flipped here, in its reset\'s direction, unless it',
+            '        // had been put exactly on zero (by a jump, or at the start), from which its leaving is no crossing.',
+            '        if (atEvent && switching.lastFired == resetTime) {',
+            ...crossings.flatMap(({ index, function: fn, direction }) => [
+                `            if (std::find(switching.lastFlipped.begin(), switching.lastFlipped.end(), std::size_t{${fn}}) != switching.lastFlipped.end()) {`,
+                `                resets.crossed[${index}] = !crossingZero[${fn}] && ${direction === 2 ? 'true' : direction === 1 ? `switching.latches[${fn}] != 0.0` : `switching.latches[${fn}] == 0.0`} ? 1 : 0;`,
+                `                crossingZero[${fn}] = 0;`,
+                '            }'
+            ]),
+            '        }'
+        ] : []),
         '        const std::size_t before = resets.fired.size();',
         '        const bool changed = resets.apply(resetTime, values, [&](double when, std::vector<double>& reached) { switching.relatch(when, reached, true); });',
+        ...(crossings.length ? ['        if (changed || !atEvent) resyncCrossings(resetTime, values);'] : []),
         '        resetsThisGlobalStep += resets.fired.size() - before;',
         '        resets.fired.clear();',
         ...resets.flatMap((entry, index) => [
@@ -382,9 +416,62 @@ function cppWholeResetLines(model, functions) {
         '    // At an event a step landed on: what the landed state reads of the conditions that flipped there is part of the event, then the resets.',
         '    const auto applyEventResets = [&](double resetTime, std::vector<double>& values) {',
         '        switching.landed(resetTime, values);',
-        '        return applyWholeResets(resetTime, values);',
+        `        return applyWholeResets(resetTime, values${crossings.length ? ', true' : ''});`,
         '    };',
         '    ResettingEvents<decltype(switching), decltype(applyEventResets)> resetting{switching, applyEventResets};'
+    ];
+}
+
+// The crossings among a whole-model method's resets, each { index (its place in the resets), function, direction }.
+function wholeCrossings(functions) {
+    return (functions.resets ?? []).map((entry, index) => ({ index, function: entry.crossingFunction, direction: entry.reset.crossing?.direction })).filter((entry) => entry.function !== null && entry.function !== undefined);
+}
+
+// Under a whole-model method, with crossings: which crossing functions were put exactly on zero (by a jump, or at the start), so their
+// leaving it is not counted; and resyncCrossings, which after an instant's jumps reads each crossing function as it now is, without counting
+// it, unless it is still within rounding of the event that latched it (as the engine's resyncCrossings).
+function cppWholeCrossingLines(functions, crossings) {
+    if (!crossings.length) return [];
+    return [
+        `    std::vector<unsigned char> crossingZero(${functions.length}, 0);`,
+        '    const auto resyncCrossings = [&](double resetTime, const std::vector<double>& values) {',
+        `        std::vector<double> g(${functions.length}, 0.0);`,
+        '        switching.evaluate(resetTime, values, g);',
+        `        for (const std::size_t function : { ${crossings.map((entry) => `std::size_t{${entry.function}}`).join(', ')} }) {`,
+        '            if (!switching.armed[function] && std::abs(g[function]) <= 2.0 * switching.overshoots[function]) continue;',
+        '            if (g[function] == 0.0) {',
+        '                crossingZero[function] = 1;',
+        '                continue;',
+        '            }',
+        '            const double latch = g[function] >= 0.0 ? 1.0 : 0.0;',
+        '            if (switching.latches[function] != latch) {',
+        '                switching.latches[function] = latch;',
+        '                switching.armed[function] = std::abs(g[function]) > 2.0 * switching.overshoots[function] ? 1 : 0;',
+        '            }',
+        '        }',
+        '    };'
+    ];
+}
+
+function pythonWholeCrossingLines(functions, crossings) {
+    if (!crossings.length) return [];
+    return [
+        `    crossing_zero = [0] * ${functions.length}`,
+        '',
+        '    def resync_crossings(reset_time, values):',
+        `        g = [0.0] * ${functions.length}`,
+        '        switching.evaluate(reset_time, values, g)',
+        `        for function in [${crossings.map((entry) => entry.function).join(', ')}]:`,
+        '            if not switching.armed[function] and abs(g[function]) <= 2.0 * switching.overshoots[function]:',
+        '                continue',
+        '            if g[function] == 0.0:',
+        '                crossing_zero[function] = 1',
+        '                continue',
+        '            latch = 1.0 if g[function] >= 0.0 else 0.0',
+        '            if switching.latches[function] != latch:',
+        '                switching.latches[function] = latch',
+        '                switching.armed[function] = abs(g[function]) > 2.0 * switching.overshoots[function]',
+        ''
     ];
 }
 
@@ -544,8 +631,10 @@ export function buildModel(sourceDocument, options = {}) {
             }, stateRecord, schedules);
             // A kick (docs/proposals/resetAtEvent.md, Additive kicks): its value is the state plus Δ, written as Δ and added with the others.
             const kick = resetKickTerm(reset.value.mathJson, (reset.bindings ?? []).find((binding) => binding.kind === 'state' && binding.stateId === stateId)?.symbol);
+            // A crossing (docs/proposals/resetAtEvent.md, Addendum: crossing operators): its condition read as its guard, the crossing beside it.
+            const { crossing, guard } = splitResetCrossing(reset.when.mathJson);
             return {
-                id: reset.id, stateLocalIndex: built.outputLocalIndex, crosses: reset.fires === 'crosses', condition: reset.when.mathJson, value: kick ?? reset.value.mathJson,
+                id: reset.id, stateLocalIndex: built.outputLocalIndex, crosses: reset.fires === 'crosses', condition: guard, crossing, value: kick ?? reset.value.mathJson,
                 adds: kick !== null, symbols: built.symbols, nodeName: plan.node.name, stateName: plan.node.states.find((state) => state.id === stateId)?.name ?? ''
             };
         });
@@ -649,9 +738,10 @@ export function buildModel(sourceDocument, options = {}) {
                 }
             }
             const kick = resetKickTerm(reset.value.mathJson, (reset.bindings ?? []).find((binding) => binding.kind === 'state' && binding.stateId === stateId)?.symbol);
+            const { crossing, guard } = splitResetCrossing(reset.when.mathJson);
             relationshipResets.push({
                 id: reset.id, globalIndex: record.globalIndex, nodeIndex: nodePlans.indexOf(nodePlanById.get(endId)), crosses: reset.fires === 'crosses',
-                condition: reset.when.mathJson, value: kick ?? reset.value.mathJson, adds: kick !== null, symbols, nodeName: edge.name, stateName: record.state.name, relationship: true
+                condition: guard, crossing, value: kick ?? reset.value.mathJson, adds: kick !== null, symbols, nodeName: edge.name, stateName: record.state.name, relationship: true
             });
         }
     }
@@ -766,12 +856,13 @@ const pythonStringText = (text) => text.replace(/\\/g, '\\\\').replace(/"/g, '\\
 // applyResets<n>(time, state, held), which applies them at `time` to the node's states in place, whether any changed; and the conditions
 // as they held at the last global step's end (resetHeld<n>).
 export function cppResetDeclarations(model, { held = (nodeIndex) => `resetHeld${nodeIndex}`, members = false, relationshipHeld = 'relationshipResetHeld',
-    established = 'resetsEstablished' } = {}) {
+    established = 'resetsEstablished', beforeState = 'resetBeforeState', relationshipSides = 'relationshipResetSides' } = {}) {
     const lines = [];
     model.nodePlans.forEach((plan, nodeIndex) => {
         if (!plan.resets?.length) return;
         const count = plan.resets.length;
         const stateCount = plan.node.states.length;
+        const crossing = planHasCrossings(plan);
         lines.push(
             `    // Node ${plan.node.name}'s resets: each condition (1 while it holds) and new value, from the node's states just before the instant.`,
             `    const auto resetConditions${nodeIndex} = [&](double resetTime, const std::vector<double>& values, std::vector<unsigned char>& held) {`,
@@ -786,13 +877,36 @@ export function cppResetDeclarations(model, { held = (nodeIndex) => `resetHeld${
             `        next.resize(${count});`,
             ...plan.resets.map((reset, index) => `        if (firing[${index}]) next[${index}] = ${emitExpression(compileExpressionNode(reset.value), symbolTexts(reset.symbols, 'cpp'), cppOperators)};`),
             '    };',
-            `    const auto applyResets${nodeIndex} = [&](double resetTime, double* state, std::vector<unsigned char>& held) {`,
+            // Each crossing's side of zero (docs/proposals/resetAtEvent.md, Addendum: crossing operators), from the node's states.
+            ...(crossing ? [
+                `    const auto resetSides${nodeIndex} = [&](double resetTime, const std::vector<double>& values, std::vector<unsigned char>& sides) {`,
+                '        [[maybe_unused]] const double* state = values.data();',
+                '        static_cast<void>(resetTime);',
+                `        sides.assign(${count}, 0);`,
+                ...plan.resets.flatMap((reset, index) => (reset.crossing ? [`        sides[${index}] = konjugate::integrators::crossingSide(${emitExpression(compileExpressionNode(reset.crossing.left), symbolTexts(reset.symbols, 'cpp'), cppOperators)} - ${emitExpression(compileExpressionNode(reset.crossing.right), symbolTexts(reset.symbols, 'cpp'), cppOperators)});`] : [])),
+                '    };'
+            ] : []),
+            // With `sides` (a substep's end, along the flow), each crossing whose side changed since the last substep's end in its direction fires.
+            `    const auto applyResets${nodeIndex} = [&](double resetTime, double* state, std::vector<unsigned char>& held${crossing ? ', std::vector<unsigned char>* sides = nullptr' : ''}) {`,
             `        std::vector<double> values(state, state + ${stateCount});`,
             `        konjugate::integrators::Resets resets(resetConditions${nodeIndex}, resetValues${nodeIndex}, std::vector<std::size_t>{ ${plan.resets.map((reset) => reset.stateLocalIndex).join(', ')} },`,
-            `            std::vector<unsigned char>{ ${plan.resets.map((reset) => (reset.crosses ? 1 : 0)).join(', ')} }, std::vector<unsigned char>{ ${plan.resets.map((reset) => (reset.adds ? 1 : 0)).join(', ')} });`,
+            `            std::vector<unsigned char>{ ${plan.resets.map((reset) => (reset.crosses ? 1 : 0)).join(', ')} }, std::vector<unsigned char>{ ${plan.resets.map((reset) => (reset.adds ? 1 : 0)).join(', ')} }${cppCrossingArgument(plan.resets)});`,
             '        resets.held = held;',
+            ...(crossing ? [
+                '        std::vector<unsigned char> sidesNow;',
+                '        if (sides) {',
+                `            resetSides${nodeIndex}(resetTime, values, sidesNow);`,
+                ...plan.resets.flatMap((reset, index) => (reset.crossing ? [`            resets.crossed[${index}] = konjugate::integrators::crossingFires(${reset.crossing.direction}, (*sides)[${index}], sidesNow[${index}]) ? 1 : 0;`] : [])),
+                '        }'
+            ] : []),
             '        const bool changed = resets.apply(resetTime, values, [](double, std::vector<double>&) {});',
             '        held = resets.held;',
+            ...(crossing ? [
+                '        if (sides) {',
+                `            if (changed) resetSides${nodeIndex}(resetTime, values, *sides);`,
+                '            else *sides = sidesNow;',
+                '        }'
+            ] : []),
             ...plan.resets.flatMap((reset, index) => [
                 `        if (resets.endless && resets.culprit == ${index}) throw std::runtime_error(${resetMessages(reset).endless('resetTime', 'cpp')});`,
                 `        if (resets.notFinite && resets.culprit == ${index}) throw std::runtime_error(${resetMessages(reset).notFinite('resetTime', 'cpp')});`
@@ -807,15 +921,54 @@ export function cppResetDeclarations(model, { held = (nodeIndex) => `resetHeld${
         if (hasRelationshipResets(model)) lines.push(`    std::vector<unsigned char> ${relationshipHeld};`);
         lines.push(`    bool ${established} = false;`);
     }
-    lines.push(...cppGlobalResetLines(model, { held, relationshipHeld, established }));
+    // A relationship's crossings: each one's side at the last global step's instant, after its resets (read again there, so an FMU keeps it
+    // within a step), and every state as the step left it before its resets, each node's before its last substep's.
+    if (hasRelationshipCrossings(model)) lines.push(`    std::vector<unsigned char> ${relationshipSides};`, `    std::vector<double> ${beforeState}(${model.globalStateCount}, 0.0);`);
+    lines.push(...cppGlobalResetLines(model, { held, relationshipHeld, established, relationshipSides }));
     return lines;
+}
+
+// A node's resets at its substeps' ends under Euler (docs/proposals/resetAtEvent.md): what its integrate lambda reads at the step's start
+// (whether each condition held, and each crossing's side) and the call at a substep's end, which keeps the node's states before its resets
+// when a relationship's crossing reads them. { startLines, call(time, then) }: `then`, when given, runs after resets that fired.
+export function cppNodeResetPieces(model, plan, nodeIndex) {
+    if (!plan.resets?.length) return null;
+    const stateCount = plan.node.states.length;
+    const crossing = planHasCrossings(plan);
+    const capture = hasRelationshipCrossings(model);
+    const startLines = [
+        '        std::vector<unsigned char> resetHeldNow;',
+        `        resetConditions${nodeIndex}(currentTime, std::vector<double>(state, state + ${stateCount}), resetHeldNow);`,
+        ...(crossing ? ['        std::vector<unsigned char> resetSidesNow;', `        resetSides${nodeIndex}(currentTime, std::vector<double>(state, state + ${stateCount}), resetSidesNow);`] : []),
+        ...(capture ? ['        std::vector<double> resetBefore;'] : [])
+    ];
+    const call = (time, then = null) => {
+        const apply = `applyResets${nodeIndex}(${time}, state, resetHeldNow${crossing ? ', &resetSidesNow' : ''})`;
+        if (!capture) return then ? `            if (${apply}) ${then}` : `            ${apply};`;
+        return [
+            `            resetBefore.assign(state, state + ${stateCount});`,
+            then ? `            if (${apply}) ${then} else resetBefore.clear();` : `            if (!${apply}) resetBefore.clear();`
+        ].join('\n');
+    };
+    return { startLines, call };
+}
+
+// With a relationship's crossing: what a node writes beside its states as it commits them, its states before its last substep's resets
+// (when they fired there; its states as they are otherwise), into `beforeState`, every node's, so a rank's share is gathered with its states.
+export function cppResetBeforeCommitLines(model, plan, { beforeState = 'resetBeforeState' } = {}) {
+    if (!hasRelationshipCrossings(model)) return [];
+    return plan.node.states.map((state, index) => {
+        const target = `${beforeState}[${model.stateRecord.get(state.id).globalIndex}]`;
+        return plan.resets?.length ? `        ${target} = resetBefore.empty() ? state[${index}] : resetBefore[${index}];` : `        ${target} = state[${index}];`;
+    });
 }
 
 // With relationships' resets (stage 3): applyGlobalResets(time, values), every reset, the nodes' in plan order and then the relationships',
 // applied together to the whole vector, as the engine's applyEulerGlobalResets: at a global step's instant (what an Update or a schedule made
 // true) and at its end, before its Updates. The first reading only reads.
-function cppGlobalResetLines(model, { held, relationshipHeld, established }) {
+function cppGlobalResetLines(model, { held, relationshipHeld, established, relationshipSides }) {
     if (!hasRelationshipResets(model)) return [];
+    const crossings = hasRelationshipCrossings(model);
     const places = [];
     model.nodePlans.forEach((plan, nodeIndex) => (plan.resets ?? []).forEach((reset, index) => places.push({ plan, nodeIndex, reset, index })));
     const relationshipOffset = places.length;
@@ -833,7 +986,22 @@ function cppGlobalResetLines(model, { held, relationshipHeld, established }) {
     return [
         '    // The relationships\' resets (docs/proposals/resetAtEvent.md, stage 3), applied with the nodes\' to the whole vector at each global step\'s',
         '    // instant and end: a node\'s substeps cannot set another node\'s states, so a collision is set at the end of the global step it happened in.',
-        '    const auto applyGlobalResets = [&](double globalResetTime, std::vector<double>& values) {',
+        // Each relationship crossing's side of zero (docs/proposals/resetAtEvent.md, Addendum: crossing operators), from the whole vector.
+        ...(crossings ? [
+            '    const auto relationshipSidesOf = [&](double resetTime, const std::vector<double>& at, std::vector<unsigned char>& sides) {',
+            '        [[maybe_unused]] const std::vector<double>& snapshot = at;',
+            '        static_cast<void>(resetTime);',
+            `        sides.assign(${model.relationshipResets.length}, 0);`,
+            ...model.relationshipResets.flatMap((reset, index) => (reset.crossing ? [`        sides[${index}] = konjugate::integrators::crossingSide(${emitExpression(compileExpressionNode(reset.crossing.left), relationshipTexts(reset), cppOperators)} - ${emitExpression(compileExpressionNode(reset.crossing.right), relationshipTexts(reset), cppOperators)});`] : [])),
+            '    };'
+        ] : []),
+        // `flow`: at a global step's end, where a relationship's crossing across the step fires, its side then read from `beforeResets` (the
+        // states before the step's resets, a node's own at its last substep's among them) against its side at the step's start.
+        `    const auto applyGlobalResets = [&](double globalResetTime, std::vector<double>& values${crossings ? ', bool flow = false, const std::vector<double>* beforeResets = nullptr' : ''}) {`,
+        ...(crossings ? [
+            '        std::vector<unsigned char> sidesNow;',
+            '        relationshipSidesOf(globalResetTime, beforeResets ? *beforeResets : values, sidesNow);'
+        ] : []),
         '        const auto heldOf = [&](double resetTime, const std::vector<double>& at, std::vector<unsigned char>& out) {',
         `            out.assign(${count}, 0);`,
         '            [[maybe_unused]] const std::vector<double>& snapshot = at;',
@@ -860,7 +1028,7 @@ function cppGlobalResetLines(model, { held, relationshipHeld, established }) {
         ...model.relationshipResets.map((reset, index) => `            if (firing[${relationshipOffset + index}]) next[${relationshipOffset + index}] = ${emitExpression(compileExpressionNode(reset.value), relationshipTexts(reset), cppOperators)};`),
         '        };',
         `        konjugate::integrators::Resets resets(heldOf, valuesOf, std::vector<std::size_t>{ ${places.map(globalIndex).join(', ')} },`,
-        `            std::vector<unsigned char>{ ${places.map((place) => (place.reset.crosses ? 1 : 0)).join(', ')} }, std::vector<unsigned char>{ ${places.map((place) => (place.reset.adds ? 1 : 0)).join(', ')} });`,
+        `            std::vector<unsigned char>{ ${places.map((place) => (place.reset.crosses ? 1 : 0)).join(', ')} }, std::vector<unsigned char>{ ${places.map((place) => (place.reset.adds ? 1 : 0)).join(', ')} }${cppCrossingArgument(places.map((place) => place.reset))});`,
         '        const auto split = [&] {',
         ...nodeRanges.map((range) => `            ${held(range.nodeIndex)}.assign(resets.held.begin() + ${range.offset}, resets.held.begin() + ${range.offset + range.count});`),
         `            ${relationshipHeld}.assign(resets.held.begin() + ${relationshipOffset}, resets.held.end());`,
@@ -869,12 +1037,20 @@ function cppGlobalResetLines(model, { held, relationshipHeld, established }) {
         '            resets.establish(globalResetTime, values);',
         '            split();',
         `            ${established} = true;`,
+        ...(crossings ? [`            relationshipSidesOf(globalResetTime, values, ${relationshipSides});`] : []),
         '            return;',
         '        }',
+        ...(crossings ? [
+            `        if (flow && ${relationshipSides}.size() == sidesNow.size()) {`,
+            ...model.relationshipResets.flatMap((reset, index) => (reset.crossing ? [`            resets.crossed[${relationshipOffset + index}] = konjugate::integrators::crossingFires(${reset.crossing.direction}, ${relationshipSides}[${index}], sidesNow[${index}]) ? 1 : 0;`] : [])),
+            '        }'
+        ] : []),
         ...nodeRanges.map((range) => `        for (std::size_t index = 0; index < ${range.count}; ++index) resets.held[${range.offset} + index] = index < ${held(range.nodeIndex)}.size() ? ${held(range.nodeIndex)}[index] : 0;`),
         `        for (std::size_t index = 0; index < ${model.relationshipResets.length}; ++index) resets.held[${relationshipOffset} + index] = index < ${relationshipHeld}.size() ? ${relationshipHeld}[index] : 0;`,
         '        resets.apply(globalResetTime, values, [](double, std::vector<double>&) {});',
         '        split();',
+        // Each relationship crossing's side after this instant's jumps, read from the states as they are.
+        ...(crossings ? [`        relationshipSidesOf(globalResetTime, values, ${relationshipSides});`] : []),
         ...places.flatMap((place, index) => [
             `        if (resets.endless && resets.culprit == ${index}) { const double resetTime = globalResetTime; throw std::runtime_error(${resetMessages(place.reset).endless('resetTime', 'cpp')}); }`,
             `        if (resets.notFinite && resets.culprit == ${index}) { const double resetTime = globalResetTime; throw std::runtime_error(${resetMessages(place.reset).notFinite('resetTime', 'cpp')}); }`
@@ -908,14 +1084,17 @@ export function cppResetBoundaryLines(model, { vector = 'globalState', time = 's
 }
 
 // At the global step's end, before its Updates: whether each condition held, for the next step's instant.
-export function cppResetEndLines(model, { vector = 'globalState', time = 'static_cast<double>(step + 1) * globalTimeStep', held = (nodeIndex) => `resetHeld${nodeIndex}` } = {}) {
+export function cppResetEndLines(model, { vector = 'globalState', time = 'static_cast<double>(step + 1) * globalTimeStep', held = (nodeIndex) => `resetHeld${nodeIndex}`,
+    beforeState = 'resetBeforeState' } = {}) {
     const lines = [];
     model.nodePlans.forEach((plan, nodeIndex) => {
         if (!plan.resets?.length) return;
         lines.push(`        resetConditions${nodeIndex}(${time}, std::vector<double>{ ${nodeStateList(model, plan, vector).join(', ')} }, ${held(nodeIndex)});`);
     });
-    // The relationships' resets at the step's end, before its Updates, with any node's they make true (stage 3).
-    if (hasRelationshipResets(model)) lines.push(`        applyGlobalResets(${time}, ${vector});`);
+    // The relationships' resets at the step's end, before its Updates, with any node's they make true (stage 3); a relationship's crossing
+    // across the step read from the states before the step's resets, each node's before its last substep's.
+    if (hasRelationshipCrossings(model)) lines.push(`        applyGlobalResets(${time}, ${vector}, true, &${beforeState});`);
+    else if (hasRelationshipResets(model)) lines.push(`        applyGlobalResets(${time}, ${vector});`);
     return lines;
 }
 
@@ -932,7 +1111,7 @@ export function cppNodeSubstepLines(plan, emitContribution, { nodeLines = [], af
             ...nodeLines,
             `            for (int index = 0; index < ${stateCount}; ++index) state[index] += nodeTimeStep * derivative[index];`,
             ...afterSubstep,
-            resets ? `            ${resets}(currentTime + (substep + 1) * nodeTimeStep, state, resetHeldNow);` : '',
+            resets ? resets.call('currentTime + (substep + 1) * nodeTimeStep') : '',
             '        }'
         ].filter(Boolean).join('\n');
     }
@@ -968,7 +1147,7 @@ export function cppNodeSubstepLines(plan, emitContribution, { nodeLines = [], af
         ...kick,
         ...afterSubstep,
         // A reset at the substep's end: the first part's rates are read again from the states it set.
-        resets ? `            if (${resets}(currentTime + (substep + 1) * nodeTimeStep, state, resetHeldNow)) ${block('currentTime + (substep + 1) * nodeTimeStep', groups.kick, [copy('kick')]).trim()}` : '',
+        resets ? resets.call('currentTime + (substep + 1) * nodeTimeStep', block('currentTime + (substep + 1) * nodeTimeStep', groups.kick, [copy('kick')]).trim()) : '',
         '        }'
     ].filter(Boolean).join('\n');
 }
@@ -1004,11 +1183,12 @@ function pythonNodeSubstepLines(plan, emitContribution, resets = null) {
         ...kick,
         // A reset at the substep's end: the first part's rates are read again from the states it set.
         ...(resets ? [
-            `        if ${resets}(current_time + (substep + 1) * node_time_step, state, reset_held_now):`,
-            '            step_time = current_time + (substep + 1) * node_time_step',
-            `            derivative = [0.0] * ${stateCount}`,
-            lines(groups.kick).split('\n').map((line) => `    ${line}`).join('\n'),
-            '            kick = derivative'
+            resets.call('current_time + (substep + 1) * node_time_step', [
+                '            step_time = current_time + (substep + 1) * node_time_step',
+                `            derivative = [0.0] * ${stateCount}`,
+                lines(groups.kick).split('\n').map((line) => `    ${line}`).join('\n'),
+                '            kick = derivative'
+            ].join('\n'))
         ] : [])
     ].filter(Boolean).join('\n');
 }
@@ -1698,16 +1878,17 @@ function cppNodeIntegratorLambdas(model, providerInfo) {
         const commitLines = plan.node.states.map((state, index) => (
             `        globalState[${model.stateRecord.get(state.id).globalIndex}] = state[${index}];`
         )).join('\n');
-        const resets = plan.resets?.length ? `applyResets${nodeIndex}` : null;
+        const resets = cppNodeResetPieces(model, plan, nodeIndex);
         return [
             `    // Node: ${plan.node.name}`,
             `    const auto integrateNode${nodeIndex} = [&]() {`,
             `        double state[${stateCount}] = { ${seed} };`,
             // Its resets' conditions read at the step's start, without firing: an edge at the instant was the step's, before this.
-            ...(resets ? [`        std::vector<unsigned char> resetHeldNow;\n        resetConditions${nodeIndex}(currentTime, std::vector<double>(state, state + ${stateCount}), resetHeldNow);`] : []),
+            ...(resets ? resets.startLines : []),
             cppNodeSubstepLines(plan, emitContribution, { nodeLines: nodeProgram, afterSubstep: cppProgramAdvanceLines(plan, providerInfo, model), resets }),
             cppAlgebraicLines(plan, providerInfo),
             commitLines,
+            ...cppResetBeforeCommitLines(model, plan),
             '    };'
         ].join('\n');
     }).join('\n');
@@ -2564,8 +2745,17 @@ function cppWholeModelLoopLines(model, providers, providerInfo, meta) {
             '            const bool firstReading = !switching.established;',
             '            switching.beginGlobalStep(currentTime, globalState);',
             '            resetsThisGlobalStep = 0;',
-            '            if (firstReading) resets.establish(currentTime, globalState);',
-            '            else applyWholeResets(currentTime, globalState);',
+            ...(wholeCrossings(meta.switching).length ? [
+                '            if (firstReading) {',
+                '                resets.establish(currentTime, globalState);',
+                '                resyncCrossings(currentTime, globalState);',
+                '            } else {',
+                '                applyWholeResets(currentTime, globalState);',
+                '            }'
+            ] : [
+                '            if (firstReading) resets.establish(currentTime, globalState);',
+                '            else applyWholeResets(currentTime, globalState);'
+            ]),
             '        }'
         ] : []),
         ...programEventLines,
@@ -2636,7 +2826,9 @@ function generateCpp(model, providers, meta, document) {
     const nodeCount = model.nodePlans.length;
     const nodeLambdas = cppNodeIntegratorLambdas(model, providerInfo);
     const nodeIntegratorList = model.nodePlans.map((_plan, nodeIndex) => `integrateNode${nodeIndex}`).join(', ');
-    const dispatchLines = cppDispatchLines(meta.parallelism);
+    // With a relationship's crossing, the states before the step's resets are gathered as the states are (each rank's share is its nodes').
+    const dispatchLines = [...cppDispatchLines(meta.parallelism), ...(isMpi && hasRelationshipCrossings(model)
+        ? ['        MPI_Allgatherv(MPI_IN_PLACE, 0, MPI_DATATYPE_NULL, resetBeforeState.data(), recvCounts.data(), displacements.data(), MPI_DOUBLE, MPI_COMM_WORLD);'] : [])];
 
     const providerDeclarations = providers.map((provider) => {
         const info = providerInfo.get(provider);
@@ -2974,11 +3166,24 @@ function pythonResetDeclarations(model) {
             ]),
             '        return next_values',
             '',
-            `    def apply_resets_${nodeIndex}(reset_time, state, held):`,
-            `        resets = Resets(reset_conditions_${nodeIndex}, reset_values_${nodeIndex}, [${plan.resets.map((reset) => reset.stateLocalIndex).join(', ')}], [${plan.resets.map((reset) => (reset.crosses ? 1 : 0)).join(', ')}], [${plan.resets.map((reset) => (reset.adds ? 1 : 0)).join(', ')}])`,
+            ...(planHasCrossings(plan) ? [
+                `    def reset_sides_${nodeIndex}(reset_time, state):`,
+                `        sides = [0] * ${count}`,
+                ...plan.resets.flatMap((reset, index) => (reset.crossing ? [`        sides[${index}] = crossing_side(${emitExpression(compileExpressionNode(reset.crossing.left), symbolTexts(reset.symbols, 'python'), pythonOperators)} - ${emitExpression(compileExpressionNode(reset.crossing.right), symbolTexts(reset.symbols, 'python'), pythonOperators)})`] : [])),
+                '        return sides',
+                ''
+            ] : []),
+            `    def apply_resets_${nodeIndex}(reset_time, state, held${planHasCrossings(plan) ? ', sides=None' : ''}):`,
+            `        resets = Resets(reset_conditions_${nodeIndex}, reset_values_${nodeIndex}, [${plan.resets.map((reset) => reset.stateLocalIndex).join(', ')}], [${plan.resets.map((reset) => (reset.crosses ? 1 : 0)).join(', ')}], [${plan.resets.map((reset) => (reset.adds ? 1 : 0)).join(', ')}]${pythonCrossingArgument(plan.resets)})`,
             '        resets.held = list(held)',
+            ...(planHasCrossings(plan) ? [
+                '        if sides is not None:',
+                `            sides_now = reset_sides_${nodeIndex}(reset_time, state)`,
+                ...plan.resets.flatMap((reset, index) => (reset.crossing ? [`            resets.crossed[${index}] = 1 if crossing_fires(${reset.crossing.direction}, sides[${index}], sides_now[${index}]) else 0`] : []))
+            ] : []),
             '        changed = resets.apply(reset_time, state, lambda _time, _values: None)',
             '        held[:] = resets.held',
+            ...(planHasCrossings(plan) ? ['        if sides is not None:', `            sides[:] = reset_sides_${nodeIndex}(reset_time, state) if changed else sides_now`] : []),
             ...plan.resets.flatMap((reset, index) => [
                 `        if resets.endless and resets.culprit == ${index}:`,
                 `            raise RuntimeError(${resetMessages(reset).endless('reset_time', 'python')})`,
@@ -2991,6 +3196,7 @@ function pythonResetDeclarations(model) {
         );
     });
     if (hasRelationshipResets(model)) lines.push('    relationship_reset_held = []');
+    if (hasRelationshipCrossings(model)) lines.push('    relationship_reset_sides = []', `    reset_before_state = [0.0] * ${model.globalStateCount}`);
     if (lines.length) lines.push('    resets_established = False');
     lines.push(...pythonGlobalResetLines(model));
     return lines;
@@ -3012,6 +3218,7 @@ function pythonGlobalResetLines(model) {
     });
     const texts = (reset) => symbolTexts(reset.symbols, 'python');
     const globalIndex = (place) => (place.relationship ? place.reset.globalIndex : model.stateRecord.get(place.plan.node.states[place.reset.stateLocalIndex].id).globalIndex);
+    const crossings = hasRelationshipCrossings(model);
     return [
         "    # The relationships' resets (docs/proposals/resetAtEvent.md, stage 3), applied with the nodes' to the whole vector at each global step's",
         "    # instant and end: a node's substeps cannot set another node's states, so a collision is set at the end of the global step it happened in.",
@@ -3039,9 +3246,18 @@ function pythonGlobalResetLines(model) {
         ]),
         '        return next_values',
         '',
-        '    def apply_global_resets(reset_time, values):',
+        ...(crossings ? [
+            '    def relationship_sides_of(reset_time, at):',
+            '        snapshot = at',
+            `        sides = [0] * ${model.relationshipResets.length}`,
+            ...model.relationshipResets.flatMap((reset, index) => (reset.crossing ? [`        sides[${index}] = crossing_side(${emitExpression(compileExpressionNode(reset.crossing.left), texts(reset), pythonOperators)} - ${emitExpression(compileExpressionNode(reset.crossing.right), texts(reset), pythonOperators)})`] : [])),
+            '        return sides',
+            ''
+        ] : []),
+        `    def apply_global_resets(reset_time, values${crossings ? ', flow=False, before_resets=None' : ''}):`,
         '        nonlocal resets_established',
-        `        resets = Resets(global_reset_held_of, global_reset_values_of, [${places.map(globalIndex).join(', ')}], [${places.map((place) => (place.reset.crosses ? 1 : 0)).join(', ')}], [${places.map((place) => (place.reset.adds ? 1 : 0)).join(', ')}])`,
+        ...(crossings ? ['        sides_now = relationship_sides_of(reset_time, before_resets if before_resets is not None else values)'] : []),
+        `        resets = Resets(global_reset_held_of, global_reset_values_of, [${places.map(globalIndex).join(', ')}], [${places.map((place) => (place.reset.crosses ? 1 : 0)).join(', ')}], [${places.map((place) => (place.reset.adds ? 1 : 0)).join(', ')}]${pythonCrossingArgument(places.map((place) => place.reset))})`,
         '',
         '        def split():',
         ...nodeRanges.map((range) => `            reset_held_${range.nodeIndex}[:] = resets.held[${range.offset}:${range.offset + range.count}]`),
@@ -3051,7 +3267,12 @@ function pythonGlobalResetLines(model) {
         '            resets.establish(reset_time, values)',
         '            split()',
         '            resets_established = True',
+        ...(crossings ? ['            relationship_reset_sides[:] = relationship_sides_of(reset_time, values)'] : []),
         '            return',
+        ...(crossings ? [
+            '        if flow and len(relationship_reset_sides) == len(sides_now):',
+            ...model.relationshipResets.flatMap((reset, index) => (reset.crossing ? [`            resets.crossed[${relationshipOffset + index}] = 1 if crossing_fires(${reset.crossing.direction}, relationship_reset_sides[${index}], sides_now[${index}]) else 0`] : []))
+        ] : []),
         ...nodeRanges.flatMap((range) => [
             `        for index in range(${range.count}):`,
             `            resets.held[${range.offset} + index] = reset_held_${range.nodeIndex}[index] if index < len(reset_held_${range.nodeIndex}) else 0`
@@ -3060,6 +3281,7 @@ function pythonGlobalResetLines(model) {
         `            resets.held[${relationshipOffset} + index] = relationship_reset_held[index] if index < len(relationship_reset_held) else 0`,
         '        resets.apply(reset_time, values, lambda _time, _values: None)',
         '        split()',
+        ...(crossings ? ['        relationship_reset_sides[:] = relationship_sides_of(reset_time, values)'] : []),
         ...places.flatMap((place, index) => [
             `        if resets.endless and resets.culprit == ${index}:`,
             `            raise RuntimeError(${resetMessages(place.reset).endless('reset_time', 'python')})`,
@@ -3068,6 +3290,40 @@ function pythonGlobalResetLines(model) {
         ]),
         ''
     ];
+}
+
+// The same as cppNodeResetPieces, in Python: `then`, when given, is the indented block that runs after resets that fired.
+function pythonNodeResetPieces(model, plan, nodeIndex) {
+    if (!plan.resets?.length) return null;
+    const crossing = planHasCrossings(plan);
+    const capture = hasRelationshipCrossings(model);
+    const startLines = [
+        `    reset_held_now = reset_conditions_${nodeIndex}(current_time, list(state))`,
+        ...(crossing ? [`    reset_sides_now = reset_sides_${nodeIndex}(current_time, list(state))`] : []),
+        ...(capture ? ['    reset_before = []'] : [])
+    ];
+    const call = (time, then = null) => {
+        const apply = `apply_resets_${nodeIndex}(${time}, state, reset_held_now${crossing ? ', reset_sides_now' : ''})`;
+        if (!capture) return then ? `        if ${apply}:\n${then}` : `        ${apply}`;
+        return [
+            '        prior = list(state)',
+            `        if ${apply}:`,
+            '            reset_before = prior',
+            ...(then ? [then] : []),
+            '        else:',
+            '            reset_before = []'
+        ].join('\n');
+    };
+    return { startLines, call };
+}
+
+// The same as cppResetBeforeCommitLines, in Python.
+function pythonResetBeforeCommitLines(model, plan) {
+    if (!hasRelationshipCrossings(model)) return [];
+    return plan.node.states.map((state, index) => {
+        const target = `reset_before_state[${model.stateRecord.get(state.id).globalIndex}]`;
+        return plan.resets?.length ? `    ${target} = reset_before[${index}] if reset_before else state[${index}]` : `    ${target} = state[${index}]`;
+    });
 }
 
 function pythonResetBoundaryLines(model) {
@@ -3094,8 +3350,10 @@ function pythonResetEndLines(model) {
         if (!plan.resets?.length) return;
         lines.push(`        reset_held_${nodeIndex}[:] = reset_conditions_${nodeIndex}((step + 1) * global_time_step, [${nodeStateList(model, plan, 'global_state').join(', ')}])`);
     });
-    // The relationships' resets at the step's end, before its Updates, with any node's they make true (stage 3).
-    if (hasRelationshipResets(model)) lines.push('        apply_global_resets((step + 1) * global_time_step, global_state)');
+    // The relationships' resets at the step's end, before its Updates, with any node's they make true (stage 3); a relationship's crossing
+    // across the step read from the states before the step's resets, each node's before its last substep's.
+    if (hasRelationshipCrossings(model)) lines.push('        apply_global_resets((step + 1) * global_time_step, global_state, True, reset_before_state)');
+    else if (hasRelationshipResets(model)) lines.push('        apply_global_resets((step + 1) * global_time_step, global_state)');
     return lines;
 }
 
@@ -3119,9 +3377,9 @@ function pythonNodeBlockLines(model, providerInfo, isMpi) {
             `    global_state[${model.stateRecord.get(state.id).globalIndex}] = state[${index}]`
         )).join('\n');
         // Its resets (docs/proposals/resetAtEvent.md): read at the step's start without firing, and applied at each substep's end.
-        const resets = plan.resets?.length ? `apply_resets_${nodeIndex}` : null;
-        const heldNow = resets ? `    reset_held_now = reset_conditions_${nodeIndex}(current_time, list(state))` : '';
-        const resetLine = resets ? `        ${resets}(current_time + (substep + 1) * node_time_step, state, reset_held_now)` : '';
+        const resets = pythonNodeResetPieces(model, plan, nodeIndex);
+        const heldNow = resets ? resets.startLines.join('\n') : '';
+        const resetLine = resets ? resets.call('current_time + (substep + 1) * node_time_step') : '';
         const body = plan.verletKicked ? [
             `    # Node: ${plan.node.name}`,
             `    state = [${seed}]`,
@@ -3129,7 +3387,8 @@ function pythonNodeBlockLines(model, providerInfo, isMpi) {
             pythonNodeSubstepLines(plan, emitContribution, resets),
             ...advanceLines,
             algebraicAtEnd,
-            commitLines
+            commitLines,
+            ...pythonResetBeforeCommitLines(model, plan)
         ].filter(Boolean).join('\n') : [
             `    # Node: ${plan.node.name}`,
             `    state = [${seed}]`,
@@ -3147,7 +3406,8 @@ function pythonNodeBlockLines(model, providerInfo, isMpi) {
             ...advanceLines,
             resetLine,
             algebraicAtEnd,
-            commitLines
+            commitLines,
+            ...pythonResetBeforeCommitLines(model, plan)
         ].filter(Boolean).join('\n');
         if (!isMpi) return body;
         return [`    if my_node_start <= ${nodeIndex} < my_node_end:`, body.split('\n').map((line) => `    ${line}`).join('\n')].join('\n');
@@ -3216,6 +3476,7 @@ function pythonSwitchingLines(model, functions) {
 function pythonWholeResetLines(model, functions) {
     const resets = functions.resets ?? [];
     if (!resets.length) return [];
+    const crossings = wholeCrossings(functions);
     const latchTexts = (entry) => new Map([...entry.latches].map(([key, value]) => [key, value.python]));
     return [
         "    # Resets (docs/proposals/resetAtEvent.md): each reset's condition read from its comparisons' latches, and its new value from its node's",
@@ -3237,12 +3498,24 @@ function pythonWholeResetLines(model, functions) {
         ]),
         '        return next_values',
         '',
-        `    resets = Resets(reset_held_of, reset_values_of, [${resets.map((entry) => entry.globalIndex).join(', ')}], [${resets.map((entry) => (entry.reset.crosses ? 1 : 0)).join(', ')}], [${resets.map((entry) => (entry.reset.adds ? 1 : 0)).join(', ')}])`,
+        `    resets = Resets(reset_held_of, reset_values_of, [${resets.map((entry) => entry.globalIndex).join(', ')}], [${resets.map((entry) => (entry.reset.crosses ? 1 : 0)).join(', ')}], [${resets.map((entry) => (entry.reset.adds ? 1 : 0)).join(', ')}]${pythonCrossingArgument(resets.map((entry) => entry.reset))})`,
         '    resets_this_global_step = [0]',
         '',
-        '    def apply_whole_resets(reset_time, values):',
+        ...pythonWholeCrossingLines(functions, crossings),
+        `    def apply_whole_resets(reset_time, values${crossings.length ? ', at_event=False' : ''}):`,
+        ...(crossings.length ? [
+            "        # The crossings that happened along the flow at this event: a crossing function flipped here, in its reset's direction, unless it",
+            '        # had been put exactly on zero (by a jump, or at the start), from which its leaving is no crossing.',
+            '        if at_event and switching.last_fired == reset_time:',
+            ...crossings.flatMap(({ index, function: fn, direction }) => [
+                `            if ${fn} in switching.last_flipped:`,
+                `                resets.crossed[${index}] = 1 if not crossing_zero[${fn}] and ${direction === 2 ? 'True' : direction === 1 ? `switching.latches[${fn}] != 0.0` : `switching.latches[${fn}] == 0.0`} else 0`,
+                `                crossing_zero[${fn}] = 0`
+            ])
+        ] : []),
         '        before = len(resets.fired)',
         '        changed = resets.apply(reset_time, values, lambda when, reached: switching.relatch(when, reached, True))',
+        ...(crossings.length ? ['        if changed or not at_event:', '            resync_crossings(reset_time, values)'] : []),
         '        resets_this_global_step[0] += len(resets.fired) - before',
         '        resets.fired.clear()',
         ...resets.flatMap((entry, index) => [
@@ -3258,7 +3531,7 @@ function pythonWholeResetLines(model, functions) {
         '    # At an event a step landed on: what the landed state reads of the conditions that flipped there is part of the event, then the resets.',
         '    def apply_event_resets(reset_time, values):',
         '        switching.landed(reset_time, values)',
-        '        return apply_whole_resets(reset_time, values)',
+        `        return apply_whole_resets(reset_time, values${crossings.length ? ', True' : ''})`,
         '',
         '    resetting = ResettingEvents(switching, apply_event_resets)'
     ];
@@ -3413,6 +3686,7 @@ function pythonWholeModelLoopLines(model, providers, providerInfo, meta, isMpi) 
             '        resets_this_global_step[0] = 0',
             '        if first_reading:',
             '            resets.establish(current_time, global_state)',
+            ...(wholeCrossings(meta.switching).length ? ['            resync_crossings(current_time, global_state)'] : []),
             '        else:',
             '            apply_whole_resets(current_time, global_state)'
         ] : []),
@@ -3517,7 +3791,12 @@ function generatePython(model, providers, meta, document) {
 
     const gatherLines = isMpi ? [
         '        gathered_chunks = comm.allgather(global_state[my_state_start:my_state_end])',
-        '        global_state = [value for chunk in gathered_chunks for value in chunk]'
+        '        global_state = [value for chunk in gathered_chunks for value in chunk]',
+        // With a relationship's crossing, the states before the step's resets, gathered as the states are.
+        ...(hasRelationshipCrossings(model) ? [
+            '        gathered_chunks = comm.allgather(reset_before_state[my_state_start:my_state_end])',
+            '        reset_before_state = [value for chunk in gathered_chunks for value in chunk]'
+        ] : [])
     ] : [];
 
     return [

@@ -15,6 +15,42 @@ import { bindingsRead, reconcileEquationBindings, timeBinding, validateEquationL
 import { formatNumber, t } from './i18n.mjs';
 
 export const resetsRequirement = 'resets';
+// A file whose reset conditions hold a crossing (x ↗ 1, h ↘ 0, θ ↕ 0) lists it too (docs/proposals/resetAtEvent.md, Addendum: crossing
+// operators), so an engine that does not know crossings refuses it by name.
+export const resetCrossingsRequirement = 'resetCrossings';
+const crossingHeads = new Set(['RisesThrough', 'FallsThrough', 'Crosses']);
+
+// Whether a condition (MathJSON) holds a crossing anywhere.
+export function conditionHasCrossing(expression) {
+    return Array.isArray(expression) && (crossingHeads.has(expression[0]) || expression.slice(1).some(conditionHasCrossing));
+}
+
+// A condition's crossing and the levels guarding it, as the engine splits them (splitResetCrossing): { crossing: { direction, left, right },
+// guard } with direction 1 rising, -1 falling, 2 either, its function g = left − right, and the guard 'True' for a bare crossing; or
+// { crossing: null, guard: condition } for a condition of levels. Only for a condition validation accepted.
+export function splitResetCrossing(condition) {
+    const directions = { RisesThrough: 1, FallsThrough: -1, Crosses: 2 };
+    const crossingOf = (expression) => (Array.isArray(expression) && directions[expression[0]] ? { direction: directions[expression[0]], left: expression[1], right: expression[2] } : null);
+    const bare = crossingOf(condition);
+    if (bare) return { crossing: bare, guard: 'True' };
+    if (Array.isArray(condition) && condition[0] === 'And') {
+        const index = condition.findIndex((operand, position) => position > 0 && crossingOf(operand));
+        if (index > 0) {
+            const guards = condition.filter((operand, position) => position > 0 && position !== index);
+            return { crossing: crossingOf(condition[index]), guard: guards.length === 1 ? guards[0] : ['And', ...guards] };
+        }
+    }
+    return { crossing: null, guard: condition };
+}
+
+function resetsOf(nodes, edges) {
+    return [...(nodes ?? []), ...(edges ?? [])].filter((entry) => !entry?.deleted).flatMap((entry) => (Array.isArray(entry?.resets) ? entry.resets : []));
+}
+
+// Whether a model of `nodes` and `edges` has a reset whose condition holds a crossing.
+export function modelHasResetCrossings(nodes, edges = []) {
+    return resetsOf(nodes, edges).some((reset) => conditionHasCrossing(reset?.when?.mathJson));
+}
 
 // Whether any of `nodes` (the canvas's definitions or a document's nodes) has a reset.
 export function nodesHaveResets(nodes) {
@@ -34,8 +70,9 @@ export function modelHasResets(nodes, edges = []) {
 // A document's `requires` with "resets" while a node or a relationship has one, and without it otherwise; every other entry kept as it was,
 // in order.
 export function requiresWithResets(previous, nodes, edges = []) {
-    const others = (previous ?? []).filter((entry) => entry !== resetsRequirement);
-    return modelHasResets(nodes, edges) ? [...others, resetsRequirement] : others;
+    const others = (previous ?? []).filter((entry) => entry !== resetsRequirement && entry !== resetCrossingsRequirement);
+    if (!modelHasResets(nodes, edges)) return others;
+    return [...others, resetsRequirement, ...(modelHasResetCrossings(nodes, edges) ? [resetCrossingsRequirement] : [])];
 }
 
 // What a reset's fields may read: every state of its node, its own parameters, and the time.
@@ -51,34 +88,60 @@ export function resetBindingCandidates(definition, reset = {}) {
 const orderings = new Set(['Less', 'LessEqual', 'Greater', 'GreaterEqual']);
 const logic = new Set(['And', 'Or', 'Not']);
 
-function comparisons(expression, found = { ordering: 0, equality: 0, other: false }) {
+// `place` is where a crossing would stand: 'top' (the whole condition), 'and' (an operand of a top-level ∧) or 'inner' (anywhere else).
+function comparisons(expression, found = { ordering: 0, equality: 0, other: false, crossings: 0, misplaced: false }, place = 'top') {
     if (!Array.isArray(expression)) {
         if (expression !== 'True' && expression !== 'False') found.other = true;
         return found;
     }
     const [operator, ...operands] = expression;
     if (orderings.has(operator)) found.ordering += 1;
-    else if (operator === 'Equal' || operator === 'NotEqual') found.equality += 1;
-    else if (logic.has(operator)) operands.forEach((operand) => comparisons(operand, found));
+    else if (crossingHeads.has(operator)) {
+        found.crossings += 1;
+        if (place === 'inner') found.misplaced = true;
+    } else if (operator === 'Equal' || operator === 'NotEqual') found.equality += 1;
+    else if (logic.has(operator)) operands.forEach((operand) => comparisons(operand, found, operator === 'And' && place === 'top' ? 'and' : 'inner'));
     else found.other = true;
     return found;
 }
 
 // A reset's condition, typed as a Which condition is (h < 0, θ > 2π, T < 19.5 ∧ on = 1): read as the condition of a cases expression, so
-// it is the reader every equation is read with. { valid, mathJson, symbols, problems, single } where `single` says it is one comparison
-// (the only kind that may fire on a crossing either way). A condition with = or ≠, or none that compares by order, is not valid: it is
-// never crossed over an interval.
+// it is the reader every equation is read with. { valid, mathJson, symbols, problems, single, crossing } where `single` says it is one
+// comparison (the only kind an old file's `fires: "crosses"` may stand beside) and `crossing` names its crossing's head, or is null. A
+// condition with = or ≠, or none that compares by order or crosses, is not valid: it is never crossed over an interval. So is one with a
+// crossing under ∨ or ¬, or two crossings (an event cannot be negated, and two at once are a coincidence).
 export function readResetCondition(latex, candidates) {
     const text = String(latex ?? '').trim();
-    if (!text) return { valid: false, mathJson: null, symbols: [], problems: [{ kind: 'empty', message: t('cards.reset.issue.noCondition') }], single: false };
-    const wrapped = validateEquationLatex(`\\begin{cases} 1 & ${text} \\\\ 0 & \\text{otherwise} \\end{cases}`, candidates);
-    if (!wrapped.valid) return { valid: false, mathJson: null, symbols: wrapped.symbols ?? [], unknownSymbols: wrapped.unknownSymbols ?? [], problems: wrapped.problems ?? [], single: false };
+    const refused = (kind, message, symbols = []) => ({ valid: false, mathJson: null, symbols, problems: [{ kind, message }], single: false, crossing: null });
+    if (!text) return refused('empty', t('cards.reset.issue.noCondition'));
+    const wrapped = validateEquationLatex(`\\begin{cases} 1 & ${text} \\\\ 0 & \\text{otherwise} \\end{cases}`, candidates, { crossings: true });
+    if (!wrapped.valid) return { valid: false, mathJson: null, symbols: wrapped.symbols ?? [], unknownSymbols: wrapped.unknownSymbols ?? [], problems: wrapped.problems ?? [], single: false, crossing: null };
     const condition = Array.isArray(wrapped.mathJson) && wrapped.mathJson[0] === 'Which' ? wrapped.mathJson[1] : null;
     const found = comparisons(condition);
-    if (!condition || found.other || !found.ordering || found.equality) {
-        return { valid: false, mathJson: null, symbols: wrapped.symbols ?? [], problems: [{ kind: 'ordering', message: t('cards.reset.issue.ordering') }], single: false };
-    }
-    return { valid: true, mathJson: condition, symbols: wrapped.symbols ?? [], problems: [], single: found.ordering === 1 && orderings.has(condition[0]) && condition.length === 3 };
+    if (!condition || found.other || !(found.ordering + found.crossings) || found.equality) return refused('ordering', t('cards.reset.issue.ordering'), wrapped.symbols ?? []);
+    if (found.crossings > 1) return refused('twoCrossings', t('cards.reset.issue.twoCrossings'), wrapped.symbols ?? []);
+    if (found.misplaced) return refused('crossingPlacement', t('cards.reset.issue.crossingPlacement'), wrapped.symbols ?? []);
+    const crossing = crossingHeads.has(condition[0]) ? condition[0] : condition[0] === 'And' ? condition.slice(1).find((operand) => Array.isArray(operand) && crossingHeads.has(operand[0]))?.[0] ?? null : null;
+    return { valid: true, mathJson: condition, symbols: wrapped.symbols ?? [], problems: [], single: found.ordering === 1 && !found.crossings && orderings.has(condition[0]) && condition.length === 3, crossing };
+}
+
+// ---- An old file's `fires: "crosses"` (docs/proposals/resetAtEvent.md, decision C7) ----------------------------------------
+// A single comparison that fired on a change of its level either way, a jump across too. Such a reset runs as it always has; the editor shows
+// its condition as a crossing either way, ↕, with a note, and rewrites it as one, dropping `fires`, only when that reset is edited.
+
+const comparisonToken = /(?:\\(?:leqslant|geqslant|leq|geq|le|ge|lt|gt)(?![A-Za-z])|[<>≤≥])\s*/;
+
+// The condition as the editor shows it: `x < 1` with `fires: "crosses"` as `x \updownarrow 1`; every other reset's as typed.
+export function resetConditionShown(reset, candidates) {
+    const latex = String(reset?.when?.latex ?? '');
+    if (reset?.fires !== 'crosses') return latex;
+    const shown = latex.replace(comparisonToken, '\\updownarrow ');
+    return shown !== latex && readResetCondition(shown, candidates).crossing === 'Crosses' ? shown : latex;
+}
+
+// Whether a reset is an old `fires: "crosses"` one its editor shows as ↕ (the note under it says what editing it changes).
+export function resetFiresOnChange(reset) {
+    return reset?.fires === 'crosses';
 }
 
 // A reset's new value: an equation like any other, reading the values just before the instant.
@@ -101,19 +164,18 @@ export function resetFromFields(definition, reset, { condition = reset.when?.lat
         }
     }
     const candidates = resetBindingCandidates(definition, reset);
+    // An old `fires: "crosses"` reset, edited, becomes the crossing its editor showed (decision C7): `fires` is dropped.
+    if (reset.fires === 'crosses' && condition === (reset.when?.latex ?? '')) condition = resetConditionShown(reset, candidates);
     const when = readResetCondition(condition, candidates);
     const becomes = readResetValue(value, candidates);
     const read = new Set([...bindingsRead(candidates, when).map((binding) => binding.symbol), ...bindingsRead(candidates, becomes).map((binding) => binding.symbol)]);
     const state = (definition.states ?? []).find((candidate) => candidate.id === reset.stateId);
-    const { id, state: _state, stateId: _stateId, when: _when, fires, value: _value, bindings: _bindings, parameters: _parameters, ...rest } = reset;
-    // Firing on a crossing either way is for one comparison only; with more it is dropped.
-    const keepsFires = fires === 'crosses' && (!when.valid || when.single);
+    const { id, state: _state, stateId: _stateId, when: _when, fires: _fires, value: _value, bindings: _bindings, parameters: _parameters, ...rest } = reset;
     return {
         id,
         state: state?.symbol ?? reset.state,
         stateId: reset.stateId,
         when: { latex: String(condition), mathJson: when.valid ? when.mathJson : null },
-        ...(keepsFires ? { fires: 'crosses' } : {}),
         value: { latex: String(value), mathJson: becomes.valid ? becomes.mathJson : null },
         bindings: candidates.filter((binding) => binding.kind !== 'state' ? read.has(binding.symbol) || binding.kind === 'parameter' : read.has(binding.symbol))
             .map(({ label, ...binding }) => binding),
@@ -126,9 +188,8 @@ export function resetFromFields(definition, reset, { condition = reset.when?.lat
 // A new reset on `state`: its condition the node's first reset's, when it has one ("when h < 0, as Velocity's"), so a condition is typed once.
 export function newReset(definition, state, id) {
     const first = (definition.resets ?? [])[0];
-    const base = { id, state: state.symbol, stateId: state.id, when: { latex: first?.when?.latex ?? '', mathJson: first?.when?.mathJson ?? null },
-        value: { latex: '', mathJson: null }, bindings: [], parameters: [] };
-    return first?.fires === 'crosses' ? { ...base, fires: 'crosses' } : base;
+    return { id, state: state.symbol, stateId: state.id, when: { latex: first?.when?.latex ?? '', mathJson: first?.when?.mathJson ?? null },
+        value: { latex: '', mathJson: null }, bindings: [], parameters: [], ...(first?.fires === 'crosses' ? { fires: 'crosses' } : {}) };
 }
 
 // The resets of one state, in the order they are written under it (the first one firing at an instant is the one taken).
@@ -232,7 +293,25 @@ export function resetNames(definition, reset) {
     return (symbol) => names.get(symbol) ?? symbol;
 }
 
+const crossingWords = { RisesThrough: 'cards.reset.words.risesThrough', FallsThrough: 'cards.reset.words.fallsThrough', Crosses: 'cards.reset.words.crosses' };
+
 function conditionWords(condition, fires, name) {
+    // A crossing reads from the quantity's side: 1 ↗ x is x falling through 1. With a guard: "when Excitation rises through 1, while Enabled > 0.5".
+    if (Array.isArray(condition) && crossingHeads.has(condition[0]) && condition.length === 3) {
+        let [operator, left, right] = condition;
+        const constant = (operand) => typeof operand === 'number' || (typeof operand === 'string' && /^-?\d/.test(operand));
+        if (constant(left) && !constant(right)) {
+            [left, right] = [right, left];
+            operator = { RisesThrough: 'FallsThrough', FallsThrough: 'RisesThrough', Crosses: 'Crosses' }[operator];
+        }
+        return t(crossingWords[operator], { quantity: formulaText(left, name), value: formulaText(right, name) });
+    }
+    if (Array.isArray(condition) && condition[0] === 'And' && conditionHasCrossing(condition)) {
+        const crossing = condition.slice(1).find((operand) => Array.isArray(operand) && crossingHeads.has(operand[0]));
+        const guards = condition.slice(1).filter((operand) => operand !== crossing);
+        const guard = guards.length === 1 ? guards[0] : ['And', ...guards];
+        return t('cards.reset.words.crossingWhile', { crossing: conditionWords(crossing, undefined, name), guard: formulaText(guard, name) });
+    }
     if (Array.isArray(condition) && orderings.has(condition[0]) && condition.length === 3) {
         let [operator, left, right] = condition;
         // A constant on the left reads from the quantity's side: 0 > h is h falling below 0.
@@ -370,14 +449,14 @@ export function relationshipResetFromFields(edge, nodes, reset, { condition = re
         if (unknown.size) parameters = [...parameters, ...[...unknown].map((symbol) => ({ id: newId(), name: symbol, symbol, value: 1, unit: '', mode: 'constant' }))];
     }
     const candidates = relationshipResetCandidates({ ...edge, parameters }, nodes, reset);
+    if (reset.fires === 'crosses' && condition === (reset.when?.latex ?? '')) condition = resetConditionShown(reset, candidates);
     const when = readResetCondition(condition, candidates);
     const becomes = readResetValue(value, candidates);
     const read = new Set([...bindingsRead(candidates, when).map((binding) => binding.symbol), ...bindingsRead(candidates, becomes).map((binding) => binding.symbol)]);
-    const { id, role, state: _state, stateId, when: _when, fires, value: _value, bindings: _bindings, ...rest } = reset;
+    const { id, role, state: _state, stateId, when: _when, fires: _fires, value: _value, bindings: _bindings, ...rest } = reset;
     const { sourceNode, targetNode } = relationshipEnds(edge, nodes);
     const end = role === 'source' ? sourceNode : targetNode;
     const state = (end?.states ?? []).find((candidate) => Number(candidate.id) === Number(stateId));
-    const keepsFires = fires === 'crosses' && (!when.valid || when.single);
     return {
         parameters,
         reset: {
@@ -386,7 +465,6 @@ export function relationshipResetFromFields(edge, nodes, reset, { condition = re
             state: state?.symbol ?? reset.state,
             stateId,
             when: { latex: String(condition), mathJson: when.valid ? when.mathJson : null },
-            ...(keepsFires ? { fires: 'crosses' } : {}),
             value: { latex: String(value), mathJson: becomes.valid ? becomes.mathJson : null },
             bindings: candidates.filter((binding) => read.has(binding.symbol)).map(({ label, ...binding }) => binding),
             ...rest

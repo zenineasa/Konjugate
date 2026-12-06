@@ -54,6 +54,7 @@
     "engine.issue.relativeToleranceTooTight": "Shown beside the Run dialog's relative tolerance and as a warning in the model check. Keep 1e-14 and 64-bit as they are; \"looser\" means a larger tolerance.",
     "engine.issue.requiresMissing": "settlingNodePrograms and requires are names in the file, kept as they are.",
     "engine.issue.resetConditionInvalid.fires": "fires: \"crosses\" is a field of the project file, written as it is.",
+    "engine.issue.resetConditionInvalid.firesCrossing": "fires: \"crosses\" is a field of the project file, written as it is. A crossing is a reset condition written with ↗, ↘ or ↕.",
     "engine.issue.resetConditionInvalid.ordering": "Keep the symbols <, >, = and ≠ as they are.",
     "engine.issue.resetIntoUpdateState": "A reset (docs/proposals/resetAtEvent.md) sets a state's value at the instant a condition becomes true. Rate and Update are the glossary's terms for a state's two kinds. {state} is a state's name.",
     "engine.issue.runConfigurationMethodInvalid.bdfSteps": "stepsPerGlobalStep and bdf are names in the file, kept as they are.",

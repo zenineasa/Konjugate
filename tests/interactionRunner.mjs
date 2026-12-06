@@ -13940,6 +13940,27 @@ class Heater(Node):
         const saved = await evaluate(window, `window.__debugProject.serialize()`);
         assert.deepEqual(saved.nodes[0].resets.map((reset) => [reset.state, reset.when.mathJson, reset.value.mathJson]), [['velocity', ['Less', 'height', 0], saved.nodes[0].resets[0].value.mathJson], ['height', ['Less', 'height', 0], 0]]);
         assert.ok(saved.requires.includes('resets'), 'The file says it requires resets.');
+        // Crossings (docs/proposals/resetAtEvent.md, Addendum: crossing operators): three chips beside the condition type ↗ ↘ ↕ into it; h ↘ 0
+        // is said "falls through 0", and the file then requires resetCrossings.
+        assert.deepEqual(await evaluate(window, `[...${line('height')}.querySelectorAll('.resetCrossing')].map((chip) => chip.dataset.crossing)`), ['nearrow', 'searrow', 'updownarrow'],
+            'The condition has its three crossing chips.');
+        await evaluate(window, `(() => {
+            const field = ${line('height')}.querySelector('.resetCondition');
+            field.focus();
+            field.executeCommand('selectAll');
+            ${line('height')}.querySelector('.resetCrossing[data-crossing="searrow"]').click();
+        })()`);
+        await waitFor(window, `${line('height')}.querySelector('.resetCondition').value.includes('\\\\searrow')`, 'The ↘ chip did not type its arrow into the condition.');
+        await evaluate(window, `(() => { const field = ${line('height')}.querySelector('.resetCondition'); field.setValue('\\\\mathrm{height}\\\\searrow 0'); field.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        const crossingWords = tr('cards.reset.words.line', { when: tr('cards.reset.words.fallsThrough', { quantity: 'Height', value: '0' }), then: tr('cards.reset.words.becomes', { state: 'Height', value: '0' }) });
+        await waitFor(window, `${line('height')}?.querySelector('.resetWords').textContent === ${JSON.stringify(crossingWords)}`, 'The crossing was not said in words.');
+        const crossingSaved = await evaluate(window, `window.__debugProject.serialize()`);
+        assert.deepEqual(crossingSaved.nodes[0].resets[1].when.mathJson, ['FallsThrough', 'height', 0], 'The condition is kept as a crossing.');
+        assert.ok(crossingSaved.requires.includes('resetCrossings'), 'The file says it requires crossings.');
+        await evaluate(window, `document.activeElement?.blur()`);
+        await evaluate(window, `document.querySelector('#undoButton').click()`);
+        await waitFor(window, `window.__debugProject.serialize().nodes[0].resets?.[1]?.when.latex === '\\\\mathrm{height} < 0' && !window.__debugProject.serialize().requires.includes('resetCrossings')`,
+            'Undo did not take the crossing back in one step.');
         // Typing its value and adding it are two undoable steps: the first undo empties its value, the second takes it away.
         await evaluate(window, `document.activeElement?.blur()`);
         await evaluate(window, `document.querySelector('#undoButton').click()`);

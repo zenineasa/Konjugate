@@ -720,12 +720,30 @@ void validateResetExpressions(ValidationResult& result, const boost::property_tr
     const auto condition = reset.get_child_optional("when.mathJson");
     if (!hasMathJson(condition, resetSymbols)) {
         add(result, "resetConditionInvalid", "error", "A reset needs a condition that can be worked out, such as h < 0.", kind, id, "resets").arguments.variant("unreadable");
+    } else if (const auto split = splitResetCrossing(*condition); !split.problem.empty()) {
+        // A crossing (docs/proposals/resetAtEvent.md, Addendum: crossing operators) is one comparison of two sides, joined to the levels by and.
+        add(result, "resetConditionInvalid", "error", split.problem == "twoCrossings"
+            ? "A reset's condition holds one crossing at most: two at one instant are a coincidence it cannot promise."
+            : split.problem == "crossingChain" ? "A crossing compares two sides: a chain of them says no one instant."
+            : "A crossing (rises through, falls through, crosses) is an instant: join it to the rest of the condition with and, never under or or not.",
+            kind, id, "resets").arguments.variant(split.problem);
+    } else if (split.crossing && !fires.empty()) {
+        // fires: "crosses" belongs to a level of an older file; a crossing says how it fires itself.
+        add(result, "resetConditionInvalid", "error", "A condition with a crossing says how it fires itself: fires: \"crosses\" belongs only beside a single comparison.",
+            kind, id, "resets").arguments.variant("firesCrossing");
     } else {
         std::vector<ExpressionProblem> errors;
-        validateTypedMathJson(*condition, resetSymbols, errors, true);
-        bool ordering = false;
+        validateTypedMathJson(split.guard, resetSymbols, errors, true);
+        if (split.crossing) {
+            bool head = true;
+            for (const auto& item : *split.crossing) {
+                if (head) { head = false; continue; }
+                validateMathJson(item.second, resetSymbols, errors);
+            }
+        }
+        bool ordering = split.crossing != nullptr;
         bool equality = false;
-        resetConditionComparisons(*condition, ordering, equality);
+        resetConditionComparisons(split.guard, ordering, equality);
         if (!errors.empty()) {
             auto& issue = add(result, "resetConditionInvalid", "error", errors.front().message, kind, id, "resets");
             issue.arguments.variant("problem");

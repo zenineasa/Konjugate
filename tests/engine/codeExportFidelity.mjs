@@ -801,7 +801,25 @@ class Feed(RelationshipProvider):
         ], [
             resetOf(104, 12, 'on', ['Less', 'temperature', '19.5'], '1', [stateBinding(1, 11, 'temperature')]),
             resetOf(105, 12, 'on', ['Greater', 'temperature', '20.5'], '0', [stateBinding(1, 11, 'temperature')])
-        ], 2)
+        ], 2),
+        // Crossings (docs/proposals/resetAtEvent.md, Addendum: crossing operators): x = sin 2πt counted rising and falling through 0.5, either way,
+        // rising under a guard read at the instant, and a crossing a reset's jump would make (never counted).
+        wave: {
+            ...resetDocument('Wave', [{ id: 11, name: 'X', symbol: 'x', initialValue: 0, unit: '' }, { id: 12, name: 'Up', symbol: 'up', initialValue: 0, unit: '' },
+                { id: 13, name: 'Down', symbol: 'down', initialValue: 0, unit: '' }, { id: 14, name: 'Either', symbol: 'either', initialValue: 0, unit: '' },
+                { id: 15, name: 'Guarded', symbol: 'guarded', initialValue: 0, unit: '' }, { id: 16, name: 'Jumped', symbol: 'jumped', initialValue: 0, unit: '' },
+                { id: 17, name: 'Seen', symbol: 'seen', initialValue: 0, unit: '' }], [
+                ownPart(101, 11, 'x', ['Multiply', 2 * Math.PI, ['Cos', ['Multiply', 2 * Math.PI, 't']]], [{ kind: 'time', symbol: 't' }])
+            ], [
+                resetOf(104, 12, 'up', ['RisesThrough', 'x', '0.5'], ['Add', 'up', '1'], [stateBinding(1, 11, 'x'), stateBinding(1, 12, 'up')]),
+                resetOf(105, 13, 'down', ['FallsThrough', 'x', '0.5'], ['Add', 'down', '1'], [stateBinding(1, 11, 'x'), stateBinding(1, 13, 'down')]),
+                resetOf(106, 14, 'either', ['Crosses', 'x', '0.5'], ['Add', 'either', '1'], [stateBinding(1, 11, 'x'), stateBinding(1, 14, 'either')]),
+                resetOf(107, 15, 'guarded', ['And', ['RisesThrough', 'x', '0.5'], ['Greater', 't', '1.2']], ['Add', 'guarded', '1'], [stateBinding(1, 11, 'x'), stateBinding(1, 15, 'guarded'), { kind: 'time', symbol: 't' }]),
+                resetOf(108, 16, 'jumped', ['Greater', 't', '0.55'], '2', [{ kind: 'time', symbol: 't' }]),
+                resetOf(109, 17, 'seen', ['RisesThrough', 'jumped', '1'], ['Add', 'seen', '1'], [stateBinding(1, 16, 'jumped'), stateBinding(1, 17, 'seen')])
+            ], 8),
+            requires: ['resets', 'resetCrossings']
+        }
     };
     for (const [name, model] of Object.entries(resetModels)) {
         const states = model.nodes.flatMap((node) => node.states.map((state) => state.id));
@@ -823,7 +841,7 @@ class Feed(RelationshipProvider):
     // Where resets would not be located, export refuses them as the engine does; an FMU writes them under Euler only.
     assert.throws(() => generateStandaloneProgram({ ...structuredClone(resetModels.ball), runConfigurations: [{ id: 900, globalTimeStep, outputInterval, method: 'dormandPrince54', stepsPerGlobalStep: 3 }], activeRunConfigurationId: 900 }, 'cpp'),
         /resets, which need the instants their conditions become true/);
-    console.log('  Resets: the ball, the counter and the relay matched the engine under Euler in every C++ mode and Python, and under every located method.');
+    console.log('  Resets: the ball, the counter, the relay and a wave counted by its crossings matched the engine under Euler in every C++ mode and Python, and under every located method.');
 
     // --- 11. A relationship's resets (docs/proposals/resetAtEvent.md, stage 3): two carts colliding, B on a spring, the relationship with no
     // equation setting both velocities at one condition; and pulse coupling, A's relationship to B setting A and kicking B, with B's own reset
@@ -883,6 +901,19 @@ class Feed(RelationshipProvider):
             [parameterOf(60 + index, 'delta', 0.4)],
             [endsReset(70 + index, 'target', 91, ['Greater', 'c', '0.5'], ['Add', 'x', 'delta'], [stateBinding(index, 10 * index + 1, 'c'), stateBinding(9, 91, 'x'), parameterBinding(60 + index, 'delta')])]))
     };
+    // Crossings in a relationship's resets (Addendum: crossing operators): three fireflies, x' = 2 - x, each going to 0 at x >= 1 by its own
+    // reset, pulsing the others (x+ = x + 0.15) when it rises through 1, so an absorbed one sends no pulse at that instant.
+    relationshipResetModels.fireflies = {
+        format: 'konjugate', version: 1, requires: ['resets', 'resetCrossings'], metadata: { units: 'SI' },
+        nodes: [[1, 0.95], [2, 0.3], [3, 0.9]].map(([index, start]) => bodyNode(index, `Firefly ${index}`, [{ id: 10 * index + 1, name: 'Excitation', symbol: 'x', initialValue: start, unit: '' }],
+            [ownPart(100 * index, 10 * index + 1, 'x', ['Add', '2', ['Negate', 'x']], [stateBinding(index, 10 * index + 1, 'x')])],
+            { resets: [resetOf(100 * index + 1, 10 * index + 1, 'x', ['GreaterEqual', 'x', '1'], '0', [stateBinding(index, 10 * index + 1, 'x')])] })),
+        edges: [[1, 2], [1, 3], [2, 3]].map(([a, b], position) => resetsOnlyEdge(40 + 10 * position, `Pulses ${a}-${b}`, { nodeId: a, stateId: 10 * a + 1 }, { nodeId: b, stateId: 10 * b + 1 },
+            [parameterOf(41 + 10 * position, 'epsilon', 0.15)], [
+                endsReset(42 + 10 * position, 'target', 10 * b + 1, ['RisesThrough', 'xA', '1'], ['Add', 'xB', 'epsilon'], [stateBinding(a, 10 * a + 1, 'xA'), stateBinding(b, 10 * b + 1, 'xB'), parameterBinding(41 + 10 * position, 'epsilon')]),
+                endsReset(43 + 10 * position, 'source', 10 * a + 1, ['RisesThrough', 'xB', '1'], ['Add', 'xA', 'epsilon'], [stateBinding(a, 10 * a + 1, 'xA'), stateBinding(b, 10 * b + 1, 'xB'), parameterBinding(41 + 10 * position, 'epsilon')])
+            ]))
+    };
     for (const [name, model] of Object.entries(relationshipResetModels)) {
         const states = model.nodes.flatMap((node) => node.states.map((state) => state.id));
         const reference = await runEngine(model, `${name}RelationshipResets`);
@@ -903,7 +934,7 @@ class Feed(RelationshipProvider):
     }
     assert.throws(() => generateStandaloneProgram({ ...structuredClone(relationshipResetModels.collision), runConfigurations: [{ id: 900, globalTimeStep, outputInterval, method: 'dormandPrince54', stepsPerGlobalStep: 3 }], activeRunConfigurationId: 900 }, 'cpp'),
         /Relationship "Collision" has resets, which need the instants/);
-    console.log('  Relationship resets: the collision, the pulses and three kicks at once matched the engine under Euler in every C++ mode and Python, and under every located method.');
+    console.log('  Relationship resets: the collision, the pulses, three kicks at once and fireflies pulsing on crossings matched the engine under Euler in every C++ mode and Python, and under every located method.');
 
     assert.ok(comparisons >= 5 * expectedTimes.length * 3, 'Expected at least 5 states compared at every sampled time across several variants.');
     console.log(`✓ code export fidelity: every generated variant matched the real engine across ${comparisons} state/time comparisons.`);

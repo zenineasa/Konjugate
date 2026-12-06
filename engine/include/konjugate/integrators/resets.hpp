@@ -16,6 +16,21 @@
 
 namespace konjugate::integrators {
 
+// A crossing's side of zero, of its function g = a - b (docs/proposals/resetAtEvent.md, Addendum: crossing operators): 0 below, 1 above, 2
+// exactly on it, 3 not a number.
+inline unsigned char crossingSide(double g) {
+    if (!(g == g)) return 3;
+    return g < 0.0 ? 0 : g > 0.0 ? 1 : 2;
+}
+
+// Whether a change of side from `before` to `after` is a crossing in `direction` (1 rises, -1 falls, 2 either): from below to above, or onto
+// zero, rises; from above to below, or onto zero, falls. Leaving zero, where a jump or the start put it, is no crossing.
+inline bool crossingFires(int direction, unsigned char before, unsigned char after) {
+    const bool rises = before == 0 && (after == 1 || after == 2);
+    const bool falls = before == 1 && (after == 0 || after == 2);
+    return direction == 1 ? rises : direction == -1 ? falls : direction == 2 && (rises || falls);
+}
+
 // One reset applied: when, which (its place in the resets), in which round at that instant (0 the first), and its state's value before and
 // after.
 struct ResetFiring {
@@ -33,6 +48,9 @@ struct ResetFiring {
 // `adds[r]` 1 for a reset that adds (x⁺ = x + Δ, a kick): its value is Δ, and every kick of a state firing in one round is added, in the
 // order listed, to what the state is after that round's setting reset (the first listed), or to its value just before when none sets it,
 // so kicks at the same instant add up and the order they are written in changes nothing but rounding.
+// `crossing[r]` 1 for a reset whose condition holds a crossing (x ↗ 1): `held` then reads its guard, and it fires only in an instant's first
+// round, when the caller has marked `crossed[r]` (its crossing happened along the flow) and its guard holds; never in a later round, since a
+// reset's jump is no crossing.
 template <typename Held, typename Values>
 struct Resets {
     Held heldOf;
@@ -40,6 +58,9 @@ struct Resets {
     std::vector<std::size_t> states;
     std::vector<unsigned char> crosses;
     std::vector<unsigned char> adds;
+    std::vector<unsigned char> crossing;
+    // Set by the caller before apply(): each crossing that happened along the flow at this instant; cleared by apply().
+    std::vector<unsigned char> crossed;
     std::size_t roundLimit = 100;
     // Whether each condition held when it was last read.
     std::vector<unsigned char> held;
@@ -71,12 +92,14 @@ struct Resets {
     std::vector<double> results;
 
     Resets(Held heldFunction, Values valuesFunction, std::vector<std::size_t> resetStates, std::vector<unsigned char> resetCrosses,
-           std::vector<unsigned char> resetAdds = {})
+           std::vector<unsigned char> resetAdds = {}, std::vector<unsigned char> resetCrossing = {})
         : heldOf(static_cast<Held&&>(heldFunction)), valuesOf(static_cast<Values&&>(valuesFunction)), states(static_cast<std::vector<std::size_t>&&>(resetStates)),
-          crosses(static_cast<std::vector<unsigned char>&&>(resetCrosses)), adds(static_cast<std::vector<unsigned char>&&>(resetAdds)), held(states.size(), 0),
+          crosses(static_cast<std::vector<unsigned char>&&>(resetCrosses)), adds(static_cast<std::vector<unsigned char>&&>(resetAdds)),
+          crossing(static_cast<std::vector<unsigned char>&&>(resetCrossing)), crossed(states.size(), 0), held(states.size(), 0),
           now(states.size(), 0), firing(states.size(), 0), newValues(states.size(), 0.0), taken(states.size(), 0), rounds(states.size(), 0),
           results(states.size(), 0.0) {
         adds.resize(states.size(), 0);
+        crossing.resize(states.size(), 0);
     }
 
     bool active() const { return !states.empty(); }
@@ -90,12 +113,20 @@ struct Resets {
     // state was set. Stops at `roundLimit` rounds, or at a value that is not finite, with `endless` or `notFinite` set and nothing more set.
     template <typename Reread>
     bool apply(double time, std::vector<double>& values, Reread&& reread) {
+        const bool changed = applyRounds(time, values, static_cast<Reread&&>(reread));
+        for (auto& mark : crossed) mark = 0;
+        return changed;
+    }
+
+    template <typename Reread>
+    bool applyRounds(double time, std::vector<double>& values, Reread&& reread) {
         bool changed = false;
         heldOf(time, values, now);
         for (std::size_t round = 0;; ++round) {
             bool any = false;
             for (std::size_t index = 0; index < states.size(); ++index) {
-                const bool edge = crosses[index] ? now[index] != held[index] : (now[index] && !held[index]);
+                const bool edge = crossing[index] ? round == 0 && crossed[index] && now[index]
+                    : crosses[index] ? now[index] != held[index] : (now[index] && !held[index]);
                 firing[index] = edge ? 1 : 0;
                 any = any || edge;
                 held[index] = now[index];

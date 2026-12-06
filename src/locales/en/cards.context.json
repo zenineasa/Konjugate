@@ -4,8 +4,6 @@
     "cards.edge.resets.stateLabel": "A choice on a relationship's reset line: which state of its two end nodes the reset sets.",
     "cards.edge.resets.order": "Under a relationship's resets. A node's own resets are those written on the node's card.",
     "cards.reset.conditionPlaceholder": "Inside an empty math field; keep h < 0 as it is.",
-    "cards.reset.fires.becomesTrue": "One of two choices beside a reset's condition: it fires when the condition becomes true (the default). Short.",
-    "cards.reset.fires.crosses": "The other choice: it fires when the condition changes either way. Short.",
     "cards.reset.onlyResets": "On a state's line, lower case, after its name and start value: a state with no rate and only resets, such as a counter.",
     "cards.reset.when": "Lower case: the word before a reset's condition on its line, \"↯ when h < 0 : v⁺ = −e·v\".",
     "cards.reset.words.always": "A condition that always holds, written in words; lower case.",
@@ -452,5 +450,11 @@
     "components.link.updatedRemoved": "In the status bar, after Update and remove: the component takes its new version and the relationships and bindings to what it no longer offers are removed.",
     "components.link.keptOld": "In the status bar, after Keep the old version: the copy saved with the project stays, shown as behind its file.",
     "cards.subsystem.undo.instancesConnected": "In the status bar, when a tutorial does its step for the person: a relationship is drawn from a node of one placed subsystem to the matching node of another placed from the same component.",
-    "cards.edge.outputGroup": "In a relationship's card, the heading over the states of one of its ends in the list of what its equation sets: its source or its target, then the node's name."
+    "cards.edge.outputGroup": "In a relationship's card, the heading over the states of one of its ends in the list of what its equation sets: its source or its target, then the node's name.",
+    "cards.reset.crossing.crosses": "A chip beside a reset's condition that types the arrow ↕ into it: the condition fires when a value is crossed either way by the motion. Short, lower case, as \"rises through\" and \"falls through\".",
+    "cards.reset.crossing.group": "Tooltip of the three crossing chips (and the math keyboard's layer of them) beside a reset's condition. A reset sets a state's value at an instant; a jump is a reset changing a value at once.",
+    "cards.reset.crossing.rises": "A chip beside a reset's condition that types the arrow ↗ into it: the condition fires when a value rises through another, carried by the motion. Short, lower case.",
+    "cards.reset.firesNote": "Under a reset from an older file that fired when its comparison changed either way (fires: \"crosses\"). Its condition is now shown with the crossing arrow ↕. Keep ↕ as it is.",
+    "cards.reset.words.crossingWhile": "A reset's condition in words: {crossing} is a phrase like \"when Excitation rises through 1\", {guard} a formula like \"Enabled > 0.5\" that must hold at that instant.",
+    "formula.crossingChain": "Under a reset's condition typed in LaTeX: a chain such as 0 ↗ x ↗ 1 cannot be read. Keep the arrows and symbols as they are."
 }

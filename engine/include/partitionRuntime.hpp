@@ -31,6 +31,8 @@ struct PartitionNodeResult {
     std::uint64_t computeNanoseconds = 0;
     // The node's resets applied at its substeps' ends (NodeIntegrationResult::resets).
     std::vector<ResetFiringRecord> resets;
+    // Its states before its last substep's resets (NodeIntegrationResult::beforeResets).
+    StateValues beforeResets;
 };
 
 struct PartitionResultMessage {

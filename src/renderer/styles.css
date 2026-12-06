@@ -2900,7 +2900,13 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .resetMark { color: #e0c15a; font-size: 11px; }
 .resetWhen, .resetColon { color: #9fb2ba; font-size: 9px; }
 .resetLine math-field { min-width: 72px; }
-.resetFires { padding: 0 2px; font-size: 8px; }
+/* Crossings (Addendum: crossing operators): ↗ ↘ ↕ beside a reset's condition, each typing its arrow into it. */
+.resetCrossings { display: inline-flex; gap: 2px; }
+.resetCrossing { padding: 0 5px; color: #9fb2ba; background: none; border: 1px solid #36515c; border-radius: 8px; font-size: 7.5px; white-space: nowrap; cursor: pointer; }
+.resetCrossing:not(:disabled):hover { color: #d8e3e7; border-color: #3c6670; }
+.resetCrossing:disabled { opacity: .45; cursor: default; }
+.resetFiresNote { margin: 1px 0 0 16px; color: #7d939c; font-size: 8px; }
+.resetFiresNote[hidden] { display: none; }
 .resetOrder button, .resetRemove { padding: 0 4px; color: #7d939c; background: none; border: 0; font-size: 9px; cursor: pointer; }
 .resetOrder button:disabled { opacity: .35; cursor: default; }
 .resetOrder button:not(:disabled):hover, .resetRemove:hover { color: #d8e3e7; }

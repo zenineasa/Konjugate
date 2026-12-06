@@ -468,6 +468,79 @@ print(json.dumps({'rows': rows, 'first': first, 'second': second}))
             { modelName: 'pulsesRk4', engineOptions: { applicationPath: join(import.meta.dirname, '..', '..'), resourcesPath: '', packaged: false } }), /Relationship "Pulse" has resets/);
         console.log(`✓ FMU relationship resets: FMPy's simulation of pulse coupling matched the real engine (largest relative difference ${largestPulsesDifference.toExponential(2)}), a restore across a spike continued to the bit, and a whole-model method is refused by name.`);
 
+        // --- 8d. Crossings (docs/proposals/resetAtEvent.md, Addendum: crossing operators): an FMU of three fireflies, x' = 2 - x, each going to 0
+        // at x >= 1 by its own reset and pulsing the others (x+ = x + 0.15) as it rises through 1, read at the global step's end against each
+        // node's states before its own reset; one kicked to 1 is absorbed and sends no pulse. A state restored across a flash continues to the bit ---
+        const fireflies = {
+            format: 'konjugate', version: 1, requires: ['resets', 'resetCrossings'], metadata: { units: 'SI' },
+            nodes: [[1, 0.95], [2, 0.3], [3, 0.9]].map(([index, start]) => ({
+                id: index, name: `Firefly ${index}`, position: [index, 0, 0], numerics: { substepsPerGlobalStep: 2 },
+                states: [{ id: 10 * index + 1, name: 'Excitation', symbol: 'x', initialValue: start, unit: '' }],
+                sourceTerms: [{ id: 100 * index, state: 'x', expression: 'x', expressionModel: { latex: 'x', bindings: [pulseBinding(index, 10 * index + 1, 'x')], output: { stateId: 10 * index + 1 },
+                    mathJson: ['Add', '2', ['Negate', 'x']] }, parameters: [] }],
+                resets: [{ id: 100 * index + 1, state: 'x', stateId: 10 * index + 1, when: { latex: 'c', mathJson: ['GreaterEqual', 'x', '1'] }, value: { latex: '0', mathJson: '0' },
+                    bindings: [pulseBinding(index, 10 * index + 1, 'x')], parameters: [] }],
+                appearance: { type: 'primitive', shape: 'sphere', color: '#d9b43c' }
+            })),
+            edges: [[1, 2], [1, 3], [2, 3]].map(([a, b], position) => {
+                const reads = [pulseBinding(a, 10 * a + 1, 'xA'), pulseBinding(b, 10 * b + 1, 'xB'), { kind: 'parameter', parameterId: 41 + 10 * position, symbol: 'epsilon' }];
+                return { id: 40 + 10 * position, name: `Pulses ${a}-${b}`, source: { nodeId: a, stateId: 10 * a + 1 }, target: { nodeId: b, stateId: 10 * b + 1 }, directionality: 'directed', enabled: true,
+                    equation: '', equationModel: { latex: '', output: { role: 'target', stateId: 10 * b + 1 }, bindings: [], mathJson: null },
+                    parameters: [pulseParameter(41 + 10 * position, 'epsilon', 0.15)],
+                    resets: [
+                        { id: 42 + 10 * position, role: 'target', stateId: 10 * b + 1, when: { latex: 'c', mathJson: ['RisesThrough', 'xA', '1'] }, value: { latex: 'k', mathJson: ['Add', 'xB', 'epsilon'] }, bindings: reads },
+                        { id: 43 + 10 * position, role: 'source', stateId: 10 * a + 1, when: { latex: 'c', mathJson: ['RisesThrough', 'xB', '1'] }, value: { latex: 'k', mathJson: ['Add', 'xA', 'epsilon'] }, bindings: reads }
+                    ],
+                    appearance: { color: '#d9b43c', offset: 0 } };
+            }),
+            runConfigurations: [{ id: 900, globalTimeStep, outputInterval: communicationStepSize }], activeRunConfigurationId: 900
+        };
+        const firefliesEngine = await runRealEngine(executable, directory, fireflies, 'fireflies');
+        assert.ok(firefliesEngine.resetsAtSubsteps?.eventList.some((event) => [42, 43, 52, 53, 62, 63].includes(event.resetId)), 'A pulse must fire in the engine run.');
+        const firefliesFmuPath = join(directory, 'fireflies.fmu');
+        await writeFile(firefliesFmuPath, await generateFmuPackage(fireflies, { modelName: 'firefliesFidelityFixture', engineOptions: { applicationPath: join(import.meta.dirname, '..', '..'), resourcesPath: '', packaged: false } }));
+        const firefliesDriverPath = join(directory, 'driveFireflies.py');
+        await writeFile(firefliesDriverPath, `
+import json
+${fmpyPlatforms}
+from fmpy import simulate_fmu, read_model_description, extract
+from fmpy.fmi2 import FMU2Slave
+path = ${JSON.stringify(firefliesFmuPath)}
+names = ['Firefly 1.Excitation', 'Firefly 2.Excitation', 'Firefly 3.Excitation']
+result = simulate_fmu(path, start_time=0.0, stop_time=${targetTime}, output_interval=${communicationStepSize}, output=names)
+rows = [dict(zip(result.dtype.names, [float(v) for v in row])) for row in result]
+description = read_model_description(path)
+references = {variable.name: variable.valueReference for variable in description.modelVariables}
+fmu = FMU2Slave(guid=description.guid, unzipDirectory=extract(path), modelIdentifier=description.coSimulation.modelIdentifier, instanceName='fireflies')
+fmu.instantiate(); fmu.setupExperiment(startTime=0.0); fmu.enterInitializationMode(); fmu.exitInitializationMode()
+time = 0.0
+fmu.doStep(currentCommunicationPoint=time, communicationStepSize=${communicationStepSize}); time += ${communicationStepSize}
+saved = fmu.getFMUstate(); saved_time = time
+for _ in range(8):
+    fmu.doStep(currentCommunicationPoint=time, communicationStepSize=${communicationStepSize}); time += ${communicationStepSize}
+first = fmu.getReal([references[name] for name in names])
+fmu.setFMUstate(saved); time = saved_time
+for _ in range(8):
+    fmu.doStep(currentCommunicationPoint=time, communicationStepSize=${communicationStepSize}); time += ${communicationStepSize}
+second = fmu.getReal([references[name] for name in names])
+print(json.dumps({'rows': rows, 'first': first, 'second': second}))
+`, 'utf8');
+        const firefliesSimulation = await execute(python, [firefliesDriverPath]);
+        assert.equal(firefliesSimulation.code, 0, `FMPy must simulate the fireflies FMU successfully: ${firefliesSimulation.stderr ?? ''}`);
+        const firefliesRun = JSON.parse(firefliesSimulation.stdout.trim().split('\n').at(-1));
+        let largestFirefliesDifference = 0;
+        for (const sample of firefliesEngine.samples) {
+            const row = firefliesRun.rows.find((candidate) => Math.abs(candidate.time - sample.time) < 1e-6);
+            assert.ok(row, `FMPy did not report a fireflies row at t=${sample.time}.`);
+            for (const { stateId, value } of sample.states) {
+                largestFirefliesDifference = Math.max(largestFirefliesDifference, Math.abs(row[`Firefly ${(stateId - 1) / 10}.Excitation`] - value) / Math.max(1, Math.abs(value)));
+                comparisons += 1;
+            }
+        }
+        assert.ok(largestFirefliesDifference < 1e-12, `The fireflies FMU should give the engine's numbers, differed by ${largestFirefliesDifference}.`);
+        assert.deepEqual(firefliesRun.second, firefliesRun.first, 'A state captured before a flash and restored gives the same values after it.');
+        console.log(`✓ FMU crossings: FMPy's simulation of fireflies pulsing as each rises through 1 matched the real engine (largest relative difference ${largestFirefliesDifference.toExponential(2)}), and a restore across a flash continued to the bit.`);
+
         // --- 8. Stiff (docs/proposals/integrators.md), and Runge–Kutta 4 and Adaptive (docs/proposals/oneCompilerEveryPlatform.md,
         // recommendation 9): an FMU under each takes each global step inside fmi2DoStep as the engine takes it -- the same stages, exact
         // Jacobian, error control and Updates, the controller's memory kept from one step to the next -- with the live parameter set by the host ---

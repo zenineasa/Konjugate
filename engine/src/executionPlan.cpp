@@ -1476,6 +1476,111 @@ boost::optional<const boost::property_tree::ptree&> resetKick(const boost::prope
     return boost::none;
 }
 
+// ---- Crossings (docs/proposals/resetAtEvent.md, Addendum: crossing operators) ----
+
+namespace {
+
+int crossingDirection(const std::string& head) {
+    if (head == "RisesThrough") return 1;
+    if (head == "FallsThrough") return -1;
+    if (head == "Crosses") return 2;
+    return 0;
+}
+
+std::string headOf(const boost::property_tree::ptree& expression) {
+    if (expression.empty()) return {};
+    const auto& first = expression.begin()->second;
+    return first.empty() ? first.data() : std::string();
+}
+
+std::size_t crossingsIn(const boost::property_tree::ptree& expression) {
+    std::size_t count = crossingDirection(headOf(expression)) ? 1 : 0;
+    bool head = true;
+    for (const auto& item : expression) {
+        if (head) { head = false; continue; }
+        count += crossingsIn(item.second);
+    }
+    return count;
+}
+
+}
+
+ResetCrossingSplit splitResetCrossing(const boost::property_tree::ptree& condition) {
+    ResetCrossingSplit split;
+    split.guard = condition;
+    const auto total = crossingsIn(condition);
+    if (!total) return split;
+    if (total > 1) {
+        split.problem = "twoCrossings";
+        return split;
+    }
+    const auto check = [&](const boost::property_tree::ptree& crossing) {
+        split.crossing = &crossing;
+        split.direction = crossingDirection(headOf(crossing));
+        if (crossing.size() != 3) split.problem = "crossingChain";
+    };
+    if (crossingDirection(headOf(condition))) {
+        check(condition);
+        split.guard = boost::property_tree::ptree("True");
+        return split;
+    }
+    if (headOf(condition) == "And") {
+        boost::property_tree::ptree guard;
+        std::size_t kept = 0;
+        bool head = true;
+        for (const auto& item : condition) {
+            if (head) { head = false; continue; }
+            if (crossingDirection(headOf(item.second))) check(item.second);
+            else {
+                guard.push_back(std::make_pair(std::string(), item.second));
+                ++kept;
+            }
+        }
+        if (split.crossing) {
+            if (kept == 1) split.guard = guard.begin()->second;
+            else {
+                boost::property_tree::ptree joined;
+                joined.push_back(std::make_pair(std::string(), boost::property_tree::ptree("And")));
+                for (const auto& item : guard) joined.push_back(item);
+                split.guard = joined;
+            }
+            return split;
+        }
+    }
+    split.problem = "crossingPlacement";
+    return split;
+}
+
+unsigned char crossingSide(double g) { return integrators::crossingSide(g); }
+
+bool crossingFires(int direction, unsigned char before, unsigned char after) { return integrators::crossingFires(direction, before, after); }
+
+// A reset's crossing compiled: its guard as the condition task, and its event function g = a - b as a task of the same bindings.
+void compileResetCrossing(const boost::property_tree::ptree& reset, CompiledReset& entry, ContributionTask& condition, ContributionTask& crossing) {
+    const auto split = splitResetCrossing(reset.get_child("when.mathJson"));
+    if (!split.problem.empty()) {
+        throw CodedError("resetConditionInvalid", "A reset's crossing (rises through, falls through, crosses) is one comparison of two sides, joined to "
+            "the rest of its condition by and only.", MessageArguments().variant(split.problem));
+    }
+    condition.expression = compileExpression(split.guard);
+    crossing.expression = CompiledExpression{};
+    crossing.expression.operation = ExpressionOperation::literal;
+    crossing.expression.literal = 0.0;
+    if (!split.crossing) return;
+    entry.crossing = split.direction;
+    auto side = split.crossing->begin();
+    const auto& a = (++side)->second;
+    const auto& b = (++side)->second;
+    boost::property_tree::ptree negated;
+    negated.push_back(std::make_pair(std::string(), boost::property_tree::ptree("Negate")));
+    negated.push_back(std::make_pair(std::string(), b));
+    boost::property_tree::ptree difference;
+    difference.push_back(std::make_pair(std::string(), boost::property_tree::ptree("Add")));
+    difference.push_back(std::make_pair(std::string(), a));
+    difference.push_back(std::make_pair(std::string(), negated));
+    crossing.expression = compileExpression(difference);
+}
+
 ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) {
     checkRequiredFeatures(document);
     // Only a version 2 program reads the model's names, units and labels: worked out the first time one does, not for every model.
@@ -1692,16 +1797,19 @@ ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) 
                     condition.parameters.push_back(compileParameter(parameterItem.second, sharedParameters, storedSchedules));
                 }
                 ContributionTask newValue = condition;
-                condition.expression = compileExpression(reset.get_child("when.mathJson"));
+                ContributionTask crossing = condition;
+                compileResetCrossing(reset, entry, condition, crossing);
                 const auto kick = resetKick(reset, entry.stateId);
                 entry.adds = static_cast<bool>(kick);
                 newValue.expression = compileExpression(kick ? *kick : reset.get_child("value.mathJson"));
-                for (auto* task : {&condition, &newValue}) {
+                for (auto* task : {&condition, &newValue, &crossing}) {
                     bindTask(*task);
                     task->program = compileExpressionProgram(task->expression);
                 }
                 compiled->resets.push_back(std::move(entry));
+                compiled->hasCrossings = compiled->hasCrossings || entry.crossing != 0;
                 compiled->conditions.push_back(std::move(condition));
+                compiled->crossings.push_back(std::move(crossing));
                 compiled->values.push_back(std::move(newValue));
             }
             compiledNode.resets = std::move(compiled);
@@ -1890,16 +1998,19 @@ ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) 
                     condition.parameters.push_back(compileParameter(parameterItem.second, sharedParameters, storedSchedules));
                 }
                 ContributionTask newValue = condition;
-                condition.expression = compileExpression(reset.get_child("when.mathJson"));
+                ContributionTask crossing = condition;
+                compileResetCrossing(reset, entry, condition, crossing);
                 const auto kick = resetKick(reset, entry.stateId);
                 entry.adds = static_cast<bool>(kick);
                 newValue.expression = compileExpression(kick ? *kick : reset.get_child("value.mathJson"));
-                for (auto* task : {&condition, &newValue}) {
+                for (auto* task : {&condition, &newValue, &crossing}) {
                     bindTask(*task);
                     task->program = compileExpressionProgram(task->expression);
                 }
                 relationshipResets->resets.push_back(std::move(entry));
+                relationshipResets->hasCrossings = relationshipResets->hasCrossings || entry.crossing != 0;
                 relationshipResets->conditions.push_back(std::move(condition));
+                relationshipResets->crossings.push_back(std::move(crossing));
                 relationshipResets->values.push_back(std::move(newValue));
             }
             if (relationshipResetsOnly(edge)) continue;
@@ -2739,16 +2850,29 @@ void throwResetValueNotFinite(const CompiledReset& reset, double time) {
             .number("time", time).text("resetId", std::to_string(reset.resetId)));
 }
 
+void readResetCrossingSides(const NodeResets& resets, const StateValues& localStates, const EntityValues& liveParameterValues,
+                            const std::vector<ParameterSchedule>& activeSchedules, double time, std::vector<unsigned char>& sides) {
+    sides.assign(resets.resets.size(), 2);
+    if (!resets.hasCrossings) return;
+    std::vector<unsigned char> only(resets.resets.size(), 0);
+    for (std::size_t index = 0; index < only.size(); ++index) only[index] = resets.resets[index].crossing ? 1 : 0;
+    std::vector<double> values;
+    evaluateResetTasks(resets.crossings, localStates, liveParameterValues, activeSchedules, time, &only, values);
+    for (std::size_t index = 0; index < only.size(); ++index) if (only[index]) sides[index] = crossingSide(values[index]);
+}
+
 bool applyNodeResets(const NodeResets& resets, StateValues& localStates, const EntityValues& liveParameterValues,
                      const std::vector<ParameterSchedule>& activeSchedules, double time, std::vector<unsigned char>& held,
-                     std::vector<ResetFiringRecord>& firings) {
+                     std::vector<ResetFiringRecord>& firings, std::vector<unsigned char>* sides) {
     std::vector<std::size_t> states;
     std::vector<unsigned char> crosses;
     std::vector<unsigned char> adds;
+    std::vector<unsigned char> crossing;
     for (const auto& reset : resets.resets) {
         states.push_back(reset.localState);
         crosses.push_back(reset.crosses ? 1 : 0);
         adds.push_back(reset.adds ? 1 : 0);
+        crossing.push_back(reset.crossing ? 1 : 0);
     }
     integrators::Resets apply(
         [&](double when, const std::vector<double>& values, std::vector<unsigned char>& out) {
@@ -2757,10 +2881,24 @@ bool applyNodeResets(const NodeResets& resets, StateValues& localStates, const E
         [&](double when, const std::vector<double>& values, const std::vector<unsigned char>& firing, std::vector<double>& out) {
             evaluateResetTasks(resets.values, values, liveParameterValues, activeSchedules, when, &firing, out);
         },
-        std::move(states), std::move(crosses), std::move(adds));
+        std::move(states), std::move(crosses), std::move(adds), std::move(crossing));
     apply.held = held;
+    // Crossings since the last substep's end, along the flow: each crossing's side then, after its resets, against its side now, before them.
+    std::vector<unsigned char> now;
+    if (resets.hasCrossings && sides) {
+        readResetCrossingSides(resets, localStates, liveParameterValues, activeSchedules, time, now);
+        sides->resize(now.size(), 2);
+        for (std::size_t index = 0; index < now.size(); ++index) {
+            if (resets.resets[index].crossing) apply.crossed[index] = crossingFires(resets.resets[index].crossing, (*sides)[index], now[index]) ? 1 : 0;
+        }
+    }
     const bool changed = apply.apply(time, localStates, [](double, std::vector<double>&) {});
     held = apply.held;
+    // Each crossing's side after this instant's resets: a jump moves it without crossing.
+    if (resets.hasCrossings && sides) {
+        if (changed) readResetCrossingSides(resets, localStates, liveParameterValues, activeSchedules, time, *sides);
+        else *sides = now;
+    }
     for (const auto& firing : apply.fired) firings.push_back({firing.time, firing.reset, firing.round, firing.before, firing.after});
     if (apply.conflict) firings.push_back({apply.conflictTime, apply.conflictTaken, 0, 0, 0, true, apply.conflictDropped});
     if (apply.kickInstants) firings.push_back({apply.kicksTime, apply.kicksReset, 0, 0, 0, false, 0, apply.kicksCount, apply.kickInstants});
@@ -2802,15 +2940,26 @@ NodeIntegrationResult integrateNode(const NodeExecutionPlan& node,
     // read at the step's start without firing (an edge at the global step's instant is the run's, before this).
     std::vector<unsigned char> resetHeld;
     std::vector<ResetFiringRecord> resetFirings;
+    // Each crossing's side at the step's start, after the instant's jumps (docs/proposals/resetAtEvent.md, Addendum: crossing operators).
+    std::vector<unsigned char> resetSides;
     if (node.resets) readNodeResetConditions(*node.resets, localStates, liveParameterValues, activeSchedules, simulationTime, resetHeld);
+    if (node.resets && node.resets->hasCrossings) readResetCrossingSides(*node.resets, localStates, liveParameterValues, activeSchedules, simulationTime, resetSides);
+    // The states before the last substep's resets, kept when they fired there.
+    StateValues beforeResets;
     const auto resetAfter = [&](double end, StateValues& values) {
-        return applyNodeResets(*node.resets, values, liveParameterValues, activeSchedules, end, resetHeld, resetFirings);
+        StateValues before = values;
+        const auto fired = resetFirings.size();
+        const bool changed = applyNodeResets(*node.resets, values, liveParameterValues, activeSchedules, end, resetHeld, resetFirings,
+            node.resets->hasCrossings ? &resetSides : nullptr);
+        if (resetFirings.size() > fired) beforeResets = std::move(before);
+        else beforeResets.clear();
+        return changed;
     };
     if (node.verlet) {
         auto result = integrateVerletNode(node, std::move(localStates), synchronizationSnapshot, liveParameterValues, simulationTime,
             nodeTimeStep, providerEvaluator, activeSchedules, hasSchedules,
             node.resets ? std::function<bool(double, StateValues&)>(resetAfter) : std::function<bool(double, StateValues&)>());
-        return {std::move(result), elapsedSince(), std::move(resetFirings)};
+        return {std::move(result), elapsedSince(), std::move(resetFirings), std::move(beforeResets)};
     }
     // What the substeps work in, kept per thread from one call to the next (a node is often integrated one substep a call), so a
     // substep allocates nothing once each has grown: the same values in the same order as when each made its own.
@@ -2879,7 +3028,7 @@ NodeIntegrationResult integrateNode(const NodeExecutionPlan& node,
             simulationTime + static_cast<double>(substep + 1) * nodeTimeStep, nodeTimeStep, providerEvaluator);
         if (node.resets) resetAfter(simulationTime + static_cast<double>(substep + 1) * nodeTimeStep, localStates);
     }
-    return {std::move(localStates), elapsedSince(), std::move(resetFirings)};
+    return {std::move(localStates), elapsedSince(), std::move(resetFirings), std::move(beforeResets)};
 }
 
 namespace {

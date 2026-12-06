@@ -1015,7 +1015,7 @@ public:
             }
             communication_.boundaryWaitNanoseconds += result.boundaryWaitNanoseconds;
             for (const auto& nodeResult : result.nodes) {
-                nodeResults[nodeResult.nodeIndex] = {nodeResult.states, nodeResult.computeNanoseconds, nodeResult.resets};
+                nodeResults[nodeResult.nodeIndex] = {nodeResult.states, nodeResult.computeNanoseconds, nodeResult.resets, nodeResult.beforeResets};
             }
         }
         return nodeResults;
@@ -1367,13 +1367,22 @@ private:
     void recordResets(const std::vector<integrators::ResetFiring>& fired);
     void recordResetEvent(std::size_t place, double time, std::size_t round, double before, double after);
     // Under a whole-model method: the resets firing at `time` applied to `values`, the latches read again after each round.
-    bool applyWholeResets(double time, Values& values);
+    // `atEvent`: at an event a step landed on, where a crossing that flipped there happened along the flow (never at a global step's instant).
+    bool applyWholeResets(double time, Values& values, bool atEvent = false);
+    // Crossings (docs/proposals/resetAtEvent.md, Addendum: crossing operators). Under a whole-model method: whether the model has any, and each
+    // crossing function put exactly on zero by a jump or at the start, whose next flip is no crossing. After a jump, each crossing function a
+    // rounding clear of zero is read as it now is, without counting it (`resyncCrossings`). Under Euler, node by node, with a relationship's
+    // crossing: each relationship crossing's side at the global step's start, after its jumps.
+    bool wholeCrossings = false;
+    std::vector<unsigned char> crossingZero;
+    void resyncCrossings(double time, const Values& values);
+    std::vector<unsigned char> eulerRelationshipSides;
     // Under Euler, node by node: the resets whose conditions changed at the global step's instant, before its nodes are integrated; and
     // whether each held at its end, after.
     void applyEulerBoundaryResets(double time, Values& values);
     // With relationships' resets (stage 3): every reset, the nodes' and then the relationships', applied together to the whole state vector
     // at a global step's instant, at its start (what an Update, a control or a schedule made true) and at its end, before its Updates.
-    void applyEulerGlobalResets(double time, Values& values);
+    void applyEulerGlobalResets(double time, Values& values, bool flow = false, const Values* beforeResets = nullptr);
     void readEulerResetHeld(double time, const Values& values);
     void reportResetConflict(double time, std::size_t taken, std::size_t dropped);
     // A firing of a node's reset under Euler, node by node, or the note of a conflict (ResetFiringRecord::conflict); `offset` is the
@@ -1765,13 +1774,17 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
             std::vector<std::size_t> resetStates;
             std::vector<unsigned char> resetCrosses;
             std::vector<unsigned char> resetAdds;
+            std::vector<unsigned char> resetCrossing;
             for (const auto& condition : eventPlan.resets) {
                 resetStates.push_back(condition.stateIndex);
                 const auto& compiled = condition.relationship ? executionPlan.relationshipResets->resets[condition.reset]
                     : executionPlan.nodes[condition.node].resets->resets[condition.reset];
                 resetCrosses.push_back(compiled.crosses ? 1 : 0);
                 resetAdds.push_back(compiled.adds ? 1 : 0);
+                resetCrossing.push_back(condition.crossing ? 1 : 0);
+                wholeCrossings = wholeCrossings || condition.crossing != 0;
             }
+            crossingZero.assign(eventPlan.functions.size(), 0);
             wholeResets.emplace(
                 ResetHeldFunction([this](double, const Values&, std::vector<unsigned char>& out) {
                     out.resize(eventPlan.resets.size());
@@ -1815,7 +1828,7 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
                         first = last;
                     }
                 }),
-                std::move(resetStates), std::move(resetCrosses), std::move(resetAdds));
+                std::move(resetStates), std::move(resetCrosses), std::move(resetAdds), std::move(resetCrossing));
         }
     }
     const auto requestedPartitions = configuration.get<std::size_t>("execution.partitionCount", executionSettings.workerThreads);
@@ -2970,8 +2983,45 @@ void Simulation::throwZeno(std::size_t place, double time) const {
     throw CodedError("resetsZeno", message.str(), std::move(arguments));
 }
 
-bool Simulation::applyWholeResets(double time, Values& values) {
+void Simulation::resyncCrossings(double time, const Values& values) {
+    if (!wholeCrossings) return;
+    std::vector<double> g;
+    evaluateSwitchingFunctions(executionPlan, eventPlan, values, runControl.parameterValues, runControl.activeSchedules, time, g);
+    for (const auto& condition : eventPlan.resets) {
+        if (!condition.crossing) continue;
+        const auto function = condition.crossingFunction;
+        // One still within rounding of the event that latched it is where that event put it, on the side it crossed to even when its value is a
+        // hair short of zero (which, read as it is, would be located as the same crossing again, at once).
+        if (!switching->armed[function] && std::abs(g[function]) <= 2.0 * switching->overshoots[function]) continue;
+        if (g[function] == 0.0) {
+            crossingZero[function] = 1;
+            continue;
+        }
+        const double latch = g[function] >= 0.0 ? 1.0 : 0.0;
+        if (switching->latches[function] != latch) {
+            switching->latches[function] = latch;
+            switching->armed[function] = std::abs(g[function]) > 2.0 * switching->overshoots[function] ? 1 : 0;
+        }
+    }
+}
+
+bool Simulation::applyWholeResets(double time, Values& values, bool atEvent) {
     auto& resets = *wholeResets;
+    // The crossings that happened along the flow at this event: a crossing function flipped here, in its reset's direction, unless it had been
+    // put exactly on zero (by a jump, or at the start), from which its leaving is no crossing.
+    if (wholeCrossings) {
+        const bool here = atEvent && switching->lastFired == time;
+        for (std::size_t index = 0; index < eventPlan.resets.size(); ++index) {
+            const auto& condition = eventPlan.resets[index];
+            if (!condition.crossing) continue;
+            const auto function = condition.crossingFunction;
+            const bool flipped = here && std::find(switching->lastFlipped.begin(), switching->lastFlipped.end(), function) != switching->lastFlipped.end();
+            if (!flipped) continue;
+            const bool rose = switching->latches[function] != 0.0;
+            resets.crossed[index] = !crossingZero[function] && (condition.crossing == 2 || (condition.crossing == 1) == rose) ? 1 : 0;
+            crossingZero[function] = 0;
+        }
+    }
     const bool changed = resets.apply(time, values, [this](double when, Values& reached) { switching->relatch(when, reached, true); });
     if (resets.conflict) {
         reportResetConflict(resets.conflictTime, resets.conflictTaken, resets.conflictDropped);
@@ -2979,6 +3029,7 @@ bool Simulation::applyWholeResets(double time, Values& values) {
     }
     noteKicks(resets.kicksReset, resets.kicksTime, resets.kicksCount, resets.kickInstants);
     resets.kickInstants = 0;
+    if (changed || !atEvent) resyncCrossings(time, values);
     recordResets(resets.fired);
     resets.fired.clear();
     const auto culprit = [&] { return resetAt(resets.culprit); };
@@ -3014,16 +3065,22 @@ void Simulation::applyEulerBoundaryResets(double time, Values& values) {
     eulerResetsEstablished = true;
 }
 
-void Simulation::applyEulerGlobalResets(double time, Values& values) {
+void Simulation::applyEulerGlobalResets(double time, Values& values, bool flow, const Values* beforeResets) {
     const auto& relationship = *executionPlan.relationshipResets;
+    // A relationship's crossings across the global step, along the flow (at its end): each one's side at its start, after that instant's
+    // jumps, against its side now, before this instant's resets, a node's own at its last substep's end among them.
+    std::vector<unsigned char> sidesNow;
+    if (relationship.hasCrossings) readResetCrossingSides(relationship, beforeResets ? *beforeResets : values, runControl.parameterValues, runControl.activeSchedules, time, sidesNow);
     std::vector<std::size_t> states;
     std::vector<unsigned char> crosses;
     std::vector<unsigned char> adds;
+    std::vector<unsigned char> crossing;
     for (std::size_t place = 0; place < resetPlaces.size(); ++place) {
         const auto& reset = resetAt(place);
         states.push_back(reset.relationship ? reset.localState : executionPlan.nodes[resetPlaces[place].node].stateIndexes.at(reset.localState));
         crosses.push_back(reset.crosses ? 1 : 0);
         adds.push_back(reset.adds ? 1 : 0);
+        crossing.push_back(reset.crossing ? 1 : 0);
     }
     // Node by node in plan order, each node's from its own states, then the relationships' from the whole vector: as the run's list has them.
     const auto localOf = [&](const NodeExecutionPlan& compiled, const Values& at) {
@@ -3060,7 +3117,7 @@ void Simulation::applyEulerGlobalResets(double time, Values& values) {
         for (const auto& compiled : executionPlan.nodes) if (compiled.resets) evaluate(*compiled.resets, localOf(compiled, at));
         evaluate(relationship, at);
     };
-    integrators::Resets<decltype(heldOf), decltype(valuesOf)> resets(heldOf, valuesOf, std::move(states), std::move(crosses), std::move(adds));
+    integrators::Resets<decltype(heldOf), decltype(valuesOf)> resets(heldOf, valuesOf, std::move(states), std::move(crosses), std::move(adds), std::move(crossing));
     const auto split = [&] {
         for (std::size_t place = 0; place < resetPlaces.size(); ++place) {
             const auto& at = resetPlaces[place];
@@ -3073,7 +3130,15 @@ void Simulation::applyEulerGlobalResets(double time, Values& values) {
         resets.establish(time, values);
         split();
         eulerResetsEstablished = true;
+        if (relationship.hasCrossings) readResetCrossingSides(relationship, values, runControl.parameterValues, runControl.activeSchedules, time, eulerRelationshipSides);
         return;
+    }
+    if (flow && relationship.hasCrossings && eulerRelationshipSides.size() == sidesNow.size()) {
+        for (std::size_t place = 0; place < resetPlaces.size(); ++place) {
+            const auto& at = resetPlaces[place];
+            if (!at.relationship || !relationship.resets[at.reset].crossing) continue;
+            resets.crossed[place] = crossingFires(relationship.resets[at.reset].crossing, eulerRelationshipSides[at.reset], sidesNow[at.reset]) ? 1 : 0;
+        }
     }
     for (std::size_t place = 0; place < resetPlaces.size(); ++place) {
         const auto& at = resetPlaces[place];
@@ -3082,6 +3147,9 @@ void Simulation::applyEulerGlobalResets(double time, Values& values) {
     }
     resets.apply(time, values, [](double, Values&) {});
     split();
+    // Each relationship crossing's side after this instant's jumps (a node's own at its last substep among them), for the next step's end to
+    // compare with: read from the states as they are, so it is never more than they say (nothing for a checkpoint to keep).
+    if (relationship.hasCrossings) readResetCrossingSides(relationship, values, runControl.parameterValues, runControl.activeSchedules, time, eulerRelationshipSides);
     if (resets.conflict) reportResetConflict(resets.conflictTime, resets.conflictTaken, resets.conflictDropped);
     noteKicks(resets.kicksReset, resets.kicksTime, resets.kicksCount, resets.kickInstants);
     recordResets(resets.fired);
@@ -3152,7 +3220,17 @@ void Simulation::integrateStep(std::size_t step, double synchronizationStep, dou
     // The relationships' resets at the step's end, before its Updates (docs/proposals/resetAtEvent.md, stage 3): a node's substeps cannot set
     // another node's states, so a collision is seen at the global step after it, up to one global step late, and set there together with
     // any reset of a node it makes true.
-    if (executionPlan.relationshipResets) applyEulerGlobalResets(currentTime, states);
+    if (executionPlan.relationshipResets) {
+        Values beforeResets;
+        if (executionPlan.relationshipResets->hasCrossings) {
+            beforeResets = states;
+            for (std::size_t index = 0; index < executionPlan.nodes.size(); ++index) {
+                const auto& before = nodeResults[index].beforeResets;
+                for (std::size_t stateIndex = 0; stateIndex < before.size(); ++stateIndex) beforeResets[executionPlan.nodes[index].stateIndexes[stateIndex]] = before[stateIndex];
+            }
+        }
+        applyEulerGlobalResets(currentTime, states, true, executionPlan.relationshipResets->hasCrossings ? &beforeResets : nullptr);
+    }
     // The states algebraic relationships set, from the states the step reached, at its end: every
     // node reads them from the next step's synchronization snapshot.
     afterGlobalStep(currentTime, synchronizationStep);
@@ -3222,14 +3300,18 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
         if (wholeResets) {
             std::fill(resetFiringsThisStep.begin(), resetFiringsThisStep.end(), 0);
             resetsThisGlobalStep = 0;
-            if (first) wholeResets->establish(currentTime, reached);
-            else applyWholeResets(currentTime, reached);
+            if (first) {
+                wholeResets->establish(currentTime, reached);
+                resyncCrossings(currentTime, reached);
+            } else {
+                applyWholeResets(currentTime, reached);
+            }
         }
     }
     // At an event a step landed on: what the landed state reads of the conditions that flipped there is part of the event, then the resets.
     const auto resetHook = [this](double time, Values& values) {
         switching->landed(time, values);
-        return applyWholeResets(time, values);
+        return applyWholeResets(time, values, true);
     };
     // The switching conditions as the method is given them: with the resets applied at the events located when the model has any, and as
     // they are otherwise, so a model without resets steps exactly as it did.

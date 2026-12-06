@@ -55,6 +55,23 @@ struct Latcher {
         return copy;
     }
 
+    // A crossing's event function as a switching function of its own, g >= 0 (its flips are the crossings), read by no latch slot.
+    std::size_t crossingFunction(const ContributionTask& crossing) {
+        SwitchingFunction function;
+        function.node = node;
+        function.sourceId = task.sourceId;
+        function.stateId = task.outputStateId;
+        function.comparison = 3;
+        function.left = side(crossing.expression);
+        CompiledExpression zero;
+        zero.operation = ExpressionOperation::literal;
+        zero.literal = 0.0;
+        function.right = side(zero);
+        function.reset = true;
+        functions.push_back(std::move(function));
+        return functions.size() - 1;
+    }
+
     CompiledExpression latch(unsigned char comparison, const CompiledExpression& left, const CompiledExpression& right) {
         SwitchingFunction function;
         function.node = node;
@@ -151,6 +168,8 @@ EventPlan compileEventPlan(const ExecutionPlan& plan, WholeModelPlan& whole) {
             latcher.condition(task.expression);
             for (auto index = first; index < events.functions.size(); ++index) events.functions[index].reset = true;
             ResetCondition condition;
+            condition.crossing = compiled.resets->resets[reset].crossing;
+            if (condition.crossing) condition.crossingFunction = latcher.crossingFunction(compiled.resets->crossings[reset]);
             condition.node = node;
             condition.reset = reset;
             condition.stateIndex = compiled.stateIndexes.at(compiled.resets->resets[reset].localState);
@@ -172,6 +191,8 @@ EventPlan compileEventPlan(const ExecutionPlan& plan, WholeModelPlan& whole) {
             latcher.condition(task.expression);
             for (auto index = first; index < events.functions.size(); ++index) events.functions[index].reset = true;
             ResetCondition condition;
+            condition.crossing = relationship.resets[reset].crossing;
+            if (condition.crossing) condition.crossingFunction = latcher.crossingFunction(relationship.crossings[reset]);
             condition.relationship = true;
             condition.node = relationship.resets[reset].node;
             condition.reset = reset;

@@ -12,7 +12,7 @@ import { documentRequires } from '../src/nodeProgram.mjs';
 import {
     displaySymbolText, formulaText, movedRelationshipReset, relationshipResetAdds, resetAdds, resetKickTerm, movedReset, newRelationshipReset, newReset, readResetCondition, relationshipResetCandidates, relationshipResetFromFields,
     relationshipResetIssue, relationshipResetsOnState, relationshipResetsOnly, relationshipResetTargets, relationshipResetWords, requiresWithResets, resetBindingCandidates,
-    resetFromFields, resetIssue, resetWords, retargetedRelationshipReset, stateResets
+    resetConditionShown, resetFromFields, resetIssue, resetWords, retargetedRelationshipReset, stateResets
 } from '../src/resets.mjs';
 import { resetEvents, resetsBeyondList, withResetJumps } from '../src/renderer/resultPlot.mjs';
 
@@ -50,9 +50,37 @@ test('a reset read from its fields keeps what both read, and a new name becomes 
     const read = reset.bindings.map((binding) => binding.symbol);
     assert.ok(read.includes('height') && read.includes('velocity') && read.includes('restitution'));
     assert.ok(!read.includes('count'), 'a state neither field reads is not bound');
-    // Firing on a crossing either way is for one comparison only.
-    assert.equal(resetFromFields(ball, { ...reset, fires: 'crosses' }).fires, 'crosses');
-    assert.equal(resetFromFields(ball, { ...reset, fires: 'crosses' }, { condition: '\\mathrm{height} < 0 \\vee \\mathrm{count} > 1' }).fires, undefined);
+    // An old file's fires: "crosses" (decision C7), edited, becomes the crossing ↕ its editor showed; typed anew, it is what was typed.
+    const old = { ...reset, fires: 'crosses' };
+    assert.equal(resetConditionShown(old, resetBindingCandidates(ball, old)), '\\mathrm{height} \\updownarrow 0');
+    assert.equal(resetConditionShown(reset, resetBindingCandidates(ball, reset)), '\\mathrm{height} < 0');
+    const edited = resetFromFields(ball, old, { value: '0' });
+    assert.equal(edited.fires, undefined);
+    assert.deepEqual(edited.when, { latex: '\\mathrm{height} \\updownarrow 0', mathJson: ['Crosses', 'height', 0] });
+    assert.equal(resetFromFields(ball, old, { condition: '\\mathrm{height} < 0 \\vee \\mathrm{count} > 1' }).fires, undefined);
+});
+
+test('a crossing in a reset\'s condition: ↗ ↘ ↕ read, said in words, joined to levels by ∧ only, and listed in requires', () => {
+    const candidates = resetBindingCandidates(ball, {});
+    const read = (latex) => readResetCondition(latex, candidates);
+    assert.deepEqual(read('\\mathrm{height}\\searrow 0'), { valid: true, mathJson: ['FallsThrough', 'height', 0], symbols: ['height'], problems: [], single: false, crossing: 'FallsThrough' });
+    assert.deepEqual(read('\\mathrm{count} ↗ 1').mathJson, ['RisesThrough', 'count', 1]);
+    assert.deepEqual(read('\\mathrm{count}\\nearrow 1 \\land \\mathrm{height} > 0.5').mathJson, ['And', ['RisesThrough', 'count', 1], ['Greater', 'height', 0.5]]);
+    assert.equal(read('\\mathrm{count}\\nearrow 1 \\lor \\mathrm{height} > 0.5').problems[0].kind, 'crossingPlacement');
+    assert.equal(read('\\lnot(\\mathrm{count}\\nearrow 1)').problems[0].kind, 'crossingPlacement');
+    assert.equal(read('\\mathrm{count}\\nearrow 1 \\land \\mathrm{height}\\searrow 0').problems[0].kind, 'twoCrossings');
+    assert.equal(read('0 \\nearrow \\mathrm{count} \\nearrow 1').problems[0].kind, 'syntax');
+    const words = (latex) => resetWords(ball, resetFromFields(ball, { id: 12, stateId: 3, parameters: [] }, { condition: latex, value: '0' }));
+    assert.equal(words('\\mathrm{height}\\searrow 0'), 'when Height falls through 0, Velocity becomes 0');
+    assert.equal(words('1 \\nearrow \\mathrm{count}'), 'when Count falls through 1, Velocity becomes 0');
+    assert.equal(words('\\mathrm{height}\\updownarrow 0'), 'when Height crosses 0, Velocity becomes 0');
+    assert.equal(words('\\mathrm{count}\\nearrow 1 \\land \\mathrm{height} > 0.5'), 'when Count rises through 1 while Height > 0.5, Velocity becomes 0');
+    const crossing = { resets: [{ when: { mathJson: ['RisesThrough', 'count', 1] } }] };
+    const level = { resets: [{ when: { mathJson: ['Greater', 'count', 1] } }] };
+    assert.deepEqual(requiresWithResets(['fmu', 'resets'], [crossing]), ['fmu', 'resets', 'resetCrossings']);
+    assert.deepEqual(requiresWithResets(['resetCrossings', 'resets'], [level]), ['resets'], 'a file without a crossing is as before');
+    assert.deepEqual(requiresWithResets(['resets', 'resetCrossings'], [], [{ resets: crossing.resets }]), ['resets', 'resetCrossings']);
+    assert.deepEqual(requiresWithResets(['resets', 'resetCrossings'], []), []);
 });
 
 test('a reset is said in words, in the reader names', () => {
@@ -93,6 +121,8 @@ test('a file says it requires resets while a node has one, and nothing otherwise
     assert.deepEqual(requiresWithResets(['resets'], [{ deleted: true, resets: [{ id: 1 }] }]), []);
     assert.deepEqual(documentRequires(undefined, [{ resets: [{ id: 1 }] }]), ['resets']);
     assert.deepEqual(documentRequires(['resets'], [{}]), []);
+    assert.deepEqual(documentRequires(['resetCrossings'], [{ resets: [{ id: 1, when: { mathJson: ['FallsThrough', 'h', 0] } }] }]), ['resets', 'resetCrossings']);
+    assert.deepEqual(documentRequires(['resets', 'resetCrossings'], [{ resets: [{ id: 1, when: { mathJson: ['Less', 'h', 0] } }] }]), ['resets']);
 });
 
 test('the codec keeps a node\'s resets, and writes none for a node without', () => {

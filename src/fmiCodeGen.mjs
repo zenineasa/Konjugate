@@ -21,7 +21,7 @@ import {
     cppAlgebraicLines, cppNodeSubstepLines, emitCppAlgebraicTask, emitCppProviderContribution, emitCppRegularContribution, stripLeadingCppInclude,
     cppProgramAdvanceLines, cppProgramInstantLines, cppProgramStartLines, emitCppNodeProgram, programEntries, programRuntimeCpp,
     cppOncePerStepLines, emitCppNodeProvider, refuseFmuNodes, shareProgramInstances, symbolText, updateStateIndexes, cppResetDeclarations, cppResetBoundaryLines,
-    cppResetEndLines, hasResets
+    cppResetEndLines, hasResets, cppNodeResetPieces, cppResetBeforeCommitLines
 } from './codeExport.mjs';
 import { resetsCpp } from './integratorSources.mjs';
 import { LocalizedError, messagePart } from './i18n.mjs';
@@ -225,16 +225,17 @@ function cppNodeStepBlocks(model, providerInfo) {
             : plan.nodeProvider.program ? [emitCppNodeProgram(plan.nodeProvider, providerInfo.get(plan.nodeProvider))]
             : [emitCppNodeProvider(plan.nodeProvider, providerInfo.get(plan.nodeProvider))];
         // Its resets (docs/proposals/resetAtEvent.md), as codeExport.mjs writes them: read at the step's start, applied at each substep's end.
-        const resets = plan.resets?.length ? `applyResets${nodeIndex}` : null;
+        const resets = cppNodeResetPieces(model, plan, nodeIndex);
         return [
             `    // Node: ${plan.node.name}`,
             '    {',
             `        double state[${stateCount}] = { ${seed} };`,
-            ...(resets ? [`        std::vector<unsigned char> resetHeldNow;\n        resetConditions${nodeIndex}(currentTime, std::vector<double>(state, state + ${stateCount}), resetHeldNow);`] : []),
+            ...(resets ? resets.startLines : []),
             // Euler or Verlet, as codeExport.mjs writes a node's substeps.
             cppNodeSubstepLines(plan, emitContribution, { nodeLines, afterSubstep: cppProgramAdvanceLines(plan, providerInfo, model), resets }),
             cppAlgebraicLines(plan, providerInfo),
             commitLines,
+            ...cppResetBeforeCommitLines(model, plan),
             '    }'
         ].join('\n');
     }).join('\n');

@@ -111,3 +111,27 @@ test('the reader never throws, whatever it is given', async () => {
     }
     for (const value of [undefined, null, 42, {}, [], '\\'.repeat(5000), '{'.repeat(100000)]) assert.equal(readLatex(value, []).valid, false);
 });
+
+// Crossings (docs/proposals/resetAtEvent.md, Addendum: crossing operators): ↗ ↘ ↕ are read only where a reset's condition asks for them,
+// one between two sides, and written back as they were read.
+test('the reader: a reset condition\'s crossings, read where asked for and written back', async () => {
+    const { readLatex, writeLatex } = await import('../src/latexReader.mjs');
+    const scope = [{ symbol: 'x' }, { symbol: 'h' }];
+    const crossings = { crossings: true };
+    // As a reset reads its condition: the condition of a cases expression.
+    const condition = (latex, options = {}) => {
+        const read = readLatex(r`\begin{cases} 1 & ${latex} \\ 0 & \text{otherwise} \end{cases}`, scope, options);
+        return { valid: read.valid, mathJson: read.valid ? read.mathJson[1] : null };
+    };
+    for (const [latex, expected] of [[r`x\nearrow 1`, ['RisesThrough', 'x', 1]], [r`h \searrow 0`, ['FallsThrough', 'h', 0]], [r`x\updownarrow h`, ['Crosses', 'x', 'h']],
+        ['x ↗ 1', ['RisesThrough', 'x', 1]], ['h↘0', ['FallsThrough', 'h', 0]], ['x↕0', ['Crosses', 'x', 0]],
+        [r`x\nearrow 1\land h>0`, ['And', ['RisesThrough', 'x', 1], ['Greater', 'h', 0]]]]) {
+        const read = condition(latex, crossings);
+        assert.deepEqual(read.mathJson, expected, latex);
+        assert.deepEqual(condition(writeLatex(read.mathJson), crossings).mathJson, expected, `${latex} written back`);
+    }
+    // Anywhere else an arrow is not something Konjugate can run; a chain of them names no instant.
+    assert.equal(condition(r`x\nearrow 1`).valid, false);
+    assert.equal(condition(r`0\nearrow x\nearrow 1`, crossings).valid, false);
+    assert.equal(condition(r`0<x\nearrow 1`, crossings).valid, false);
+});

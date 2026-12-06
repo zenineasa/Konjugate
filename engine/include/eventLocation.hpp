@@ -35,6 +35,10 @@ struct ResetCondition {
     // end whose state it sets.
     bool relationship = false;
     std::size_t node = 0;
+    // A crossing (docs/proposals/resetAtEvent.md, Addendum: crossing operators): its direction (+1, -1, 2; 0 for none) and the switching
+    // function of its event function, g ≥ 0, whose located flips along the flow are its crossings.
+    int crossing = 0;
+    std::size_t crossingFunction = 0;
     std::size_t reset = 0;
     std::size_t stateIndex = 0;
     CompiledExpression latched;

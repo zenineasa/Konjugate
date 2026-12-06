@@ -23,7 +23,8 @@ const unicodeGreek = { α: 'alpha', β: 'beta', γ: 'gamma', δ: 'delta', ε: 'e
     Γ: 'Gamma', Δ: 'Delta', Θ: 'Theta', Λ: 'Lambda', Ξ: 'Xi', Π: 'Pi', Σ: 'Sigma', Υ: 'Upsilon', Φ: 'Phi', Ψ: 'Psi', Ω: 'Omega', Ω: 'Omega', ϕ: 'phi', ϑ: 'vartheta' };
 // Unicode a person may paste, as the LaTeX it stands for.
 const unicodeCommands = { '·': 'cdot', '⋅': 'cdot', '×': 'times', '÷': 'div', '≤': 'le', '≥': 'ge', '≠': 'ne', '∞': 'infty', '√': 'sqrt', '¬': 'lnot',
-    '∧': 'land', '∨': 'lor', '±': 'pm', '∓': 'mp', '∫': 'int', '∑': 'sum', '∏': 'prod', '∂': 'partial', '∇': 'nabla', '≈': 'approx', '→': 'to', '∈': 'in' };
+    '∧': 'land', '∨': 'lor', '±': 'pm', '∓': 'mp', '∫': 'int', '∑': 'sum', '∏': 'prod', '∂': 'partial', '∇': 'nabla', '≈': 'approx', '→': 'to', '∈': 'in',
+    '↗': 'nearrow', '↘': 'searrow', '↕': 'updownarrow' };
 const unicodeCharacters = { '−': '-', '–': '-', ' ': ' ', ' ': ' ', ' ': ' ', ' ': ' ', ' ': ' ' };
 
 // Commands written as names: their argument is a name, however it is styled.
@@ -40,7 +41,11 @@ const ignoredWithArgument = new Set(['label', 'tag', 'tag*', 'hspace', 'hspace*'
 
 const explicitProducts = new Set(['cdot', 'times', 'ast', 'cdotp', '*']);
 const relations = { '<': 'Less', '>': 'Greater', lt: 'Less', gt: 'Greater', le: 'LessEqual', leq: 'LessEqual', leqslant: 'LessEqual', ge: 'GreaterEqual',
-    geq: 'GreaterEqual', geqslant: 'GreaterEqual', '=': 'Equal', ne: 'NotEqual', neq: 'NotEqual' };
+    geq: 'GreaterEqual', geqslant: 'GreaterEqual', '=': 'Equal', ne: 'NotEqual', neq: 'NotEqual',
+    // Crossings (docs/proposals/resetAtEvent.md, Addendum: crossing operators): read only where a reset's condition allows them.
+    nearrow: 'RisesThrough', searrow: 'FallsThrough', updownarrow: 'Crosses' };
+const crossingRelations = new Set(['RisesThrough', 'FallsThrough', 'Crosses']);
+const crossingCommands = { RisesThrough: '\\nearrow', FallsThrough: '\\searrow', Crosses: '\\updownarrow' };
 const unsupportedRelations = new Set(['approx', 'equiv', 'sim', 'simeq', 'cong', 'propto', 'leftarrow', 'rightarrow', 'to', 'Rightarrow', 'Leftarrow',
     'leftrightarrow', 'Leftrightarrow', 'implies', 'iff', 'mapsto', 'in', 'notin', 'subset', 'subseteq', 'supset', 'supseteq', 'coloneq', 'coloneqq',
     'gets', 'longrightarrow', 'Longrightarrow', 'll', 'gg', 'triangleq', 'doteq', 'asymp', 'perp', 'parallel', 'mid', 'vdash', 'models', 'ni', 'prec', 'succ',
@@ -312,11 +317,12 @@ function markBars(tokens) {
 const number = (json, extra = {}) => ({ json, type: 'number', ...extra });
 
 class Reader {
-    constructor(tokens, bound, { objective }) {
+    constructor(tokens, bound, { objective, crossings = false }) {
         this.tokens = tokens;
         this.index = 0;
         this.bound = bound;
         this.objective = objective;
+        this.crossings = crossings;
         this.unknown = [];
         this.used = new Set();
         // Each name read, with the tokens it was read from ({ from, to }) where they are known.
@@ -467,8 +473,11 @@ class Reader {
             return { name: relations[token.value], length: 1 };
         }
         if (token.type === 'command' && token.value === 'not' && this.isChar(this.peek(1), '=')) return { name: 'NotEqual', length: 2 };
-        if (token.type === 'command' && relations[token.value]) return { name: relations[token.value], length: 1 };
-        return null;
+        const name = token.type === 'command' ? relations[token.value] : undefined;
+        if (!name) return null;
+        // A crossing is a reset's, where its condition says so; anywhere else it is not something an equation can run.
+        if (crossingRelations.has(name) && !this.crossings) fail('unsupported', t('formula.relationNotRun', { command: crossingCommands[name] }));
+        return { name, length: 1 };
     }
 
     relation(atClose) {
@@ -481,6 +490,8 @@ class Reader {
             operands.push(this.sum(atClose));
         }
         if (!names.length) return first;
+        // A crossing compares two sides: a chain with one in it (0 ↗ x ↗ 1) says no one instant.
+        if (names.length > 1 && names.some((name) => crossingRelations.has(name))) fail('syntax', t('formula.crossingChain'));
         const values = operands.map((operand) => this.asNumber(operand));
         if (names.every((name) => name === names[0]) && (names[0] !== 'NotEqual' || names.length === 1)) {
             return { json: [names[0], ...values], type: 'condition', relation: names[0] };
@@ -1572,7 +1583,7 @@ function topLevelEquals(tokens) {
 // LaTeX as MathJSON, reading names against `bindings` (each { symbol }). `extraSymbols` are further names in scope; `objective` reads a
 // tuning objective's summaries (\int_{0}^{T} … dt, \lim_{t\to T}, \max and \min of one expression, \operatorname{mean}). `locate` adds
 // `names`: each name read, once for each place it stands, as { name, start, end } (offsets into `latex`; null where not known).
-export function readLatex(latex, bindings = [], { extraSymbols = [], objective = false, locate = false } = {}) {
+export function readLatex(latex, bindings = [], { extraSymbols = [], objective = false, locate = false, crossings = false } = {}) {
     const bound = new Set([...bindings.map((binding) => binding.symbol), ...extraSymbols]);
     let tokens = [];
     let offset = 0;
@@ -1620,7 +1631,7 @@ export function readLatex(latex, bindings = [], { extraSymbols = [], objective =
         if (equals === 'assign') return result([{ kind: 'unsupported', message: t('formula.assign') }]);
         if (equals) return result([{ kind: 'equation', message: messages.equation() }]);
         markBars(tokens);
-        reader = new Reader(tokens, bound, { objective });
+        reader = new Reader(tokens, bound, { objective, crossings });
         const value = reader.formula();
         const mathJson = reader.asNumber(value);
         const withE = reader.unknown.find((name) => /^[A-Za-z]+$/.test(name) && name.includes('e') && [...name].every((letter) => letter === 'e' || bound.has(letter)));
@@ -1641,7 +1652,8 @@ const writtenFunctions = { Sin: '\\sin', Cos: '\\cos', Tan: '\\tan', Arcsin: '\\
     Min: '\\min', Arctan2: '\\arctan',
     // LaTeX has no command for the inverse hyperbolic functions: written as MathLive writes them when typed.
     Arsinh: '\\operatorname{arsinh}', Arcosh: '\\operatorname{arcosh}', Artanh: '\\operatorname{artanh}' };
-const writtenComparisons = { Less: '<', LessEqual: '\\le ', Greater: '>', GreaterEqual: '\\ge ', Equal: '=', NotEqual: '\\ne ' };
+const writtenComparisons = { Less: '<', LessEqual: '\\le ', Greater: '>', GreaterEqual: '\\ge ', Equal: '=', NotEqual: '\\ne ',
+    RisesThrough: '\\nearrow ', FallsThrough: '\\searrow ', Crosses: '\\updownarrow ' };
 const left = (text) => `\\left(${text}\\right)`;
 
 function numberText(value) {

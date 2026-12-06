@@ -1,7 +1,7 @@
 ---
 type: Proposal
 title: Larger projects
-description: Opening, saving, editing and running much larger models and their results -- a 1,000-neuron all-to-all network of 499,500 relationships first -- under a hard rule of backwards compatibility; every place the whole model or a whole result is held as one piece mapped and measured; relationship arrays (one definition, many members) as the main answer, a file written in today's format whenever today's format can hold it and otherwise behind a requires marker and a sentinel every released app refuses by name, results decoded lazily into typed arrays, no protobuf model format, and a staged plan with the tests that prove each stage
+description: Accepted 6 December 2026 (all twenty-one recommendations). Opening, saving, editing and running much larger models and their results -- a 1,000-neuron all-to-all network of 499,500 relationships first -- under a hard rule of backwards compatibility; every place the whole model or a whole result is held as one piece mapped and measured; relationship arrays (one definition, many members) as the main answer, a file written in today's format whenever today's format can hold it and otherwise behind a requires marker and a sentinel every released app refuses by name, results decoded lazily into typed arrays, no protobuf model format, and a staged plan with the tests that prove each stage
 tags: [proposals, project-file, kjt, kjr, results, engine, renderer, memory, performance, web, edge-groups, compatibility]
 status: draft
 implementation: none
@@ -11,7 +11,7 @@ implementation: none
 
 # Larger projects
 
-**Status: proposed 6 December 2026, design only; nothing here is built.** It builds on [Relationship groups](../edgeGroups.md) (a shared definition over a set of member nodes, today expanded into ordinary relationships before it is saved), the [KJT container format](../kjtFormat.md), [Embedded binary result storage](../resultFileFormat.md), the [Protobuf architecture](../protobufArchitecture.md) (whose migration step 4, a protobuf payload in the `.kjt`, this proposal recommends against), [Results written as they grow](growingResults.md) and the [Web edition](webEdition.md). The recommendations at the end are numbered so they can be accepted one at a time.
+**Status: accepted 6 December 2026, all twenty-one [recommendations](#recommendations) as written; nothing is built yet, and stage 0 of the [staged plan](#staged-plan) is under way.** Proposed the same day. It builds on [Relationship groups](../edgeGroups.md) (a shared definition over a set of member nodes, today expanded into ordinary relationships before it is saved), the [KJT container format](../kjtFormat.md), [Embedded binary result storage](../resultFileFormat.md), the [Protobuf architecture](../protobufArchitecture.md) (whose migration step 4, a protobuf payload in the `.kjt`, this proposal recommends against), [Results written as they grow](growingResults.md) and the [Web edition](webEdition.md). The recommendations at the end are numbered so they can be accepted one at a time.
 
 ## The hard rule: backwards compatibility
 

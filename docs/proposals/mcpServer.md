@@ -311,7 +311,7 @@ Checked by hand on macOS (6 December 2026):
 - **The packaged app** (`scripts/packageElectron.mjs`): `Konjugate.app/Contents/MacOS/Konjugate --cli mcp` reads the schema and the examples from its `app.asar`, runs with the engine in its resources, and is listed by macOS as a `UIElement`, with no Dock icon; the SDK is not in the package.
 
 Checked by CI, once it runs:
-- **Windows, macOS and Linux:** the cross-platform workflow (`.github/workflows/crossPlatform.yml`, started by hand) runs `tests/cliMode.e2e.mjs`, `--cli mcp` among it; on Windows this shows whether a client's pipes reach the app's executable, which is built for windows, not the console.
+- **Windows, macOS and Linux:** each release build runs `tests/cliMode.e2e.mjs`, `--cli mcp` among it, with the packaged app's own executable (`scripts/testPackagedCli.mjs`, `make verifyPackagedCli`), on all five platforms it builds; on Windows this shows whether a client's pipes reach `Konjugate.exe`, which is built for windows, not the console.
 - **The strict snap:** the release's `strictSnap` job runs `tests/snap/insideStrictSnap.mjs` inside the snap's confinement, which now starts `--cli mcp` through the snap's launcher with the default folder, and builds, runs and saves a model in the person's home. A Mac cannot check this: Docker Desktop has no snapd or AppArmor.
 
 **Stage 2, built** (`src/agentLink.mjs`, `src/agentLinkMain.mjs`, `src/mcpServer/appLink.mjs`, "Agents on this project" in `src/renderer/renderer.mjs`; tests in `tests/agentLink.test.mjs` and the interaction scenario "An agent reaches the project open in a window"):

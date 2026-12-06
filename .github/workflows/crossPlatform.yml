@@ -56,15 +56,6 @@ jobs:
             - run: npm run setup
             - run: npm test
             - run: npm run test:engine
-            # The command line as a person, a script or an agent's client starts it, `konjugate --cli mcp` among it
-            # (docs/proposals/mcpServer.md): on Windows this is where a client's pipes are shown to reach the app's executable,
-            # which is built for windows, not the console.
-            - name: Run the command-line tests
-              if: runner.os != 'Linux'
-              run: node --test tests/cliMode.e2e.mjs
-            - name: Run the command-line tests with a virtual display
-              if: runner.os == 'Linux'
-              run: xvfb-run -a node --test tests/cliMode.e2e.mjs
             - name: Install package engine layout
               run: cmake --install out/engine --config RelWithDebInfo --prefix out/packageResources/engine
             - run: cmake -E copy ThirdPartyNotices.md out/packageResources

@@ -215,6 +215,19 @@ jobs:
                   Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait
             - name: Verify packaged engine
               run: make verifyPackagedEngine
+            # The command line with the packaged app's own executable (scripts/testPackagedCli.mjs), `konjugate --cli mcp` among it
+            # (docs/engineCli.md): what a person, a script or an agent's client starts. On Windows this is where a client's pipes are
+            # shown to reach Konjugate.exe, which is built for windows, not the console. The package is the one just built and checked
+            # above, so the script is run directly rather than through make, which would package it again.
+            - name: Verify the packaged app's command line
+              shell: bash
+              run: |
+                  if [ "$RUNNER_OS" = Linux ]; then
+                      sudo apt-get install -y xvfb
+                      xvfb-run -a node scripts/testPackagedCli.mjs
+                  else
+                      node scripts/testPackagedCli.mjs
+                  fi
             - name: Build Microsoft Store MSIX
               # Opt-in by the MSIX_IDENTITY_NAME repository variable (Settings -> Secrets and
               # variables -> Actions -> Variables), which also needs MSIX_PUBLISHER and

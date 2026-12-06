@@ -4,6 +4,9 @@
 // with --cli, its exit code and what it prints. It needs the native engine built (npm run build:engine), so it is not part of
 // `npm test`: `npm run test:cli` runs it, and so do `npm run test:all` and `npm run coverage`. Each
 // run has a profile folder of its own, so nothing here reads or writes the person's own.
+//
+// The app is the repository's, started as `electron .`, unless KONJUGATE_CLI_APP names a packaged app's executable: then that, as a
+// person, a script or an agent's client starts it (`make verifyPackagedCli`, scripts/testPackagedCli.mjs, after each release build).
 
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -15,6 +18,9 @@ import electronPath from 'electron';
 import { decodeProjectBundle, encodeProjectFile } from '../src/projectFile.mjs';
 
 const root = join(import.meta.dirname, '..');
+const packagedApp = process.env.KONJUGATE_CLI_APP;
+// The command and arguments that start the app with `args` after --cli.
+const app = (args) => packagedApp ? [packagedApp, ['--cli', ...args]] : [electronPath, ['.', '--cli', ...args]];
 // A bundled example that keeps no run configuration of its own, as most do.
 const example = join(root, 'examples', 'thermalEquilibrium.kjt');
 let folder;
@@ -28,7 +34,7 @@ function konjugate(args, { password, timeout = 60000 } = {}) {
     delete environment.KONJUGATE_PASSWORD;
     if (password !== undefined) environment.KONJUGATE_PASSWORD = password;
     return new Promise((resolve, reject) => {
-        const child = spawn(electronPath, ['.', '--cli', ...args], { cwd: root, env: environment, stdio: ['ignore', 'pipe', 'pipe'] });
+        const child = spawn(...app(args), { cwd: root, env: environment, stdio: ['ignore', 'pipe', 'pipe'] });
         let stdout = '';
         let stderr = '';
         child.stdout.on('data', (chunk) => { stdout += chunk; });
@@ -141,7 +147,8 @@ test('run with a configuration named on the command line uses it', async () => {
 // A project that keeps its FMU (container version 2, docs/engineCli.md): the app's command line checks the attachment's SHA-256 as it
 // reads it, installs the FMU, resolves the node for the engine and runs it, headless. Its numbers are the ones the app gives: the same
 // run made here as tests/engine/pidControllerExample.mjs makes it, sample for sample, to the bit.
-test('a project that keeps its FMU runs from the command line, giving the numbers the app gives', { skip: !['darwin', 'linux'].includes(process.platform) && 'PidController.fmu has binaries for macOS and Linux only' }, async () => {
+const pidControllerBinaries = ['darwin-arm64', 'linux-x64', 'linux-arm64'];
+test('a project that keeps its FMU runs from the command line, giving the numbers the app gives', { skip: !pidControllerBinaries.includes(`${process.platform}-${process.arch}`) && `PidController.fmu has binaries for ${pidControllerBinaries.join(', ')} only` }, async () => {
     const { runWithEngine } = await import('../src/engineAdapter.mjs');
     const { executionProjectDocument } = await import('../src/subsystems.mjs');
     const { stripEdgeGroups } = await import('../src/edgeGroups.mjs');
@@ -188,7 +195,7 @@ test('mcp serves an agent over standard input and output, and exits when the age
     const workspace = join(folder, 'agent');
     const environment = { ...process.env, KONJUGATE_INTERACTION_USER_DATA: join(folder, 'profile') };
     delete environment.ELECTRON_RUN_AS_NODE;
-    const child = spawn(electronPath, ['.', '--cli', 'mcp', '--workspace', workspace], { cwd: root, env: environment, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(...app(['mcp', '--workspace', workspace]), { cwd: root, env: environment, stdio: ['pipe', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
     child.stdout.setEncoding('utf8');

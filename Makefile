@@ -121,7 +121,7 @@ endif
 	engine \
 	installDependencies checkPackaging packageApp packageMacos packageWindows packageLinux \
 	distributable distributableMacos distributableWindows distributableWindowsPortable distributableWindowsMsix distributableLinux distributableLinuxDeb createDeb \
-	verifyPackagedEngine verifyPackagedInteraction verifyPackage \
+	verifyPackagedEngine verifyPackagedCli verifyPackagedInteraction verifyPackage \
 	build cleanPackage clean
 
 build: icons
@@ -252,6 +252,10 @@ endif
 verifyPackagedEngine: packageApp
 	node scripts/testPackagedEngine.mjs
 
+# The command-line tests (tests/cliMode.e2e.mjs, `--cli mcp` among them) with the packaged app's own executable.
+verifyPackagedCli: packageApp
+	node scripts/testPackagedCli.mjs
+
 # Packages the app again with the --interaction-test runner bundled in (scripts/bundlePackagedApp.mjs),
 # which a package for users leaves out, so run it after anything that ships out/package. The variable is
 # given on make's command line, which puts it in the recipes' environment on every shell, cmd.exe included.
@@ -259,7 +263,7 @@ verifyPackagedInteraction:
 	$(MAKE) packageApp KONJUGATE_PACKAGE_INTERACTION_TESTS=1
 	node scripts/runPackagedInteractionTests.mjs
 
-verifyPackage: verifyPackagedEngine verifyPackagedInteraction
+verifyPackage: verifyPackagedEngine verifyPackagedCli verifyPackagedInteraction
 
 packageMacos: checkPackaging iconsMacos engine
 	node scripts/packageElectron.mjs darwin $(hostArch) $(appVersion) $(iconDir)/app.icns $(appName) $(appId)
